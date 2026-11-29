@@ -11,7 +11,7 @@ from src.intevia.services._office_family import office_family
 from src.intevia.services._record_names import adopting_body_name, full_name_and_short_label, office_label
 from src.intevia.services import care_assistance as care
 from src.intevia.services import discussion as disc
-from src.intevia.services import cq_reads, discussion_posts, law_records, library_laws, policy_work
+from src.intevia.services import cq_reads, discussion_posts, law_records, library_laws, library_policy, policy_work
 
 
 # Only public fields leave this module. The event join also requires the stored pair.
@@ -68,7 +68,38 @@ _ADOPTIONS = {
 }
 
 
-def adoption_disclosure(credential, owner, law, *, board_name_allowed, end_at=None):
+def _publication_people(credential, org, law):
+    """Resolve credit from the admitted publication. The reader can recognise their own entry."""
+    rows = disc._rows("""
+        SELECT f.fact_uuid, m.author_ids, e.enterer_identity_id=reader.id AS own_entry
+          FROM public.core_organismlawbinding b
+          JOIN public.core_livingorganism lo ON lo.id=b.organism_id
+          JOIN public.core_livingorganismevent e ON e.id=b.adoption_event_id AND e.living_organism_id=lo.id
+          JOIN public.core_libpolicyversion m ON m.version_id=b.version_id AND m.organism_id=lo.id
+          JOIN public.core_libpublicationfact f ON f.version_id=m.version_id AND f.organism_id=lo.id
+               AND f.kind='PUBLICATION'
+          JOIN public.core_identity reader ON reader.credential_id=%s
+         WHERE lo.organism_id=%s AND b.binding_uuid=%s AND e.event_uuid=%s AND b.version_id=%s
+    """, [credential.pk, org, law["binding"], law["act"], law["version"]])
+    if len(rows) != 1:
+        return {}
+    row = rows[0]
+    try:
+        fact = library_policy.policy_act_record(
+            credential=credential, organism_uuid=org, act_uuid=row["fact_uuid"],
+            at=law["in_force_from"], known_at=law["adoption_recorded_at"])
+    except disc.DiscussionUnavailable:
+        return {}
+    if fact["version_id"] != law["version"] or fact["operation"] != "PUBLICATION":
+        return {}
+    people = policy_work.contributor_rows(row["author_ids"], (), None)
+    result = {"contributors": [person["name"] for person in people]}
+    if row["own_entry"]:
+        result["enterer"] = "You"
+    return result
+
+
+def adoption_disclosure(credential, owner, law, *, board_name_allowed, end_at=None, include_people=False):
     """Project an already released adoption at its own cut, inside the admitting read."""
     route = _ADOPTIONS.get(law["decision_route"], "Adoption route unavailable")
     cut = law["in_force_from"]
@@ -80,10 +111,13 @@ def adoption_disclosure(credential, owner, law, *, board_name_allowed, end_at=No
     owner_id = models.LivingOrganism.objects.values_list("pk", flat=True).get(organism_id=owner)
     org_name, _ = full_name_and_short_label(owner_id=owner_id, cut=cut)
     board = None
+    effect_admitted = False
     if board_name_allowed and law["decision_route"] == "CQ_GOVERNANCE_CIRCLE":
         _, decision, effect_admitted = _board_adoption(credential, owner, law)
         if decision is not None:
             facts["result_address"] = decision["result_address"]
+            if include_people:
+                facts.update(vote_effective_at=decision["effective_at"], vote_recorded_at=decision["recorded_at"])
             if effect_admitted:
                 board, _ = library_laws.governance_board_names(owner, cut)
     elif (law["decision_route"] == "COORDINATOR_ROUTE"
@@ -105,6 +139,9 @@ def adoption_disclosure(credential, owner, law, *, board_name_allowed, end_at=No
         if decision is not None:
             facts["result_address"] = decision["result_address"]
     facts["body"] = adopting_body_name(law["issuer"], owner, org_name, route, board)
+    if (include_people and board_name_allowed and law["class_name"] == "POLICY"
+            and (law["decision_route"] != "CQ_GOVERNANCE_CIRCLE" or effect_admitted)):
+        facts.update(_publication_people(credential, owner, law))
     return facts
 
 
@@ -281,7 +318,8 @@ def _board_adoption(credential, owner, law):
           JOIN public.core_livingorganism lo ON lo.id=b.organism_id
           JOIN public.core_livingorganismevent e ON e.id=b.adoption_event_id AND e.living_organism_id=lo.id
           JOIN public.core_cqact i ON i.act_uuid=e.event_uuid AND i.organism_id=lo.id
-               AND i.operation='IMPLEMENT' AND i.facts->'domain_plan'->>'domain'='LAW'
+               AND i.operation='IMPLEMENT' AND i.facts#>>'{domain_plan,domain}' IN
+                   ('LAW','PUBLISH_AND_ADOPT_POLICY','BUNDLED_BALLOT')
           JOIN public.core_cqact r ON r.act_uuid::text=i.request->>'result' AND r.organism_id=lo.id
                AND r.board_uuid=i.board_uuid AND r.thread_uuid=i.thread_uuid AND r.operation='SETTLE'
           JOIN public.core_discboard board ON board.board_uuid=r.board_uuid AND board.organism_id=lo.id
@@ -300,7 +338,8 @@ def _board_adoption(credential, owner, law):
             effect = cq_reads.implementation_record(**scope)["effect"]
         except disc.DiscussionUnavailable:
             effect = None
-        effect_admitted = bool(effect and effect.get("domain") == "LAW" and effect.get("implementation") == law["act"]
+        effect_admitted = bool(effect and effect.get("domain") in ("LAW", "PUBLISH_AND_ADOPT_POLICY", "BUNDLED_BALLOT")
+                               and effect.get("implementation") == law["act"]
                                and effect.get("adopted_binding") == law["binding"])
         return True, dict(row, result_address=result_address(scope)), effect_admitted
     return True, None, False
@@ -334,6 +373,7 @@ def _decisions(credential, owner, policies, *, include_addresses=False):
         row, scope = payment
         if include_addresses:
             row["result_address"] = result_address(scope)
+            row["citing_binding"] = law["binding"]
         decisions.append(dict(row, purpose="one_payment", label="cited by the Policy in force"))
     return decisions
 
@@ -549,6 +589,9 @@ def _attempt(credential, owner, office, present, publish, *, facts_only=False, i
                                                               office_definition_uuid=office)
             page["topics"] = _topics(topics)
             page["history"] = _human_history(page, params)
+            if include_adoption:
+                from src.intevia.services.office_policy_history import attach_to_office
+                attach_to_office(credential, owner, page, owner_id=owner_id)
             if not facts_only:
                 with transaction.atomic():
                     if setting["enabled"] and current is not None:

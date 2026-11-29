@@ -1,5 +1,6 @@
 """Public Decision projections. Resolve the viewer and thread before a ballot or reporting link."""
 
+import json
 import unicodedata
 
 from django.db import connections, transaction
@@ -26,11 +27,17 @@ NO_BALLOT_LABELS = {
 }
 
 
-def result_scope_query(actor, organism_uuid, circle_uuid, thread_uuid, *, discussion_read=False):
-    """Keep private standing in thread_audience; only the Topic panel admits a discussion-only read."""
-    audience = "public.disc_read_audience" if discussion_read else "public.disc_audience"
+def result_scope_query(actor, organism_uuid, circle_uuid, thread_uuid, *, discussion_read=False,
+                       include_reply_grant=False):
+    """Keep result admission, private vote standing and access to Topic replies distinct."""
+    topic_predicate = "public.disc_read_audience"
+    audience = topic_predicate if discussion_read else "public.disc_audience"
+    reply_grant = ""
+    if include_reply_grant:
+        reply_grant = f""", {topic_predicate}(b.organism_id,b.circle_id,%s,cat.access_level,
+            public.intevia_clock_statement()) AS can_read_replies"""
     query = f"""SELECT b.board_uuid,b.organism_id,circle.kind AS circle_kind,
-        public.disc_audience(b.organism_id,b.circle_id,%s,cat.access_level,public.intevia_clock_statement()) AS thread_audience
+        public.disc_audience(b.organism_id,b.circle_id,%s,cat.access_level,public.intevia_clock_statement()) AS thread_audience{reply_grant}
         FROM public.core_discboard b
         JOIN public.core_livingorganism lo ON lo.id=b.organism_id
         LEFT JOIN public.core_circle circle ON circle.id=b.circle_id
@@ -54,14 +61,16 @@ def result_scope_query(actor, organism_uuid, circle_uuid, thread_uuid, *, discus
         actor.pk,
         actor.pk,
     ]
+    if include_reply_grant:
+        args.insert(1, actor.pk)
     return query, args
 
 
-def _scope(actor, organism_uuid, circle_uuid, thread_uuid, *, discussion_read=False):
+def _scope(actor, organism_uuid, circle_uuid, thread_uuid, *, discussion_read=False, include_reply_grant=False):
     disc._read_owner(organism_uuid, circle_uuid)
     disc._read_uuid(thread_uuid)
     query, args = result_scope_query(actor, organism_uuid, circle_uuid, thread_uuid,
-                                    discussion_read=discussion_read)
+                                    discussion_read=discussion_read, include_reply_grant=include_reply_grant)
     if not disc._rows(query, args):
         raise disc.DiscussionUnavailable()
     disc._lock_registered_organism("default", organism_uuid)
@@ -163,6 +172,10 @@ def _result(board, thread, post):
 # version the ballot fixed: never the Topic's title, another version or a reply. no_attached_act
 # is the record's own test, as office_record._decision_result reads it.
 _RESULT_DETAIL = """SELECT a.recorded_at,v.version_number AS wording_version_number,body.markdown AS wording,
+ a.facts->'independent_payment' AS payment_receipt,
+ ballot.facts->'independent_payment' AS voted_payment,
+ EXISTS (SELECT FROM public.c500_independent_words i
+         WHERE i.child=a.thread_uuid AND i.board_uuid=a.board_uuid AND i.purpose='PAYMENT') AS is_payment_child,
  a.operation='SETTLE' AND NOT coalesce(init.request ? 'attachment',false) AS no_attached_act,
  adopted.version_number AS adopted_version,
  (a.operation='SETTLE' AND init.request->'attachment' @>
@@ -321,11 +334,30 @@ def _own_answer(board, thread, actor, record):
     return rows[0]["choice"] if rows else None
 
 
+def _verified_payment_wording(board_uuid, thread, receipt, voted):
+    """Resolve an admitted result's frozen payment version against its immutable division or copy."""
+    if not isinstance(receipt, dict) or not isinstance(voted, dict):
+        return None
+    # 0128 derives the full lineage, including the SHA-256 of the exact UTF-8 wording.
+    # Use jsonb equality so every recorded field and its JSON type must match.
+    rows = disc._rows(
+        """SELECT i.wording FROM public.c500_independent_words i
+           CROSS JOIN (SELECT %s::jsonb AS receipt, %s::jsonb AS voted) evidence
+           WHERE i.board_uuid=%s AND i.child=%s AND i.purpose='PAYMENT'
+             AND i.version::text=evidence.receipt->>'version'
+             AND evidence.voted=evidence.receipt
+             AND public.c500_independent_lineage(i.child)=evidence.receipt""",
+        [json.dumps(receipt), json.dumps(voted), board_uuid, thread],
+    )
+    return rows[0]["wording"] if rows else None
+
+
 def _result_detail(board, circle_uuid, thread, record):
     """Add what the result page shows beyond the summary, to a reader ``_scope`` already admitted.
 
     ``recorded_at`` is the act's own stamp. ``wording`` and ``wording_version_number`` are the
-    version an ordinary decision's ballot fixed, and None for an election or a result with no
+    version an ordinary decision's ballot fixed. Independent payments use verified receipt words
+    with no derivative opening version number. Both fields are None for an election or a result with no
     ballot. ``carried_no_attached_act`` is true only for a carried, not restarted, ordinary
     decision whose Suggestion had no act attached. ``deciding_body`` is the body's name at the
     later of the result's effective and recorded times. A publication notice reports the
@@ -351,6 +383,12 @@ def _result_detail(board, circle_uuid, thread, record):
     record["recorded_at"] = row["recorded_at"]
     record["wording"] = row["wording"] if decided else None
     record["wording_version_number"] = row["wording_version_number"] if decided else None
+    if decided and (row.get("is_payment_child") or row.get("payment_receipt") is not None
+                    or row.get("voted_payment") is not None):
+        record["wording"] = _verified_payment_wording(
+            board["board_uuid"], thread, row["payment_receipt"], row["voted_payment"]
+        )
+        record["wording_version_number"] = None
     record["carried_no_attached_act"] = bool(
         decided and row["no_attached_act"] and record["count"]["kind"] == "QUALIFIED"
         and not record.get("restarted")
@@ -371,6 +409,37 @@ def _result_detail(board, circle_uuid, thread, record):
     return record
 
 
+def _contributions_at_result(board, thread, result):
+    """Return exact, unhidden editions at the cut to a reader admitted to the Topic's replies."""
+    if not board["can_read_replies"]:
+        return []
+    return disc._rows("""
+        SELECT DISTINCT ON (p.post_number) p.post_uuid,v.version_uuid,v.version_number
+        FROM public.core_cqact r
+        JOIN public.core_livingorganismevent cut ON cut.event_uuid=r.act_uuid
+        JOIN public.discp_threads t ON t.thread_uuid=r.thread_uuid
+        JOIN public.discp_posts opening ON opening.thread_uuid=t.thread_uuid AND opening.post_number=1
+        JOIN public.discp_posts p ON p.thread_uuid=t.thread_uuid AND p.post_number>1
+        JOIN public.core_discpostversion v ON v.post_uuid=p.post_uuid
+        JOIN public.core_livingorganismevent edition ON edition.event_uuid=v.act_uuid
+        WHERE r.act_uuid=%s AND r.thread_uuid=%s AND r.board_uuid=%s
+          AND edition.sequence<cut.sequence
+          AND edition.recorded_at<=coalesce((r.facts->>'closed_at')::timestamptz,cut.recorded_at)
+          AND NOT (opening.author_hidden OR opening.coordinator_hidden OR p.author_hidden OR p.coordinator_hidden)
+          AND NOT EXISTS (
+              SELECT FROM (VALUES (opening.post_uuid),(p.post_uuid)) AS checked(post_uuid)
+              CROSS JOIN LATERAL (
+                SELECT a.author_hidden OR a.coordinator_hidden AS hidden
+                FROM public.core_discpostact a JOIN public.core_livingorganismevent e ON e.event_uuid=a.act_uuid
+                WHERE a.payload->>'post'=checked.post_uuid::text AND a.operation IN ('HIDE','RESTORE')
+                  AND e.sequence<cut.sequence
+                  AND e.recorded_at<=coalesce((r.facts->>'closed_at')::timestamptz,cut.recorded_at)
+                ORDER BY e.sequence DESC LIMIT 1
+              ) moderation WHERE moderation.hidden)
+        ORDER BY p.post_number,edition.sequence DESC
+    """, [result, thread, board["board_uuid"]])
+
+
 @transaction.atomic
 def result_post(
     *, credential, organism_uuid, thread_uuid, result_uuid, circle_uuid=None, governance_only=False, detail=False,
@@ -383,15 +452,21 @@ def result_post(
     summary exactly as its other callers read it.
     """
     actor = disc._actor(credential)
-    board = _scope(actor, organism_uuid, circle_uuid, thread_uuid)
+    board = _scope(actor, organism_uuid, circle_uuid, thread_uuid, include_reply_grant=detail)
     if governance_only and board["circle_kind"] != "GOVERNANCE":
         raise disc.DiscussionUnavailable()
     record = _result(board["board_uuid"], thread_uuid, result_uuid)
     if detail:
         _result_detail(board, circle_uuid, thread_uuid, record)
+        record["contributions"] = _contributions_at_result(board, thread_uuid, result_uuid)
         record["own_answer"] = _own_answer(board, thread_uuid, actor, record)
     elif tally:
         record["tally"] = _tally(board["board_uuid"], thread_uuid, record)
+    if governance_only and (detail or tally) and record.get("ballot"):
+        from src.intevia.services import settled_policy
+        effect = settled_policy._from_admitted_result(credential, organism_uuid, thread_uuid, record)
+        if effect is not None:
+            record["settled_policy"] = effect
     return record
 
 

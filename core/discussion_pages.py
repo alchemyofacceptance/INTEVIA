@@ -1,5 +1,6 @@
 """Read the Board's discussion with the grants of the signed-in reader."""
 from datetime import timezone
+from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -49,7 +50,7 @@ def _read_page(credential, org, circle, thread):
             if post.get("post_type") == "GROUP_GAZE" and not post["hidden"]:
                 if post.get("count"):
                     post["time_word"], post["time_at"] = result_time(
-                        post["count"]["kind"], post.get("effective_at"), post.get("recorded_at"))
+                        post["count"]["kind"], post.get("effective_at"), post.get("recorded_at"), post.get("disposition"))
                 # A released post may link only to a result independently released to this reader.
                 try:
                     released = cq_reads.result_post(**scope, thread_uuid=thread, result_uuid=post["post_uuid"],
@@ -59,7 +60,61 @@ def _read_page(credential, org, circle, thread):
                 post["result_url"] = reverse("discussion_result", args=(org, circle, thread, post["post_uuid"]))
                 # The closed vote's ring is drawn only from a result released to this reader (part PB-5).
                 post["tally"] = released.get("tally")
+                post["settled_policy"] = released.get("settled_policy")
         context.update(topic=topic, category=category, posts=posts)
+        if topic.get("topic_type") == "SUGGESTION" and posts and not posts[0].get("hidden"):
+            from src.intevia.services import bundled_ballots
+            divided = bundled_ballots.division(thread)
+            if divided:
+                context["division"] = dict(divided)
+                context["divided_parent"] = divided["parent"] == thread
+                for relation in (("policy_child","payment_child") if context["divided_parent"] else ("parent",)):
+                    try:
+                        target = discussion_posts.read_thread(**scope, thread_uuid=divided[relation])
+                    except discussion.DiscussionUnavailable:
+                        target = {}
+                    if not target.get("posts") or target["posts"][0].get("hidden"):
+                        context["division"][relation] = None
+        if topic.get("topic_type") == "SUGGESTION" and posts and not posts[0].get("hidden") and category.get("can_start_topic"):
+            from core.law_pages import policy_display_parts
+            from src.intevia.services.policy_proposals import topic_instrument
+            instrument = topic_instrument(credential, org, circle, thread)
+            if not instrument:
+                from src.intevia.services import bundled_ballots, policy_proposals
+                try:
+                    writer, writer_board = policy_proposals._admit(credential, org, circle, thread, None)
+                except discussion.DiscussionUnavailable:
+                    pass
+                else:
+                    divided = context.get("division")
+                    pair = bundled_ballots.current(writer, writer_board, thread)
+                    if pair:
+                        context["pair"] = pair
+                        if divided:
+                            pair["editable"] = False
+                        elif bundled_ballots.can_split(thread, writer):
+                            context["split_url"] = reverse("bundle_split",args=(org,circle,thread))
+                        if pair["policy_words"]:
+                            pair["clauses"] = policy_display_parts(credential, org, pair["policy_words"])
+                    else:
+                        from core import independent_pages
+                        from src.intevia.services import independent_suggestions
+                        part = independent_suggestions.read(writer,writer_board,thread)
+                        if part:
+                            context["independent"] = independent_pages.present(part,credential,org,circle)
+                    if not (divided or pair or context.get("independent")) and bundled_ballots.payment_preview(writer_board, thread):
+                        context["bundle_url"] = reverse("bundle_policy", args=(org, circle, thread))
+            if instrument:
+                context["instrument"] = instrument
+                if instrument["own"]:
+                    instrument["parts"] = policy_display_parts(credential, org, instrument["own_wording"])
+                context["alternative_url"] = reverse("alternative_policy_suggestion", args=(org, circle, thread))
+        for post in posts:
+            proof = post.get("authority_source") or {}
+            if proof.get("kind") == "CARE_GUIDANCE":
+                post["care_guidance"] = True
+                if not posts[0].get("hidden") and not post.get("hidden") and post.get("markdown") is not None:
+                    post["care_card"] = _care_card(scope, thread, post, context.get("bundle_url"))
         # The reader's own posts and the time, for the edit controls (part PB-4). Read here, with the
         # rest of the page's reads, so that building the page from this context reads nothing more.
         context["edit_state"] = discussion_posts.edit_standing(**scope, thread_uuid=thread)
@@ -77,6 +132,50 @@ def _read_page(credential, org, circle, thread):
         if pinned_office is not None:
             context["office"] = directory.get("linked_office")
     return template, context
+
+
+def _care_card(scope, thread, post, bundle_url=None):
+    from src.intevia.services import care_discussion
+
+    org = scope["organism_uuid"]
+    if post["authority_source"]["event"] in ("PAYMENT_GAP", "OFFER_ACCEPTED"):
+        card = care_discussion.payment_card(scope["credential"], org, thread, post["post_uuid"])
+        card["label"] = "Observation"
+        if post["version_number"] == 1:
+            card["past_offer"] = bool(card.pop("accepted_at", None))
+        if bundle_url and post["version_number"] == 1 and card.get("enabled") and card.get("still_current"):
+            card["offer_url"] = bundle_url + "?" + urlencode({
+                "policy": card["binding_uuid"], "offer": post["post_uuid"],
+            })
+        return card
+    return care_discussion.followup_card(scope, thread, post["post_uuid"])
+
+
+@personal_response
+@login_required(login_url="login")
+@require_safe
+@transaction.atomic
+def care_version(request, org, circle, thread, post, version):
+    """A native post version, released again at this address and without any action."""
+    scope = dict(credential=request.user, organism_uuid=org, circle_uuid=circle)
+    try:
+        detail = discussion_posts.read_thread(**scope, thread_uuid=thread)
+        if not detail["topic"]["title"] or not detail["posts"] or detail["posts"][0]["hidden"]:
+            raise discussion.DiscussionUnavailable()
+        history = discussion_posts.post_history(**scope, post_uuid=post)
+        row = next((r for r in history if r["version_number"] == version and r["thread_uuid"] == thread
+                    and not r["hidden"] and r["markdown"] is not None
+                    and (r["authority_source"] or {}).get("kind") == "CARE_GUIDANCE"), None)
+        if row is None:
+            raise discussion.DiscussionUnavailable()
+        row["care_card"] = _care_card(scope, thread, row)
+    except discussion.DiscussionUnavailable:
+        return render(request, "core/discussion_unavailable.html",
+                      {"back_organisation": _back_organisation(request.user, org)}, status=404)
+    return render(request, "core/care_version.html", {
+        "board_org": org, "board_circle": circle, "topic": detail["topic"], "post": row,
+        "versions": [r["version_number"] for r in history if not r["hidden"] and r["markdown"] is not None],
+    })
 
 
 # The body whose members a Board vote's ring counts. These pages read the Board's discussion only.
@@ -121,7 +220,19 @@ def _page(request, org, circle, thread=None):
                       {"back_organisation": _back_organisation(request.user, org)}, status=404)
     if thread is not None:
         from core.discussion_forms import issue_form, reply_gate
-        if context["topic"].get("topic_type") == "SUGGESTION":
+        if context.get("instrument"):
+            if context["instrument"]["own"] and not context["instrument"]["reason"]:
+                context["withdraw_review"] = issue_form(request, "withdraw_policy", org, circle, thread=thread)
+        from core.independent_pages import settlement_card
+        for post in context["posts"]:
+            if post.get("settled_policy"):
+                post["settlement"] = settlement_card(request, org, circle, thread, post["post_uuid"], post["settled_policy"])
+        independent = context.get("independent")
+        if independent:
+            from core import independent_pages
+            independent_pages.commands(request,independent,org,circle,thread)
+        show_vote = (bool(independent["phase"]) if independent else not context.get("division"))
+        if context["topic"].get("topic_type") == "SUGGESTION" and show_vote and not (context.get("instrument") or {}).get("reason"):
             from core import discussion_vote
             try:
                 context["vote"] = discussion_vote.panel(request, org, circle, thread)
@@ -159,24 +270,24 @@ NO_ACTION = ("This vote had no action attached. INTEVIA recorded the Board's dec
 _DECIDED = ("QUALIFIED", "NOT_QUALIFIED_VOTE", "NOT_QUALIFIED_TIE")
 
 
-def result_time_word(kind):
-    """The name of a result's time (HG capture AH of 24 Nov 2026, Q15), set here once for both pages.
+def result_time_word(kind, disposition=None):
+    """Name the first time row on both the Topic and result page (captures AH and GK)."""
+    if kind == "QUALIFIED" and disposition in (None, "APPLIED"):
+        return "Took effect"
+    if kind in _DECIDED:
+        return "Decided"
+    return "Result recorded"
 
-    A decision that carried or was defeated "Took effect". A result with no decision changed
-    nothing, so its time is when the "Result recorded".
-    """
-    return "Took effect" if kind in _DECIDED else "Result recorded"
 
-
-def result_time(kind, effective_at, recorded_at):
+def result_time(kind, effective_at, recorded_at, disposition=None):
     """The name and the instant of a result's time, set here once for the Topic and the result page.
 
     HG capture BW of 25 Nov 2026, BW1: every "Result recorded" label shows the time the result was
-    recorded. "Took effect" keeps the result's effective time. A record that carries no recorded
+    recorded. "Took effect" and "Decided" keep the result's effective time. A record that carries no recorded
     time falls back to its effective time.
     """
-    word = result_time_word(kind)
-    if word == "Took effect" or recorded_at is None:
+    word = result_time_word(kind, disposition)
+    if kind in _DECIDED or recorded_at is None:
         return word, effective_at
     return word, recorded_at
 
@@ -198,15 +309,15 @@ def _result_context(record):
         closed = parse_datetime(closed)
     recorded = record.get("recorded_at")
     differs = closed is not None and recorded is not None and _minute(recorded) != _minute(closed)
-    time_word, first_time = result_time(record["count"]["kind"], record["effective_at"], recorded)
-    decided = time_word == "Took effect"
+    time_word, first_time = result_time(record["count"]["kind"], record["effective_at"], recorded, record.get("disposition"))
+    decided = record["count"]["kind"] in _DECIDED
     return {
         # The first time row (``times.took_effect``) is named by ``time_word``. For a result with no decision
         # it is the "Result recorded" row and carries the recorded time, so there is no second row of that name.
         "time_word": time_word,
         "times": {"took_effect": first_time,
                   "voting_closed": closed, "result_recorded": recorded if differs and decided else None},
-        "wording_heading": "Wording decided" if record["count"]["kind"] in _DECIDED else "Wording voted on",
+        "wording_heading": "Wording decided" if decided else "Wording voted on",
         "no_action": NO_ACTION if record.get("carried_no_attached_act") else None,
         # The closed vote's ring (part PB-5), from the result's own tally.
         "ring": result_ring(record["tally"], RING_ELECTORATE) if record.get("tally") else None,
@@ -240,7 +351,10 @@ def discussion_result(request, org, circle, thread, result):
     except discussion.DiscussionUnavailable:
         return render(request, "core/discussion_unavailable.html",
                       {"back_organisation": _back_organisation(request.user, org)}, status=404)
-    context = {"result": record, **_result_context(record)}
+    from core.independent_pages import settlement_card
+    from core.office_journey import office_return
+    context = {"result": record, "office_return": office_return(request, org), **_result_context(record)}
+    context["settlement"] = settlement_card(request, org, circle, thread, result, record.get("settled_policy"))
     try:
         nav = member_navigation.member_navigation(**scope, include_offices=False)
         context.update(organisation=nav["organisation"],
@@ -250,10 +364,28 @@ def discussion_result(request, org, circle, thread, result):
     try:
         detail = discussion_posts.read_thread(**scope, thread_uuid=thread)
     except discussion.DiscussionUnavailable:
-        pass
+        detail = None
     else:
         if detail["topic"]["title"] is not None:
             context["topic_url"] = reverse("discussion_topic", args=(org, circle, thread))
             # Capture AW1: the result page names its Topic, only to a reader who may open the Topic.
             context["topic_title"] = detail["topic"]["title"]
+    effect = record.get("settled_policy")
+    if effect and effect.get("applied") is False:
+        from core.law_pages import law_display_parts
+        from src.intevia.services.library_laws import law_heading
+        from src.intevia.services import settled_policy
+        try:
+            voted = settled_policy.voted_wording(request.user, org, circle, thread, record, detail)
+        except discussion.DiscussionUnavailable:
+            return render(request, "core/discussion_unavailable.html",
+                          {"back_organisation": _back_organisation(request.user, org)}, status=404)
+        policy = voted.pop("policy", None)
+        if policy is not None:
+            voted["policy_title"], body = law_heading(policy)
+            voted["parts"] = law_display_parts(request.user, org, body)
+        context["voted_instrument"] = voted
+    if context.get("topic_url") and (record.get("count") or {}).get("kind") in ("QUALIFIED", "NOT_QUALIFIED_VOTE", "NOT_QUALIFIED_TIE"):
+        from core.policy_suggestions import entry_url
+        context["suggest_url"] = entry_url(request.user, org, circle=circle, thread=thread, result=result)
     return render(request, "core/discussion_result.html", context)

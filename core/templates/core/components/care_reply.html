@@ -1,0 +1,26 @@
+<aside class="notice care office-observation" id="post-{{ post.post_uuid }}" aria-label="CARE {{ post.care_card.label }}">
+  {% if not post.care_card.enabled %}<details><summary>CARE · {{ post.care_card.label }}</summary>{% endif %}
+  {% if post.care_card.enabled %}{% if history_page %}<h2 class="voice-heading">CARE · {{ post.care_card.label }}</h2>{% else %}<h3 class="voice-heading">CARE · {{ post.care_card.label }}</h3>{% endif %}{% endif %}
+  <p>{{ post.markdown }}</p>
+  {% with card=post.care_card %}
+  {% if card.sentence %}
+    <p>{{ card.sentence }}</p>
+    <p class="meta"><a href="{% url 'office_page' board_org card.definition_uuid %}">Treasurer office</a> · <a href="{% url 'organisation_law_version' board_org card.binding_uuid card.library_version_number %}">{% include "core/components/office_source.html" with locator=card.locator version=card.library_version_number only %}</a></p>
+  {% endif %}
+  {% if history_page and card.past_offer and card.sentence %}<p>Original offer · Revise the Policy and vote on both</p>{% endif %}
+  {% if card.offer_url %}<p class="link-row"><a class="button secondary" href="{{ card.offer_url }}">Revise the Policy and vote on both</a></p>{% endif %}
+  {% if card.law or card.source_topic %}<p class="meta">
+    {% if card.law %}<a href="{% url 'organisation_law_version' board_org card.law.binding card.law.version_number %}">{{ card.law.title }}, version {{ card.law.version_number }}</a>{% endif %}
+    {% if card.law and card.source_topic %} · {% endif %}
+    {% if card.decision %}<a href="{% url 'discussion_result' board_org board_circle card.source_topic card.decision %}">The Board’s vote</a>{% elif card.source_topic %}<a href="{% url 'discussion_topic' board_org board_circle card.source_topic %}">The Policy Suggestion</a>{% endif %}
+  </p>{% endif %}
+  {% if card.accepted_at %}
+    <p class="meta">Version 2 · Accepted by {{ card.author_name }} · {% include "core/components/office_time.html" with stamp=card.accepted_at only %}</p>
+    {% if not history_page %}<details><summary>Version 1 · Original offer</summary>
+      <p>{{ card.original_words }}</p>{% if card.sentence %}<p>{{ card.sentence }}</p><p>Revise the Policy and vote on both</p>{% endif %}
+    </details>{% endif %}
+  {% endif %}
+  {% endwith %}
+  {% if not history_page %}<p class="meta link-row">{% if post.care_card.accepted_at %}<a href="{% url 'discussion_care_version' board_org board_circle topic.thread_uuid post.post_uuid 1 %}">View version 1</a>{% else %}<a href="{% url 'discussion_care_version' board_org board_circle topic.thread_uuid post.post_uuid post.version_number %}">View reply history</a>{% endif %}</p>{% endif %}
+  {% if not post.care_card.enabled %}</details>{% endif %}
+</aside>

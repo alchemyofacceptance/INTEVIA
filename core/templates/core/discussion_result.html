@@ -21,12 +21,24 @@
   {% if ring %}{% include "core/components/vote_ring.html" with ring=ring only %}{% endif %}
   {% if own_answer_card %}<div class="notice {{ own_answer_card.kind }}" id="own-answer" role="status"><p>{{ own_answer_card.text }}</p></div>{% endif %}
 </article>
-{% if result.wording is not None %}<article class="card" aria-labelledby="result-wording">
+{% if settlement %}{% include "core/components/settled_policy.html" with effect=settlement %}
+{% if voted_instrument %}<article class="card" aria-labelledby="result-wording">
+  <h2 id="result-wording">Wording voted on · Version {{ voted_instrument.version }}</h2>
+  <h3>Policy revision · Version {{ voted_instrument.policy_edition }}</h3>
+  {% if voted_instrument.parts is not None %}{% if voted_instrument.policy_title %}<p><strong>{{ voted_instrument.policy_title }}</strong></p>{% endif %}
+  {% include "core/components/law_text.html" with parts=voted_instrument.parts only %}
+  {% else %}<p>The Policy wording voted on is not shown to you.</p>{% endif %}
+  {% if voted_instrument.payment %}<h3>Payment · Version {{ voted_instrument.payment_edition }}</h3>
+  <div class="motion-wording">{{ voted_instrument.payment|linebreaks }}</div>{% endif %}
+</article>{% endif %}
+{% elif result.wording is not None %}<article class="card" aria-labelledby="result-wording">
   <h2 id="result-wording">{{ wording_heading }}{% if result.wording_version_number >= 2 %} · Version {{ result.wording_version_number }}{% endif %}</h2>
   <div class="card motion-wording">{{ result.wording|linebreaks }}</div>
 </article>{% endif %}
 {% if result.adoption_notice %}{% include "core/components/notice.html" with kind="info" message=result.adoption_notice only %}{% endif %}
 {% if result.publication_notice %}{% include "core/components/notice.html" with kind="info" message=result.publication_notice only %}{% endif %}
-{% if no_action %}{% include "core/components/notice.html" with kind="info" message=no_action only %}{% endif %}
+{% if no_action and not settlement %}{% include "core/components/notice.html" with kind="info" message=no_action only %}{% endif %}
+{% if suggest_url %}<div class="discussion-actions">{% include "core/components/button.html" with href=suggest_url label="Suggest a Policy revision" only %}</div>{% endif %}
 {% if topic_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=topic_url variant="secondary" label="Back to Topic" only %}</p>{% endif %}
+{% if office_return %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=office_return.url variant="secondary" label=office_return.label only %}</p>{% endif %}
 {% endblock %}

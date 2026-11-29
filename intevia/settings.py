@@ -182,6 +182,7 @@ INSTALLED_APPS += ["email_foundation"]
 EMAIL_BACKEND = "email_foundation.backend.CaptureBackend"
 INTEVIA_EMAIL_ALLOW_EXTERNAL = False
 INTEVIA_EMAIL_TEMPLATES = ()
+INTEVIA_SUPPORT_ADDRESS = os.environ.get("INTEVIA_SUPPORT_ADDRESS", "support@openintevia.org")
 INTEVIA_EMAIL_OUTBOX_PAGE = False
 INTEVIA_EMAIL_OPERATOR_IDENTITIES = ()
 INTEVIA_EMAIL_BASE_URL = "http://localhost:8000"

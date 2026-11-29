@@ -16,6 +16,7 @@ from core.migrations._clock_conversion import ClockConversionRefused, swap
 from core.models import Circle, CircleStateEvent, ContextualRoleAssignment, LivingOrganismEvent, OrganismMembership
 from src.intevia.services import circle_commands, cq, cq_reads, discussion, discussion_posts, elections
 from tests import committee_support, election_support
+from tests.c500_migration_support import before_c500
 from tests import test_cq_clarity as clarity_support
 from tests import cq_authority_support as boards
 from tests import test_discussion_posts as post_support
@@ -283,6 +284,11 @@ class BoardVotePageTests(TransactionTestCase):
         author_base = executor.loader.project_state(author_edge.dependencies)
         received = installed()
         with transaction.atomic():
+            # The live page reader still needs the C1-500 views. Unwind only the
+            # two later function-swap steps that own the phase and authority bodies.
+            with connection.schema_editor() as editor:
+                for name in ("0128_independent_suggestions", "0126_pair_clarity"):
+                    import_module("core.migrations." + name).uninstall(None, editor)
             executor.unapply_migration(author_base, author_edge)
             self.assertEqual(installed(), chair_head, "At 0117 the Chair rule must still admit the author.")
             executor.unapply_migration(chair_base, chair_edge)
@@ -966,7 +972,7 @@ class ClarityRuleOpeningTests(TransactionTestCase):
         author_edge = executor.loader.get_migration("core", "0118_author_clarity_and_conflict")
         author_base = executor.loader.project_state(author_edge.dependencies)
         received = catalogue()
-        with transaction.atomic():
+        with before_c500():
             executor.unapply_migration(author_base, author_edge)
             self.assertEqual(catalogue(), revised, "The 0117 edge retains the four exact 0116 bodies and its trigger.")
             executor.unapply_migration(state, edge)
@@ -988,7 +994,6 @@ class ClarityRuleOpeningTests(TransactionTestCase):
             self.assertEqual(catalogue(), parent, "Reversing the fresh installation must reproduce the same parent.")
             executor.apply_migration(state, edge)
             self.assertEqual(catalogue(), revised, "Forward again must reproduce the identical catalogue.")
-            transaction.set_rollback(True)
         self.assertEqual(catalogue(), received, "The round trip must leave the received 0118 head intact.")
 
     test_0116_reverses_and_refuses_installed_drift.ISOLATION_FULL_CAPTURE = True
@@ -1920,13 +1925,16 @@ class AuthorClarityAndConflictTests(BoardClarityFixture, TransactionTestCase):
         executor = MigrationExecutor(connection)
         edge = executor.loader.get_migration("core", "0118_author_clarity_and_conflict")
         state = executor.loader.project_state(edge.dependencies)
-        self.assertEqual(catalogue(), current, "Head must contain the five independently pinned 0118 bodies.")
-        with transaction.atomic():
-            executor.unapply_migration(state, edge)
-            self.assertEqual(catalogue(), previous, "Reversal must restore every byte present at 0117.")
-            executor.apply_migration(state, edge)
-            self.assertEqual(catalogue(), current, "Forward must reinstall the five identical 0118 bodies.")
-            transaction.set_rollback(True)
-        self.assertEqual(catalogue(), current, "The witness must leave head intact.")
+        received = catalogue()
+        with before_c500():
+            self.assertEqual(catalogue(), current, "Head must contain the five independently pinned 0118 bodies.")
+            with transaction.atomic():
+                executor.unapply_migration(state, edge)
+                self.assertEqual(catalogue(), previous, "Reversal must restore every byte present at 0117.")
+                executor.apply_migration(state, edge)
+                self.assertEqual(catalogue(), current, "Forward must reinstall the five identical 0118 bodies.")
+                transaction.set_rollback(True)
+            self.assertEqual(catalogue(), current, "The witness must leave head intact.")
+        self.assertEqual(catalogue(), received, "Restore the five bodies installed at the received head.")
 
     test_0118_reverses_to_the_five_exact_0117_bodies.ISOLATION_FULL_CAPTURE = True

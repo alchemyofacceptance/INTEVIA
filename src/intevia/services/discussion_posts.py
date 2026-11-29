@@ -35,6 +35,14 @@ def _command(*, credential, organism_uuid, category_uuid, thread_uuid, request_u
             stamp = disc._rows("SELECT public.intevia_clock_statement() AS stamp")[0]["stamp"]
             result = disc._rows("SELECT public.discp_execute(%s::jsonb,%s,%s,%s,%s) AS result",
                                [json.dumps(payload), markdown, actor.pk, actor.access_epoch, stamp])[0]["result"]
+            # Inspect the chosen version only after the native writer admits this command.
+            # A CARE quotation refuses the whole transaction, including the human post.
+            if fields.get("quote") and disc._rows("""
+                SELECT 1 FROM public.core_discpostversion v
+                JOIN public.core_discpostact a ON a.act_uuid=v.act_uuid
+                WHERE v.version_uuid=%s AND a.authority_source->>'kind'='CARE_GUIDANCE'
+            """, [fields["quote"]]):
+                raise disc.DiscussionRefused(code="DISC_QUOTE")
             receipt = {key: UUID(value) if value is not None else None for key, value in result.items()}
             if operation == "EDIT" and _edited_during_clarity(receipt):
                 receipt["clarity_notice"] = "The wording has changed. An eligible author stays clear. Other members can respond to the new wording."

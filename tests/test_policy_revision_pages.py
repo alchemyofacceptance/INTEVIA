@@ -28,9 +28,9 @@ def hidden_fields(response):
             for node in page.select("input", within=form, type="hidden")}
 
 
-def board_result(case, *, publication=False, first_text=FIRST_TEXT):
+def board_result(case, *, publication=False, first_text=FIRST_TEXT, board_size=3):
     """Adopt v1 before Board activation, then settle one real, Clarity-off motion."""
-    owner, scope, trustees, board = boards.ordinary(3, board=True)
+    owner, scope, trustees, board = boards.ordinary(board_size, board=True)
     founder, officer = trustees[:2]
     ref = "repair-duties-" + uuid4().hex
     first, binding, adopted = a1_adopt_policy(owner, founder, ref, first_text)
@@ -61,79 +61,67 @@ def board_result(case, *, publication=False, first_text=FIRST_TEXT):
 class PolicyRevisionTests(TransactionTestCase):
     """Each witness uses the shortest lawful route to the particular state it exercises."""
 
-    def test_revision_replays_once_and_requires_reviewed_head(self):
-        """L03. Valid signed save, one canonical payment citation, exact replay and stale refusal."""
-        org, writer, first, binding, ref, link, result = board_result(self)
+    def test_legacy_save_resolves_only_the_existing_exact_receipt(self):
+        """L03. A signed pre-cutover request may recover its draft, never create one."""
+        from uuid import UUID
+        from django.core import signing
+        from django.test import RequestFactory
+        from core.discussion_forms import FORM_SALT, issue_form
+
+        owner, writer, first, binding, ref, link, result = board_result(self)
+        org = owner.organism_id
+        scope = dict(credential=writer.credential, organism_uuid=org)
         client = signed_in(writer)
-        scope = dict(credential=writer.credential, organism_uuid=org.organism_id)
-        url = reverse("policy_revise", args=(org.organism_id, binding, 1))
-        destination = reverse("policy_draft_receipt", args=(org.organism_id, ref, 2))
-        old_forms = []
-        for _ in range(2):
-            page = client.get(url)
-            self.assertContains(page, "Draft the next version")
-            review = client.post(url, hidden_fields(page) | dict(action="review", payment=link, text_0=SECOND_TEXT))
-            self.assertContains(review, PAYMENT)
-            self.assertContains(review, "Board of Trustees")
-            old_forms.append(hidden_fields(review) | dict(action="save", text_0=SECOND_TEXT))
+        old = reverse("policy_revise", args=(org, binding, 1))
+        request = RequestFactory().get(old)
+        request.user, request.session = writer.credential, client.session
+        signed = issue_form(request, "revise_policy", org, binding, thread=1, confirmation={
+            "predecessor": first.pk, "authors": [str(writer.identity_id)], "reference": ref, "payment": link})
+        submit = dict(review=signed, action="save", text_0=SECOND_TEXT)
+        target = reverse("policy_suggestion", args=(org,)) + "?policy=" + str(binding)
+        self.assertRedirects(client.get(old), target, fetch_redirect_response=False)
+        self.assertNotContains(client.get(target), 'name="payment"')
         versions = LibraryResourceVersion.objects.filter(resource=first.resource)
-        self.assertEqual(versions.count(), 1, "Reviewing a decision or opening another form must not make a draft.")
-        missing = client.post(url, old_forms[0] | {"text_0": "   "})
-        self.assertContains(missing, "Correct the form below and submit it again.", status_code=400)
-        self.assertContains(missing, "Save draft", status_code=400)
-        self.assertEqual(versions.count(), 1)
-        for _ in range(2):
-            saved = client.post(url, old_forms[0])
-            self.assertEqual((saved.status_code, saved.get("Location")), (303, destination),
-                             "The save and its identical replay must both reach the same draft receipt.")
-        second = versions.get(version_number=2)
-        self.assertEqual(second.predecessor_id, first.pk)
-        self.assertEqual(second.content, f"[#approval] {SECOND_TEXT}\n[#payment-result] {result}")
-        self.assertContains(client.get(destination), "Version 2 is a draft. Version 1 still governs.")
-        stale = client.post(url, old_forms[1])
-        self.assertContains(stale, "newer version than the one you reviewed", status_code=409)
-        self.assertContains(stale, "Review the Policy", status_code=409)
+        refused = client.post(old, submit)
+        self.assertContains(refused, "This revision form has been retired.", status_code=409)
+        self.assertEqual(versions.count(), 1, "A signed but unspent save must stay read-only.")
+        # Create the exact pre-cutover service evidence, independent of the retired page.
+        second = library_policy.draft_policy(**scope, resource_reference=ref,
+            content=f"[#approval] {SECOND_TEXT}\n[#payment-result] {result}", authors=[writer.identity_id],
+            predecessor_version_id=first.pk, request_uuid=UUID(signing.loads(signed, salt=FORM_SALT)["request"]))
+        receipt = reverse("policy_draft_receipt", args=(org, ref, 2))
+        self.assertRedirects(client.post(old, submit), receipt, status_code=303, fetch_redirect_response=False)
+        self.assertContains(client.get(receipt), "Version 2 is a draft. Version 1 still governs.")
+        self.assertEqual(client.post(old, submit | {"text_0": "Other words"}).status_code, 409)
         with self.assertRaises(library_policy.PolicyRefused) as denied:
             library_policy.draft_policy(**scope, resource_reference=ref, content=SECOND_TEXT, authors=[writer.identity_id],
                 predecessor_version_id=first.pk, request_uuid=uuid4())
-        self.assertEqual(denied.exception.code, "LIB_STALE_HEAD", "The storage-facing writer also rejects the old predecessor.")
-        self.assertEqual(versions.count(), 2, "A stale or replayed save must not create a third version.")
-        current, status = library_laws.our_law_version(**scope, binding=binding, version_number=1)
-        self.assertEqual((status, current["content"]), ("In force now", FIRST_TEXT))
+        self.assertEqual(denied.exception.code, "LIB_STALE_HEAD")
+        self.assertEqual(versions.count(), 2)
+        law, status = library_laws.our_law_version(**scope, binding=binding, version_number=1)
+        self.assertEqual((status, law["content"], second.predecessor_id), ("In force now", FIRST_TEXT, first.pk))
 
-    def test_only_effective_reviser_gets_the_form(self):
-        """L03-owner. A member can read the same law without gaining the reviser's form or POST."""
-        org, writer = laws.ordinary_birth()
-        member = laws.add_member(org)
-        ref = "local-policy-" + uuid4().hex
-        first, binding, adopted = a1_adopt_policy(org, writer, ref, FIRST_TEXT)
-        self.assertEqual(adopted.status, "ADOPT")
-        url = reverse("policy_revise", args=(org.organism_id, binding, 1))
-        detail = reverse("organisation_law_version", args=(org.organism_id, binding, 1))
-        permitted, ordinary = signed_in(writer), signed_in(member)
-        self.assertContains(permitted.get(detail), f'href="{url}"')
-        signed = hidden_fields(permitted.get(url))
-        denied = ordinary.get(url)
-        self.assertEqual(denied.status_code, 404, "An ordinary member must not open the revision form directly.")
-        self.assertNotContains(ordinary.get(detail), "Revise this Policy")
-        for response in (ordinary.post(url, signed), ordinary.get(reverse("policy_revise", args=(org.organism_id, uuid4(), 1))),
-                         permitted.post(reverse("policy_revise", args=(org.organism_id, binding, 2)), signed)):
-            self.assertContains(response, "This page is unavailable to you.", status_code=404)
-            self.assertNotContains(response, FIRST_TEXT, status_code=404)
+    def test_old_bookmark_keeps_unseated_reader_out(self):
+        owner, writer, first, binding, _, _, _ = board_result(self)
+        member = laws.add_member(owner)
+        client = signed_in(member)
+        old = reverse("policy_revise", args=(owner.organism_id, binding, 1))
+        self.assertNotContains(client.get(reverse("organisation_law_version", args=(owner.organism_id, binding, 1))),
+                               "Suggest a Policy revision")
+        for reply in (client.get(old), client.post(old, {"action": "save"}),
+                      client.get(reverse("policy_revise", args=(owner.organism_id, uuid4(), 1)))):
+            self.assertContains(reply, "This page is unavailable to you.", status_code=404)
         self.assertEqual(LibraryResourceVersion.objects.filter(resource=first.resource).count(), 1)
 
-    def test_attached_result_cannot_supply_a_payment_citation(self):
-        """L03-pay. Even a qualified, independently visible publication cannot be cited as the payment."""
-        org, writer, first, binding, _, link, _ = board_result(self, publication=True)
-        client = signed_in(writer)
-        self.assertContains(client.get(link), "Publish the other Policy.")
-        url = reverse("policy_revise", args=(org.organism_id, binding, 1))
-        fields = hidden_fields(client.get(url)) | dict(action="review", text_0=SECOND_TEXT)
-        page = client.post(url, fields | {"payment": link})
-        self.assertEqual(page.status_code, 404, "An attached Board result must not become a reviewed payment citation.")
-        self.assertContains(page, "This page is unavailable to you.", status_code=404)
-        foreign = link.replace(str(org.organism_id), str(uuid4()))
-        self.assertContains(client.post(url, fields | {"payment": foreign}), "This page is unavailable to you.", status_code=404)
+    def test_attached_result_cannot_supply_a_historical_payment_citation(self):
+        from django.urls import resolve
+        from src.intevia.services import discussion, policy_work
+
+        owner, writer, first, _, _, link, result = board_result(self, publication=True)
+        self.assertContains(signed_in(writer).get(link), "Publish the other Policy.")
+        where = resolve(link).kwargs
+        with self.assertRaises(discussion.DiscussionUnavailable):
+            policy_work.payment_citation(writer.credential, owner.organism_id, where["circle"], where["thread"], result)
         self.assertEqual(LibraryResourceVersion.objects.filter(resource=first.resource).count(), 1)
 
     def test_drafter_explicit_declaration_and_private_receipt(self):
@@ -265,19 +253,16 @@ class PolicyRevisionTests(TransactionTestCase):
             self, first_text=heading + FIRST_TEXT)
         org = owner.organism_id
         client = signed_in(writer)
-        revise = reverse("policy_revise", args=(org, binding, 1))
+        revise = reverse("policy_suggestion", args=(org,)) + "?policy=" + str(binding)
         form = client.get(revise)
-        self.assertContains(form, "Draft the next version")
         fields = Markup(form.content.decode()).select("textarea")
         self.assertEqual([f["text"] for f in fields], [FIRST_TEXT.split("] ", 1)[1]],
                          "The stored title must never be an editable Wording field.")
-        entry = {fields[0]["attrs"]["name"]: SECOND_TEXT}
-        review = client.post(revise, hidden_fields(form) | entry | dict(action="review", payment=payment))
-        saved = client.post(revise, hidden_fields(review) | entry | dict(action="save"))
-        receipt_url = reverse("policy_draft_receipt", args=(org, ref, 2))
-        self.assertEqual((saved.status_code, saved.get("Location")), (303, receipt_url))
-        second = LibraryResourceVersion.objects.get(resource=first.resource, version_number=2)
+        # The historical receipt and vote consumers still read an actual private LIBRARY draft.
         expected = heading + "[#approval] " + SECOND_TEXT + "\n[#payment-result] " + str(result_id)
+        second = library_policy.draft_policy(credential=writer.credential, organism_uuid=org, resource_reference=ref,
+            content=expected, authors=[writer.identity_id], predecessor_version_id=first.pk, request_uuid=uuid4())
+        receipt_url = reverse("policy_draft_receipt", args=(org, ref, 2))
         self.assertEqual(second.content.encode("utf-8"), expected.encode("utf-8"))
 
         def clause_lines(response):

@@ -11,7 +11,7 @@ from uuid import UUID, uuid4, uuid5
 
 from django.db import IntegrityError, connections, transaction
 
-from src.intevia.services import cq_reads
+from src.intevia.services import care_discussion, cq_reads
 from src.intevia.services import discussion as disc
 from src.intevia.services import timed_events_handoff as handoff
 
@@ -41,6 +41,8 @@ ELECTION_METHOD_MESSAGES = {
 
 
 MESSAGES = {
+    "C500_RECOVERY": disc.MESSAGES["C500_RECOVERY"],
+    "C500_ENDED": disc.MESSAGES["C500_ENDED"],
     'CMT_FORM': 'This Circle needs an adopted forming Policy or Bylaw and its exact terms of reference. Put the complete mandate to the competent body.',
     'CMT_AUTH': 'Put this act to the body named in the forming law.',
     'CMT_STALE': 'The committee’s mandate has changed. Review the current version before putting this change forward.',
@@ -126,6 +128,8 @@ MESSAGES = {
     "CQ_RESTORE_ROSTER": "An existing Board place has no award under this restoration decision. The Board remains inactive. Review the place and its original term. Your LO Coordinator(s) can help reconcile its governing record.",
     "CQ_RESTORE_TERM": "This restoration election needs a term stated in the cited provision. The seat has not been filled. Check the term in the constitution. The LO Coordinator(s) can help locate the governing version.",
     "CQ_STAND_DOWN_DATE": "Choose stand-down at the result. A separately dated stand-down is not yet available.",
+    "C500_NOMINATION": ("Someone is being considered for this office. The proposed change affects the clause used for that nomination. "
+                        "The Board can reconsider the change when the nomination is settled."),
     "CQ_ATTACHMENT": "This board cannot carry out this exact proposal. Check the body, version and current law.",
     "CQ_SUGGESTION": "Only a Suggestion can be put forward for CQ.",
     "CQ_EXISTS": "This Suggestion already has a CQ journey.",
@@ -268,7 +272,7 @@ def _encoded(args, operation):
 
 def _execute(actor, owner, board, thread, operation, key, args, received):
     encoded = _encoded(args, operation)
-    return disc._rows(
+    act = disc._rows(
         """SELECT public.cq_execute(%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s) AS act""",
         [
             owner,
@@ -282,6 +286,8 @@ def _execute(actor, owner, board, thread, operation, key, args, received):
             received,
         ],
     )[0]["act"]
+    care_discussion.after_vote_write(operation, act)
+    return act
 
 
 # The acts a rule makes on a thread when a deadline has passed, and nothing else.
@@ -311,7 +317,9 @@ def record_rule_act(*, alias, actor, organism_uuid, board_uuid, thread_uuid, ope
             "SELECT public.cq_execute(%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s)",
             [organism_uuid, board_uuid, thread_uuid, operation, key, encoded, actor.pk, actor.access_epoch, received],
         )
-        return cursor.fetchone()[0]
+        act = cursor.fetchone()[0]
+    care_discussion.after_vote_write(operation, act, using=alias)
+    return act
 
 
 def _admit_settings(key, actor, fields, owner):
@@ -587,6 +595,7 @@ def catch_up(*, credential):
               WHERE ((h.phase='PREPARATION' AND h.deadline<=public.intevia_clock_statement())
                  OR (h.phase='CLARITY' AND h.response_deadline<=public.intevia_clock_statement())
                  OR (h.phase='VOTING' AND public.cq_can_settle(h.act_uuid,public.intevia_clock_statement())))
+              AND (NOT public.c500_governed_topic(h.thread_uuid) OR public.c500_recovery_state(lo.id)='OPEN')
               AND public.disc_member_state(lo.id,m.identity_id,public.intevia_clock_statement())='ACTIVE'
               ORDER BY lo.organism_id,h.thread_uuid""",
                 [actor.pk],
@@ -615,6 +624,7 @@ def catch_up(*, credential):
                     AND h.act_uuid=%s AND ((h.phase='PREPARATION' AND h.deadline<=public.intevia_clock_statement())
                       OR (h.phase='CLARITY' AND h.response_deadline<=public.intevia_clock_statement())
                  OR (h.phase='VOTING' AND public.cq_can_settle(h.act_uuid,public.intevia_clock_statement())))
+                    AND (NOT public.c500_governed_topic(h.thread_uuid) OR public.c500_recovery_state(h.organism_id)='OPEN')
                     AND public.disc_member_state(h.organism_id,%s,public.intevia_clock_statement())='ACTIVE'""",
                     [item["thread_uuid"], item["act_uuid"], actor.pk],
                 )
@@ -640,6 +650,7 @@ def catch_up(*, credential):
                         raise
                     if act is not None:
                         changed = True
+        care_discussion.retry_after_catch_up(actor)
         return "Due work recorded." if changed else "Nothing is due."
     except IntegrityError as exc:
         translate_refusal(exc)
@@ -741,7 +752,7 @@ def phase(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
         board = cq_reads._scope(actor, organism_uuid, circle_uuid, thread_uuid)
         rows = disc._rows(
             """SELECT h.phase,h.deadline,h.response_deadline,
-          CASE WHEN h.phase IN ('PREPARATION','CLARITY') THEN first.version_uuid ELSE (a.facts->>'version')::uuid END AS version,
+          CASE WHEN h.phase IN ('PREPARATION','CLARITY') THEN coalesce(public.c500_pair_at(h.thread_uuid),first.version_uuid) ELSE (a.facts->>'version')::uuid END AS version,
           a.facts->'prepared' AS prepared, CASE WHEN %s THEN a.facts->'required' END AS required,
           CASE WHEN %s THEN jsonb_array_length(a.facts->'confirmed') END AS confirmations,
           a.effective_at, a.recorded_at FROM public.cq_phases h JOIN public.core_cqact a USING(act_uuid)
@@ -808,7 +819,7 @@ def _preparation_preview(board, thread, actor, owner):
                     AND i.operation='INITIATE'
                WHERE b.board_uuid=%s AND t.thread_uuid=%s
            ), destination AS (
-               SELECT facts->>'version' AS version,days,
+               SELECT coalesce(facts->>'pair',facts->>'version') AS version,days,
                  CASE WHEN facts->>'phase'='CLARITY' THEN 'CLARITY'
                       WHEN facts->>'rule_open' IS DISTINCT FROM 'true' THEN NULL
                       WHEN EXISTS (
@@ -836,7 +847,7 @@ def confirm_prepared(*, confirmation, **scope):
     """
     receipt = mark_prepared(**scope)
     rows = disc._rows(
-        """SELECT p.facts->>'version' AS version,
+        """SELECT coalesce(p.facts->>'pair',p.facts->>'version') AS version,
                   CASE WHEN p.facts->>'phase'='CLARITY' THEN 'CLARITY'
                        WHEN child.operation='OPEN_VOTE' THEN 'VOTING'
                        WHEN child.operation='NO_BALLOT' THEN child.facts#>>'{count,kind}' END AS destination,
@@ -895,8 +906,8 @@ def check_clarity_action(*, credential, organism_uuid, circle_uuid, thread_uuid,
         """SELECT EXISTS (SELECT FROM public.core_cqact a WHERE a.act_uuid=%s AND a.operation=%s
                           AND a.actor_id=%s AND a.actor_epoch=%s AND a.board_uuid=h.board_uuid
                           AND a.thread_uuid=h.thread_uuid AND a.organism_id=h.organism_id) AS replay,
-                  h.phase='CLARITY' AND h.act_uuid=%s AND p.version_uuid=%s AS current_form,
-                  p.author_id=%s AS is_author,
+                  h.phase='CLARITY' AND h.act_uuid=%s AND coalesce(public.c500_pair_at(h.thread_uuid),p.version_uuid)=%s AS current_form,
+                  public.c500_independent_proposer(h.thread_uuid,p.author_id)=%s AS is_author,
                   EXISTS (SELECT FROM jsonb_array_elements(public.cq_roster(h.board_uuid,h.thread_uuid,
                              public.intevia_clock_statement())) m WHERE (m->>'person')::bigint=%s) AS eligible
            FROM public.cq_phases h
@@ -917,9 +928,9 @@ def _clarity_responses(board, thread, actor, row):
     """Project totals for the live wording and reader-specific response permissions."""
     at = row["read_at"]
     counts = disc._rows(
-        """SELECT first.version_uuid, count(m.entry)::int AS eligible,
+        """SELECT coalesce(public.c500_pair_at(first.thread_uuid),first.version_uuid) AS version_uuid, count(m.entry)::int AS eligible,
                   count(m.entry) FILTER (
-                      WHERE (m.entry->>'person')::bigint=first.author_id OR last.is_clear
+                      WHERE (public.c500_pair_at(first.thread_uuid) IS NULL AND (m.entry->>'person')::bigint=first.author_id) OR last.is_clear
                   )::int AS confirmed,
                   coalesce(bool_or(last.is_clear) FILTER (WHERE (m.entry->>'person')::bigint=%s),
                            false) AS own_clear,
@@ -928,7 +939,7 @@ def _clarity_responses(board, thread, actor, row):
            JOIN public.discp_posts first ON first.thread_uuid=h.thread_uuid AND first.post_number=1
            LEFT JOIN LATERAL jsonb_array_elements(public.cq_roster(h.board_uuid,h.thread_uuid,%s)) m(entry) ON true
            LEFT JOIN LATERAL (
-               SELECT a.operation='CONFIRM' AND a.facts->>'version'=first.version_uuid::text AS is_clear
+               SELECT a.operation='CONFIRM' AND coalesce(a.facts->>'pair',a.facts->>'version')=coalesce(public.c500_pair_at(h.thread_uuid),first.version_uuid)::text AS is_clear
                FROM public.core_cqact a WHERE a.thread_uuid=h.thread_uuid
                  AND a.facts->'member'=m.entry AND a.operation IN ('CONFIRM','QUESTION')
                  AND a.effective_at<=least(h.deadline,%s)
@@ -936,7 +947,7 @@ def _clarity_responses(board, thread, actor, row):
            ) last ON true
            WHERE h.organism_id=%s AND h.board_uuid=%s AND h.thread_uuid=%s AND h.phase='CLARITY'
              AND NOT first.author_hidden AND NOT first.coordinator_hidden
-           GROUP BY first.version_uuid""",
+           GROUP BY first.thread_uuid,first.version_uuid""",
         [actor.pk, actor.pk, at, at,
          board["organism_id"], board["board_uuid"], thread],
     )
@@ -944,7 +955,8 @@ def _clarity_responses(board, thread, actor, row):
         return {}
     count = counts[0]
     version = count.pop("version_uuid")
-    own_clear = count.pop("own_clear") and not row["is_author"]
+    pair = row.get("attachment_kind") == "BUNDLED_BALLOT"
+    own_clear = count.pop("own_clear") and (pair or not row["is_author"])
     in_roster = count.pop("in_roster")
     # Use the real writer predicates. The basis here is only for the read probe.
     actions = []
@@ -960,7 +972,7 @@ def _clarity_responses(board, thread, actor, row):
     if count["confirmed"] == count["eligible"] and count["eligible"] >= 3 and at < row["response_deadline"]:
         result["stepped_out"] = True
         result["can_proceed"] = "PROCEED" in actions
-    if not row["is_author"] and at < row["deadline"]:
+    if (pair or not row["is_author"]) and at < row["deadline"]:
         for operation in ("CONFIRM", "QUESTION"):
             if _vote_command_allowed(board, thread, actor, operation, {"version": str(version)}, at):
                 result[operation.lower() + "_version"] = version
@@ -1010,6 +1022,8 @@ def _open_ballot(board, thread, actor, row):
         """SELECT (o.facts->>'attempt')::int AS attempt,
                   coalesce((o.facts->'rules'->>'abstention')::boolean,false) AS abstention,
                   c.eligible, c.answered,
+                  CASE WHEN public.c500_governed_topic(o.thread_uuid) THEN public.c500_recovery_state(o.organism_id) END AS recovery,
+                  EXISTS(SELECT FROM public.c500_pause_window(o)) AS resumed,
                   (o.facts->'rules')-'provisions'-'applied_provisions' AS rule,
                   (public.cq_count_decision(o.facts->'rules',c.eligible,0,0,0)->>'required')::int AS required,
                   CASE WHEN %s THEN (SELECT a.request->>'choice' FROM public.core_cqact a
@@ -1035,9 +1049,14 @@ def _open_ballot(board, thread, actor, row):
               # part by that rule for the electorate as it stands, counted by the engine's own function.
               # Neither is personal, and neither is read from today's settings.
               "rule": facts["rule"], "required": facts["required"]}
+    ballot["recovery"] = facts.get("recovery")
+    ballot["resumed"] = bool(facts.get("resumed"))
     if row["clarity_reader"]:
         # Only an active or probationary member receives their own state, as with their own conflict.
-        refusal = _answer_refusal(board, thread, actor, row["ballot_uuid"], at)
+        if ballot["recovery"] in {"PAUSED", "ENDED"} or ballot["resumed"]:
+            refusal = "CQ_VOTE_CLOSED"
+        else:
+            refusal = _answer_refusal(board, thread, actor, row["ballot_uuid"], at)
         ballot.update(own_answer=facts["own_answer"], may_answer=refusal is None, answer_refusal=refusal)
     return ballot
 
@@ -1100,13 +1119,26 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
     if not board["thread_audience"]:
         return None
     rows = disc._rows(
-        """SELECT opening.version_uuid, opening.author_id=%s AS is_author, initiated.act_uuid, v.version_number, body.markdown,
+        """SELECT opening.version_uuid, public.c500_independent_proposer(t.thread_uuid,opening.author_id)=%s AS is_author, initiated.act_uuid, v.version_number,
+                  coalesce((SELECT i.wording FROM public.c500_independent_words i
+                    WHERE i.child=t.thread_uuid AND i.purpose='PAYMENT'),body.markdown) AS markdown,
+                  (SELECT i.purpose FROM public.c500_independent_words i WHERE i.child=t.thread_uuid) AS independent_purpose,
+                  (SELECT ms.mandate::text FROM public.c500_mandate_source ms
+                     WHERE ms.thread_uuid=t.thread_uuid AND ms.board_uuid=b.board_uuid) AS typed_mandate,
                   initiated.request ? 'attachment' AS attached,
                   initiated.request->'attachment'->>'kind' AS attachment_kind,
                   policy.instrument->>'kind' AS policy_kind,
                   policy.instrument#>>'{spec,resource}' AS policy_reference,
                   policy.instrument#>>'{spec,version}' AS policy_version,
                   policy.instrument->>'text' AS instrument_text,
+                  coalesce((SELECT i.wording FROM public.c500_independent_words i WHERE i.child=t.thread_uuid
+                    AND i.purpose='POLICY' AND state.phase IN ('PREPARATION','CLARITY','VOTING')
+                    AND initiated.request#>>'{attachment,kind}'='PUBLISH_AND_ADOPT_POLICY'),
+                  (SELECT h.wording FROM public.core_policyproposalstart ps
+                   JOIN public.core_heldpolicyproposal h ON h.request_uuid=ps.proposal_id
+                   WHERE ps.thread_uuid=t.thread_uuid AND h.board_uuid=b.board_uuid
+                     AND initiated.request#>>'{attachment,kind}'='PUBLISH_AND_ADOPT_POLICY'
+                     AND state.phase IN ('PREPARATION','CLARITY','VOTING'))) AS held_words,
                   state.act_uuid AS clarity_window, state.phase, state.deadline, state.response_deadline,
                   public.intevia_clock_statement() AS read_at, head.effective_at,
                   (head.facts->>'closed_at')::timestamptz AS closed_at,
@@ -1152,6 +1184,20 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
         return None
     row = rows[0]
     panel = {}
+    if row.get("independent_purpose"):
+        panel["independent_purpose"] = row["independent_purpose"]
+    if row["act_uuid"] and row.get("typed_mandate"):
+        panel["typed_kind"] = row["attachment_kind"]
+        if row["phase"] in {"PREPARATION", "CLARITY", "VOTING"} and row["clarity_reader"]:
+            impact, = disc._rows("""SELECT bool_or(i.checks_chair) AS chair, bool_or(i.checks_work) AS work
+                FROM public.c500_mandate_source m JOIN public.core_discboard admitted USING(board_uuid)
+                CROSS JOIN LATERAL public.c500_claim_plan(m.thread_uuid,m.mandate) proof
+                CROSS JOIN LATERAL public.c500_committee_impacts(m.binding_id,proof->>'wording',%s,%s) i
+                WHERE m.board_uuid=%s AND m.thread_uuid=%s AND public.disc_board_place_ok(m.organism_id,admitted.circle_id,%s,%s)""",
+                [row["read_at"],row["read_at"],board["board_uuid"],thread_uuid,actor.pk,row["read_at"]])
+            panel["committee_impact"] = impact
+        if row.get("held_words") is not None:
+            panel["held_words"] = row["held_words"]
     if row["act_uuid"]:
         panel.update({name: row[name] for name in (
             "phase", "deadline", "response_deadline", "read_at", "effective_at", "closed_at",
@@ -1185,7 +1231,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
             ballot = _open_ballot(board, thread_uuid, actor, row)
             if ballot is not None:
                 panel["ballot"] = ballot
-                if row["read_at"] >= row["deadline"]:
+                if (ballot.get("resumed") or row["read_at"] >= row["deadline"]) and ballot.get("recovery") not in {"PAUSED", "ENDED"}:
                     # Past its deadline with no result. Only an active member's catch-up would record it.
                     active = disc._rows(
                         "SELECT public.disc_member_state(%s,%s,%s)='ACTIVE' AS active",
@@ -1206,7 +1252,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                 panel["decided_own_answer"] = own[0]["choice"]
         panel["body_kind"] = row["body_kind"]
         panel["election"] = row["attachment_kind"] == "ELECTION"
-        if row["phase"] != "PREPARATION" or (row["attached"] and not row["policy_kind"]):
+        if row["phase"] != "PREPARATION" or (row["attached"] and not row["policy_kind"] and not row["typed_mandate"]):
             return panel
         op, args = "PREPARED", {}
     else:
@@ -1237,7 +1283,9 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
     panel["operation"] = op
     if op == "INITIATE":
         panel["opening_version"] = row["version_uuid"]
-        if include_publications and row["is_author"]:
+        if row.get("typed_mandate"):
+            panel["typed_mandate"] = json.loads(row["typed_mandate"])
+        elif include_publications and row["is_author"]:
             from src.intevia.services import policy_adoption, policy_publication
             eligible = policy_publication.choices(organism_uuid, board, actor, row["read_at"])
             if eligible is not None:

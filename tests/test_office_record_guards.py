@@ -515,27 +515,48 @@ class OfficeRecordGuardTests(TransactionTestCase):
         self.assertEqual(([key for key, _ in before["core_careassistancesettingact"]],
                           [key for key, _ in before["core_careofficeobservation"]]), ([switch], [observation]),
                          "Both detail rows must exist before testing their protection.")
+        observation_group = (
+            "core_careofficeobservation", "core_c500guidance", "core_c500bundle",
+            "core_c500edition", "core_c500division", "core_c500paymentapproval",
+        )
+        setting_group = ("core_careassistancesettingact", *observation_group)
         with connection.cursor() as cur:
+            for group in (observation_group, setting_group):
+                cur.execute("""WITH RECURSIVE dependents(rel) AS (
+                                   SELECT %s::regclass::oid
+                                   UNION
+                                   SELECT fk.conrelid FROM pg_constraint fk
+                                   JOIN dependents d ON d.rel=fk.confrelid WHERE fk.contype='f'
+                               )
+                               SELECT ns.nspname || '.' || c.relname FROM dependents d
+                               JOIN pg_class c ON c.oid=d.rel JOIN pg_namespace ns ON ns.oid=c.relnamespace""",
+                            ["public." + group[0]])
+                actual = {row[0] for row in cur.fetchall()}
+                fixed = {"public." + table for table in group}
+                self.assertSetEqual(fixed, actual, f"The fixed TRUNCATE group for {group[0]} must match its "
+                                    f"foreign keys. Missing {sorted(actual-fixed)}, extra {sorted(fixed-actual)}.")
             cur.execute("""SELECT c.relname,t.tgname,t.tgenabled,t.tgtype
                              FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
-                            WHERE c.oid IN ('public.core_careassistancesettingact'::regclass,
-                                            'public.core_careofficeobservation'::regclass)
+                             JOIN pg_namespace ns ON ns.oid=c.relnamespace
+                            WHERE ns.nspname='public' AND c.relname=ANY(%s)
                               AND t.tgfoid='public.s015_refuse_row_mutation()'::regprocedure
-                              AND (t.tgtype & 32) <> 0 AND NOT t.tgisinternal""")
-            self.assertEqual(set(cur.fetchall()), {
+                              AND (t.tgtype & 32) <> 0 AND NOT t.tgisinternal""", [list(setting_group)])
+            expected = {(table, "c500_keep_all", "O", 34) for table in observation_group[1:]}
+            expected.update({
                 ("core_careassistancesettingact", "s015_care_setting_no_truncate", "O", 34),
                 ("core_careofficeobservation", "s015_care_observation_no_truncate", "O", 34),
-            }, "Both tables must independently own an enabled, statement-level BEFORE TRUNCATE guardian.")
-        # The observation FK references the setting table. Truncate its whole FK group explicitly
-        # so a RESTRICT error cannot masquerade as the setting's BEFORE TRUNCATE guardian.
+            })
+            self.assertSetEqual(set(cur.fetchall()), expected,
+                                "Each table in the fixed group must own its enabled BEFORE TRUNCATE guardian.")
+        # Execute only the reviewed fixed lists, independently of the catalogue above.
         for label, query, args in (
             ("observation UPDATE", "UPDATE public.core_careofficeobservation SET sentence=%s WHERE event_uuid=%s",
              ["A changed observation.", observation]),
             ("setting UPDATE", "UPDATE public.core_careassistancesettingact SET enabled=NOT enabled WHERE act_uuid=%s", [switch]),
             ("observation DELETE", "DELETE FROM public.core_careofficeobservation WHERE event_uuid=%s", [observation]),
             ("setting DELETE", "DELETE FROM public.core_careassistancesettingact WHERE act_uuid=%s", [switch]),
-            ("observation TRUNCATE", "TRUNCATE public.core_careofficeobservation", []),
-            ("setting TRUNCATE", "TRUNCATE public.core_careassistancesettingact, public.core_careofficeobservation", []),
+            ("observation TRUNCATE", "TRUNCATE " + ", ".join("public." + table for table in observation_group), []),
+            ("setting TRUNCATE", "TRUNCATE " + ", ".join("public." + table for table in setting_group), []),
         ):
             with self.subTest(operation=label):
                 # Observe a successful mutation before restoring the fixture. An incidental SQL error cannot pass.
@@ -561,6 +582,8 @@ class OfficeRecordGuardTests(TransactionTestCase):
             initial = care_schema()
             # Rehearse 0111 against its own writer and gateway. The enclosing
             # rollback restores 0113, including its seed and its definitions.
+            import_module("core.migrations.0139_care_offer_uptake").uninstall(None, editor)
+            import_module("core.migrations.0138_care_discussion_guidance").uninstall(None, editor)
             import_module("core.migrations.0113_care_system_account").uninstall(None, editor)
             for direction in ("reverse", "forward"):
                 if direction == "forward":
@@ -644,6 +667,16 @@ class CareRequesterMigrationTests(TransactionTestCase):
             transaction.set_rollback(True)
 
     def test_legacy_observation_survives_upgrade_and_reverse(self):
+        # This test commits its descent. Restore 0113 before reapplying its later writer.
+        guidance = import_module("core.migrations.0138_care_discussion_guidance")
+        def run_guidance(operation):
+            with connection.schema_editor(atomic=True) as editor:
+                operation(None, editor)
+        uptake = import_module("core.migrations.0139_care_offer_uptake")
+        run_guidance(uptake.uninstall)
+        self.addCleanup(run_guidance, uptake.install)
+        run_guidance(guidance.uninstall)
+        self.addCleanup(run_guidance, guidance.install)
         self.step(False)
         # Restore the received edge even if the legacy fixture or an assertion fails.
         self.addCleanup(self.restore_head)

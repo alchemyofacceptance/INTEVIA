@@ -2,7 +2,7 @@
   {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
   <label>Quote an earlier post (optional)
     <select name="quote"><option value="">No quotation</option>
-    {% for post in posts %}{% if post.version_uuid and post.markdown != None %}
+    {% for post in posts %}{% if post.version_uuid and not post.care_guidance and post.markdown != None %}
       <option value="{{ post.version_uuid }}"{% if post.version_uuid|stringformat:"s" == entered.quote %} selected{% endif %}>{% if post.post_number == 1 %}Opening post{% else %}Post {{ post.post_number }}{% endif %}{% if post.version_number >= 2 %} · Version {{ post.version_number }}{% endif %}</option>
     {% endif %}{% endfor %}</select>
   </label>

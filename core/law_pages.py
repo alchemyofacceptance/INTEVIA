@@ -2,6 +2,7 @@
 
 import re
 
+from core.office_journey import office_return
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.shortcuts import render
@@ -103,15 +104,17 @@ def law_version(request, org, binding, version_number):
             content = remaining if heading == mark["title"] else row["content"]
             parts = law_display_parts(request.user, row["issuer"], content)
             adoption = adoption_disclosure(request.user, org, row, board_name_allowed=True,
-                                           end_at=page["end_at"])
+                                           end_at=page["end_at"], include_people=True)
             publication = board_publication(request.user, org, row)
     except (library_laws.LawReadUnavailable, member_navigation.NavigationUnavailable):
         return _unavailable(request)
+    from core.policy_suggestions import law_entry_state
+    entry = law_entry_state(request.user, org, row, access) if access and page["status"] == "In force now" else {}
     class_label = mark["display_class"] or mark["class_name"]
     named = mark["title"] != class_label or (heading == class_label and heading != mark["reference"])
     page_title = f'{class_label}: {mark["title"]}' if named else class_label
     return render(request, "core/organisation_law_version.html", {
-        "can_revise": bool(access and access["authorised"] and access["current"]),
+        **entry, "office_return": office_return(request, org),
         "organisation": owner, "catalogue_domains": True, "mark": mark, "earlier": page["earlier"],
         "title": page_title, "version": row["version_number"],
         "is_current": page["status"] == "In force now", "status": page["status"],

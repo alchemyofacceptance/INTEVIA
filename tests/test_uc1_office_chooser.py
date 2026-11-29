@@ -68,7 +68,13 @@ class OfficeChooserTests(TransactionTestCase):
                 rows = office_page.select("ol", classes=("office-timeline",))
                 self.assertTrue(len(rows) == 1 and office_page.select("li", within=rows[0]),
                                 "The rendered office must contain populated history rows.")
-                self.assertNotIn(name, rows[0]["text"], "No timeline row may attribute the choice to its Enterer.")
+                credit = sum(value["text"].count(name) for group in office_page.select("dl", within=rows[0])
+                             for term, value in zip(office_page.select("dt", within=group),
+                                                    office_page.select("dd", within=group), strict=True)
+                             if term["text"] == "Contributors")
+                actual = rows[0]["text"].count(name)
+                self.assertEqual(actual, credit, f"Reading history after a setting change may name its chooser only "
+                                 f"for separately credited Policy wording; expected {credit}, found {actual}.")
                 self.assertFalse(any(name in value for node in office_page.nodes if any(parent is rows[0] for parent in node["parents"])
                                      for value in node["attrs"].values() if value),
                                  "A history attribute must not carry the chooser name.")

@@ -13,15 +13,38 @@
   {% if office %}<p class="discussion-office">Office: <a href="{% url 'office_page' board_org office.office_definition_uuid %}">{{ office.label }}</a></p>{% endif %}
 </article>
 {% endwith %}
+{% if pair %}<section class="record-section"><h2 class="record-heading">Policy change and payment</h2><p>Version {{ pair.ordinal }} · A vote For agrees to both parts.</p>
+<article class="card"><h3>Policy change</h3>{% if pair.clauses %}{% include "core/components/law_text.html" with parts=pair.clauses only %}{% endif %}
+{% if pair.editable and pair.own_policy %}<p class="link-row"><a href="{% url 'bundle_edit' board_org board_circle topic.thread_uuid 'policy' %}">Edit the Policy change</a></p>{% endif %}</article>
+<article class="card"><h3>Payment</h3><p>{{ pair.payment_words }}</p>
+{% if pair.editable and pair.own_payment %}<p class="link-row"><a href="{% url 'bundle_edit' board_org board_circle topic.thread_uuid 'payment' %}">Edit the payment</a></p>{% endif %}</article></section>{% endif %}
+{% if split_url %}<p class="link-row"><a class="button secondary" href="{{ split_url }}">Split into two Suggestions</a></p>{% endif %}
+{% if division %}<section class="record-section"><h2 class="record-heading">Created by division</h2>
+{% if divided_parent %}<p>This joint Suggestion has ended. Each part can be considered separately.</p>
+{% if division.policy_child %}<p class="link-row"><a href="{% url 'discussion_topic' board_org board_circle division.policy_child %}">Policy change</a></p>{% endif %}
+{% if division.payment_child %}<p class="link-row"><a href="{% url 'discussion_topic' board_org board_circle division.payment_child %}">Payment decision</a></p>{% endif %}
+{% else %}{% if division.parent %}<p class="link-row"><a href="{% url 'discussion_topic' board_org board_circle division.parent %}">Read the original joint Suggestion</a></p>{% endif %}{% endif %}</section>{% endif %}
+{% if independent %}{% include "core/components/independent_suggestion.html" %}{% endif %}
+{% if bundle_url %}<p class="link-row"><a class="button secondary" href="{{ bundle_url }}">Add a Policy change to this vote</a></p>{% endif %}
+{% if instrument %}<article class="card office-provision"><h2>Proposed Policy revision</h2>
+{% if instrument.reason %}<p>This Suggestion has ended.</p>{% endif %}
+{% if instrument.own %}{% include "core/components/law_text.html" with parts=instrument.parts only %}{% endif %}
+<p class="link-row"><a href="{{ alternative_url }}">Suggest different words</a></p>
+{% if withdraw_review %}<form method="post" action="{% url 'withdraw_policy_suggestion' board_org board_circle topic.thread_uuid %}">{% csrf_token %}
+<input type="hidden" name="review" value="{{ withdraw_review }}"><button class="button secondary" type="submit">Withdraw my Suggestion</button></form>{% endif %}</article>{% endif %}
 {% if vote %}{% include 'core/components/board_vote.html' %}{% endif %}
 <section class="record-section" aria-labelledby="replies-heading">
   <h2 class="record-heading" id="replies-heading">Replies</h2>
   {% for post in posts|slice:"1:" %}
-    {% if post.post_type == "GROUP_GAZE" %}
+    {% if post.care_card %}
+      {% include "core/components/care_reply.html" %}
+    {% elif post.care_guidance %}<article class="card"><p>Post unavailable.</p></article>
+    {% elif post.post_type == "GROUP_GAZE" %}
       <article class="card"{% if post.result_url %} id="post-{{ post.post_uuid }}"{% endif %}>
         <h3>Post {{ post.post_number }}{% if not post.hidden %} · Vote result{% endif %}</h3>
         {% if post.hidden %}<p>Post unavailable.</p>{% else %}
           {% include "core/components/vote_result.html" with result=post %}
+          {% if post.settlement %}{% include "core/components/settled_policy.html" with effect=post.settlement %}{% endif %}
           {% if post.result_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=post.result_url variant="secondary" label="View vote result" only %}</p>{% endif %}
         {% endif %}
       </article>

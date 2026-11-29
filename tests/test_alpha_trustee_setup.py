@@ -270,3 +270,34 @@ class AlphaTrusteeSetupTests(TransactionTestCase):
         lo.refresh_from_db()
         circle.refresh_from_db()
         self.assertEqual((lo.state, circle.state), ("ACTIVE", "ACTIVE"))
+
+    @override_settings(ALLOWED_HOSTS=["testserver"], PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+    def test_interruption_after_drafting_keeps_initial_law_out_of_the_register(self):
+        self._interrupted_policy("library_policy.publish_policy", "draft")
+
+    @override_settings(ALLOWED_HOSTS=["testserver"], PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+    def test_interruption_after_publication_keeps_initial_law_out_of_the_register(self):
+        self._interrupted_policy("law_acts.OrganismLawService.adopt_law", "published")
+
+    def _interrupted_policy(self, next_step, state):
+        """Break between real committed setup acts, read as the founder, then replay the same scenario."""
+        from django.urls import reverse
+        from tests.test_uc1_office_page import signed_in
+
+        owner = self.through("birth")
+        with patch("core.management.commands._alpha_trustee_stages." + next_step,
+                   side_effect=RuntimeError("simulated interruption")):
+            with self.assertRaisesMessage(CommandError, "Earlier committed receipts still apply"):
+                self.stage("policies")
+        resource = models.LibraryResource.objects.get(resource_id=setup.DUTIES_REF)
+        self.assertEqual(resource.state, state)
+        original = resource.current_version_id
+        member = signed_in(owner.founder_identity)
+        law = reverse("organisation_law_version", args=(owner.organism_id, setup.scenario_id("adopt-" + setup.DUTIES_REF), 1))
+        self.assertEqual(member.get(law).status_code, 404)
+        self.assertNotContains(member.get(reverse("organisation_laws", args=(owner.organism_id,))), setup.DUTIES_REF)
+        self.stage("policies")
+        self.assertContains(member.get(law), "In force now")
+        resource.refresh_from_db()
+        self.assertEqual(resource.current_version_id, original)
+        self.assertEqual(models.LibraryResourceVersion.objects.filter(resource=resource).count(), 1)

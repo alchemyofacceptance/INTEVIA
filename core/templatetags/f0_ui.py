@@ -42,7 +42,7 @@ def ui_frame(context):
     name = (getattr(identity, "display_name", "") or request.user.get_full_name()) if signed_in else ""
     you_url = reverse("restricted") + "#you" if restricted else reverse("f0-you")
     current = request.resolver_match.url_name if request.resolver_match else ""
-    active = {"shell":"home", "f0-explore":"explore", "f0-organisation":"organisation", "office_page":"organisation", "organisation_home":"organisation", "organisation_settings":"organisation", "organisation_assistance_change":"organisation", "organisation_laws":"organisation", "organisation_law_version":"organisation", "policy_revise":"organisation", "policy_draft_receipt":"organisation", "circle_page":"organisation", "board_discussion":"organisation", "discussion_topic":"organisation", "discussion_start_form":"organisation", "discussion_start":"organisation", "discussion_reply":"organisation", "discussion_edit_form":"organisation", "discussion_edit":"organisation", "discussion_put_forward":"organisation", "discussion_prepare":"organisation", "discussion_confirm_clarity":"organisation", "discussion_clarity_question":"organisation", "discussion_result":"organisation", "f0-history":"history", "f0-you":"you", "login":"you", "restricted":"you"}.get(current, "organisation" if current.startswith("event-") else "history" if current in {"registration-history","attendance-history","registration-detail","attendance-detail"} else "")
+    active = {"shell":"home", "f0-explore":"explore", "f0-organisation":"organisation", "office_page":"organisation", "organisation_home":"organisation", "organisation_settings":"organisation", "organisation_assistance_change":"organisation", "organisation_laws":"organisation", "organisation_law_version":"organisation", "alternative_policy_suggestion":"organisation", "withdraw_policy_suggestion":"organisation", "policy_suggestion":"organisation", "result_policy_suggestion":"organisation", "policy_revise":"organisation", "policy_draft_receipt":"organisation", "circle_page":"organisation", "board_discussion":"organisation", "discussion_care_version":"organisation", "discussion_topic":"organisation", "discussion_start_form":"organisation", "discussion_start":"organisation", "discussion_reply":"organisation", "discussion_edit_form":"organisation", "discussion_edit":"organisation", "discussion_put_forward":"organisation", "discussion_prepare":"organisation", "discussion_confirm_clarity":"organisation", "discussion_clarity_question":"organisation", "discussion_result":"organisation", "f0-history":"history", "f0-you":"you", "login":"you", "restricted":"you"}.get(current, "organisation" if current.startswith("event-") else "history" if current in {"registration-history","attendance-history","registration-detail","attendance-detail"} else "")
     restricted_page = current == "restricted"
     tabs = [
         {"id":"home", "label":"Home", "icon":"home", "url":reverse("shell")},
@@ -54,7 +54,7 @@ def ui_frame(context):
     scope = "you" if current == "f0-you" else "organisation"
     if current.startswith("discussion_clarity_"):
         active = "organisation"
-    show_domains = current.startswith("discussion_clarity_") or current in {"f0-organisation", "f0-you", "office_page", "organisation_home", "organisation_settings", "organisation_assistance_change", "circle_page", "board_discussion", "discussion_topic", "discussion_start_form", "discussion_start", "discussion_reply", "discussion_edit_form", "discussion_edit", "discussion_put_forward", "discussion_prepare", "discussion_confirm_clarity", "discussion_clarity_question", "discussion_result"} or current.startswith("event-") or current == "f0-domain" or context.get("catalogue_domains", False)
+    show_domains = current.startswith("discussion_clarity_") or current in {"f0-organisation", "f0-you", "office_page", "organisation_home", "organisation_settings", "organisation_assistance_change", "circle_page", "board_discussion", "discussion_topic", "discussion_care_version", "discussion_start_form", "discussion_start", "discussion_reply", "discussion_edit_form", "discussion_edit", "discussion_put_forward", "discussion_prepare", "discussion_confirm_clarity", "discussion_clarity_question", "discussion_result"} or current.startswith("event-") or current == "f0-domain" or context.get("catalogue_domains", False)
     if current == "f0-domain":
         scope = request.resolver_match.kwargs.get("scope", "organisation")
         active = "you" if scope == "you" else "organisation"
@@ -147,7 +147,7 @@ _HISTORY_SIZES = (10, 20, 50, 100, 200)
 
 
 @register.inclusion_tag("core/components/office_timeline.html")
-def office_timeline(record, query=None):
+def office_timeline(record, query=None, request=None):
     """Render the delivered history in order, joining only this reader's returned facts."""
     versions = {(p["adoption_record"], p["binding"]): p["version"]
                 for p in record.get("provisions", ()) if p.get("adoption_record") and p.get("binding")}
@@ -160,15 +160,20 @@ def office_timeline(record, query=None):
         kind = entry.get("kind")
         key = (entry.get("ilc_link"), entry.get("source_link"))
         address = entry.get("result_address")
+        law = entry.get("law_address")
+        attribution = entry.get("attribution")
         if kind == "law_adoption":
-            version = versions.get(key)
+            version = law[2] if law else versions.get(key)
             sentence = (f"Version {version} of the office provision came into force." if version is not None
                         else "The office provision came into force.")
         elif kind == "decision":
             decision = decisions.get(key, {})
             address = decision.get("result_address")
+            law = decision.get("law_address")
+            attribution = decision.get("attribution")
             if decision.get("purpose") == "standing_adoption" and decision.get("adopted_version") is not None:
-                sentence = f'The Board voted to adopt version {decision["adopted_version"]} of the Policy in force.'
+                sentence = (f'The Board voted to adopt version {decision["adopted_version"]} of the Policy.' if law else
+                            f'The Board voted to adopt version {decision["adopted_version"]} of the Policy in force.')
             elif decision.get("purpose") == "one_payment":
                 sentence = f'The Board approved the one payment {decision["label"]}.'
             else:
@@ -185,7 +190,8 @@ def office_timeline(record, query=None):
             continue
         else:
             continue
-        row = {"at": entry["at"], "action": entry["label"], "sentence": sentence}
+        row = {"at": entry["at"], "action": entry["label"], "sentence": sentence,
+               "law_address": law, "attribution": attribution}
         if address:
             row["result_address"] = address
         rows.append(row)
@@ -204,7 +210,14 @@ def office_timeline(record, query=None):
     for index, row in enumerate(visible, start):
         row["number"] = total - index
     return {
+        "request": request, "office": record.get("office", {}).get("requested_definition"),
         "rows": visible, "total": total, "size": size, "sizes": _HISTORY_SIZES,
         "first": total - start, "last": total - start - len(visible) + 1,
         "page": page, "pages": pages, "newer": page - 1, "older": page + 1,
     }
+
+
+@register.simple_tag
+def office_record_href(request, office, section, route, address):
+    from core.office_journey import office_destination
+    return office_destination(request, office, section, route, address)

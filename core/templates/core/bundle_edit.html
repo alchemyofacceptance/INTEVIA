@@ -1,0 +1,14 @@
+{% extends "core/base.html" %}
+{% block content %}
+<h1 class="record-heading page-title">{% if independent %}Suggest different wording for the{% else %}Edit the{% endif %} {% if policy %}Policy change{% else %}payment{% endif %}</h1>
+{% if from_law %}<p>Start from the Policy in force. You can propose your own changes here.</p>{% endif %}
+<form method="post" class="discussion-form">{% csrf_token %}
+<input type="hidden" name="review" value="{{ review }}">
+{% if error %}<p class="notice refusal">{{ error }}</p>{% endif %}
+{% if policy %}{% for field in fields %}<label>{% if field.key %}Clause “{{ field.key }}”{% else %}Wording{% endif %}
+<textarea name="{{ field.name }}" rows="5" required>{{ field.value }}</textarea></label>{% endfor %}
+<h2 class="record-heading">Contributors</h2>{% for author in authors %}<p>{{ author.name }}</p>{% endfor %}
+<div class="policy-declaration"><label><input type="checkbox" name="affirm" value="yes" required> {{ declaration }}</label></div>
+{% else %}<label>Payment wording<textarea name="words" rows="5" required>{{ words }}</textarea></label>{% endif %}
+<div class="discussion-actions"><button class="button primary">{% if independent %}Start my Suggestion{% else %}Save this change{% endif %}</button><a class="button secondary" href="{{ back }}">Cancel</a></div>
+</form>{% endblock %}

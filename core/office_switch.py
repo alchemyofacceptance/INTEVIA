@@ -98,6 +98,9 @@ def csrf_failure(request, reason=""):
                   or (match.url_name or "").startswith("discussion_clarity_")):
         from core.discussion_forms import refusal
         return refusal(request, "csrf")
+    if match and match.url_name in ("policy_suggestion", "result_policy_suggestion", "alternative_policy_suggestion", "withdraw_policy_suggestion"):
+        from core.policy_suggestions import refusal
+        return refusal(request, request.get_full_path(), "The form’s security check did not pass.", 403)
     if match and match.url_name in ("policy_revise", "policy_draft_receipt"):
         from core.policy_pages import csrf_refusal
         return csrf_refusal(request)

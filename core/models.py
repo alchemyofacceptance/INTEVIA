@@ -6525,3 +6525,13 @@ class RootCapacityRestoration(_S015AppendOnly):
     actor_epoch = models.PositiveBigIntegerField()
     founder_office = models.ForeignKey(ContextualRoleAssignment, on_delete=models.PROTECT, related_name="+")
     recorded_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+
+class VoteResultIncident(models.Model):
+    """Operational diagnostic for a confirmed rollback. Contains no ballot wording or identity."""
+
+    reference = models.UUIDField(primary_key=True)
+    operation = models.CharField(max_length=12)
+    version = models.UUIDField()
+    guard_class = models.CharField(max_length=16)
+    acknowledged = models.BooleanField(default=False)

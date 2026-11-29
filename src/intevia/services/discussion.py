@@ -22,6 +22,8 @@ from src.intevia.services.organism_entitlement_service import (
 
 UNAVAILABLE = "This discussion is unavailable to you."
 MESSAGES = {
+    "C500_RECOVERY": "This organisation is restoring its Coordinator. Your change was not recorded.",
+    "C500_ENDED": "This organisation has closed. Your change was not recorded.",
     "CQ_WINDOW_LOCKED": "The Clarity window has ended. Its Coordinator can extend it. To change the wording otherwise, start a new Suggestion.",
     "CQ_EDIT_DUE": "The response period has ended and CQ catch-up is due. To change the wording, start a new Suggestion.",
     "CQ_CLOSED_LOCKED": "This Suggestion closed without a vote. To change its wording, start a new Suggestion.",

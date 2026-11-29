@@ -17,10 +17,27 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
-from core import policy_pages
+from core import policy_pages, policy_suggestions, bundle_pages, independent_pages
 from core import discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, office_switch, organisation_pages, views, ui_views
 
 urlpatterns = [
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/<uuid:thread>/result/<uuid:result>/suggest-payment/',
+         independent_pages.restart_payment, name='restart_payment'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/independent/<str:operation>/',
+         independent_pages.action, name="independent_action"),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/split/',
+         bundle_pages.split, name="bundle_split"),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/parts/<str:purpose>/edit/',
+         bundle_pages.edit, name="bundle_edit"),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/add-policy/',
+         policy_suggestions.compose, {"bundle": True}, name="bundle_policy"),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/alternative/',
+         policy_suggestions.compose, name='alternative_policy_suggestion'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/withdraw-policy/',
+         policy_suggestions.withdraw, name='withdraw_policy_suggestion'),
+    path('intevia/<uuid:org>/laws/suggestions/new/', policy_suggestions.compose, name='policy_suggestion'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/suggest-policy/',
+         policy_suggestions.compose, name='result_policy_suggestion'),
     path('explore/', ui_views.placeholder, {"section": "explore"}, name='f0-explore'),
     path('intevia/', organisation_pages.entry, name='f0-organisation'),
     path('intevia/<uuid:org>/', organisation_pages.home, name='organisation_home'),
@@ -50,6 +67,8 @@ urlpatterns = [
              discussion_vote.submit, {"operation": slug.upper()}, name=f'discussion_clarity_{slug}')
         for slug in ("conflict", "proceed", "extend", "close", "withdraw")
     ],
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/posts/<uuid:post>/versions/<int:version>/',
+         discussion_pages.care_version, name='discussion_care_version'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/posts/<uuid:post>/edit/', discussion_edit.edit_form, name='discussion_edit_form'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/posts/<uuid:post>/edit/save/', discussion_edit.save, name='discussion_edit'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/', discussion_pages.discussion_topic, name='discussion_topic'),

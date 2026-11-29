@@ -1,18 +1,17 @@
-"""Revise an admitted local Policy and declare authorship on its private draft receipt."""
+"""Read legacy Policy bookmarks and record declarations on admitted private receipts."""
 
 from unicodedata import normalize
-from urllib.parse import urlsplit
+from hashlib import sha256
 from uuid import UUID
 
 from django.contrib.auth.decorators import login_required
-from django.core import signing
 from django.db import DatabaseError, transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import Resolver404, resolve, reverse
 
 from core.cache import personal_response
-from core.discussion_forms import FORM_SALT, _envelope, help_line, issue_form
+from core.discussion_forms import _envelope, help_line, issue_form
 from core.law_pages import _unavailable, law_text_parts, policy_display_parts, split_policy_heading
 from core.ui_views import is_prefetch
 from src.intevia.services import discussion, library_laws, library_policy, policy_work
@@ -86,25 +85,6 @@ def _speculative(request):
                                        for key in ("Purpose", "Sec-Purpose"))
 
 
-def _payment(request, org, address):
-    """Resolve a local result permalink without fetching a URL or trusting its visible wording."""
-    if not address.strip():
-        raise FormInput("Paste the link from the Board’s vote result page.")
-    try:
-        url = urlsplit(address.strip())
-        if ((url.scheme or url.netloc) and (url.scheme not in ("http", "https")
-                                             or url.netloc != request.get_host())):
-            raise ValueError
-        match = resolve(url.path)
-        if match.url_name != "discussion_result" or match.kwargs["org"] != org:
-            raise ValueError
-        ids = match.kwargs
-        result = policy_work.payment_citation(request.user, org, ids["circle"], ids["thread"], ids["result"])
-    except (Resolver404, ValueError, discussion.DiscussionUnavailable):
-        raise library_laws.LawReadUnavailable() from None
-    return reverse(match.url_name, kwargs=ids), result
-
-
 def _draft_fields(content, data=None):
     """Edit the wording of the released clauses, keeping their locators off the keyboard."""
     parts = [(key, value) for key, value in law_text_parts(content) if key != "payment-result"]
@@ -135,76 +115,69 @@ def _author_keys(authors):
     return [str(row["identity_id"]) for row in authors]
 
 
+def _legacy_receipt(request, org, binding, number, law, access):
+    """Read an exact earlier save using only its signed payment and its existing private receipt."""
+    try:
+        token = _post_review(request, "revise_policy", org, binding, number)
+    except discussion.DiscussionRefused:
+        return None
+    saved = token.get("confirmation", {})
+    if (_one(request.POST, "action") != "save" or saved.get("predecessor") != law["version"]
+            or saved.get("reference") != law["library_reference"]):
+        return None
+    roster = sorted(set(access["author_ids"]) | {access["reader"]})
+    authors = policy_work.contributor_rows(roster, access["author_ids"], access["reader"])
+    if saved.get("authors") != _author_keys(authors):
+        return None
+    try:
+        match = resolve(saved.get("payment") or "/")
+        if match.url_name != "discussion_result" or match.kwargs["org"] != org:
+            return None
+        coords = match.kwargs
+        payment = policy_work.payment_citation(request.user, org, coords["circle"], coords["thread"], coords["result"])
+        heading, body = split_policy_heading(law["content"])
+        content = _draft_content(_draft_fields(body, request.POST), payment, heading)
+        digest = sha256(content.strip().encode("utf-8")).hexdigest()
+        if not policy_work.legacy_save_matches(UUID(token["request"]), law, access["reader"], roster, digest):
+            return None
+        receipt = policy_work.draft_receipt(request.user, org, law["library_reference"], number + 1)
+    except (FormInput, Resolver404, discussion.DiscussionUnavailable, library_laws.LawReadUnavailable):
+        return None
+    if receipt["own"] and receipt["content_sha256"] == digest:
+        return reverse("policy_draft_receipt", args=(org, law["library_reference"], number + 1))
+    return None
+
+
 def _revise(request, org, binding, number):
-    """Admit the law first, then handle review, replay and a new revision under its lock."""
-    back = reverse("organisation_law_version", args=(org, binding, number))
-    post = request.method == "POST"
-    token = _post_review(request, "revise_policy", org, binding, number) if post else None
-    law, status = library_laws.our_law_version(credential=request.user, organism_uuid=org,
-                                               binding=binding, version_number=number)
+    """Keep old bookmarks and authenticated receipts while retiring the page's write."""
+    from core.policy_suggestions import entry_url
+    from src.intevia.services import policy_proposals
+
+    page = library_laws.our_law_version_page(credential=request.user, organism_uuid=org,
+                                             binding=binding, version_number=number)
+    law, status = page["law"], page["status"]
     access = policy_work.revision_access(request.user, org, law, status)
     if not access:
         return _unavailable(request)
-    if not access["authorised"]:
-        return _refuse(request, "authority", back) if token else _unavailable(request)
-    if post and _speculative(request):
-        return _refuse(request, "preview", request.path)
-    reference = law["library_reference"]
-    if not access["current"]:
-        if not token or access["head"] == law["version"]:
-            return _unavailable(request)
-        # Only an existing receipt for this same request can cross a moved head.
-        # draft_policy still compares its owner, actor, roster, source, predecessor and content.
-        if (_one(request.POST, "action") != "save"
-                or not policy_work.revision_was_received(UUID(token["request"]), law["version"])):
-            return _refuse(request, "stale", back)
-    carried = access["author_ids"]
-    authors = policy_work.contributor_rows(set(carried) | {access["reader"]}, carried, access["reader"])
-    snapshot = dict(predecessor=law["version"], authors=_author_keys(authors), reference=reference)
-    if token and any(token["confirmation"].get(k) != v for k, v in snapshot.items()):
-        return _unavailable(request)
-    reviewed = token["confirmation"].get("payment", "") if token else ""
-    data = request.POST if post else None
-    heading_line, body = split_policy_heading(law["content"])
-    fields = _draft_fields(body, data)
-    context = dict(back=back, fields=fields, authors=authors, number=number, reference=reference,
-                   catalogue_domains=True,
-                   payment_input=(_one(data, "payment") if post else ""), help_text=help_line({}))
-    form = _one(data, "review") if post else ""
+    if request.method == "POST" and not _speculative(request):
+        existing = _legacy_receipt(request, org, binding, number, law, access)
+        if existing:
+            response = HttpResponseRedirect(existing)
+            response.status_code = 303
+            return response
     try:
-        if post:
-            action = _one(data, "action")
-            if action == "change" and reviewed:
-                context["payment_input"] = reviewed
-                reviewed = ""
-                form = ""
-            else:
-                if action == "review":
-                    reviewed, result = _payment(request, org, context["payment_input"])
-                    form = ""
-                elif action == "save" and reviewed:
-                    _, result = _payment(request, org, reviewed)
-                else:
-                    raise FormInput("Paste the vote result link and review the payment decision.")
-                context.update(payment_url=reviewed, payment=result)
-                if action == "save":
-                    destination = reverse("policy_draft_receipt", args=(org, reference, number + 1))
-                    return _record(destination, library_policy.draft_policy,
-                        credential=request.user, organism_uuid=org, resource_reference=reference,
-                        content=_draft_content(fields, result, heading_line),
-                        authors=[UUID(value) for value in token["confirmation"]["authors"]],
-                        request_uuid=UUID(token["request"]), predecessor_version_id=token["confirmation"]["predecessor"])
-    except FormInput as exc:
-        context["error"] = str(exc)
-    if not form:
-        confirmation = dict(snapshot, payment=reviewed)
-        if token:
-            # Reviewing or choosing another citation retains the request issued on GET.
-            form = signing.dumps(dict(token, confirmation=confirmation), salt=FORM_SALT)
-        else:
-            form = issue_form(request, "revise_policy", org, binding, thread=number, confirmation=confirmation)
-    context["review"] = form
-    return render(request, "core/policy_revise.html", context, status=400 if context.get("error") else 200)
+        policy_proposals.destination(request.user, org)
+    except discussion.DiscussionUnavailable:
+        return _unavailable(request)
+    current = page["current_version"] or {"binding": binding, "version_number": number}
+    back = reverse("organisation_law_version", args=(org, current["binding"], current["version_number"]))
+    if request.method == "POST":
+        return render(request, "core/office_switch_refusal.html", dict(
+            title="This revision form has been retired.", why="A Policy change now starts as a Board Suggestion.",
+            effect="This request recorded no new version.", action="Back to Policy", next_url=back,
+            help_text=help_line({})), status=409)
+    target = entry_url(request.user, org, law=law) if status == "In force now" else None
+    return HttpResponseRedirect(target or back)
 
 
 def _receipt(request, org, reference, version_number):
@@ -260,7 +233,7 @@ def _page(request, handler, org, target, number):
     except Unconfirmed as exc:
         return _refuse(request, "unknown", exc.args[0], declaration=declaring)
     except DatabaseError:
-        if response is not None and response.status_code == 303:
+        if declaring and response is not None and response.status_code == 303:
             # The service returned before the outer transaction could confirm its commit.
             return _refuse(request, "unknown", response["Location"], declaration=declaring)
         return _refuse(request, "read", request.path, declaration=declaring)
@@ -269,7 +242,7 @@ def _page(request, handler, org, target, number):
 @personal_response
 @login_required(login_url="login")
 def revise(request, org, binding, version_number):
-    """Issue or receive the signed form for an exact released local Policy."""
+    """Resolve an old bookmark or existing signed receipt without issuing a draft command."""
     return _page(request, _revise, org, binding, version_number)
 
 
