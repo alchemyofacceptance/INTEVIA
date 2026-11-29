@@ -4,7 +4,12 @@ Real Django client dispatch/templates run. Authentication's existing middleware
 is supplied an explicit identity double; event reads/writes are service doubles.
 The unchanged governed paths still require the PostgreSQL rehearsal before peek 0.
 """
+import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
@@ -578,3 +583,90 @@ class CardFootStyleTests(SimpleTestCase):
         self.assertIsNotNone(rule, "The served rule must reach only the final text branch of each card.")
         declarations = dict(pair.split(":", 1) for pair in rule[1].split(";"))
         self.assertEqual(declarations.get("margin-block-end"), "0", "Final text must end at the card padding.")
+
+
+class CareReplyLinkStyleTests(SimpleTestCase):
+    def test_served_care_text_links_use_the_theme_primary_without_recolouring_buttons(self):
+        """Exercise the shipped cascade with the same shell states used on the vote pages."""
+        sheet = Path(finders.find("core/f0.css")).resolve().as_uri()
+        browser_names = ("google-chrome", "chromium", "chromium-browser", "chrome", "msedge")
+        browser = os.environ.get("CHROME_BIN") or next(
+            (path for name in browser_names if (path := shutil.which(name))), None)
+        if not browser:
+            for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+                directory = os.environ.get(variable)
+                if directory:
+                    for relative in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
+                        path = Path(directory) / relative
+                        if path.is_file():
+                            browser = str(path)
+                            break
+                if browser:
+                    break
+        self.assertTrue(browser, "Reading compiled link colours needs Chrome, Chromium or Edge. Set CHROME_BIN to its executable.")
+        kinds = ("info", "success", "warning", "refusal", "error", "pending", "care")
+        notices = "".join(
+            f'<aside class="notice {kind}"><a id="{kind}" href="#law">Policy</a></aside>' for kind in kinds)
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory, "colours.html")
+            page.write_text(f"""<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="{sheet}">
+                <nav class="main-nav"><a href="#" class="nav-item" id="nav">Home</a>
+                <a href="#" class="nav-item" id="nav-current" aria-current="page">INTEVIA</a></nav>
+                <main><a href="#" id="content">Law</a>{notices}
+                <a class="button" href="#" id="button">Back</a>
+                <aside class="notice care"><a class="button" href="#" id="care-button">Back</a></aside></main>
+                <nav class="domain-nav"><a href="#" class="domain-item" id="domain">Events</a>
+                <a href="#" class="domain-item" id="domain-current" aria-current="page">Events</a>
+                <a href="#" class="domain-item off" id="off">Library</a></nav>
+                <pre id="observed"></pre><script>
+                const root = document.documentElement;
+                const read = () => Object.fromEntries([...document.querySelectorAll('a[id]')]
+                    .map(a => [a.id, getComputedStyle(a).color]));
+                const modes = {{}};
+                for (const mode of ['light','dark']) {{
+                    root.dataset.mode = mode;
+                    modes[mode] = read();
+                    const current = getComputedStyle(document.getElementById('domain-current'));
+                    modes[mode].outline = [current.outlineStyle, current.outlineWidth, current.outlineColor];
+                    root.style.setProperty('--color-primary', 'rgb(10, 20, 30)');
+                    modes[mode].withChangedPrimary = read();
+                    root.style.removeProperty('--color-primary');
+                }}
+                document.getElementById('observed').textContent = JSON.stringify(modes);
+                </script>""", encoding="utf-8")
+            args = [browser, "--headless", "--disable-gpu", "--disable-dev-shm-usage",
+                    "--disable-extensions", "--no-first-run", "--dump-dom",
+                    f"--user-data-dir={Path(directory, 'profile')}"]
+            if hasattr(os, "getuid") and os.getuid() == 0:
+                args.append("--no-sandbox")
+            result = subprocess.run([*args, page.as_uri()], capture_output=True, timeout=25, check=True)
+        payload = re.search(rb'<pre id="observed">(\{[^<]+\})</pre>', result.stdout)
+        self.assertIsNotNone(payload, "Loading the served stylesheet should report browser-computed link colours for both modes.")
+        observed = json.loads(payload[1])
+        for mode, muted, primary in (("light", "rgb(102, 92, 112)", "rgb(75, 0, 130)"),
+                                     ("dark", "rgb(167, 169, 196)", "rgb(201, 178, 255)")):
+            colours = observed[mode]
+            for item in ("nav", "nav-current", "domain", "domain-current", "off"):
+                expected = primary if item in ("nav-current", "domain-current", "domain") else muted
+                with self.subTest(mode=mode, item=item):
+                    self.assertEqual(colours[item], expected,
+                                     f"Opening the {mode} shell should show {item} in {expected}; got {colours[item]}.")
+            self.assertEqual(colours["outline"], ["solid", "1px", primary],
+                             f"Opening the {mode} shell should outline the current domain in {primary}; got {colours['outline']}.")
+            for item in ("content", *kinds):
+                with self.subTest(mode=mode, item=item):
+                    self.assertEqual(colours[item], primary,
+                                     f"Reading the {mode} {item} link should show {primary}; got {colours[item]}.")
+                    changed = colours["withChangedPrimary"][item]
+                    self.assertEqual(changed, "rgb(10, 20, 30)",
+                                     f"Changing --color-primary should recolour the {mode} {item} link; got {changed}.")
+            self.assertEqual(colours["withChangedPrimary"]["button"], colours["button"],
+                             f"Changing the content-link colour in {mode} should preserve the button ink "
+                             f"{colours['button']}; got {colours['withChangedPrimary']['button']}.")
+            self.assertEqual(colours["care-button"], colours["button"],
+                             f"Rendering a button link inside CARE in {mode} should retain {colours['button']}; "
+                             f"got {colours['care-button']}.")
+
+    def test_care_command_row_spaces_visible_ink_equally_on_both_sides(self):
+        css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
+        self.assertIn(".notice.care .link-row:has(>.button){margin-block-start:1.3125rem}", css)

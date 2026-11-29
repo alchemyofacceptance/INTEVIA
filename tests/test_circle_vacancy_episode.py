@@ -441,6 +441,9 @@ class CircleVacancyEpisodeTests(TransactionTestCase):
                 cursor.execute("DROP TRIGGER " + name + " ON public.core_circlestateevent")
                 cursor.execute(source)
 
+            import_module("core.migrations.0139_care_offer_uptake").uninstall(None, editor)
+            import_module("core.migrations.0138_care_discussion_guidance").uninstall(None, editor)
+            import_module("core.migrations.0134_committee_refresh_projection").uninstall(None, editor)
             account.uninstall(None, editor)
             care.uninstall(None, editor)
             chair.uninstall(None, editor)
@@ -535,6 +538,9 @@ class CircleVacancyEpisodeTests(TransactionTestCase):
                                "FROM public.core_livingorganism WHERE id=%s", [cut, cut, fixture.organism.pk])
                 return result, cursor.fetchone()
 
+            import_module("core.migrations.0139_care_offer_uptake").uninstall(None, editor)
+            import_module("core.migrations.0138_care_discussion_guidance").uninstall(None, editor)
+            import_module("core.migrations.0134_committee_refresh_projection").uninstall(None, editor)
             account.uninstall(None, editor)
             care.uninstall(None, editor)
             chair.uninstall(None, editor)

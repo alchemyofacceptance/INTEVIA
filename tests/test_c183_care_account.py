@@ -151,8 +151,17 @@ class CareMigrationTests(TestCase):
             )
         )
 
-    def check_name_collisions(self, cases):
+    def unapply_unused_care_account(self):
+        # 0138 extends 0113's writer and gateway. Restore their pinned definitions
+        # before reversing an unused account. TestCase rolls back both DDL changes.
+        uptake = self.executor.loader.get_migration("core", "0139_care_offer_uptake")
+        self.executor.unapply_migration(self.executor.loader.project_state(uptake.dependencies), uptake)
+        writer = self.executor.loader.get_migration("core", "0138_care_discussion_guidance")
+        self.executor.unapply_migration(self.executor.loader.project_state(writer.dependencies), writer)
         self.executor.unapply_migration(self.parent, self.edge)
+
+    def check_name_collisions(self, cases):
+        self.unapply_unused_care_account()
         for namespace, kind, table in cases:
             with self.subTest(namespace=namespace), transaction.atomic():
                 # Isolate each location before deferred checks. Roll back each fixture.
@@ -221,7 +230,7 @@ class CareMigrationTests(TestCase):
 
     def test_empty_reverse_removes_only_the_triplet_and_reinstalls(self):
         old = care()
-        self.executor.unapply_migration(self.parent, self.edge)
+        self.unapply_unused_care_account()
         self.assertFalse(
             Identity.objects.filter(identity_id=PUBLIC_ID).exists(),
             "Reversing the empty migration must remove CARE's identity.",

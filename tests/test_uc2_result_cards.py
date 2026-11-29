@@ -196,12 +196,13 @@ class ResultTimeWordTests(SimpleTestCase):
         return [node["text"].strip() for node in page.select("dt", within=rows)]
 
     def test_pb6a_03_the_result_page_names_a_no_decision_time_result_recorded_once(self):
-        """A decided result keeps "Took effect" and its separate "Result recorded"; a no-decision result has one row, "Result recorded"."""
+        """GK amends AH for defeated decisions. A delayed recording still has its own row."""
         for kind in self.DECIDED:
             with self.subTest(kind=kind):
-                self.assertEqual(self.result_page_rows(kind),
-                                 ["Deciding body", "Outcome", "Took effect", "Voting closed", "Result recorded"],
-                                 "A decision that carried or was defeated keeps its rows as built.")
+                word = "Took effect" if kind == "QUALIFIED" else "Decided"
+                rows = self.result_page_rows(kind)
+                self.assertEqual(rows, ["Deciding body", "Outcome", word, "Voting closed", "Result recorded"],
+                                 f"Reading {kind} should show {word!r} and the later recording, got {rows}.")
         for kind in self.NO_DECISION:
             with self.subTest(kind=kind):
                 self.assertEqual(self.result_page_rows(kind), ["Deciding body", "Outcome", "Result recorded", "Voting closed"],
@@ -257,7 +258,8 @@ class ResultTimeWordTests(SimpleTestCase):
 
         low, carried = result("NOT_QUALIFIED_INSUFFICIENT_PARTICIPATION", 2), result("QUALIFIED", 3)
         read = {"topic": {"thread_uuid": thread, "title": "Repair", "category_uuid": category},
-                "posts": [{"post_number": 1, "markdown": "Opening"}, low, carried]}
+                "posts": [{"post_number": 1, "markdown": "Opening"}, low, carried,
+                          result("NOT_QUALIFIED_VOTE", 4), result("NOT_QUALIFIED_TIE", 5)]}
         listing = {"categories": [{"category_uuid": category}], "reads_without_board_place": False}
         with mock.patch.object(discussion_pages.discussion, "board_categories", return_value=listing), \
              mock.patch.object(discussion_pages.discussion_posts, "read_thread", return_value=read), \
@@ -275,6 +277,13 @@ class ResultTimeWordTests(SimpleTestCase):
                          "On the Topic, \"Result recorded\" must show when the result was recorded, not its effective time.")
         self.assertEqual(topic_line(carried), ("Took effect 24 November 2026, 19:01 UTC", "2026-11-24T19:01"),
                          "On the Topic, \"Took effect\" keeps the result's effective time.")
+        for defeated in read["posts"][3:]:
+            line = topic_line(defeated)
+            self.assertEqual(line, ("Decided 24 November 2026, 19:01 UTC", "2026-11-24T19:01"),
+                             f"Reading {defeated['count']['kind']} on the Topic should show the decision instant, got {line}.")
+            context = discussion_pages._result_context(defeated)
+            self.assertEqual((context["time_word"], context["times"]["took_effect"]), ("Decided", WHEN),
+                             f"The defeated result should use the same decision instant, got {context['times']}.")
         on_result_page = discussion_pages._result_context(low | {"closed_at": "2026-11-24T09:00:00+00:00"})
         self.assertEqual((on_result_page["time_word"], on_result_page["times"]["took_effect"]), ("Result recorded", recorded),
                          "The result page must show the same recorded time under the same label.")

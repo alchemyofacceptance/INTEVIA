@@ -1789,6 +1789,11 @@ class OrganismMembershipService(_OrganismCommandService):
 
         departure.finish(transition)
 
+        if current_state == "ACTIVE" and target_state != "ACTIVE":
+            from src.intevia.services import care_discussion
+
+            care_discussion.after_roster_write(membership.living_organism_id, using=self._alias)
+
         result = _result_from_membership(
             membership=membership,
             transition=transition,

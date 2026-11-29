@@ -1,0 +1,7 @@
+{% extends "core/base.html" %}{% block content %}
+<h1 class="record-heading page-title">Split into two Suggestions?</h1>
+<div class="notice"><p>The joint vote ends here. The Policy change and the payment will each have their own Topic. Each can be put forward separately and starts with fresh Preparation.</p>
+<p>The proposed payment is “{{ pair.payment_words }}”. Splitting records no approval.</p>
+<form method="post" class="discussion-actions">{% csrf_token %}<input type="hidden" name="review" value="{{ review }}">
+<button class="button primary">Split into two Suggestions</button><a class="button secondary" href="{{ back }}">Cancel</a></form></div>
+{% endblock %}

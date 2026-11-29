@@ -384,6 +384,7 @@ class MigrationReversibilityTests(TransactionTestCase):
         office_link_key = ("core", "0110_discussion_office_link")
         appearance_key = ("core", "0112_identity_colour_mode")
         account_key = ("core", "0113_care_system_account")
+        guidance_received = ("core", "0138_care_discussion_guidance") in ledger_before
         account_parent = []  # Exact 0112 state immediately after reversing 0113.
         appearance_parent = []
         schema_reader = connection.copy()
@@ -472,6 +473,8 @@ class MigrationReversibilityTests(TransactionTestCase):
                 appearance_parent.append((colour_mode_present(schema_reader), care_edge(care)))
             if not care_parent and care_key in undone_so_far and office_link_key not in undone_so_far:
                 care_parent.append(care_edge(care))
+                self.assertEqual(office_bodies(), tuple(after for _, _, after in office_link.REPLACEMENTS),
+                                 "The 0110 stop must retain the exact executor and input definitions.")
             if (not office_parent and ("core", "0110_discussion_office_link") in undone_so_far
                     and ("core", "0109_committee_chair_reservation") not in undone_so_far):
                 office_parent.append(office_bodies())
@@ -611,8 +614,14 @@ class MigrationReversibilityTests(TransactionTestCase):
                 "The 0111 boundary must have both independently pinned CARE definitions.")
         self.assertEqual(office_parent, [tuple(prior for _, prior, _ in office_link.REPLACEMENTS)],
                          "Downgrading 0110 must restore both clock-converted posting functions exactly.")
-        self.assertEqual(office_bodies(), tuple(after for _, _, after in office_link.REPLACEMENTS),
-                         "Reapplying 0110 must restore both guarded posting functions exactly.")
+        if guidance_received:
+            writer, input_guard = office_bodies()
+            self.assertEqual(sha256(writer.encode()).hexdigest(), "442bd44f457ae8bbe9cf1e69ed33b7700ae8a269393bcddf2342675a0056b1a5",
+                             "The restored 0138 head must recover its exact receipt-bound executor.")
+            self.assertEqual(input_guard, office_link.REPLACEMENTS[1][2])
+        else:
+            self.assertEqual(office_bodies(), tuple(after for _, _, after in office_link.REPLACEMENTS),
+                             "Reapplying 0110 must restore both guarded posting functions exactly.")
         self.assertEqual(reseat_parent, [(None, committee_cut.APART_SQL)])
         self.assertEqual(committee_parent, [(None, committee_cut.LIVE_OLD)],
                          "REV-01 must observe the landed mandate reader at the 0106 parent.")
@@ -627,7 +636,8 @@ class MigrationReversibilityTests(TransactionTestCase):
                     # 0113 replaces this writer. The old digest is still required at the 0111 and 0112 stops.
                     self.assertEqual(
                         sha256((installed or "").encode("utf-8")).hexdigest(),
-                        CARE_ROUTINES_0113[0] if account_key in ledger_before else CARE_ROUTINES_0112[0],
+                        "5fc00547022170c09cf07663ea2858d8eadbd656a1497bf71b07ad316b435ef9" if guidance_received else
+                        (CARE_ROUTINES_0113[0] if account_key in ledger_before else CARE_ROUTINES_0112[0]),
                         "Restoration must recover the exact CARE event writer for the received schema.",
                     )
                 else:

@@ -4,7 +4,7 @@ from uuid import UUID, uuid5
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import DatabaseError, IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, InterfaceError, transaction
 from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.dateparse import parse_datetime
@@ -12,7 +12,8 @@ from django.utils.formats import date_format
 
 from core.cache import personal_response
 from core import discussion_forms as forms
-from core import publication_vote
+from core import publication_vote, vote_result_problem
+from src.intevia.services import vote_result_recovery
 from core.law_pages import policy_display_parts
 from core.vote_tests import progress_line, vote_rule_rows
 from core.ui import INSUFFICIENT_PARTICIPATION, ballot_choice_labels, count_ring, danger_card, own_answer_card, vote_status_line
@@ -200,6 +201,12 @@ def _ballot_state(vote, request, org, circle, thread):
             vote["answer_url"] = topic + "?ballot=answer#ballot-form"
     elif live:
         vote["ballot_note"] = BALLOT_NOTES.get(ballot.get("answer_refusal"))
+    if ballot.get("recovery") == "PAUSED":
+        vote["ballot_note"] = "Voting is paused while the organisation restores its Coordinator. Your recorded answers are kept."
+    elif ballot.get("recovery") == "ENDED":
+        vote["ballot_note"] = "The organisation has closed. The recorded answers are kept."
+    elif ballot.get("resumed"):
+        vote["ballot_note"] = "The Coordinator has been restored. The recorded answers are ready to count."
     if vote.get("result_due"):
         vote["due_url"] = reverse("discussion_record_result", args=(org, circle, thread))
         vote["due_command"] = forms.issue_form(request, "RECORD_DUE", org, circle, thread=thread)
@@ -250,6 +257,8 @@ def panel(request, org, circle, thread):
         vote = cq.board_topic_vote(credential=request.user, organism_uuid=org,
                                    circle_uuid=circle, thread_uuid=thread,
                                    preview_prepared=request.GET.get("prepare") == "1", include_publications=True)
+        if vote and vote.get("held_words"):
+            vote["held_clauses"] = policy_display_parts(request.user, org, vote.pop("held_words"))
         if vote and vote.get("policy_kind"):
             vote["instrument_parts"] = policy_display_parts(request.user, org, vote.pop("instrument_text"))
     except DatabaseError:
@@ -295,7 +304,14 @@ def panel(request, org, circle, thread):
         if op == "INITIATE":
             vote["command"] = forms.issue_form(request, op, org, circle, thread=thread,
                                                version=vote["opening_version"])
-            publication_vote.sign_choices(request, vote, org, circle, thread)
+            typed = vote.get("typed_mandate")
+            if typed:
+                vote.pop("publications", None)
+                vote.pop("adoptions", None)
+                vote["command"] = forms.issue_form(request, op, org, circle, thread=thread,
+                    version=vote["opening_version"], confirmation={"typed_mandate": typed})
+            else:
+                publication_vote.sign_choices(request, vote, org, circle, thread)
             vote.update(route="discussion_put_forward", label="Put to a Board vote")
         else:
             topic = reverse("discussion_topic", args=(org, circle, thread))
@@ -322,6 +338,7 @@ def submit(request, org, circle, thread, operation):
                                    for key in ("Purpose", "Sec-Purpose")):
         return forms.refusal(request, "preview")
     context = {}
+    doubtful = None
     try:
         data = forms._envelope(request, forms._one(request.POST, "vote_command"),
                                operation, org, circle, thread)
@@ -352,7 +369,10 @@ def submit(request, org, circle, thread, operation):
             args = dict(credential=request.user, organism_uuid=org, circle_uuid=circle,
                         thread_uuid=thread, request_uuid=key)
             if operation == "INITIATE":
-                if "policy_vote_intent" in context:
+                typed = data.get("confirmation", {}).get("typed_mandate")
+                if typed:
+                    cq.put_forward(**args, version_uuid=UUID(data["version"]), attachment=typed)
+                elif "policy_vote_intent" in context:
                     reviewed = publication_vote.submit(request, context, args, actor, data)
                     if reviewed is not None:
                         return reviewed
@@ -387,6 +407,8 @@ def submit(request, org, circle, thread, operation):
                 if current.get("ballot_uuid") != signed:
                     raise discussion.DiscussionRefused(code="CQ_VOTE_CLOSED")
                 # The ballot the form was signed for, never the Topic's latest one.
+                if current.get("typed_kind") in vote_result_recovery.KINDS:
+                    doubtful = {"ballot": signed, "key": key, "operation": "ANSWER"}
                 cq.answer(**args, ballot_uuid=signed, choice=choice)
             elif operation in CLARITY_LABELS:
                 cq.check_clarity_action(**args, operation=operation, window=UUID(data["window"]),
@@ -422,8 +444,12 @@ def submit(request, org, circle, thread, operation):
                 return forms._unavailable(request, org)
             return forms.refusal(request, exc.code, context)
         except IntegrityError:
+            if doubtful:
+                return vote_result_problem.response(request, org, circle, thread, **doubtful, error=error)
             return forms.refusal(request, "unknown", context)
-    except DatabaseError:
+    except (DatabaseError, InterfaceError) as error:
+        if doubtful:
+            return vote_result_problem.response(request, org, circle, thread, **doubtful, error=error)
         return forms.refusal(request, "unknown", context)
     if context.get("policy_vote_intent") == "adopt":
         messages.success(request, f"Adoption of version {data['confirmation']['number']} was put to a Board vote.")

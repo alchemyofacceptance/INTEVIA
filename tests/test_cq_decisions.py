@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from django.db import IntegrityError, connection, transaction
+from django.db.migrations.loader import MigrationLoader
 from django.test import TransactionTestCase
 
 from core import models
@@ -38,6 +39,35 @@ from tests import (
     test_cq_clarity as clarity,
 )
 from tests import test_law_acts as fixtures
+
+
+def c500_migration_overlays():
+    """Later database operations that replace definitions the historical CQ and ELECT rehearsals pin."""
+    loader = MigrationLoader(None)
+    c500_state = loader.project_state([("core", "0124_bundle_versions")])
+    overlays = [
+        loader.get_migration("core", name)
+        for name in (
+            "0125_typed_mandates",
+            "0126_pair_clarity",
+            "0127_divide_bundle",
+            "0128_independent_suggestions",
+            "0129_typed_claim_materialiser",
+            "0130_prospective_library",
+            "0131_prospective_law",
+            "0132_policy_only_settlement",
+            "0133_recovery_and_paused_ballots",
+            "0134_committee_refresh_projection",
+            "0135_immutable_payment_approval",
+            "0136_ordered_joint_settlement",
+            "0137_joint_settlement_commit_proof",
+            "0138_care_discussion_guidance",
+            "0139_care_offer_uptake",
+            "0140_late_payment_restart",
+            "0142_release_c500_settlement",
+        )
+    ]
+    return c500_state, overlays
 
 
 class CQDecisionTests(TransactionTestCase):
@@ -1051,6 +1081,19 @@ class CQDecisionTests(TransactionTestCase):
             clarity_open = import_module("core.migrations.0116_clarity_full_participation")
             chair_commands = import_module("core.migrations.0117_board_chair_commands")
             author_clarity = import_module("core.migrations.0118_author_clarity_and_conflict")
+            c500_state, overlays = c500_migration_overlays()
+            def vote_definitions():
+                cursor.execute("""
+                    SELECT pg_get_functiondef('public.cq_source(bigint,uuid,uuid,text,bigint,timestamptz)'::regprocedure),
+                           pg_get_functiondef('public.cq_phase_facts(bigint,uuid,uuid,text,jsonb,bigint,timestamptz)'::regprocedure),
+                           pg_get_functiondef('public.cq3_attachment_facts(public.core_cqact,timestamptz)'::regprocedure),
+                           pg_get_viewdef('public.cq_phases'::regclass)
+                """)
+                return cursor.fetchone()
+
+            at_head = vote_definitions()
+            for migration in reversed(overlays):
+                migration.unapply(c500_state, editor)
             author_clarity.uninstall(None, editor)
             chair_commands.uninstall(None, editor)
             clarity_open.uninstall(None, editor)
@@ -1122,6 +1165,9 @@ class CQDecisionTests(TransactionTestCase):
             clarity_open.install(None, editor)
             chair_commands.install(None, editor)
             author_clarity.install(None, editor)
+            for migration in overlays:
+                c500_state = migration.apply(c500_state, editor)
+            self.assertEqual(vote_definitions(), at_head, "Restore the C1-500 vote functions and phase view at head.")
             self.assertEqual(records.trigger(cursor, "zz_te_origin"), records.ORIGIN_TRIGGER)
             cursor.execute("SELECT to_regprocedure(%s)", ["public.circle_episode(bigint,timestamptz,timestamptz)"])
             self.assertIsNotNone(cursor.fetchone()[0], "DISC2-19 must restore the episode reading at head.")

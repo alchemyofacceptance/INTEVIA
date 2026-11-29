@@ -59,6 +59,7 @@ from src.intevia.services.organism_authority import (
     canonical_json_bytes,
 )
 from src.intevia.services.organism_command_support import _authority_request
+from tests.c500_migration_support import before_c500
 from tests.s015_0021_support import (
     append_event,
     current_applied_core_head,
@@ -911,12 +912,18 @@ class SROfficeGuardTests(SROfficeFixture, TransactionTestCase):
         self.assertEqual(clock_board.S2B_GUARD_OFFICE_ATTRIBUTION_LANDED, guards["s2b_guard_office_attribution"], msg="The text the INTEVIA Clock's storage migration 0101 replaces must be the attribution safeguard's 0087 body.")
         self.assertEqual(at_head["attribution"], clock_board.S2B_GUARD_OFFICE_ATTRIBUTION_CLOCK, msg="The installed attribution safeguard must be its 0087 body with its time calls on the INTEVIA Clock, as migration 0101 installs it.")
         self.assertEqual(at_head["consent"], guards["s2b_guard_assign_consent"], msg="The installed consent safeguard must match its 0083 body.")
-        expected = REQUIRED_TRIGGER_COUNT[at_head["head"]] + sum(
-            delta for key, delta in NON_CORE_TRIGGER_DELTAS.items() if key in applied
-        )
+        app_delta = sum(delta for key, delta in NON_CORE_TRIGGER_DELTAS.items() if key in applied)
+        expected = REQUIRED_TRIGGER_COUNT[at_head["head"]] + app_delta
         self.assertEqual(at_head["triggers"], expected, "Installed trigger count differs from the isolation declaration.")
         self._occupy_office()
         before = self._state()
+        with before_c500():
+            at_edge = self._migration_facts()
+            self.assertEqual(at_edge["head"], "0119_board_discussion_read_audience")
+            self.assertEqual(at_edge["triggers"], REQUIRED_TRIGGER_COUNT[at_edge["head"]] + app_delta)
+            self._assert_0052_populated_refusal(migration)
+            self.assertEqual(self._migration_facts(), at_edge)
+            self.assertEqual(self._state(), before)
         self._assert_0052_populated_refusal(migration)
         self.assertEqual(self._migration_facts(), at_head)
         self.assertEqual(self._state(), before)

@@ -233,6 +233,25 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD = {
     "0074_cq_clarity": {"core_governedrule": 3, "core_cqreportingdefault": 1},
     "0066_law_records": {"core_governedrule": 3},
 }
+# Migrations 0120–0139 add no seed data. Each C1-500 history starts empty.
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0139_care_offer_uptake"] = {
+    **MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0119_board_discussion_read_audience"],
+    "core_heldpolicyproposal": 0,
+    "core_policyproposalstart": 0,
+    "core_policyproposalend": 0,
+    "core_c500bundle": 0,
+    "core_c500edition": 0,
+    "core_c500division": 0,
+    "core_c500alternative": 0,
+    "core_c500paymentapproval": 0,
+    "core_c500guidance": 0,
+}
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0140_late_payment_restart"] = dict(MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0139_care_offer_uptake"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0141_vote_result_incident"] = {
+    **MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0140_late_payment_restart"], "core_voteresultincident": 0,
+}
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0142_release_c500_settlement"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0141_vote_result_incident"])
 LEDGER_TABLES = ("django_migrations",)
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -321,6 +340,14 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0117_board_chair_commands": 739,  # Function body only.
                           "0118_author_clarity_and_conflict": 739,  # Five function bodies only.
                           "0119_board_discussion_read_audience": 739,  # Two helpers and one function body only.
+                          # C1-500 net application triggers over 0119, by migration:
+                          # 0121 +3, 0122 +8, 0123 +4, 0124 +4, 0125 -2, 0127 +6,
+                          # 0128 +5, 0131 +2, 0133 +8, 0135 +3, 0138 +5.
+                          # 0139 +3: validate the offer, append its edit, verify the pair at commit.
+                          "0139_care_offer_uptake": 788,
+                          "0142_release_c500_settlement": 788,  # Function body only.
+                          "0141_vote_result_incident": 788,  # Operational Django table; no application trigger.
+                          "0140_late_payment_restart": 788,  # The new foreign key adds only internal triggers.
                           "0110_discussion_office_link": 727,  # FK triggers are internal; the two posting functions keep their OIDs.
                           "0103_clock_storage_column_defaults": 726,  # Column defaults only: no trigger added or removed.
                           "0085_board_voting": 699,  # No trigger added or removed.

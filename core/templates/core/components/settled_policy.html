@@ -1,0 +1,21 @@
+<div class="notice {% if effect.applied == False %}refusal{% else %}info{% endif %}" data-settlement="{{ effect.kind }}">
+  {% if effect.kind == "INDEPENDENT_PAYMENT" %}
+    <p>The Board approved this payment on its own, under the rules in force at the time.</p>
+  {% elif effect.applied and effect.kind == "BUNDLED_BALLOT" %}
+    <p>In one vote, the Board adopted the Policy revision and approved this payment under it.</p>
+  {% elif effect.applied %}
+    <p>The Board adopted the Policy revision. This vote concerned the Policy alone.</p>
+  {% elif effect.late_nomination %}
+    <p>Someone was being considered for this office. The Policy change and payment approval did not take effect.</p>
+  {% elif effect.kind == "BUNDLED_BALLOT" %}
+    <p>The Policy change and payment approval did not take effect.</p>
+  {% else %}
+    <p>The Policy revision did not take effect.</p>
+  {% endif %}
+  {% if effect.law_url %}<p>Policy in force at the decision: <a href="{{ effect.law_url }}">{{ effect.law.title|default:"Policy" }} · Version {{ effect.law.number }}</a></p>{% endif %}
+  {% if effect.payment %}<p><strong>Payment wording approved</strong></p><p>{{ effect.payment|linebreaksbr }}</p>{% endif %}
+  {% if effect.restart_url %}<form method="post" action="{{ effect.restart_url }}">{% csrf_token %}
+    <input type="hidden" name="command" value="{{ effect.command }}">
+    {% include "core/components/button.html" with type="submit" label="Suggest the payment on its own" only %}
+  </form>{% endif %}
+</div>

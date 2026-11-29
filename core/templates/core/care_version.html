@@ -1,0 +1,11 @@
+{% extends "core/base.html" %}
+{% block title %}CARE reply history | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">CARE reply history</h1>
+<p class="meta">{{ topic.title }} · Version {{ post.version_number }} · {% include "core/components/office_time.html" with stamp=post.version_recorded_at only %}</p>
+{% include "core/components/care_reply.html" with history_page=True %}
+{% if versions|length > 1 %}<ul class="version-list">{% for number in versions reversed %}
+  <li>{% if number == post.version_number %}Version {{ number }}{% else %}<a href="{% url 'discussion_care_version' board_org board_circle topic.thread_uuid post.post_uuid number %}"><span>Version {{ number }}</span></a>{% endif %}</li>
+{% endfor %}</ul>{% endif %}
+<p class="link-row"><a class="button secondary" href="{% url 'discussion_topic' board_org board_circle topic.thread_uuid %}#post-{{ post.post_uuid }}">Back to Topic</a></p>
+{% endblock %}

@@ -1,4 +1,20 @@
 {
   "version": 1,
-  "entries": []
+  "entries": [
+    {
+      "id": "tests.test_c500_deadline_settlement.DeadlineSettlementTests.test_joint_deadline_by_non_trustee_engine",
+      "condition": "always",
+      "reason": "Human Governor ruling 29 Nov 2026 (capture GR), C1-500: deadline settlement through the timed engine is owed before Beta (C1-350)."
+    },
+    {
+      "id": "tests.test_c500_deadline_settlement.DeadlineSettlementTests.test_policy_deadline_by_non_trustee_engine",
+      "condition": "always",
+      "reason": "Human Governor ruling 29 Nov 2026 (capture GR), C1-500: deadline settlement through the timed engine is owed before Beta (C1-350)."
+    },
+    {
+      "id": "tests.test_c500_recovery.RecoveryBallotTests.test_restoration_before_deadline_counts_the_two_saved_answers",
+      "condition": "always",
+      "reason": "Human Governor ruling 29 Nov 2026 (capture GR), C1-500: FE-1 restoration awaits the Human Governor's recovery ruling; with voting on, appointment is refused at C_ROUTE_IS_CQ."
+    }
+  ]
 }

@@ -3,6 +3,7 @@
   <dl class="office-facts">
     {% if adoption.body %}<dt>Adopting body</dt><dd>{{ adoption.body }}</dd>{% endif %}
     {% if adoption.route %}<dt>Adoption route</dt><dd>{{ adoption.route }}</dd>{% endif %}
+    {% include "core/components/policy_people.html" with facts=adoption only %}
     <dt>In force from</dt><dd>{% include "core/components/office_time.html" with stamp=adoption.in_force_from only %}</dd>
     {% if adoption.end_at %}<dt>In force until</dt><dd>{% include "core/components/office_time.html" with stamp=adoption.end_at only %}</dd>{% endif %}
     <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=adoption.recorded only %}</dd>

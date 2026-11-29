@@ -19,8 +19,8 @@ from tests.test_office_record_services import fixture_membership_state
 from tests.test_uc1_office_page import signed_in
 from tests.test_uc2_pages import FIXTURE_HASHERS, path
 
-# Part PB-6d: every reader of the vote section also receives the ballot's recorded rule and the engine's required count.
-COUNT_KEYS = {"ballot_uuid", "attempt", "options", "eligible", "answered", "rule", "required"}
+# Shared by all admitted ballot readers, including read-only members.
+BALLOT_KEYS = {"ballot_uuid", "attempt", "options", "eligible", "answered", "rule", "required", "recovery", "resumed"}
 OWN_KEYS = {"own_answer", "may_answer", "answer_refusal"}
 FOR_AGAINST = ["QUALIFIED", "NOT_QUALIFIED"]
 
@@ -64,10 +64,10 @@ class OpenBallotGuardTests(SimpleTestCase):
 
     BALLOT = uuid4()
 
-    def project(self, clarity_reader):
+    def project(self, clarity_reader, *, recovery=None, resumed=False):
         row = {"read_at": 1, "ballot_uuid": self.BALLOT, "clarity_reader": clarity_reader}
         counted = [{"attempt": 1, "abstention": False, "eligible": 3, "answered": 2, "own_answer": None,
-                    "rule": {"threshold": "MAJORITY"}, "required": 3}]
+                    "rule": {"threshold": "MAJORITY"}, "required": 3, "recovery": recovery, "resumed": resumed}]
         with mock.patch.object(cq.disc, "_rows", return_value=counted), \
                 mock.patch.object(cq, "_answer_refusal", return_value=None) as probe:
             ballot = cq._open_ballot({"board_uuid": uuid4()}, uuid4(), SimpleNamespace(pk=7), row)
@@ -77,11 +77,20 @@ class OpenBallotGuardTests(SimpleTestCase):
         hidden, probes = self.project(False)
         self.assertEqual((hidden["ballot_uuid"], hidden["eligible"], hidden["answered"]), (self.BALLOT, 3, 2),
                          "A read-only reader still receives this ballot's count.")
-        self.assertEqual(set(hidden), COUNT_KEYS, "A read-only reader receives the count and nothing of its own.")
+        self.assertEqual(set(hidden), BALLOT_KEYS, f"A read-only ballot read must include shared counts, rules and "
+                         f"recovery state only; got fields {sorted(hidden)}.")
         self.assertEqual(probes, 0, "A read-only reader's answer permission must not even be probed.")
         own, probes = self.project(True)
-        self.assertEqual(set(own), COUNT_KEYS | OWN_KEYS, "An active or probationary reader receives their own state.")
+        self.assertEqual(set(own), BALLOT_KEYS | OWN_KEYS, f"An active or probationary ballot reader must receive "
+                         f"shared recovery and their own answer fields; got {sorted(own)}.")
         self.assertEqual(probes, 1, "Their answer permission is probed once.")
+        for recovery, resumed in (("PAUSED", False), ("ENDED", False), ("OPEN", True)):
+            with self.subTest(recovery=recovery, resumed=resumed):
+                shared, probes = self.project(False, recovery=recovery, resumed=resumed)
+                actual = (shared["recovery"], shared["resumed"], probes)
+                self.assertEqual(actual, (recovery, resumed, 0),
+                                 f"Reading the read-only ballot should return {(recovery, resumed)} without "
+                                 f"probing answer permission; got recovery, resumed and probe count {actual}.")
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"], PASSWORD_HASHERS=FIXTURE_HASHERS)
@@ -157,8 +166,9 @@ class BallotReadTests(TransactionTestCase):
             found = [value for value in withheld if value in repr(panel)]
             self.assertEqual(found, [], "While voting is open the Topic's vote read must not carry any participant's "
                                         "name or identity, whatever the reporting rule.")
-            self.assertEqual(set(panel["ballot"]), COUNT_KEYS | OWN_KEYS,
-                             "The open ballot's read holds the count and the reader's own state, and nothing else.")
+            self.assertEqual(set(panel["ballot"]), BALLOT_KEYS | OWN_KEYS,
+                             f"Reading the open named ballot must return the shared ballot and recovery facts "
+                             f"plus only this reader's own state; got fields {sorted(panel['ballot'])}.")
             self.assertEqual((panel["ballot"]["eligible"], panel["ballot"]["answered"]), (3, 1),
                              "The count must read 1 of 3 answered.")
             self.assertEqual(panel["ballot"]["options"], FOR_AGAINST,
@@ -200,8 +210,9 @@ class BallotReadTests(TransactionTestCase):
         fixture_membership_state(case.owner, founder, trustee, OrganismMembership.State.SUSPENDED)
         restricted = self.panel(case, trustee)
         self.assertIn("ballot", restricted or {}, "A suspended Board member must still be shown the ballot that heads the Topic.")
-        self.assertEqual(set(restricted["ballot"]), COUNT_KEYS,
-                         "A read-only membership receives the count and none of its own ballot state.")
+        self.assertEqual(set(restricted["ballot"]), BALLOT_KEYS,
+                         f"Reading the overdue ballot while suspended must return shared counts, rules and "
+                         f"recovery state without personal fields; got {sorted(restricted['ballot'])}.")
         # Advisor box 8 part 2 (8c gate): a suspended reader is not offered the press.
         self.assertNotIn("result_due", restricted, "Only an active member is offered the press that records a due result.")
         shown = signed_in(trustee).get(case.url)

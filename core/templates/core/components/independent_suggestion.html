@@ -1,0 +1,18 @@
+<section class="record-section">
+  <h2 class="record-heading">{% if independent.purpose == "POLICY" %}Policy change{% else %}Payment decision{% endif %}</h2>
+  {% if independent.source_url %}<p class="link-row"><a href="{{ independent.source_url }}">Read the Suggestion these words came from</a></p>{% endif %}
+  {% if independent.clauses and not vote.held_clauses %}{% include "core/components/law_text.html" with parts=independent.clauses only %}
+  {% elif independent.purpose == "PAYMENT" and independent.wording and not vote.phase %}<p>{{ independent.wording|linebreaksbr }}</p>{% endif %}
+  {% if independent.writers %}<p>Wording by {% for writer in independent.writers %}{{ writer.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+  {% if independent.purpose == "PAYMENT" %}<p>The Board considers this payment under the rules already in force.</p>{% endif %}
+  {% if independent.eligible and not independent.is_current %}<p>The Policy has changed. Open its current version to start a revision.</p>{% endif %}
+  {% if independent.forward %}<form method="post" action="{% url 'independent_action' board_org board_circle topic.thread_uuid 'forward' %}">{% csrf_token %}
+    <input type="hidden" name="review" value="{{ independent.forward }}">
+    <button type="submit" class="button primary">Put {% if independent.purpose == "POLICY" %}the Policy change{% else %}the payment{% endif %} to a Board vote</button>
+  </form>{% endif %}
+  {% if independent.copy_review %}<form method="post" action="{% url 'independent_action' board_org board_circle topic.thread_uuid 'copy' %}">{% csrf_token %}
+    <input type="hidden" name="review" value="{{ independent.copy_review }}">
+    <button type="submit" class="button primary">Suggest this in my name</button>
+  </form>{% endif %}
+  {% if independent.change_url %}<p class="link-row"><a href="{{ independent.change_url }}">Suggest different words in my name</a></p>{% endif %}
+</section>

@@ -1,0 +1,17 @@
+{% extends "core/base.html" %}
+{% block title %}Vote result | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">{% if unknown %}The vote result could not be confirmed.{% else %}The result could not be recorded.{% endif %}</h1>
+<div class="notice {% if unknown %}warning{% else %}refusal{% endif %}" role="alert">
+  {% if unknown %}
+    <p>INTEVIA lost contact with its database while saving your answer and could not check afterwards. Check the Topic before voting again.</p>
+  {% else %}
+    <p>This request recorded no answer or result.</p>
+    <p>Return to the Topic to check the vote and try again.</p>
+  {% endif %}
+  <p class="next-action link-row">{% include 'core/components/button.html' with href=topic_url label='Back to Topic' variant='secondary' only %}</p>
+  {% if acknowledged %}<p>Support has been told.</p>{% endif %}
+  <p class="link-row"><a href="{{ contact_url }}">Contact INTEVIA Support</a></p>
+  <p class="meta">Support reference: {{ reference }}</p>
+</div>
+{% endblock %}

@@ -27,6 +27,15 @@ S015_DATABASE_PATTERN = re.compile(r"test_intevia_living_organism_[a-z0-9_]+\Z")
 # Guardians the reset has always been required to find (0019/0020). Kept as a required
 # minimum: every entry must still be discovered, enabled, and restored.
 S015_TRUNCATE_GUARDIANS = {
+    "core_c500guidance": "c500_keep_all",
+    "core_c500bundle": "c500_keep_all",
+    "core_c500edition": "c500_keep_all",
+    "core_c500division": "c500_keep_all",
+    "core_c500paymentapproval": "c500_keep_all",
+    "core_c500alternative": "c500_keep_all",
+    "core_heldpolicyproposal": "s015_c500_signature_no_truncate",
+    "core_policyproposalstart": "c500_keep_all",
+    "core_policyproposalend": "c500_keep_all",
     "core_careassistancesettingact": "s015_care_setting_no_truncate",
     "core_careofficeobservation": "s015_care_observation_no_truncate",
     "cmt_refresh_batch": "cmt_batch_no_truncate",
@@ -120,6 +129,15 @@ S015_TRUNCATE_GUARDIANS = {
 # Django's flush lists only model tables; these must be reset with them.
 # 0021: s015_transaction_register. 0022: part, content, resolution and severance ledger.
 S015_UNMODELLED_RESET_TABLES = (
+    "core_c500guidance",
+    "core_c500bundle",
+    "core_c500edition",
+    "core_c500division",
+    "core_c500paymentapproval",
+    "core_c500alternative",
+    "core_heldpolicyproposal",
+    "core_policyproposalstart",
+    "core_policyproposalend",
     "core_careassistancesettingact",
     "core_careofficeobservation",
     "core_tereceipt",

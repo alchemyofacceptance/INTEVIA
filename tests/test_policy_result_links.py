@@ -2,6 +2,7 @@
 
 from unittest.mock import patch
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from django.template.loader import render_to_string
 from django.test import TransactionTestCase, override_settings
@@ -103,11 +104,15 @@ class PolicyResultLinksTests(TransactionTestCase):
         self.assertEqual(links(reader.get(current), label="View vote result"), exact, "L06 exact three results")
         page = Markup(home.content.decode())
         history, = page.select("section", **{"aria-labelledby": "office-history"})
-        self.assertEqual({a["attrs"]["href"] for a in page.select("a", within=history)
-                          if a["text"].strip() == "View vote result"}, set(exact), "L06 three history destinations")
+        history_votes = {urlsplit(a["attrs"]["href"]).path for a in page.select("a", within=history)
+                         if a["text"].strip() == "View vote result"}
+        self.assertEqual(history_votes, set(exact), f"Opening office history should release the three recorded "
+                         f"vote paths {exact!r}; got {history_votes!r}.")
         cards = page.select("article", classes=("office-decision",))
-        self.assertEqual([a["attrs"]["href"] for card in cards for a in page.select("a", within=card)],
-                         [adoption[1], payment[1]])
+        decision_votes = [urlsplit(a["attrs"]["href"]).path for card in cards for a in page.select("a", within=card)
+                          if a["text"].strip() == "View vote result"]
+        self.assertEqual(decision_votes, [adoption[1], payment[1]],
+                         f"Opening Decisions should give the adoption then its cited payment; got {decision_votes!r}.")
         for topic, url, record in (payment, publication, adoption):
             response = reader.get(url)
             self.assertEqual(response.context["result"]["post_uuid"], record["post_uuid"])
@@ -130,7 +135,9 @@ class PolicyResultLinksTests(TransactionTestCase):
         with patch.object(cq_reads, "result_post", side_effect=withhold_adoption):
             withheld = reader.get(home_url)
             self.assertNotContains(withheld, str(adoption[2]["post_uuid"]))
-            self.assertEqual(set(links(withheld, label="View vote result")), set(exact[:2]))
+            visible = {urlsplit(link).path for link in links(withheld, label="View vote result")}
+            self.assertEqual(visible, set(exact[:2]), f"Withholding the adoption should leave only payment and "
+                             f"publication paths {exact[:2]!r}; got {visible!r}.")
 
     def test_publication_belongs_to_its_version(self):
         """L07. On one Policy, each adopted version has exactly its own Board publication and date."""

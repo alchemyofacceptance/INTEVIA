@@ -635,6 +635,10 @@ class ElectionTests(TransactionTestCase):
             clarity_open = import_module("core.migrations.0116_clarity_full_participation")
             chair_commands = import_module("core.migrations.0117_board_chair_commands")
             author_clarity = import_module("core.migrations.0118_author_clarity_and_conflict")
+            from tests.test_cq_decisions import c500_migration_overlays
+            c500_state, overlays = c500_migration_overlays()
+            for overlay in reversed(overlays):
+                overlay.unapply(c500_state, editor)
             author_clarity.uninstall(None, editor)
             chair_commands.uninstall(None, editor)
             clarity_open.uninstall(None, editor)
@@ -687,6 +691,8 @@ class ElectionTests(TransactionTestCase):
             clarity_open.install(None, editor)
             chair_commands.install(None, editor)
             author_clarity.install(None, editor)
+            for overlay in overlays:
+                c500_state = overlay.apply(c500_state, editor)
         self.assertEqual(str(populated.exception), "ELECT P3 retains recorded recognitions and Board notices.",
                          "Recorded recognition must reach and refuse the 0083 downgrade.")
         with connection.cursor() as record_check:

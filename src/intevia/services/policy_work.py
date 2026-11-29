@@ -33,13 +33,17 @@ def revision_access(credential, org, law, status):
     return row
 
 
-def revision_was_received(request_uuid, predecessor):
-    """Allow the exact reviewed request to reach the writer's full replay comparison."""
+def legacy_save_matches(request_uuid, law, reader, roster, digest):
+    """Match the retained original draft, signer, basis, bytes, route and exact contributors."""
     return bool(library_policy._rows("""
         SELECT 1 FROM public.core_libpolicyversion m
-          JOIN public.core_libraryresourceversion v ON v.id=m.version_id
-         WHERE m.request_uuid=%s AND v.predecessor_id=%s
-        """, [request_uuid, predecessor]))
+        JOIN public.core_libraryresourceversion v ON v.id=m.version_id
+        JOIN public.core_libraryresource r ON r.id=v.resource_id
+        JOIN public.core_livingorganism o ON o.id=m.organism_id
+        WHERE m.request_uuid=%s AND m.actor_id=%s AND m.author_ids=%s::bigint[]
+          AND m.content_sha256=%s AND NOT m.declared_self AND v.predecessor_id=%s
+          AND r.resource_id=%s AND o.organism_id=%s AND m.authority_source->>'route'='COORDINATOR_ROUTE'
+        """, [request_uuid, reader, roster, digest, law["version"], law["library_reference"], law["issuer"]]))
 
 
 def contributor_rows(identities, carried, drafter):

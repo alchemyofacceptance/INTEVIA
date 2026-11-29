@@ -15,10 +15,9 @@
   {% include "core/components/board_publication.html" with publication=publication only %}
   {% include "core/components/adoption_record.html" with adoption=adoption only %}
 </article>
-{% if can_revise %}
-  {% url 'policy_revise' organisation.organism_uuid mark.binding version as revise_url %}
-  <div class="discussion-actions">{% include "core/components/button.html" with href=revise_url label="Revise this Policy" only %}</div>
-{% endif %}
+{% if suggest_url %}<div class="discussion-actions">{% include "core/components/button.html" with href=suggest_url label="Suggest a Policy revision" only %}</div>{% endif %}
+{% if revision_blocked %}<aside class="notice"><p>Revising this Policy here is not yet available.</p>
+{% if known_successor %}<p>Version {{ version }} still governs. Version {{ known_successor }} has not been adopted.</p>{% endif %}</aside>{% endif %}
 {% if is_current %}
 <section class="record-section" aria-labelledby="earlier-versions">
   <h2 class="record-heading" id="earlier-versions">Earlier versions</h2>
@@ -28,4 +27,5 @@
 </section>
 {% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=list_url variant="secondary" label="Back to Organisation laws" only %}</div>
+{% if office_return %}<div class="discussion-actions">{% include "core/components/button.html" with href=office_return.url variant="secondary" label=office_return.label only %}</div>{% endif %}
 {% endblock %}

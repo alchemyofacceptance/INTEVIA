@@ -71,6 +71,8 @@ def _gate(context, post, state, *, saving=False):
         return "DISC_POST_AUTHORITY"
     if post["hidden"]:
         return "DISC_HIDDEN"
+    if (context.get("pair") or context.get("independent") or context.get("division")) and post["post_number"] == 1:
+        return "CQ_VOTE_LOCKED"
     if _kind(context, post) == "wording":
         if saving:
             return None

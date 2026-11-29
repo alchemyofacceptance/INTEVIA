@@ -1,0 +1,30 @@
+{% extends "core/base.html" %}
+{% block title %}Suggest a Policy revision | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">{% if bundle %}Add a Policy change to this vote{% else %}Suggest a Policy revision{% endif %}</h1>
+{% if payment %}<article class="card"><h2>Payment to be decided</h2><p>{{ payment.markdown }}</p><p>A vote For agrees to both parts.</p></article>{% endif %}
+{% if origin %}<article class="card"><h2>Board decision</h2><p>{{ origin }}</p></article>{% endif %}
+{% if selected %}
+<article class="card office-provision"><h2>{{ selected.title }}</h2><p>In force now · Version {{ number }}</p>
+{% include "core/components/law_text.html" with parts=parts only %}
+<p class="link-row"><a href="{{ law_url }}">Read this Policy and its earlier versions</a></p></article>
+<form class="discussion-form" id="policy-form" method="post">{% csrf_token %}
+<input type="hidden" name="review" value="{{ review }}">
+{% if error %}<p class="notice refusal" role="alert">{{ error }}</p>{% endif %}
+{% if not bundle %}<label>Suggestion title (visible in the Board discussion)<input name="title" maxlength="90" value="{{ title }}" required></label>{% endif %}
+<fieldset><legend>Proposed wording</legend>{% for field in fields %}
+<label>{% if field.key %}Clause “{{ field.key }}”{% else %}Wording{% endif %}
+<textarea name="{{ field.name }}" rows="4"{% if field.required %} required{% endif %}>{{ field.value }}</textarea></label>{% endfor %}</fieldset>
+<h2 class="record-heading">Contributors</h2>{% include "core/components/policy_authors.html" with authors=authors number=number only %}
+<div class="policy-declaration"><label><input type="checkbox" name="affirm" value="yes" required> {{ declaration }}</label></div>
+{% if confirm_discard %}<div class="notice"><p>Discard your wording and choose another Policy?</p>
+<button class="button secondary" name="action" value="keep" formnovalidate>Keep editing</button>
+<button class="button secondary" name="action" value="discard" formnovalidate>Discard changes</button></div>
+{% else %}<div class="discussion-actions"><button class="button command primary" name="action" value="submit">{% if bundle %}Add this Policy change{% else %}Start the Suggestion{% endif %}</button>
+{% if not alternative %}<button class="button secondary" name="action" value="choose" formnovalidate>Choose another Policy</button>{% endif %}</div>{% endif %}
+</form>
+{% else %}<h2 class="record-heading">Choose a Policy</h2>
+{% if choices %}<ul class="version-list">{% for choice in choices %}<li class="link-row"><a href="{{ choice.url }}">{{ choice.title }} · {{ choice.reference }} · Version {{ choice.version_number }}</a></li>{% endfor %}</ul>
+{% else %}<p>No local Policy is available to revise here.</p>{% endif %}{% endif %}
+<div class="discussion-actions">{% include "core/components/button.html" with href=back variant="secondary" label="Go back" only %}</div>
+{% endblock %}

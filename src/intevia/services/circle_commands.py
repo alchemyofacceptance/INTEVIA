@@ -801,7 +801,7 @@ def leave(
                     at,
                     composed="CIRCLES:G2:SELF_LEAVE",
                 )
-        return models.CircleParticipationEnd.objects.using(alias).create(
+        ending = models.CircleParticipationEnd.objects.using(alias).create(
             participation=place,
             actor_state="PARTY",
             actor=actor,
@@ -816,6 +816,11 @@ def leave(
             received_at=at,
             occurred_at=at,
         )
+        if circle.kind == "GOVERNANCE":
+            from src.intevia.services import care_discussion
+
+            care_discussion.after_roster_write(lo.pk, using=alias)
+        return ending
 
 
 _BOARD_MAKEUP_REFUSALS = {
