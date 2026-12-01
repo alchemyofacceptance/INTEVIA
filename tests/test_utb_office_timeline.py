@@ -2,6 +2,8 @@
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
+from uuid import uuid4
+
 from django.db import connection
 from django.template import Context, Template
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
@@ -62,12 +64,13 @@ class HistoryPagingTests(SimpleTestCase):
                                  ("Entry 1 of 3", "Adoption 1")])
 
     def test_page_size_and_same_page_get_form(self):
+        """R2/R4. HQ office summary, numbering and Apply include All on one page; unoffered 50 resets to ten."""
         single = render(history(1))
         summary, = single.select("div", classes=("office-history-bar",))
         self.assertEqual(single.select("span", within=summary)[0]["text"], "Showing 1 entry, newest first")
         entries = history(47)
         for query, size in (({}, 10), ({"show": "20"}, 20), ({"show": "11"}, 10),
-                            ({"show": "50"}, 50), ({"show": "100"}, 100), ({"show": "200"}, 200)):
+                            ({"show": "all"}, "all"), ({"show": "50"}, 10), ({"show": "100"}, 10), ({"show": "200"}, 10)):
             with self.subTest(query=query):
                 page = render(entries, **query)
                 form, = page.select("form", method="get")
@@ -77,14 +80,14 @@ class HistoryPagingTests(SimpleTestCase):
                 select, = page.select("select", within=label, name="show")
                 options = page.select("option", within=select)
                 self.assertEqual([(o["attrs"]["value"], o["text"]) for o in options],
-                                 [(s, s) for s in ("10", "20", "50", "100", "200")])
-                self.assertEqual([o["text"] for o in options if "selected" in o["attrs"]], [str(size)])
+                                 [("10", "10"), ("20", "20"), ("all", "All")])
+                self.assertEqual([o["text"] for o in options if "selected" in o["attrs"]], [str(size).capitalize()])
                 submit, = page.select("button", within=form, type="submit")
                 self.assertEqual(submit["text"], "Apply")
                 self.assertNotIn("form", submit["attrs"], "Apply must belong to its enclosing native GET form.")
                 self.assertNotIn("hidden", submit["attrs"])
                 self.assertFalse(page.select("input", within=form), "Changing size starts on page one.")
-                count = min(size, 47)
+                count = 47 if size == "all" else size
                 self.assertEqual(numbers_and_actions(page),
                                  [(f"Entry {n} of 47", f"Adoption {n}") for n in range(47, 47 - count, -1)])
                 bar, = page.select("div", classes=("office-history-bar",))
@@ -96,41 +99,48 @@ class HistoryPagingTests(SimpleTestCase):
                 self.assertEqual(len(pager), int(count < 47))
 
     def test_pager_endpoints_and_page_bounds(self):
+        """R4. Office links keep the size, omit unavailable arrows and reset malformed or out-of-range addresses."""
         entries = history(47)
-        for requested, current, newest, oldest in (
-            ("1", 1, 47, 28), ("0", 1, 47, 28), ("-2", 1, 47, 28), ("bad", 1, 47, 28),
-            ("2", 2, 27, 8), ("+002", 2, 27, 8), ("3", 3, 7, 1), ("9999", 3, 7, 1),
-            ("9" * 5000, 3, 7, 1), ("\u0663", 1, 47, 28),
+        for requested, size, current in (
+            ("1", 20, 1), ("0", 10, 1), ("-2", 10, 1), ("bad", 10, 1),
+            ("2", 20, 2), ("+002", 20, 2), ("3", 20, 3), ("9999", 10, 1),
+            ("9" * 5000, 10, 1), ("٣", 10, 1),
         ):
             with self.subTest(requested=requested):
                 page = render(entries, show="20", page=requested)
+                newest = 47 - size * (current - 1)
+                oldest = max(1, newest - size + 1)
+                pages = (47 + size - 1) // size
                 self.assertEqual(numbers_and_actions(page),
                                  [(f"Entry {n} of 47", f"Adoption {n}") for n in range(newest, oldest - 1, -1)])
                 bar, = page.select("div", classes=("office-history-bar",))
                 self.assertEqual(page.select("span", within=bar)[0]["text"],
                                  f"Showing entries {newest} to {oldest} of 47, newest first")
                 nav, = page.select("nav", **{"aria-label": "Office history pages"})
-                newer, position, older = [n for n in page.nodes if n["parents"] and n["parents"][-1] is nav]
-                self.assertEqual((position["tag"], position["text"]), ("span", f"Page {current} of 3"))
-                for node, text, dest in ((newer, "‹ Newer", current - 1), (older, "Older ›", current + 1)):
-                    self.assertEqual(node["text"], text)
-                    if 1 <= dest <= 3:
-                        self.assertEqual(node["tag"], "a")
-                        target = urlsplit(node["attrs"]["href"])
-                        self.assertEqual((target.netloc, target.path, parse_qs(target.query)),
-                                         ("", "", {"show": ["20"], "page": [str(dest)]}))
-                    else:
-                        self.assertEqual(node["tag"], "span")
-                        self.assertNotIn("href", node["attrs"])
+                self.assertEqual([n["text"] for n in page.select("span", within=nav)], [f"Page {current} of {pages}"])
+                targets = [(a["text"], urlsplit(a["attrs"]["href"])) for a in page.select("a", within=nav)]
+                expected = [(label, dest) for label, dest in (("‹ Newer", current - 1), ("Older ›", current + 1))
+                            if 1 <= dest <= pages]
+                self.assertEqual([label for label, _ in targets], [label for label, _ in expected])
+                for (_, url), (_, dest) in zip(targets, expected, strict=True):
+                    self.assertEqual((url.netloc, url.path, parse_qs(url.query), url.fragment),
+                                     ("", "", {"show": [str(size)], "page": [str(dest)]}, "office-history"))
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class HistoryRequestTests(TransactionTestCase):
     def test_paging_choice_ends_with_the_request(self):
+        """R4. A real office accepts the addressed size, returns to its default, and writes no rows, cookies or session state."""
+        from src.intevia.services.care_assistance import set_assistance
         from tests.office_record_support import approved_office
         from tests.test_law_acts import add_member
 
-        owner, _, office, *_ = approved_office()
+        owner, chooser, office, *_ = approved_office()
+        prior = None
+        for index in range(21):
+            receipt = set_assistance(credential=chooser.credential, organism_uuid=owner.organism_id,
+                                     enabled=bool(index % 2), predecessor=prior, request_uuid=uuid4())
+            prior = receipt["act_uuid"]
         client = signed_in(add_member(owner))
         path = office_path(owner, office)
         self.assertEqual(client.get(path).status_code, 200)  # Complete ordinary first display first.

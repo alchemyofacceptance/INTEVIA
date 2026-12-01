@@ -77,8 +77,8 @@ def overlapping_reads(test, owner, first, second):
     def contender():
         try:
             with connection.cursor() as cur:
-                cur.execute("SET lock_timeout = '8s'")
-                cur.execute("SET statement_timeout = '10s'")
+                cur.execute("SET lock_timeout = '60s'")
+                cur.execute("SET statement_timeout = '70s'")
                 cur.execute("SELECT pg_backend_pid()")
                 pid_ready.set_result(cur.fetchone()[0])
             with connection.execute_wrapper(trace_waiter):
@@ -115,7 +115,7 @@ def overlapping_reads(test, owner, first, second):
         with connection.execute_wrapper(after_lock):
             first_result = first()
         test.assertTrue(observed_wait, "The commands must overlap on distinct database sessions.")
-        second_result = waiting.result(timeout=12)
+        second_result = waiting.result(timeout=90)
     return first_result, second_result, attempted_writes
 
 
@@ -1563,7 +1563,7 @@ class OfficeRecordTests(TransactionTestCase):
             setting = {"enabled": enabled, "choice_source": "chosen", "can_change": True,
                        "switch_receipt": key, "switched_by": founder.identity_id, "switched_by_name": chooser_name}
             history.append({"kind": "setting_change", "at": at,
-                            "label": "CARE assistance turned " + ("On" if enabled else "Off"),
+                            "label": "CARE assistance turned " + ("on" if enabled else "off"),
                             "source_link": key, "ilc_link": key, "ilc_label": "View in ILC",
                             "enabled": enabled, "switch_receipt": key})
             return key

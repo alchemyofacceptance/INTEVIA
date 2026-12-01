@@ -479,6 +479,7 @@ class BoardVotePageTests(TransactionTestCase):
         self.assertEqual(observer.get(reverse("discussion_result", args=(owner.organism_id, board.circle_uuid, uuid4(), receipt))).status_code, 404)
 
     def test_board_lists_only_visible_topics(self):
+        """The read-only Board route groups and counts admitted openings, keeps each pin and URL, and respects private categories and moderation."""
         owner, board, _, coordinator, trustee = seated_board()
         reader, steward = signed_in(trustee), signed_in(coordinator)
         index = path(owner, board)
@@ -504,7 +505,7 @@ class BoardVotePageTests(TransactionTestCase):
             assert_private(self, response)
             page = Markup(response.content.decode())
             card = next(c for c in page.select("article") if page.select("h3", within=c)[0]["text"] == "Discussion")
-            self.assertEqual([n["text"] for n in page.select("p", within=card, classes=("meta",))], ["2 Topics"],
+            self.assertEqual([n["attrs"].get("aria-label") for n in page.select("summary", within=card)], ["Topics, 2"],
                              "The Discussion count must include the two released openings only.")
             topic_list, = page.select("ul", within=card, classes=("discussion-topics",))
             self.assertEqual([(a["text"], a["attrs"]["href"]) for a in page.select("a", within=topic_list)],

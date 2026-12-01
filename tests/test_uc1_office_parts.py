@@ -64,10 +64,10 @@ class OfficePartsTests(SimpleTestCase):
         rows = [self.earlier | policy, self.earlier | bylaw, self.current | policy,
                 self.current | bylaw, self.current | policy | {"clause": "Peer clause."}]
         for part, expected in (
-            (rows, [(self.current["clause"], "article"), ("Peer clause.", "article"),
-                    (self.earlier["clause"], "details"), (self.current["clause"], "article"),
+            (rows, [(self.current["clause"].lstrip(), "article"), ("Peer clause.", "article"),
+                    (self.earlier["clause"], "details"), (self.current["clause"].lstrip(), "article"),
                     (self.earlier["clause"], "details")]),
-            ([self.current | policy | {"status": "cited_and_in_force"}], [(self.current["clause"], "article")]),
+            ([self.current | policy | {"status": "cited_and_in_force"}], [(self.current["clause"].lstrip(), "article")]),
             ([self.earlier | policy], [(self.earlier["clause"], "details")]),
         ):
             with self.subTest(size=len(part), status=part[0]["status"]):
@@ -78,13 +78,14 @@ class OfficePartsTests(SimpleTestCase):
                 self.assertFalse(any("open" in c["attrs"] for c in cards if c["tag"] == "details"))
 
     def test_each_returned_part_reaches_only_its_own_markup(self):
+        """Render both versions and require their separately released text, with interior spacing intact."""
         raw = self.render()
         page = Markup(raw)
         old = self.one(page, "details", classes=("office-provision",))
         latest = self.one(page, "article", classes=("office-provision",))
         self.assertEqual(self.one(page, "blockquote", within=old)["text"], self.earlier["clause"],
                          "The original citation must show its own exact clause.")
-        self.assertEqual(self.one(page, "blockquote", within=latest)["text"], self.current["clause"],
+        self.assertEqual(self.one(page, "blockquote", within=latest)["text"], self.current["clause"].lstrip(),
                          "The in-force quotation must preserve its own complete text and line breaks.")
         self.assertNotIn("open", old["attrs"], "The earlier version must start as a native disclosure.")
         for card, row, body in ((old, self.earlier, "River Trust"), (latest, self.current, "Board of Trustees · River Trust")):
@@ -116,7 +117,7 @@ class OfficePartsTests(SimpleTestCase):
         no_topic = self.render(topics=[])
         self.assertIn("No Topics to show here.", no_topic, "An empty Topic list must have a neutral message.")
         self.assertNotIn("CARE and the Board", no_topic, "A withheld title must occur nowhere in the response.")
-        self.assertIn(self.current["clause"], no_topic, "Withholding a Topic must preserve independently permitted law.")
+        self.assertIn(self.current["clause"].lstrip(), no_topic, "Withholding a Topic must preserve independently permitted law.")
 
     def test_office_topics_use_glass_rows_and_only_released_links(self):
         board = uuid4()
@@ -146,13 +147,14 @@ class OfficePartsTests(SimpleTestCase):
             self.assertEqual(self.one(page, "time", within=detail)["attrs"]["datetime"], topic["created_at"].isoformat())
 
     def test_observation_needs_one_matching_current_office_basis(self):
+        """Require the matching current excerpt and exclude guidance when its recorded basis differs."""
         raw = self.render()
         page = Markup(raw)
         pair = self.one(page, "div", classes=("office-source-pair",))
         children = [n for n in page.nodes if n["parents"] and n["parents"][-1] is pair]
         self.assertEqual([n["tag"] for n in children], ["blockquote", "aside"],
                          "The guidance must immediately follow its own quotation in reading order.")
-        self.assertEqual(children[0]["text"], self.current["clause"], "The guidance must belong to the current matching text.")
+        self.assertEqual(children[0]["text"], self.current["clause"].lstrip(), "The guidance must belong to the current matching text.")
         self.assertEqual(raw.count(self.observation["words"]), 1, "The exact supplied observation must appear once.")
         self.assertEqual([p["text"].strip() for p in page.select("p", within=children[1], classes=("meta",))],
                          ["Source: clause \u201capproval\u201d, version 2"],
@@ -183,7 +185,7 @@ class OfficePartsTests(SimpleTestCase):
                 withheld = self.render(**changes)
                 self.assertNotIn(self.observation["words"], withheld, "An unmatched, ambiguous or withheld observation must leave no words.")
                 self.assertNotIn('aria-label="CARE observation"', withheld, "Withheld guidance must leave no accessible card.")
-                self.assertIn(self.current["clause"], withheld, "Omitting guidance must preserve the human quotation.")
+                self.assertIn(self.current["clause"].lstrip(), withheld, "Omitting guidance must preserve the human quotation.")
                 self.assertNotIn("Source: clause", withheld, "Withheld guidance must leave no source line.")
                 if "provisions" not in changes:
                     self.assertIn('<h3 class="card-heading">Establishes this office</h3>', withheld,
@@ -265,6 +267,7 @@ class OfficePartsTests(SimpleTestCase):
                          "A shared heading cannot lend a family to an unmarked neighbour.")
 
     def test_citation_links_to_its_own_released_act_or_stays_plain(self):
+        """Release or withhold each destination independently and retain the visible words in either case."""
         from unittest.mock import patch
         from src.intevia.services import library_laws, office_record
 
@@ -293,7 +296,7 @@ class OfficePartsTests(SimpleTestCase):
                     self.assertEqual([a["text"] for a in page.select("a", href=url)],
                                      [f"Version {row['version']}"] if expected else [],
                                      "Only the independently released adoption has a version link.")
-                    self.assertTrue(any(n["text"] == row["clause"] for n in page.select("blockquote")),
+                    self.assertTrue(any(n["text"] == row["clause"].lstrip() for n in page.select("blockquote")),
                                     "Withholding a destination must preserve the released quotation.")
 
     def test_later_reader_can_distinguish_the_two_results(self):

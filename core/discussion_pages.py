@@ -6,13 +6,27 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.crypto import salted_hmac
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_safe
 
 from core.cache import personal_response
+from core.paging import page_list
 from core.vote_tests import outcome_word, result_tests
-from core.ui import INSUFFICIENT_PARTICIPATION, danger_card, own_answer_card, result_ring, vote_status_line
-from src.intevia.services import cq, cq_reads, discussion, discussion_posts, member_navigation
+from core.ui import INSUFFICIENT_PARTICIPATION, TOPIC_TYPES, danger_card, own_answer_card, result_ring, vote_status_line
+from src.intevia.services import cq, cq_reads, discussion, discussion_posts, library_laws, member_navigation
+
+
+def _current_policy_link(credential, org, resource):
+    try:
+        laws = library_laws.our_laws(credential=credential, organism_uuid=org)["laws"]
+    except library_laws.LawReadUnavailable:
+        return None
+    for law in laws:
+        if (law["resource"] == resource and law["issuer"] == org
+                and law["scope_kind"] == "LIVING_ORGANISM" and law["class_name"] == "POLICY"):
+            return reverse("organisation_law_version", args=(org, law["binding"], law["version_number"]))
+    return None
 
 
 @transaction.atomic
@@ -33,7 +47,6 @@ def _read_page(credential, org, circle, thread):
                 count = open_votes.get(row["thread_uuid"])
                 if count:
                     row["vote_status"] = vote_status_line(count["answered"], count["eligible"])
-            category["topic_count"] = len(category["topics"])
         context["categories"] = categories
         template = "core/board_discussion.html"
     else:
@@ -89,6 +102,7 @@ def _read_page(credential, org, circle, thread):
                     divided = context.get("division")
                     pair = bundled_ballots.current(writer, writer_board, thread)
                     if pair:
+                        pair["law_url"] = _current_policy_link(credential, org, pair["policy_resource"])
                         context["pair"] = pair
                         if divided:
                             pair["editable"] = False
@@ -212,6 +226,27 @@ def _back_organisation(credential, org):
         return None
 
 
+def group_forum(categories, query):
+    address = query.copy()
+    pending = []
+    for category in categories:
+        groups = category["groups"] = []
+        for kind, singular in TOPIC_TYPES.items():
+            rows = [topic for topic in category["topics"] if topic["topic_type"] == kind]
+            if not rows:
+                continue
+            anchor = f'group-{category["category_uuid"]}-{kind.lower()}'
+            group = {"label": singular + "s", "count": f"{len(rows):,}"}
+            groups.append(group)
+            # A shared link carries the other groups' sizes, including an explicit default.
+            if len(rows) > 10:
+                address.setdefault(anchor + "-size", "10")
+            pending.append((group, rows, anchor))
+    for group, rows, anchor in pending:
+        group["paging"] = page_list(rows, address, page_key=anchor + "-page", size_key=anchor + "-size",
+                                    anchor=anchor, label=group["label"])
+
+
 def _page(request, org, circle, thread=None):
     try:
         template, context = _read_page(request.user, org, circle, thread)
@@ -244,6 +279,9 @@ def _page(request, org, circle, thread=None):
             context["reply_command"] = issue_form(request, "reply", org, circle, thread=thread)
         from core import discussion_edit
         discussion_edit.offer(request, context, org, circle, thread)
+    else:
+        group_forum(context["categories"], request.GET)
+        context["forum_reader"] = salted_hmac("forum-display-preferences", str(request.user.pk)).hexdigest()
     return render(request, template, context)
 
 

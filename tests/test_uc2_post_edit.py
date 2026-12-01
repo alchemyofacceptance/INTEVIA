@@ -398,7 +398,7 @@ class EditPageShellTests(SimpleTestCase):
                 self.assertEqual(len(page.select("p", within=alert)), 4)
 
     def test_pc1_01_the_edit_form_and_its_refusal_keep_the_intevia_tab_and_the_domain_row(self):
-        """PC1-01. On both edit routes the served page has INTEVIA as its one current tab, and the domain row."""
+        """PC1-01. The Topic refusal, edit refusal and edit form retain the current Organisation tab and domain row."""
         from django.template.loader import render_to_string
         from django.test import RequestFactory
         from django.urls import resolve
@@ -424,9 +424,9 @@ class EditPageShellTests(SimpleTestCase):
                     page = Markup(served)
                     tabs, = page.select("nav", **{"aria-label": "Primary navigation"})
                     current = page.select("a", within=tabs, **{"aria-current": "page"})
-                    self.assertEqual([(a["text"].strip(), a["attrs"]["href"]) for a in current],
-                                     [("INTEVIA", reverse("f0-organisation"))],
-                                     "The page must keep INTEVIA as its one current tab, as the Topic page does.")
+                    self.assertEqual([(a["attrs"].get("aria-label", a["text"].strip()), a["attrs"]["href"]) for a in current],
+                                     [("Organisation", reverse("f0-organisation"))],
+                                     "Reading the primary frame should identify Organisation as the sole current tab with its organisation destination.")
                     self.assertEqual(len(page.select("nav", **{"aria-label": "Domains"})), 1,
                                      "The page must keep the domain row, as the Topic page does.")
 

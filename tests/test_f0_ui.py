@@ -209,22 +209,20 @@ class F0PresentationTests(SimpleTestCase):
         self.assertLess(markup.index("Read history"),markup.index("Your selection is kept."),"The actionable next step must come before retained-entry detail.")
 
     def test_08_domain_variants_and_local_assets_only(self):
-        """Domain scopes enforce sign-in and Event routing/current state; F0 assets use no external resources, network or storage."""
-        for style,expected in [("greyed",True),("normal",False)]:
-            with self.settings(INTEVIA_OFF_DOMAIN_STYLE=style):
-                for scope,route in [("organisation","f0-organisation"),("you","f0-you")]:
-                    body=self.client.get(reverse(route)).content.decode()
-                    self.assertEqual('domain-item off' in body,expected,"The chosen switched-off domain style must be applied.")
-                    if scope == "organisation":
-                        events=Markup(body).select("a",classes=("domain-item",),href=reverse("event-list"))
-                        self.assertEqual(len(events),1,"The organisation domain row must contain one enabled Events link.")
-                        self.assertNotIn("off",events[0]["attrs"].get("class","").split(),"Enabled Events must not be greyed out with unavailable domains.")
-                    for domain in ["library","education","events","service","discussion"]:
-                        response=self.client.get(reverse("f0-domain",args=[scope,domain]))
-                        if scope == "organisation" and domain == "events":
-                            self.assertRedirects(response,reverse("event-list"),fetch_redirect_response=False,msg_prefix="The organisation Events domain must redirect to its existing Event list.")
-                        else:
-                            self.assertEqual(response.status_code,200,"An unfinished signed-in domain must explain its next stage: "+scope+"/"+domain)
+        """Both domain scopes omit the obsolete off class, enforce sign-in and retain Event routing/current state. Templates, CSS and JS stay local without network or storage."""
+        for scope,route in [("organisation","f0-organisation"),("you","f0-you")]:
+            body=self.client.get(reverse(route)).content.decode()
+            self.assertNotIn('domain-item off',body,f'Reading the {scope} domains should omit the retired off class.')
+            if scope == "organisation":
+                events=Markup(body).select("a",classes=("domain-item",),href=reverse("event-list"))
+                self.assertEqual(len(events),1,"The organisation domain row must contain one enabled Events link.")
+                self.assertNotIn("off",events[0]["attrs"].get("class","").split(),"Enabled Events must not be greyed out with unavailable domains.")
+            for domain in ["library","education","events","service","discussion"]:
+                response=self.client.get(reverse("f0-domain",args=[scope,domain]))
+                if scope == "organisation" and domain == "events":
+                    self.assertRedirects(response,reverse("event-list"),fetch_redirect_response=False,msg_prefix="The organisation Events domain must redirect to its existing Event list.")
+                else:
+                    self.assertEqual(response.status_code,200,"An unfinished signed-in domain must explain its next stage: "+scope+"/"+domain)
         with patch("django.contrib.auth.middleware.get_user",return_value=AnonymousUser()):
             for domain in ["library","education","events","service","discussion"]:
                 url=reverse("f0-domain",args=["you",domain])
@@ -237,16 +235,16 @@ class F0PresentationTests(SimpleTestCase):
                 self.assertEqual(current[0]["attrs"].get("href"),reverse("event-list"),"The current domain on an Event page must be Events.")
         root=Path(__file__).resolve().parents[1]
         for path in sorted((root/"core/templates/core").rglob("*.html")):
-            self.assertNotRegex(path.read_text(),r"https?://|(?:href|src)=[\"']\s*//","Templates must not fetch external resources: "+str(path))
-        css=(root/"core/static/core/f0.css").read_text()
+            self.assertNotRegex(path.read_text(encoding="utf-8"),r"https?://|(?:href|src)=[\"']\s*//","Templates must not fetch external resources: "+str(path))
+        css=(root/"core/static/core/f0.css").read_text(encoding="utf-8")
         self.assertNotRegex(css,r"https?://|url\([\"']?//","CSS must not fetch external resources.")
-        js=(root/"core/static/core/f0.js").read_text()
+        js=(root/"core/static/core/f0.js").read_text(encoding="utf-8")
         self.assertNotRegex(js,r"https?://|fetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon","F0 JavaScript must not reference external URLs or initiate network requests.")
         self.assertNotRegex(js,r"localStorage|sessionStorage|indexedDB|document\.cookie|caches\.","F0 must not add browser storage.")
 
     def test_keyboard_scrolling_reserves_space_for_fixed_navigation(self):
         """Check the served breakpoint rules. Chromium measures actual Tab positions."""
-        css = (Path(__file__).resolve().parents[1] / "core/static/core/f0.css").read_text()
+        css = (Path(__file__).resolve().parents[1] / "core/static/core/f0.css").read_text(encoding="utf-8")
         phone, breakpoint, desktop = css.partition("@media (min-width:64rem){")
         self.assertTrue(breakpoint, "The served shell must have its wide navigation breakpoint.")
         self.assertIn("html:has(.main-nav){scroll-padding-bottom:calc(var(--bar) + var(--safe) + var(--space-sm))}",
@@ -585,24 +583,29 @@ class CardFootStyleTests(SimpleTestCase):
         self.assertEqual(declarations.get("margin-block-end"), "0", "Final text must end at the card padding.")
 
 
+def installed_browser():
+    browser_names = ("google-chrome", "chromium", "chromium-browser", "chrome", "msedge")
+    browser = os.environ.get("CHROME_BIN") or next(
+        (path for name in browser_names if (path := shutil.which(name))), None)
+    if not browser:
+        for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            directory = os.environ.get(variable)
+            if directory:
+                for relative in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
+                    path = Path(directory) / relative
+                    if path.is_file():
+                        browser = str(path)
+                        break
+            if browser:
+                break
+    return browser
+
+
 class CareReplyLinkStyleTests(SimpleTestCase):
-    def test_served_care_text_links_use_the_theme_primary_without_recolouring_buttons(self):
-        """Exercise the shipped cascade with the same shell states used on the vote pages."""
+    def test_content_links_buttons_and_navigation_frames_in_both_modes(self):
+        """Both modes keep content and notice links violet, buttons distinct, inactive domains muted, matching frame surfaces and borders, and both current tabs in secondary glass with a thick top edge."""
         sheet = Path(finders.find("core/f0.css")).resolve().as_uri()
-        browser_names = ("google-chrome", "chromium", "chromium-browser", "chrome", "msedge")
-        browser = os.environ.get("CHROME_BIN") or next(
-            (path for name in browser_names if (path := shutil.which(name))), None)
-        if not browser:
-            for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
-                directory = os.environ.get(variable)
-                if directory:
-                    for relative in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
-                        path = Path(directory) / relative
-                        if path.is_file():
-                            browser = str(path)
-                            break
-                if browser:
-                    break
+        browser = installed_browser()
         self.assertTrue(browser, "Reading compiled link colours needs Chrome, Chromium or Edge. Set CHROME_BIN to its executable.")
         kinds = ("info", "success", "warning", "refusal", "error", "pending", "care")
         notices = "".join(
@@ -611,13 +614,13 @@ class CareReplyLinkStyleTests(SimpleTestCase):
             page = Path(directory, "colours.html")
             page.write_text(f"""<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="{sheet}">
                 <nav class="main-nav"><a href="#" class="nav-item" id="nav">Home</a>
-                <a href="#" class="nav-item" id="nav-current" aria-current="page">INTEVIA</a></nav>
+                <a href="#" class="nav-item" id="nav-current" aria-current="page" aria-label="Organisation"><span class="org-full">Organisation</span><span class="org-short" aria-hidden="true">Org.</span></a></nav>
                 <main><a href="#" id="content">Law</a>{notices}
-                <a class="button" href="#" id="button">Back</a>
+                <a class="button secondary" href="#" id="glass">Secondary</a><a class="button" href="#" id="button">Back</a>
                 <aside class="notice care"><a class="button" href="#" id="care-button">Back</a></aside></main>
                 <nav class="domain-nav"><a href="#" class="domain-item" id="domain">Events</a>
                 <a href="#" class="domain-item" id="domain-current" aria-current="page">Events</a>
-                <a href="#" class="domain-item off" id="off">Library</a></nav>
+                <a href="#" class="domain-item" id="off">Library</a></nav>
                 <pre id="observed"></pre><script>
                 const root = document.documentElement;
                 const read = () => Object.fromEntries([...document.querySelectorAll('a[id]')]
@@ -626,8 +629,18 @@ class CareReplyLinkStyleTests(SimpleTestCase):
                 for (const mode of ['light','dark']) {{
                     root.dataset.mode = mode;
                     modes[mode] = read();
-                    const current = getComputedStyle(document.getElementById('domain-current'));
-                    modes[mode].outline = [current.outlineStyle, current.outlineWidth, current.outlineColor];
+                    const paint = id => {{
+                        const s = getComputedStyle(document.getElementById(id));
+                        return [s.backgroundImage, s.boxShadow, s.borderLeftColor];
+                    }};
+                    modes[mode].glass = ['glass','nav-current','domain-current'].map(paint);
+                    const band = sel => getComputedStyle(document.querySelector(sel));
+                    const side = band('.main-nav'), domains = band('.domain-nav');
+                    modes[mode].frames = [domains.backgroundColor, domains.borderTopColor, side.backgroundColor, side.borderRightWidth==='0px' ? side.borderTopColor : side.borderRightColor];
+                    modes[mode].outlines = ['nav-current', 'domain-current'].map(id => {{
+                        const tab = getComputedStyle(document.getElementById(id));
+                        return [tab.borderTopStyle, tab.borderTopWidth, tab.borderTopColor];
+                    }});
                     root.style.setProperty('--color-primary', 'rgb(10, 20, 30)');
                     modes[mode].withChangedPrimary = read();
                     root.style.removeProperty('--color-primary');
@@ -647,12 +660,15 @@ class CareReplyLinkStyleTests(SimpleTestCase):
                                      ("dark", "rgb(167, 169, 196)", "rgb(201, 178, 255)")):
             colours = observed[mode]
             for item in ("nav", "nav-current", "domain", "domain-current", "off"):
-                expected = primary if item in ("nav-current", "domain-current", "domain") else muted
+                expected = primary if item in ("nav-current", "domain-current") else muted
                 with self.subTest(mode=mode, item=item):
                     self.assertEqual(colours[item], expected,
                                      f"Opening the {mode} shell should show {item} in {expected}; got {colours[item]}.")
-            self.assertEqual(colours["outline"], ["solid", "1px", primary],
-                             f"Opening the {mode} shell should outline the current domain in {primary}; got {colours['outline']}.")
+            for tab, edge in zip(("Organisation", "current domain"), colours["outlines"], strict=True):
+                self.assertEqual(edge, ["solid", "4px", primary], f"Opening the {mode} shell should mark {tab} with a 4px violet top edge. Got {edge}.")
+            self.assertEqual(colours["frames"][:2], colours["frames"][2:], f"Opening {mode} should give both frames the same surface and border. Got {colours['frames']}.")
+            button, side, domain = colours["glass"]
+            self.assertEqual((side, domain), (button, button), f"Opening {mode} should paint both current tabs as secondary glass. Got {side} and {domain}.")
             for item in ("content", *kinds):
                 with self.subTest(mode=mode, item=item):
                     self.assertEqual(colours[item], primary,
@@ -668,5 +684,6 @@ class CareReplyLinkStyleTests(SimpleTestCase):
                              f"got {colours['care-button']}.")
 
     def test_care_command_row_spaces_visible_ink_equally_on_both_sides(self):
+        """A CARE row before help retains its ink adjustment, leaving terminal rows to the general card rule."""
         css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
-        self.assertIn(".notice.care .link-row:has(>.button){margin-block-start:1.3125rem}", css)
+        self.assertIn(".notice.care .link-row:has(>.button):not(:last-child){margin-block-start:1.3125rem}", css)

@@ -9,21 +9,36 @@ from src.intevia.services import care_assistance
 
 
 _SALT = "intevia.office.record.return.v1"
-_SECTIONS = {"office-history": "The path here", "office-decisions": "Decisions"}
+_SECTIONS = {"office-history": "The path here", "office-decisions": "Decisions",
+             "office-provisions": "Constitutional Law related to this office"}
 
 
 def office_destination(request, office, section, route, address):
     target = reverse(route, args=address)
-    if section not in _SECTIONS or not office or not getattr(request, "user", None):
-        return target
+    return office_onward(target, office_origin(request, office, section))
+
+
+def office_origin(request, office, section):
+    if section not in _SECTIONS or not office or not getattr(getattr(request, "user", None), "pk", None):
+        return None
     query = {}
     if section == "office-history":
         for key in ("show", "page"):
             value = request.GET.get(key, "")
-            if value.isascii() and value.isdecimal() and len(value) <= 9:
+            if (key == "show" and value == "all") or (value.isascii() and value.isdecimal() and len(value) <= 9):
                 query[key] = value
-    token = signing.Signer(salt=_SALT).sign_object([request.user.pk, str(office), section, target, query], compress=True)
+    return {"origin": (request.user.pk, office, section, query)}
+
+
+def _signed_destination(target, viewer, office, section, query):
+    token = signing.Signer(salt=_SALT).sign_object([viewer, str(office), section, target, query], compress=True)
     return target + "?" + urlencode({"from_office": token})
+
+
+def office_onward(target, office_return):
+    if office_return and office_return.get("origin"):
+        return _signed_destination(target, *office_return["origin"])
+    return target
 
 
 def office_return(request, org):
@@ -41,4 +56,5 @@ def office_return(request, org):
     path = reverse("office_page", args=(org, office))
     if query:
         path += "?" + urlencode(query)
-    return dict(url=path + "#" + section, label="Back to office · " + _SECTIONS[section])
+    return dict(url=path + "#" + section, label="Back to office · " + _SECTIONS[section],
+                origin=(viewer, office, section, query))

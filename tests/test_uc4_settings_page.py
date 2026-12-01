@@ -173,10 +173,11 @@ class SettingsPresentationTests(SimpleTestCase):
         return request.resolver_match.func(request, **request.resolver_match.kwargs)
 
     def test_settings_navigation(self):
+        """Settings keeps Organisation current, Events reachable and the admitted home reachable through both breadcrumbs and the return button."""
         response = render_settings(self.default, self.owner)
         page = Markup(response.content.decode())
-        self.assertEqual([a["text"].strip() for a in page.select("a", classes=("nav-item",), **{"aria-current": "page"})],
-                         ["INTEVIA"], "The organisation tab must be selected.")
+        self.assertEqual([a["attrs"]["aria-label"] for a in page.select("a", classes=("nav-item",), **{"aria-current": "page"})],
+                         ["Organisation"], "The organisation tab must be selected.")
         domains = page.select("nav", **{"aria-label": "Domains"})
         self.assertEqual(len(domains), 1, "Show the organisation domain tabs on settings.")
         self.assertTrue(page.select("a", within=domains[0], href=reverse("event-list")),

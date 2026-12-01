@@ -1,1 +1,1 @@
-<a href="{% url 'discussion_result' address.0 address.1 address.2 address.3 %}">View vote result</a>
+{% load f0_ui %}{% url 'discussion_result' address.0 address.1 address.2 address.3 as target %}<a href="{% office_onward target office_return %}">View vote result</a>

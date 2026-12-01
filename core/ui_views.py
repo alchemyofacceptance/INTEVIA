@@ -47,7 +47,8 @@ def office_page(request, org, office):
     prefetch = is_prefetch(request)
     try:
         page = office_record(credential=request.user, organism_uuid=org, office_definition_uuid=office,
-                             present_care=request.method == "GET" and not prefetch, include_adoption=True)
+                             present_care=request.method == "GET" and not prefetch, include_adoption=True,
+                             include_care_history=True)
     except SettingRefused as exc:
         if exc.code != "CARE_SETTING_UNAVAILABLE":
             raise

@@ -15,6 +15,12 @@ from core.policy_suggestions import _wording, refusal
 from src.intevia.services import bundled_ballots as bundles, discussion, policy_proposals as proposals, policy_work
 
 
+def _quote_payment(wording):
+    words = wording.rstrip()
+    stop = "" if words.endswith((".", "!", "?", "…")) else "."
+    return f"“{words}”{stop}"
+
+
 @personal_response
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -82,7 +88,9 @@ def split(request,org,circle,thread):
         if not pair or not bundles.can_split(thread,actor):
             raise discussion.DiscussionUnavailable()
         token=issue_form(request,"split_pair",org,circle,thread=thread,version=pair["pair"])
-        return render(request,"core/bundle_split.html",dict(back=back,review=token,pair=pair))
+        return render(request, "core/bundle_split.html", dict(
+            back=back, review=token, quoted_payment=_quote_payment(pair["payment_words"]),
+        ))
     except (discussion.DiscussionUnavailable,discussion.DiscussionRefused):
         return _unavailable(request)
     except proposals.ProposalRefused as exc:

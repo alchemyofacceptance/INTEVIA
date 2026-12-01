@@ -109,6 +109,7 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
     selected = request.GET.get("policy")
     payment = None
     offer = None
+    guidance = None
     if bundle:
         from src.intevia.services import bundled_ballots
         if "offer" in request.GET:
@@ -123,6 +124,7 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
             if (not card or not card.get("enabled") or not card.get("still_current")
                     or str(card["binding_uuid"]) != selected):
                 raise proposals.ProposalRefused("This offer has changed. Reopen the Topic.")
+            guidance = card["sentence"]
         elif offer and request.method == "POST" and _one(request.POST, "action") == "submit":
             # An exact replay may reach the form after formation has consumed the live preview.
             reviewed = _envelope(request, _one(request.POST, "review"), "suggest_policy", org, selected, result)
@@ -148,6 +150,11 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
         origin = cq_reads.result_post(credential=request.user, organism_uuid=org, circle_uuid=circle,
             thread_uuid=thread, result_uuid=result, governance_only=True, detail=True)
         ctx["origin"] = origin["wording"]
+    if payment and payment.get("post_uuid") and (paper or not selected):
+        from core.discussion_edit import payment_edit_link
+        ctx["payment_edit"] = payment_edit_link(request, org, circle, thread, payment["post_uuid"],
+                                                paper["binding"] if paper else None, offer)
+    ctx["guidance"] = guidance
     if paper is None:
         if request.method == "POST" or selected:
             return refusal(request, back, "This Policy is no longer available for this revision.", 409)

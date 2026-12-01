@@ -102,6 +102,7 @@ class FilmRecordTests(TransactionTestCase):
         self.assertFalse(setting["enabled"], "When Remy opens the record the organisation must have CARE Off.")
 
     def check_card(self, response):
+        """Open the settlement card and check its exact version path. A result reached from an office carries that origin onward and a direct read stays bare."""
         self.assertEqual(response.status_code, 200, f"Opening {response.request['PATH_INFO']} should admit this reader.")
         page = Markup(response.content.decode())
         cards = page.select("div", **{"data-settlement": "BUNDLED_BALLOT"})
@@ -111,7 +112,10 @@ class FilmRecordTests(TransactionTestCase):
         self.assertIn("In one vote, the Board adopted the Policy revision and approved this payment under it.",
                       paragraphs, "Reading the settlement should identify both outcomes of the one Board vote.")
         self.assertIn(PAYMENT, paragraphs, "The joint settlement card should show the exact approved £84 sentence.")
-        self.assertEqual([(a["text"].strip(), a["attrs"]["href"]) for a in page.select("a", within=card)],
+        link, = page.select("a", within=card)
+        href = link["attrs"]["href"]
+        self.assertEqual(bool(urlsplit(href).query), bool(response.context.get("office_return")))
+        self.assertEqual([(link["text"].strip(), urlsplit(href).path)],
                          [("Treasurer office · Version 2", self.law_url)],
                          "The joint settlement card should link to the Policy version adopted by that vote.")
 

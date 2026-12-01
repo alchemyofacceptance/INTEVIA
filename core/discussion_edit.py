@@ -26,6 +26,7 @@ is not the post's author receives the five-part refusal "Only a post's author ca
 receives the five-part refusal that names the lock, the 15 minutes or the stale version.
 """
 from datetime import timezone
+from urllib.parse import urlencode
 from uuid import UUID
 
 from django.contrib.auth.decorators import login_required
@@ -49,6 +50,31 @@ CLARITY_LINE = ("This Suggestion is in Clarity. Board members who said they were
 def _operation(post):
     """The form's identity names the one post, so a signed form can never save to another."""
     return "edit:" + str(post)
+
+
+def payment_edit_link(request, org, circle, thread, post, policy, offer):
+    context = {}
+    try:
+        target, state = _target(request, org, circle, thread, post, context)
+    except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
+        return None
+    if _gate(context, target, state) is not None:
+        return None
+    query = {}
+    if policy:
+        query["policy"] = str(policy)
+    if offer:
+        query["offer"] = str(offer)
+    token = forms.issue_form(request, "bundle-return:" + str(post), org, circle, thread=thread,
+                             confirmation=query)
+    return reverse("discussion_edit_form", args=(org, circle, thread, post)) + "?" + urlencode({"bundle": token})
+
+
+def _after_edit(org, circle, thread, post, query):
+    if query is None:
+        return reverse("discussion_topic", args=(org, circle, thread)) + f"#post-{post}"
+    path = reverse("bundle_policy", args=(org, circle, thread))
+    return path + ("?" + urlencode(query) if query else "")
 
 
 def _kind(context, post):
@@ -162,14 +188,21 @@ def edit_form(request, org, circle, thread, post):
     denied = _gate(context, target, state)
     if denied:
         return forms.refusal(request, denied, context)
-    topic_url = reverse("discussion_topic", args=(org, circle, thread))
+    query = None
+    if "bundle" in request.GET:
+        try:
+            origin = forms._envelope(request, forms._one(request.GET, "bundle"),
+                                     "bundle-return:" + str(post), org, circle, thread)
+            query = origin["confirmation"]
+        except discussion.DiscussionRefused:
+            return forms.refusal(request, "form", context)
     context["edit"] = _words(context, target) | {
         "markdown": target["markdown"],
         "save_url": reverse("discussion_edit", args=(org, circle, thread, post)),
-        "cancel_url": f"{topic_url}#post-{post}",
+        "cancel_url": _after_edit(org, circle, thread, post, query),
         # The form carries the version it was opened on: a stale form is refused by the service.
         "command": forms.issue_form(request, _operation(post), org, circle, thread=thread,
-                                    version=target["version_uuid"]),
+                                    version=target["version_uuid"], confirmation=query),
     }
     return render(request, "core/discussion_edit.html", context)
 
@@ -215,10 +248,11 @@ def _save(request, org, circle, thread, post, data, context):
         raise discussion.DiscussionRefused(code="DISC_POST_INPUT")
     if _kind(context, target) == "wording":
         _refuse_withdrawn_wording(request, org, circle, thread, post, UUID(token["request"]))
-    return discussion_posts.edit_post(
+    discussion_posts.edit_post(
         credential=request.user, organism_uuid=org, circle_uuid=circle,
         category_uuid=context["category"]["category_uuid"], thread_uuid=thread, post_uuid=post,
         predecessor=UUID(token["version"]), request_uuid=UUID(token["request"]), markdown=markdown)
+    return token.get("confirmation")
 
 
 @personal_response
@@ -235,7 +269,7 @@ def save(request, org, circle, thread, post):
     try:
         try:
             with atomic():
-                _save(request, org, circle, thread, post, request.POST, context)
+                query = _save(request, org, circle, thread, post, request.POST, context)
         except IntegrityError as exc:
             discussion.translate_refusal(exc)
     except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
@@ -246,6 +280,6 @@ def save(request, org, circle, thread, post):
         return forms.refusal(request, exc.code, context, entered)
     except DatabaseError:
         return forms.refusal(request, "unknown", context, entered)
-    response = HttpResponseRedirect(reverse("discussion_topic", args=(org, circle, thread)) + f"#post-{post}")
+    response = HttpResponseRedirect(_after_edit(org, circle, thread, post, query))
     response.status_code = 303
     return response
