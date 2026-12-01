@@ -130,16 +130,21 @@ if mode != "plan":
     ids = [t.id() for t in suite]
 failed = [i for i in ids if "loader._FailedTest" in i]
 facts = {}
+ci_scope = None
 if mode == "discover":
     aliases = {
         alias: connections[alias].creation._get_test_db_name()
         for alias in connections
     }
     facts = collection_facts(os.path.join(os.getcwd(), "tests"), ids, aliases)
+    # The Human Governor's CI scope (1 Dec 2026): excluded modules and this job's part. The facts above are judged on
+    # the whole discovery first, so G2 still sees every test module.
+    from verification.ci_scope import select
+    ids, ci_scope = select(ids)
 with open(out_path, "x", encoding="utf-8") as f:
     json.dump({"mode": mode, "args": rest, "count": len(ids), "failed_loads": failed, "run_nonce": os.environ.get("VERIFICATION_RUN_NONCE"),
                "digest": hashlib.sha256("\n".join(ids).encode("utf-8")).hexdigest(), "ids": ids,
-               "facts": facts, "plan_sha256": plan_digest}, f, indent=1)
+               "facts": facts, "plan_sha256": plan_digest, "ci_scope": ci_scope}, f, indent=1)
 """
 
 # CI-CLONE-1: the end-of-run template check and drop, run as one more Django child under django_env. The child is a
@@ -692,7 +697,7 @@ class Route:
     def classify(
         out, code, fail_fast=False, permitted_skips=(), mode="clone",
         expect_fail=False, collected_ids=None, full_suite=False,
-        return_details=False,
+        return_details=False, skip_presence_ids=None,
     ):
         """Classify outcomes and retain the evidence used for the decision."""
         collected_ids = list(collected_ids or [])
@@ -732,7 +737,10 @@ class Route:
         if unpermitted_skips:
             return result("INCOMPLETE", "unpermitted skip(s): %s" % ", ".join(skip["id"] for skip in unpermitted_skips))
         if full_suite:
-            present = {test_id if test_id.startswith("tests.") else "tests." + test_id for test_id in collected_ids}
+            # Under the CI scope (1 Dec 2026) a part runs a share of the suite, so a permitted skip is judged
+            # against the whole discovery, which is what the policy names.
+            presence = collected_ids if skip_presence_ids is None else list(skip_presence_ids)
+            present = {test_id if test_id.startswith("tests.") else "tests." + test_id for test_id in presence}
             stale = sorted(entry["id"] for entry in permitted_skips if entry["id"] not in present)
             if stale:
                 return result("INCOMPLETE", "stale permitted-skip id(s) absent from full collection: %s" % ", ".join(stale))
@@ -784,6 +792,10 @@ class Route:
         db = self.db_name(sid)
         step["database"] = db
         env = self.django_env(db, sid, isolation, mutation)
+        if sid == "S015":
+            env["INTEVIA_CI_SCOPE"] = "1"
+        else:
+            env.pop("INTEVIA_CI_SCOPE", None)
         if mode == "plan":
             env["INTEVIA_RUN_PLAN_FILE"] = self.path(sid + "_plan.json")
             env["VERIFICATION_STEP"] = sid
@@ -797,6 +809,8 @@ class Route:
             return step
         collection = json.loads(read_text(collection_path))
         step["collection"] = {"count": collection["count"], "digest": collection["digest"], "failed_loads": collection["failed_loads"]}
+        if collection.get("ci_scope"):
+            step["ci_scope"] = {k: v for k, v in collection["ci_scope"].items() if k not in ("kept_ids", "discovered_ids")}
         facts = collection.get("facts", {})
         if mode == "discover":
             step["collection"]["facts"] = facts
@@ -863,6 +877,7 @@ class Route:
             collected_ids=collection["ids"],
             full_suite=(sid == "S015"),
             return_details=True,
+            skip_presence_ids=(collection.get("ci_scope") or {}).get("discovered_ids"),
         )
         step["tests"].update(
             failures=details["failures"],

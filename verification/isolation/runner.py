@@ -299,7 +299,16 @@ class IsolationRunner(RecordingRunnerMixin, TemplateModeRunnerMixin, OwnedDataba
         self.plan_sha256 = None
         plan_path = os.environ.get("INTEVIA_RUN_PLAN_FILE")
         if not plan_path:
-            return super().build_suite(test_labels, **kwargs)
+            suite = super().build_suite(test_labels, **kwargs)
+            if os.environ.get("INTEVIA_CI_SCOPE") != "1":
+                return suite
+            # The Human Governor's CI scope (1 Dec 2026): the same selection the route's collection applied.
+            from verification.ci_scope import select
+            cases = list(iter_test_cases(suite))
+            keep = set(select([case.id() for case in cases])[0])
+            scoped = self.test_suite([case for case in cases if case.id() in keep])
+            _runner_print("TESTS_SCOPED=%d of %d" % (scoped.countTestCases(), len(cases)), file=sys.stderr, flush=True)
+            return scoped
         self.run_plan, self.plan_sha256 = load_plan(plan_path)
         if os.environ.get("INTEVIA_RUN_PLAN_SHA256") != self.plan_sha256:
             raise RuntimeError("R7: execution plan digest differs from validated plan")
