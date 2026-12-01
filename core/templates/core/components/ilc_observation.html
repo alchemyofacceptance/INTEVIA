@@ -1,0 +1,8 @@
+{% load f0_ui %}<p>{{ entry.words }}</p>
+<blockquote class="office-clause">{{ entry.clause.lstrip }}</blockquote>
+<p class="link-row">{% url 'organisation_law_version' org entry.binding entry.version as target %}<a href="{% office_onward target office_return %}#clause-{{ entry.locator }}">View clause “{{ entry.locator }}” in version {{ entry.version }}</a></p>
+<dl class="office-facts">
+  <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=entry.effective_at only %}</dd>
+  <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=entry.recorded_at only %}</dd>
+  {% for role, value in entry.roles.items %}<dt>{{ role }}</dt><dd>{{ value }}</dd>{% endfor %}
+</dl>

@@ -1,0 +1,59 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{% if entry.state == "released" %}{{ entry.kind }}{% elif entry %}ILC record{% else %}Record unavailable{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+{% if entry.state == "released" %}
+<h1 class="record-heading page-title">{{ entry.kind }}</h1>
+{% if entry.observation %}
+<article class="notice care office-observation">
+  {% if not entry.enabled %}<details><summary>Show CARE observation</summary>{% endif %}
+  {% include "core/components/ilc_observation.html" with entry=entry org=org office_return=office_return only %}
+  {% if not entry.enabled %}</details>{% endif %}
+</article>
+{% else %}<div class="card">
+  <p>{{ entry.sentence }}</p>
+  <dl class="office-facts">
+    {% if entry.authority %}<dt>Authority</dt><dd>{{ entry.authority }}</dd>{% endif %}
+    <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=entry.effective_at only %}</dd>
+    <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=entry.recorded_at only %}</dd>
+  </dl>
+  {% if entry.result_address %}<div class="link-row">{% include "core/components/vote_result_link.html" with address=entry.result_address office_return=office_return only %}</div>{% endif %}
+  {% if entry.act %}<div class="link-row">{% url 'office_adoption_act' org office entry.act.binding entry.act.version as target %}<a href="{% office_onward target office_return %}">View adoption act</a></div>{% endif %}
+  {% if entry.roles %}<details>
+    <summary>{{ entry.role_heading|default:"Authority and record details" }}</summary>
+    <dl class="office-facts">
+      {% for role, value in entry.roles.items %}
+      <dt>{{ role }}</dt><dd>{{ value }}</dd>
+      {% endfor %}
+    </dl>
+  </details>{% endif %}
+</div>{% endif %}
+{% include "core/components/ilc_office_back.html" %}
+{% elif entry.state == "known" %}
+<h1 class="record-heading page-title">ILC (INTEVIA Lineage Chain) record</h1>
+<div class="card">
+  <h2>Record exists · {{ entry.kind }}</h2>
+  {% if entry.issuer_name %}<p>Your organisation inherited this law. The issuer’s adoption details are restricted.</p>
+  <p>Adopted by {{ entry.issuer_name }}.</p>
+  <p>You can read the version that applies in your organisation.</p>
+  <div class="link-row">{% url 'organisation_law_version' org entry.version_address.1 entry.version_address.2 as target %}<a href="{% office_onward target office_return %}">View version {{ entry.version_address.2 }}</a></div>
+  {% else %}
+  <p>Your current access lets you see the kind of record. Its details are restricted. Opening this page changed nothing.</p>
+  <p>If you need help with access, contact an Organisation Coordinator.</p>{% endif %}
+  {% include "core/components/ilc_office_back.html" %}
+</div>
+{% else %}
+<h1 class="record-heading page-title">Record unavailable</h1>
+<div class="notice refusal" role="alert">
+  {% if outage %}
+  <p>INTEVIA could not check this record just now. Its source could not be read. Nothing was changed.</p>
+  {% else %}
+  <p>INTEVIA could not open this record. This address does not lead to a record available to you. Opening it changed nothing.</p>
+  {% endif %}
+  {% url "shell" as back_url %}
+  <div class="link-row">{% include "core/components/button.html" with href=back_url label="Back to home" variant="secondary" only %}</div>
+  {% if outage %}<p>If this keeps happening, contact an Organisation Coordinator.</p>
+  {% else %}<p>If you need help with access, contact an Organisation Coordinator.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

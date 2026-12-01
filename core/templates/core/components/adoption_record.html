@@ -1,12 +1,13 @@
-<details class="office-adoption">
+{% load f0_ui %}<details class="office-adoption">
   <summary>Adoption record</summary>
   <dl class="office-facts">
     {% if adoption.body %}<dt>Adopting body</dt><dd>{{ adoption.body }}</dd>{% endif %}
     {% if adoption.route %}<dt>Adoption route</dt><dd>{{ adoption.route }}</dd>{% endif %}
     {% include "core/components/policy_people.html" with facts=adoption only %}
-    <dt>In force from</dt><dd>{% include "core/components/office_time.html" with stamp=adoption.in_force_from only %}</dd>
+    {% if adoption.in_force_from %}<dt>In force from</dt><dd>{% include "core/components/office_time.html" with stamp=adoption.in_force_from only %}</dd>{% endif %}
     {% if adoption.end_at %}<dt>In force until</dt><dd>{% include "core/components/office_time.html" with stamp=adoption.end_at only %}</dd>{% endif %}
-    <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=adoption.recorded only %}</dd>
-    {% if adoption.result_address %}<dt>Adoption vote</dt><dd>{% include "core/components/vote_result_link.html" with address=adoption.result_address only %}</dd>{% endif %}
+    {% if adoption.recorded %}<dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=adoption.recorded only %}</dd>{% endif %}
+    {% if adoption.result_address %}<dt>Adoption vote</dt><dd>{% include "core/components/vote_result_link.html" with address=adoption.result_address office_return=office_return only %}</dd>{% endif %}
   </dl>
+  {% if provision.version_link and not provision.ilc_act_withheld and office.requested_definition %}{% url 'office_adoption_act' office.organism_uuid office.requested_definition provision.binding provision.version as target %}<a href="{% office_onward target office_return %}">View adoption act</a>{% endif %}
 </details>

@@ -1,12 +1,12 @@
-{% with provision=row.provision observation=row.observation %}
+{% load f0_ui %}{% with provision=row.provision observation=row.observation %}
 {% if grouped %}<h4 class="card-heading">{{ row.title|default:row.label }}</h4>{% else %}<h3 class="card-heading">{{ row.title|default:row.label }}</h3>{% endif %}
-<p class="meta">{% if row.title %}{{ row.label }} · {% elif provision.library_reference %}{{ provision.library_reference }} · {% endif %}{% if provision.locator %}Clause “{{ provision.locator }}” · {% endif %}{% if provision.version_link %}<a href="{% url 'organisation_law_version' office.organism_uuid provision.binding provision.version %}">Version {{ provision.version }}</a>{% else %}Version {{ provision.version }}{% endif %}</p>
+<p class="meta">{% if row.title %}{{ row.label }} · {% elif provision.library_reference %}{{ provision.library_reference }} · {% endif %}{% if provision.locator %}Clause “{{ provision.locator }}” · {% endif %}{% if provision.version_link %}{% url 'organisation_law_version' office.organism_uuid provision.binding provision.version as target %}<a href="{% office_onward target office_return %}">Version {{ provision.version }}</a>{% else %}Version {{ provision.version }}{% endif %}</p>
 {% if provision.status == "cited_and_in_force" %}<p>Cited and in force</p>{% elif provision.status == "in_force_now" %}<p>In force now</p>{% endif %}
 <div{% if observation %} class="office-source-pair"{% endif %}>
   {% if provision.locator == "payment-result" %}
-    {% include "core/components/payment_citation.html" with words=provision.payment only %}
+    {% include "core/components/payment_citation.html" with words=provision.payment office_return=office_return only %}
   {% else %}
-    <blockquote class="office-clause">{{ provision.clause }}</blockquote>
+    <blockquote class="office-clause">{{ provision.clause.lstrip }}</blockquote>
   {% endif %}
   {% if observation %}
     <aside class="notice care office-observation" aria-label="CARE observation">
@@ -17,6 +17,6 @@
     </aside>
   {% endif %}
 </div>
-{% include "core/components/board_publication.html" with publication=provision.publication only %}
-{% include "core/components/adoption_record.html" with adoption=provision.adoption only %}
+{% include "core/components/board_publication.html" with publication=provision.publication office=office office_return=office_return only %}
+{% include "core/components/adoption_record.html" with adoption=provision.adoption provision=provision office=office office_return=office_return only %}
 {% endwith %}

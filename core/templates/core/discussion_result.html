@@ -26,7 +26,7 @@
   <h2 id="result-wording">Wording voted on · Version {{ voted_instrument.version }}</h2>
   <h3>Policy revision · Version {{ voted_instrument.policy_edition }}</h3>
   {% if voted_instrument.parts is not None %}{% if voted_instrument.policy_title %}<p><strong>{{ voted_instrument.policy_title }}</strong></p>{% endif %}
-  {% include "core/components/law_text.html" with parts=voted_instrument.parts only %}
+  {% include "core/components/law_text.html" with parts=voted_instrument.parts office_return=office_return only %}
   {% else %}<p>The Policy wording voted on is not shown to you.</p>{% endif %}
   {% if voted_instrument.payment %}<h3>Payment · Version {{ voted_instrument.payment_edition }}</h3>
   <div class="motion-wording">{{ voted_instrument.payment|linebreaks }}</div>{% endif %}

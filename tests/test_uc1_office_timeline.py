@@ -14,7 +14,7 @@ from tests.test_uc1_render import contrast, declarations
 from tests.test_uc1_office_page import assert_private, office_path, signed_in
 
 
-ILC_NOTICE = "View in ILC — not yet available"
+ILC_NOTICE = "This ILC entry is unavailable to you."
 
 
 class TimelineTests(SimpleTestCase):
@@ -69,14 +69,20 @@ class TimelineTests(SimpleTestCase):
                          "The payment history must describe the one payment identified by its own result.")
         self.assertNotIn("version 2", raw, "The payment row must not inherit the standing adoption's version.")
 
+    def test_publication_requires_its_subject(self):
+        """F1. A publication row missing its subject cannot attribute the decision to the Board."""
+        incomplete = self.entry("publication", "Policy version published", version=1)
+        with self.assertRaisesMessage(KeyError, "subject"):
+            self.render([incomplete])
+
     def test_history_links_follow_each_released_result(self):
-        """L12-history. Different result receipts and a withheld sibling can share a timestamp."""
+        """L12-history. Adoption, payment and publication keep their own result links at a shared time; a withheld sibling has none."""
         org, board = uuid4(), uuid4()
         history, decisions, expected = [], [], []
         for purpose in ("one_payment", "standing_adoption", "publication", "withheld"):
             address = (org, board, uuid4(), uuid4())
             if purpose == "publication":
-                entry = self.entry("publication", "Policy version published", version=2, result_address=address)
+                entry = self.entry("publication", "Policy version published", version=2, subject="The Board", result_address=address)
             else:
                 entry = self.entry("decision", "Board vote carried", ilc_link=address[-1])
                 if purpose != "withheld":
@@ -100,10 +106,11 @@ class TimelineTests(SimpleTestCase):
         self.assertFalse(Markup(raw).select("minutes"), "Angle brackets in a human title must remain human text.")
 
     def test_setting_history_reports_each_human_choice(self):
-        on = self.entry("setting_change", "CARE assistance turned On", enabled=True)
-        off = self.entry("setting_change", "CARE assistance turned Off", enabled=False)
+        """Render both recorded choices under the current Off setting and require each original state and sentence."""
+        on = self.entry("setting_change", "CARE assistance turned on", enabled=True)
+        off = self.entry("setting_change", "CARE assistance turned off", enabled=False)
         raw = self.render([off, on], care={"enabled": False})
-        self.assertEqual(self.sentences(raw), ["CARE assistance was turned off.", "CARE assistance was turned on."],
+        self.assertEqual(self.sentences(raw), ["The organisation turned CARE (AI assistance) off.", "The organisation turned CARE (AI assistance) on."],
                          "Each human switch sentence must use the setting recorded at that change.")
         page = Markup(raw)
         self.assertEqual([n["text"] for n in page.select("strong")], [off["label"], on["label"]],
@@ -111,6 +118,7 @@ class TimelineTests(SimpleTestCase):
         self.assertFalse(page.select("span", classes=("office-care-label",)), "A human switch must not carry CARE authorship.")
 
     def test_observation_uses_its_stored_words_and_source(self):
+        """On, the history carries its own saved words and clause. Off, only an admitted summary can appear."""
         words = 'Earlier <guidance> & its "wording".'
         entry = self.entry("care_observation", "CARE", words=words, source_locator="original-source", source_version=4)
         live = dict(words="Different current guidance.", source_locator="different", source_version=7)
@@ -134,15 +142,19 @@ class TimelineTests(SimpleTestCase):
         self.assertIn("Source: clause \u201ca&lt;b&gt;&amp;&quot;c\u201d, version 4", self.render([awkward]),
                       "A history row must escape its stored clause identifier.")
         off = self.render([entry], care={"enabled": False, "observation": live})
-        self.assertEqual(Markup(off).select("li"), [], "Off must omit a CARE row even if a stale input still contains it.")
+        self.assertEqual(Markup(off).select("li"), [], "With assistance Off, a CARE row without an admitted history summary must be omitted.")
         self.assertNotIn("Source: clause", off, "Off must leave no source line.")
-        self.assertEqual(off, self.render([], care={"enabled": False}), "A filtered history must have the same markup as an empty one.")
+        self.assertEqual(off, self.render([], care={"enabled": False}), "A stale unprojected row must stay absent.")
+        summary = self.render([self.entry("care_observation", "CARE", summary_only=True)], care={"enabled": False})
+        self.assertEqual(self.sentences(summary), ['CARE recorded an observation here. You can read it in the ILC while assistance is off.'])
+        self.assertNotIn("Source: clause", summary)
 
     def test_timeline_keeps_the_delivered_order_including_ties(self):
+        """Render supplied rows with a tied instant and require the delivered sequence and numbering."""
         # These two tied rows follow the service's descending ILC reference order.
         law = self.entry("law_adoption", "Office provision adopted", ilc_link=UUID(int=12))
         vote = self.entry("decision", "Board vote carried", ilc_link=UUID(int=13))
-        newest = self.entry("setting_change", "CARE assistance turned Off", enabled=False, at=self.at + timedelta(microseconds=1))
+        newest = self.entry("setting_change", "CARE assistance turned off", enabled=False, at=self.at + timedelta(microseconds=1))
         oldest = self.entry("topic", "Topic started: Earlier", at=self.at - timedelta(days=1))
         history = [newest, vote, law, oldest]
         page = Markup(self.render(history))
@@ -158,12 +170,13 @@ class TimelineTests(SimpleTestCase):
         self.assertIn("UTC", times[0]["text"], "The readable timestamp must name its time zone.")
 
     def test_history_has_no_enterer(self):
+        """Render five admitted kinds and require their rows without private enterer fields."""
         chooser, private_id = uuid4(), uuid4()
         observation = dict(words="Recorded guidance.", source_locator="approval", source_version=1)
         history = [self.entry(kind, label, enterer=private_id, enterer_name="Private fixture name",
                               requester_id=private_id, **extras) for kind, label, extras in (
             ("law_adoption", "Office provision adopted", {}), ("decision", "Board vote carried", {}),
-            ("topic", "Topic started: Minutes", {}), ("setting_change", "CARE assistance turned On", {"enabled": True}),
+            ("topic", "Topic started: Minutes", {}), ("setting_change", "CARE assistance turned on", {"enabled": True}),
             ("care_observation", "CARE", observation))]
         raw = self.render(history, care={"enabled": True, "switched_by": chooser, "switched_by_name": "Named fixture chooser"})
         self.assertFalse(any(value in raw for value in (str(chooser), str(private_id), "Private fixture name", "Named fixture chooser")),
@@ -172,51 +185,56 @@ class TimelineTests(SimpleTestCase):
         self.assertFalse(any(word in raw.lower() for word in ("enterer", "requester", "switched_by")),
                          "History must omit attribution field names from text, attributes, comments and hidden markup.")
 
-    def test_ilc_destination_is_unavailable(self):
+    def test_ilc_link_requires_a_released_destination(self):
+        """I26. Without a released address the short history has no focusable destination or leaked keys. Adding the one admitted pointer gives precisely that row an accessible link."""
         history = [self.entry("law_adoption", "Office provision adopted"),
-                   self.entry("setting_change", "CARE assistance turned Off", enabled=False)]
+                   self.entry("setting_change", "CARE assistance turned off", enabled=False)]
         raw = self.render(history)
         page = Markup(raw)
         timeline, = page.select("ol", classes=("office-timeline",))
-        self.assertFalse(page.select("a", within=timeline), "The interim ILC notice must have no destination.")
+        self.assertFalse(page.select("a", within=timeline), "The withheld ILC notice must have no destination.")
         self.assertFalse(any(n["tag"] in ("button", "input") or
                              any(k in n["attrs"] for k in ("href", "tabindex", "onclick", "contenteditable"))
                              for n in page.nodes if any(p is timeline for p in n["parents"])),
                          "The timeline entries must not introduce a keyboard stop or interactive stand-in.")
-        size_form, = page.select("form", classes=("office-history-size",))
-        outside_actions = []
-        for node in page.nodes:
-            if any(parent is timeline for parent in node["parents"]):
-                continue
-            tag, attrs = node["tag"], node["attrs"]
-            outside_actions.extend(sorted({"href", "tabindex", "onclick", "contenteditable"}.intersection(attrs)))
-            in_size_form = any(parent is size_form for parent in node["parents"])
-            if in_size_form and tag == "select":
-                outside_actions.append(("select", attrs.get("name")))
-            elif in_size_form and tag == "button":
-                outside_actions.append(("button", attrs.get("type"), node["text"].strip()))
-            elif (tag in ("a", "button", "input", "select", "textarea", "details", "summary", "iframe")
-                  or (tag in ("audio", "video") and "controls" in attrs)):
-                outside_actions.append(tag)
-        self.assertCountEqual(outside_actions, [("select", "show"), ("button", "submit", "Apply")],
-                              "Outside the entries, the history may offer only the size choice and its Apply button.")
+        controls = [node["tag"] for node in page.nodes
+                    if node["tag"] in ("a", "button", "input", "select", "textarea", "details", "summary", "iframe")
+                    or any(key in node["attrs"] for key in ("href", "tabindex", "onclick", "contenteditable"))
+                    or (node["tag"] in ("audio", "video") and "controls" in node["attrs"])]
+        self.assertEqual(controls, [], "Two entries must introduce neither a pager nor an ILC destination.")
         items = page.select("li")
-        self.assertEqual(len(items), len(history), "Both permitted entries must have their own interim notice.")
+        self.assertEqual(len(items), len(history), "Both permitted entries must have their own withheld notice.")
         for item, entry in zip(items, history):
             children = [n for n in page.nodes if n["parents"] and n["parents"][-1] is item]
             last = children[-1]
-            self.assertEqual((last["tag"], last["text"]), ("span", ILC_NOTICE), "Every entry must end with the same plain ILC notice.")
-            self.assertEqual(item["text"].count(ILC_NOTICE), 1, "The interim notice must occur exactly once per entry.")
-            self.assertEqual(set(last["attrs"]), {"class"}, "The interim notice must have no focus, action, target or hidden data.")
+            self.assertEqual((last["tag"], last["text"]), ("span", ILC_NOTICE), "Every entry must end with the same unavailable notice.")
+            self.assertEqual(item["text"].count(ILC_NOTICE), 1, "The withheld notice must occur exactly once per entry.")
+            self.assertEqual(set(last["attrs"]), {"class"}, "The withheld notice must have no focus, action, target or hidden data.")
             self.assertFalse(any(p["tag"] in ("a", "button") or "tabindex" in p["attrs"] or "onclick" in p["attrs"]
-                                 for p in last["parents"]), "No ancestor may turn the interim notice into a control.")
+                                 for p in last["parents"]), "No ancestor may turn the withheld notice into a control.")
             for key in ("ilc_link", "source_link"):
                 self.assertNotIn(str(entry[key]), raw, "Internal history references must not appear anywhere in timeline markup.")
 
 
+        from src.intevia.services.ilc_sources import OfficeSourceAddress
+
+        org, office = uuid4(), uuid4()
+        history[1]["ilc_address"] = OfficeSourceAddress(org, office, "setting_change", history[1]["ilc_link"])
+        page = Markup(self.render(history))
+        withheld, admitted = page.select("li")
+        self.assertFalse(page.select("a", within=withheld))
+        self.assertIn(ILC_NOTICE, withheld["text"])
+        links = page.select("a", within=admitted)
+        expected = reverse("ilc_office_entry", args=(org, office, "setting_change", history[1]["ilc_link"]))
+        self.assertEqual([(a["text"], a["attrs"]["href"]) for a in links], [("View in ILC", expected)])
+
     def test_path_line_and_markers_match_the_foundation(self):
+        """The office line, markers, pager inset and colours retain their foundation geometry. Adjacent history links place the second action on its own line with the small spacing token."""
         css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         row = declarations(css, ".office-timeline>li")
+        second_link = declarations(css, ".office-timeline>li>a+a")
+        self.assertEqual((second_link.get("display"), second_link.get("margin-block-start")),
+                         ("block", "var(--space-sm)"), "Adjacent office actions need a new line and the ruled gap.")
         marker = declarations(css, ".office-timeline>li:before")
         end = declarations(css, ".office-timeline>li:last-child")
         cap = declarations(css, ".office-timeline>li:last-child:after")
@@ -229,8 +247,9 @@ class TimelineTests(SimpleTestCase):
         self.assertIn(end.get("border-inline-start-color"), ("transparent", "#0000"), "The line must stop at the final marker.")
         self.assertEqual((cap.get("height"), cap.get("border-inline-start")), (marker["top"], row["border-inline-start"]),
                          "The last entry needs only the short line down to its circle.")
-        pager = declarations(css, ".office-history-pages")
-        self.assertEqual((pager.get("justify-content"), pager.get("margin-inline-start")), ("center", "36px"),
+        pager = declarations(css, ".list-pages")
+        inset = declarations(css, ".office-path .list-pages")
+        self.assertEqual((pager.get("justify-content"), inset.get("margin-inline-start")), ("center", "36px"),
                          "The pager must centre on the entry text, 36 pixels in from the list edge.")
         number = declarations(css, ".office-entry-number")
         self.assertEqual(number.get("color"), "var(--color-accent)",
@@ -247,6 +266,7 @@ class TimelineTests(SimpleTestCase):
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class TimelinePageTests(TransactionTestCase):
     def test_off_keeps_human_content_verbatim(self):
+        """Switch CARE off on the live office page and compare human rows and their admitted native destinations."""
         from core import models
         from core.management.commands.setup_alpha_trustee import DUTIES_TEXT
         from src.intevia.services import circle_commands, cq, discussion_posts
@@ -288,7 +308,8 @@ class TimelinePageTests(TransactionTestCase):
                 times = page.select("time", within=item)
                 self.assertEqual((len(actions), len(sentences), len(times)), (1, 1, 1),
                                  "Every history entry needs one bold action, one sentence and one time.")
-                self.assertIn(ILC_NOTICE, item["text"], "Each native entry must carry the unavailable ILC notice.")
+                self.assertEqual([a["text"] for a in page.select("a", within=item) if a["text"] == "View in ILC"],
+                                 ["View in ILC"], "Each admitted row in this history must link to its own native entry.")
                 is_care = bool(page.select("span", within=item, classes=("office-care-label",)))
                 rows.append((actions[0]["text"], sentences[0]["text"], times[0]["attrs"]["datetime"], is_care))
             return response, rows
@@ -308,10 +329,10 @@ class TimelinePageTests(TransactionTestCase):
         off, rows = read()
         self.assertEqual([sentence for action, sentence, _, _ in rows if action == "Topic started: " + title], [title],
                          "The human’s complete Topic title must survive the switch.")
-        self.assertEqual([r for r in rows if r[0] != "CARE assistance turned Off"], [r for r in on if not r[3]],
+        self.assertEqual([r for r in rows if not r[3] and r[0] != "CARE assistance turned off"], [r for r in on if not r[3]],
                          "Off must preserve the exact human actions, sentences, times and order.")
-        self.assertEqual([(r[1], r[3]) for r in rows if r[0] == "CARE assistance turned Off"],
-                         [("CARE assistance was turned off.", False)], "The Off switch must remain a human history entry.")
+        self.assertEqual([(r[1], r[3]) for r in rows if r[0] == "CARE assistance turned off"],
+                         [("The organisation turned CARE (AI assistance) off.", False)], "The Off switch must remain a human history entry.")
         raw = off.content.decode()
         page = Markup(raw)
         self.assertFalse(any(words in (v or "") for node in page.nodes for v in node["attrs"].values()),
@@ -325,10 +346,11 @@ class TimelinePageTests(TransactionTestCase):
             self.assertEqual(response.status_code, 200, "Each admitted Off read must keep the office available.")
             assert_private(self, response)
             channels = [unescape(response.content.decode()), *response.headers.values(), response.cookies.output()]
-            self.assertFalse(any(token in value for token in (fragment, str(detail_ids[0])) for value in channels),
-                             "Off must omit even a distinctive guidance fragment or observation pointer from every response channel.")
-        self.assertNotIn(str(detail_ids[0]), raw, "Off must not carry a hidden reference to the observation.")
-        self.assertFalse(page.select("span", classes=("office-care-label",)), "Off must remove the history's CARE authorship label.")
+            self.assertFalse(any(fragment in value for value in channels),
+                             "Off must omit the distinctive guidance fragment from every response channel.")
+        self.assertContains(off, reverse("ilc_office_entry", args=(owner.organism_id, office, "care_observation", detail_ids[0])))
+        self.assertEqual([r[1] for r in rows if r[3]], ['CARE recorded an observation here. You can read it in the ILC while assistance is off.'])
+        self.assertEqual(len(page.select("span", classes=("office-care-label",))), 1)
         switch_head = models.LivingOrganismEvent.objects.get(living_organism=owner, event_uuid=key).pk
         self.assertEqual(observation_footprint(owner), (detail_ids, event_ids, switch_head),
                          "The Off display must preserve the stored pair and leave the human switch at the organisation head.")

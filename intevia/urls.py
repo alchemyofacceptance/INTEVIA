@@ -17,7 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
-from core import policy_pages, policy_suggestions, bundle_pages, independent_pages
+from core import ilc_pages, policy_pages, policy_suggestions, bundle_pages, independent_pages
 from core import discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, office_switch, organisation_pages, views, ui_views
 
 urlpatterns = [
@@ -51,6 +51,10 @@ urlpatterns = [
     path('intevia/<uuid:org>/policy-work/<path:reference>/<int:version_number>/',
          policy_pages.receipt, name='policy_draft_receipt'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/', organisation_pages.circle_page, name='circle_page'),
+    path('intevia/<str:org>/offices/<str:office>/laws/<str:binding>/versions/<str:version_number>/adoption/',
+         ilc_pages.adoption_act, name='office_adoption_act'),
+    path('intevia/<str:org>/offices/<str:office>/ilc/<str:kind>/<str:key>/',
+         ilc_pages.office_entry, name='ilc_office_entry'),
     path('intevia/<uuid:org>/offices/<uuid:office>/', ui_views.office_page, name='office_page'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/', discussion_pages.board_discussion, name='board_discussion'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/new/', discussion_forms.start_form, name='discussion_start_form'),

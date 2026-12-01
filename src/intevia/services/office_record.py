@@ -6,12 +6,12 @@ from psycopg import Cursor
 
 from core import models
 from core.care_identity import CARE_ID
-from src.intevia.services.policy_provenance import board_publication, result_address
+from src.intevia.services.policy_provenance import admitted_publication, board_publication, result_address
 from src.intevia.services._office_family import office_family
 from src.intevia.services._record_names import adopting_body_name, full_name_and_short_label, office_label
 from src.intevia.services import care_assistance as care
 from src.intevia.services import discussion as disc
-from src.intevia.services import cq_reads, discussion_posts, law_records, library_laws, library_policy, policy_work
+from src.intevia.services import cq_reads, discussion_posts, law_records, library_laws, policy_work
 
 
 # Only public fields leave this module. The event join also requires the stored pair.
@@ -70,27 +70,8 @@ _ADOPTIONS = {
 
 def _publication_people(credential, org, law):
     """Resolve credit from the admitted publication. The reader can recognise their own entry."""
-    rows = disc._rows("""
-        SELECT f.fact_uuid, m.author_ids, e.enterer_identity_id=reader.id AS own_entry
-          FROM public.core_organismlawbinding b
-          JOIN public.core_livingorganism lo ON lo.id=b.organism_id
-          JOIN public.core_livingorganismevent e ON e.id=b.adoption_event_id AND e.living_organism_id=lo.id
-          JOIN public.core_libpolicyversion m ON m.version_id=b.version_id AND m.organism_id=lo.id
-          JOIN public.core_libpublicationfact f ON f.version_id=m.version_id AND f.organism_id=lo.id
-               AND f.kind='PUBLICATION'
-          JOIN public.core_identity reader ON reader.credential_id=%s
-         WHERE lo.organism_id=%s AND b.binding_uuid=%s AND e.event_uuid=%s AND b.version_id=%s
-    """, [credential.pk, org, law["binding"], law["act"], law["version"]])
-    if len(rows) != 1:
-        return {}
-    row = rows[0]
-    try:
-        fact = library_policy.policy_act_record(
-            credential=credential, organism_uuid=org, act_uuid=row["fact_uuid"],
-            at=law["in_force_from"], known_at=law["adoption_recorded_at"])
-    except disc.DiscussionUnavailable:
-        return {}
-    if fact["version_id"] != law["version"] or fact["operation"] != "PUBLICATION":
+    row = admitted_publication(credential, org, law)
+    if row is None:
         return {}
     people = policy_work.contributor_rows(row["author_ids"], (), None)
     result = {"contributors": [person["name"] for person in people]}
@@ -101,12 +82,19 @@ def _publication_people(credential, org, law):
 
 def adoption_disclosure(credential, owner, law, *, board_name_allowed, end_at=None, include_people=False):
     """Project an already released adoption at its own cut, inside the admitting read."""
+    facts, _ = _adoption_facts(credential, owner, law, board_name_allowed=board_name_allowed,
+                               end_at=end_at, include_people=include_people)
+    return facts
+
+
+def _adoption_facts(credential, owner, law, *, board_name_allowed, end_at=None, include_people=False):
     route = _ADOPTIONS.get(law["decision_route"], "Adoption route unavailable")
     cut = law["in_force_from"]
     facts = dict(body="Inherited from INTEVIA", route=route, in_force_from=cut,
                  recorded=law["adoption_recorded_at"], end_at=end_at)
-    if law["issuer"] != owner or law.get("inherited"):
-        return facts
+    if law["issuer"] != owner:
+        # PLATFORM law is also marked inherited in the issuer’s own register.
+        return {"body": "Inherited from INTEVIA", "in_force_from": cut, "end_at": end_at}, True
 
     owner_id = models.LivingOrganism.objects.values_list("pk", flat=True).get(organism_id=owner)
     org_name, _ = full_name_and_short_label(owner_id=owner_id, cut=cut)
@@ -135,14 +123,14 @@ def adoption_disclosure(credential, owner, law, *, board_name_allowed, end_at=No
     # register can still be checked against its own independent destination.
     if (not board_name_allowed and law["decision_route"] == "CQ_GOVERNANCE_CIRCLE"
             and (law.get("authority_source") or {}).get("result_post")):
-        _, decision, _ = _board_adoption(credential, owner, law)
+        _, decision, effect_admitted = _board_adoption(credential, owner, law)
         if decision is not None:
             facts["result_address"] = decision["result_address"]
     facts["body"] = adopting_body_name(law["issuer"], owner, org_name, route, board)
     if (include_people and board_name_allowed and law["class_name"] == "POLICY"
             and (law["decision_route"] != "CQ_GOVERNANCE_CIRCLE" or effect_admitted)):
         facts.update(_publication_people(credential, owner, law))
-    return facts
+    return facts, law["decision_route"] != "CQ_GOVERNANCE_CIRCLE" or effect_admitted
 
 
 def _provision_at(citation, binding, allowed, status, *, adoption_laws=None):
@@ -257,11 +245,16 @@ def _label_citations(credential, owner, provisions, *, adoption_laws=None, board
                                    and target["library_reference"] == row["library_reference"])
         if adoption_laws is not None:
             law = adoption_laws[row["binding"]]
+            identity = ("binding", "act", "version", "resource", "issuer")
+            version_matches = (row["version_link"] and all(target[k] == law[k] for k in identity)
+                               and (law["issuer"] == owner or target["inherited"]))
             if row.get("locator") == "payment-result":
                 row["payment"] = policy_work.cited_payment(credential, law["issuer"], row.pop("clause"))
             end_at = target["effective_until"] if row["version_link"] and status != "In force now" else None
-            row["adoption"] = adoption_disclosure(
+            row["adoption"], entry_available = _adoption_facts(
                 credential, owner, law, board_name_allowed=board_name_allowed, end_at=end_at)
+            row["ilc_version_matches"] = version_matches
+            row["ilc_act_withheld"] = not entry_available
             publication = board_publication(credential, owner, law)
             if publication:
                 row["publication"] = publication
@@ -378,11 +371,25 @@ def _decisions(credential, owner, policies, *, include_addresses=False):
     return decisions
 
 
+_HISTORY_CAUSAL_ORDER = {"care_observation": 4, "law_adoption": 3, "publication": 2, "decision": 1}
+
+
+def _history_order(row):
+    return row["at"], _HISTORY_CAUSAL_ORDER.get(row["kind"], 0), str(row["ilc_link"]), row["kind"]
+
+
 def _history_row(kind, at, label, source, event, **fields):
     # The office page names no Enterer. The destination ILC applies its ordinary
     # Actor, Composer and Enterer rule; this link is not an embedded ILC entry.
     return dict(kind=kind, at=at, label=label, source_link=source,
                 ilc_link=event, ilc_label="View in ILC", **fields)
+
+
+def _publication_row(publication):
+    fact = publication["fact"]
+    return _history_row("publication", publication["at"], "Policy version published", fact, fact,
+                        version=publication["version"], subject=publication["subject"], publication=publication,
+                        result_address=publication.get("result_address"))
 
 
 def _human_history(page, params):
@@ -395,12 +402,11 @@ def _human_history(page, params):
         if address:
             rows[key]["result_address"] = address
         publication = law.get("publication")
-        if publication and publication.get("result_address"):
-            address = publication["result_address"]
-            key = ("publication", address[-1])
-            rows[key] = _history_row("publication", publication["at"], "Policy version published",
-                                     None, None, version=publication["version"],
-                                     result_address=address)
+        if publication:
+            key = ("publication", publication["fact"])
+            rows[key] = _publication_row(publication)
+            if law["version_link"]:
+                rows[key]["law_address"] = (params["owner"], law["binding"], law["version"])
     for decision in page["decisions"]:
         key = ("decision", decision["result_uuid"])
         rows[key] = _history_row("decision", decision["effective_at"], "Board vote carried",
@@ -430,16 +436,16 @@ def _human_history(page, params):
         key = choice["act_uuid"]
         rows[("setting_change", key)] = _history_row(
             "setting_change", choice["effective_at"],
-            "CARE assistance turned " + ("On" if choice["enabled"] else "Off"), key, key,
+            "CARE assistance turned " + ("on" if choice["enabled"] else "off"), key, key,
             enabled=choice["enabled"], switch_receipt=key)
     return list(rows.values())
 
 
-def _observation_history(credential, page, params):
+def _observation_history(credential, page, params, *, event_key=None, history_page=False):
     # Historical disclosure uses the stored clause and the viewer's current LAW
-    # rights, not today's vacancy or today's governing version. Off gates the
-    # entire route before retrieving any observation or its source coordinates.
-    if (not page["care"]["enabled"] or not page["tenure"]
+    # rights. Only the explicit history readers may project records while Off.
+    enabled = page["care"]["enabled"]
+    if ((not enabled and event_key is None and not history_page) or not page["tenure"]
             or page["office"].get("current_definition") is None):
         return []
     candidates = disc._rows(f"""
@@ -454,10 +460,10 @@ def _observation_history(credential, page, params):
         )
         SELECT {_PUBLIC},o.binding_uuid,o.library_version_id,o.adoption_uuid,o.resource_reference,o.clause_text
           FROM {_PAIR} JOIN family d ON d.role_uuid=o.definition_uuid
-         WHERE o.organism_id=%(owner_id)s
+         WHERE o.organism_id=%(owner_id)s AND (%(event)s::uuid IS NULL OR o.event_uuid=%(event)s)
            AND o.recorded_at<=public.intevia_clock_statement()
          ORDER BY o.qualification_at,o.event_uuid
-    """, {**params, "current": page["office"]["current_definition"]})
+    """, {**params, "current": page["office"]["current_definition"], "event": event_key})
     allowed = {}
     history = []
     for record in candidates:
@@ -477,9 +483,29 @@ def _observation_history(credential, page, params):
                             [law["content"], record["source_locator"]])
         if len(clause) != 1 or clause[0]["content"] != record["clause_text"]:
             continue
-        history.append(_history_row("care_observation", cut, "CARE", record["source_link"], record["event_ref"],
-                                     **{name: record[name] for name in
-                                        ("words", "event_ref", "source_version", "source_locator")}))
+        row = _history_row("care_observation", cut, "CARE", record["source_link"], record["event_ref"],
+                           **{name: record[name] for name in ("words", "event_ref", "source_version", "source_locator")})
+        if event_key is not None or history_page:
+            try:
+                target, _ = library_laws.our_law_version(credential=credential, organism_uuid=params["owner"],
+                    binding=record["binding_uuid"], version_number=record["source_version"])
+            except library_laws.LawReadUnavailable:
+                exact_version = False
+            else:
+                exact_version = (target["act"], target["version"], target["library_reference"]) == (
+                    record["adoption_uuid"], record["library_version_id"], record["resource_reference"])
+            if not exact_version:
+                if event_key is not None or not enabled:
+                    continue
+                row["ilc_available"] = False
+            elif event_key is not None:
+                row.update(clause_text=record["clause_text"], law_binding=record["binding_uuid"])
+            elif not enabled:
+                row = _history_row("care_observation", cut, "CARE", record["source_link"], record["event_ref"],
+                                   summary_only=True)
+            if history_page:
+                row["ilc_available"] = exact_version
+        history.append(row)
     return history
 
 
@@ -560,7 +586,28 @@ def _retryable(error):
             getattr(getattr(native, "diag", None), "constraint_name", None) == "care_observation_source_key")
 
 
-def _attempt(credential, owner, office, present, publish, *, facts_only=False, include_adoption=False):
+def _human_office_page(credential, owner, office, actor, owner_id, access, *, include_adoption):
+    setting = _office_setting(access, actor, owner)
+    params = dict(owner=owner, owner_id=owner_id, office=office, reader=actor.pk, epoch=actor.access_epoch)
+    page = _office_facts(params, access, setting)
+    current = page["office"].get("current_definition")
+    board_name_allowed = bool(page["office"].get("board_full_name")) if include_adoption else None
+    page["provisions"], policies = _provisions(credential, owner, current or office,
+                                               board_name_allowed=board_name_allowed)
+    page["decisions"] = _decisions(credential, owner, policies, include_addresses=include_adoption)
+    topics = access.get("visible_topics")
+    if topics is None:
+        topics = discussion_posts.topics_about_office(credential=credential, organism_uuid=owner,
+                                                      office_definition_uuid=office)
+    page["topics"] = _topics(topics)
+    page["history"] = _human_history(page, params)
+    if include_adoption:
+        from src.intevia.services.office_policy_history import attach_to_office
+        attach_to_office(credential, owner, page, owner_id=owner_id)
+    return page, params
+
+
+def _attempt(credential, owner, office, present, publish, *, facts_only=False, include_adoption=False, include_care_history=False):
     optional = False
     publication_started = False
 
@@ -575,30 +622,21 @@ def _attempt(credential, owner, office, present, publish, *, facts_only=False, i
             received = disc._rows("SELECT public.intevia_clock_statement() AS receipt")[0]["receipt"]
             owner_id = care._lock_scope(owner, actor)
             access = care._office_access_locked(credential, owner, office, actor, owner_id)
-            setting = _office_setting(access, actor, owner)
-            params = dict(owner=owner, owner_id=owner_id, office=office, reader=actor.pk, epoch=actor.access_epoch)
-            page = _office_facts(params, access, setting)
-            current = page["office"].get("current_definition")
-            board_name_allowed = bool(page["office"].get("board_full_name")) if include_adoption else None
-            page["provisions"], policies = _provisions(credential, owner, current or office,
-                                                       board_name_allowed=board_name_allowed)
-            page["decisions"] = _decisions(credential, owner, policies, include_addresses=include_adoption)
-            topics = access.get("visible_topics")
-            if topics is None:
-                topics = discussion_posts.topics_about_office(credential=credential, organism_uuid=owner,
-                                                              office_definition_uuid=office)
-            page["topics"] = _topics(topics)
-            page["history"] = _human_history(page, params)
-            if include_adoption:
-                from src.intevia.services.office_policy_history import attach_to_office
-                attach_to_office(credential, owner, page, owner_id=owner_id)
+            page, params = _human_office_page(credential, owner, office, actor, owner_id, access,
+                                            include_adoption=include_adoption)
             if not facts_only:
                 with transaction.atomic():
-                    if setting["enabled"] and current is not None:
+                    current = page["office"].get("current_definition")
+                    if page["care"]["enabled"] and current is not None:
                         optional = True
                         _attach_observation(page, {**params, "office": current}, received, present)
-                    page["history"].extend(_observation_history(credential, page, params))
-            page["history"].sort(key=lambda row: (row["at"], str(row["ilc_link"]), row["kind"]), reverse=True)
+                    if include_care_history and current is not None and page["tenure"]:
+                        optional = True
+                    page["history"].extend(_observation_history(credential, page, params, history_page=include_care_history))
+            if include_care_history:
+                from src.intevia.services.ilc_sources import attach_entry_addresses
+                attach_entry_addresses(credential, owner, page, owner_id)
+            page["history"].sort(key=_history_order, reverse=True)
             transaction.on_commit(deliver)
     except DatabaseError as exc:
         if facts_only or publication_started or (not optional and not _retryable(exc)):
@@ -610,7 +648,7 @@ def _attempt(credential, owner, office, present, publish, *, facts_only=False, i
         raise RuntimeError("The office facts could not be committed for delivery.")
 
 
-def publish_office_record(*, credential, organism_uuid, office_definition_uuid, publish, present_care=False, include_adoption=False):
+def publish_office_record(*, credential, organism_uuid, office_definition_uuid, publish, present_care=False, include_adoption=False, include_care_history=False):
     """Deliver a permitted payload to the response consumer after the owning transaction commits."""
     if (not isinstance(organism_uuid, UUID) or not isinstance(office_definition_uuid, UUID)
             or type(present_care) is not bool):
@@ -618,17 +656,19 @@ def publish_office_record(*, credential, organism_uuid, office_definition_uuid, 
     args = (credential, organism_uuid, office_definition_uuid, present_care, publish)
     for attempt in range(2):
         try:
-            _attempt(*args, include_adoption=include_adoption)
+            _attempt(*args, include_adoption=include_adoption, include_care_history=include_care_history)
             return
         except _PresentationFailed as exc:
             if attempt or not _retryable(exc.__cause__):
                 break
-    _attempt(*args, facts_only=True, include_adoption=include_adoption)
+    _attempt(*args, facts_only=True, include_adoption=include_adoption, include_care_history=include_care_history)
 
 
-def office_record(*, credential, organism_uuid, office_definition_uuid, present_care=False, include_adoption=False):
+def office_record(*, credential, organism_uuid, office_definition_uuid, present_care=False, include_adoption=False,
+                  include_care_history=False):
     """Synchronous office read. Its return value comes from the post-commit publisher."""
     delivered = []
     publish_office_record(credential=credential, organism_uuid=organism_uuid, office_definition_uuid=office_definition_uuid,
-                          present_care=present_care, publish=delivered.append, include_adoption=include_adoption)
+                          present_care=present_care, publish=delivered.append, include_adoption=include_adoption,
+                          include_care_history=include_care_history)
     return delivered[0]

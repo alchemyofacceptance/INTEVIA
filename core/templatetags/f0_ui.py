@@ -2,8 +2,12 @@
 import re
 
 from django import template
-from django.conf import settings
+from django.db import DatabaseError, transaction
 from django.urls import reverse
+from src.intevia.services import discussion, discussion_posts
+from src.intevia.services.organism_membership_service import OrganismMembershipReader
+from core.office_journey import office_destination, office_onward, office_origin
+from core.paging import page_list
 from core.ui import DOMAINS, initials, topic_type_label
 
 register = template.Library()
@@ -32,6 +36,37 @@ def circle_kind_label(kind):
     return "General Circle" if kind == "GENERIC" else f"{kind.title()} Circle"
 
 
+def _frame_memberships(identity):
+    if not getattr(identity, "pk", None):
+        return []
+    try:
+        with transaction.atomic():
+            return [row.organism_id for row in OrganismMembershipReader().list_own_memberships(identity)]
+    except DatabaseError:
+        return []
+
+
+def _discussion_url(request, memberships):
+    if not memberships:
+        return None
+    coords = request.resolver_match.kwargs if request.resolver_match else {}
+    org, circle = coords.get("org"), coords.get("circle")
+    try:
+        rows = discussion_posts.visible_boards(credential=request.user, governance_only=True)
+    except (discussion.DiscussionUnavailable, DatabaseError):
+        return None
+    member_orgs = {str(member_org) for member_org in memberships}
+    destinations = [row for row in rows if str(row["organism_uuid"]) in member_orgs
+                    and (org is None or str(row["organism_uuid"]) == str(org))
+                    and (circle is None or str(row["circle_uuid"]) == str(circle))]
+    if len(destinations) == 1:
+        row = destinations[0]
+        return reverse("board_discussion", args=(row["organism_uuid"], row["circle_uuid"]))
+    if destinations:
+        return reverse("f0-organisation")
+    return None
+
+
 @register.simple_tag(takes_context=True)
 def ui_frame(context):
     request = context["request"]
@@ -42,29 +77,56 @@ def ui_frame(context):
     name = (getattr(identity, "display_name", "") or request.user.get_full_name()) if signed_in else ""
     you_url = reverse("restricted") + "#you" if restricted else reverse("f0-you")
     current = request.resolver_match.url_name if request.resolver_match else ""
-    active = {"shell":"home", "f0-explore":"explore", "f0-organisation":"organisation", "office_page":"organisation", "organisation_home":"organisation", "organisation_settings":"organisation", "organisation_assistance_change":"organisation", "organisation_laws":"organisation", "organisation_law_version":"organisation", "alternative_policy_suggestion":"organisation", "withdraw_policy_suggestion":"organisation", "policy_suggestion":"organisation", "result_policy_suggestion":"organisation", "policy_revise":"organisation", "policy_draft_receipt":"organisation", "circle_page":"organisation", "board_discussion":"organisation", "discussion_care_version":"organisation", "discussion_topic":"organisation", "discussion_start_form":"organisation", "discussion_start":"organisation", "discussion_reply":"organisation", "discussion_edit_form":"organisation", "discussion_edit":"organisation", "discussion_put_forward":"organisation", "discussion_prepare":"organisation", "discussion_confirm_clarity":"organisation", "discussion_clarity_question":"organisation", "discussion_result":"organisation", "f0-history":"history", "f0-you":"you", "login":"you", "restricted":"you"}.get(current, "organisation" if current.startswith("event-") else "history" if current in {"registration-history","attendance-history","registration-detail","attendance-detail"} else "")
+    active = {
+        "shell": "home", "f0-explore": "explore", "f0-history": "history",
+        "f0-you": "you", "login": "you", "restricted": "you",
+        "f0-organisation": "organisation", "office_page": "organisation",
+        "office_adoption_act": "organisation", "ilc_office_entry": "organisation", "organisation_home": "organisation",
+        "organisation_settings": "organisation", "organisation_assistance_change": "organisation",
+        "organisation_laws": "organisation", "organisation_law_version": "organisation",
+        "policy_revise": "organisation", "policy_draft_receipt": "organisation",
+        "circle_page": "organisation",
+    }.get(current, "")
     restricted_page = current == "restricted"
+    memberships = _frame_memberships(identity) if not restricted else []
     tabs = [
         {"id":"home", "label":"Home", "icon":"home", "url":reverse("shell")},
         {"id":"explore", "label":"Explore", "icon":"explore", "url":reverse("f0-explore")},
-        {"id":"organisation", "label":"INTEVIA", "icon":"organisation", "url":reverse("f0-organisation")},
+        {"id":"organisation", "label":"Organisations" if len(memberships) > 1 else "Organisation", "icon":"organisation", "url":reverse("f0-organisation")},
         {"id":"history", "label":"History", "icon":"history", "url":reverse("f0-history")},
         {"id":"you", "label":"You" if signed_in else "Sign in", "icon":"you", "url":you_url if signed_in else reverse("login")},
     ]
     scope = "you" if current == "f0-you" else "organisation"
-    if current.startswith("discussion_clarity_"):
+    in_discussion = current.startswith("discussion_") or current in {
+        "board_discussion", "bundle_split", "bundle_edit", "bundle_policy", "independent_action",
+        "restart_payment", "alternative_policy_suggestion", "withdraw_policy_suggestion",
+        "result_policy_suggestion", "policy_suggestion",
+    }
+    event_history = current in {"registration-history", "attendance-history", "registration-detail", "attendance-detail"}
+    in_events = event_history or current.startswith("event-")
+    if event_history:
+        active = "history"
+    elif in_events or in_discussion:
         active = "organisation"
-    show_domains = current.startswith("discussion_clarity_") or current in {"f0-organisation", "f0-you", "office_page", "organisation_home", "organisation_settings", "organisation_assistance_change", "circle_page", "board_discussion", "discussion_topic", "discussion_care_version", "discussion_start_form", "discussion_start", "discussion_reply", "discussion_edit_form", "discussion_edit", "discussion_put_forward", "discussion_prepare", "discussion_confirm_clarity", "discussion_clarity_question", "discussion_result"} or current.startswith("event-") or current == "f0-domain" or context.get("catalogue_domains", False)
+    show_domains = in_discussion or in_events or current in {
+        "f0-organisation", "f0-you", "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
+        "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
+    } or context.get("catalogue_domains", False)
     if current == "f0-domain":
         scope = request.resolver_match.kwargs.get("scope", "organisation")
         active = "you" if scope == "you" else "organisation"
+    discussion_url = _discussion_url(request, memberships) if show_domains and scope == "organisation" and not restricted else None
     domains=[]
     for slug,label in DOMAINS.items():
+        if slug == "discussion" and scope == "organisation":
+            domains.append({"slug": slug, "label": label, "enabled": bool(discussion_url),
+                            "current": in_discussion, "url": discussion_url})
+            continue
         enabled=slug=="events" and scope=="organisation"
-        domains.append({"slug":slug,"label":label,"enabled":enabled,"current":enabled and current.startswith("event-"),
+        domains.append({"slug":slug,"label":label,"enabled":enabled,"current":enabled and in_events,
                         "url":reverse("event-list") if enabled else reverse("f0-domain",args=[scope,slug])})
     return {"colour_mode":colour_mode,"tabs":tabs,"active":active,"initials":initials(name),"you_url":you_url,
-            "restricted_page":restricted_page,"show_domains":show_domains and not restricted_page,"domains":domains,"off_style":settings.INTEVIA_OFF_DOMAIN_STYLE}
+            "restricted_page":restricted_page,"show_domains":show_domains and not restricted_page,"domains":domains}
 
 @register.simple_tag
 def field_control(field):
@@ -89,7 +151,7 @@ _PROVISION_LABELS = {
 
 
 @register.inclusion_tag("core/components/office_provisions.html")
-def office_provisions(record):
+def office_provisions(record, request=None):
     """Place released text beside its unique current source in this office payload."""
     provisions = record.get("provisions", ())
     setting = record.get("care", {})
@@ -133,7 +195,9 @@ def office_provisions(record):
                              key=lambda row: row["provision"]["status"] == "cited_at_definition")
             for index, row in zip(slots, ordered):
                 rows[index] = row
-    return {"office": record["office"], "groups": groups.values()}
+    office = record["office"]
+    return {"office": office, "groups": groups.values(),
+            "office_return": office_origin(request, office.get("requested_definition"), "office-provisions")}
 
 
 @register.inclusion_tag("core/components/record_breadcrumb.html")
@@ -143,14 +207,12 @@ def record_breadcrumb(current, organisation, organisation_url=None, circle=None,
     return {"current": current, "ancestors": ancestors, "parent": parent, "parent_url": parent_url}
 
 
-_HISTORY_SIZES = (10, 20, 50, 100, 200)
-
-
 @register.inclusion_tag("core/components/office_timeline.html")
 def office_timeline(record, query=None, request=None):
     """Render the delivered history in order, joining only this reader's returned facts."""
     versions = {(p["adoption_record"], p["binding"]): p["version"]
                 for p in record.get("provisions", ()) if p.get("adoption_record") and p.get("binding")}
+    office = record.get("office", {})
     decisions = {(d["result_uuid"], d["result_link"]): d
                  for d in record.get("decisions", ()) if d.get("result_uuid") and d.get("result_link")}
     titles = {t["thread_link"]: t["title"] for t in record.get("topics", ()) if t.get("thread_link")}
@@ -179,45 +241,48 @@ def office_timeline(record, query=None, request=None):
             else:
                 sentence = "The Board carried the vote."
         elif kind == "publication":
-            sentence = f'The Board published version {entry["version"]} of the Policy.'
+            subject = entry["subject"]
+            sentence = f'{subject} published version {entry["version"]} of the Policy.'
         elif kind == "topic":
             sentence = titles.get(entry.get("source_link"), "A Topic about this office was started.")
         elif kind == "setting_change":
-            sentence = "CARE assistance was turned on." if entry["enabled"] else "CARE assistance was turned off."
-        elif kind == "care_observation" and enabled:
-            rows.append({"at": entry["at"], "care": True, "sentence": entry["words"],
-                         "locator": entry["source_locator"], "version": entry["source_version"]})
-            continue
+            sentence = "The organisation turned CARE (AI assistance) on." if entry["enabled"] else "The organisation turned CARE (AI assistance) off."
+        elif kind == "care_observation" and (enabled or entry.get("summary_only")):
+            sentence = entry["words"] if enabled else "CARE recorded an observation here. You can read it in the ILC while assistance is off."
         else:
             continue
         row = {"at": entry["at"], "action": entry["label"], "sentence": sentence,
                "law_address": law, "attribution": attribution}
+        row["ilc_address"] = entry.get("ilc_address")
+        if kind == "care_observation":
+            row["care"] = True
+            if enabled:
+                row.update(locator=entry["source_locator"], version=entry["source_version"])
         if address:
             row["result_address"] = address
         rows.append(row)
 
-    query = query or {}
-    size = next((n for n in _HISTORY_SIZES if str(n) == query.get("show")), 10)
-    total = len(rows)
-    pages = max(1, (total + size - 1) // size)
-    digits = query.get("page", "").strip().removeprefix("+").lstrip("0")
-    page = 1
-    if digits.isascii() and digits.isdecimal():
-        # Clamp even a decimal too long for Python's integer conversion.
-        page = pages if len(digits) > len(str(pages)) else min(int(digits), pages)
-    start = (page - 1) * size
-    visible = rows[start:start + size]
-    for index, row in enumerate(visible, start):
-        row["number"] = total - index
+    paging = page_list(rows, query or {}, page_key="page", size_key="show",
+                       anchor="office-history", label="Office history")
+    first = paging["total"] - paging["start"]
+    for index, row in enumerate(paging["rows"]):
+        row["number"] = first - index
     return {
         "request": request, "office": record.get("office", {}).get("requested_definition"),
-        "rows": visible, "total": total, "size": size, "sizes": _HISTORY_SIZES,
-        "first": total - start, "last": total - start - len(visible) + 1,
-        "page": page, "pages": pages, "newer": page - 1, "older": page + 1,
+        "rows": paging["rows"], "paging": paging, "total": paging["total"], "pages": paging["pages"],
+        "first": first, "last": first - len(paging["rows"]) + 1,
     }
+
+
+register.simple_tag(office_onward)
 
 
 @register.simple_tag
 def office_record_href(request, office, section, route, address):
-    from core.office_journey import office_destination
     return office_destination(request, office, section, route, address)
+
+
+@register.simple_tag
+def office_entry_href(request, address):
+    coordinates = (address.organism_uuid, address.office_definition_uuid, address.kind, address.key)
+    return office_destination(request, address.office_definition_uuid, "office-history", "ilc_office_entry", coordinates)

@@ -82,6 +82,44 @@ class PaymentGapTests(TransactionTestCase):
         cq.put_forward(**self.scope, thread_uuid=thread, request_uuid=uuid4(), version_uuid=latest["version"])
         self.assertFalse(discussion._rows("SELECT 1 FROM public.core_c500bundle WHERE thread_uuid=%s", [thread]))
 
+    def test_domain_frame_uses_the_readers_board_grant(self):
+        """A trustee can follow Discussion from the organisation and the Topic. A foreign reader gets a plain unavailable span on the refused Topic."""
+        from tests.test_f0_ui import Markup
+
+        _, opening = self.open()
+        org = self.owner.organism_id
+        topic = path(self.owner, self.circle, opening["thread"])
+        board = reverse("board_discussion", args=(org, self.circle.circle_uuid))
+        trustee = signed_in(self.trustee)
+        for address in (reverse("organisation_home", args=(org,)), topic):
+            markup = Markup(trustee.get(address).content.decode())
+            links = [a["attrs"]["href"] for a in markup.select("a", classes=["domain-item"])
+                     if a["text"].strip() == "Discussion"]
+            self.assertEqual(links, [board], f"Opening {address} as a trustee should link to the admitted Board. Got {links}.")
+            self.assertEqual(trustee.get(links[0]).status_code, 200, "Following the trustee's Discussion link should open the Board. The Board did not open.")
+        _, _, people, _ = seats.ordinary(1)
+        refusal = Markup(signed_in(people[0]).get(topic).content.decode())
+        domain, = refusal.select("nav", **{"aria-label": "Domains"})
+        current = refusal.select("span", within=domain, classes=("domain-item",), **{"aria-current": "page"})
+        self.assertTrue(all("aria-disabled" not in n["attrs"] and "unavailable" in n["text"] for n in current), f"Rendering an unavailable Discussion span should give the reason in words. Got {current}.")
+        self.assertEqual(len(current), 1, f"The refused Topic should mark Discussion current without a destination. Got {len(current)} such tabs.")
+        links = [a["attrs"]["href"] for a in refusal.select("a", within=domain)]
+        self.assertNotIn(board, links, f"Opening a foreign Topic should withhold its Board destination. The frame offered {links}.")
+
+    def test_frame_selects_board_among_readable_discussions(self):
+        """The unfiltered reader sees organisation and Board discussions. The organisation's frame links only its Board."""
+        from tests.test_f0_ui import Markup
+
+        org = self.owner.organism_id
+        discussion.ensure_board(credential=self.founder.credential, organism_uuid=org, request_uuid=uuid4())
+        rows = discussion_posts.visible_boards(credential=self.trustee.credential)
+        circles = {row["circle_uuid"] for row in rows if row["organism_uuid"] == org}
+        self.assertEqual(circles, {None, self.circle.circle_uuid}, f"Reading all discussions should admit both the organisation and Board in this fixture. Got {circles}.")
+        frame = Markup(signed_in(self.trustee).get(reverse("organisation_home", args=(org,))).content.decode())
+        links = [n["attrs"]["href"] for n in frame.select("a", classes=["domain-item"]) if n["text"].strip() == "Discussion"]
+        board = reverse("board_discussion", args=(org, self.circle.circle_uuid))
+        self.assertEqual(links, [board], f"Opening the organisation with two readable discussions should give only its Board destination {board}. Got {links}.")
+
     def test_only_current_authentic_opening_or_meaningful_edit_can_supply_the_cause(self):
         _, opening = self.open("Discuss the estimate.", title=WORDS)
         thread = opening["thread"]
@@ -417,6 +455,7 @@ class PaymentGapTests(TransactionTestCase):
             self.assertEqual(viewer.get(url).status_code, 404)
 
     def test_off_history_opens_the_record_inside_a_labelled_closed_disclosure(self):
+        """F5. The Topic and office entry cite the same stored observation, and the Topic and both historical reply versions use the shared card and start closed when Off."""
         from tests.test_f0_ui import Markup
 
         _, opening = self.open()
@@ -426,9 +465,17 @@ class PaymentGapTests(TransactionTestCase):
         care_assistance.set_assistance(credential=self.founder.credential, organism_uuid=org,
                                        predecessor=None, enabled=False, request_uuid=uuid4())
         viewer = signed_in(self.trustee)
+        source = care_discussion.payment_card(self.trustee.credential, org, thread, receipt)
+        entry = viewer.get(reverse("ilc_office_entry", args=(org, self.office, "care_observation", self.observation)))
+        self.assertEqual(entry.status_code, 200)
+        self.assertEqual((entry.context["entry"]["words"], entry.context["entry"]["binding"]),
+                         (source["sentence"], source["binding_uuid"]))
         for url in (path(self.owner, self.circle, thread),
                     *(reverse("discussion_care_version", args=(org, circle, thread, receipt, n)) for n in (1, 2))):
             response = viewer.get(url)
+            self.assertTemplateUsed(response, "core/components/care_reply.html")
+            expected = "core/discussion_topic.html" if url == path(self.owner, self.circle, thread) else "core/care_version.html"
+            self.assertTemplateUsed(response, expected)
             self.assertEqual(response.status_code, 200)
             markup = Markup(response.content.decode())
             card, = markup.select("aside", id=f"post-{receipt}")
@@ -577,3 +624,100 @@ class PaymentGapTests(TransactionTestCase):
         self.assertIn("Version 2 · Accepted by", edited["text"], "The accepted CARE card must identify version 2.")
         self.assertFalse(current.select("a", within=edited, classes=("button",)),
                          "After uptake the same CARE card must have no live offer button.")
+
+    def test_policy_form_guidance_requires_the_current_offer_and_setting(self):
+        """Only the live offer shows its sourced guidance in place; manual entry stays plain On and Off."""
+        from tests.test_f0_ui import Markup
+
+        _, opening = self.open()
+        thread = opening["thread"]
+        receipt, = self.receipts(thread)
+        url = reverse("bundle_policy", args=(self.owner.organism_id, self.circle.circle_uuid, thread))
+        manual = url + f"?policy={self.binding}"
+        offered = manual + f"&offer={receipt['receipt']}"
+        client = signed_in(self.trustee)
+        plain = "A vote For agrees to both parts."
+        care = "CARE · Guidance"
+        guidance = client.get(offered)
+        page = Markup(guidance.content.decode())
+        cards = page.select("aside", classes=["notice", "care"])
+        self.assertEqual(len(cards), 1, f"Following the live offer should show one CARE card. Got {len(cards)}.")
+        card, = cards
+        observation = care_discussion.payment_card(self.trustee.credential, self.owner.organism_id, thread, receipt["receipt"])
+        expected = [observation["sentence"],
+                    "The clause as it stands is in the field below. CARE suggests adding who approves ordinary payments while the office is vacant. The wording is yours to decide.",
+                    "The Board votes once on both parts: a vote For agrees to the payment and to this Policy change."]
+        actual = [p["text"].strip() for p in page.select("p", within=card)]
+        self.assertEqual(actual, expected, f"Reading CARE guidance should give its sourced observation, writing advice and joint vote. Got {actual!r}.")
+        position = [n["tag"] for n in page.nodes if n in (*page.select("article"), card, *page.select("fieldset"))]
+        self.assertEqual(position, ["article", "article", "aside", "fieldset"],
+                         f"Opening the offer should place guidance between the Policy and the wording field. Got {position}.")
+        self.assertNotContains(guidance, plain, msg_prefix="The live offer should explain the joint vote once inside CARE")
+        for target in (url, manual):
+            ordinary = client.get(target)
+            self.assertContains(ordinary, plain, count=1, msg_prefix="Opening the manual form with CARE On should give one plain voting line")
+            self.assertNotContains(ordinary, care, msg_prefix="Opening the manual form with CARE On should withhold the CARE card")
+        forged = client.get(manual + f"&offer={uuid4()}")
+        self.assertNotContains(forged, care, status_code=409, msg_prefix="An unknown offer should refuse the form without guidance")
+        care_assistance.set_assistance(credential=self.founder.credential, organism_uuid=self.owner.organism_id,
+                                      predecessor=None, enabled=False, request_uuid=uuid4())
+        self.assertNotContains(client.get(offered), care, status_code=409, msg_prefix="Reopening the former offer with CARE Off should refuse it")
+        ordinary = client.get(manual)
+        self.assertContains(ordinary, plain, count=1, msg_prefix="Entering manually after CARE turns Off should keep the plain voting line")
+        self.assertNotContains(ordinary, care, msg_prefix="Entering manually after CARE turns Off should omit CARE guidance")
+
+    def test_chooser_edit_returns_to_plain_policy_chooser(self):
+        """The chooser opens the author's payment editor. Cancel and save both return to the plain chooser with the current wording."""
+        from tests.test_f0_ui import Markup
+        from tests.test_uc2_pages import command_form
+
+        _, opening = self.open()
+        chooser = reverse("bundle_policy", args=(self.owner.organism_id, self.circle.circle_uuid, opening["thread"]))
+        client = signed_in(self.trustee)
+        page = Markup(client.get(chooser).content.decode())
+        link, = [a for a in page.select("a") if a["text"].strip() == "Edit wording"]
+        editor = client.get(link["attrs"]["href"])
+        cancel, = [a for a in Markup(editor.content.decode()).select("a") if a["text"].strip() == "Cancel"]
+        self.assertEqual(cancel["attrs"]["href"], chooser, f"Cancelling an edit from the plain chooser should return to {chooser}. Got {cancel['attrs']}.")
+        target, fields = command_form(editor)
+        words = "Approve the £84 repair after inspection."
+        saved = client.post(target, fields | {"markdown": words})
+        self.assertEqual((saved.status_code, saved.get("Location")), (303, chooser), f"Saving the opening from the plain chooser should return there. Got {saved.status_code}, {saved.get('Location')}.")
+        returned = client.get(chooser)
+        self.assertContains(returned, "Choose a Policy", msg_prefix="Returning from the editor should reopen the chooser")
+        self.assertContains(returned, words, msg_prefix="Returning from the editor should display the saved payment wording")
+
+    def test_payment_editor_returns_to_verified_policy_and_offer(self):
+        """The payment card holds only its heading, words and Edit wording; Cancel returns to the same page; saving returns to the manual or CARE form with its parameters; the saved opening appears; other trustees get no edit control; a tampered return refuses with 400."""
+        from tests.test_f0_ui import Markup
+        from tests.test_uc2_pages import command_form
+
+        _, opening = self.open()
+        args = (self.owner.organism_id, self.circle.circle_uuid, opening["thread"])
+        manual = reverse("bundle_policy", args=args) + f"?policy={self.binding}"
+        receipt, = self.receipts(opening["thread"])
+        client = signed_in(self.trustee)
+        for index, url in enumerate((manual, manual + f"&offer={receipt['receipt']}"), 1):
+            page = Markup(client.get(url).content.decode())
+            card = page.select("article")[0]
+            actual = [(n["tag"], n["text"].strip()) for n in page.nodes if n["parents"] and n["parents"][-1] is card]
+            expected_words = WORDS if index == 1 else WORDS + " Visit 1."
+            expected = [("h2", "Payment to be decided"), ("p", expected_words), ("div", "Edit wording")]
+            self.assertEqual(actual, expected, f"Opening the payment card should show its heading, words and edit action only. Got {actual!r}.")
+            edit, = page.select("a", within=card, classes=["button", "secondary"])
+            form = client.get(edit["attrs"]["href"])
+            self.assertContains(form, f'href="{url.replace("&", "&amp;")}"', msg_prefix="Cancel should return to this same payment form")
+            save_url, data = command_form(form)
+            new_words = f"Approve the £84 repair to the community room door. Visit {index}."
+            saved = client.post(save_url, data | {"markdown": new_words, "next": "https://example.invalid/"})
+            self.assertEqual((saved.status_code, saved.get("Location")), (303, url),
+                             f"Saving the opening should return to its verified Policy and offer. Got {saved.status_code}, {saved.get('Location')!r}.")
+            self.assertContains(client.get(url), new_words, msg_prefix="Returning to the payment form should show the saved opening")
+        other = Markup(signed_in(self.founder).get(manual).content.decode())
+        other_card = other.select("article")[0]
+        links = other.select("a", within=other_card, classes=["button"])
+        self.assertFalse(links, f"Another trustee reading this payment should have no author edit command. Got {len(links)}.")
+        altered = edit["attrs"]["href"].partition("?")[0] + "?bundle=invalid"
+        refused = client.get(altered)
+        self.assertEqual(refused.status_code, 400, f"Opening a changed return token should refuse the edit form. Got {refused.status_code}.")
+        self.assertNotContains(refused, 'name="markdown"', status_code=refused.status_code, msg_prefix="A refused return should expose no edit command")

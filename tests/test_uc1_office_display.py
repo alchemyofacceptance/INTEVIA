@@ -263,6 +263,7 @@ class OfficeDisplayTests(TransactionTestCase):
         self.assertIn("The path here", html.select("main")[0]["text"], "Keep the human office history.")
 
     def test_scene_8_off_preserves_human_record(self):
+        """Turn assistance off through organisation settings and verify the office retains its human history and lower-case setting label."""
         from tests.test_uc1_office_switch import bound_client
         from django.urls import reverse
 
@@ -283,7 +284,7 @@ class OfficeDisplayTests(TransactionTestCase):
         page = Markup(off.content.decode())
         timeline, = page.select("ol", classes=("office-timeline",))
         labels = [n["text"] for n in page.select("strong", within=timeline)]
-        self.assertIn("CARE assistance turned Off", labels, "The human Off choice must remain in the office history.")
+        self.assertIn("CARE assistance turned off", labels, "The human Off choice must remain in the office history.")
         self.assertIn("Office provision adopted", labels, "The prior human adoption must remain in the office history.")
         self.assertNotIn(self.source["sentence"], unescape(off.content.decode()),
                          "The earlier CARE observation must be hidden while Off.")

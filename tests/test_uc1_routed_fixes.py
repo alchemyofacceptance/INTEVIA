@@ -11,6 +11,7 @@ from django.test import RequestFactory, SimpleTestCase
 from django.urls import resolve, reverse
 
 from core import cache
+from core.paging import page_list
 from core.models import OrganismRoleDefinitionProvision
 from core.templatetags.f0_ui import _PROVISION_LABELS
 from tests.test_f0_ui import Markup
@@ -88,7 +89,7 @@ class RoutedFixTests(SimpleTestCase):
                                      ["Constitutional Law related to this office", "Discussion topics about this office",
                                       "Decisions", "The path here"])
                     self.assertFalse(any(n["text"].strip() == "Office history" for n in page.nodes))
-        sheet = Path(finders.find("core/f0.css")).read_text()
+        sheet = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         style = declarations(sheet, ".record-heading")
         self.assertEqual(style.get("text-transform"), "none", "A governed name must retain its case.")
         self.assertEqual(style.get("color"), "var(--color-accent)")
@@ -102,6 +103,7 @@ class RoutedFixTests(SimpleTestCase):
         self.assertEqual(declarations(sheet, ".record-section").get("padding-block-start"), "22px")
 
     def test_shared_action_buttons_keep_their_roles_and_spacing(self):
+        """Save appearance is primary, Confirm sign out is secondary, and paired commands keep their shared spacing."""
         request = RequestFactory().get(reverse("f0-you"))
         request.resolver_match = resolve(request.path)
         request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
@@ -109,7 +111,7 @@ class RoutedFixTests(SimpleTestCase):
         buttons = {b["text"].strip(): b["attrs"]["class"].split() for b in page.select("button")}
         self.assertIn("primary", buttons["Save appearance"])
         self.assertIn("secondary", buttons["Confirm sign out"])
-        sheet = Path(finders.find("core/f0.css")).read_text()
+        sheet = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         self.assertIn(".button-row:has(>.button),.office-switch-actions:has(form+form){gap:2rem}", sheet)
 
 
@@ -124,6 +126,7 @@ class RoutedFixTests(SimpleTestCase):
         return page, cards[0]
 
     def test_state_pills_match_the_approved_card(self):
+        """Default On and chosen Off or On show the source beside the correct pill, with its approved shape and tone."""
         for enabled, chosen, word, tone, source in (
             (True, False, "On", "ok", "On by default"),
             (False, True, "Off", "neutral", "Organisation choice"),
@@ -138,7 +141,7 @@ class RoutedFixTests(SimpleTestCase):
                                  "On must have one green pill and Off one neutral pill.")
                 self.assertEqual(pills[0]["parents"][-1]["text"], f"{word} · {source}",
                                  "The source of the setting must sit beside its state pill.")
-        css = Path(finders.find("core/f0.css")).read_text()
+        css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         tag = declarations(css, ".tag")
         self.assertEqual((tag.get("display"), tag.get("align-items"), tag.get("padding"), tag.get("border-radius"),
                           tag.get("font-size"), tag.get("font-weight"), tag.get("font-family")),
@@ -226,15 +229,18 @@ class RoutedFixTests(SimpleTestCase):
         self.assertFalse(page.select("a", within=form), "The Off form must contain no navigation link.")
 
     def test_office_timeline_apply_keeps_text_command_style_and_contrast(self):
+        """Apply submits the timeline size as an underlined violet text command with 4.5:1 contrast against the card and page in every mode."""
         page = Markup(render_to_string("core/components/office_timeline.html", {
             "rows": [{"number": 1, "action": "Office provision adopted"}],
-            "sizes": [10], "size": 10, "total": 1, "pages": 1,
+            "paging": page_list(range(20), {}, page_key="page", size_key="show",
+                                anchor="office-history", label="Office history"),
+            "total": 20, "pages": 2,
         }))
-        form, = page.select("form", classes=("office-history-size",), method="get", action="#office-history")
+        form, = page.select("form", classes=("list-size",), method="get", action="#office-history")
         submits = page.select("button", within=form, type="submit", classes=("text-command",))
         self.assertEqual([n["text"].strip() for n in submits], ["Apply"],
                          "The timeline's Apply button must use the text command.")
-        css = Path(finders.find("core/f0.css")).read_text()
+        css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         style = declarations(css, ".text-command")
         self.assertEqual([style.get(k) for k in ("appearance", "background", "border", "box-shadow")],
                          ["none", "0 0", "0", "none"], "The text command must have no button chrome.")

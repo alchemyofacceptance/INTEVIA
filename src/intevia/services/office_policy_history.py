@@ -3,7 +3,8 @@ from django.db import transaction
 
 from src.intevia.services import discussion, library_laws
 from src.intevia.services._record_names import adopting_body_name, full_name_and_short_label
-from src.intevia.services.office_record import adoption_disclosure
+from src.intevia.services.office_record import _publication_row, adoption_disclosure
+from src.intevia.services.policy_provenance import board_publication
 
 
 @transaction.atomic
@@ -43,7 +44,8 @@ def cited_policy_records(credential, org, citation, *, board_name_allowed):
         end_at = None if status == "In force now" else law["effective_until"]
         facts = adoption_disclosure(credential, org, law, board_name_allowed=board_name_allowed, end_at=end_at,
                                     include_people=True)
-        records.append(dict(**address, adoption=facts, act=law["act"], at=law["in_force_from"], status=status))
+        records.append(dict(**address, adoption=facts, act=law["act"], at=law["in_force_from"], status=status,
+                            publication=board_publication(credential, org, law)))
     return records
 
 
@@ -66,6 +68,13 @@ def attach_to_office(credential, org, page, *, owner_id):
     for row in records.values():
         facts = row["adoption"]
         law = (org, row["binding"], row["version_number"])
+        publication = row.get("publication")
+        if publication:
+            key = ("publication", publication["fact"])
+            if key not in timeline:
+                timeline[key] = _publication_row(publication)
+                page["history"].append(timeline[key])
+            timeline[key]["law_address"] = law
         vote = facts.get("result_address")
         entry = timeline.get(("law_adoption", row["act"]))
         if entry is None:
@@ -95,8 +104,4 @@ def attach_to_office(credential, org, page, *, owner_id):
             board, _ = library_laws.governance_board_names(org, cut)
             organisation, _ = full_name_and_short_label(owner_id=owner_id, cut=cut)
             payment["deciding_body_name"] = adopting_body_name(org, org, organisation, "Board vote", board)
-    for provision in page["provisions"]:
-        address = provision.get("publication", {}).get("result_address")
-        if address and (entry := timeline.get(("publication", address[-1]))) and provision.get("version_link"):
-            entry["law_address"] = (org, provision["binding"], provision["version"])
     page["decisions"].sort(key=lambda d: d["effective_at"], reverse=True)

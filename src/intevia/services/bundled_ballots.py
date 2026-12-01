@@ -6,7 +6,7 @@ from src.intevia.services import cq, discussion, policy_proposals
 
 def payment_preview(board, thread):
     """Release the current, uninitiated opening to a caller already admitted to this Board Topic."""
-    rows = discussion._rows("""SELECT p.version_uuid, body.markdown
+    rows = discussion._rows("""SELECT p.version_uuid, p.post_uuid, p.author_id, body.markdown
         FROM public.discp_posts p JOIN public.core_discbody body USING(version_uuid)
         WHERE p.thread_uuid=%s AND p.post_number=1
           AND public.c500_origin_ok(%s,%s,ROW('LIVE_PAYMENT',p.thread_uuid,NULL)::public.c500_origin)
@@ -51,12 +51,14 @@ def form(*, payment_opening, offer=None, **signature):
 
 def current(actor, board, thread, *, pair=None):
     """Return both version identities. An optional frozen pair uses the same draft grant."""
-    rows = discussion._rows("""SELECT v.pair,v.ordinal,v.policy_version,v.payment_version,
+    rows = discussion._rows("""SELECT v.pair,v.ordinal,v.policy_version,v.payment_version,basis.resource_id AS policy_resource,
           v.policy_author=%s AS own_policy,v.payment_author=%s AS own_payment,v.payment_words,
           CASE WHEN v.policy_author=%s OR phase.phase IN ('PREPARATION','CLARITY','VOTING')
                THEN v.policy_words END AS policy_words,
           v.author_ids,public.c500_can_edit(v.thread_uuid,public.intevia_clock_statement()) AS editable
-        FROM public.c500_version_words v LEFT JOIN public.cq_phases phase USING(thread_uuid)
+        FROM public.c500_version_words v
+        JOIN public.core_organismlawbinding basis ON basis.binding_uuid=v.binding_id
+        LEFT JOIN public.cq_phases phase USING(thread_uuid)
         WHERE v.thread_uuid=%s AND v.board_uuid=%s AND (%s::uuid IS NULL OR v.pair=%s)
         ORDER BY v.ordinal DESC LIMIT 1""",
         [actor.pk, actor.pk, actor.pk, thread, board["board_uuid"], pair, pair])

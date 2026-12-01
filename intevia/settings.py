@@ -175,7 +175,6 @@ INTEVIA_DESIGN_CATALOGUE = False
 # TIMED EVENTS host switch. Off until the host rehearsal has passed on that host.
 INTEVIA_TIMED_EVENTS_WAKE = False
 INTEVIA_ORBIT_MAX_MEMBERS = 9
-INTEVIA_OFF_DOMAIN_STYLE = "greyed"
 
 # EM-a: capture only. Provider/DNS configuration belongs to first deployment.
 INSTALLED_APPS += ["email_foundation"]

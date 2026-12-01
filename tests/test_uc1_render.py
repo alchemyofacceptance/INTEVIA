@@ -70,7 +70,7 @@ class RenderedScreenTests(SimpleTestCase):
         page = Markup(render_to_string("core/you.html", {"colour_choices": Identity.ColourMode.choices}, request))
         cards = [node for node in page.nodes if "content-insets" in node["attrs"].get("class", "").split()]
         self.assertEqual([page.select("h2", within=c)[0]["text"] for c in cards], ["Appearance", "Your activity"])
-        sheet = Path(finders.find("core/f0.css")).read_text()
+        sheet = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         self.assertEqual(declarations(sheet, ".content-insets").get("padding"), "24px")
         first = declarations(sheet, ".content-insets>:nth-child(1 of :not([type=hidden]))")
         self.assertEqual(first.get("margin-block-start"), "0", "The hidden CSRF field must not add space above the first label.")
@@ -93,7 +93,7 @@ class RenderedScreenTests(SimpleTestCase):
                 strip, = markup.select("nav", classes=("org-strip",))
                 chip, = markup.select("a", within=strip, classes=("org-chip",))
                 self.assertEqual(chip["text"], org["short_label"])
-        sheet = Path(finders.find("core/f0.css")).read_text()
+        sheet = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         self.assertEqual(declarations(sheet, ".org-strip").get("padding-block"), "24px var(--space-sm)",
                          "The chip's upper edge must be 24 px from the strip edge.")
 
@@ -221,7 +221,7 @@ class RenderedScreenTests(SimpleTestCase):
         # Pins cover the background and box-shadow, compiled independently from .b-l and .b-dd.
         # Pinned Tailwind intentionally normalises colour literals and property syntax.
         css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
-        live = ":is(button.command.primary,a.button.primary):not(:disabled,[aria-disabled=true],[aria-busy=true])"
+        live = ":is(button.command.primary,button.button.primary,a.button.primary):not(:disabled,[aria-disabled=true],[aria-busy=true])"
         light_pin = "f7fe18120c1361a43ede85a30ed0605f313d6e21d99c452e03bc254366c92350"
         dark_pin = "22f3203fc8547e722168901987409c27d14b8a0d347c6c983ff7343d94cedb23"
         for prefix, pin, mode in (("", light_pin, "light"), ("html[data-mode=dark] ", dark_pin, "forced dark"),
@@ -311,7 +311,7 @@ class RenderedScreenTests(SimpleTestCase):
                          "calc(var(--rail) + .5rem)", "The wide frame must add 8 px after the rail for a 24 px content gap.")
 
     def test_state_words_survive_both_colour_modes(self):
-        """The selected appearance, current tab and unavailable domains retain their names."""
+        """Device, light and dark retain the selected appearance and You tab. All five personal domains link to their own explanatory page and say they arrive later."""
         factory = RequestFactory()
         expected = {"device": "Use device setting", "light": "Light", "dark": "Dark"}
         for mode in ("light", "dark"):
@@ -332,6 +332,9 @@ class RenderedScreenTests(SimpleTestCase):
                                  "The current You tab must keep its name and current-page state.")
                 domains = page.select("a", classes=("domain-item",))
                 expected_domains = ["Library", "Education", "Events", "Service", "Discussion"]
+                actual_urls = [node["attrs"].get("href") for node in domains]
+                expected_urls = [reverse("f0-domain", args=("you", name.lower())) for name in expected_domains]
+                self.assertCountEqual(actual_urls, expected_urls, f"Opening You in {mode} should link each domain to its own explanation. Got {actual_urls}.")
                 self.assertCountEqual([" ".join(n["text"].split()) for n in domains],
                                       [name + " — arrives later" for name in expected_domains],
                                       "Every unavailable You domain must say in words that it arrives later.")

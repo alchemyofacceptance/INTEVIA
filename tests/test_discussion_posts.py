@@ -85,7 +85,7 @@ class DiscussionPostTests(TransactionTestCase):
         self.assertEqual(quotation(board), (2, "Second version."))
 
     def test_topics_numbered_quotes_versions_order_and_closure(self):
-        """DISC1-06. Typed topics, exact quotes, author versions, ordered pure reads and closure."""
+        """DISC1-06 / HP. Typed topics, exact quotes, author versions, closure, pin priority and last visible reply after unpinning."""
         lo, owner = fixtures.ordinary_birth()
         args = self.board(lo, owner)
         member = fixtures.add_member(lo)
@@ -125,7 +125,9 @@ class DiscussionPostTests(TransactionTestCase):
         third = self.reply(member_args, topic, quote_version=response["version"])
         self.assertEqual(posts.read_thread(**self.read_args(args), thread_uuid=topic["thread"])["posts"][-1]["post_number"], 3)
         self.moderate(args, topic, "UNPIN")
-        self.assertEqual(posts.category_topics(**args)[0]["thread_uuid"], suggestion["thread"])
+        self.assertEqual([row["thread_uuid"] for row in posts.category_topics(**args)],
+                         [topic["thread"], suggestion["thread"], question["thread"]],
+                         "After unpinning, the latest visible reply still leads, then the untouched openings follow.")
         self.refused("DISC_QUOTE", lambda: self.reply(member_args, topic, quote_version=question["version"]))
         self.assertIsNotNone(third["act"])
         before = models.LivingOrganismEvent.objects.count()

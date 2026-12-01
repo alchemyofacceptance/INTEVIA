@@ -1,0 +1,16 @@
+{% comment %}Shared list size and page navigation.{% endcomment %}
+{% if part == "size" and paging.total > 10 %}
+  <form class="list-size" method="get" action="#{{ paging.anchor }}" data-list-size>
+    {% for key, value in paging.retained %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+    <label>Show <select name="{{ paging.size_key }}" aria-label="Show {{ paging.size|capfirst }} {{ paging.label }} at a time">
+      {% for choice in paging.sizes %}<option value="{{ choice }}"{% if choice == paging.size %} selected{% endif %}>{{ choice|capfirst }}</option>{% endfor %}
+    </select> at a time</label>
+    <button type="submit" class="text-command">Apply</button>
+  </form>
+{% elif part == "links" and paging.pages > 1 %}
+  <nav class="list-pages" aria-label="{{ paging.label }} pages">
+    {% if paging.newer %}<a href="{{ paging.newer }}">‹ Newer</a>{% endif %}
+    <span>Page {{ paging.page }} of {{ paging.pages }}</span>
+    {% if paging.older %}<a href="{{ paging.older }}">Older ›</a>{% endif %}
+  </nav>
+{% endif %}

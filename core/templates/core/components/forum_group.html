@@ -1,0 +1,16 @@
+{% comment %}A reader-visible thread type with its own disclosure, size and page links.{% endcomment %}
+<details class="forum-group" id="{{ paging.anchor }}" data-page-key="{{ paging.page_key }}" data-size-key="{{ paging.size_key }}" open>
+  <summary aria-label="{{ group.label }}, {{ group.count }}"><h4><span>{{ group.label }} <small>({{ group.count }})</small></span></h4></summary>
+  {% include "core/components/list_paging.html" with paging=paging part="size" only %}
+  <div class="forum-group-body">
+    <ul class="discussion-topics">
+      {% for topic in paging.rows %}
+        <li><a href="{% url 'discussion_topic' board_org board_circle topic.thread_uuid %}">{{ topic.title }}</a>
+          <div class="meta">{% if topic.pinned %}Pinned · {% endif %}{% if topic.closed %}Closed · {% endif %}{% if topic.hidden %}Hidden · {% endif %}<time datetime="{{ topic.created_at|date:'c' }}">{{ topic.created_at|date:"j F Y, H:i T" }}</time></div>
+          {% if topic.vote_status %}<div class="meta vote-status-line">{{ topic.vote_status }}</div>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    {% include "core/components/list_paging.html" with paging=paging part="links" only %}
+  </div>
+</details>

@@ -18,3 +18,17 @@
   }, {passive:true, capture:true});
   window.addEventListener("resize", update);
 })();
+
+(() => {
+  for (const form of document.querySelectorAll("form[data-list-size]")) {
+    const select = form.querySelector("select");
+    if (!select) continue;
+    select.addEventListener("change", () => form.requestSubmit());
+    const apply = form.querySelector("button");
+    if (apply) apply.hidden = true;
+    window.addEventListener("pageshow", () => {
+      const rendered = select.querySelector("option[selected]");
+      if (rendered) select.value = rendered.value;
+    });
+  }
+})();

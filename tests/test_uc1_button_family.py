@@ -15,6 +15,8 @@ from tests.test_uc1_render import declarations, ink_value
 REFERENCE = "REF_U_C1_GLASS_BUTTON_FAMILY_v1_2.html"
 LIVE = ":not(:disabled,[aria-disabled=true],[aria-busy=true])"
 FAMILY = ".button:is(.secondary,.success,.danger)" + LIVE
+FRAME_FACE = ":is(.button.secondary,.nav-item[aria-current=page],.domain-item[aria-current=page])"
+FRAME_PAINT = FAMILY + ",:is(.nav-item,.domain-item)[aria-current=page]"
 VARIANTS = ("primary", "secondary", "success", "danger")
 
 
@@ -22,7 +24,7 @@ class GlassButtonTests(SimpleTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.css = Path(finders.find("core/f0.css")).read_text()
+        cls.css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         cls.reference = Path(finders.find("core/brand/" + REFERENCE)).read_bytes()
         cls.panes = [Markup(frame["attrs"]["srcdoc"]) for frame in Markup(cls.reference.decode()).select("iframe")]
         cls.frozen = cls.panes[0].select("style", id="served-theme")[0]["text"]
@@ -38,18 +40,20 @@ class GlassButtonTests(SimpleTestCase):
                          "A wrapped next action in either red notice must align its text and flex content to the start.")
 
     def test_secondary_glass_keeps_the_surface_and_violet_outline(self):
+        """Secondary buttons and selected navigation share the frozen glass face, highlights and violet edge in each mode."""
         edge = declarations(self.css, ".button.secondary" + LIVE)
         self.assertEqual((edge.get("color"), edge.get("border-color")), ("var(--color-primary)",) * 2,
                          "The active secondary label and outline must both use the mode's violet.")
         for prefix in ("", "html[data-mode=dark] ", "html:not([data-mode]) "):
             face = prefix + ".button.secondary"
-            self.assertEqual(declarations(self.css, face), declarations(self.frozen, face),
+            self.assertEqual(declarations(self.css, face) | declarations(self.css, prefix + FRAME_FACE), declarations(self.frozen, face),
                              "The secondary face must retain the reference surface in each appearance mode.")
-        self.assertEqual(declarations(self.css, FAMILY), declarations(self.frozen, FAMILY),
+        self.assertEqual(declarations(self.css, FRAME_PAINT), declarations(self.frozen, FAMILY),
                          "The secondary must use the reference highlight band, bright edge and inner shadow.")
 
     def test_success_and_danger_use_their_own_glass_faces(self):
-        paint = declarations(self.css, FAMILY)
+        """Success and danger commands retain their frozen shared paint and distinct mode-specific colours."""
+        paint = declarations(self.css, FRAME_PAINT)
         self.assertEqual(paint, declarations(self.frozen, FAMILY),
                          "The active green and red buttons must share the reference glass paint.")
         for variant in ("success", "danger"):
@@ -126,7 +130,7 @@ def contrast_samples(css):
         return "#" + "".join(f"{round(v):02x}" for v in rgb_values)
 
     results = {}
-    primary = ":is(button.command.primary,a.button.primary)" + LIVE
+    primary = ":is(button.command.primary,button.button.primary,a.button.primary)" + LIVE
     modes = {"light": "", "dark": "html[data-mode=dark] ", "device-dark": "html:not([data-mode]) "}
     for mode, prefix in modes.items():
         palette = declarations(css, ":root,:host") | declarations(css, prefix.strip())
@@ -146,7 +150,10 @@ def contrast_samples(css):
                 a, b = re.search(r",linear-gradient\((#[a-f\d]+),(#[a-f\d]+)\)$", paint).groups()
                 ink = resolve_colour(declarations(css, primary)["color"])
             else:
-                paint = declarations(css, FAMILY)["background"]
+                if variant == "secondary":
+                    face.update(declarations(css, FRAME_FACE))
+                    face.update(declarations(css, prefix + FRAME_FACE))
+                paint = declarations(css, FRAME_PAINT)["background"]
                 a, b = face["--glass-face"], face["--glass-foot"]
                 label = (declarations(css, sel + LIVE) if variant == "secondary"
                          else declarations(css, sel))

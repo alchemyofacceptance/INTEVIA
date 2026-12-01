@@ -93,6 +93,7 @@ class SwitchRefusalTests(SimpleTestCase):
                 self.assertLess(page.nodes.index(headings[0]), page.nodes.index(card), "The title introduces the alert.")
 
     def test_switch_refusals_explain_the_next_action(self):
+        """Every refused settings change shows the cause, truthful effect, next action and contact within the Organisation frame."""
         from src.intevia.services import care_assistance as care
 
         org = uuid4()
@@ -123,8 +124,8 @@ class SwitchRefusalTests(SimpleTestCase):
                     self.assertEqual([p["tag"] for p in parts if p["text"].strip()], ["p", "p", "p", "p"],
                                      "The alert must give the cause, effect, next action and contact in order.")
                     selected = page.select("a", classes=("nav-item",), **{"aria-current": "page"})
-                    self.assertEqual([a["text"].strip() for a in selected], ["INTEVIA"],
-                                     "The command refusal must keep INTEVIA selected.")
+                    self.assertEqual([a["attrs"]["aria-label"] for a in selected], ["Organisation"],
+                                     "The command refusal must keep Organisation selected.")
                     self.assertEqual(len(page.select("nav", **{"aria-label": "Domains"})), 1,
                                      "Keep the organisation domain tabs on the command’s refusal page.")
                     links = page.select("a", within=alert[0])

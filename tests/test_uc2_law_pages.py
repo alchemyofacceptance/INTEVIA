@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from django.test import Client, RequestFactory, SimpleTestCase, TransactionTestCase, override_settings
@@ -31,7 +32,7 @@ class Headings(HTMLParser):
 
 class LawMarkupTests(SimpleTestCase):
     def test_marked_and_unmarked_text_on_every_law_page(self):
-        """Walk both real views with one released record, including the dated-query boundary."""
+        """Both law pages keep the current Organisation tab, date boundary, heading order, clause labels, versions and adoption facts in both modes."""
         org, binding = uuid4(), uuid4()
         owner = {"organism_uuid": org, "full_name": "Alder Beck Community Trust", "short_label": "Alder Beck"}
         stamp = datetime(2026, 11, 20, 21, 2, tzinfo=timezone.utc)
@@ -78,9 +79,9 @@ class LawMarkupTests(SimpleTestCase):
                     markup = Markup(page)
                     nav, = markup.select("nav", **{"aria-label": "Primary navigation"})
                     current_tabs = markup.select("a", within=nav, **{"aria-current": "page"})
-                    self.assertEqual([(n["text"].strip(), n["attrs"]["href"]) for n in current_tabs],
-                                     [("INTEVIA", reverse("f0-organisation"))],
-                                     "Both law pages must keep INTEVIA as the sole current primary tab.")
+                    self.assertEqual([(n["attrs"].get("aria-label", n["text"].strip()), n["attrs"]["href"]) for n in current_tabs],
+                                     [("Organisation", reverse("f0-organisation"))],
+                                     "Reading the primary frame should identify Organisation as the sole current tab with its organisation destination.")
                     if path == listing:
                         read_list.assert_called_once_with(credential=request.user, organism_uuid=org)
                         self.assertContains(response, f'href="{detail}"')
@@ -196,11 +197,12 @@ class LawMarkupTests(SimpleTestCase):
         self.assertFalse(page.select("aside", classes=("notice",)))
 
     def test_shared_version_list_spacing_is_in_the_served_bundle(self):
+        """Version rows use a bulletless grid, the shared gap and line height, and an underline on the version label alone."""
         import re
         from pathlib import Path
         from django.contrib.staticfiles import finders
 
-        css = Path(finders.find("core/f0.css")).read_text()
+        css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         rule, = re.findall(r"(?<![\w-])\.version-list\{([^}]+)\}", css)
         declarations = dict(line.split(":", 1) for line in rule.rstrip(";").split(";"))
         self.assertEqual(declarations.get("gap"), "var(--space-xl)", "Version rows need their own vertical gap.")
@@ -217,6 +219,7 @@ class LawMarkupTests(SimpleTestCase):
                       "The version label keeps its own underline inside the single link.")
 
     def test_version_titles_and_text_come_from_the_released_law(self):
+        """Read each inherited charter title and full local wording while withholding the issuer’s route."""
         org, binding = uuid4(), uuid4()
         stamp = datetime(2026, 11, 25, tzinfo=timezone.utc)
         page_url = reverse("organisation_law_version", args=[org, binding, 1])
@@ -266,7 +269,7 @@ class LawMarkupTests(SimpleTestCase):
                         self.assertIn(text, content["text"], "Without a promoted heading the body remains whole.")
                     facts = [n["text"] for n in page.select("dd")]
                     self.assertIn("Inherited from INTEVIA", facts, "The platform law must identify its origin.")
-                    self.assertIn("Adoption route unavailable", facts, "An unknown adoption route must still render.")
+                    self.assertNotIn("Adoption route unavailable", facts, "The inherited version does not disclose the issuer’s route.")
 
     def test_organisation_home_has_one_divided_laws_row_below_circles(self):
         from django.template.loader import render_to_string
@@ -773,13 +776,15 @@ class AdoptionBodyPageTests(TransactionTestCase):
             page.select("dt", within=disclosure), page.select("dd", within=disclosure), strict=True)}
 
     def read_office_adoption(self, client, owner, office, target):
+        """Open the real office and select the provision with a signed link to this exact historic version before comparing its adoption facts."""
         from tests.test_uc1_office_page import office_path
 
         response = client.get(office_path(owner, office))
         self.assertEqual(response.status_code, 200)
         page = Markup(response.content.decode())
         card, = [card for card in page.select("article", classes=("office-provision",))
-                 if page.select("a", within=card, href=target)]
+                 if any(urlsplit(a["attrs"]["href"]).path == target and urlsplit(a["attrs"]["href"]).query
+                        for a in page.select("a", within=card))]
         return self.adoption_facts(page, card), response.context["record"]["office"]
 
     def test_local_board_adoption_names_the_same_body_on_both_pages(self):
@@ -927,7 +932,7 @@ class AdoptionDisclosureTests(SimpleTestCase):
             names.assert_called_once_with(org, at)
 
     def test_founding_route_requires_activation_to_be_absent_at_the_adoption_cut(self):
-        """Check both cuts and the activation predicate without introducing another adoption journey."""
+        """Check the founding route at both cuts and retain the inherited local force period without exposing the issuer route."""
         from src.intevia.services import office_record
 
         org = uuid4()
@@ -951,5 +956,6 @@ class AdoptionDisclosureTests(SimpleTestCase):
             facts = office_record.adoption_disclosure(object(), org, law, board_name_allowed=True)
             self.assertEqual((facts["body"], facts["route"]), ("River Trust", "Interim authority before Board activation"))
             inherited = office_record.adoption_disclosure(object(), uuid4(), law, board_name_allowed=True)
-            self.assertEqual((inherited["body"], inherited["route"]), ("Inherited from INTEVIA", "Organisation Coordinator decision"))
+            self.assertEqual(inherited, {"body": "Inherited from INTEVIA", "in_force_from": start, "end_at": None},
+                             "The inherited version provides issuer attribution and its local force period.")
             votes.assert_not_called()

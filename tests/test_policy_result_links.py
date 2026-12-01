@@ -73,7 +73,7 @@ class PolicyResultLinksTests(TransactionTestCase):
         return reverse("discussion_topic", args=coords[:3]), reverse("discussion_result", args=coords), result
 
     def test_remy_reopens_adoption(self):
-        """L06/A6. A fresh unseated member traces current and earlier law, with CARE off."""
+        """L06/A6. An unseated member follows the office citation with CARE Off. The exact payment, publication and adoption results retain its return; a direct law read keeps ordinary links."""
         self.set_board(office=True)
         founder = self.trustees[0]
         payment = self.vote("Approve the £84 door repair.")
@@ -95,13 +95,20 @@ class PolicyResultLinksTests(TransactionTestCase):
         self.assertEqual(home.status_code, 200)
         self.assertFalse(home.context["record"]["care"]["enabled"])
         self.assertNotContains(home, 'aria-label="CARE observation"')
-        self.assertIn(current, links(home))
+        origin = next(url for url in links(home, label="Version 2") if urlsplit(url).path == current)
+        scoped = reader.get(origin)
+        back = home_url + "#office-provisions"
+        self.assertEqual(scoped.context["office_return"]["url"], back)
         self.assertIn(old, links(reader.get(current)))
         first = reader.get(old)
         self.assertIn(current, links(first, label="Current version: Version 2"))
         self.assertEqual(links(first, label="View vote result"), [])
         exact = [v[1] for v in (payment, publication, adoption)]
         self.assertEqual(links(reader.get(current), label="View vote result"), exact, "L06 exact three results")
+        scoped_results = links(scoped, label="View vote result")
+        self.assertEqual([urlsplit(url).path for url in scoped_results], exact)
+        for url in scoped_results:
+            self.assertEqual(reader.get(url).context["office_return"]["url"], back)
         page = Markup(home.content.decode())
         history, = page.select("section", **{"aria-labelledby": "office-history"})
         history_votes = {urlsplit(a["attrs"]["href"]).path for a in page.select("a", within=history)

@@ -1,0 +1,32 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ kind }} · Version {{ act.version }} | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">{{ kind }}</h1>
+<p class="meta">Version {{ act.version }}</p>
+<div class="card">
+  {% if event %}
+  <dl class="office-facts">
+    <dt>Adopting body</dt><dd>{{ act.body }}{% if act.through_coordinator %}, acting through its Organisation Coordinator{% endif %}</dd>
+    <dt>Adoption route</dt><dd>{{ act.route }}</dd>
+    <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=event.effective_at only %}</dd>
+    <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=event.recorded_at only %}</dd>
+  </dl>
+  <details><summary>Record details</summary><dl class="office-facts">
+    {% for role, value in event.roles.items %}<dt>{{ role }}</dt><dd>{{ value }}</dd>{% endfor %}
+  </dl></details>
+  {% include "core/components/board_publication.html" with publication=act.publication office_return=office_return only %}
+  {% else %}
+  {% if issuer_name %}<p>Your organisation inherited this law. Adopted by {{ issuer_name }}.</p>{% endif %}
+  <p>Its details are restricted.</p>
+  {% endif %}
+  {% if act.result_address and act.result_address != act.publication.result_address %}<p class="link-row">{% if act.publication.result_address %}{% url 'discussion_result' act.result_address.0 act.result_address.1 act.result_address.2 act.result_address.3 as target %}<a href="{% office_onward target office_return %}">Adoption vote</a>{% else %}{% include "core/components/vote_result_link.html" with address=act.result_address office_return=office_return only %}{% endif %}</p>{% endif %}
+</div>
+<div class="link-row">
+  {% url 'organisation_law_version' org act.binding act.version as target %}<a href="{% office_onward target office_return %}">View version {{ act.version }}</a>
+</div>
+{% if event %}<div class="link-row">
+  {% url 'ilc_office_entry' org office 'law_adoption' key as target %}<a href="{% office_onward target office_return %}">View in ILC (INTEVIA Lineage Chain)</a>
+</div>{% endif %}
+{% include "core/components/ilc_office_back.html" %}
+{% endblock %}

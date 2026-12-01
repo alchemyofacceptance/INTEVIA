@@ -75,7 +75,7 @@ class DarkStateColourTests(SimpleTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.css = Path(finders.find("core/f0.css")).read_text()
+        cls.css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
 
     def palette(self, prefix):
         return declarations(self.css, ":root,:host") | declarations(self.css, prefix.strip())
@@ -100,17 +100,17 @@ class DarkStateColourTests(SimpleTestCase):
                 self.assertGreaterEqual(contrast(ink, fill), 4.5, "The dark pills must reach 4.5:1.")
 
     def test_b8d_05_every_green_text_rule_turns_white_on_dark(self):
-        """Captures J and M: on dark the green is a fill or an edge. Each rule that writes in the green has its override."""
+        """Captures J, M and Q. Scan adjacent rules for green text, enforce every dark override and reject literal dark-green text."""
         import re
-        written = sorted({rule[2].strip() for rule in re.finditer(r"(^|})([^{}@]+)\{([^{}]*)\}", self.css)
-                          if re.search(r"(^|;)color:var\(--color-success\)", rule[3])})
+        written = sorted({rule[1].strip() for rule in re.finditer(r"(?:^|(?<=}))([^{}@]+)\{([^{}]*)\}", self.css)
+                          if re.search(r"(^|;)color:var\(--color-success\)", rule[2])})
         self.assertEqual(written, [".answer.consented", ".board-office-state", ".notice.success", ".tag.ok"],
                          "A new rule that writes in the green needs its own white dark override here.")
         # Capture Q (D1): nor may any rule write a dark green as a literal colour.
         greens = {"#186448", "#1c7550", "#165c41", "#124d36", "#10432f", "#0f2a1c"}
-        literal = sorted({rule[2].strip() for rule in re.finditer(r"(^|})([^{}@]+)\{([^{}]*)\}", self.css.lower())
+        literal = sorted({rule[1].strip() for rule in re.finditer(r"(?:^|(?<=}))([^{}@]+)\{([^{}]*)\}", self.css.lower())
                           if any(name.strip() == "color" and value.strip() in greens
-                                 for name, _, value in (part.partition(":") for part in rule[3].split(";")))})
+                                 for name, _, value in (part.partition(":") for part in rule[2].split(";")))})
         self.assertEqual(literal, [], "No rule may write words in a dark green given as a literal colour.")
         overrides = {".answer.consented": ".answer.consented", ".notice.success": ".notice.success",
                      ".tag.ok": PILLS, ".board-office-state": PILLS}

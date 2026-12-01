@@ -2,36 +2,28 @@
 <section class="office-path record-section" aria-labelledby="office-history">
   <h2 class="record-heading" id="office-history">The path here</h2>
   {% if rows %}
+    <p>Each entry links to its record in the ILC (INTEVIA Lineage Chain).</p>
     <div class="office-history-bar">
       <span>{% if total == 1 %}Showing 1 entry, newest first{% elif pages == 1 %}Showing all {{ total }} entries, newest first{% else %}Showing entries {{ first }} to {{ last }} of {{ total }}, newest first{% endif %}</span>
-      <form class="office-history-size" method="get" action="#office-history">
-        <label>Show <select name="show">
-          {% for choice in sizes %}<option value="{{ choice }}"{% if choice == size %} selected{% endif %}>{{ choice }}</option>{% endfor %}
-        </select> at a time</label>
-        <button type="submit" class="text-command">Apply</button>
-      </form>
+      {% include "core/components/list_paging.html" with paging=paging part="size" only %}
     </div>
     <ol class="office-timeline" role="list">
       {% for row in rows %}
         <li>
           <span class="office-entry-number">Entry {{ row.number }} of {{ total }}</span>
           {% include "core/components/office_time.html" with stamp=row.at only %}
-          <strong>{% if row.care %}<span class="office-care-label">CARE</span> Observation recorded{% else %}{{ row.action }}{% endif %}</strong>
+          <strong>{% if row.care %}<span class="office-care-label">CARE</span> · Observation recorded{% else %}{{ row.action }}{% endif %}</strong>
           <p>{{ row.sentence }}{% if row.result_address %} <a href="{% office_record_href request office 'office-history' 'discussion_result' row.result_address %}">View vote result</a>{% endif %}</p>
           {% if row.law_address %}<a href="{% office_record_href request office 'office-history' 'organisation_law_version' row.law_address %}">View version {{ row.law_address.2 }}</a>{% endif %}
           {% if row.attribution %}<dl class="office-facts"><dt>Adopting body</dt><dd>{{ row.attribution.body }}</dd>{% include "core/components/policy_people.html" with facts=row.attribution only %}</dl>{% endif %}
-          {% if row.care %}<span class="office-timeline-note">{% include "core/components/office_source.html" with locator=row.locator version=row.version only %}</span>{% endif %}
-          <span class="office-timeline-note">View in ILC — not yet available</span>
+          {% if row.locator %}<span class="office-timeline-note">{% include "core/components/office_source.html" with locator=row.locator version=row.version only %}</span>{% endif %}
+          {% if row.ilc_address %}<a href="{% office_entry_href request row.ilc_address %}">View in ILC</a>
+          {% else %}<span class="office-timeline-note">This ILC entry is unavailable to you.</span>
+          {% endif %}
         </li>
       {% endfor %}
     </ol>
-    {% if pages > 1 %}
-      <nav class="office-history-pages" aria-label="Office history pages">
-        {% if page > 1 %}<a href="?show={{ size }}&amp;page={{ newer }}#office-history">‹ Newer</a>{% else %}<span class="office-history-limit">‹ Newer</span>{% endif %}
-        <span>Page {{ page }} of {{ pages }}</span>
-        {% if page < pages %}<a href="?show={{ size }}&amp;page={{ older }}#office-history">Older ›</a>{% else %}<span class="office-history-limit">Older ›</span>{% endif %}
-      </nav>
-    {% endif %}
+    {% include "core/components/list_paging.html" with paging=paging part="links" only %}
   {% else %}
     <p>No history to show here.</p>
   {% endif %}

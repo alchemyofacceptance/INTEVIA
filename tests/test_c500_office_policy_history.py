@@ -89,3 +89,27 @@ class OfficePolicyHistoryTests(TransactionTestCase):
         actual = (facts["body"], facts["route"], set(facts) & {"contributors", "enterer", "result_address"})
         self.assertEqual(actual, (name, "Board vote", set()),
                          f"Reading a legacy vote with only the office pin must give the organisation and route; got {actual!r}.")
+
+    def test_inherited_attribution_does_not_supply_a_vote(self):
+        """An inherited provision supplies the issuer and local force dates. Passing that actual restricted shape to the Policy-history projection must never produce a vote or issuer details."""
+        from src.intevia.services import office_record
+        from tests.ilc_entry_support import inherited_office
+
+        owner, reader, office, _, law = inherited_office()
+        actual = office_record.office_record(credential=reader.credential, organism_uuid=owner.organism_id,
+                                             office_definition_uuid=office, include_adoption=True)
+        provision, = [p for p in actual["provisions"] if p["binding"] == law["binding"]]
+        facts = provision["adoption"]
+        self.assertEqual(facts, {"body": "Inherited from INTEVIA", "in_force_from": law["in_force_from"],
+                                 "end_at": None})
+        self.assertEqual(office_policy_history.cited_policy_records(reader.credential, owner.organism_id,
+                         provision, board_name_allowed=True), [])
+        origin = dict(provision, class_name="POLICY", status="cited_and_in_force")
+        page = dict(office={"board_full_name": "Board"}, provisions=[origin], decisions=[], history=[])
+        record = dict(binding=law["binding"], version_number=law["version_number"], act=law["act"],
+                      at=law["in_force_from"], adoption=facts, publication=None)
+        with patch.object(office_policy_history, "cited_policy_records", return_value=[record]):
+            office_policy_history.attach_to_office(reader.credential, owner.organism_id, page, owner_id=owner.pk)
+        row, = page["history"]
+        self.assertEqual((row["kind"], row["attribution"], row["result_address"], page["decisions"]),
+                         ("law_adoption", facts, None, []))

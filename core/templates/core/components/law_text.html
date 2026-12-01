@@ -1,8 +1,8 @@
 {% for locator, words in parts %}
   {% if locator == "payment-result" %}
-    {% include "core/components/payment_citation.html" with words=words only %}
+    {% include "core/components/payment_citation.html" with words=words office_return=office_return only %}
   {% else %}
-    {% if locator %}<p class="meta">Clause “{{ locator }}”</p>{% endif %}
-    <div class="office-clause">{{ words }}</div>
+    {% if locator %}<p class="meta"{% if linkable_clauses %} id="clause-{{ locator }}"{% endif %}>Clause “{{ locator }}”</p>{% endif %}
+    <div class="office-clause">{% if locator %}{{ words.lstrip }}{% else %}{{ words }}{% endif %}</div>
   {% endif %}
 {% endfor %}

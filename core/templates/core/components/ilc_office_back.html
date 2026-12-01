@@ -1,0 +1,3 @@
+{% if office_return %}<div class="link-row">{% include "core/components/button.html" with href=office_return.url label=office_return.label variant="secondary" only %}</div>
+{% elif not request.GET.from_office %}{% url "office_page" org office as back_url %}
+<div class="link-row">{% include "core/components/button.html" with href=back_url label="Back to office" variant="secondary" only %}</div>{% endif %}

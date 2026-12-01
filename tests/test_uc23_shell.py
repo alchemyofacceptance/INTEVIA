@@ -21,6 +21,7 @@ from core import discussion_forms, discussion_pages
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class ScopeAndShellTests(TransactionTestCase):
     def test_entered_bodies_stay_text(self):
+        """Topic, post, quote and category wording stay literal, hidden bodies stay neutral, and the breadcrumb follows its grant."""
         org, circle, thread = uuid4(), uuid4(), uuid4()
         address = reverse("discussion_topic", args=(org, circle, thread))
         request = RequestFactory().get(address)
@@ -70,7 +71,10 @@ class ScopeAndShellTests(TransactionTestCase):
         phone = plain.select("span", classes=("phone-path",))[0]
         self.assertTrue("‹ Board" in phone["text"] and not plain.select("a", within=phone),
                         "When the parent is withheld the phone breadcrumb must keep Board as plain text.")
-        context["categories"] = [{"name": category_name, "topic_count": 1, "topics": [{"title": title, "thread_uuid": thread}]}]
+        category = {"category_uuid": uuid4(), "name": category_name,
+                    "topics": [{"title": title, "thread_uuid": thread, "topic_type": "TOPIC"}]}
+        discussion_pages.group_forum([category], request.GET)
+        context["categories"] = [category]
         index = Markup(render_to_string("core/board_discussion.html", context, request=request))
         self.assertEqual([n["text"] for n in index.select("h3")], [category_name], "The index must show the literal category name.")
         self.assertEqual([n["text"] for n in index.select("a", href=address)], [title], "The index must show the literal opening title.")
