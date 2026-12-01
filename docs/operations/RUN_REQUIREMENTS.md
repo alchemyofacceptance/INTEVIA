@@ -1,4 +1,4 @@
-# INTEVIA run requirements (repository copy) — post-permit v1.6 (8 Nov 2026: TE P2, R18; v1.5, 8 Nov 2026: TE P1, R2, R8 and R17; v1.4, 31 Oct 2026: R2 — clone mode wherever a database is created, the CI route included; R8, R9 aligned; v1.3, 27 Oct 2026: R1 — every failure reported in one run; v1.2, 17 Oct 2026: R10 and R16 — CI as the default closure; the D-CI-2 merge gate)
+# INTEVIA run requirements (repository copy) — post-permit v1.7 (1 Dec 2026: R19, the one-hour CI ceiling and the CI scope; TAR-7, use-case-covered claims stay out of CI; v1.6, 8 Nov 2026: TE P2, R18; v1.5, 8 Nov 2026: TE P1, R2, R8 and R17; v1.4, 31 Oct 2026: R2 — clone mode wherever a database is created, the CI route included; R8, R9 aligned; v1.3, 27 Oct 2026: R1 — every failure reported in one run; v1.2, 17 Oct 2026: R10 and R16 — CI as the default closure; the D-CI-2 merge gate)
 
 Rendered from practice section R as reset by the Human Governor's decisions TR-1 to TR-4 of 15 October 2026 (the testing reset), reconciled
 from the Lead Designer's returns v1.0 section 5.5 and v1.1 and the TU-2a commission. R10 and R16 are amended by the Human Governor's two
@@ -105,7 +105,7 @@ R17. Isolation. CP-0 before the first test (full capture). Before each test, the
     switch takes precedence. DDL, migrations and multi-connection use require ordinary teardown. The 0021 direct-SQL
     witnesses retain full capture, including the privilege reader with DDL cleanup. The brief historical fixture switch
     in sr_definition_guard_suspended is covered by the light protection count of non-internal triggers not enabled.
-R18. Test admission. From the landing of package TE, apply TAR-1 through TAR-6 to every test added or changed
+R18. Test admission. From the landing of package TE, apply TAR-1 through TAR-7 to every test added or changed
     for main, including helpers and support code, whichever seat writes it. The Human Governor approved the rule
     on 28 October 2026 and its repository fold-in through TE. Preserve the evidence status of earlier admissions.
 
@@ -133,5 +133,23 @@ R18. Test admission. From the landing of package TE, apply TAR-1 through TAR-6 t
     from unit admission records, the SR C2 staging ledger and the per-test review.
 
     TAR-6. At the unit review before its first test cycle, the reviewer reads all new and changed tests against
-    TAR-1 through TAR-5 on the issued route (Advisor review, VC correction, reviewer). Fix findings before
+    TAR-1 through TAR-5 and TAR-7 on the issued route (Advisor review, VC correction, reviewer). Fix findings before
     development runs. Runtime evidence is recorded by the seat commissioned to run the tests.
+
+    TAR-7. A test whose claim a use-case walk already covers is not admitted to CI. It goes on the use-case sheet
+    instead (Human Governor, 1 Dec 2026). CI admits hidden-risk claims, the ones a person using INTEVIA cannot see:
+    authority, privacy and disclosure, record integrity, migrations and database guards, security and output
+    escaping, and the ILC reader. Front-end pages and journeys are proven by the Human Governor's use-case testing.
+    The modules left out of CI on 1 Dec 2026 are recorded as groups A and B in verification/ci_scope.json; they stay
+    in tests/ because kept modules import their helpers, and they are never run by CI.
+R19. CI time. No CI run takes more than 60 minutes; the target is under 45 (Human Governor, 1 Dec 2026). The S015
+    step runs in the parts declared in verification/ci_scope.json, each a separate job with a 50-minute limit and
+    the whole route over its share; the s015 job that combines them has 10 minutes, so no run passes the hour. The s015 check passes only if every part passed and .github/s015_parts_gate.py
+    finds the parts disjoint and together exactly the kept suite. Only that combined decision (PARTS_DECISION.json
+    in the s015 job's artifact) qualifies a candidate; a part's own QUALIFICATION_DECISION.json covers its share
+    only. A failed run is re-run with "Re-run all jobs", never "Re-run failed jobs". A retained method that matches no
+    collected test stops the run. A module not assigned to a part runs in the part
+    its name hashes to, so a new test file is never dropped. Before a unit's pull request, the VC projects each
+    part's time from measured per-module timings and reports the unit's added minutes; a projection over 45 minutes
+    goes to the Human Governor before the run. When a CI run reaches an hour, the testing is changed to prevent
+    growth before the next unit's run.
