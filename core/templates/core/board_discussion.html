@@ -12,7 +12,7 @@
   <h2 id="categories-heading" class="record-heading">Categories</h2>
   {% for category in categories %}
     <article class="card">
-      <h3>{{ category.name }}</h3>
+      <h3 class="group-card-title">{{ category.name }}</h3>
       {% if category.description %}{{ category.description|linebreaks }}{% endif %}
       {% if category.retired %}<p>Retired · This category is open for reading.</p>{% endif %}
       {% for group in category.groups %}

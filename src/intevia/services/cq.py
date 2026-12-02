@@ -1099,6 +1099,31 @@ def board_open_vote_counts(*, credential, organism_uuid, circle_uuid):
     return {row["thread_uuid"]: {"eligible": row["eligible"], "answered": row["answered"]} for row in rows}
 
 
+def board_live_suggestions(*, credential, organism_uuid, circle_uuid):
+    # C1-644, the home cards: which Suggestions of this Board stand in Preparation, Clarity or voting, for a reader
+    # of the Board's vote audience only: thread and phase, no count, no person. It applies the same audience check
+    # as board_open_vote_counts (public.disc_audience), so a reader who merely reads the Board learns no phase here;
+    # a hidden opening is left out as there. The caller takes the stage itself from board_topic_vote, Topic by Topic.
+    with transaction.atomic():
+        actor = disc._actor(credential)
+        listing = disc.board_categories(credential=credential, organism_uuid=organism_uuid, circle_uuid=circle_uuid,
+                                        governance_only=True)
+        rows = disc._rows(
+            """SELECT h.thread_uuid, h.phase
+               FROM public.cq_phases h
+               JOIN public.core_discboard b ON b.board_uuid=h.board_uuid
+               JOIN public.discp_threads t ON t.thread_uuid=h.thread_uuid AND t.board_uuid=b.board_uuid
+               JOIN public.disc_categories cat ON cat.category_uuid=t.category_uuid
+               JOIN public.discp_posts opening ON opening.thread_uuid=t.thread_uuid AND opening.post_number=1
+               WHERE h.board_uuid=%s AND h.phase IN ('PREPARATION','CLARITY','VOTING') AND t.category_uuid=ANY(%s::uuid[])
+                 AND t.topic_type='SUGGESTION' AND NOT (opening.author_hidden OR opening.coordinator_hidden)
+                 AND public.disc_audience(b.organism_id,b.circle_id,%s,cat.access_level,
+                                          public.intevia_clock_statement())""",
+            [listing["board"], [row["category_uuid"] for row in listing["categories"]], actor.pk],
+        )
+        return {row["thread_uuid"]: row["phase"] for row in rows}
+
+
 @transaction.atomic
 def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, preview_prepared=False,
                      include_publications=False):

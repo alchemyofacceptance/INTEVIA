@@ -1,11 +1,11 @@
 {% extends "core/base.html" %}
 {% block title %}Your INTEVIA home{% endblock %}
 {% block content %}
-  <p class="eyebrow">YOUR INTEVIA</p>
-  <h1>Your INTEVIA home</h1>
+  <h1 class="home-title">Your INTEVIA home</h1>
   <p class="lede">Signed in as {{ home.display_name }}</p>
-  <section aria-labelledby="events-heading">
-    <h2 id="events-heading">Events in your view</h2>
+  {% include "core/components/home_discussions.html" with discussions=discussions only %}
+  <section class="record-section" aria-labelledby="events-heading">
+    <h2 id="events-heading" class="record-heading">Events in your view</h2>
     <div class="event-list">
       {% for event in home.events %}
         <article class="event-item">

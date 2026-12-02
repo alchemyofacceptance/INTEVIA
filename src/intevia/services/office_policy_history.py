@@ -56,9 +56,14 @@ def attach_to_office(credential, org, page, *, owner_id):
     if not origins or not page["office"].get("board_full_name"):
         return
     records = {}
+    # Each admitted version's binding, by the Policy it is a version of (the cited basis's stable Library reference):
+    # a successor is adopted under a new binding, so the page needs this to know two versions as one Policy.
+    families = page.setdefault("law_families", {})
     for origin in origins:
         for row in cited_policy_records(credential, org, origin, board_name_allowed=True):
             records[row["binding"]] = row
+            if origin.get("library_reference"):
+                families[row["binding"]] = origin["library_reference"]
     for provision in page["provisions"]:
         row = records.get(provision["binding"])
         if row and row["act"] == provision["adoption_record"]:

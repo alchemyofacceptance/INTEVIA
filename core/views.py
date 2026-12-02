@@ -9,6 +9,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from core import home_discussions
 from core.cache import personal_response
 from core.forms import ProductAuthenticationForm
 from core.models import Identity
@@ -114,7 +115,7 @@ def product_login(request: HttpRequest) -> HttpResponse:
 @require_GET
 def shell(request: HttpRequest) -> HttpResponse:
 	home = EventReadService.home(request.intevia_identity)
-	return render(request, "core/shell.html", {"home": home})
+	return render(request, "core/shell.html", {"home": home, "discussions": home_discussions.cards_or_none(request.user)})
 
 
 @personal_response

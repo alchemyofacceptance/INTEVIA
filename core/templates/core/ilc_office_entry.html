@@ -17,8 +17,7 @@
     <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=entry.effective_at only %}</dd>
     <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=entry.recorded_at only %}</dd>
   </dl>
-  {% if entry.result_address %}<div class="link-row">{% include "core/components/vote_result_link.html" with address=entry.result_address office_return=office_return only %}</div>{% endif %}
-  {% if entry.act %}<div class="link-row">{% url 'office_adoption_act' org office entry.act.binding entry.act.version as target %}<a href="{% office_onward target office_return %}">View adoption act</a></div>{% endif %}
+  {% if entry.result_address or entry.act %}<div class="record-links">{% if entry.result_address %}{% include "core/components/vote_result_link.html" with address=entry.result_address office_return=office_return only %}{% endif %}{% if entry.act %}{% url 'office_adoption_act' org office entry.act.binding entry.act.version as target %}<a href="{% office_onward target office_return %}">View adoption act</a>{% endif %}</div>{% endif %}
   {% if entry.roles %}<details>
     <summary>{{ entry.role_heading|default:"Authority and record details" }}</summary>
     <dl class="office-facts">
@@ -36,7 +35,7 @@
   {% if entry.issuer_name %}<p>Your organisation inherited this law. The issuer’s adoption details are restricted.</p>
   <p>Adopted by {{ entry.issuer_name }}.</p>
   <p>You can read the version that applies in your organisation.</p>
-  <div class="link-row">{% url 'organisation_law_version' org entry.version_address.1 entry.version_address.2 as target %}<a href="{% office_onward target office_return %}">View version {{ entry.version_address.2 }}</a></div>
+  <div class="record-links">{% url 'organisation_law_version' org entry.version_address.1 entry.version_address.2 as target %}<a href="{% office_onward target office_return %}">View version {{ entry.version_address.2 }}</a></div>
   {% else %}
   <p>Your current access lets you see the kind of record. Its details are restricted. Opening this page changed nothing.</p>
   <p>If you need help with access, contact an Organisation Coordinator.</p>{% endif %}

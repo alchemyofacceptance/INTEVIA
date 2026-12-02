@@ -129,6 +129,23 @@ def visible_boards(*, credential, governance_only=False):
         return rows
 
 
+def own_thread_ids(*, credential, organism_uuid, circle_uuid=None, thread_uuids):
+    # C1-644, the home cards: which of the given Topics of one readable Board this reader wrote a post in, the
+    # opening post included. The caller passes the Topics the Board's own Topic reader returned to it with a
+    # title; nothing outside that list is looked at, so the answer cannot name a Topic whose title is withheld.
+    # Thread ids only, and only from the categories board_categories admits this reader to now.
+    with transaction.atomic():
+        actor = disc._actor(credential)
+        listing = disc.board_categories(credential=credential, organism_uuid=organism_uuid, circle_uuid=circle_uuid)
+        rows = disc._rows("""SELECT DISTINCT p.thread_uuid
+          FROM public.discp_posts p JOIN public.discp_threads t ON t.thread_uuid=p.thread_uuid
+          WHERE t.board_uuid=%s AND p.author_id=%s AND t.category_uuid=ANY(%s::uuid[])
+            AND p.thread_uuid=ANY(%s::uuid[])""",
+                          [listing["board"], actor.pk, [row["category_uuid"] for row in listing["categories"]],
+                           list(thread_uuids)])
+        return {row["thread_uuid"] for row in rows}
+
+
 def _category(actor, organism_uuid, circle_uuid, category_uuid):
     board = disc._audience(actor, organism_uuid, circle_uuid, category_uuid)
     rows = disc._rows("""SELECT c.* FROM public.disc_categories c JOIN public.core_discboard b USING(board_uuid)

@@ -1,0 +1,155 @@
+# C1-644, the home page's two cards (HG capture C of 2 Dec 2026; owed row C1-644 (2) and (3)).
+# Nothing here reads a record itself. Every Board, Topic, title, count and own state comes from the readers the
+# Board page and the Topic page already use, under their own checks, so a card can hold only what those pages
+# would show this reader. A Board or organisation that refuses the reader part-way contributes nothing.
+import logging
+
+from django.db import transaction
+from django.urls import reverse
+
+from core.ui import TOPIC_TYPES, vote_status_line
+from src.intevia.services import cq, discussion, discussion_posts, member_navigation
+
+WAITING_EMPTY = "Nothing is waiting for you."
+DISCUSSIONS_EMPTY = "No discussions yet. Topics you start or reply to, and Suggestions in Boards you sit on, appear here."
+NOT_CONFIRMED = "You have not confirmed yet"
+ANSWER_NEEDED = "Your answer is still needed"
+# What marking a Suggestion prepared leads to, by the product's own preview of that act.
+PREPARE_LINES = {"CLARITY": "Mark it prepared to start Clarity", "VOTING": "Mark it prepared to open voting"}
+PREPARE_LINE = "Mark it prepared"
+BOARD_LABEL = "Board"
+GROUPS = (("SUGGESTION", "Suggestions"), ("QUESTION", "Questions"), ("TOPIC", "Topics"))
+# "Waiting for you" is grouped by stage, in this order (HG capture N of 2 Dec 2026).
+STAGES = (("PREPARATION", "Preparation"), ("CLARITY", "Clarity"), ("VOTING", "Voting"))
+STAGE_CODES = tuple(code for code, _ in STAGES)
+LIVE = ("CLARITY", "VOTING")
+logger = logging.getLogger(__name__)
+
+
+def clarity_count_line(confirmed, eligible):
+    return f"{confirmed} of {eligible} are clear"
+
+
+def vote_count_line(answered, eligible):
+    return f"{answered} of {eligible} answered"
+
+
+def due_line(deadline):
+    return f"Due {deadline.day} {deadline:%B %Y}"
+
+
+def _vote_state(panel):
+    # From the Topic page's own vote read: the status line for "Your discussions", and, where the product would
+    # accept this reader's action now, the line for "Waiting for you" (the group's heading names the stage).
+    state = {"status": None, "waiting": None, "deadline": None}
+    # An election is listed without a status and never waits (HG capture L of 2 Dec 2026, point 5; owed row C1-289).
+    if not panel or panel.get("election"):
+        return state
+    phase, deadline = panel.get("phase"), panel.get("deadline")
+    if phase == "PREPARATION":
+        # "Your discussions" names the stage and its deadline while it runs, as the Topic page does for this reader.
+        if deadline and panel.get("read_at") and panel["read_at"] < deadline:
+            state.update(status="Preparation · " + due_line(deadline), deadline=deadline)
+        # It waits only on the author, and only while the product's own check admits "mark prepared" (its preview is present).
+        if panel.get("is_author") and panel.get("confirmation"):
+            line = PREPARE_LINES.get(panel["confirmation"].get("destination"), PREPARE_LINE)
+            state.update(waiting=line + (" · " + due_line(deadline) if deadline else ""), deadline=deadline)
+    elif phase == "CLARITY" and panel.get("count"):
+        count = clarity_count_line(panel["count"]["confirmed"], panel["count"]["eligible"])
+        state.update(status="Clarity · " + count, deadline=deadline)
+        if panel.get("confirm_version") and not panel.get("own_clear"):
+            state["waiting"] = count + " · " + NOT_CONFIRMED
+    elif phase == "VOTING" and panel.get("ballot") and deadline and panel["read_at"] < deadline:
+        ballot = panel["ballot"]
+        state.update(status=vote_status_line(ballot["answered"], ballot["eligible"]), deadline=deadline)
+        if ballot.get("may_answer") and ballot.get("own_answer") is None:
+            state["waiting"] = vote_count_line(ballot["answered"], ballot["eligible"]) + " · " + ANSWER_NEEDED
+    return state
+
+
+def _board_items(credential, organism_uuid, circle_uuid):
+    scope = {"credential": credential, "organism_uuid": organism_uuid, "circle_uuid": circle_uuid}
+    name = member_navigation.member_organisation_name(credential=credential, organism_uuid=organism_uuid)
+    listing = discussion.board_categories(**scope, governance_only=True)
+    sits = not listing["reads_without_board_place"]
+    rows = []
+    for category in listing["categories"]:
+        topics = discussion_posts.category_topics(**scope, category_uuid=category["category_uuid"])
+        rows.extend(row for row in topics if row["title"] is not None)
+    # The reader's own contributions are asked only among the Topics just returned with a title.
+    own = discussion_posts.own_thread_ids(**scope, thread_uuids=[row["thread_uuid"] for row in rows]) if rows else set()
+    # His ruling 1a: Topics the reader started or replied to, plus every Suggestion in a Board the reader sits on.
+    rows = [row for row in rows if row["thread_uuid"] in own or (sits and row["topic_type"] == "SUGGESTION")]
+    live = cq.board_live_suggestions(**scope) if any(row["topic_type"] == "SUGGESTION" for row in rows) else {}
+    items = []
+    for row in rows:
+        thread = row["thread_uuid"]
+        kind = row["topic_type"] if row["topic_type"] in TOPIC_TYPES else "TOPIC"
+        item = {"organism_uuid": organism_uuid, "organisation": name["full_name"] or name["short_label"],
+                "circle_uuid": circle_uuid, "board": BOARD_LABEL, "thread_uuid": thread, "title": row["title"],
+                "type": kind, "type_label": TOPIC_TYPES[kind], "started_at": row["created_at"],
+                "url": reverse("discussion_topic", args=(organism_uuid, circle_uuid, thread)),
+                "live": False, "stage": None, "status": None, "waiting": None, "deadline": None}
+        if kind == "SUGGESTION" and thread in live:
+            # In Preparation the read also asks the product's own preview of "mark prepared", as the Topic page does.
+            panel = cq.board_topic_vote(**scope, thread_uuid=thread, preview_prepared=live[thread] == "PREPARATION")
+            # Stage, order and waiting come only from what that read releases to this reader. A withheld panel, and
+            # an election, give no stage: the title is listed in ordinary start order with no line.
+            released = panel.get("phase") if panel and not panel.get("election") else None
+            if released in STAGE_CODES:
+                item.update(_vote_state(panel), live=released in LIVE, stage=released)
+        items.append(item)
+    return items
+
+
+def cards(credential):
+    try:
+        boards = discussion_posts.visible_boards(credential=credential, governance_only=True)
+    except discussion.DiscussionUnavailable:
+        boards = []
+    items = []
+    for board in boards:
+        try:
+            with transaction.atomic():
+                items.extend(_board_items(credential, board["organism_uuid"], board["circle_uuid"]))
+        except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
+            continue
+    # "Waiting for you": one card across all organisations, grouped by stage; soonest deadline first in each group,
+    # an item whose stage carries no deadline after them. A group with nothing in it is not written.
+    waiting = []
+    for stage, label in STAGES:
+        members = [dict(item, url=item["url"] + "#vote") for item in items if item["waiting"] and item["stage"] == stage]
+        members.sort(key=lambda item: (item["deadline"] is None, item["deadline"].timestamp() if item["deadline"] else 0,
+                                       item["organisation"].casefold(), item["title"].casefold()))
+        if members:
+            waiting.append({"stage": stage, "label": label, "count": len(members), "items": members})
+    organisations = {}
+    for item in items:
+        entry = organisations.setdefault(item["organism_uuid"], {"organism_uuid": item["organism_uuid"],
+                                                                 "name": item["organisation"], "items": []})
+        entry["items"].append(item)
+    listed = []
+    for entry in sorted(organisations.values(), key=lambda entry: entry["name"].casefold()):
+        groups = []
+        for kind, label in GROUPS:
+            members = sorted((item for item in entry["items"] if item["type"] == kind),
+                             key=lambda item: item["started_at"], reverse=True)
+            # Suggestions in Clarity or voting first; the sort is stable, so each half stays newest first.
+            members.sort(key=lambda item: not item["live"])
+            if members:
+                groups.append({"type": kind, "label": label, "count": len(members), "items": members})
+        listed.append({"organism_uuid": entry["organism_uuid"], "name": entry["name"], "groups": groups})
+    return {"waiting": waiting, "waiting_empty": WAITING_EMPTY, "organisations": listed,
+            "discussions_empty": DISCUSSIONS_EMPTY}
+
+
+def cards_or_none(credential):
+    # HG capture L of 2 Dec 2026, option A: if the cards cannot be read, the home page still works and shows one
+    # quiet line in their place. The read runs in its own transaction, so a failure leaves the page's other reads
+    # usable; it is logged with its cause, never shown.
+    try:
+        with transaction.atomic():
+            return cards(credential)
+    except Exception:
+        logger.exception("The home page's discussion cards could not be read.")
+        return None

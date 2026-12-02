@@ -182,9 +182,14 @@ class PublicationEntryTests(TransactionTestCase):
                 markup = Markup(response.content.decode())
                 history, = markup.select("section", **{"aria-labelledby": "office-history"})
                 links = [urlsplit(a["attrs"]["href"]).path for a in markup.select("a", within=history)
-                         if a["text"].strip() == f"View version {version.version_number}"]
+                         if a["text"].strip() == f"version {version.version_number} of the Policy"]
                 target = reverse("organisation_law_version", args=(owner.organism_id, binding, version.version_number))
-                self.assertEqual((destinations, target in links), (expected, admitted),
+                # HG captures H and I of 2 Dec 2026: a law with one version takes no version link in the path
+                # where a provision card on the same page already shows that version's words.
+                shown = any(p.get("binding") == binding and p.get("version") == version.version_number
+                            for p in record["provisions"])
+                linked = admitted and not (version.version_number == 1 and shown)
+                self.assertEqual((destinations, target in links), (expected, linked),
                                  f"The appointing-authority fact should expose {expected} and its admitted history link.")
 
     def test_fact_operation_is_required(self):

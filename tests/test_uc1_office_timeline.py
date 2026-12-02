@@ -75,6 +75,72 @@ class TimelineTests(SimpleTestCase):
         with self.assertRaisesMessage(KeyError, "subject"):
             self.render([incomplete])
 
+    def test_withheld_law_address_links_no_version(self):
+        """A publication row returned without its law address shows its sentence and links no law version."""
+        entry = self.entry("publication", "Policy version published", version=2, subject="The Board")
+        raw = self.render([entry])
+        self.assertEqual((self.sentences(raw), [a["text"] for a in Markup(raw).select("a")]),
+                         (["The Board published version 2 of the Policy."], []),
+                         "A row without a released law address must name its version in plain words and link nothing.")
+
+    def test_linked_version_words_keep_the_subject_as_text(self):
+        """A publication row's subject stays human text when its version words carry the law link."""
+        org, binding = uuid4(), uuid4()
+        entry = self.entry("publication", "Policy version published", version=2,
+                           subject="Board <b>&</b> Friends", law_address=(org, binding, 2))
+        raw = self.render([entry])
+        page = Markup(raw)
+        links = [(a["text"], a["attrs"]["href"]) for a in page.select("a")]
+        self.assertEqual((self.sentences(raw), links, page.select("b")),
+                         (["Board <b>&</b> Friends published version 2 of the Policy."],
+                          [("version 2 of the Policy", reverse("organisation_law_version", args=(org, binding, 2)))], []),
+                         "The linked words must lead to the row's own version and the subject must stay escaped text.")
+
+    def test_version_one_is_linked_exactly_when_its_own_policy_has_a_successor(self):
+        """A Policy's shown version 1 takes a version link only once that same Policy has a later version, whatever binding it carries."""
+        from core.templatetags.f0_ui import office_version_link
+        org, first, second, other, other_second = (uuid4() for _ in range(5))
+        shown = [{"binding": first, "version": 1, "library_reference": "reserves-policy"}]
+        v1, v2 = (org, first, 1), (org, second, 2)
+        alone = {"provisions": shown, "history": [{"law_address": v1}], "decisions": []}
+        self.assertFalse(office_version_link(alone, v1),
+                         "A single version whose words are shown must take no version link (capture I).")
+        succeeded = {"provisions": shown, "history": [{"law_address": v1}, {"law_address": v2}], "decisions": [],
+                     "law_families": {first: "reserves-policy", second: "reserves-policy"}}
+        self.assertEqual((office_version_link(succeeded, v1), office_version_link(succeeded, v2)), (True, True),
+                         "Once version 2 is adopted under its own binding, version 1 must be linked again (capture H).")
+        cards = {"provisions": [*shown, {"binding": second, "version": 2, "library_reference": "reserves-policy"}],
+                 "history": [{"law_address": v1}], "decisions": []}
+        self.assertTrue(office_version_link(cards, v1),
+                        "Two provision cards of one Policy under two bindings must also link version 1.")
+        unrelated = {"provisions": [*shown, {"binding": other, "version": 1, "library_reference": "travel-policy"}],
+                     "history": [{"law_address": v1}, {"law_address": (org, other_second, 2)}], "decisions": [],
+                     "law_families": {first: "reserves-policy", other: "travel-policy", other_second: "travel-policy"}}
+        self.assertEqual((office_version_link(unrelated, v1), office_version_link(unrelated, (org, other, 1))), (False, True),
+                         "A different Policy's version 2 must not link this Policy's version 1, and must link its own.")
+
+    def test_the_office_record_names_the_policy_of_each_admitted_version(self):
+        """The office record joins a cited Policy's later version to it, so version 1 is linked once version 2 is admitted."""
+        from unittest.mock import patch
+        from core.templatetags.f0_ui import office_version_link
+        from src.intevia.services import office_policy_history
+        org, first, second = uuid4(), uuid4(), uuid4()
+
+        def page_after(*versions):
+            origin = dict(relationship="OFFICE_BASIS", class_name="POLICY", binding=first, adoption_record=uuid4(),
+                          version=1, status="cited_at_definition", library_reference="reserves-policy")
+            page = dict(office={"board_full_name": "Board of Trustees"}, provisions=[origin], decisions=[], history=[])
+            records = [dict(binding=binding, version_number=number, act=uuid4(), at=self.at, status="In force now", adoption={})
+                       for binding, number in versions]
+            with patch.object(office_policy_history, "cited_policy_records", return_value=records):
+                office_policy_history.attach_to_office(None, org, page, owner_id=1)
+            return page
+
+        self.assertFalse(office_version_link(page_after((first, 1)), (org, first, 1)),
+                         "The control: with version 1 alone and its words shown, the record must link no version.")
+        self.assertTrue(office_version_link(page_after((second, 2), (first, 1)), (org, first, 1)),
+                        "With version 2 admitted under its own binding, the record must link version 1 again.")
+
     def test_history_links_follow_each_released_result(self):
         """L12-history. Adoption, payment and publication keep their own result links at a shared time; a withheld sibling has none."""
         org, board = uuid4(), uuid4()

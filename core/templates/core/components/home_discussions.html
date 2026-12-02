@@ -1,0 +1,50 @@
+{% comment %}The home page's two cards (C1-644; HG captures C and L of 2 Dec 2026). When the cards could not be read, one quiet line stands where they would be.{% endcomment %}
+{% if discussions is None %}
+<p class="meta" id="home-discussions-unavailable">Your discussions could not be shown just now.</p>
+{% else %}
+<section class="record-section" aria-labelledby="waiting-heading">
+  <h2 id="waiting-heading" class="record-heading">Waiting for you</h2>
+  {% if discussions.waiting %}
+  <article class="card">
+    {% for group in discussions.waiting %}
+    <details class="forum-group" open>
+      <summary aria-label="{{ group.label }}, {{ group.count }}"><h3><span>{{ group.label }} <small>({{ group.count }})</small></span></h3></summary>
+      <div class="forum-group-body">
+        <ul class="discussion-topics">
+          {% for item in group.items %}
+          <li><a href="{{ item.url }}">{{ item.title }}</a>
+            <div class="meta">{{ item.organisation }} · {{ item.board }} · {{ item.type_label }}</div>
+            <div class="meta vote-status-line">{{ item.waiting }}</div>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </details>
+    {% endfor %}
+  </article>
+  {% else %}<article class="card"><p>{{ discussions.waiting_empty }}</p></article>{% endif %}
+</section>
+<section class="record-section" aria-labelledby="your-discussions-heading">
+  <h2 id="your-discussions-heading" class="record-heading">Your discussions</h2>
+  {% for organisation in discussions.organisations %}
+  <article class="card">
+    <h3 class="group-card-title">{{ organisation.name }}</h3>
+    {% for group in organisation.groups %}
+    <details class="forum-group" open>
+      <summary aria-label="{{ group.label }}, {{ group.count }}"><h4><span>{{ group.label }} <small>({{ group.count }})</small></span></h4></summary>
+      <div class="forum-group-body">
+        <ul class="discussion-topics">
+          {% for item in group.items %}
+          <li><a href="{{ item.url }}">{{ item.title }}</a>
+            <div class="meta">{{ item.board }} · <time datetime="{{ item.started_at|date:'c' }}">{{ item.started_at|date:"j F Y, H:i T" }}</time></div>
+            {% if item.status %}<div class="meta vote-status-line">{{ item.status }}</div>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </details>
+    {% endfor %}
+  </article>
+  {% empty %}<article class="card"><p>{{ discussions.discussions_empty }}</p></article>{% endfor %}
+</section>
+{% endif %}

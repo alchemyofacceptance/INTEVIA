@@ -147,7 +147,9 @@ class FilmRecordTests(TransactionTestCase):
                 links = {a["text"].strip(): a["attrs"]["href"] for a in page.select("a", within=row)}
                 vote = links.get("View vote result", "")
                 if urlsplit(vote).path == self.vote_url:
-                    law = links.get("View version 2", "")
+                    # In the path, the sentence's own version words carry the law link (HG capture G of 2 Dec 2026).
+                    law = links.get("View version 2") or next(
+                        (href for text, href in links.items() if text.lower().startswith("version 2 of ")), "")
                     self.assertEqual(urlsplit(law).path, self.law_url,
                                      f"The original vote row in {section} must pair the £84 result with its own v2.")
                     matches.append((vote, law))

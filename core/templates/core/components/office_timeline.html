@@ -13,8 +13,8 @@
           <span class="office-entry-number">Entry {{ row.number }} of {{ total }}</span>
           {% include "core/components/office_time.html" with stamp=row.at only %}
           <strong>{% if row.care %}<span class="office-care-label">CARE</span> · Observation recorded{% else %}{{ row.action }}{% endif %}</strong>
-          <p>{{ row.sentence }}{% if row.result_address %} <a href="{% office_record_href request office 'office-history' 'discussion_result' row.result_address %}">View vote result</a>{% endif %}</p>
-          {% if row.law_address %}<a href="{% office_record_href request office 'office-history' 'organisation_law_version' row.law_address %}">View version {{ row.law_address.2 }}</a>{% endif %}
+          <p>{% if row.sentence_link %}{{ row.sentence_link.before }}<a href="{% office_record_href request office 'office-history' 'organisation_law_version' row.law_address %}">{{ row.sentence_link.words }}</a>{{ row.sentence_link.after }}{% else %}{{ row.sentence }}{% endif %}</p>
+          {% if row.result_address or row.version_beneath %}<div class="record-links">{% if row.result_address %}<a href="{% office_record_href request office 'office-history' 'discussion_result' row.result_address %}">View vote result</a>{% endif %}{% if row.version_beneath %}<a href="{% office_record_href request office 'office-history' 'organisation_law_version' row.law_address %}">View version {{ row.law_address.2 }}</a>{% endif %}</div>{% endif %}
           {% if row.attribution %}<dl class="office-facts"><dt>Adopting body</dt><dd>{{ row.attribution.body }}</dd>{% include "core/components/policy_people.html" with facts=row.attribution only %}</dl>{% endif %}
           {% if row.locator %}<span class="office-timeline-note">{% include "core/components/office_source.html" with locator=row.locator version=row.version only %}</span>{% endif %}
           {% if row.ilc_address %}<a href="{% office_entry_href request row.ilc_address %}">View in ILC</a>

@@ -27,9 +27,12 @@ class OfficeJourneyTests(TransactionTestCase):
         client = signed_in(reader)
         path = office_path(owner, office)
         home = client.get(path, {"show": "20", "page": "1"})
+        # In the path, a sentence that names the version carries the law link (HG capture G of 2 Dec 2026).
+        names = {"office-decisions": ("View version 2",),
+                 "office-history": ("Version 2 of the office provision", "version 2 of the Policy")}
         for section in ("office-decisions", "office-history"):
             links = area_links(home, section)
-            law = next((url for name, url in links if name == "View version 2"), "")
+            law = next((url for name, url in links if name in names[section]), "")
             self.assertEqual(urlsplit(law).path, version,
                              f"Opening {section} should offer its exact v2 law {version}; got {law!r}.")
             vote = next((url for name, url in links if name == "View vote result"), "")

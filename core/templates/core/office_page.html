@@ -71,7 +71,7 @@
         <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=decision.effective_at only %}</dd>
         <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=decision.recorded_at only %}</dd>
         {% if decision.result_address %}<dt>Vote result</dt><dd><a href="{% office_record_href request record.office.requested_definition 'office-decisions' 'discussion_result' decision.result_address %}">View vote result</a></dd>{% endif %}
-        {% if decision.law_address %}<dt>Policy</dt><dd><a href="{% office_record_href request record.office.requested_definition 'office-decisions' 'organisation_law_version' decision.law_address %}">View version {{ decision.law_address.2 }}</a></dd>{% endif %}
+        {% office_version_link record decision.law_address as version_link %}{% if version_link %}<dt>Policy</dt><dd><a href="{% office_record_href request record.office.requested_definition 'office-decisions' 'organisation_law_version' decision.law_address %}">View version {{ decision.law_address.2 }}</a></dd>{% endif %}
       </dl>
     </article>
   {% empty %}

@@ -207,6 +207,48 @@ def record_breadcrumb(current, organisation, organisation_url=None, circle=None,
     return {"current": current, "ancestors": ancestors, "parent": parent, "parent_url": parent_url}
 
 
+def _page_versions(record):
+    # Joined only from what this reader's office record returned: which Policy each binding is a version of (a
+    # successor carries a new binding, so the Policy is known by its stable Library reference), the highest
+    # version seen for each Policy, and the versions whose words the provision cards on this page show.
+    family = dict(record.get("law_families") or {})
+    for provision in record.get("provisions", ()):
+        if provision.get("binding") and provision.get("library_reference"):
+            family.setdefault(provision["binding"], provision["library_reference"])
+    highest, shown = {}, set()
+
+    def seen(binding, version):
+        policy = family.get(binding) or binding
+        highest[policy] = max(highest.get(policy, version), version)
+
+    for provision in record.get("provisions", ()):
+        binding, version = provision.get("binding"), provision.get("version")
+        if binding and version is not None:
+            seen(binding, version)
+            shown.add((binding, version))
+    for row in (*record.get("history", ()), *record.get("decisions", ())):
+        address = row.get("law_address")
+        if address:
+            seen(address[1], address[2])
+    return highest, shown, family
+
+
+def _version_link_wanted(address, highest, shown, family):
+    # HG captures H and I of 2 Dec 2026: a Policy with one version takes no version link where that version's
+    # words are already on this page; once the same Policy has a later version, version 1 is linked again. Every
+    # other served version link stays. The link itself is always built from the row's own address.
+    if not address:
+        return False
+    policy = family.get(address[1]) or address[1]
+    only_version = address[2] == 1 and highest.get(policy, 1) == 1
+    return not (only_version and (address[1], address[2]) in shown)
+
+
+@register.simple_tag
+def office_version_link(record, address):
+    return _version_link_wanted(address, *_page_versions(record))
+
+
 @register.inclusion_tag("core/components/office_timeline.html")
 def office_timeline(record, query=None, request=None):
     """Render the delivered history in order, joining only this reader's returned facts."""
@@ -217,6 +259,7 @@ def office_timeline(record, query=None, request=None):
                  for d in record.get("decisions", ()) if d.get("result_uuid") and d.get("result_link")}
     titles = {t["thread_link"]: t["title"] for t in record.get("topics", ()) if t.get("thread_link")}
     enabled = record.get("care", {}).get("enabled", False)
+    page_versions = _page_versions(record)
     rows = []
     for entry in record.get("history", ()):
         kind = entry.get("kind")
@@ -224,10 +267,14 @@ def office_timeline(record, query=None, request=None):
         address = entry.get("result_address")
         law = entry.get("law_address")
         attribution = entry.get("attribution")
+        # Where the sentence names the version its law link serves: (words before, the version's words, words after).
+        named = None
         if kind == "law_adoption":
             version = law[2] if law else versions.get(key)
             sentence = (f"Version {version} of the office provision came into force." if version is not None
                         else "The office provision came into force.")
+            if law:
+                named = ("", f"Version {version} of the office provision", " came into force.")
         elif kind == "decision":
             decision = decisions.get(key, {})
             address = decision.get("result_address")
@@ -236,6 +283,8 @@ def office_timeline(record, query=None, request=None):
             if decision.get("purpose") == "standing_adoption" and decision.get("adopted_version") is not None:
                 sentence = (f'The Board voted to adopt version {decision["adopted_version"]} of the Policy.' if law else
                             f'The Board voted to adopt version {decision["adopted_version"]} of the Policy in force.')
+                if law and law[2] == decision["adopted_version"]:
+                    named = ("The Board voted to adopt ", f"version {law[2]} of the Policy", ".")
             elif decision.get("purpose") == "one_payment":
                 sentence = f'The Board approved the one payment {decision["label"]}.'
             else:
@@ -243,6 +292,8 @@ def office_timeline(record, query=None, request=None):
         elif kind == "publication":
             subject = entry["subject"]
             sentence = f'{subject} published version {entry["version"]} of the Policy.'
+            if law and law[2] == entry["version"]:
+                named = (f"{subject} published ", f"version {law[2]} of the Policy", ".")
         elif kind == "topic":
             sentence = titles.get(entry.get("source_link"), "A Topic about this office was started.")
         elif kind == "setting_change":
@@ -253,6 +304,11 @@ def office_timeline(record, query=None, request=None):
             continue
         row = {"at": entry["at"], "action": entry["label"], "sentence": sentence,
                "law_address": law, "attribution": attribution}
+        if _version_link_wanted(law, *page_versions):
+            if named:
+                row["sentence_link"] = dict(zip(("before", "words", "after"), named))
+            else:
+                row["version_beneath"] = True
         row["ilc_address"] = entry.get("ilc_address")
         if kind == "care_observation":
             row["care"] = True
