@@ -1,6 +1,6 @@
 """TIMED EVENTS handoff: from one confirmed, signed-in request to one engine attempt.
 
-Three things must all be true before a request leaves anything for the engine:
+Four things must all be true before a request leaves anything for the engine:
 
 1. A landed service marked the LO, at the point where it had established the
    person's standing there (``mark``). Only the first LO marked in a request counts.
@@ -9,9 +9,11 @@ Three things must all be true before a request leaves anything for the engine:
 3. The middleware's checks pass (``note``): the host switch is on; the person is
    signed in; their identity is ACTIVE and is the one the service marked; the
    response is not streaming and is not an error.
+4. The request is a POST. The middleware opens a live slip only for a POST
+   (``open_slip(enabled=...)``), so a read never leaves anything for the engine.
 
 The mark lives on a slip that exists only while the view runs. The middleware opens
-it before the view and discards it in a ``finally``. If all three conditions hold,
+it before the view and discards it in a ``finally``. If all four conditions hold,
 what the slip held is bound to that exact response (``bind``): the attempt runs
 from the response's own ``close``, after Django's own close, once. If the response
 is never closed, the note dies with it. Nothing is carried from one request to the
@@ -44,10 +46,14 @@ class Slip:
 _SLIP = ContextVar("intevia_timed_events_slip", default=None)
 
 
-def open_slip():
-    """Open an empty slip for the request about to be handled."""
+def open_slip(*, enabled=True):
+    """Open an empty slip for the request about to be handled.
+
+    With ``enabled=False`` (every request but a POST) no slip is live, so nothing
+    in the request can mark or confirm a wake.
+    """
     slip = Slip()
-    slip.token = _SLIP.set(slip)
+    slip.token = _SLIP.set(slip if enabled else None)
     return slip
 
 

@@ -19,11 +19,10 @@ from tests.test_uc2_pages import FIXTURE_HASHERS
 
 CLOSED = "Voting has closed. The result has not been recorded yet."
 # HG capture H: the warning before the press, and the line under "Board vote" says when voting closed.
-WARNING = "Recording it also records any other result or deadline that is due in your organisations."
-# The two receipts after the press, as accepted for box 8c, pinned apart from the production constants.
-RECORDED = ("Due results are now recorded. This covered every vote and deadline that was due "
-            "in all the organisations you belong to, not only this Topic.")
-NOTHING_DUE = "Nothing was due. The result may already have been recorded."
+WARNING = ("This temporary check can also record other due decisions and deadlines "
+           "in organisations where you are an active member.")
+RECORDED = "The result of this vote is on record."
+NOTHING_DUE = "The result is already on record. Nothing more is due on this vote."
 
 
 def second_overdue_vote(case):
@@ -62,16 +61,22 @@ class DueResultTests(TransactionTestCase):
         return [node["text"].strip() for node in page.select("aside", role="status")]
 
     def test_b8c_01_the_result_is_recorded_only_by_the_explicit_press(self):
-        """D11 and S13. Reading, a link, a preview and a bare post record nothing; one press records; a replay adds nothing."""
+        """Only one explicit press settles this vote with CARE off. Reads, previews, invalid posts and replay add nothing."""
         case = open_board_vote(overdue=True)
+        from src.intevia.services import care_assistance, discussion
+
         founder, coordinator, trustee = case.people
+        choice = dict(credential=founder.credential, organism_uuid=case.owner.organism_id)
+        care_assistance.set_assistance(**choice, predecessor=None, enabled=False, request_uuid=uuid4())
+        self.assertIs(care_assistance.read_organisation_assistance(**choice)["enabled"], False,
+                      "The due press must be exercised with assistance switched off.")
         before = recorded_acts(case.thread)
         client = signed_in(trustee)
         first = client.get(case.url)
         text, fields, labels = self.due_form(case, first)
         self.assertIn(CLOSED, text, "INTEVIA must say that voting has closed and no result is recorded yet.")
         self.assertEqual(labels, ["Record the result"], "A Board member must be offered one button to record the result.")
-        self.assertIn(WARNING, text, "Before the press, INTEVIA must say that recording also records other due results.")
+        self.assertIn(WARNING, text, "The warning must explain the wider scope before anyone presses.")
         self.assertIn("Voting closed · Closed ", text, "The line under the vote must say when voting closed (capture H).")
         self.assertNotIn("Awaiting result", text, "The ruled wording replaces \"Awaiting result\" once the deadline is known.")
         self.assertEqual(recorded_acts(case.thread), before, "Showing the button must record nothing.")
@@ -95,10 +100,13 @@ class DueResultTests(TransactionTestCase):
         assert_private(self, sent)
         after = recorded_acts(case.thread)
         self.assertNotEqual(after, before, "The press must record the due result.")
+        settled = discussion._rows(
+            "SELECT act_uuid FROM public.core_cqact WHERE thread_uuid=%s AND operation='SETTLE'", [case.thread])
+        self.assertEqual(len(settled), 1, "The explicit press must leave exactly one settlement on this Topic.")
         self.assertEqual(cq_reads.vote_status(**case.scope)["phase"], "RESULT", "This Topic's result must now be recorded.")
         shown = client.get(case.url)
         self.assertEqual(self.notices(shown), [RECORDED],
-                         "After the press the page must say plainly that it covered all the member's organisations.")
+                         "The receipt must report the result of this vote alone.")
         text, fields_after, labels = self.due_form(case, shown)
         self.assertEqual((labels, CLOSED in text), ([], False), "Once the result is recorded the button and its line must go.")
 

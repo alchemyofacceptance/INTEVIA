@@ -80,6 +80,7 @@ EDIT_ACTIONS = {
 
 
 VOTE_REASONS = {
+    "due_refused": "A rule prevented the check from completing.",
     "DISC_CLOSED": "This Topic is closed.",
     "CQ_DISABLED": "Voting is switched off for this organisation.",
     "CQ_RESTRICTED": "Your membership permits reading only.",

@@ -39,6 +39,18 @@
       </article>
     {% endif %}
   {% endif %}
+  {% if vote.due_command %}
+    <div class="notice vote-feedback" id="due-scope">
+      {% if vote.due_action == "PREPARATION" %}<p>The preparation deadline has passed.</p>
+      {% elif vote.due_action == "CLARITY" %}<p>The time to respond in Clarity has ended.</p>
+      {% elif not vote.result_due %}<p>This vote is ready to check.</p>{% endif %}
+      <p>This temporary check can also record other due decisions and deadlines in organisations where you are an active member.</p>
+    </div>
+    <form method="post" class="discussion-actions" id="record-result" action="{{ vote.due_url }}" aria-describedby="due-scope">
+      {% csrf_token %}<input type="hidden" name="vote_command" value="{{ vote.due_command }}">
+      {% include "core/components/button.html" with type="submit" label=vote.due_label only %}
+    </form>
+  {% endif %}
   {% if vote.confirmation %}
     <article id="prepare" aria-labelledby="prepare-heading">
       <h3 id="prepare-heading">Mark this Suggestion as prepared?</h3>
@@ -108,12 +120,6 @@
   {% else %}
     {% if vote.answer_url %}
       <p class="discussion-actions link-row">{% include "core/components/button.html" with href=vote.answer_url label="Answer this vote" only %}</p>
-    {% endif %}
-    {% if vote.due_command %}
-      <form method="post" class="discussion-actions" id="record-result" action="{{ vote.due_url }}">
-        {% csrf_token %}<input type="hidden" name="vote_command" value="{{ vote.due_command }}">
-        {% include "core/components/button.html" with type="submit" label="Record the result" only %}
-      </form>
     {% endif %}
     {% if vote.confirm_command or vote.question_url and reply_command %}
       <div class="clarity-responses">
