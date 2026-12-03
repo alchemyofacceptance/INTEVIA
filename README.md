@@ -1,5 +1,23 @@
 # INTEVIA
 
+**Decide together. Remember why.**
+
+INTEVIA is open-source software that helps organisations make decisions together and keep the reasons behind them.
+
+### Six months later, could a new trustee explain the Board's decision?
+
+The Treasurer has left. A charity needs an £84 door repair, and its Policy says the Treasurer approves ordinary payments. What happens now?
+
+In the film *Six months later*, the Board revises its Policy and approves the repair in one vote, and a trustee who was not there follows the record six months later from the decision back to the rule and the reasons. CARE, INTEVIA's assistant (the Circular Automated Response Engine), noticed the gap and offered a suggestion; it never decides, and an organisation can switch it off.
+
+**[Watch *Six months later* — 5 min 58 s, with captions](https://youtu.be/uaj3X-7c8MU)**
+
+*Recorded on INTEVIA's working local Alpha, on one computer. The charity and its people are fictional, and no money moves through the software.*
+
+**Where development stands — 3 December 2026 · working local Alpha · not yet online.** [The development record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) · [The roadmap](ROADMAP.md) · [The verification evidence](docs/verification/README.md)
+
+---
+
 *A human-governed platform through which an organisation's rules, membership, decisions and activities are connected in one inspectable history — with AI assistance kept inside declared bounds, and every consequential decision attributable to a named Human.*
 
 ## What INTEVIA is for
@@ -17,20 +35,24 @@ Two things are held apart deliberately:
 
 ### Current position
 
-**Current position — 16 November 2026, main `e9b842e067c1ebe3dfda165d5e5170dc0de27907`.** INTEVIA is pre-alpha software being built toward v1.0. Behind the scenes it now records organisations and their Circles; membership that survives people leaving; the organisation's own laws, read at their exact version in force; Guiding Intentions that cite those laws; a forum in which a member's Suggestion moves through a Clarity stage to a vote whose result can carry out what it decided; elections for the places a constitution names; committees with exactly the authority delegated to them; and TIMED EVENTS, which keeps due work on time through one clock. These are services with database guards and tests, not a website experience: no feature here has a screen yet, and TIMED EVENTS is switched off on every host until a host rehearsal passes there.
+**Current position — 3 December 2026, main `b47064ffc15c2a10581185de3554b3bd5d60eadc`.** INTEVIA is pre-release software being built toward v1.0; on public surfaces the repository is an internal pre-alpha build, and its working Alpha runs locally. The governance services built behind the scenes now have their first pages. A member can open an organisation, its Circles and its Board in light or dark mode; read a Board office's record, with each history row opening its entry in the INTEVIA Lineage-Chain (ILC) for a reader allowed to see it; and read the Board's discussion. Board members start Topics, put Suggestions through preparation and Clarity to a vote, answer it, and read a result page that says whether the decision took effect. A Board can publish and adopt a Policy's new version, and decide a Policy revision with a payment in one bundled ballot that CARE, INTEVIA's assistant, can suggest. The Organisation Coordinator can switch CARE off. This Alpha runs on one computer, on localhost only; it is not online, and nothing here authorises public use. The ALPHA-PREP series closed at main `7a68a778`; this page is current at `b47064ff`, which adds C1-629, the CI work that opened the December programme.
 
-The [C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) explains what was built from 2 to 16 November, how it was checked and what remains. The [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and its [closing record](docs/holocron/datacrons/D-S015-PKT-B-CLOSING-RECORD.md) remain the records of the packet before it; custom offices still wait for entitlement-lifecycle assurance. Alpha readiness is the agreed next work; see [the roadmap](ROADMAP.md#agreed-next-work-and-longer-term-direction). This does not authorise public deployment or claim a completed product.
+The [ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) explains what was built from 16 November to 3 December, toward the funder film *Six months later*, how it was checked and what remains. The [C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) covers the services beneath it, from 2 to 16 November. The [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and its [closing record](docs/holocron/datacrons/D-S015-PKT-B-CLOSING-RECORD.md) remain the records of the packet before it; custom offices still wait for entitlement-lifecycle assurance. The December plan toward v1.0's Beta is the agreed next work; see [the roadmap](ROADMAP.md#agreed-next-work-and-longer-term-direction). This does not authorise public deployment or claim a completed product.
 
 ## Start here
 
 | If you are… | Read |
 |---|---|
 | **new to INTEVIA** | [A guide for funders and assessors](docs/ASSESSOR_GUIDE.md) — what it is for, what exists today, what is still design work, what comes next |
-| **checking what was built most recently** | [the C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) — Circles, laws, decisions by vote, elections, committees and time, with their evidence and limits |
+| **checking what was built most recently** | [the ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) — the first pages, the Board's decisions on screen and the film, with their evidence and limits |
+| **checking the services beneath them** | [the C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) — Circles, laws, decisions by vote, elections, committees and time |
 | **checking the engineering** | [docs/verification](docs/verification/README.md) — a re-runnable verification route whose result is decided by a program separate from the one producing the evidence, with the evidence retained |
-| **tracing foundations to commits** | [the public S015 crosswalk](docs/S015_PUBLIC_CROSSWALK.md) — PKT-A foundations, PKT-B and the C series, with their evidence and limits |
+| **tracing foundations to commits** | [the public S015 crosswalk](docs/S015_PUBLIC_CROSSWALK.md) — PKT-A foundations, PKT-B, the C series and the ALPHA-PREP series, with their evidence and limits |
 | **unfamiliar with the terminology** | [the plain-language glossary](docs/public/GLOSSARY.md) — a navigation aid, not an authority source |
 | **assessing evidence states** | [the Current Implementation Crosswalk](docs/architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md) — navigation, not authority |
+| **a developer wanting to run it** | [Provisioning a local instance](#provisioning-a-local-instance) — set up the working local Alpha on your own computer |
+
+If you are a funder or assessor, the guide in the first row is the place to stop: the rest of this page is written for technical reviewers.
 
 A passing check is evidence at the checked properties for the tested tree and environment. It is not review, external reproduction, or acceptance of the wider product.
 
@@ -58,7 +80,7 @@ responsibility; it makes Human responsibility visible.**
 
 This public repository is an **internal pre-alpha build under active governance** for INTEVIA v1.0.
 
-Its current centre is the C series at main `e9b842e067c1ebe3dfda165d5e5170dc0de27907`: governed Circles, laws in force, decisions by vote, elections, committees and TIMED EVENTS, built on PKT-B's organisations, membership and offices. The [C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) explains both the capabilities and the remaining restrictions; the [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) keeps its own.
+Its current centre is the ALPHA-PREP series at main `b47064ffc15c2a10581185de3554b3bd5d60eadc`: the first pages over the C series' governed Circles, laws, decisions by vote, elections, committees and TIMED EVENTS, themselves built on PKT-B's organisations, membership and offices. The [ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) explains the capabilities and the remaining restrictions; the [C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) and the [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) keep their own.
 
 It also contains implementation and test-definition paths from earlier work: Identity, Events, Services, Library, CARE, contribution lineage, profile effect, and a bounded Education Course-definition slice.
 
@@ -86,7 +108,7 @@ For the evidence states behind any capability statement, use the [Current Implem
 - **Developers:** begin with this README, then the [architecture entry point](architecture/README.md) and [implementation crosswalk](docs/architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md).
 - **Funders and assessors:** begin with [the assessor guide](docs/ASSESSOR_GUIDE.md), then the repository posture above, then inspect the crosswalk's separate fields for repository presence, test definitions, recorded execution, Human acceptance, unresolved findings, and non-claims.
 - **Governance readers:** use the [root governance index](GOVERNANCE_INDEX.md), the [governance navigation index](docs/governance/governance-index.md), and the exact constitutional or Human-issued sources they identify.
-- **AI assessors:** do not compress path presence, test definitions, recorded execution, independent reproduction, Human acceptance, unresolved deferral, and release readiness into one maturity label. The [C-series Datacron](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md), the [PKT-B Datacron](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and the earlier packet records carry their own status and limits; read those before the code.
+- **AI assessors:** do not compress path presence, test definitions, recorded execution, independent reproduction, Human acceptance, unresolved deferral, and release readiness into one maturity label. The [ALPHA-PREP Datacron](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md), the [C-series Datacron](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md), the [PKT-B Datacron](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and the earlier packet records carry their own status and limits; read those before the code.
 
 ## The Human-AI Team (HAT)
 
@@ -114,7 +136,7 @@ Repository evidence must be read by class:
 
 At the PKT-B base, the [PKT-B census](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md#2-identity) counts repository text and distinguishes the archive from the live tests. It is a measure of volume, not protection.
 
-**GitHub continuous integration (CI) is the evidence of record.** At `e9b842e0`, main's run [43922648845](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/43922648845) recorded 322 product tests and 31 deliberate-defect checks under the six test admission rules (TAR), with all 38 qualification controls met. The route took 26 min 29 s on that run; the same code took 29 min 43 s on its [pull-request run](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/43916774322), a difference due to GitHub's runner alone. Each run builds one database template and uses disposable copies of it, called clone mode. The old suite of about 1,800 tests was archived on 29 October and is not run, and the smaller suite is not proven to give equivalent coverage. See [verification](docs/verification/README.md) for the route and evidence.
+**GitHub continuous integration (CI) is the evidence of record.** It passed on `b47064ff`, pull-request and main. The kept suite runs as six parallel parts under a combining check, and no CI run may exceed an hour (Human Governor, 1 December 2026). Under test admission rule TAR-7, a test whose claim a use-case walk already covers is not admitted to CI; it goes on the use-case sheet instead, and CI admits hidden-risk claims only; moving a test there is not itself a record that it was walked. The current counts and runs are kept in one place, [the verification guide](docs/verification/README.md#current-suite-and-evidence). Each part builds one database template and uses disposable copies of it, called clone mode. The old suite of about 1,800 tests was archived on 29 October and is not run, and the smaller suite is not proven to give equivalent coverage. See [verification](docs/verification/README.md) for the route and evidence.
 
 ## Current governed implementation families
 
@@ -139,6 +161,8 @@ Later foundation work also present on `main`:
 PKT-B then added organisation membership and application decisions; founding and registration; explicit Birthing and governance formation; recorded request handling; subscription feature access; and office definitions, consent and actions. [The current crosswalk](docs/architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md#9-pkt-b-organisations-membership-and-offices) maps those claims to code. [The Datacron](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) records their limits and the Human decisions.
 
 The C series then added, behind the scenes: Circles and their continuity when a Coordinator leaves; INTEVIA's own root organisation, with a governed founding route; laws in force and Guiding Intentions; the DISCUSSION forum and decisions by vote; elections; Board committees; and TIMED EVENTS with the INTEVIA Clock. [The C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) maps each to its units, evidence and limits.
+
+The ALPHA-PREP series then gave those services their first pages, on one computer: organisation, Circle, Board and office pages in light and dark; the office record and its ILC history reader; the Board's discussion from a Topic to a recorded result; the law pages and a Policy's publication and adoption; CARE's own system account, its on/off setting and its bundled-ballot suggestion; and the local Alpha deployment. [The ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) maps each to its units, evidence and limits.
 
 These are bounded implementation families, not claims of complete modules or operational product capability. S014 does not establish curriculum delivery, class delivery, enrolment, assessment, certification, educator qualification, payment, or launched cohorts or Circles; its Datacron keeps `MAT-S014-01` visibly deferred. The earlier S015 packet records retain their September limitations. They are not a current status list for PKT-B. The current Datacron names remaining office safeguards, custom-office restrictions and other follow-up work; no release or operational use is established.
 
@@ -274,7 +298,7 @@ A charity can run INTEVIA for its trustees. Using it does not put its minutes, v
 
 This repository does not claim finished-product maturity, deployment, production readiness, scientific validation, universal productivity improvement, active certification, launched cohorts or Circles, a populated Organism, or that INTEVIA has solved AI governance.
 
-It also does not claim, as of main `e9b842e0`: that any feature has a screen; that TIMED EVENTS runs on any host (it is switched off everywhere until a host rehearsal passes); that notices or email are sent for due work; that the moving test clock is available outside owned test databases (INTEVIA refuses to serve one); that the older LIBRARY resources, EVENTS, SERVICE and EDUCATION are joined to organisations; or that a vote approving a payment moves money.
+It also does not claim, as of main `b47064ffc15c2a10581185de3554b3bd5d60eadc`: that INTEVIA is online (the Alpha runs on one computer, on localhost); that anyone can found an organisation or open an account on the web (founding, Birthing and registration are operator commands today); that TIMED EVENTS runs on any host (it is switched off everywhere until a host rehearsal passes; a due vote result is recorded by a member's press); that notices or email are sent for due work; that CARE calls a language model (its words are composed by rule); that the moving test clock is available outside owned test databases (INTEVIA refuses to serve one); that the older LIBRARY resources (beyond laws and Policies), EVENTS, SERVICE and EDUCATION are joined to organisations; or that a vote approving a payment moves money.
 
 ## Keeper
 

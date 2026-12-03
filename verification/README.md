@@ -8,7 +8,7 @@ The current development practice is **IDOPT (formerly IDOP)** — INTEVIA Develo
 
 **GitHub continuous integration (CI) is the evidence of record.** The [workflow](../.github/workflows/s015-verification.yml) checks the exact candidate, extracts and verifies its committed `verification/bootstrap.py`, runs it with an explicit candidate and tree identity, then applies [the separate gate](../.github/s015_gate.py). The full route and the gate must both pass. The [run requirements](../docs/operations/RUN_REQUIREMENTS.md), especially R10 and R16, govern closure and merge evidence.
 
-The current suite follows six test admission rules (TAR). At `e9b842e0`, main's GitHub run 43922648845 recorded 322 product tests and 31 deliberate-defect checks, with 38 of 38 qualification controls; SR-H recorded 134 and 19 (GitHub run 41352656205). The old suite of about 1,800 tests is archived and not run. Its [archive record](../archive/tests_2026_10/00_ARCHIVE_RECORD.md) controls any selective reuse and names the test that must never run again.
+The current suite follows seven test admission rules (TAR-1 to TAR-7) and runs on GitHub as six parallel parts, with no run over an hour. The current counts and runs are in [the verification guide](../docs/verification/README.md#current-suite-and-evidence); at `e9b842e0` (16 November) the suite was 322 tests in one job; SR-H recorded 134 and 19 (GitHub run 41352656205). The old suite of about 1,800 tests is archived and not run. Its [archive record](../archive/tests_2026_10/00_ARCHIVE_RECORD.md) controls any selective reuse and names the test that must never run again.
 
 Direct entrypoints remain available for authorised local inspection; they are not merge evidence:
 
@@ -87,7 +87,7 @@ The summary records the commit, the working-files tree, the run nonce, the live 
 ## When a packet changes the schema or the tests
 
 - **A new core migration:** the current instrument checks the migration head and declared protection totals in `verification/isolation/state.py`. A changed head must be accounted for before the run can pass. This describes the present instrument; changing its count policy belongs in a separately authorised change.
-- **A new or changed test:** apply the six test admission rules and record the obligation and intended safeguard. Deliberate-defect checks are listed in `verification/mutations.py`. Their failure must demonstrate the intended protection, not merely any unrelated error.
+- **A new or changed test:** apply the test admission rules TAR-1 to TAR-7 and record the obligation and intended safeguard. Deliberate-defect checks are listed in `verification/mutations.py`. Their failure must demonstrate the intended protection, not merely any unrelated error.
 
 ## What a PASS means
 

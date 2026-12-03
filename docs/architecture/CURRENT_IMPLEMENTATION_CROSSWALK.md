@@ -1,7 +1,7 @@
 # INTEVIA v1.0 — Current Implementation Crosswalk
 
-Qualified repository ref: `e9b842e067c1ebe3dfda165d5e5170dc0de27907` (document header; each row keeps the ref at which its paths were checked)  
-Last verified: 2026-11-16 (documentation and path review)  
+Qualified repository ref: `b47064ffc15c2a10581185de3554b3bd5d60eadc` (document header; each row keeps the ref at which its paths were checked)  
+Last verified: 2026-12-03 (documentation and path review)  
 Document role: derivative evidence-state navigation  
 Authority effect: none
 
@@ -327,6 +327,42 @@ Fields 3 and 4 below are current path checks. Older execution figures remain his
 **11 — Non-claims:** No screen, no host deployment, no notices or email, no universal test coverage, no release readiness.
 
 **12 — Last verification date:** 2026-11-16, documentation and path checks only.
+
+**13 — Staleness trigger:** A changed base, run, Human decision or forward-work disposition.
+
+### 11. The ALPHA-PREP series: the first pages, the Board's decisions and the film
+
+**1 — Capability family and bounded claim:** From 16 November to 3 December 2026, the first pages over the services of PKT-B and the C series, on a local Alpha (one computer, localhost): organisation, Circle, Board and office pages in light and dark; the office record and its ILC history reader; the Board's discussion from a Topic to a recorded result; the law pages and a Policy's publication and adoption; CARE's own account and setting; the local deployment the funder film *Six months later* was recorded on; and CI in six parts under an hour.
+
+**2 — Qualified repository ref:** `b47064ffc15c2a10581185de3554b3bd5d60eadc`.
+
+**3–4 — Current implementation and related test paths:** All paths are relative to the repository root and were checked present at the ref above. Some related tests are walked as use cases rather than run in CI (TAR-7); [`verification/ci_scope.json`](../../verification/ci_scope.json) decides which. Each row names its own coverage limit.
+
+| Capability | Current implementation paths | Current related test files | Limit |
+|---|---|---|---|
+| Organisation, Circle, Board and office pages; light and dark modes | `core/organisation_pages.py`; `core/office_switch.py`; `core/office_journey.py`; `core/ui_views.py`; `core/static/core/f0.css` | `tests/test_uc1_organisation_pages.py`; `tests/test_uc1_office_page.py`; `tests/test_uc1_appearance.py`; `tests/test_uc1_member_navigation.py` | One computer, localhost only. Page layout and wording are walked as use cases (TAR-7), not run in CI. |
+| The office record, its history and the ILC history reader | `src/intevia/services/office_record.py`; `src/intevia/services/office_policy_history.py`; `core/ilc_pages.py`; `src/intevia/services/ilc_entry_read.py`; `src/intevia/services/ilc_roles.py`; `src/intevia/services/ilc_sources.py` | `tests/test_office_record_services.py`; `tests/test_office_record_guards.py`; `tests/test_ilc_entry.py`; `tests/test_ilc_roles.py`; `tests/test_ilc_sources.py`; `tests/test_ilc_care.py` | Each history row opens its ILC entry only for a reader allowed to see it. No page view is recorded. |
+| The Board's discussion: Topics, Suggestions, Clarity, votes, results and the bundled ballot | `core/discussion_pages.py`; `core/discussion_forms.py`; `core/discussion_vote.py`; `core/discussion_edit.py`; `core/bundle_pages.py`; `core/home_discussions.py`; `src/intevia/services/bundled_ballots.py`; `src/intevia/services/vote_result_recovery.py` | `tests/test_board_discussion_readers.py`; `tests/test_board_discussion_audience.py`; `tests/test_cq_clarity.py`; `tests/test_c500_bundle.py`; `tests/test_c500_lost_response.py`; `tests/test_c644_home_cards.py` | Every member reads the Board's discussion; only Board members post. A due result is recorded by a member's press; TIMED EVENTS does not settle votes yet. A payment approval moves no money. |
+| Law pages; a Policy's revision, publication and adoption | `core/law_pages.py`; `core/policy_pages.py`; `core/policy_suggestions.py`; `src/intevia/services/policy_work.py`; `src/intevia/services/policy_publication.py`; `src/intevia/services/policy_adoption.py`; `src/intevia/services/settled_policy.py` | `tests/test_law_acts.py`; `tests/test_policy_revision_pages.py`; `tests/test_policy_vote_pages.py`; `tests/test_policy_adoption_pages.py`; `tests/test_c500_policy_settlement.py` | Revises a Policy already in force; a first version of a new Policy is owed (December plan). |
+| CARE: its own account, its office note, its setting and its suggestion | `core/migrations/0113_care_system_account.py`; `src/intevia/services/care_service.py`; `src/intevia/services/care_assistance.py`; `src/intevia/services/care_discussion.py` | `tests/test_c183_care_account.py`; `tests/test_c183_care_authority.py`; `tests/test_uc4_organisation_assistance.py`; `tests/test_c500_care_guidance.py` | CARE's words are composed by rule from the record; no language model is called. The Organisation Coordinator switches it on or off (a Board vote takes over in December). |
+| The local Alpha deployment | `intevia/alpha_settings.py`; `email_foundation/loopback.py`; `core/management/commands/setup_alpha_trustee.py` | `tests/test_ud_alpha_settings.py`; `tests/test_ud_alpha_database_family.py`; `tests/test_ud_loopback_mail.py`; `tests/test_alpha_trustee_setup.py` | Localhost and Alpha-named databases only; email to a local mail catcher. Founding, Birthing and registration are operator commands; no one can found an organisation or open an account on the web. |
+| CI under an hour, in six parts | `verification/ci_scope.py`; `verification/ci_scope.json`; `.github/s015_parts_gate.py`; `.github/workflows/s015-verification.yml` | `tests/test_ci_scope.py` | The parts and the combining check decide membership; TAR-7 moves use-case-covered claims out of CI. |
+
+**5 — Last recorded execution evidence:** the series closed at `7a68a778` with 923 kept tests; the header ref adds C1-629, the CI work that opened the December programme. At `b47064ff`, pull-request run [47097478615](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/47097478615) at `b47064ff`: 918 kept tests in six parts, 31 deliberate-defect checks and 38 of 38 qualification controls in every part; main's run [47103197093](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/47103197093) passed. No rerun is claimed by this document.
+
+**6 — Packet evidence source:** [The ALPHA-PREP Series — Screens, the Board's Decisions and the Film](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md).
+
+**7 — Independent reproduction:** Not performed for this documentation update.
+
+**8 — Human authority:** The Datacron records the Human Governor's decisions. He accepted its text (v0.3) on 3 December 2026, as recorded by the Vision Chamber (capture Z); the pending items its §14 lists were recorded at writing and are not changed by this. Under the 19 October ruling, his committing or authorising commitment accepts that record, not unfinished work.
+
+**9 — Unresolved work:** See the Datacron §9 and §13, and the December plan.
+
+**10 — Deployment and release:** Pre-alpha; one computer, localhost. The Alpha going online is planned for mid-December. TIMED EVENTS is off on every host.
+
+**11 — Non-claims:** No online deployment, no founding or registration on the web, no language model in CARE, no notices or email for due work, no universal test coverage, no release readiness.
+
+**12 — Last verification date:** 2026-12-03, documentation and path checks only.
 
 **13 — Staleness trigger:** A changed base, run, Human decision or forward-work disposition.
 

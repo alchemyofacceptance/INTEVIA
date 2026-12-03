@@ -1,6 +1,6 @@
-# S015 — public crosswalk for PKT-A foundations, PKT-B and the C series
+# S015 — public crosswalk for PKT-A foundations, PKT-B, the C series and the ALPHA-PREP series
 
-**v1.2 · 1 November 2026 · current at main `02790ab8572181ba602ec1404eb8da90666c1f5f`** (v1.2 records SR-H's current GitHub evidence)
+**v1.3 · 3 December 2026 · current at main `b47064ffc15c2a10581185de3554b3bd5d60eadc`** (v1.3 adds the ALPHA-PREP mapping; the C-series mapping was added on 16 November; v1.2 recorded SR-H's GitHub evidence)
 
 The September v1.0 foundation account is retained below and marked as history. Current PKT-B implementation paths and restrictions are added in §3.
 
@@ -71,7 +71,11 @@ The [PKT-B Datacron](holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMB
 
 ### Current C-series mapping
 
-From 2 to 16 November 2026 the C series added, behind the scenes: Circles and their continuity; INTEVIA's own root organisation; laws in force and Guiding Intentions; the discussion forum and decisions by vote; elections; Board committees; and TIMED EVENTS with the INTEVIA Clock. The [C-series Datacron](holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) maps each unit to its commit and evidence (§§4 and 8) and lists its limits and open work (§§9 and 13). No feature has a screen yet.
+From 2 to 16 November 2026 the C series added, behind the scenes: Circles and their continuity; INTEVIA's own root organisation; laws in force and Guiding Intentions; the discussion forum and decisions by vote; elections; Board committees; and TIMED EVENTS with the INTEVIA Clock. The [C-series Datacron](holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) maps each unit to its commit and evidence (§§4 and 8) and lists its limits and open work (§§9 and 13). At the C series' close no feature had a screen.
+
+### Current ALPHA-PREP mapping
+
+From 16 November to 3 December 2026 the ALPHA-PREP series gave those services their first pages, on a local Alpha (one computer, localhost): organisation, Circle, Board and office pages; the office record and its ILC history reader; the Board's discussion from a Topic to a recorded result; law pages and a Policy's publication and adoption; CARE's own account and setting; and CI in six parts under an hour. The [ALPHA-PREP Datacron](holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) maps each unit to its commit and evidence (§§5 and 8) and lists its limits and open work (§§9 and 13); [the implementation crosswalk §11](architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md#11-the-alpha-prep-series-the-first-pages-the-boards-decisions-and-the-film) maps them to source files. No one can yet found an organisation or open an account on the web, and the Alpha is not online.
 
 ## 4. The limitations the earlier lineage record admitted
 

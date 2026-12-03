@@ -4,13 +4,13 @@ This glossary gives first-time readers a concise route into recurring INTEVIA te
 
 ## Core operating terms
 
-- **Governed Human–AI work** — AI-mediated work in which authority, boundaries, evidence, changes, review, correction, and Human judgement remain visible and inspectable. [Source](../../README.md#why-intevia-exists)
-- **Human–AI Triad (HAT)** — INTEVIA's operating model for keeping Human authority, meaning work, implementation support, and review distinct rather than collapsing them into one uninspected output stream. [Source](../../README.md#humanai-triad-operating-model)
-- **Human Governor** — the Human role that holds authority, judgement, execution accountability, and final approval. [Source](../../README.md#humanai-triad-operating-model)
-- **Vision Chamber** — the Human-directed HAT role for meaning, synthesis, doctrine, boundary interpretation, and public/private coherence; it holds no decision authority. [Source](../../README.md#humanai-triad-operating-model)
-- **Making Engine** — the Human-directed HAT role for authorised implementation and technical verification; it holds no decision authority. [Source](../../README.md#humanai-triad-operating-model)
-- **Delegation Governance** — the discipline that keeps authority visible when AI-mediated work continues beyond one prompt and response. [Source](../../README.md#humanai-triad-operating-model)
-- **Review valve** — a governed return point where consequential work comes back to Human judgement before a public claim, commit, irreversible change, or final approval. [Source](../../README.md#humanai-triad-operating-model)
+- **Governed Human–AI work** — AI-mediated work in which authority, boundaries, evidence, changes, review, correction, and Human judgement remain visible and inspectable. [Source](../../README.md#what-intevia-is-for)
+- **Human-AI Team (HAT)** — INTEVIA's working practice: one Human holding authority, with AI functions kept separate so they can check each other, rather than collapsing them into one uninspected output stream. It is a practice, not a product, standard or certification. [Source](../../README.md#the-human-ai-team-hat)
+- **Human Governor** — the Human role that holds authority, judgement, execution accountability, and final approval. [Source](../../README.md#the-human-ai-team-hat)
+- **Vision Chamber** — the Human-directed HAT role for meaning, synthesis, doctrine, boundary interpretation, and public/private coherence; it holds no decision authority. [Source](../../README.md#the-human-ai-team-hat)
+- **Making Engine** — the Human-directed HAT role for authorised implementation and technical verification; it holds no decision authority. [Source](../../README.md#the-human-ai-team-hat)
+- **Delegation Governance** — the discipline that keeps authority visible when AI-mediated work continues beyond one prompt and response. [Source](../../README.md#the-human-ai-team-hat)
+- **Review valve** — a governed return point where consequential work comes back to Human judgement before a public claim, commit, irreversible change, or final approval. [Source](../../README.md#the-human-ai-team-hat)
 
 ## Development and evidence terms
 
@@ -38,7 +38,7 @@ This glossary gives first-time readers a concise route into recurring INTEVIA te
 
 ## Governance core terms (the C series)
 
-These terms name services that work behind the scenes on `main`; none has a screen yet. The decision is a **vote**. The role that keeps an organisation running is shown as the **Organisation Coordinator**.
+These terms name services built in the C series; at its close none had a screen, and several now have pages on the local Alpha (see the next section). The decision is a **vote**. The role that keeps an organisation running is shown as the **Organisation Coordinator**.
 
 - **Circle dormancy and reseat** — a Circle that loses its last Coordinator while it still has members gets a recovery window; if no one takes the role in time, the Circle pauses (is dormant) instead of acting without anyone in charge, until a lawful reseat restores it. [Source](../holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md#glossary)
 - **Law in force** — an organisation's own rule (an Article, Bylaw or Policy) held as a governed record, read at the exact version in force at a given time. [Source](../holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md#glossary)
@@ -51,5 +51,20 @@ These terms name services that work behind the scenes on `main`; none has a scre
 - **TIMED EVENTS** — the engine that lets deadlines catch up by themselves, without a scheduler; switched off on every host until a host rehearsal passes. [Source](../holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md#glossary)
 - **INTEVIA Clock** — the one clock every time reading goes through, so a test can move time and production can trust it. [Source](../holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md#glossary)
 - **Root Living Organism (GENESIS)** — INTEVIA's own root organisation; a governed founding route for it exists, not yet run on any host. [Source](../../README.md#hpcc-organisms-and-circles)
+
+## Alpha terms (the ALPHA-PREP series)
+
+These terms name what the ALPHA-PREP series added. The Alpha runs on one computer, on localhost; it is not online.
+
+- **Alpha** — the working local stage of INTEVIA v1.0, run on one computer, on which the funder film *Six months later* was recorded. It is not a public release; until one, the repository describes INTEVIA as an internal pre-alpha build. Beta follows. [Source](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md)
+- **Office record** — the page for one Board office: who has held it, whether it is vacant, the provision behind it at its exact version, the Topics about it and its history. [Source](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md)
+- **ILC (INTEVIA Lineage-Chain)** — the governed record of who did what, when and under which rule; "View in ILC" opens a history row's entry for a reader allowed to see it. [Source](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md)
+- **Topic** — a thread in an organisation's or Board's discussion. [Source](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md)
+- **Result page** — the page for a recorded vote result, saying whether the decision took effect and, if not, why. [Source](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md)
+- **Publication and adoption** — two separate acts for a Policy's new version: publication makes it readable to the organisation's members; adoption brings it into force. [Source](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md)
+- **Bundled ballot** — one vote that decides a Policy revision and a payment together, the Policy first; any eligible trustee can split them before the vote. [Source](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md)
+- **CARE (Circular Automated Response Engine)** — INTEVIA's assistant, with its own system account. It notes, suggests and explains, composed by rule from the record; it never decides, and the Organisation Coordinator can switch it off. [Source](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md)
+- **Organisation Coordinator** — the INTEVIA role that keeps an organisation running; not a constitutional office. [Source](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md)
+- **Use-case walk** — a journey the Human Governor walks on a server built from a unit's code. Under TAR-7, a test whose claim a use-case walk already covers is not admitted to CI and goes on the use-case sheet instead. [Source](../verification/README.md)
 
 For current implementation evidence, use the [Current Implementation Crosswalk](../architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md). For governance routes, use the [root governance index](../../GOVERNANCE_INDEX.md) and [governance navigation index](../governance/governance-index.md).

@@ -4,7 +4,7 @@ This is a factual navigation aid, not a release history, lifecycle ledger, or su
 
 ## Unreleased
 
-INTEVIA is pre-release; this section collects notable changes until the first release. The current account reaches main `e9b842e067c1ebe3dfda165d5e5170dc0de27907` on 16 November 2026.
+INTEVIA is pre-release; this section collects notable changes until the first release. The current account reaches main `b47064ffc15c2a10581185de3554b3bd5d60eadc` on 3 December 2026.
 
 The current development practice is **IDOPT (formerly IDOP)** — INTEVIA Development Operating Protocol and Thinking. Historical records and protocol filenames retain IDOP.
 
@@ -12,6 +12,7 @@ The [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-M
 
 ### Added
 
+- The ALPHA-PREP series (16 November to 3 December 2026): the first pages, on a local Alpha (one computer, localhost). Organisation, Circle, Board and office pages in light and dark; the office record and its ILC history reader; the Board's discussion from a Topic through preparation, Clarity and a vote to a result page that says whether the decision took effect; law pages and a Policy's publication and adoption, including a Policy revision and a payment decided in one bundled ballot that CARE can suggest; CARE's own system account and the organisation's CARE setting; and the local Alpha deployment on which the funder film *Six months later* was recorded. Not online; founding and registration are operator commands. The series closed at `7a68a778`. See the [ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) for each unit's commit, evidence and limits.
 - The C series (2 to 16 November 2026), behind the scenes: Circles, their continuity when a Coordinator leaves, and dormancy and recovery; INTEVIA's own root organisation, with a governed founding route; laws in force, read at their exact version; Guiding Intentions that cite them; the DISCUSSION forum; Suggestions that move through a Clarity stage to a vote whose result can carry out what it decided; elections; Board committees with delegated authority; and TIMED EVENTS with the INTEVIA Clock. No screen yet; TIMED EVENTS is switched off on every host. See the [C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) for each unit's commit, evidence and limits.
 - SR-H adds database safeguards against outdated office appointments, changes to reserved offices, retirement of board offices, changes of office kind and later definitions that do not supersede the latest version; damaged consent receipts are identified as record faults; see [02790ab8](https://github.com/alchemyofacceptance/INTEVIA/commit/02790ab8572181ba602ec1404eb8da90666c1f5f).
 
@@ -26,6 +27,9 @@ The [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-M
 - Requests are recorded before their governed commands run; retries use that record and receipt time. See the [packet record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and [e832273f](https://github.com/alchemyofacceptance/INTEVIA/commit/e832273fad9ef5785437ae344ba1970588acccf9), [de7f6e7a](https://github.com/alchemyofacceptance/INTEVIA/commit/de7f6e7a7836e52f3fa3496ac2237146f090e9c6), [e155bf25](https://github.com/alchemyofacceptance/INTEVIA/commit/e155bf25ec7e0e97145a76ac50ce7efb7d12a893).
 - Continuous integration (CI), the automatic GitHub verification route, became the default closure gate. It now reuses prepared database copies in clone mode; see the [packet record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and [39986973](https://github.com/alchemyofacceptance/INTEVIA/commit/39986973186fe43fc2baa2abfe7e8d54da7c1225), [04e9df6c](https://github.com/alchemyofacceptance/INTEVIA/commit/04e9df6ce46f0f4159c224e647844c475b862a71).
 - The Human Governor set down the old test suite and commissioned a smaller suite built around explicit obligations. The archive remains in the repository; see the [packet record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and [35c37a44](https://github.com/alchemyofacceptance/INTEVIA/commit/35c37a4443246e66cd4b3354accd6378a6cf65d3), [c50a5585](https://github.com/alchemyofacceptance/INTEVIA/commit/c50a5585fa01928301f2be61606835aebaa404d6).
+
+- The licence changed from Apache-2.0 to the GNU Affero General Public License, version 3 only (AGPL-3.0-only); see [92ddf54e](https://github.com/alchemyofacceptance/INTEVIA/commit/92ddf54e) and [the README's licence section](README.md#licensing). The deed assigning the intellectual property to Open INTEVIA Ltd was executed on 30 November 2026.
+- CI runs in six parallel parts with a combining check, and no run may exceed an hour (target under 45 minutes); a test whose claim a use-case walk already covers goes on the use-case sheet instead of CI (TAR-7). At `b47064ff` (C1-629) the kept suite was rebalanced and duplicates removed. See [the verification guide](docs/verification/README.md), [7aa68881](https://github.com/alchemyofacceptance/INTEVIA/commit/7aa68881) and [b47064ff](https://github.com/alchemyofacceptance/INTEVIA/commit/b47064ffc15c2a10581185de3554b3bd5d60eadc).
 
 ### Security
 
