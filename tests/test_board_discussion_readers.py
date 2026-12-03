@@ -193,11 +193,15 @@ class BoardDiscussionReaderPageTests(TransactionTestCase):
                 markup = Markup(response.content.decode())
                 card, = markup.select("div", id="discussion-error")
                 self.assertEqual([n["text"] for n in markup.select("h1")], [f"Your {noun} could not be recorded."])
-                self.assertEqual([n["text"] for n in markup.select("p", within=card)], [
+                self.assertEqual([n["text"].strip() for n in markup.select("p", within=card)], [
                     reason, "This request recorded no new contribution.",
-                    "Reopen the page and check the current wording and available actions.",
+                    "Back to Topic" if target else "Back to Board discussion",
                     "If you need help, contact a Board Coordinator.",
                 ], "The authority refusal must preserve the effect, next action and nearest help.")
+                button, = markup.select("a", within=card, classes=("button", "secondary"))
+                expected_url = path(owner, board, thread) if target else reverse("board_discussion", args=(org, circle))
+                self.assertEqual(button["attrs"]["href"], expected_url,
+                                 "The reader must return to the released read without a submission.")
                 self.assertNotContains(response, 'name="command"', status_code=403)
         start_url = reverse("discussion_start_form", args=(org, circle))
         for address in (start_url, f"{start_url}?category={category}"):

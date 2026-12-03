@@ -271,6 +271,7 @@ class SettingsPresentationTests(SimpleTestCase):
                                  "A failed read must offer no change form or default state.")
 
     def test_failed_read_without_an_address_keeps_the_retry_as_text(self):
+        """An unaddressed settings failure may offer only the neutral organisation list."""
         from core.office_switch import failed_settings_read
 
         request = self.request()
@@ -279,8 +280,10 @@ class SettingsPresentationTests(SimpleTestCase):
         self.assertEqual(response.status_code, 503)
         page = Markup(response.content.decode())
         alert, = page.select("aside", role="alert")
-        self.assertIn("Try opening organisation settings again.", alert["text"])
-        self.assertFalse(page.select("a", within=alert), "Without an addressed organisation there is no retry target.")
+        button, = page.select("a", within=alert, classes=("button", "secondary"))
+        self.assertEqual((button["text"], button["attrs"]["href"]),
+                         ("Your organisations in INTEVIA", reverse("f0-organisation")),
+                         "An unaddressed failure must give no organisation-specific retry.")
 
     def test_other_methods_receive_the_landed_refusal(self):
         client = Client(enforce_csrf_checks=True)

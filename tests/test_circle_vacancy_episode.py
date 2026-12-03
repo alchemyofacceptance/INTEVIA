@@ -868,8 +868,8 @@ class CircleVacancyEpisodeTests(TransactionTestCase):
         self.assertEqual(commands.operating_status(**allowed), "WITHOUT_COORDINATOR")
         clock.advance_to(deadline + timedelta(days=1))
         stamp = deadline.astimezone(timezone.utc).strftime("%d %B %Y at %H:%M UTC").lstrip("0")
-        tail = (" Nothing changed and your place is kept. Ask an LO Coordinator to reseat the Circle. "
-                "The LO's Coordinators handle this.")
+        tail = (" Nothing changed and your place is kept. Ask an Organisation Coordinator to reseat the Circle. "
+                "The organisation’s Coordinators handle this.")
         for recorded in (False, True):
             if recorded:
                 record_due_pair(fixture, loss)
@@ -909,16 +909,16 @@ class CircleVacancyEpisodeTests(TransactionTestCase):
                 commands.recover_circle(**allowed, request_uuid=uuid4())
             self.assertEqual(str(no_issuer.exception),
                 f"You were not appointed. This Circle became dormant on {stamp} because it had no Coordinator, "
-                "and the LO currently has no Coordinator. Your place is kept. Follow the LO’s existing Coordinator "
-                "recovery process. Once in office, an LO Coordinator can take the Circle office or nominate a member who accepts.")
-            self.assertIn("the LO currently has no Coordinator", commands.operating_status_detail(**allowed)["message"])
+                "and the organisation currently has no Coordinator. Your place is kept. Follow the organisation’s existing Coordinator "
+                "recovery process. Once in office, an Organisation Coordinator can take the Circle office or nominate a member who accepts.")
+            self.assertIn("the organisation currently has no Coordinator", commands.operating_status_detail(**allowed)["message"])
             transaction.set_rollback(True)
         # A vacant office gives nobody the holder-only claim read. Check the
         # approved formatting independently without bypassing that authority test.
         for reserved, has_parent, next_step in (
                 (True, True, "[LINK PLACEHOLDER: Send to the Board]"),
-                (False, True, "Ask an LO Coordinator to reseat the Circle before the claim is tried again."),
-                (False, False, "Follow the LO’s existing Coordinator recovery process.")):
+                (False, True, "Ask an Organisation Coordinator to reseat the Circle before the claim is tried again."),
+                (False, False, "Follow the organisation’s existing Coordinator recovery process.")):
             wording = commands._expired_capacity_message(deadline, reserved, has_parent, claim=True)
             self.assertTrue(wording.startswith("You could not claim this work."))
             for part in (stamp, "This attempt left the work assignment unchanged.", next_step):

@@ -2,7 +2,7 @@
 {% load f0_ui %}
 {% block title %}Discussion submission | INTEVIA{% endblock %}
 {% block content %}
-{% if board_org %}
+{% if organisation and circle %}
   {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
   {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
   {% record_breadcrumb "Discussion submission" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
@@ -14,12 +14,13 @@
     <form method="post" class="discussion-actions">{% csrf_token %}<input type="hidden" name="vote_command" value="{{ review_again }}">
       {% include 'core/components/button.html' with type='submit' label=action variant='secondary' only %}
     </form>
-  {% elif vote_action_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=vote_action_url label=action variant='secondary' only %}</p>
-  {% elif edit_action_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=edit_action_url label=action variant='secondary' only %}</p>{% else %}<p>{{ action }}</p>{% endif %}
+  {% else %}
+    {% if instruction %}<p>{{ instruction }}</p>{% endif %}
+    <p class="next-action link-row">{% include 'core/components/button.html' with href=next_url label=action variant='secondary' only %}</p>
+  {% endif %}
   {% if due_status %}<p>{{ due_status }}</p>{% endif %}
-  <p>{{ help_text }}</p>
+  {% if help_text %}<p>{{ help_text }}</p>{% endif %}
 </div>
-{% if wording_url %}<p class="discussion-actions link-row">{% include 'core/components/button.html' with href=wording_url label='Review current wording' only %}</p>{% endif %}
 {% if correctable %}
   {% if topic %}{% include "core/components/reply_form.html" %}{% else %}{% include "core/components/start_topic_form.html" %}{% endif %}
 {% elif entered.title or entered.markdown %}<section class="record-section">
@@ -27,5 +28,14 @@
   {% if entered.title %}<p>{{ entered.title }}</p>{% endif %}
   {% if entered.markdown %}{{ entered.markdown|linebreaks }}{% endif %}
 </section>{% endif %}
-{% if board_org %}<p class="discussion-actions link-row">{% if topic.thread_uuid %}{% url 'discussion_topic' board_org board_circle topic.thread_uuid as topic_url %}{% include 'core/components/button.html' with href=topic_url variant='secondary' label='Back to Topic' only %}{% endif %}{% url 'board_discussion' board_org board_circle as back_url %}{% include 'core/components/button.html' with href=back_url variant='secondary' label='Back to Board discussion' only %}</p>{% endif %}
+{% if board_org and not in_card_board %}
+  <p class="discussion-actions link-row">
+    {% if topic.thread_uuid and not in_card_topic %}
+      {% url 'discussion_topic' board_org board_circle topic.thread_uuid as topic_url %}
+      {% include 'core/components/button.html' with href=topic_url variant='secondary' label='Back to Topic' only %}
+    {% endif %}
+    {% url 'board_discussion' board_org board_circle as back_url %}
+    {% include 'core/components/button.html' with href=back_url variant='secondary' label='Back to Board discussion' only %}
+  </p>
+{% endif %}
 {% endblock %}

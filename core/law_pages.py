@@ -1,6 +1,8 @@
 """Member law pages. Exact-version release precedes every display of law text."""
 
+import json
 import re
+from decimal import Decimal, InvalidOperation
 
 from core.office_journey import office_return
 from django.contrib.auth.decorators import login_required
@@ -16,6 +18,68 @@ from src.intevia.services.policy_provenance import board_publication
 # Match the two line-start locator forms in 0067, public.l_clauses.
 _LOCATOR = r"[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*"
 _MARKER = re.compile(rf"^[ \t]*(?:\[#({_LOCATOR})\]|§({_LOCATOR})(?=\s|$))[ \t]?", re.MULTILINE)
+
+
+def _distinct_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError
+    return obj
+
+
+def _version_words(source, parts):
+    # Only inspect words already released through the clause reader. A heading or
+    # a second provision prevents a complete-document interpretation.
+    source = source.replace("\r\n", "\n").replace("\r", "\n")
+    visible = [text.replace("\r\n", "\n").replace("\r", "\n")
+               for key, text in parts if key != "payment-result"]
+    decoder = json.JSONDecoder(parse_int=str, parse_float=str)
+    starts = ((text, match.start(1)) for text in visible
+              for match in re.finditer(r"(?m)^[ \t\ufeff]*([\[{])", text))
+    machine_start = re.compile(r'\{\s*"|\[\s*(?:[\[{"0-9-]|true\b|false\b|null\b)')
+    for text, start in starts:
+        try:
+            _, end = decoder.raw_decode(text, start)
+        except (RecursionError, OverflowError):
+            return False
+        except ValueError:
+            if machine_start.match(text, start):
+                return False
+            continue
+        # A numbered paragraph or checkbox can itself be a valid JSON prefix.
+        # Keep a standalone array, but do not treat a prose marker as a provision.
+        if (re.fullmatch(r"\[[ \t]*(?:[0-9]+[ \t]*)?\]", text[start:end])
+                and text.strip() != text[start:end]):
+            continue
+        break
+    else:
+        return None
+    if len(parts) != 1 or parts[0][0] is not None or visible[0] != source:
+        return False
+    try:
+        document = json.loads(source, object_pairs_hook=_distinct_fields, parse_int=Decimal, parse_float=Decimal)
+        if not isinstance(document, dict) or document.keys() != {"board_makeup"}:
+            return False
+        limits = document["board_makeup"]
+        if not isinstance(limits, dict) or not limits or limits.keys() - {"minimum", "maximum"}:
+            return False
+        for n in limits.values():
+            if (not isinstance(n, Decimal) or not n.is_finite() or n < 1
+                    or n.adjusted() > 1000 or n != n.to_integral_value()):
+                return False
+        low, high = limits.get("minimum"), limits.get("maximum")
+        if low and high and low > high:
+            return False
+        count = int(high or low)
+        trustees = "trustee" if count == 1 else "trustees"
+        if low == high:
+            return f"This version sets the Board size at {count} {trustees}."
+        if low and high:
+            return f"This version sets a minimum of {int(low)} and a maximum of {count} {trustees} for the Board."
+        bound = "minimum" if low else "maximum"
+        return f"This version sets a {bound} of {count} {trustees} for the Board."
+    except (ValueError, InvalidOperation, OverflowError, RecursionError):
+        return False
 
 
 def law_text_parts(content):
@@ -113,11 +177,12 @@ def law_version(request, org, binding, version_number):
     class_label = mark["display_class"] or mark["class_name"]
     named = mark["title"] != class_label or (heading == class_label and heading != mark["reference"])
     page_title = f'{class_label}: {mark["title"]}' if named else class_label
+    version_words = _version_words(row["content"], parts)
     return render(request, "core/organisation_law_version.html", {
         **entry, "office_return": office_return(request, org),
         "organisation": owner, "catalogue_domains": True, "mark": mark, "earlier": page["earlier"],
         "title": page_title, "version": row["version_number"],
         "is_current": page["status"] == "In force now", "status": page["status"],
         "current_version": page["current_version"], "adoption": adoption, "publication": publication,
-        "parts": parts,
+        "parts": parts, "version_words": version_words,
     })

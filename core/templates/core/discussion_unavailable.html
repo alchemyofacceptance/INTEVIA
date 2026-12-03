@@ -2,10 +2,5 @@
 {% block title %}Discussion unavailable | INTEVIA{% endblock %}
 {% block content %}
 <h1 class="page-title record-heading">Discussion unavailable</h1>
-<div class="notice refusal" role="alert">
-  <p>You tried to open a discussion that you are not authorised to view, or that does not exist. To protect privacy, INTEVIA does not say which. Nothing was changed.</p>
-  <p>If you think you should have access, contact an Organisation Coordinator.</p>
-</div>
-{% if back_organisation %}{% url 'organisation_home' back_organisation.organism_uuid as back_url %}{% with back_label="Back to "|add:back_organisation.full_name %}<p class="board-discussion-destination link-row">{% include 'core/components/button.html' with href=back_url variant='secondary' label=back_label only %}</p>{% endwith %}
-{% else %}{% url 'f0-organisation' as back_url %}<p class="board-discussion-destination link-row">{% include 'core/components/button.html' with href=back_url variant='secondary' label='Your organisations in INTEVIA' only %}</p>{% endif %}
+{% include "core/components/private_page.html" with back_organisation=back_organisation only %}
 {% endblock %}

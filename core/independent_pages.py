@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from core.cache import personal_response
-from core.discussion_forms import _envelope, issue_form
+from core.discussion_forms import _envelope, issue_form, reader_help
 from core.law_pages import _unavailable, policy_display_parts, split_policy_heading
 from core.policy_pages import FormInput, _draft_fields, _one, _speculative
 from core.policy_suggestions import _wording, refusal
@@ -50,6 +50,7 @@ def commands(request,row,org,circle,thread):
 @transaction.atomic
 def action(request,org,circle,thread,operation):
     back = reverse("discussion_topic",args=(org,circle,thread))
+    subject = "decision"
     try:
         scope = dict(credential=request.user,organism_uuid=org,circle_uuid=circle,thread_uuid=thread)
         if operation not in ("forward","copy","change") or (request.method!="POST" and operation!="change"):
@@ -58,6 +59,7 @@ def action(request,org,circle,thread,operation):
         row = independent.read(actor,board,thread)
         if not row or not row["eligible"]:
             raise discussion.DiscussionUnavailable()
+        subject = "Policy" if row["purpose"] == "POLICY" else "decision"
         if not row["is_current"]:
             raise policy_proposals.ProposalRefused("The Policy has changed. Open its current version to start a revision.")
         op = "independent_"+operation
@@ -95,13 +97,17 @@ def action(request,org,circle,thread,operation):
                 target = independent.suggest(**args,changed_words=words,affirm=_one(request.POST,"affirm")=="yes",
                                               from_law=ctx["from_law"])
             except (FormInput,policy_proposals.ProposalRefused) as exc:
-                ctx.update(review=token,error=str(exc))
+                ctx.update(review=token, help_text=reader_help(request, "Policy" if policy else "decision"))
+                if isinstance(exc, FormInput):
+                    ctx["error"] = str(exc)
+                else:
+                    ctx.update(proposal_refusal=str(exc), effect="This request recorded no Suggestion.")
                 return render(request,"core/bundle_edit.html",ctx,status=400)
         response = redirect("discussion_topic",org=org,circle=circle,thread=target)
         response.status_code=303
         return response
     except (policy_proposals.ProposalRefused,cq.CQRefused) as exc:
-        return refusal(request,back,str(exc),409,"This request recorded no new vote.")
+        return refusal(request,back,str(exc),409,"This request recorded no new vote.", subject=subject)
     except (discussion.DiscussionUnavailable,discussion.DiscussionRefused):
         return _unavailable(request)
     except DatabaseError:
@@ -112,6 +118,8 @@ def settlement_card(request, org, circle, thread, result, effect):
     if not effect:
         return None
     card = dict(effect)
+    if card.get("applied") is False:
+        card["help_text"] = reader_help(request, "Policy", {"board_org": org, "board_circle": circle})
     law = card.get("law")
     if law:
         card["law_url"] = reverse("organisation_law_version", args=(org, law["binding"], law["number"]))
@@ -135,7 +143,7 @@ def restart_payment(request, org, circle, thread, result):
     except (discussion.DiscussionUnavailable, discussion.DiscussionRefused, FormInput):
         return _unavailable(request)
     except policy_proposals.ProposalRefused as exc:
-        return refusal(request, back, str(exc), 409)
+        return refusal(request, back, str(exc), 409, subject="decision")
     except DatabaseError:
         return refusal(request, back, "The request could not be confirmed.", 503, "Check your Board discussion before trying again.")
     response = redirect("discussion_topic", org=org, circle=circle, thread=child)

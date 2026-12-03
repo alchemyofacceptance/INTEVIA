@@ -16,11 +16,21 @@ from src.intevia.services import timed_events as te
 
 
 def _one(alias, sql, params):
+    """Return the first row of sql on alias as a dict, or None.
+
+    The dict is keyed by column name, as te._rows builds it.
+    """
     rows = te._rows(alias, sql, params)
     return rows[0] if rows else None
 
 
 def _answer(changed, effect):
+    """Turn the writer's return and the found effect into Opening.
+
+    No effect: NOT_DUE, whatever changed says. With an effect:
+    OPENED if changed is true, else FOUND_DONE; both pass the
+    effect row's effect column as effect_ref.
+    """
     if effect is None:
         return te.Opening(te.NOT_DUE)
     return te.Opening(te.OPENED if changed else te.FOUND_DONE, effect_ref=effect["effect"])

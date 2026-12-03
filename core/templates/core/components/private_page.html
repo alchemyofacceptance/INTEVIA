@@ -1,0 +1,13 @@
+<div class="notice refusal" role="alert">
+  <p>INTEVIA could not open this page. To protect privacy, INTEVIA does not say whether the page exists or who can read it. Opening this page changed nothing.</p>
+  {% if back_organisation %}
+    {% url 'organisation_home' back_organisation.organism_uuid as back_url %}
+    {% with back_label="Back to "|add:back_organisation.full_name %}
+      <p class="next-action link-row">{% include 'core/components/button.html' with href=back_url variant='secondary' label=back_label only %}</p>
+    {% endwith %}
+  {% else %}
+    {% url 'f0-organisation' as back_url %}
+    <p class="next-action link-row">{% include 'core/components/button.html' with href=back_url variant='secondary' label='Your organisations in INTEVIA' only %}</p>
+  {% endif %}
+  <p>If you think you should have access, contact an Organisation Coordinator.</p>
+</div>

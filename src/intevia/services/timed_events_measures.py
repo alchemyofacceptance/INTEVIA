@@ -53,6 +53,11 @@ def _technology_circle(alias, root, at):
 
 
 def _dicts(cursor):
+    """Return the cursor's remaining rows as dicts by column.
+
+    zip is strict: a row whose length differs from the columns
+    raises ValueError.
+    """
     names = [column[0] for column in cursor.description]
     return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
 
@@ -73,6 +78,23 @@ def read(*, credential, alias="default"):
 
 
 def _read(credential, alias):
+    """Read cross-organisation measures for the Technology Circle.
+
+    Find the platform root. Inside command_context's transaction,
+    lock and check the actor, require active membership, resolve
+    the qualified root's Technology Circle and require a current
+    place through circle_place_at at the context time. Each check
+    that fails raises CircleAccessRefused, before any
+    cross-organisation measures are read.
+
+    Return sampled_at (the context time) with four query results.
+    consumers gives per-consumer counts, sums and timing maxima.
+    pace_rows_by_last_failure counts rows that have a failure
+    class, by class and code. skips_lower_bound holds the meter
+    counters, each summed and 0 when there are none. receipts
+    gives counts and max/mean lateness (intervals) by consumer,
+    purpose and outcome. The four reads can see different states.
+    """
     root = models.LivingOrganism.objects.using(alias).filter(platform_root=True).first()
     if root is None:
         circles.unavailable()

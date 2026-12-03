@@ -28,9 +28,12 @@ def assert_security_refusal(test, response, effect):
     test.assertEqual([h["text"] for h in page.select("h1")], ["The form could not be submitted."],
                      "The refusal must be INTEVIA's own page, not the generic security error.")
     alert, = page.select("div", role="alert")
-    lines = [p["text"] for p in page.select("p", within=alert)]
+    button, = page.select("a", within=alert, classes=("button", "secondary"))
+    test.assertEqual(button["attrs"]["href"], reverse("f0-organisation"),
+                     "A failed security check must not derive a private read from the submitted address.")
+    lines = [p["text"].strip() for p in page.select("p", within=alert)]
     test.assertEqual(lines, ["The form's security check did not pass.", effect,
-                             "Reopen the page and check the current wording and available actions.",
+                             "Your organisations in INTEVIA",
                              "If you need help, contact an Organisation Coordinator."],
                      "The refusal must give its reason, what happened, what to do next and who can help.")
 
@@ -67,7 +70,7 @@ class BallotPageTests(TransactionTestCase):
         return case.scope | {"credential": person.credential}
 
     def test_b8b_01_a_member_answers_in_two_steps_and_sees_only_their_own_answer(self):
-        """Rulings 1, 2 and 4. Button, then form; one recorded answer; the status counts it."""
+        """Rulings 1, 2 and 4. Only a valid submission records an answer. A refused form exposes no private link."""
         case = open_board_vote()
         founder, coordinator, trustee = case.people
         client = signed_in(trustee)
@@ -193,11 +196,12 @@ class BallotPageTests(TransactionTestCase):
         page = Markup(refused.content.decode())
         self.assertEqual([h["text"] for h in page.select("h1")], ["Your answer could not be recorded."])
         alert, = page.select("div", role="alert")
-        self.assertEqual([p["text"] for p in page.select("p", within=alert)], [
+        self.assertEqual([p["text"].strip() for p in page.select("p", within=alert)], [
             "This vote has closed, or a new vote has replaced the one this form was for.",
             "This request recorded no answer.",
             "Go back to the Topic to see where the vote stands. If a new vote has opened, you can answer it there.",
-            "If you need help, contact a Board Coordinator.",
+            "Back to Topic",
+            "If you need help, contact an Organisation Coordinator.",
         ], "The refusal must say why, that nothing was recorded, what to do next and who can help.")
         self.assertTrue([a for a in page.select("a") if a["text"].strip() == "Back to Topic"],
                         "The refusal must offer the way back to the Topic.")

@@ -16,11 +16,13 @@
 {% else %}<p>A vote For agrees to both parts.</p>{% endif %}{% endif %}
 <form class="discussion-form contributors-form" id="policy-form" method="post">{% csrf_token %}
 <input type="hidden" name="review" value="{{ review }}">
-{% if error %}<p class="notice refusal" role="alert">{{ error }}</p>{% endif %}
-{% if not bundle %}<label>Suggestion title (visible in the Board discussion)<input name="title" maxlength="90" value="{{ title }}" required></label>{% endif %}
+{% if error %}
+  {% include "core/components/policy_form_error.html" with correction=True effect=effect|default:"This request saved no changes." %}
+{% endif %}
+{% if not bundle %}<label>Suggestion title (visible in the Board discussion)<input{% if error %} id="correction-fields"{% endif %} name="title" maxlength="90" value="{{ title }}" required></label>{% endif %}
 <fieldset><legend>Proposed wording</legend>{% for field in fields %}
 <label><span{% if fields|length == 1 %} class="sr-only"{% endif %}>{% if field.key %}Clause “{{ field.key }}”{% else %}Wording{% endif %}</span>
-<textarea name="{{ field.name }}" rows="4"{% if field.required %} required{% endif %}>{{ field.value }}</textarea></label>{% endfor %}</fieldset>
+<textarea{% if error and bundle and forloop.first %} id="correction-fields"{% endif %} name="{{ field.name }}" rows="4"{% if field.required %} required{% endif %}>{{ field.value }}</textarea></label>{% endfor %}</fieldset>
 <h2 class="record-heading contributors-heading">Contributors</h2>{% include "core/components/policy_authors.html" with authors=authors number=number only %}
 <div class="policy-declaration"><label><input type="checkbox" name="affirm" value="yes" required> <span>{{ declaration }}</span></label></div>
 {% if confirm_discard %}<div class="notice"><p>Discard your wording and choose another Policy?</p>

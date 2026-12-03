@@ -76,7 +76,11 @@ class EditPageSupport:
         self.assertEqual((heading["text"].strip(), lines[:3]),
                          ("Your edit could not be saved.", [why, "This request recorded no new version.", action]),
                          "The refusal must say what happened, why, that nothing was recorded and what to do next.")
-        self.assertTrue(len(lines) == 4 and lines[3].startswith(HELP_START), "The refusal must end with where to get help.")
+        link, = page.select("a", within=notice, classes=("button", "secondary"))
+        self.assertEqual((lines[3], link["attrs"]["href"]), ("Back to Topic", self.url),
+                         "A refused edit must return to the independently admitted Topic.")
+        self.assertTrue(len(lines) == 5 and lines[4].startswith((HELP_START, "If you have a question about this decision,")),
+                        "The refusal must end with help for the subject of the refusal.")
 
     def byline(self, client, post):
         page = Markup(client.get(self.url).content.decode())
@@ -378,6 +382,7 @@ class EditPageShellTests(SimpleTestCase):
         assert_private(self, response)
 
     def test_other_discussion_refusals_keep_their_plain_action(self):
+        """An early reply or edit refusal cannot derive a private destination from an unadmitted address."""
         from django.test import RequestFactory
         from django.urls import resolve
         from core.discussion_forms import refusal
@@ -394,7 +399,10 @@ class EditPageShellTests(SimpleTestCase):
                 response = refusal(request, code)
                 page = Markup(response.content.decode())
                 alert, = page.select("div", classes=("notice", "refusal"), role="alert")
-                self.assertFalse(page.select("a", within=alert), "Other refusals must keep their action as text.")
+                link, = page.select("a", within=alert, classes=("button", "secondary"))
+                self.assertEqual((link["text"], link["attrs"]["href"]),
+                                 ("Your organisations in INTEVIA", reverse("f0-organisation")),
+                                 "Without an admitted Topic these refusals must disclose no private destination.")
                 self.assertEqual(len(page.select("p", within=alert)), 4)
 
     def test_pc1_01_the_edit_form_and_its_refusal_keep_the_intevia_tab_and_the_domain_row(self):

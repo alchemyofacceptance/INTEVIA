@@ -367,9 +367,9 @@ def _expired_recovery_message(episode, parent_available):
               else f"This Circle's recovery period ended at {when}")
     if parent_available:
         return (f"You were not appointed. {reason}. Nothing changed and your place is kept. "
-                "Ask an LO Coordinator to reseat the Circle. The LO's Coordinators handle this.")
-    return (f"You were not appointed. {reason}, and the LO currently has no Coordinator. Your place is kept. "
-            "Follow the LO’s existing Coordinator recovery process. Once in office, an LO Coordinator can take "
+                "Ask an Organisation Coordinator to reseat the Circle. The organisation’s Coordinators handle this.")
+    return (f"You were not appointed. {reason}, and the organisation currently has no Coordinator. Your place is kept. "
+            "Follow the organisation’s existing Coordinator recovery process. Once in office, an Organisation Coordinator can take "
             "the Circle office or nominate a member who accepts.")
 
 
@@ -386,11 +386,11 @@ def _expired_capacity_message(deadline, reserved, parent_available, *, claim):
                     "To tell the Board, review and send this notice: [LINK PLACEHOLDER: Send to the Board].")
         if parent_available:
             return (f"{start} The Circle’s recovery period ended at {when} without a Coordinator. {effect} "
-                    "Ask an LO Coordinator to reseat the Circle before the claim is tried again. "
-                    "The LO’s Coordinators handle ordinary Circle reseating.")
-        return (f"{start} The Circle’s recovery period ended at {when}, and the LO currently has no Coordinator. "
-                f"{effect} Follow the LO’s existing Coordinator recovery process. "
-                "The LO Coordinator who takes office can arrange the Circle’s reseating.")
+                    "Ask an Organisation Coordinator to reseat the Circle before the claim is tried again. "
+                    "The organisation’s Coordinators handle ordinary Circle reseating.")
+        return (f"{start} The Circle’s recovery period ended at {when}, and the organisation currently has no Coordinator. "
+                f"{effect} Follow the organisation’s existing Coordinator recovery process. "
+                "The Organisation Coordinator who takes office can arrange the Circle’s reseating.")
     if reserved:
         return ("This committee’s Circle is dormant. "
                 f"Its recovery period ended at {when} without a chair. "
@@ -399,11 +399,11 @@ def _expired_capacity_message(deadline, reserved, parent_available, *, claim):
                 "To tell the Board, review and send this notice: [LINK PLACEHOLDER: Send to the Board].")
     if parent_available:
         return (f"This Circle is dormant. Its recovery period ended at {when} without a Coordinator. "
-                "The Circle’s active powers are unavailable. Ask an LO Coordinator about reseating. "
-                "An effective LO Coordinator can take the office or nominate a Circle member who accepts.")
-    return (f"This Circle is dormant. Its recovery period ended at {when}, and the LO currently has no Coordinator. "
-            "The Circle’s active powers are unavailable. Follow the LO’s existing Coordinator recovery process. "
-            "The LO Coordinator who takes office can arrange the Circle’s reseating.")
+                "The Circle’s active powers are unavailable. Ask an Organisation Coordinator about reseating. "
+                "An effective Organisation Coordinator can take the office or nominate a Circle member who accepts.")
+    return (f"This Circle is dormant. Its recovery period ended at {when}, and the organisation currently has no Coordinator. "
+            "The Circle’s active powers are unavailable. Follow the organisation’s existing Coordinator recovery process. "
+            "The Organisation Coordinator who takes office can arrange the Circle’s reseating.")
 
 
 def _chair_reserved(alias, circle, at):
@@ -490,7 +490,7 @@ def recover_circle(*, credential, organism_uuid, circle_uuid, request_uuid, alia
                     if occupied:
                         raise CircleAccessRefused("This request did not fill the Circle office. The Circle already has a Coordinator. "
                                                   "The existing appointment stands. Check the Circle’s current office record. "
-                                                  "The LO Coordinator handling this request can check the result.")
+                                                  "The Organisation Coordinator handling this request can check the result.")
                 unavailable()
             if not authority:
                 raise CircleAccessRefused(_expired_recovery_message(episode, _has_lo_coordinator(alias, lo, at)))
@@ -499,7 +499,7 @@ def recover_circle(*, credential, organism_uuid, circle_uuid, request_uuid, alia
                 if not cursor.fetchone()[0]:
                     unavailable()
         if not direct and not authority:
-            raise CircleAccessRefused("This volunteer appointment needs a governed CQ vote.")
+            raise CircleAccessRefused("This volunteer appointment needs a governed vote.")
         if current:
             place = models.CircleParticipation.objects.using(alias).get(pk=current[0])
         else:
@@ -827,17 +827,17 @@ _BOARD_MAKEUP_REFUSALS = {
     "CIRCLE_G4_MAKEUP_MISSING": (
         "GOVERNANCE could not be activated. No local Article, Bylaw or Policy in force states the Board’s minimum "
         "number of trustees. The Board remains inactive. State the minimum in the constitution, a Bylaw or a Policy, "
-        "with the maximum if one applies. Ask the LO Coordinator(s) to arrange adoption and try again."
+        "with the maximum if one applies. Ask an Organisation Coordinator to arrange adoption and try again."
     ),
     "CIRCLE_G4_MAKEUP_INVALID": (
         "GOVERNANCE could not be activated. The Board makeup provisions do not give a consistent, supported range "
         "of whole trustee numbers. The Board remains inactive. Check the minimum and any maximum in the governing "
-        "law. The LO Coordinator(s) can put a correction to the body that holds authority."
+        "law. An Organisation Coordinator can put a correction to the body that holds authority."
     ),
     "CIRCLE_G4_GOVERNANCE_SEATS": (
         "GOVERNANCE could not be activated. The eligible trustees in distinct constitutional seats do not meet "
         "the Board size stated in the governing law. The Board remains inactive. Check the seated trustees against "
-        "that provision and try again. The LO Coordinator(s) can help with the seat records."
+        "that provision and try again. An Organisation Coordinator can help with the seat records."
     ),
 }
 

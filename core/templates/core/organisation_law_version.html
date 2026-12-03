@@ -11,7 +11,14 @@
 <aside class="notice"><p>This is an earlier version. {% url 'organisation_law_version' organisation.organism_uuid current_version.binding current_version.version_number as target %}<a href="{% office_onward target office_return %}">Current version: Version {{ current_version.version_number }}</a></p></aside>
 {% endif %}
 <article class="card office-provision">
+  {% if version_words %}
+    <p>{{ version_words }}</p>
+    <details><summary>Show recorded wording</summary>
+  {% elif version_words == False %}
+    <p>INTEVIA cannot show all of this law in plain words. Read the recorded wording below.</p>
+  {% endif %}
   {% include "core/components/law_text.html" with parts=parts linkable_clauses=True office_return=office_return only %}
+  {% if version_words %}</details>{% endif %}
   {% include "core/components/board_publication.html" with publication=publication office_return=office_return only %}
   {% include "core/components/adoption_record.html" with adoption=adoption office_return=office_return only %}
 </article>

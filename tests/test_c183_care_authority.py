@@ -145,6 +145,7 @@ class CareAuthorityTests(TransactionTestCase):
                          "The system account must have no membership after refusal.")
 
     def test_membership_open_explains_the_system_account_refusal(self):
+        """An attempt to admit the system account remains denied and gives the authorised membership explanation."""
         owner, founder = laws.ordinary_birth()
         system = care_account()
         stamp = support.database_now()
@@ -165,5 +166,5 @@ class CareAuthorityTests(TransactionTestCase):
         self.assertEqual(refusal, ("DENIED",
                          "Membership could not be opened. CARE is INTEVIA's system account. "
                          "No membership was created. Choose the person who is joining. "
-                         "If you need help, contact the Organisation Coordinator."),
+                         "If you need help, contact an Organisation Coordinator."),
                          "The member must see the failed action, reason, outcome, next step and help.")

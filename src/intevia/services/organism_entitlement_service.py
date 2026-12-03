@@ -125,9 +125,8 @@ _ENTITLEMENT_REFUSAL_MESSAGES = {
         "Your organism already has beta access. Nothing has changed."
     ),
     S015AuthorityRefusalCode.SE_OPT_IN_NEEDS_CQ: (
-        "Under your organism's rules, opting into beta access after Birthing requires "
-        "collective approval through CQ. That process is not yet available for your "
-        "organism. Nothing has changed."
+        "Your organisation’s rules require a vote to join the beta after Birthing. That vote is "
+        "unavailable for your organisation. Nothing has changed."
     ),
     S015AuthorityRefusalCode.SE_OFFER_CLOSED: (
         "The beta offer is no longer open to your organism. Nothing has changed. "
@@ -610,9 +609,8 @@ _ADMITTED_REFUSAL_TEMPLATES = {
     ),
 }
 _OPT_IN_NEEDS_CQ_ADMITTED_TEMPLATE = (
-    "Under your organism's rules, opting into beta access after Birthing requires "
-    "collective approval through CQ. That process is not yet available for your "
-    "organism. " + _TAIL_REFUSAL_RECORDED
+    "Your organisation’s rules require a vote to join the beta after Birthing. That vote is "
+    "unavailable for your organisation. " + _TAIL_REFUSAL_RECORDED
 )
 _ENTITLEMENT_GUARD_FAILURE_ADMITTED_TEMPLATE = (
     "Beta access could not be activated because the system could not confirm "

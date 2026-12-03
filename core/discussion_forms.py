@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 from django.contrib.auth.decorators import login_required
 from django.core import signing
-from django.db import DatabaseError, IntegrityError
+from django.db import DatabaseError, IntegrityError, InterfaceError
 from django.db.transaction import atomic
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
@@ -25,6 +25,69 @@ def help_line(context):
         return "If you need help, contact an Organisation Coordinator."
     article = "an" if label[0].lower() in "aeiou" else "a"
     return f"If you need help, contact {article} {label} Coordinator."
+
+
+def _occupied(user, org, circle, *, chair):
+    if getattr(user, "pk", None) is None or org is None:
+        return False
+    try:
+        with atomic():
+            actor, owner, cut, state = member_navigation._admitted_scope(user, org)
+            rows = discussion._rows("""
+                SELECT c.id, c.circle_uuid
+                FROM public.core_circle c
+                WHERE c.id = public.cq3_board(%s, %s, %s)
+            """, [owner, cut, cut])
+            if len(rows) != 1 or (circle is not None and rows[0]["circle_uuid"] != circle):
+                return False
+            board = rows[0]["id"]
+            if state == "PROBATIONARY" and board not in member_navigation._probation_destinations(owner, actor.pk, cut):
+                return False
+            if chair:
+                return discussion._rows(
+                    "SELECT public.cmt_board_chair(%s, %s, %s) IS NOT NULL AS present",
+                    [owner, cut, cut])[0]["present"]
+            return discussion._rows(
+                "SELECT EXISTS (SELECT 1 FROM public.circle_holders(%s, %s, %s)) AS present",
+                [board, cut, cut])[0]["present"]
+    except (member_navigation.NavigationUnavailable, DatabaseError, InterfaceError):
+        return False
+
+
+def reader_help(request, subject, context=None):
+    if context is None:
+        match = getattr(request, "resolver_match", None)
+        scope = match.kwargs if match else {}
+        org, circle = scope.get("org"), scope.get("circle")
+    else:
+        org, circle = context.get("board_org"), context.get("board_circle")
+    if subject == "access":
+        row = (context or {}).get("circle") or {}
+        if circle and row.get("circle_uuid") == circle and _occupied(request.user, org, circle, chair=False):
+            return help_line(context)
+    elif subject in ("Policy", "decision") and _occupied(request.user, org, circle, chair=True):
+        return f"If you have a question about this {subject}, contact the Board Chair."
+    return help_line({})
+
+
+_PARTICIPATION = {
+    "CQ_RESTRICTED", "CQ_PROBATION", "CQ_PROBATION_VOTE", "CQ_ELECTORATE", "CQ_CONFIRM_ELIGIBLE",
+    "CQ_SAT_OUT", "CQ_CONFLICTED", "CQ_INITIATOR", "CQ_PREPARE_OFFICE", "CQ_PREPARE_SUGGESTION",
+    "CQ_CLARITY_OFFICE", "CQ_FINISH_OFFICE", "CQ_WITHDRAW_AUTHOR", "DISC_POST_AUTHORITY",
+    "publication_authority", "CQ_FULL_AUDIENCE",
+}
+
+
+def _next_read(context, check):
+    org, circle = context.get("board_org"), context.get("board_circle")
+    thread = (context.get("topic") or {}).get("thread_uuid")
+    if org and circle:
+        if thread:
+            return reverse("discussion_topic", args=(org, circle, thread)), "Check the Topic" if check else "Back to Topic"
+        return reverse("board_discussion", args=(org, circle)), "Check the Board discussion" if check else "Back to Board discussion"
+    return reverse("f0-organisation"), "Your organisations in INTEVIA"
+
+
 REASONS = {
     "clarity_changed": (409, "The Clarity window or the wording has changed since you opened this form."),
     "conflict_basis": (400, "Give the reason for your conflict of interest in your own words."),
@@ -202,7 +265,7 @@ def refusal(request, code, context=None, entered=None, swept=False):
             if code == "CQ_PREPARE_SUGGESTION" and context.get("governance_board"):
                 why = "Only the author or the current Board Chair can mark this Suggestion as prepared."
         effect = "This request recorded no new vote action." if vote else "This request recorded no new contribution."
-        action = "Reopen the page and check the current wording and available actions."
+        action = None
         if answer:
             effect = "This request recorded no answer."
             action = ANSWER_ACTIONS.get(code, action)
@@ -243,16 +306,10 @@ def refusal(request, code, context=None, entered=None, swept=False):
     if code == "csrf" and request.method == "POST" and match and match.url_name == "discussion_edit":
         route = match.kwargs
         context["edit_action_url"] = reverse("discussion_topic", args=(route["org"], route["circle"], route["thread"]))
-    if match and match.url_name == "discussion_put_forward":
-        topic_url = reverse("discussion_topic", kwargs={name: match.kwargs[name] for name in ("org", "circle", "thread")})
-        context["vote_action_url"] = topic_url + "#vote"
-        if not context.get("circle"):
-            context["circle"] = {"short_label": "Board"}
+    if match and match.url_name == "discussion_put_forward" and context.get("topic"):
+        context["vote_action_url"] = _next_read(context, False)[0] + "#vote"
         if code == "unknown":
             why = "The cause is unknown."
-            if "policy_vote_intent" in context and not context.get("policy_vote_writing"):
-                title, why = "The page could not be shown.", "The record could not be read just now."
-                effect, action = "This request started no vote.", "Back to Topic"
         elif context.get("policy_vote_intent") == "adopt" and code in ("adoption_changed", "CQ_ATTACHMENT"):
             title = "The adoption could not be put to a vote."
             why = "The published wording or the law it would replace has changed."
@@ -276,7 +333,54 @@ def refusal(request, code, context=None, entered=None, swept=False):
             why = ("This Board cannot decide adoption of this Policy." if context.get("policy_vote_intent") == "adopt"
                    else "This Board cannot decide publication of this Policy.")
             action = "Back to Topic"
-    context.update(title=title, why=why, effect=effect, action=action, help_text=help_line(context), entered=entered or {})
+    policy_read_failed = (code == "unknown" and "policy_vote_intent" in context
+                          and "policy_vote_writing" not in context)
+    if policy_read_failed:
+        title, why = "The page could not be shown.", "The record could not be read just now."
+        effect, action = "This request started no vote.", "Back to Topic" if context.get("topic") else None
+    subject = "access"
+    if edit and code in ("CQ_VOTE_LOCKED", "CQ_LOCKED", "CQ_WINDOW_LOCKED", "CQ_EDIT_DUE",
+                         "CQ_CLOSED_LOCKED", "edit_wording_ended"):
+        subject = "decision"
+    if vote and code not in _PARTICIPATION:
+        subject = "Policy" if context.get("policy_vote_intent") in ("adopt", "publish") else "decision"
+    if code in ("unknown", "method", "csrf", "form", "preview", "edit_wording_unread"):
+        subject = None
+    uncertain = code == "unknown" or swept
+    destination, label = _next_read(context, uncertain)
+    context["in_card_topic"] = bool(context.get("topic"))
+    context["in_card_board"] = not context.get("topic")
+    instruction = None
+    if policy_read_failed and not context.get("topic"):
+        destination, label = _next_read({}, False)
+    elif context.get("review_again"):
+        label = action or "Review the version"
+        context["in_card_topic"] = False
+    elif context.get("wording_url"):
+        destination, label = context["wording_url"], "Review current wording"
+        instruction = action
+    elif context.get("correctable"):
+        destination = "#discussion-form"
+        label = "Review the Topic" if code == "office_type" else "Correct the form"
+        instruction = action if code == "office_type" else None
+        context["in_card_topic"] = context["in_card_board"] = False
+    elif uncertain:
+        if context.get("vote_action_url"):
+            destination = context["vote_action_url"]
+        if action == "Back to Topic":
+            label = action
+        else:
+            instruction = action
+    elif context.get("edit_action_url"):
+        destination, label = context["edit_action_url"], action
+    elif context.get("vote_action_url") and action and action != "Review the version":
+        destination, label = context["vote_action_url"], action
+        context["in_card_topic"] = label != "Review the current Policy"
+    elif action and action != "Review the version" and context.get("topic"):
+        instruction = action
+    context.update(title=title, why=why, effect=effect, action=label, next_url=destination,
+                   instruction=instruction, entered=entered or {},
+                   help_text=None if context.get("due_contact") else reader_help(request, subject, context))
     response = render(request, "core/discussion_refusal.html", context, status=status)
     if code == "method":
         response["Allow"] = "POST"

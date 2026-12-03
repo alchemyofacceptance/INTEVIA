@@ -12,6 +12,14 @@ from src.intevia.services import discussion, office_record
 
 @dataclass(frozen=True)
 class OfficeSourceAddress:
+    """Identify an office history entry by four coordinates.
+
+    organism_uuid and office_definition_uuid locate the office;
+    kind names the source; key is the row's ilc_link UUID. A
+    frozen dataclass compared on all four fields. Construction
+    checks none of them and grants no access: each read decides
+    access again.
+    """
     organism_uuid: UUID
     office_definition_uuid: UUID
     kind: str
@@ -71,6 +79,12 @@ _OFFICE_KINDS = frozenset(_NATIVE_SOURCES) | {"publication"}
 
 
 def address_for_row(organism_uuid, office_definition_uuid, row):
+    """Return the OfficeSourceAddress of an office history row.
+
+    None when the row's kind is not an office kind or its
+    ilc_link is not a UUID. Nothing is read and no access is
+    checked.
+    """
     key = row["ilc_link"]
     if row["kind"] in _OFFICE_KINDS and isinstance(key, UUID):
         return OfficeSourceAddress(organism_uuid, office_definition_uuid, row["kind"], key)
@@ -78,6 +92,22 @@ def address_for_row(organism_uuid, office_definition_uuid, row):
 
 
 def _native_rows(kind, coordinates):
+    """Read one kind's native lineage rows in one query.
+
+    coordinates are (owner id, source UUID, event UUID) triples;
+    an empty list returns [] before the kind is looked up. Each
+    triple is joined to its kind's native source in
+    _NATIVE_SOURCES (the adoption, CARE observation pair, Board
+    settlement, opening Topic post or assistance act), keeping
+    rows whose event UUID is the key. A row carries
+    source_owner, source_key, lineage_reference and event_uuid,
+    plus the kind's own fields; for care_observation,
+    care_entered and legacy_enterer.
+
+    It checks no access and rejects nothing; the callers apply
+    their own tests to the rows. A kind with no native source
+    (publication) raises KeyError.
+    """
     if not coordinates:
         return []
     owners, sources, keys = zip(*coordinates)
@@ -90,6 +120,34 @@ def _native_rows(kind, coordinates):
 
 
 def attach_entry_addresses(credential, org, page, owner_id):
+    """Give admitted history rows their ILC address, in place.
+
+    page is the reader's office page; nothing is returned. A row
+    is skipped without a mappable address. A publication gets
+    its address when it has a law address or a publication
+    result. Other kinds need their own gate first: a setting
+    change, the organisation setting read (made once;
+    SettingRefused makes those rows ineligible); a decision, its
+    (ilc_link, source link) among the page's (result_uuid,
+    result_link) pairs; a CARE observation, ilc_available True;
+    a law adoption with a provision on the page, a version
+    match, no withheld act and a known owner for its adopting
+    body (the given owner_id locally, else that body's
+    organisation row); a history-only law adoption, a law
+    address. A Topic has no gate.
+
+    Then one _native_rows query per kind: native rows with a
+    null lineage_reference (and, for CARE, rows neither
+    CARE-entered nor with a legacy enterer) are discarded, and
+    exactly one remaining match sets ilc_address. If two history
+    rows share a coordinate, only the last can get it. Last,
+    summary-only rows (CARE Off) without an address are dropped
+    from page["history"].
+
+    An address offers the entry; opening it decides what is
+    released, which may be only a known view (see
+    _adoption_source).
+    """
     office = page["office"]["requested_definition"]
     provisions = {(p["binding"], p["adoption_record"]): p for p in page["provisions"]}
     issuers = {p["adopting_body"] for p in provisions.values() if p["adopting_body"] != org}
@@ -151,6 +209,12 @@ def attach_entry_addresses(credential, org, page, owner_id):
 
 
 def _stored_reference(owner_id, event_uuid):
+    """Return the lineage reference stored on an event.
+
+    The LivingOrganismEvent of owner_id with event_uuid gives
+    its lineage_reference. None both when there is no such event
+    and when its reference is null. No access is checked.
+    """
     return models.LivingOrganismEvent.objects.filter(
         living_organism_id=owner_id, event_uuid=event_uuid,
     ).values_list("lineage_reference", flat=True).first()
@@ -159,6 +223,18 @@ def _stored_reference(owner_id, event_uuid):
 def lock_adoption_owners(actor, org, key):
     # An inherited reference can require two registered locks. Acquire them together
     # after the identity lock. The candidate coordinates below grant no disclosure.
+    """Take the two locks an inherited adoption read needs.
+
+    If key names a platform-scope binding of the platform root
+    (or that binding's adoption event), and actor is in an
+    admitted member state (_MEMBER_STATES) of org, a different
+    organisation, at the statement clock: lock org and the root
+    together with s015_lock_organisms, in UUID order. Otherwise
+    nothing is locked. Returns None.
+
+    Called after the identity lock and before the reader's scope
+    lock. A match grants no right to see the issuer's record.
+    """
     rows = discussion._rows("""
         SELECT issuer.organism_id
           FROM public.core_organismlawbinding b
@@ -174,6 +250,38 @@ def lock_adoption_owners(actor, org, key):
 
 @transaction.atomic
 def resolve_office_source(*, credential, address):
+    """Resolve an office address to its source.
+
+    One transaction. None for a wrong address type or kind, or a
+    non-UUID organisation, office or key; when the actor lookup,
+    the scope lock or office access refuses credential
+    (SettingRefused); or when no row of the reader's office
+    history (with adoption facts; for a CARE observation, that
+    observation's history) maps to this address. For
+    law_adoption, lock_adoption_owners runs before the scope
+    lock.
+
+    Otherwise a dict with address, owner_id, row and a state. A
+    publication is known ("Policy publication") with no law
+    link, no publication result and no provision linking it with
+    a version link; else released. A law adoption goes to
+    _adoption_source. A decision whose result UUID is not among
+    the page's decisions is unproved; a found decision's row
+    copy gains its result and law links (and, for a standing
+    adoption with a law link, adopted_version, the version
+    number), then it is proved like the other kinds.
+
+    Decision, Topic, CARE observation and setting change:
+    unproved (with null event_uuid and lineage_reference) unless
+    exactly one native row matches the row's link and
+    _stored_reference finds its reference; a CARE observation is
+    also unproved, without event fields, unless CARE-entered or
+    legacy-entered, and otherwise carries the page's enabled
+    flag; a setting change is known ("CARE assistance setting
+    change") if the organisation setting read is refused. Else
+    released, with the native fields and the reference. Other
+    errors propagate.
+    """
     if not isinstance(address, OfficeSourceAddress) or address.kind not in _OFFICE_KINDS:
         return None
     org, office = address.organism_uuid, address.office_definition_uuid
@@ -233,6 +341,38 @@ def resolve_office_source(*, credential, address):
 
 
 def _adoption_source(credential, admitted, page):
+    """Decide what an admitted law adoption entry may show.
+
+    The page's provision with this binding and act, if any,
+    gives the kind ("<tier> adoption", else "Policy adoption")
+    and the issuer (its adopting body, else org). In order:
+
+    Unproved: an issuer other than org with no organisation row
+    or no provision version link; not exactly one native
+    adoption event matching the key (read under the issuer's
+    id); no stored reference. Known: a local provision without a
+    version link; a version address missing or not (org,
+    binding). Unproved: the reader's read of that version number
+    differs from the native record in binding, act, version id,
+    resource or issuer (or, with a provision, library
+    reference); an inherited law not marked inherited.
+
+    For an inherited law the known result gains issuer_name
+    (INTEVIA for the platform root, else its name at the law's
+    in-force time) and the local version address, and is
+    returned when the issuer's own read raises
+    LawReadUnavailable or differs; otherwise the issuer's law
+    and its adoption disclosure are used from here. A local law
+    takes its facts from the provision, else the row's
+    attribution.
+
+    Known, with the act (binding, version, result address), for
+    a CQ_GOVERNANCE_CIRCLE law without its exact Board effect,
+    local or inherited. Otherwise released: the act with body,
+    route, publication and coordinator flag, the event key, its
+    reference, the issuer's owner id and issuer_name (None
+    locally). The local law read's refusal propagates.
+    """
     address, row = admitted["address"], admitted["row"]
     org, binding = address.organism_uuid, row["source_link"]
     provision = next((p for p in page["provisions"] if p["binding"] == binding and p["adoption_record"] == address.key), None)

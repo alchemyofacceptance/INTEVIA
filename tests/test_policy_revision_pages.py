@@ -102,6 +102,7 @@ class PolicyRevisionTests(TransactionTestCase):
         self.assertEqual((status, law["content"], second.predecessor_id), ("In force now", FIRST_TEXT, first.pk))
 
     def test_old_bookmark_keeps_unseated_reader_out(self):
+        """An old revision link cannot reveal a withheld draft or create another version."""
         owner, writer, first, binding, _, _, _ = board_result(self)
         member = laws.add_member(owner)
         client = signed_in(member)
@@ -110,7 +111,7 @@ class PolicyRevisionTests(TransactionTestCase):
                                "Suggest a Policy revision")
         for reply in (client.get(old), client.post(old, {"action": "save"}),
                       client.get(reverse("policy_revise", args=(owner.organism_id, uuid4(), 1)))):
-            self.assertContains(reply, "This page is unavailable to you.", status_code=404)
+            self.assertContains(reply, "INTEVIA could not open this page. To protect privacy, INTEVIA does not say whether the page exists or who can read it. Opening this page changed nothing.", status_code=404)
         self.assertEqual(LibraryResourceVersion.objects.filter(resource=first.resource).count(), 1)
 
     def test_attached_result_cannot_supply_a_historical_payment_citation(self):
@@ -141,7 +142,7 @@ class PolicyRevisionTests(TransactionTestCase):
         second = library_policy.draft_policy(**scope, resource_reference=ref, content="[#approval] " + SECOND_TEXT,
             authors=[prior.identity_id, drafter.identity_id], predecessor_version_id=first.pk, request_uuid=uuid4())
         url = reverse("policy_draft_receipt", args=(org.organism_id, ref, 2))
-        self.assertContains(signed_in(prior).get(url), "This page is unavailable to you.", status_code=404)
+        self.assertContains(signed_in(prior).get(url), "INTEVIA could not open this page. To protect privacy, INTEVIA does not say whether the page exists or who can read it. Opening this page changed nothing.", status_code=404)
         client = signed_in(drafter)
         page = client.get(url)
         self.assertContains(page, "Carried from version 1")

@@ -4,6 +4,15 @@ from django.db import connections
 
 
 def voting_enabled(alias, organism_id, effective_at, known_at):
+    """Return whether CQ voting is enabled at an effective time.
+
+    Read cq_settings_values_at for organism_id on alias, with
+    effective_at and known_at as the two cuts, and return its
+    enabled value. Either time missing raises CQRefused with the
+    code CQ_SETTINGS_TIME, before any read. A NULL value raises
+    RuntimeError: the settings do not establish whether voting
+    is enabled.
+    """
     if effective_at is None or known_at is None:
         from src.intevia.services.cq import CQRefused
 

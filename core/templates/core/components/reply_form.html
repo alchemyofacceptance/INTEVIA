@@ -1,4 +1,4 @@
-<form class="discussion-form"{% if correctable %} aria-describedby="discussion-error"{% endif %} method="post" action="{% url 'discussion_reply' board_org board_circle topic.thread_uuid %}">
+<form class="discussion-form"{% if correctable %} id="discussion-form" tabindex="-1" aria-describedby="discussion-error"{% endif %} method="post" action="{% url 'discussion_reply' board_org board_circle topic.thread_uuid %}">
   {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
   <label>Quote an earlier post (optional)
     <select name="quote"><option value="">No quotation</option>

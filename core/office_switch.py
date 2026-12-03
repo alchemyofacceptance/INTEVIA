@@ -17,7 +17,7 @@ _REFUSALS = {
     "CARE_SETTING_AUTHORITY": (
         403, "Your choice was refused.", "Only the Organisation Coordinator can change this setting.",
         "This request left the setting unchanged.", "Return to organisation settings to see the current choice.",
-        "Ask the Organisation Coordinator if a change is needed.",
+        "If you need a change, contact an Organisation Coordinator.",
     ),
     "CARE_SETTING_INPUT": (
         400, "Your choice could not be recorded.", "The form needs a valid choice and its original references.",
@@ -63,6 +63,11 @@ _REFUSALS = {
 
 def _refusal(request, code, next_url=None, choice=None):
     status, title, why, effect, action, help_text = _REFUSALS[code]
+    if not next_url:
+        match = getattr(request, "resolver_match", None)
+        account = match and match.func is you
+        next_url = reverse("shell" if account else "f0-organisation")
+        action = "Back to home" if account else "Your organisations in INTEVIA"
     return render(request, "core/office_switch_refusal.html", {
         "title": title, "why": why, "effect": effect, "action": action, "help_text": help_text, "next_url": next_url,
         "choice": choice,
@@ -100,7 +105,8 @@ def csrf_failure(request, reason=""):
         return refusal(request, "csrf")
     if match and match.url_name in ("policy_suggestion", "result_policy_suggestion", "alternative_policy_suggestion", "withdraw_policy_suggestion"):
         from core.policy_suggestions import refusal
-        return refusal(request, request.get_full_path(), "The form’s security check did not pass.", 403)
+        back = None if match.url_name == "withdraw_policy_suggestion" else request.get_full_path()
+        return refusal(request, back, "The form’s security check did not pass.", 403)
     if match and match.url_name in ("policy_revise", "policy_draft_receipt"):
         from core.policy_pages import csrf_refusal
         return csrf_refusal(request)

@@ -187,6 +187,7 @@ class OfficePageTests(TransactionTestCase):
 
 class OfficeMarkupTests(SimpleTestCase):
     def test_unavailable_office_returns_only_to_an_admitted_organisation(self):
+        """An unavailable office reveals the organisation destination only on independent admission."""
         from unittest.mock import patch
         from src.intevia.services import member_navigation
         from src.intevia.services.care_assistance import SettingRefused
@@ -208,9 +209,13 @@ class OfficeMarkupTests(SimpleTestCase):
                 self.assertEqual([n["text"] for n in page.select("h1", within=main, classes=("record-heading", "page-title"))],
                                  ["Office record unavailable"])
                 notice, = page.select("div", within=main, classes=("notice", "refusal"), role="alert")
-                self.assertEqual(notice["text"].strip(), "This office record is unavailable to you.")
+                self.assertIn("INTEVIA could not open this page. To protect privacy, INTEVIA does not say whether the page exists or who can read it. Opening this page changed nothing.", notice["text"],
+                              "A missing and a withheld office must give the same privacy explanation.")
                 links = page.select("a", within=main)
-                expected = [(f"Back to {name}", reverse("organisation_home", args=(org,)))] if admitted else []
+                expected = [(f"Back to {name}", reverse("organisation_home", args=(org,)))] if admitted else [
+                    ("Your organisations in INTEVIA", reverse("f0-organisation"))]
+                self.assertEqual(links, page.select("a", within=notice, classes=("button", "secondary")),
+                                 "The single safe return belongs inside the refusal.")
                 self.assertEqual([(a["text"].strip(), a["attrs"]["href"]) for a in links], expected,
                                  "Only a reader admitted to the addressed organisation may receive its return link.")
                 if admitted:

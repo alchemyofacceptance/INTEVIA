@@ -4,9 +4,9 @@
   <div class="panel notice refusal">
     <p class="meta">Access status</p>
     <h1>Access restricted</h1>
-    <p>Your governed access is currently restricted.</p>
+    <p>Your access is restricted. This page cannot show the reason. Your access has not changed. You can sign out on this device.</p>
     {% if identity.restricted_at %}<p class="meta">Effective {{ identity.restricted_at }}</p>{% endif %}
+    {% include 'core/components/signout.html' %}
     <p>Review or appeal information is handled outside this internal pre-alpha product.</p>
   </div>
-{% include 'core/components/signout.html' %}
 {% endblock %}

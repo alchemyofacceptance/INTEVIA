@@ -6,6 +6,34 @@ from src.intevia.services import discussion as disc
 def _tenure(family_ids, owner_id, at):
     # A rejoin retains the membership anchor. Bind its departure to this
     # appointment's period, using the original proposal and the actual award.
+    """List office tenure at a cut for an admitted reader.
+
+    Select organisation-level assignments in family_ids for
+    members of owner_id that have an original proposal event and
+    an ASSIGN award. Start at the award's effective time. The
+    award must be effective, received and recorded by at.
+
+    End at the earliest available election deadline, assignment
+    ending or qualifying membership ending. Both kinds of ending
+    must be received and recorded by at. A membership end
+    qualifies if recorded after the original proposal or
+    effective at or after the award. Discard a term ending at or
+    before its start.
+
+    An ongoing term includes at and the office is effective
+    then. A former term must have ended by at. With knowledge as
+    of at, the office must be effective at a moment inside the
+    term: its start, or a known ACTIVE assignment or membership
+    event's effective time. The end itself is excluded from
+    these probes.
+
+    If no term is ongoing, put {"state": "vacant"} first. Order
+    terms ongoing first, then by newest start, then occupancy
+    UUID. Each has state, starts_at and ends_at. Include
+    holder_name only for a nonempty display name whose identity
+    has no severance at any time; the name is not read as of
+    at. This read assumes the caller has admitted the reader.
+    """
     rows = disc._rows("""
         WITH appointments AS (
             SELECT a.assignment_uuid AS occupancy,a.id AS assignment_id,m.id AS member_id,m.identity_id,

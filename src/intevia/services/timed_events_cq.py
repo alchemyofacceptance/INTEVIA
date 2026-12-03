@@ -40,6 +40,13 @@ RULE_ACT_REFUSALS = ("DISC_UNAVAILABLE", "CQ_PREPARATION", "CQ_RESPONSE_DUE", "C
 
 
 def _key(purpose, occurrence):
+    """Return the same UUID5 request key as manual catch-up.
+
+    Parse the occurrence text as the namespace UUID. The name
+    is "DISC2:" followed by the purpose's suffix in ACTS.
+    Malformed UUID text raises ValueError. With valid text,
+    an unknown purpose name raises KeyError.
+    """
     return uuid5(UUID(occurrence), "DISC2:" + ACTS[purpose][0])
 
 

@@ -15,12 +15,25 @@ from src.intevia.services.organism_command_support import _canonical_key, _lock_
 
 @dataclass(frozen=True)
 class Place:
+    """One live Circle place of the signed-in person.
+
+    Holds the Circle, membership and participation UUIDs, as
+    my_places returns them. Frozen; it grants no authority.
+    """
     circle: UUID
     membership: UUID
     participation: UUID
 
 
 class CircleAccessRefused(ValueError):
+    """ValueError for Circle access and qualification refusals.
+
+    my_places supplies this exception to _lock_actor for an
+    unavailable actor. A service-role qualification raises it if
+    the selected membership belongs to another organisation or
+    has no live place in the selected Circle at the given
+    effective and knowledge cuts.
+    """
     pass
 
 

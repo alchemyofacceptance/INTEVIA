@@ -274,7 +274,7 @@ class CQSettingsAuthorityTests(TransactionTestCase):
         )
         self.refused(
             "CQ_SETTINGS_OFFICE",
-            "Only this Living Organism's effective Coordinator may change its CQ settings.",
+            "Only a current Organisation Coordinator for this organisation can change its voting settings.",
             cq.change_settings,
             **(scope | {"credential": people[-1].credential}),
             **args,
@@ -292,7 +292,7 @@ class CQSettingsAuthorityTests(TransactionTestCase):
         effect(config, draft(config, relaxed_question))
         self.refused(
             "CQ_SETTINGS_RESTART",
-            "Re-enable CQ with the recorded settings, then put the change to the members.",
+            "Turn voting back on with the recorded settings, then put the change to the members.",
             cq.change_settings,
             **scope,
             changes={"enabled": True, "vote_days": 6},
@@ -670,7 +670,7 @@ class CQSettingsAuthorityTests(TransactionTestCase):
                 )
             self.refused(
                 "CQ_SUBSCRIBER",
-                "Subscriber access is required to select this CQ option. An option already chosen stays in force.",
+                "You need subscriber access to choose this voting option. A choice already in force still applies.",
                 self.reporting_motion,
                 scope=local,
                 choice="TOTALS_ONLY",

@@ -1087,7 +1087,7 @@ class OrganismMembershipService(_OrganismCommandService):
             raise S015MembershipRefused(
                 "Membership could not be opened. CARE is INTEVIA's system account. "
                 "No membership was created. Choose the person who is joining. "
-                "If you need help, contact the Organisation Coordinator.",
+                "If you need help, contact an Organisation Coordinator.",
                 refusal_code=S015AuthorityRefusalCode.DENIED,
             )
 

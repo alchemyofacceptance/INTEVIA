@@ -317,7 +317,7 @@ class ConditionTests(TransactionTestCase):
             "A CQ reference cannot complete probation before basic CQ exists.",
         )
         self.assertIn(
-            "basic CQ",
+            "a vote gives the required result",
             str(error),
             "The refusal must identify the missing outcome service.",
         )

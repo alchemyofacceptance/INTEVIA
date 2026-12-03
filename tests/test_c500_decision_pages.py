@@ -147,13 +147,16 @@ class DecisionPagesTests(BoardClarityFixture, TransactionTestCase):
 
 class DecisionCardTests(SimpleTestCase):
     def test_an_unreleased_law_and_an_unapplied_result_offer_no_approval_destination(self):
+        """A failed effect without a released target exposes neither a Policy nor an approval link."""
         for effect in ({"kind": "BUNDLED_BALLOT", "applied": True, "payment": "Approve the repair."},
                        {"kind": "BUNDLED_BALLOT", "applied": False},
                        {"kind": "PUBLISH_AND_ADOPT_POLICY", "applied": False}):
             with self.subTest(effect=effect):
                 html = render_to_string("core/components/settled_policy.html", {"effect": effect})
                 page = Markup(html)
-                self.assertEqual(page.select("a"), [], f"Opening a decision without a released destination should give no links; got {html}.")
+                expected = [] if effect["applied"] else [("Your organisations in INTEVIA", reverse("f0-organisation"))]
+                self.assertEqual([(a["text"], a["attrs"]["href"]) for a in page.select("a")], expected,
+                                 "Without a released Policy or Topic, no approval or private link may be disclosed.")
                 self.assertEqual("Payment wording approved" in html, "payment" in effect,
                                  f"Opening a result should show an approval only with released payment words; got {html}.")
 

@@ -221,6 +221,12 @@ class ConditionResult:
 
 
 class MembershipConditionService(_OrganismCommandService):
+    """Record membership conditions and answer mentor offers.
+
+    Each command is admitted, checked against current
+    authority and served from its receipt when replayed.
+    Ending probation on a cited vote outcome is refused here.
+    """
     _action = OrganismAction.TRANSITION_MEMBERSHIP_CONDITION
     _authority_unavailable = ConditionRefused
     _not_found = ConditionRefused
@@ -320,8 +326,8 @@ class MembershipConditionService(_OrganismCommandService):
                 )
             if command.cq_outcome_uuid is not None:
                 raise ConditionRefused(
-                    "Probation completion is unavailable until basic CQ supplies a qualifying outcome. "
-                    "No condition or membership changed. Keep the recorded outcome for basic CQ."
+                    "Probation cannot end until a vote gives the required result. No condition or membership "
+                    "changed. Keep the recorded outcome for that vote."
                 )
             name = (
                 "c1.mentor_assignment"

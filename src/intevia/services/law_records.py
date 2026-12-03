@@ -9,6 +9,12 @@ from django.utils.timezone import is_naive
 
 
 def _coordinates(organism_uuid, at, known_at):
+    """Check a LAW register read's organisation and cuts.
+
+    Raise ValueError unless organism_uuid is a UUID, and unless
+    each of at and known_at is None or a timezone-aware
+    datetime. Nothing is read; returns None.
+    """
     if not isinstance(organism_uuid, UUID):
         raise ValueError("Choose an organisation by UUID.")
     for value in (at, known_at):
@@ -175,6 +181,13 @@ _CITATION_HISTORY = """
 
 
 def _binding_details(row):
+    """Pick one binding's public fields from a citation row.
+
+    Return binding_uuid, version_id, version_number, scope_key,
+    issuer, law_class, consequence_class, adoption_act,
+    authority_reference, decision_route, in_force_from and
+    effective_until. A row missing any of them raises KeyError.
+    """
     return {key: row[key] for key in (
         "binding_uuid", "version_id", "version_number", "scope_key", "issuer",
         "law_class", "consequence_class", "adoption_act", "authority_reference",
@@ -183,6 +196,39 @@ def _binding_details(row):
 
 
 def _citation_view(rows):
+    """Classify a citation from the supplied rows for one view.
+
+    The first row gives the citation, cuts and baseline classes.
+    SQL puts the earliest known binding start first, or supplies
+    a citation row without a binding. Empty input raises
+    IndexError. A missing field raises KeyError when accessed.
+
+    Return at and known_at, with governing and first_divergence
+    initially None. Return NOT_YET_CITED if known_at precedes
+    recording or at precedes effect. A missing cited version
+    gives UNRESOLVED with NO_VERSION_LINK. For an origin count
+    other than one, return UNRESOLVED with NOT_LAW_HERE for
+    zero or AMBIGUOUS_SCOPE for multiple matches.
+
+    Past rows have a binding UUID and a start at or before at.
+    They include ended bindings. From the second past row, save
+    the first divergence: GONE (clause absent), CHANGED (text
+    not known to be the same, including an unknown comparison)
+    or RECLASSIFIED (law or consequence class differs from the
+    first row), with that row's _binding_details.
+
+    If no past row governs, return GAP if a known binding
+    starts later than at, else RETIRED, keeping any saved
+    divergence. Include previous (_binding_details), ending_act
+    and ending_route from the last past row, or None for all
+    three if there is none. No crossed_gap is returned.
+
+    Otherwise governing is the first governing past row's
+    _binding_details, and crossed_gap is True or False: whether
+    any past row except the last ended RETIRED. Return the
+    saved divergence's status, else IN_FORCE for one past row,
+    else EQUIVALENT.
+    """
     head = rows[0]
     view = dict(at=head["cut"], known_at=head["known"], governing=None, first_divergence=None)
     if head["known"] < head["recorded_at"] or head["cut"] < head["effective_at"]:

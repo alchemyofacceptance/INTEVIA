@@ -68,9 +68,9 @@ MESSAGES = {
     'CMT_RECUSED': 'You are a candidate in this election. Ask another authorised administrator to act.',
     'CMT_ADMIN': 'The Board may name an eligible member for this contest after the administrator stands aside.',
     "CMT_WORK_STAND_DOWN": (
-        "This work passed to the LO Coordinator(s) when the Board stood down. "
+        "This work passed to an Organisation Coordinator when the Board stood down. "
         "This request cannot change it. Its custody record is unchanged. "
-        "Ask an LO Coordinator to pick it up or arrange reassignment."
+        "Ask an Organisation Coordinator to pick it up or arrange reassignment."
     ),
     'CMT_WORK': 'This work has returned to the chair. Ask the chair to reassign it.',
     'CMT_NO_CHAIR': 'There is no effective chair to receive this work. Refer it to the Board.',
@@ -78,7 +78,7 @@ MESSAGES = {
     "CQ_BOARD_ACTIVE": (
         "Switching voting off was refused. Voting stays on while the Board is active. "
         "Nothing changed. Put Board stand-down to the members or the body named in the "
-        "constitution. Your LO Coordinator(s) can help."
+        "constitution. An Organisation Coordinator can help."
     ),
     "CQ_SETTINGS_TIME": (
         "Voting authority could not be checked because the effective or knowledge time was missing. "
@@ -88,12 +88,12 @@ MESSAGES = {
     "CQ_SETTINGS_WORDING": "The attached wording differs from the proposed settings. Attach the exact change again.",
     "CQ_SETTINGS_REFERRAL": "Use the exact settings motion that closed below three eligible members. A Coordinator who declared a conflict cannot decide it.",
     "CQ_SETTINGS_VOTE": "The members decide these settings by vote. Put the change forward as a Suggestion.",
-    "CQ_SETTINGS_RESTART": "Re-enable CQ with the recorded settings, then put the change to the members.",
+    "CQ_SETTINGS_RESTART": "Turn voting back on with the recorded settings, then put the change to the members.",
     "CQ_REPORT_SCOPE": "Each subscribing Circle decides its own reporting. Put a local change to that Circle.",
     "CQ_REPORTING_LAW": "The cited constitutional provision fixes reporting for this Circle. Follow the provision or change the law first.",
     "CQ_SETTINGS_PROVISION": "A cited provision is still in force. Keep it in these settings or change the law first.",
-    "CQ_RESPONSE_DUE": "The Coordinator response period has ended. Run CQ catch-up to record the rule outcome.",
-    "CQ_NOT_READY": "There is no separate vote-opening step. Proceed from Clarity, or check the current CQ phase.",
+    "CQ_RESPONSE_DUE": "The time for the Coordinator to respond in Clarity has ended. Open the Topic to see where the vote stands.",
+    "CQ_NOT_READY": "There is no separate step to open voting. Check the stage shown on the Topic. If you can proceed from Clarity, do so there.",
     "CQ_NOT_OPEN": "This vote has not opened.",
     "CQ_VOTE_CLOSED": "This vote is closed.",
     "CQ_ELECTORATE": "You are not in this vote's eligible electorate.",
@@ -103,36 +103,36 @@ MESSAGES = {
     "CQ_ABSTAIN_OFF": "Abstention is not available for this vote.",
     "CQ_DUPLICATE": "You have already answered this vote.",
     "CQ_CHOICE": "Choose For, Against or Abstain.",
-    "CQ_NO_DUE": "No CQ phase transition is due.",
-    "CQ_SETTINGS_OFFICE": "Only this Living Organism's effective Coordinator may change its CQ settings.",
+    "CQ_NO_DUE": "No stage of this vote is due to change yet.",
+    "CQ_SETTINGS_OFFICE": "Only a current Organisation Coordinator for this organisation can change its voting settings.",
     "CQ_REPORT_DATE": "Choose a reporting effective time at or after this decision and its preceding reporting rule.",
-    "CQ_SETTINGS_STALE": "Choose the current CQ settings version before changing it.",
+    "CQ_SETTINGS_STALE": "The voting settings have changed. Review the current version before making a change.",
     "CQ_SETTINGS_INPUT": "Supply positive whole-day durations, supported quorum and voting settings, and valid exact fractions.",
-    "CQ_SETTINGS_UNCHANGED": "These CQ settings are already in force.",
-    "CQ_SUBSCRIBER": "Subscriber access is required to select this CQ option. An option already chosen stays in force.",
+    "CQ_SETTINGS_UNCHANGED": "These voting settings are already in force.",
+    "CQ_SUBSCRIBER": "You need subscriber access to choose this voting option. A choice already in force still applies.",
     "CQ_LAW": "Identify the Article or Bylaw in force, its exact version, provision, body, decision, stage and denominator.",
-    "CQ_RESTRICTED": "Suspended and restricted members may read permitted CQ records but cannot change them.",
-    "CQ_PROBATION": "Probationary members may discuss but cannot perform CQ governance acts.",
-    "CQ_INITIATOR": "Only this Suggestion's author, or a Coordinator where this Living Organism allows it, may put it forward for CQ.",
-    "CQ_DISABLED": "CQ is switched off for this Living Organism.",
+    "CQ_RESTRICTED": "Suspended and restricted members can read the vote records available to them but cannot change them.",
+    "CQ_PROBATION": "Members on probation can join the discussion but cannot take formal steps in a vote.",
+    "CQ_INITIATOR": "Only the author can put this Suggestion to a vote unless the organisation also allows a Coordinator to do so.",
+    "CQ_DISABLED": "Voting is switched off for this organisation.",
     "CQ_GI_VERSION": "The GI predecessor is no longer current or the GI has retired.",
     "CQ_GI_LAW": "A GI needs its exact applicable local law in force. Review its citations.",
     "CQ_REFERRAL_BODY": "This referral cannot go to this body. Use the recorded destination.",
     "CQ_REFERRAL_MATTER": "Carry the exact referred motion and attachment into the new Suggestion.",
-    "CQ_REFERRAL_USED": "This referral already has a receiving CQ journey.",
+    "CQ_REFERRAL_USED": "A vote process has already started for the body receiving this referral.",
     "CQ_BODY": "This board cannot decide this act. Put it forward in the body that owns it.",
-    "CQ_RESTORE_OFF": "The Board cannot be restored while voting is off. Its state is unchanged. Ask an effective LO Coordinator to re-enable the recorded voting settings, then put restoration to the deciding body.",
-    "CQ_RESTORE_TENURE": "This restoration does not cover the current stood-down Board. Its state is unchanged. Check the latest Board decision. Your LO Coordinator(s) can help trace it.",
-    "CQ_RESTORE_PENDING": "Restoration is already authorised for this Board. It remains inactive until its trustees are seated. Follow the existing decision. Your LO Coordinator(s) can present it for activation.",
-    "CQ_RESTORE_SEATING": "This seat needs a current restoration decision and voting on. No trustee has been seated. Follow the members’ decision and the constitutional election or recognition route. Ask the LO Coordinator(s) for the record.",
-    "CQ_RESTORE_ROSTER": "An existing Board place has no award under this restoration decision. The Board remains inactive. Review the place and its original term. Your LO Coordinator(s) can help reconcile its governing record.",
-    "CQ_RESTORE_TERM": "This restoration election needs a term stated in the cited provision. The seat has not been filled. Check the term in the constitution. The LO Coordinator(s) can help locate the governing version.",
+    "CQ_RESTORE_OFF": "The Board cannot be restored while voting is off. Its state is unchanged. Ask an effective Organisation Coordinator to re-enable the recorded voting settings, then put restoration to the deciding body.",
+    "CQ_RESTORE_TENURE": "This restoration does not cover the current stood-down Board. Its state is unchanged. Check the latest Board decision. An Organisation Coordinator can help trace it.",
+    "CQ_RESTORE_PENDING": "Restoration is already authorised for this Board. It remains inactive until its trustees are seated. Follow the existing decision. An Organisation Coordinator can present it for activation.",
+    "CQ_RESTORE_SEATING": "This seat needs a current restoration decision and voting on. No trustee has been seated. Follow the members’ decision and the constitutional election or recognition route. Ask an Organisation Coordinator for the record.",
+    "CQ_RESTORE_ROSTER": "An existing Board place has no award under this restoration decision. The Board remains inactive. Review the place and its original term. An Organisation Coordinator can help reconcile its governing record.",
+    "CQ_RESTORE_TERM": "This restoration election needs a term stated in the cited provision. The seat has not been filled. Check the term in the constitution. An Organisation Coordinator can help locate the governing version.",
     "CQ_STAND_DOWN_DATE": "Choose stand-down at the result. A separately dated stand-down is not yet available.",
     "C500_NOMINATION": ("Someone is being considered for this office. The proposed change affects the clause used for that nomination. "
                         "The Board can reconsider the change when the nomination is settled."),
     "CQ_ATTACHMENT": "This board cannot carry out this exact proposal. Check the body, version and current law.",
-    "CQ_SUGGESTION": "Only a Suggestion can be put forward for CQ.",
-    "CQ_EXISTS": "This Suggestion already has a CQ journey.",
+    "CQ_SUGGESTION": "Only a Suggestion can be put to a vote.",
+    "CQ_EXISTS": "This Suggestion has already been put forward for a vote.",
     "CQ_FULL_AUDIENCE": "This category does not give the full board electorate access to the Suggestion.",
     "CQ_INIT_VERSION": "Choose the current opening-post version before putting this Suggestion forward.",
     "CQ_VERSION": "Choose the current wording before recording your Clarity response.",
@@ -141,23 +141,23 @@ MESSAGES = {
     "CQ_CLARITY_OFFICE": "Only the officer authorised for this board can extend or close Clarity.",
     "CQ_FINISH_OFFICE": "Only the officer authorised for this board can open the vote from Clarity.",
     "CQ_OPEN_OFFICE": "Only this board's effective Coordinator may open this vote.",
-    "CQ_PREPARATION": "This CQ is no longer in preparation.",
-    "CQ_CONFIRM_PERIOD": "This CQ is not accepting clarity confirmations.",
-    "CQ_CONFIRM_ELIGIBLE": "Only an eligible member of this board may confirm clarity for this CQ.",
-    "CQ_RESPONSE_REPEAT": "You have already confirmed clarity for this CQ.",
+    "CQ_PREPARATION": "This vote is no longer in preparation.",
+    "CQ_CONFIRM_PERIOD": "You cannot confirm Clarity at this stage of the vote.",
+    "CQ_CONFIRM_ELIGIBLE": "Only an eligible member of this Board can confirm they are clear about this vote.",
+    "CQ_RESPONSE_REPEAT": "You have already confirmed that you are clear about this vote.",
     "CQ_QUESTION_REPEAT": "You have already recorded a question about this wording.",
-    "CQ_CLARITY_PERIOD": "This CQ is no longer in clarity.",
-    "CQ_THREE": "Fewer than three eligible members remain. A CQ vote cannot open.",
+    "CQ_CLARITY_PERIOD": "Clarity has ended for this vote.",
+    "CQ_THREE": "Fewer than three eligible members remain. Voting cannot open.",
     "CQ_WINDOW": "The clarity period has not ended and not everyone is clear.",
     "CQ_CDPT": "The required clarity confirmations have not been reached.",
     "CQ_WITHDRAW_AUTHOR": "Only this Suggestion's eligible author may withdraw it.",
     "CQ_WITHDRAW_PHASE": "A Suggestion can be withdrawn only during preparation or clarity.",
     "CQ_AUTHOR_CLEAR": "You are already clear as the author. You can edit the wording or reply to the discussion.",
-    "CQ_CONFLICT_PERIOD": "The conflict-declaration period has ended; this CQ cannot accept another declaration.",
+    "CQ_CONFLICT_PERIOD": "The time to declare a conflict has ended. This vote cannot accept another declaration.",
     "CQ_CONFLICT_REPEAT": "You have already declared a conflict for this proposal.",
     "CQ_CONFLICT_BASIS": "Supply the basis of your declared conflict.",
-    "CQ_REQUEST": "This request identity already records a different CQ act.",
-    "CQ_INPUT": "Supply exact CQ references and the fields required for this act.",
+    "CQ_REQUEST": "This form has already been used for a different vote action. Open the Topic again.",
+    "CQ_INPUT": "Some details needed for this vote action are missing or invalid. Reopen the form and check your answers.",
     "ELECT_CITATION": "Cite the constitutional provision and version for this place, or enter the constitution in LIBRARY.",
     **ELECTION_METHOD_MESSAGES,
     "ELECT_GOVERNANCE": "Check the recorded Birthing choice and effective GOVERNANCE configuration before calling this election.",
@@ -203,13 +203,19 @@ MESSAGES = {
     "ELECT_HOLDER_EARLY": "Your term has not started. Check the start recorded for this place.",
     "ELECT_HANDOVER": "These terms do not meet at the recorded handover. Check the place and both terms before calling the election.",
     "ELECT_TERM": "This prospective succession needs the term-continuity route. Hold it for that route.",
-    "CQ_COMPLETE": "The CQ act could not complete with its authority and complete lineage. No changes were committed.",
+    "CQ_COMPLETE": "INTEVIA could not confirm both the authority for this vote action and its full record. Nothing changed.",
 }
 
 
 class CQRefused(disc.DiscussionRefused):
+    """A voting refusal a reader may see, carried by its code.
+
+    The message is the published sentence for the code. An
+    unknown code shows the general unavailable sentence and
+    keeps the code.
+    """
     def __init__(self, code):
-        super().__init__(MESSAGES[code], code=code)
+        super().__init__(MESSAGES.get(code, disc.UNAVAILABLE), code=code)
 
 
 def translate_refusal(error):

@@ -188,6 +188,7 @@ class ScopeAndShellTests(TransactionTestCase):
                         assert_private(self, answer)
 
     def test_five_part_refusals(self):
+        """Refusals preserve literal recoverable text, withhold private text and distinguish an unknown outcome."""
         with projected_forms() as (client, org, circle, _, thread):
             url = reverse("discussion_topic", args=(org, circle, thread))
             action, fields = command_form(client.get(url))
@@ -198,9 +199,9 @@ class ScopeAndShellTests(TransactionTestCase):
                                    side_effect=discussion_forms.discussion.DiscussionRefused(code="DISC_QUOTE")):
                 known = client.post(action, data)
             page = Markup(known.content.decode())
-            self.assertEqual([p["text"] for p in page.select("p", within=page.select("div", role="alert")[0])],
+            self.assertEqual([p["text"].strip() for p in page.select("p", within=page.select("div", role="alert")[0])],
                              ["Choose a readable earlier post version from this Topic.", "This request recorded no new contribution.",
-                              "Correct the form below and submit it again.", help_text],
+                              "Correct the form", help_text],
                              "A known refusal must give the service's reason, effect, next step and named helper.")
             self.assertContains(known, "Your reply could not be recorded.", status_code=400,
                                 msg_prefix="The heading must say what happened.")
@@ -209,7 +210,7 @@ class ScopeAndShellTests(TransactionTestCase):
             with mock.patch.object(discussion_forms.discussion_posts, "reply", side_effect=DatabaseError):
                 unknown = client.post(action, data)
             for part in ("Your change could not be confirmed.", "The cause is unknown.", "A contribution may already be recorded.",
-                         "Check the Topic before trying the same submission again.", help_text):
+                         "Check the Topic before trying the same submission again.", "Check the Topic", open_help):
                 self.assertContains(unknown, part, status_code=503, msg_prefix="An uncertain result must explain all five parts.")
             for answer, code, reason in (
                 (client.get(action), 405, "This address accepts a submitted form only."),
@@ -217,14 +218,13 @@ class ScopeAndShellTests(TransactionTestCase):
                 (client.post(action, {"markdown": entered}), 403, "The form&#x27;s security check did not pass."),
             ):
                 for part in ("The form could not be submitted.", reason, "This request recorded no new contribution.",
-                             "Reopen the page and check the current wording and available actions.", open_help):
+                             "Your organisations in INTEVIA", open_help):
                     self.assertContains(answer, part, status_code=code, msg_prefix="The transport refusal must explain all five parts.")
                 assert_private(self, answer)
             with mock.patch.object(discussion_forms, "_read_page", side_effect=discussion_forms.discussion.DiscussionUnavailable), \
                  mock.patch.object(discussion_forms, "_back_organisation", return_value=None):
                 private = client.post(action, data)
-            for part in ("You tried to open a discussion", "not authorised to view, or that does not exist",
-                         "Nothing was changed.", "If you think you should have access", "contact an Organisation Coordinator."):
+            for part in ("INTEVIA could not open this page. To protect privacy, INTEVIA does not say whether the page exists or who can read it. Opening this page changed nothing.", "If you think you should have access", "contact an Organisation Coordinator."):
                 self.assertContains(private, part, status_code=404, msg_prefix="An unavailable discussion must use the approved private refusal.")
             self.assertNotContains(private, "Earlier wording", status_code=404, msg_prefix="The private page must disclose no form or Topic text.")
             assert_private(self, private)
@@ -263,6 +263,7 @@ def projected_forms(*, office_id=None):
     identity = SimpleNamespace(display_name="Reader", access_state="active", colour_mode="light")
     with override_settings(SESSION_ENGINE="django.contrib.sessions.backends.signed_cookies", ALLOWED_HOSTS=["testserver"]), \
          mock.patch.object(discussion_forms, "atomic", nullcontext), \
+         mock.patch.object(discussion_forms, "_occupied", return_value=True), \
          mock.patch("django.contrib.auth.middleware.get_user", return_value=user), \
          mock.patch("core.session.IdentityAccessMiddleware._valid_identity", return_value=identity), \
          mock.patch.object(discussion_forms, "_board_listing", return_value={"categories": [row], "reads_without_board_place": False}), \
@@ -279,6 +280,7 @@ def projected_forms(*, office_id=None):
 
 class OfficeTypeFormTests(SimpleTestCase):
     def test_office_type_refusal_and_correction(self):
+        """A corrected Topic keeps its signed command, office and entered wording without an early write."""
         office_id = uuid4()
         with projected_forms(office_id=office_id) as (client, org, circle, category, _):
             start = reverse("discussion_start_form", args=(org, circle))
@@ -308,9 +310,10 @@ class OfficeTypeFormTests(SimpleTestCase):
                             page = Markup(denied.content.decode())
                             self.assertEqual([n["text"] for n in page.select("h1")], ["Your Topic could not be recorded."], "An office with another type must give the Topic refusal heading.")
                             alert, = page.select("div", role="alert")
-                            self.assertEqual([n["text"] for n in page.select("p", within=alert)], [
+                            self.assertEqual([n["text"].strip() for n in page.select("p", within=alert)], [
                                 "Only the Topic type can be linked to an office.", "This request recorded no new contribution.",
-                                "Submit the Topic below to keep the office link.", "If you need help, contact a Board Coordinator.",
+                                "Submit the Topic below to keep the office link.", "Review the Topic",
+                                "If you need help, contact a Board Coordinator.",
                             ], "The refusal must explain the office rule and how to correct this very submission.")
                             self.assertContains(denied, "About this office · Treasurer", status_code=400,
                                                 msg_prefix="The trustee must see which office the corrected draft will cite.")
@@ -537,6 +540,7 @@ class DiscussionNavigationTests(SimpleTestCase):
         self.assertEqual([n["text"] for n in page.select("a", href=address, classes=("button", "primary"))], ["Start a Topic"])
 
     def test_vote_refusals_explain_the_actual_cause(self):
+        """An anonymous projection cannot claim a known holder from a Board label alone."""
         org, circle, thread = uuid4(), uuid4(), uuid4()
         request = RequestFactory().post(reverse("discussion_prepare", args=(org, circle, thread)))
         request.user = AnonymousUser()
@@ -553,10 +557,10 @@ class DiscussionNavigationTests(SimpleTestCase):
             with self.subTest(reason=code):
                 page = Markup(discussion_forms.refusal(request, code, context).content.decode())
                 self.assertEqual([h["text"] for h in page.select("h1")], ["Your vote action could not be recorded."])
-                parts = [p["text"] for p in page.select("p", within=page.select("div", role="alert")[0])]
+                parts = [p["text"].strip() for p in page.select("p", within=page.select("div", role="alert")[0])]
                 self.assertEqual(parts, [expected, "This request recorded no new vote action.",
-                                         "Reopen the page and check the current wording and available actions.",
-                                         "If you need help, contact a Board Coordinator."],
+                                         "Back to Board discussion",
+                                         "If you need help, contact an Organisation Coordinator."],
                                  "Each vote refusal must identify its own cause, effect, next action and helper.")
 
 

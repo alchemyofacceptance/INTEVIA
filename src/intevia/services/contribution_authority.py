@@ -33,6 +33,11 @@ class ContributionAuthority:
     """Resolve Django identity and consume bounded entitlement capability."""
 
     def __init__(self, capability: EntitlementCapability) -> None:
+        """Store the capability that evaluate consults.
+
+        Raise TypeError unless capability has a callable
+        authorise. The capability is not called here.
+        """
         if capability is None or not callable(
             getattr(capability, "authorise", None)
         ):
@@ -47,6 +52,25 @@ class ContributionAuthority:
         target: object,
         timestamp: datetime,
     ) -> tuple[Identity, str]:
+        """Return the Identity and stripped authority reference.
+
+        Raise NotAuthorised at the first failed check. Require
+        an active Django User, an aware timestamp, exactly one
+        Identity for the credential, ACTIVE access and a
+        ProfileRole row.
+
+        Ask the capability to authorise that Identity, passing
+        action and target unchecked along with the timestamp.
+        Its reference must be a string. Strip it, then refuse an
+        empty reference or one longer than 255 characters.
+
+        In a transaction, re-read by the original Identity key
+        and credential under a row lock. Refuse a missing or
+        ambiguous match, inactive Identity or credential, or
+        missing role row. Return that Identity with the
+        reference obtained earlier. The capability is called
+        once. Its exceptions propagate.
+        """
         if not isinstance(identity, User) or not identity.is_active:
             raise NotAuthorised("an active Django identity is required")
         if timestamp.tzinfo is None or timestamp.utcoffset() is None:

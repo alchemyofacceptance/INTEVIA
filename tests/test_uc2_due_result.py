@@ -61,7 +61,7 @@ class DueResultTests(TransactionTestCase):
         return [node["text"].strip() for node in page.select("aside", role="status")]
 
     def test_b8c_01_the_result_is_recorded_only_by_the_explicit_press(self):
-        """Only one explicit press settles this vote with CARE off. Reads, previews, invalid posts and replay add nothing."""
+        """Only a valid press settles this vote with CARE off. A failed security check releases no Topic link or act."""
         case = open_board_vote(overdue=True)
         from src.intevia.services import care_assistance, discussion
 

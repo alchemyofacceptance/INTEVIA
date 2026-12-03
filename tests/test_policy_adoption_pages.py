@@ -235,7 +235,7 @@ class AdoptionFormTests(SimpleTestCase):
     """Exercise signed forms, the exact review and all recovery routes without a database."""
 
     def test_signed_review_and_recovery(self):
-        """Use the real HTTP boundary while the reader and writer return controlled facts."""
+        """A signed adoption binds the reviewed version and returns a stale submission to the released Policy."""
         with projected_forms() as (client, org, circle, _, thread), ExitStack() as stack:
             url = reverse("discussion_topic", args=(org, circle, thread))
             _, context = discussion_pages._read_page(None, org, circle, thread)
@@ -295,7 +295,7 @@ class AdoptionFormTests(SimpleTestCase):
             self.assertContains(stale, "The adoption could not be put to a vote.", status_code=409)
             self.assertContains(stale, "The published wording or the law it would replace has changed.", status_code=409)
             self.assertContains(stale, "This request started no vote.", status_code=409)
-            self.assertContains(stale, "If you need help, contact a Board Coordinator.", status_code=409)
+            self.assertContains(stale, "If you have a question about this Policy, contact the Board Chair.", status_code=409)
             markup = Markup(stale.content.decode())
             card, = markup.select("div", role="alert")
             link, = markup.select("a", within=card)

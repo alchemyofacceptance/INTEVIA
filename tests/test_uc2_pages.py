@@ -521,6 +521,7 @@ class BoardVotePageTests(TransactionTestCase):
             self.assertFalse(wake.called, "The Board index and its parent page must never wake due decisions.")
 
     def test_topic_permission_and_unavailable_reason(self):
+        """A hidden opening withholds the closed state and gives the same privacy explanation as absence."""
         owner, board, founder, coordinator, trustee = seated_board()
         reader = signed_in(trustee)
         support = post_support.DiscussionPostTests()
@@ -564,7 +565,7 @@ class BoardVotePageTests(TransactionTestCase):
         withheld = reader.get(url)
         self.assertEqual(withheld.status_code, 404, "A concealed opening must now give the same private status as missing.")
         self.assertNotIn(b"This Topic is closed.", withheld.content, "The private refusal must never disclose the hidden Topic's closure.")
-        self.assertIn(b"You tried to open a discussion that you are not authorised to view, or that does not exist.",
+        self.assertIn(b"INTEVIA could not open this page. To protect privacy, INTEVIA does not say whether the page exists or who can read it. Opening this page changed nothing.",
                       withheld.content, "Concealment must give the neutral refusal (capture AI).")
 
     @override_settings(PASSWORD_HASHERS=FIXTURE_HASHERS)
@@ -1188,6 +1189,7 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
                             msg_prefix="An earlier confirmer sees the same explanation after returning.")
 
     def test_02_stale_wording_is_refused_and_current_wording_counts(self):
+        """A stale Clarity submission records nothing and points only to the current vote for another read."""
         self.journey()
         client = signed_in(self.people[0])
         old = client.get(self.url)
@@ -1200,7 +1202,12 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
             refused = client.post(self.endpoint(name), fields | {"markdown": "Which figure?"})
             self.assertEqual(refused.status_code, 409, "An old wording version must be refused at submission.")
             self.assertContains(refused, "The wording has changed", status_code=409)
-            link, = [n for n in Markup(refused.content.decode()).select("a") if n["text"] == "Review current wording"]
+            markup = Markup(refused.content.decode())
+            card, = markup.select("div", role="alert")
+            link, = markup.select("a", within=card, classes=("button", "secondary"))
+            self.assertEqual(link["text"], "Review current wording", "A stale form must offer the current vote read.")
+            self.assertEqual(len(markup.select("a", href=self.url + "#vote")), 1,
+                             "The stale submission must leave only one route to the current wording.")
             self.assertEqual(link["attrs"]["href"], self.url + "#vote", "Offer the current wording on this Topic.")
             self.assertContains(client.get(link["attrs"]["href"]), "Approve the revised payment.")
         self.assertEqual((self.stored_responses(), self.replies()), ([], []), "Stale forms must leave both stores empty.")
@@ -1484,10 +1491,18 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
         self.assertEqual(cq.phase(**self.scope)["phase"], "VOTING")
 
     def test_no_chair_reserves_opening_to_the_rule(self):
+        """A vacant Chair cannot be presented as available or acquire the rule’s opening authority."""
         self.assert_no_single_chair(())
+        self.assertFalse(discussion_forms._occupied(self.people[0].credential, self.owner.organism_id,
+                                                    self.board.circle_uuid, chair=True),
+                         "The Board Coordinator must not stand in for a vacant Chair in help.")
 
     def test_two_effective_chairs_reserve_opening_to_the_rule(self):
+        """Competing Chair histories cannot be advertised as one effective Chair or open a vote."""
         self.assert_no_single_chair((1, 3))
+        self.assertFalse(discussion_forms._occupied(self.people[0].credential, self.owner.organism_id,
+                                                    self.board.circle_uuid, chair=True),
+                         "Ambiguous office history must not identify an effective Chair for help.")
 
     def test_01_member_declares_a_conflict_with_their_own_basis(self):
         self.journey(chair_indices=(1,), coordinator_index=2)
@@ -1578,7 +1593,13 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
             self.assertEqual(cq.phase(**self.scope)["phase"], "VOTING")
 
     def test_04_only_the_chair_can_extend_and_confirm_closure(self):
+        """A unique effective Chair belongs to this Board only and has the reserved Clarity commands."""
         self.journey(chair_indices=(1,), coordinator_index=2)
+        reader = self.people[2].credential
+        self.assertTrue(discussion_forms._occupied(reader, self.owner.organism_id, self.board.circle_uuid, chair=True),
+                        "A member must be able to identify the one effective Chair on this Board.")
+        self.assertFalse(discussion_forms._occupied(reader, self.owner.organism_id, uuid4(), chair=True),
+                         "Chair availability must never transfer to another Circle by changing its address.")
         chair = signed_in(self.people[1])
         member = signed_in(self.people[2])  # Circle Coordinator, distinct from the Chair.
         close = "discussion_clarity_close"
@@ -1656,6 +1677,7 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
         self.assertEqual(cq.phase(**self.scope)["phase"], "WITHDRAWN")
 
     def test_06_stale_clarity_conflict_cannot_become_a_ballot_conflict(self):
+        """A stale Clarity conflict cannot record a ballot conflict or name a vacant Chair."""
         self.journey()
         client = signed_in(self.people[0])
         route = "discussion_clarity_conflict"
@@ -1670,11 +1692,11 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
         page = Markup(denied.content.decode())
         self.assertEqual([h["text"] for h in page.select("h1")], ["Your vote action could not be recorded."])
         alert, = page.select("div", role="alert")
-        self.assertEqual([p["text"] for p in page.select("p", within=alert)], [
+        self.assertEqual([p["text"].strip() for p in page.select("p", within=alert)], [
             "The Clarity window or the wording has changed since you opened this form.",
             "This request recorded no new vote action.",
-            "Reopen the page and check the current wording and available actions.",
-            "If you need help, contact a Board Coordinator.",
+            "Back to Topic",
+            "If you need help, contact an Organisation Coordinator.",
         ], "The refusal must explain the reason, effect, next step and source of help in ordinary words.")
         self.assertEqual(self.actions(), before, "The stale request must leave every recorded act as it was.")
         assert_private(self, denied)

@@ -208,9 +208,25 @@ def record_breadcrumb(current, organisation, organisation_url=None, circle=None,
 
 
 def _page_versions(record):
-    # Joined only from what this reader's office record returned: which Policy each binding is a version of (a
-    # successor carries a new binding, so the Policy is known by its stable Library reference), the highest
-    # version seen for each Policy, and the versions whose words the provision cards on this page show.
+    """Index Policy versions in this office record only.
+
+    Existing families stay the base; gaps can be filled later.
+    A truthy reference fills only a truthy unmapped binding.
+    The first mapping wins. Successors can change binding.
+
+    Only provisions put a version into shown.
+    No falsey binding, and no version of None, enters shown.
+    Shown stores that binding and version, not the family key.
+    History and decisions raise the maximum only.
+    They do not enter shown.
+    The binding and version are address positions 1 and 2.
+
+    Return (highest, shown, family). Each key in highest
+    is a truthy family reference or the binding itself.
+    Its value is the maximum observed version. Missing
+    collection keys default to empty. The record stays
+    unchanged and no external data is fetched.
+    """
     family = dict(record.get("law_families") or {})
     for provision in record.get("provisions", ()):
         if provision.get("binding") and provision.get("library_reference"):
@@ -218,6 +234,12 @@ def _page_versions(record):
     highest, shown = {}, set()
 
     def seen(binding, version):
+        """Update the enclosing Policy maximum in place.
+
+        Group by family reference or, if falsey, binding.
+        Seed a new key with version. Keep the greater
+        value thereafter. Return None.
+        """
         policy = family.get(binding) or binding
         highest[policy] = max(highest.get(policy, version), version)
 
@@ -234,9 +256,21 @@ def _page_versions(record):
 
 
 def _version_link_wanted(address, highest, shown, family):
-    # HG captures H and I of 2 Dec 2026: a Policy with one version takes no version link where that version's
-    # words are already on this page; once the same Policy has a later version, version 1 is linked again. Every
-    # other served version link stays. The link itself is always built from the row's own address.
+    """Decide whether to offer this row's version link.
+
+    Return False for a falsey address. Use address[1] as
+    the binding and its truthy family value, or the
+    binding itself, as the key in highest.
+
+    Withhold only if the version at address[2] is 1, the
+    recorded maximum for that key is 1 (default 1),
+    and shown contains this exact (binding, version).
+    Otherwise return True, including for an unshown
+    first version or one with a later family version.
+
+    Leave the row's address intact for link construction.
+    HG capture I, 2 Dec 2026, narrows capture H point 1.
+    """
     if not address:
         return False
     policy = family.get(address[1]) or address[1]
@@ -246,6 +280,12 @@ def _version_link_wanted(address, highest, shown, family):
 
 @register.simple_tag
 def office_version_link(record, address):
+    """Return whether to offer the addressed version link.
+
+    This template tag indexes the record first, even
+    for a falsey address. It returns a Boolean
+    and builds neither a URL nor markup.
+    """
     return _version_link_wanted(address, *_page_versions(record))
 
 

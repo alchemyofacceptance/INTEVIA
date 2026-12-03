@@ -470,7 +470,7 @@ class CircleOperationsTests(TransactionTestCase):
         cq.change_settings(**self.args, changes={"enabled": True}, predecessor=None, request_uuid=uuid4())
         with self.assertRaises(places.CircleAccessRefused) as refused:
             commands.recover_circle(**own, circle_uuid=sibling_circle.circle_uuid, request_uuid=uuid4())
-        self.assertEqual(str(refused.exception), "This volunteer appointment needs a governed CQ vote.")
+        self.assertEqual(str(refused.exception), "This volunteer appointment needs a governed vote.")
         recovery = dict(**self.args, circle_uuid=sibling_circle.circle_uuid, request_uuid=uuid4())
         parent_office = commands.recover_circle(**recovery)
         self.assertEqual(commands.recover_circle(**recovery), parent_office)
@@ -684,7 +684,7 @@ class CircleOperationsTests(TransactionTestCase):
         self.assertEqual(later.evidence_reference.split("|")[-1], str(later.event_uuid))
         definitions = models.OrganismRoleDefinition.objects.filter(living_organism=self.lo, code="COORDINATOR", active=True)
         self.assertEqual({(r.scope, r.definition_version, r.office_label) for r in definitions}, {
-            ("CIRCLE", 1, "Circle Coordinator"), ("LIVING_ORGANISM", 1, "LO Coordinator"),
+            ("CIRCLE", 1, "Circle Coordinator"), ("LIVING_ORGANISM", 1, "Organisation Coordinator"),
         }, "The same Coordinator code must have one current version in each context.")
         with connection.cursor() as cur:
             cur.execute("""SELECT indexrelid::regclass::text,

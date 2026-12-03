@@ -274,6 +274,7 @@ class AppearanceViewTests(TransactionTestCase):
 @override_settings(ALLOWED_HOSTS=["testserver"], DEBUG=False)
 class AppearanceCsrfTests(SimpleTestCase):
     def test_other_forms_use_django_and_you_keeps_its_five_part_refusal(self):
+        """An account security failure leads home while unrelated forms retain their own refusal."""
         from django.views.csrf import csrf_failure
 
         client = Client(enforce_csrf_checks=True)
@@ -292,6 +293,8 @@ class AppearanceCsrfTests(SimpleTestCase):
                  if node is heading or node["parents"] and node["parents"][-1] is alert]
         self.assertEqual(parts, [
             ("h1", "The form could not be submitted."), ("p", "Its security check did not pass."),
-            ("p", "This request saved nothing."), ("p", "Reopen the page and submit a fresh form."),
+            ("p", "This request saved nothing."), ("p", "Back to home"),
             ("p", "Contact support if the new form is refused."),
         ], "The You CSRF page must give all five refusal parts in order.")
+        link, = page.select("a", within=alert, classes=("button", "secondary"))
+        self.assertEqual(link["attrs"]["href"], reverse("shell"), "The account refusal must return home safely.")

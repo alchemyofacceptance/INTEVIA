@@ -1,3 +1,5 @@
+"""Django models for INTEVIA's core governed records."""
+
 import hashlib
 import re
 import uuid
@@ -4635,7 +4637,7 @@ class OrganismRoleDefinition(_S015ImmutableAnchor):
     @property
     def office_label(self):
         if self.code == "COORDINATOR":
-            return "Circle Coordinator" if self.scope == self.Scope.CIRCLE else "LO Coordinator"
+            return "Circle Coordinator" if self.scope == self.Scope.CIRCLE else "Organisation Coordinator"
         return self.code
 
     def clean(self):

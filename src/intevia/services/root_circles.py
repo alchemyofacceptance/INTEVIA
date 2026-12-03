@@ -26,12 +26,26 @@ INVENTORY=(
 )
 
 def now(alias='default'):
+    """Return the database statement clock on alias.
+
+    Reads public.intevia_clock_statement() once.
+    """
     with connections[alias].cursor() as cursor:
         cursor.execute('SELECT public.intevia_clock_statement()')
         return cursor.fetchone()[0]
 
 
 def _founder(alias,lo,actor,at):
+    """Check the platform root's founder, then call lo_source.
+
+    Refuse via circles.unavailable if lo is not the platform
+    root or fails qualified_root at the cut. Then refuse the
+    same way unless any RootGenesis row on alias names actor as
+    founder of this organisation; that test has no time cut.
+    After both, call lo_source with alias, lo, its UUID,
+    R:ROOT_CIRCLES, actor and the cut. Return None when that
+    call succeeds.
+    """
     if not lo.platform_root or not circles.qualified_root(alias,lo,at):
         circles.unavailable()
     if not models.RootGenesis.objects.using(alias).filter(organism_uuid=lo.organism_id,founder=actor).exists():
@@ -66,6 +80,13 @@ def prepare_birthing(*,credential,organism_uuid,inputs:RootBirthingInputs,alias=
     clock=lambda:now(alias)
     phases=OrganismPhaseAdvanceService(clock=clock,database_alias=alias)
     def phase(source,target):
+        """Submit a GENESIS phase advance and return its result.
+
+        Pass source and target with this credential and
+        organisation. Use a fresh UUID4 hex string as the
+        idempotency key and append it to 'r-phase:' for the
+        request reference. Each call supplies a new key.
+        """
         key=uuid4().hex
         return phases.advance_phase(PhaseAdvanceCommand(credential=credential,living_organism_uuid=organism_uuid,
             from_phase=source,to_phase=target,request_reference='r-phase:'+key,idempotency_key=key))

@@ -28,6 +28,11 @@ from src.intevia.services.profile_effect_service import (
 
 
 class ProfileEffectReadService(_ProfileEffectServiceBase):
+    """Subject-only readback of one PROFILE_EFFECT lineage.
+
+    Builds on _ProfileEffectServiceBase's helpers and adds one
+    read; its own body writes nothing.
+    """
     def read_subject_profile_effect_lineage(
         self,
         *,
@@ -35,6 +40,32 @@ class ProfileEffectReadService(_ProfileEffectServiceBase):
         viewer_access_epoch: int,
         lineage_id: UUID,
     ) -> SubjectProfileEffectReadDTO:
+        """Return profile-effect lineage history to its subject.
+
+        In one transaction on the service alias, lock the actor
+        for the credential. A viewer epoch mismatch raises
+        ProfileEffectCrossEpochConflict. Lock the lineage and
+        validate its root alias. If the actor's key is not the
+        lineage's subject key, raise ProfileEffectActorError.
+        Only then lock proposal transitions and their grouped
+        dispositions.
+
+        If the lineage has a current survivor, use the last
+        locked transition to resolve its projection state and
+        include only that transition's disposition steps.
+        Otherwise return None for the state and an empty tuple
+        for those steps. A survivor flag with no transitions
+        raises IndexError.
+
+        From the lineage, return its ID, source activity,
+        source sequence and lineage reference, the subject's
+        identity ID and relation, effect type and survivor
+        flag; the source action is always SUBMIT_WORK and the
+        message is the fixed neutral message. Return all
+        proposal steps, the state and the disposition steps;
+        each step gives its action, the actor's identity ID,
+        time and lineage reference.
+        """
         with transaction.atomic(using=self._alias):
             actor = self._lock_actor(credential)
             if actor.access_epoch != viewer_access_epoch:

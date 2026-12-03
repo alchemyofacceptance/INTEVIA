@@ -13,11 +13,11 @@ from src.intevia.services.organism_command_support import (
     _lock_registered_organism,
 )
 
-AUTHORITY_MESSAGE = "This GI act requires the selected owner's effective Coordinator authority at receipt and execution. CQ is not available yet."
+AUTHORITY_MESSAGE = "You must be the current Coordinator for the chosen organisation or Circle both when this request arrives and when it is carried out. Voting is unavailable for this change."
 LAW_MESSAGE = "Cite at least one local law in force for this GI owner; every cited exact version must be applicable and in force."
 MESSAGES = {
-    "GI_CQ_LO": "CQ is active. Put this Guiding Intention to the LO membership.",
-    "GI_CQ_CIRCLE": "CQ is active. Put this Guiding Intention to this Circle.",
+    "GI_CQ_LO": "Voting is on. Put this Guiding Intention to the organisation’s members.",
+    "GI_CQ_CIRCLE": "Voting is on. Put this Guiding Intention to this Circle.",
     "GI_AUTHORITY": AUTHORITY_MESSAGE,
     "GI_LAW_REQUIRED": LAW_MESSAGE,
     "GI_PREDECESSOR": "Choose the current GI version; creation needs a new GI identity and no predecessor.",

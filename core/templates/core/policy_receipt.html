@@ -18,7 +18,7 @@
 {% if review %}
   <form id="policy-form" class="discussion-form" method="post">
     {% csrf_token %}<input type="hidden" name="review" value="{{ review }}">
-    <label><input type="checkbox" name="affirm" value="yes" required> I declare my authorship of this exact version and confirm its recorded author list is complete.</label>
+    <label><input id="policy-affirm" type="checkbox" name="affirm" value="yes" required> I declare my authorship of this exact version and confirm its recorded author list is complete.</label>
     <div class="discussion-actions">{% include "core/components/button.html" with type="submit" label="I declare my authorship" only %}</div>
   </form>
 {% endif %}

@@ -150,12 +150,14 @@ class PublicationChoiceTests(SimpleTestCase):
             write.side_effect = DatabaseError()
             unconfirmed = submit(final)
             self.assertContains(unconfirmed, "A vote action may already be recorded.", status_code=503)
-            self.assertContains(unconfirmed, "If you need help, contact a Board Coordinator.", status_code=503)
+            self.assertContains(unconfirmed, "If you need help, contact an Organisation Coordinator.", status_code=503)
             page = Markup(unconfirmed.content.decode())
             card, = page.select("div", role="alert")
+            self.assertIn("Check the Topic before trying the same submission again.", card["text"],
+                          "An uncertain submission must keep the caution before the check.")
             check, = page.select("a", classes=("secondary",), within=card)
             self.assertEqual((check["attrs"]["href"], check["text"]),
-                             (address + "#vote", "Check the Topic before trying the same submission again."))
+                             (address + "#vote", "Check the Topic"))
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"], PASSWORD_HASHERS=FIXTURE_HASHERS, INTEVIA_TIMED_EVENTS_WAKE=False)

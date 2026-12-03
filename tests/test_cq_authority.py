@@ -29,10 +29,17 @@ from tests import test_cq_decisions as decisions
 from tests import test_guiding_intentions as gi_fixture
 from tests import test_law_acts as law
 
-BOARD_VOTING_MESSAGE = (
+STORED_BOARD_VOTING_MESSAGE = (
     "Switching voting off was refused. Voting stays on while the Board is active. "
     "Nothing changed. Put Board stand-down to the members or the body named in the "
     "constitution. Your LO Coordinator(s) can help."
+)
+
+
+BOARD_VOTING_MESSAGE = (
+    "Switching voting off was refused. Voting stays on while the Board is active. Nothing "
+    "changed. Put Board stand-down to the members or the body named in the constitution. An "
+    "Organisation Coordinator can help."
 )
 
 
@@ -143,13 +150,13 @@ class CQAuthorityTests(TransactionTestCase):
             circles.CircleAccessRefused,
             "GOVERNANCE could not be activated. No local Article, Bylaw or Policy in force states the Board’s minimum "
             "number of trustees. The Board remains inactive. State the minimum in the constitution, a Bylaw or a Policy, "
-            "with the maximum if one applies. Ask the LO Coordinator(s) to arrange adoption and try again.",
+            "with the maximum if one applies. Ask an Organisation Coordinator to arrange adoption and try again.",
         ):
             circles.activate(**request)
         outside_range = (
             "GOVERNANCE could not be activated. The eligible trustees in distinct constitutional seats do not meet "
             "the Board size stated in the governing law. The Board remains inactive. Check the seated trustees against "
-            "that provision and try again. The LO Coordinator(s) can help with the seat records."
+            "that provision and try again. An Organisation Coordinator can help with the seat records."
         )
         # Four exceed a Policy ceiling of three while GOVERNANCE is dormant.
         policy, policy_version = law.adopt_board_makeup(lo, founder, 3, 3, law_class="POLICY")
@@ -233,7 +240,7 @@ class CQAuthorityTests(TransactionTestCase):
                 self.assertTrue(models.LivingOrganismEvent.objects.filter(event_uuid=receipt["act_uuid"]).exists())
         self.assertEqual(cq_reads.vote_status(**voting, ballot_uuid=ballot)["phase"], "CLOSED")
         self.assertEqual(cq.phase(**other_motion)["phase"], "PREPARATION")
-        with self.exact_refusal(cq.CQRefused, "No CQ phase transition is due."):
+        with self.exact_refusal(cq.CQRefused, "No stage of this vote is due to change yet."):
             cq._command(**voting, request_uuid=uuid4(), operation="SETTLE", ballot=ballot)
         cq.catch_up(credential=founder.credential)
         self.assertEqual(law.query_one("""SELECT count(*) FROM public.core_cqact
@@ -344,7 +351,7 @@ class CQAuthorityTests(TransactionTestCase):
         self.assertEqual(cq.settings(**scope)["version"], version)
         self.assertTrue(cq.settings(**scope)["settings"]["enabled"])
         for key, op, code, message in (
-            (opening, "INITIATE", "CQ_BOARD_ACTIVE", BOARD_VOTING_MESSAGE),
+            (opening, "INITIATE", "CQ_BOARD_ACTIVE", STORED_BOARD_VOTING_MESSAGE),
             (personal, "SETTINGS", "CQ_SETTINGS_VOTE", personal_message),
             (raw, "SETTINGS", "CQ_SETTINGS_VOTE", personal_message),
         ):
@@ -386,7 +393,7 @@ class CQAuthorityTests(TransactionTestCase):
         attachment = self.attachment(lo, document)
         journey, ballot = self.ballot(scope, attachment, people)
         with self.exact_refusal(
-            cq.CQRefused, "This Suggestion already has a CQ journey."
+            cq.CQRefused, "This Suggestion has already been put forward for a vote."
         ):
             cq.put_forward(
                 **journey,
@@ -851,7 +858,7 @@ class CQAuthorityTests(TransactionTestCase):
         )
         with self.exact_refusal(
             gi.GIRefused,
-            "CQ is active. Put this Guiding Intention to the LO membership.",
+            "Voting is on. Put this Guiding Intention to the organisation’s members.",
         ):
             gi.create_intention(
                 **(args | {"gi_uuid": uuid4(), "request_uuid": uuid4()})
@@ -942,13 +949,13 @@ class CQAuthorityTests(TransactionTestCase):
         args["route"] = "GOVERNANCE_INTERIM"
         with self.exact_refusal(
             gi.GIRefused,
-            "CQ is active. Put this Guiding Intention to the LO membership.",
+            "Voting is on. Put this Guiding Intention to the organisation’s members.",
         ):
             gi.create_intention(
                 **(args | {"gi_uuid": uuid4(), "request_uuid": uuid4()})
             )
         with self.exact_refusal(
-            gi.GIRefused, "CQ is active. Put this Guiding Intention to this Circle."
+            gi.GIRefused, "Voting is on. Put this Guiding Intention to this Circle."
         ):
             gi.create_intention(
                 **gi_fixture.arguments(lo, officer, circle=circle, citations=[citation])
@@ -1005,7 +1012,7 @@ class CQAuthorityTests(TransactionTestCase):
         self.assertNotEqual(next_topic["version"], topic["version"])
         other, _, copy = self.topic(scope, category_id=lo_category)
         with self.exact_refusal(
-            cq.CQRefused, "This referral already has a receiving CQ journey."
+            cq.CQRefused, "A vote process has already started for the body receiving this referral."
         ):
             cq.put_forward(
                 **other,
@@ -1016,7 +1023,7 @@ class CQAuthorityTests(TransactionTestCase):
         self.ready(next_motion, next_topic["version"], [founder, officer])
         with self.exact_refusal(
             cq.CQRefused,
-            "Only an eligible member of this board may confirm clarity for this CQ.",
+            "Only an eligible member of this Board can confirm they are clear about this vote.",
         ):
             cq.confirm_clarity(
                 **(next_motion | {"credential": recused.credential}),
@@ -1074,7 +1081,7 @@ class CQAuthorityTests(TransactionTestCase):
             (held.status, held.message),
             (
                 "REFUSED",
-                "This referral needs its competent body or its sole unrecused LO Coordinator.",
+                "This referral needs the body authorised to decide it or the only Organisation Coordinator who has not stood aside.",
             ),
         )
         # An unprotected Procedure can reach the sole LO Coordinator, but the
@@ -1105,7 +1112,7 @@ class CQAuthorityTests(TransactionTestCase):
                     (personal.status, personal.message),
                     (
                         "REFUSED",
-                        "This referral needs its competent body or its sole unrecused LO Coordinator.",
+                        "This referral needs the body authorised to decide it or the only Organisation Coordinator who has not stood aside.",
                     ),
                 )
                 omitted = law_acts.OrganismLawService().adopt_law(

@@ -425,7 +425,7 @@ class CQDecisionTests(TransactionTestCase):
             cq.confirm_clarity(**(pending | {"credential": peer.credential}), version_uuid=wording, request_uuid=uuid4())
         self.refused(
             "CQ_THREE",
-            "Fewer than three eligible members remain. A CQ vote cannot open.",
+            "Fewer than three eligible members remain. Voting cannot open.",
             cq.finish_clarity,
             **pending,
             request_uuid=uuid4(),

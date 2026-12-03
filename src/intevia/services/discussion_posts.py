@@ -130,10 +130,23 @@ def visible_boards(*, credential, governance_only=False):
 
 
 def own_thread_ids(*, credential, organism_uuid, circle_uuid=None, thread_uuids):
-    # C1-644, the home cards: which of the given Topics of one readable Board this reader wrote a post in, the
-    # opening post included. The caller passes the Topics the Board's own Topic reader returned to it with a
-    # title; nothing outside that list is looked at, so the answer cannot name a Topic whose title is withheld.
-    # Thread ids only, and only from the categories board_categories admits this reader to now.
+    """Find supplied Topics the reader posted in.
+
+    For the C1-644 home cards, pass only thread_uuids
+    returned with a title for this reader on one Board.
+    This query checks neither title nor post visibility.
+
+    Resolve the reader in the same transaction as the list.
+    The board and categories come only from board_categories.
+    An omitted circle is passed as None, not filled in here.
+    Judge each post by its thread's board and category.
+    This reader must have written it, and the caller named it.
+    That board and a returned category have to match as well.
+    Opening posts and replies both count.
+
+    Return a set of matching thread UUIDs only, empty
+    for no matches. This read lets errors propagate.
+    """
     with transaction.atomic():
         actor = disc._actor(credential)
         listing = disc.board_categories(credential=credential, organism_uuid=organism_uuid, circle_uuid=circle_uuid)

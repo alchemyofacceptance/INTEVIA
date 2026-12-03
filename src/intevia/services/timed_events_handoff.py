@@ -112,6 +112,14 @@ def bind(response, wake, *, alias):
     consumed = []
 
     def close():
+        """Run Django's close, then this response's one attempt.
+
+        The first call marks the note consumed, calls Django's own
+        close, then runs timed_events.run with wake on alias, which
+        closes, reopens and closes alias's connection. Any later
+        call returns at once. If Django's close raises, the attempt
+        is not made.
+        """
         if consumed:
             return
         consumed.append(True)

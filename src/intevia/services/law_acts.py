@@ -1,6 +1,6 @@
 """Authority-atomic LAW acts. The authenticated command is separate from its preview."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from django.db import connections
 from core import models
 from core.organism_contract import OrganismAction
 from src.intevia.services.clock import database_now
+from src.intevia.services.decision_words import public_reason
 from src.intevia.services.command_intake import IntakeShape, _resolve_actor, admit_request
 from src.intevia.services.organism_application_authority import ProductionApplicationAuthorityProvider
 from src.intevia.services.organism_authority import (
@@ -140,11 +141,20 @@ def _serve(receipt, actor, alias, cursor):
     if not row or row[0] is None or json.loads(row[0]) != receipt.result_payload:
         raise S015CommandReceiptMalformed()
     result = LawResult(**receipt.result_payload)
-    return serve_replay(result, viewer=ReplayViewer(actor.pk, actor.identity_id, database_now(alias)),
-                        result_type=ReplayResultType(LawResult, alias))
+    released = serve_replay(result, viewer=ReplayViewer(actor.pk, actor.identity_id, database_now(alias)),
+                            result_type=ReplayResultType(LawResult, alias))
+    if released.status == "REFUSED" and isinstance(released.message, str):
+        return replace(released, message=public_reason(released.message))
+    return released
 
 
 class OrganismLawService:
+    """Preview and adopt organisation law under S015 authority.
+
+    A preview reads the assessment and records nothing. Its
+    reason reaches the reader through public_reason, as does
+    the reason of a refused adoption served from its receipt.
+    """
     def __init__(self, *, database_alias="default"):
         self.alias = database_alias
         self.authority = S015Authority(database_alias=database_alias, provider=ProductionApplicationAuthorityProvider(
@@ -155,7 +165,7 @@ class OrganismLawService:
         actor = _resolve_actor(self.alias, credential)
         with connections[self.alias].cursor() as cursor:
             at, plan = _assess(cursor, proposal.content(), actor.pk)
-        result = {"as_of": at, "message": plan.get("reason"), "route": plan.get("route")}
+        result = {"as_of": at, "message": public_reason(plan.get("reason")), "route": plan.get("route")}
         for field in ("affected_reference", "affected_count", "affected"):
             if field in plan:
                 result[field] = plan[field]

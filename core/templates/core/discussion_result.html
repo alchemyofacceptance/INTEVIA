@@ -6,7 +6,7 @@
 {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
 {% record_breadcrumb "Vote result" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
 <h1 class="page-title record-heading">Vote result</h1>
-{% if topic_url and topic_title %}<p class="lede discussion-office" id="result-topic">Topic: <a href="{{ topic_url }}">{{ topic_title }}</a></p>{% endif %}
+{% if topic_url and topic_title %}<p class="lede discussion-office" id="result-topic">Topic: {% if settlement.applied == False and not settlement.law_url %}{{ topic_title }}{% else %}<a href="{{ topic_url }}">{{ topic_title }}</a>{% endif %}</p>{% endif %}
 {% if danger %}<div class="notice refusal" id="vote-danger" role="status"><p><strong>{{ danger.lead }}</strong> {{ danger.rest }}</p>{% if danger.counts %}<p>{{ danger.counts }}</p>{% endif %}</div>{% endif %}
 <article class="card"><h2>Decision</h2>
   <dl class="office-facts">
@@ -39,6 +39,6 @@
 {% if result.publication_notice %}{% include "core/components/notice.html" with kind="info" message=result.publication_notice only %}{% endif %}
 {% if no_action and not settlement %}{% include "core/components/notice.html" with kind="info" message=no_action only %}{% endif %}
 {% if suggest_url %}<div class="discussion-actions">{% include "core/components/button.html" with href=suggest_url label="Suggest a Policy revision" only %}</div>{% endif %}
-{% if topic_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=topic_url variant="secondary" label="Back to Topic" only %}</p>{% endif %}
+{% if topic_url and settlement.applied != False or topic_url and settlement.law_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=topic_url variant="secondary" label="Back to Topic" only %}</p>{% endif %}
 {% if office_return %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=office_return.url variant="secondary" label=office_return.label only %}</p>{% endif %}
 {% endblock %}

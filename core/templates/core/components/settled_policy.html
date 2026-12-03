@@ -12,7 +12,21 @@
   {% else %}
     <p>The Policy revision did not take effect.</p>
   {% endif %}
-  {% if effect.law_url %}<p>Policy in force at the decision: <a href="{% office_onward effect.law_url office_return %}">{{ effect.law.title|default:"Policy" }} · Version {{ effect.law.number }}</a></p>{% endif %}
+  {% if effect.applied == False %}
+    {% if effect.law_url %}
+      <p>Policy in force at the decision: {{ effect.law.title|default:"Policy" }} · Version {{ effect.law.number }}</p>
+      {% office_onward effect.law_url office_return as policy_url %}
+      <p class="next-action link-row">{% include "core/components/button.html" with href=policy_url label="View the Policy at the decision" variant="secondary" only %}</p>
+    {% elif topic_url %}
+      <p class="next-action link-row">{% include "core/components/button.html" with href=topic_url label="Back to Topic" variant="secondary" only %}</p>
+    {% elif topic.thread_uuid %}
+      <p class="next-action link-row">{% include "core/components/button.html" with href="#main-content" label="Back to Topic" variant="secondary" only %}</p>
+    {% else %}
+      {% url 'f0-organisation' as organisations %}
+      <p class="next-action link-row">{% include "core/components/button.html" with href=organisations label="Your organisations in INTEVIA" variant="secondary" only %}</p>
+    {% endif %}
+    <p>{{ effect.help_text }}</p>
+  {% elif effect.law_url %}<p>Policy in force at the decision: <a href="{% office_onward effect.law_url office_return %}">{{ effect.law.title|default:"Policy" }} · Version {{ effect.law.number }}</a></p>{% endif %}
   {% if effect.payment %}<p><strong>Payment wording approved</strong></p><p>{{ effect.payment|linebreaksbr }}</p>{% endif %}
   {% if effect.restart_url %}<form method="post" action="{{ effect.restart_url }}">{% csrf_token %}
     <input type="hidden" name="command" value="{{ effect.command }}">

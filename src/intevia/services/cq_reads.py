@@ -6,6 +6,7 @@ import unicodedata
 from django.db import connections, transaction
 
 from src.intevia.services import discussion as disc
+from src.intevia.services.decision_words import vote_reason
 from src.intevia.services.law_records import _records
 
 RESULT_LABELS = {
@@ -104,6 +105,8 @@ def _present(row):
         row.pop("disposition", None)
     if row.get("effect_reason") is None:
         row.pop("effect_reason", None)
+    else:
+        row["effect_reason"] = vote_reason(row["effect_reason"])
     count = row["count"]
     if count["kind"] != "NO_DECISION_PROVISION_ENDED":
         row.pop("invalid_provisions")

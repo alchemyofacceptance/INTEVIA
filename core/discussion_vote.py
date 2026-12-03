@@ -230,12 +230,14 @@ def _admitted_due(user, org, circle, thread):
     return page, vote
 
 
-def _due_line(vote):
+def _due_line(vote, request, page):
     if vote["phase"] == "RESULT":
         return DUE_RECORDED
     if vote.get("due_blocked"):
         return "This decision cannot move on while the organisation is in recovery or closed."
     if vote.get("due_action"):
+        if forms._occupied(request.user, page["board_org"], page["board_circle"], chair=True):
+            return "This decision is still due. Try the check again. If it stays due, contact the Board Chair."
         return DUE_PENDING
     if vote["phase"] in ("CLOSED", "WITHDRAWN", "NO_BALLOT"):
         return "This Suggestion has ended. Check the record on the Topic."
@@ -255,7 +257,7 @@ def _record_due(request, org, circle, thread, context, signed_head):
         if before["phase"] == "RESULT":
             line = "The result is already on record. Nothing more is due on this vote."
         elif before.get("due_blocked"):
-            line = _due_line(before)
+            line = _due_line(before, request, page)
         else:
             line = DUE_CHANGED if before.get("due_action") else DUE_NOTHING
     else:
@@ -279,9 +281,10 @@ def _record_due(request, org, circle, thread, context, signed_head):
             return forms.refusal(request, "unknown", context, swept=True)
         except (DatabaseError, InterfaceError):
             return forms.refusal(request, "unknown", context, swept=True)
-        line = _due_line(after)
+        line = _due_line(after, request, fresh)
         if failure:
             fresh["due_status"] = line
+            fresh["due_contact"] = bool(after.get("due_action") and not after.get("due_blocked") and after["phase"] != "RESULT")
             return forms.refusal(request, failure, fresh, swept=True)
         success = (before["due_head"] != after["due_head"] and not after.get("due_action")
                    and not after.get("due_blocked"))

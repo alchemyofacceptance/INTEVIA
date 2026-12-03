@@ -138,10 +138,10 @@ _ROUTE_BODIES = {
 }
 _AUTHORED_REFUSALS = {
     S015AuthorityRefusalCode.E_NOT_APPLICANT: (
-        "Nobody was seated and nothing changed. Before the LO is born, a person is seated only on "
+        "Nobody was seated and nothing changed. Before the organisation is formed, a person is seated only on "
         "their own request, through the founding route, and this request was made by someone else. "
-        "Once the LO is born, the LO Coordinators can decide it, where the arrangement lets them "
-        "appoint to that seat."
+        "Once it is formed, the Organisation Coordinators can decide if the arrangement gives them "
+        "power to appoint to that seat."
     ),
 }
 _ADOPTION_GUARD_REFUSAL_CODES = frozenset({
@@ -264,10 +264,10 @@ def _authored_refusal_message(
         )
     if code is S015AuthorityRefusalCode.SBG_NO_INITIAL_PARTICIPATION_ROUTE:
         timing = (
-            "Take a seat before the LO is born, or adopt a version with a seat the "
-            "LO Coordinators appoint."
+            "Take a seat before the organisation is formed, or adopt a version with a seat the "
+            "Organisation Coordinators can fill by appointment."
             if act == "The LO was not born"
-            else "Adopt a version with a seat the LO Coordinators appoint, then try again."
+            else "Adopt a version with a seat the Organisation Coordinators can fill by appointment, then try again."
         )
         return with_tail(
             f"{act}{opening_end} Nobody holds a GOVERNANCE seat yet, and no seat in the "
@@ -319,7 +319,7 @@ def _authored_refusal_message(
             return with_tail(f"Nobody was seated{opening_end} Seat {seat_id} requires a members’ election. Cite the constitutional provision and call the election.")
         return with_tail(
             f"Nobody was seated{opening_end} Seat {seat_id} is filled by {route}. Use a seat "
-            "the LO Coordinators appoint, or wait for that route."
+            "the Organisation Coordinators can fill by appointment, or wait for that route."
         )
     if code is S015AuthorityRefusalCode.SBG_SEATING_WHILE_DISABLED:
         return with_tail(

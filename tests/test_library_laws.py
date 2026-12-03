@@ -231,7 +231,7 @@ class LibraryLawsTests(TransactionTestCase):
         first = policy.draft_policy(**draft_args)
         self.assertEqual(policy.draft_policy(**draft_args).pk, first.pk)
         self.assertEqual(models.ProfileRole.objects.count(), before_roles, 'The product path must not fabricate generic role grants.')
-        authority_message = "This act requires the selected organisation's effective authority at receipt and execution. CQ is not available yet."
+        authority_message = "You need authority to act for this organisation both when the request arrives and when it is carried out. Voting is unavailable for this action."
         # The same signed-in non-governor receives identical refusals for an
         # existing LO and an unregistered UUID, for each organisation writer.
         for writer in ('draft', 'publish', 'root_publish'):

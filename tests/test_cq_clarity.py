@@ -203,7 +203,7 @@ class CQClarityTests(TransactionTestCase):
         member = fixtures.add_member(lo)
         self.refused(
             "CQ_SETTINGS_OFFICE",
-            "Only this Living Organism's effective Coordinator may change its CQ settings.",
+            "Only a current Organisation Coordinator for this organisation can change its voting settings.",
             cq.change_settings,
             **(scope | {"credential": member.credential}),
             changes={"enabled": True},
@@ -213,7 +213,7 @@ class CQClarityTests(TransactionTestCase):
         for changes in ({"reporting": "TOTALS_ONLY"}, {"coordinator_initiation": True}):
             self.refused(
                 "CQ_SUBSCRIBER",
-                "Subscriber access is required to select this CQ option. An option already chosen stays in force.",
+                "You need subscriber access to choose this voting option. A choice already in force still applies.",
                 cq.change_settings,
                 **scope,
                 changes=changes,
@@ -255,7 +255,7 @@ class CQClarityTests(TransactionTestCase):
         second = self.configure(scope, {"vote_days": 5}, first)
         self.refused(
             "CQ_SETTINGS_STALE",
-            "Choose the current CQ settings version before changing it.",
+            "The voting settings have changed. Review the current version before making a change.",
             cq.change_settings,
             **scope,
             changes={"enabled": False},
@@ -314,7 +314,7 @@ class CQClarityTests(TransactionTestCase):
         request = coord | {"version_uuid": topic["version"], "request_uuid": uuid4()}
         self.refused(
             "CQ_INITIATOR",
-            "Only this Suggestion's author, or a Coordinator where this Living Organism allows it, may put it forward for CQ.",
+            "Only the author can put this Suggestion to a vote unless the organisation also allows a Coordinator to do so.",
             cq.put_forward,
             **request,
         )
@@ -469,7 +469,7 @@ class CQClarityTests(TransactionTestCase):
         cq.confirm_clarity(**peer, version_uuid=topic["version"], request_uuid=uuid4())
         self.refused(
             "CQ_RESPONSE_REPEAT",
-            "You have already confirmed clarity for this CQ.",
+            "You have already confirmed that you are clear about this vote.",
             cq.confirm_clarity,
             **peer,
             version_uuid=topic["version"],
@@ -602,21 +602,21 @@ class CQClarityTests(TransactionTestCase):
             with elapsed_clarity(prepared, response_due=True):
                 self.refused(
                     "CQ_RESPONSE_DUE",
-                    cq.MESSAGES["CQ_RESPONSE_DUE"],
+                    "The time for the Coordinator to respond in Clarity has ended. Open the Topic to see where the vote stands.",
                     cq.extend_clarity,
                     **journey,
                     request_uuid=uuid4(),
                 )
                 self.refused(
                     "CQ_RESPONSE_DUE",
-                    cq.MESSAGES["CQ_RESPONSE_DUE"],
+                    "The time for the Coordinator to respond in Clarity has ended. Open the Topic to see where the vote stands.",
                     cq.withdraw,
                     **journey,
                     request_uuid=uuid4(),
                 )
                 self.refused(
                     "CQ_EDIT_DUE",
-                    disc.MESSAGES["CQ_EDIT_DUE"],
+                    "The time for responding to Clarity has ended. A check is due. To change the wording, start a new Suggestion.",
                     posts.edit_post,
                     **journey,
                     category_uuid=first_category,

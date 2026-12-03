@@ -452,10 +452,10 @@ def _sbg_readiness_message(
     if code is S015AuthorityRefusalCode.SBG_NO_INITIAL_PARTICIPATION_ROUTE:
         before_birthing = operation == "BIRTHING"
         next_step = (
-            "Take a seat before the LO is born, or adopt a version with a seat the "
-            "LO Coordinators appoint. Then make a new Birthing request."
+            "Take a seat before the organisation is formed, or adopt a version with a seat the "
+            "Organisation Coordinators can fill by appointment. Then make a new Birthing request."
             if before_birthing
-            else f"Adopt a version with a seat the LO Coordinators appoint, then {new_request}."
+            else f"Adopt a version with a seat the Organisation Coordinators can fill by appointment, then {new_request}."
         )
         return with_tail(
             f"{opening} Nobody holds a GOVERNANCE seat yet, and no seat in the arrangement can be "
@@ -2516,10 +2516,9 @@ class OrganismPhaseAdvanceService(_OrganismCommandService):
             )
         if code is S015AuthorityRefusalCode.INV_CQ_ROUTE_REQUIRED:
             return (
-                "This LO's electorate has more than one member, so this act needs the electorate's "
-                "qualified decision, and no CQ route is operative in this release (S3-IL-CQ). "
-                "This is a known limit, not a refusal of the act; it lifts when "
-                f"DISCUSSION's CQ is delivered. {tail}"
+                "More than one member can vote, so this decision needs their approval by vote. INTEVIA cannot "
+                "take that vote here yet. The request has not been decided on its merits."
+                f" {tail}"
             )
         sbg_message = _sbg_readiness_message(
             code=code,
@@ -3546,10 +3545,9 @@ class OrganismBirthingService(_OrganismCommandService):
                 return sbg_message
             if code is S015AuthorityRefusalCode.INV_CQ_ROUTE_REQUIRED:
                 return (
-                    "This LO's electorate has more than one member, so this act needs the electorate's "
-                    "qualified decision, and no CQ route is operative in this release (S3-IL-CQ). "
-                    "This is a known limit, not a refusal of the act; it lifts when "
-                    f"DISCUSSION's CQ is delivered. {tail}"
+                    "More than one member can vote, so this decision needs their approval by vote. INTEVIA cannot "
+                    "take that vote here yet. The request has not been decided on its merits."
+                    f" {tail}"
                 )
             missing = "a reviewed application question"
             phase = LivingOrganismEvent.objects.using(self._alias).filter(

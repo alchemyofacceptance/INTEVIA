@@ -11,7 +11,7 @@ from django.shortcuts import render
 from django.urls import Resolver404, resolve, reverse
 
 from core.cache import personal_response
-from core.discussion_forms import _envelope, help_line, issue_form
+from core.discussion_forms import _envelope, reader_help, issue_form
 from core.law_pages import _unavailable, law_text_parts, policy_display_parts, split_policy_heading
 from core.ui_views import is_prefetch
 from src.intevia.services import discussion, library_laws, library_policy, policy_work
@@ -71,7 +71,9 @@ def _refuse(request, reason, back, *, declaration=False):
     }
     status, title, why, result, action = facts[reason]
     return render(request, "core/office_switch_refusal.html", dict(
-        title=title, why=why, effect=result, action=action, next_url=back, help_text=help_line({})), status=status)
+        title=title, why=why, effect=result, action=action if back else "Your organisations in INTEVIA",
+        next_url=back or reverse("f0-organisation"),
+        help_text=reader_help(request, None if reason in ("method", "csrf", "preview", "unknown", "read", "authority") else "Policy")), status=status)
 
 
 def csrf_refusal(request):
@@ -175,7 +177,7 @@ def _revise(request, org, binding, number):
         return render(request, "core/office_switch_refusal.html", dict(
             title="This revision form has been retired.", why="A Policy change now starts as a Board Suggestion.",
             effect="This request recorded no new version.", action="Back to Policy", next_url=back,
-            help_text=help_line({})), status=409)
+            help_text=reader_help(request, "Policy")), status=409)
     target = entry_url(request.user, org, law=law) if status == "In force now" else None
     return HttpResponseRedirect(target or back)
 
@@ -187,7 +189,7 @@ def _receipt(request, org, reference, version_number):
     target = dict(content_sha256=work["content_sha256"], authors=_author_keys(work["authors"]))
     back = (reverse("organisation_law_version", args=(org, work["binding"], work["version_number"]))
             if work["binding"] is not None else None)
-    context = dict(work=work, back=back, catalogue_domains=True, help_text=help_line({}))
+    context = dict(work=work, back=back, catalogue_domains=True)
     if post:
         if not work["own"]:
             return _unavailable(request)
@@ -202,6 +204,7 @@ def _receipt(request, org, reference, version_number):
                 content_sha256=reviewed["content_sha256"], authors=[UUID(value) for value in reviewed["authors"]],
                 affirm=True)
         if not work["claim"]:
+            context["help_text"] = reader_help(request, "Policy")
             context["error"] = "Confirm your authorship before submitting your declaration."
     if work["own"] and not work["claim"]:
         context["review"] = issue_form(request, "declare_policy", org, reference, thread=version_number,

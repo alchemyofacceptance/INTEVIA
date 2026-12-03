@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from core.cache import personal_response
-from core.discussion_forms import issue_form, _envelope, help_line
+from core.discussion_forms import issue_form, _envelope, reader_help
 from core.law_pages import _unavailable, law_text_parts, split_policy_heading, policy_display_parts
 from core.policy_pages import FormInput, _one, _draft_fields, _speculative
 from src.intevia.services import discussion, library_laws, policy_proposals as proposals, policy_work
@@ -71,9 +71,11 @@ def _wording(content, fields):
     return heading + "\n".join(lines)
 
 
-def refusal(request, back, why, status, effect="This request recorded no Suggestion."):
+def refusal(request, back, why, status, effect="This request recorded no Suggestion.", *, subject="Policy"):
     return render(request, "core/office_switch_refusal.html", dict(title="The Suggestion could not be started.",
-        why=why, effect=effect, action="Go back", next_url=back, help_text=help_line({})), status=status)
+        why=why, effect=effect, action="Go back" if back else "Your organisations in INTEVIA",
+        next_url=back or reverse("f0-organisation"),
+        help_text=reader_help(request, None if status in (403, 503) else subject)), status=status)
 
 
 @personal_response
@@ -217,6 +219,7 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
                 return response
             except FormInput as exc:
                 ctx["error"] = str(exc)
+                ctx["help_text"] = reader_help(request, "Policy")
         elif action != "keep":
             return refusal(request, back, "Reopen this form to continue.", 400)
     else:

@@ -199,6 +199,7 @@ class OfficeSwitchTests(TransactionTestCase):
 
     @override_settings(ROOT_URLCONF=__name__)
     def test_only_the_coordinator_can_post_the_switch(self):
+        """Only the current Organisation Coordinator can submit the CARE setting choice."""
         from core.models import Circle
         from src.intevia.services import cq
         from tests.cq_authority_support import seat_trustee
@@ -235,7 +236,7 @@ class OfficeSwitchTests(TransactionTestCase):
         self.assertEqual([n["text"].strip() for n in page.nodes if n["parents"] and n["parents"][-1] is alert[0]], [
             "Only the Organisation Coordinator can change this setting.",
             "This request left the setting unchanged.", "Return to organisation settings to see the current choice.",
-            "Ask the Organisation Coordinator if a change is needed.",
+            "If you need a change, contact an Organisation Coordinator.",
         ], "The authority refusal must explain what happened, why, its effect, the next action and who can help.")
 
         alias_args = (self.owner.organism_id,)

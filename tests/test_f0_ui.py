@@ -126,9 +126,12 @@ class F0PresentationTests(SimpleTestCase):
         self.assertEqual(markup.select("nav",**{"aria-label":"Domains"}),[],"The restricted page must hide the domain row.")
         self.assertEqual(markup.select("a",classes=("brand",)),[],"The restricted page brand must not link back to Home.")
         self.assertTrue(markup.select("span",classes=("brand",)),"The restricted page must retain the unlinked INTEVIA brand.")
-        self.assertContains(response,"Your governed access is currently restricted.",msg_prefix="The restriction message must remain unchanged.")
+        self.assertContains(response,"Your access is restricted. This page cannot show the reason. Your access has not changed. You can sign out on this device.",msg_prefix="The restriction must not expose the reason or claim an access change.")
         self.assertContains(response,'id="you"',msg_prefix="A restricted person must still reach their account's sign-out section.")
-        self.assertContains(response,reverse("logout"),msg_prefix="Restricted access must not trap a signed-in person.")
+        card, = markup.select("div", classes=("notice", "refusal"))
+        form, = markup.select("form", within=card, method="post", action=reverse("logout"))
+        self.assertTrue(markup.select("input", within=form, name="csrfmiddlewaretoken"),
+                        "Restricted sign-out must retain a protected confirmation inside the card.")
         self.assertEqual(self.client.get(reverse("f0-you")).url,reverse("restricted"),"F0 must not open a new route through restricted access.")
 
     def test_03_login_retains_entry_and_visitor_limits(self):

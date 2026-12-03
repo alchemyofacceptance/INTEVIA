@@ -9,6 +9,7 @@ from django.db import connections, transaction
 from core import models
 from src.intevia.services import cq_reads, discussion
 from src.intevia.services.contribution_authority import ContributionAuthority
+from src.intevia.services.decision_words import public_reason
 from src.intevia.services.library_laws import LawReadUnavailable, our_laws
 from src.intevia.services.library_service import LibraryService
 from src.intevia.services.law_records import _records
@@ -27,7 +28,7 @@ class PolicyRefused(ValueError):
 
 
 def _refuse_authority(*, root=False):
-    message = "This act requires the selected organisation's effective authority at receipt and execution. CQ is not available yet."
+    message = "You need authority to act for this organisation both when the request arrives and when it is carried out. Voting is unavailable for this action."
     if root:
         from src.intevia.services.root_publication import PublicationRefused
         raise PublicationRefused('R_EFFECTIVE_AUTHORITY_REQUIRED', message)
@@ -248,7 +249,7 @@ def _check_policy_route(lo, version_id, route, received):
         [lo.pk, route, received, received, lo.pk, route, version_id],
     )[0]["reason"]
     if reason:
-        raise PolicyRefused(reason, code="LIB_BOARD_DECISION_REQUIRED")
+        raise PolicyRefused(public_reason(reason), code="LIB_BOARD_DECISION_REQUIRED")
 
 
 def _permission(version_id, lo, actor, route, received):
@@ -352,7 +353,7 @@ def _publish(*, credential, organism_uuid, version_id, request_uuid, route, root
 def publish_policy(*, credential, organism_uuid, version_id, request_uuid, route='COORDINATOR_ROUTE'):
     """Release under the selected office. Authorship grants no publishing authority."""
     if route not in ('COORDINATOR_ROUTE', 'GOVERNANCE_INTERIM'):
-        raise PolicyRefused("Use an available organisation publication route; CQ is not available yet.")
+        raise PolicyRefused("Voting is unavailable for this publication. Use a publication route your organisation allows.")
     return _publish(credential=credential, organism_uuid=organism_uuid, version_id=version_id,
                     request_uuid=request_uuid, route=route)
 

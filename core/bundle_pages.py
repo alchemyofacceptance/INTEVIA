@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from core.cache import personal_response
-from core.discussion_forms import issue_form, _envelope
+from core.discussion_forms import issue_form, _envelope, reader_help
 from core.law_pages import _unavailable, split_policy_heading
 from core.policy_pages import FormInput, _draft_fields, _one, _speculative
 from core.policy_suggestions import _wording, refusal
@@ -53,6 +53,7 @@ def edit(request, org, circle, thread, purpose):
                     wording=changed,affirm=_one(request.POST,"affirm")=="yes")
             except FormInput as exc:
                 ctx["error"] = str(exc)
+                ctx["help_text"] = reader_help(request, "Policy" if policy else "decision")
             else:
                 response=redirect(back);response.status_code=303
                 return response
@@ -62,7 +63,8 @@ def edit(request, org, circle, thread, purpose):
     except (discussion.DiscussionUnavailable,discussion.DiscussionRefused):
         return _unavailable(request)
     except proposals.ProposalRefused as exc:
-        return refusal(request,back,str(exc),409,"This request recorded no changed part.")
+        return refusal(request,back,str(exc),409,"This request recorded no changed part.",
+                       subject="decision" if purpose == "payment" else "Policy")
     except DatabaseError:
         return refusal(request,back,"The change could not be confirmed.",503,"Check the Topic before trying again.")
 
@@ -94,6 +96,6 @@ def split(request,org,circle,thread):
     except (discussion.DiscussionUnavailable,discussion.DiscussionRefused):
         return _unavailable(request)
     except proposals.ProposalRefused as exc:
-        return refusal(request,back,str(exc),409,"This request recorded no division.")
+        return refusal(request,back,str(exc),409,"This request recorded no division.", subject="decision")
     except DatabaseError:
         return refusal(request,back,"The division could not be confirmed.",503,"Check the Topic before trying again.")

@@ -226,9 +226,17 @@ class LawActTests(TransactionTestCase):
         self.assertEqual(service.adopt_law(first).status, "AGREE")
         add_member(lo)
         frozen = replace(spec, proposal=uuid4(), predecessor=spec.proposal)
-        refusal = service.adopt_law(command(founder, frozen))
+        attempt = command(founder, frozen)
+        refusal = service.adopt_law(attempt)
         self.assertEqual(refusal.status, "REFUSED")
-        self.assertIn("collective", refusal.message)
+        self.assertEqual(refusal.message, "This protected law needs a vote. That route is unavailable here.",
+                         "Three members must be directed to a vote, even on a personal request.")
+        stored = models.OrganismCommandReceipt.objects.get(
+            actor=founder, action="ADOPT_LAW", idempotency_key=attempt.idempotency_key)
+        self.assertEqual(stored.result_payload["message"], "This protected law needs a collective vote. Its CQ route awaits DISCUSSION.",
+                         "The public wording must leave the authority receipt intact.")
+        self.assertEqual(service.adopt_law(attempt), refusal,
+                         "Replaying the same refusal must present the same words.")
         # R provides the actual root office. A nominee and an ordinary founder hold no root mandate.
         root = root_genesis.execute(root_genesis_support.command())
         genesis = models.RootGenesis.objects.get(organism_uuid=root.organism_id)

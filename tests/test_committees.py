@@ -1708,9 +1708,9 @@ class CommitteeTests(TransactionTestCase):
         self.assertEqual(receipt["cause"], {"stand_down": str(result), "custodian": "LO_COORDINATORS", "organism": lo.pk})
         self.assertEqual(committees.work_holder(activity, assignment, "default", person=founder.pk), founder.pk)
         self.assertIsNone(committees.work_holder(activity, assignment, "default", person=voters[1].pk))
-        expected = ("This work passed to the LO Coordinator(s) when the Board stood down. "
+        expected = ("This work passed to an Organisation Coordinator when the Board stood down. "
                     "This request cannot change it. Its custody record is unchanged. "
-                    "Ask an LO Coordinator to pick it up or arrange reassignment.")
+                    "Ask an Organisation Coordinator to pick it up or arrange reassignment.")
         with self.assertRaisesMessage(activities.ServiceActivityActorError, expected):
             service.accept_service_assignment(activities.AcceptServiceAssignmentCommand(
                 credential=worker.credential, request_reference=uuid4().hex, idempotency_key=uuid4().hex,

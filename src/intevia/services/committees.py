@@ -6,6 +6,13 @@ from django.db import connections, transaction
 
 
 def attachment(*, organism_uuid, act, mandate=None, **fields):
+    """Build a COMMITTEE attachment for a CQ instrument.
+
+    The spec is the given fields plus organism (the LO's UUID as
+    text) and act; mandate is added, as text, only when given.
+    The text is the spec as JSON with sorted keys and non-ASCII
+    kept. Nothing is read or validated here.
+    """
     spec = dict(fields, organism=str(organism_uuid), act=act)
     if mandate is not None:
         spec["mandate"] = str(mandate)
@@ -18,6 +25,23 @@ def attachment(*, organism_uuid, act, mandate=None, **fields):
 
 @transaction.atomic
 def history(*, credential, organism_uuid, circle_uuid):
+    """Read a Circle's committee mandates in ordinal order.
+
+    In one transaction, resolve the actor with discussion._actor
+    and the organisation with cq._read_owner. Require the Circle
+    to belong to that organisation or raise
+    DiscussionUnavailable. This read makes no separate
+    Circle-place check.
+
+    Each row gives the binding, implementing act, the act
+    request's result as decision, effective and recorded times,
+    the mandate's kind (text) and its terms binding, composition
+    basis and officer finding (JSON). cmt_live
+    supplies the in-force flag at the statement clock.
+    Composition rows sort by effective time, recorded time and
+    requirement. An empty composition is an empty list. A
+    Circle of that organisation with no mandates yields no rows.
+    """
     from src.intevia.services import cq, discussion as disc
 
     actor = disc._actor(credential)
@@ -63,6 +87,22 @@ def work_refusal(activity, assignment, alias, person):
 
 
 def work_holder(activity, assignment, alias, at=None, *, person=None):
+    """Return a work-holder ID or None.
+
+    Outside the service domain or without a committee: or board:
+    prefix, return assignment.assignee_id without a worker read.
+    Otherwise read cmt_worker on alias for this activity at the
+    given effective time and the statement clock's knowledge
+    time. The effective time also defaults to the statement
+    clock.
+
+    With worker rows and a person supplied, return that person
+    if listed, else None. Without a person, return the sole
+    distinct holder, or None if there are several. With no rows,
+    return None for board: work and the assignee ID for
+    committee: work. Neither assignee fallback tests the
+    supplied person.
+    """
     if (
         activity.initiating_domain != "service"
         or not activity.initiating_domain_reference.startswith(("committee:", "board:"))
