@@ -208,7 +208,7 @@ class ClockReaderTests(TransactionTestCase):
 
     @override_settings(ROOT_URLCONF="tests.test_intevia_clock_readers", INTEVIA_TIMED_EVENTS_WAKE=True)
     def test_a_session_older_than_the_move_is_signed_out_and_wakes_nothing_until_it_signs_in_again(self):
-        """After a move of the session's whole age limit, the old session is turned away and wakes no engine; a fresh sign-in wakes it."""
+        """After a move of the session's whole age limit, the old session is turned away and wakes no engine; a confirmed POST after a fresh sign-in wakes it."""
         lo, founder = law.ordinary_birth()
         page = "/clock-readers-test/lo/%s/" % lo.organism_id
 
@@ -225,13 +225,13 @@ class ClockReaderTests(TransactionTestCase):
 
         client = sign_in()
         self.assertEqual(probes(), 0)
-        self.assertEqual(client.get(page).json(), {"answered": True})
+        self.assertEqual(client.post(page).json(), {"answered": True})
         woken = probes()
         self.assertEqual(woken, 1, "A signed-in, confirmed request in this LO must wake the engine once.")
 
         owned_route.advance(timedelta(seconds=SESSION_ABSOLUTE_AGE_SECONDS))
 
-        turned_away = client.get(page)
+        turned_away = client.post(page)
         self.assertEqual(
             (turned_away.status_code, turned_away.headers.get("Location")), (302, "/login/"),
             "The clock was moved by the session's whole age limit. A session started before the move must be turned "
@@ -239,5 +239,5 @@ class ClockReaderTests(TransactionTestCase):
         self.assertEqual(probes(), woken, "A request turned away by the session's age must not wake the engine.")
 
         fresh = sign_in()
-        self.assertEqual(fresh.get(page).json(), {"answered": True})
+        self.assertEqual(fresh.post(page).json(), {"answered": True})
         self.assertEqual(probes(), woken + 1, "After signing in again, a confirmed request must wake the engine.")

@@ -9,14 +9,15 @@ class TimedEventsWakeMiddleware:
     It sits after ``core.session.IdentityAccessMiddleware``, which supplies the
     signed-in identity. With the host switch off (``INTEVIA_TIMED_EVENTS_WAKE``)
     nothing is ever bound. Marks made by services use the ``default`` database
-    alias, so the attempt is given that alias by name.
+    alias, so the attempt is given that alias by name. Only a POST opens a live
+    slip: a read, however it is reached, never leaves anything for the engine.
     """
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        slip = handoff.open_slip()
+        slip = handoff.open_slip(enabled=request.method == "POST")
         try:
             response = self.get_response(request)
         finally:

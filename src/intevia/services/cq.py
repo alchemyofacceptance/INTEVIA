@@ -1124,9 +1124,35 @@ def board_live_suggestions(*, credential, organism_uuid, circle_uuid):
         return {row["thread_uuid"]: row["phase"] for row in rows}
 
 
+def _due_check(board, actor, thread, row):
+    at = row["read_at"]
+    # clarity_window is the current head act in every stage (preparation, Clarity, voting, elections), not only Clarity.
+    head = row["clarity_window"]
+    phase = row["phase"]
+    if head is None:
+        return {}
+    state, = disc._rows(
+        """SELECT public.disc_member_state(%s,%s,%s)='ACTIVE' AS active,
+                  CASE WHEN public.c500_governed_topic(%s)
+                       THEN public.c500_recovery_state(%s) ELSE 'OPEN' END AS recovery""",
+        [board["organism_id"], actor.pk, at, thread, board["organism_id"]],
+    )
+    if not state["active"]:
+        return {}
+    check = {"due_head": str(head)}
+    if state["recovery"] != "OPEN":
+        return {**check, "due_blocked": True}
+    end = row["response_deadline"] if phase == "CLARITY" else row["deadline"]
+    if phase in ("PREPARATION", "CLARITY") and end is not None and at >= end:
+        check["due_action"] = phase
+    elif phase == "VOTING" and end is not None and at >= end:
+        check["due_action"] = phase
+    return check
+
+
 @transaction.atomic
 def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, preview_prepared=False,
-                     include_publications=False):
+                     include_publications=False, include_due=False):
     """Return the admitted Board reader's vote line, wording and available command.
 
     A live draft follows the opening post. An opened ballot pins its own version;
@@ -1275,6 +1301,10 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
             )
             if own:
                 panel["decided_own_answer"] = own[0]["choice"]
+        if include_due:
+            panel.update(_due_check(board, actor, thread_uuid, row))
+            if panel.get("result_due") and panel.get("due_head") and not panel.get("due_blocked"):
+                panel["due_action"] = "VOTING"
         panel["body_kind"] = row["body_kind"]
         panel["election"] = row["attachment_kind"] == "ELECTION"
         if row["phase"] != "PREPARATION" or (row["attached"] and not row["policy_kind"] and not row["typed_mandate"]):

@@ -16,6 +16,7 @@
     </form>
   {% elif vote_action_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=vote_action_url label=action variant='secondary' only %}</p>
   {% elif edit_action_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=edit_action_url label=action variant='secondary' only %}</p>{% else %}<p>{{ action }}</p>{% endif %}
+  {% if due_status %}<p>{{ due_status }}</p>{% endif %}
   <p>{{ help_text }}</p>
 </div>
 {% if wording_url %}<p class="discussion-actions link-row">{% include 'core/components/button.html' with href=wording_url label='Review current wording' only %}</p>{% endif %}

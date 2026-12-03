@@ -17,6 +17,8 @@ ANSWER_NEEDED = "Your answer is still needed"
 # What marking a Suggestion prepared leads to, by the product's own preview of that act.
 PREPARE_LINES = {"CLARITY": "Mark it prepared to start Clarity", "VOTING": "Mark it prepared to open voting"}
 PREPARE_LINE = "Mark it prepared"
+# HG capture AC (3 Dec 2026, option C): a paused or ended vote says why, in the Topic page's own terms.
+RECOVERY_LINES = {"PAUSED": "Voting paused · Coordinator being restored", "ENDED": "Voting ended · Organisation closed"}
 BOARD_LABEL = "Board"
 GROUPS = (("SUGGESTION", "Suggestions"), ("QUESTION", "Questions"), ("TOPIC", "Topics"))
 # "Waiting for you" is grouped by stage, in this order (HG capture N of 2 Dec 2026).
@@ -59,8 +61,14 @@ def _vote_state(panel):
         state.update(status="Clarity · " + count, deadline=deadline)
         if panel.get("confirm_version") and not panel.get("own_clear"):
             state["waiting"] = count + " · " + NOT_CONFIRMED
-    elif phase == "VOTING" and panel.get("ballot") and deadline and panel["read_at"] < deadline:
+    elif phase == "VOTING" and panel.get("ballot") and deadline:
         ballot = panel["ballot"]
+        if ballot.get("recovery") in RECOVERY_LINES:
+            state["status"] = RECOVERY_LINES[ballot["recovery"]]
+            return state
+        if panel["read_at"] >= deadline or ballot.get("resumed"):
+            state["status"] = "Voting closed · Result pending"
+            return state
         state.update(status=vote_status_line(ballot["answered"], ballot["eligible"]), deadline=deadline)
         if ballot.get("may_answer") and ballot.get("own_answer") is None:
             state["waiting"] = vote_count_line(ballot["answered"], ballot["eligible"]) + " · " + ANSWER_NEEDED
@@ -97,7 +105,9 @@ def _board_items(credential, organism_uuid, circle_uuid):
             # an election, give no stage: the title is listed in ordinary start order with no line.
             released = panel.get("phase") if panel and not panel.get("election") else None
             if released in STAGE_CODES:
-                item.update(_vote_state(panel), live=released in LIVE, stage=released)
+                state = _vote_state(panel)
+                live_now = released in LIVE and (released != "VOTING" or state["deadline"] is not None)
+                item.update(state, live=live_now, stage=released)
         items.append(item)
     return items
 
@@ -134,7 +144,7 @@ def cards(credential):
         for kind, label in GROUPS:
             members = sorted((item for item in entry["items"] if item["type"] == kind),
                              key=lambda item: item["started_at"], reverse=True)
-            # Suggestions in Clarity or voting first; the sort is stable, so each half stays newest first.
+            # Suggestions in Clarity or open voting first (a vote past its deadline is not); the sort is stable, so each half stays newest first.
             members.sort(key=lambda item: not item["live"])
             if members:
                 groups.append({"type": kind, "label": label, "count": len(members), "items": members})

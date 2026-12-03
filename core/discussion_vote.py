@@ -13,7 +13,7 @@ from django.utils.formats import date_format
 from core.cache import personal_response
 from core import discussion_forms as forms
 from core import publication_vote, vote_result_problem
-from src.intevia.services import vote_result_recovery
+from src.intevia.services import timed_events_handoff as handoff, vote_result_recovery
 from core.law_pages import policy_display_parts
 from core.vote_tests import progress_line, vote_rule_rows
 from core.ui import INSUFFICIENT_PARTICIPATION, ballot_choice_labels, count_ring, danger_card, own_answer_card, vote_status_line
@@ -207,43 +207,91 @@ def _ballot_state(vote, request, org, circle, thread):
         vote["ballot_note"] = "The organisation has closed. The recorded answers are kept."
     elif ballot.get("resumed"):
         vote["ballot_note"] = "The Coordinator has been restored. The recorded answers are ready to count."
-    if vote.get("result_due"):
-        vote["due_url"] = reverse("discussion_record_result", args=(org, circle, thread))
-        vote["due_command"] = forms.issue_form(request, "RECORD_DUE", org, circle, thread=thread)
+
+# Interim C1-279. Retire each manual route only when C1-228 covers its rule act.
+DUE_RECORDED = "The result of this vote is on record."
+DUE_NOTHING = "Nothing is due on this Suggestion now."
+DUE_PENDING = "This decision is still due. Try the check again. If it stays due, contact an Organisation Coordinator."
+DUE_CHANGED = "This Suggestion has moved on. Check its current stage on the Topic."
 
 
-# INTEVIA's words after "Record the result". The rule's catch-up works across all of
-# the person's organisations, so the page says so. Interim until the Clock's wake
-# is qualified (owed row C1-228); then due results record themselves.
-DUE_RECORDED = ("Due results are now recorded. This covered every vote and deadline that was due "
-                "in all the organisations you belong to, not only this Topic.")
-DUE_NOTHING = "Nothing was due. The result may already have been recorded."
+@transaction.atomic
+def _admitted_due(user, org, circle, thread):
+    _, page = forms._read_page(user, org, circle, thread)
+    independent = page.get("independent")
+    visible = bool(independent["phase"]) if independent else not page.get("division")
+    if (page["topic"]["topic_type"] != "SUGGESTION" or not page["posts"]
+            or page["posts"][0]["hidden"] or not visible or (page.get("instrument") or {}).get("reason")):
+        raise discussion.DiscussionUnavailable()
+    vote = cq.board_topic_vote(credential=user, organism_uuid=org, circle_uuid=circle,
+                               thread_uuid=thread, include_due=True)
+    if not vote or not vote.get("due_head"):
+        raise discussion.DiscussionUnavailable()
+    return page, vote
 
 
-def _record_due(request, org, circle, thread, context):
+def _due_line(vote):
+    if vote["phase"] == "RESULT":
+        return DUE_RECORDED
+    if vote.get("due_blocked"):
+        return "This decision cannot move on while the organisation is in recovery or closed."
+    if vote.get("due_action"):
+        return DUE_PENDING
+    if vote["phase"] in ("CLOSED", "WITHDRAWN", "NO_BALLOT"):
+        return "This Suggestion has ended. Check the record on the Topic."
+    return DUE_CHANGED
+
+
+def _record_due(request, org, circle, thread, context, signed_head):
     """Record what is due, only for a reader of this Topic and only from a submitted form.
 
     The rule's own catch-up decides what is due and commits each journey itself,
     so it runs outside this view's transaction. Reading a page never calls it.
     """
-    _, released = forms._read_page(request.user, org, circle, thread)
-    context.update(released)
-    if context["topic"]["topic_type"] != "SUGGESTION" or context["posts"][0]["hidden"]:
-        raise discussion.DiscussionUnavailable()
-    try:
-        recorded = cq.catch_up(credential=request.user) == "Due work recorded."
-    except discussion.DiscussionRefused as exc:
-        if exc.code == "DISC_UNAVAILABLE":
-            raise
-        # Capture O: the sweep records each piece of due work in its own transaction, so a refusal
-        # from here on may follow work already recorded. The receipt must not say nothing was recorded.
-        return forms.refusal(request, exc.code, context, swept=True)
-    except DatabaseError:
-        # Capture Q (D2): an unknown outcome after the sweep began takes capture O's form, with the unknown reason.
-        return forms.refusal(request, "unknown", context, swept=True)
-    messages.info(request, DUE_RECORDED if recorded else DUE_NOTHING)
+    page, before = _admitted_due(request.user, org, circle, thread)
+    context.update(page)
+    success = False
+    if not before.get("due_action") or before["due_head"] != signed_head:
+        if before["phase"] == "RESULT":
+            line = "The result is already on record. Nothing more is due on this vote."
+        elif before.get("due_blocked"):
+            line = _due_line(before)
+        else:
+            line = DUE_CHANGED if before.get("due_action") else DUE_NOTHING
+    else:
+        failure = None
+        try:
+            cq.catch_up(credential=request.user)
+        except discussion.DiscussionRefused as exc:
+            if exc.code == "DISC_UNAVAILABLE":
+                raise discussion.DiscussionUnavailable() from None
+            # Capture O: the sweep records each piece of due work in its own transaction, so a refusal
+            # from here on may follow work already recorded. The receipt must not say nothing was recorded.
+            failure = "due_refused"
+        except (DatabaseError, InterfaceError):
+            # Capture Q (D2): an unknown outcome after the sweep began takes capture O's form, with the unknown reason.
+            failure = "unknown"
+        try:
+            fresh, after = _admitted_due(request.user, org, circle, thread)
+        except discussion.DiscussionRefused as exc:
+            if exc.code == "DISC_UNAVAILABLE":
+                raise discussion.DiscussionUnavailable() from None
+            return forms.refusal(request, "unknown", context, swept=True)
+        except (DatabaseError, InterfaceError):
+            return forms.refusal(request, "unknown", context, swept=True)
+        line = _due_line(after)
+        if failure:
+            fresh["due_status"] = line
+            return forms.refusal(request, failure, fresh, swept=True)
+        success = (before["due_head"] != after["due_head"] and not after.get("due_action")
+                   and not after.get("due_blocked"))
+        if before["due_head"] == after["due_head"] and not after.get("due_action") and not after.get("due_blocked"):
+            line = DUE_NOTHING
+    messages.info(request, line)
     response = HttpResponseRedirect(reverse("discussion_topic", args=(org, circle, thread)) + "#vote")
     response.status_code = 303
+    if success:
+        handoff.confirm()
     return response
 
 
@@ -256,7 +304,7 @@ def panel(request, org, circle, thread):
     try:
         vote = cq.board_topic_vote(credential=request.user, organism_uuid=org,
                                    circle_uuid=circle, thread_uuid=thread,
-                                   preview_prepared=request.GET.get("prepare") == "1", include_publications=True)
+                                   preview_prepared=request.GET.get("prepare") == "1", include_publications=True, include_due=True)
         if vote and vote.get("held_words"):
             vote["held_clauses"] = policy_display_parts(request.user, org, vote.pop("held_words"))
         if vote and vote.get("policy_kind"):
@@ -285,6 +333,12 @@ def panel(request, org, circle, thread):
             # Capture N: after the result, the member's own answer stays on their page.
             vote["own_answer_label"] = ballot_choice_labels()[vote["decided_own_answer"]]
             vote["own_answer_card"] = own_answer_card(vote["decided_own_answer"], voting_open=False)
+        if vote.get("due_action") or vote.get("result_due"):
+            vote["due_url"] = reverse("discussion_record_result", args=(org, circle, thread))
+            vote["due_command"] = forms.issue_form(
+                request, "RECORD_DUE", org, circle, thread=thread, window=vote.get("due_head"))
+            vote["due_label"] = ("Record the result" if vote.get("result_due")
+                                 else "Check for due decisions")
         if vote.get("confirm_version") is not None:
             vote["confirm_command"] = forms.issue_form(
                 request, "CONFIRM", org, circle, thread=thread, version=vote["confirm_version"])
@@ -352,7 +406,7 @@ def submit(request, org, circle, thread, operation):
             if operation in CLARITY_PROMPTS and data.get("confirmation") != operation:
                 raise discussion.DiscussionRefused(code="form")
         if operation == "RECORD_DUE":
-            return _record_due(request, org, circle, thread, context)
+            return _record_due(request, org, circle, thread, context, data.get("window"))
         if operation == "INITIATE" and "confirmation" in data:
             if not isinstance(data["confirmation"], dict):
                 raise discussion.DiscussionRefused(code="form")
@@ -457,4 +511,6 @@ def submit(request, org, circle, thread, operation):
         messages.success(request, f"Publication of version {data['confirmation']['number']} was put to a Board vote.")
     response = HttpResponseRedirect(reverse("discussion_topic", args=(org, circle, thread)) + "#vote")
     response.status_code = 303
+    if operation in ("PREPARED", "ANSWER", "CONFIRM", "QUESTION") or operation in CLARITY_LABELS:
+        handoff.confirm()
     return response

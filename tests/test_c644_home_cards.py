@@ -181,6 +181,30 @@ class HomeCardAssemblyTests(SimpleTestCase):
                                  "A withheld panel must give no stage, no priority and no status line.")
                 self.assertEqual(cards["waiting"], [], "A withheld panel must never wait on the reader.")
 
+    def test_a_vote_no_one_can_answer_says_why_and_never_waits(self):
+        """Past its deadline, paused or ended, a vote shows its own line, keeps start order and waits on no one."""
+        older, newer = uuid4(), uuid4()
+        self.readers["category_topics"] = [self.topic(older, "Older Suggestion") | {"created_at": NOW - timedelta(days=9)},
+                                           self.topic(newer, "Newer Suggestion")]
+        self.readers["own_thread_ids"] = {older, newer}
+        self.readers["board_live_suggestions"] = {older: "VOTING"}
+        self.readers["board_topic_vote"] = lambda thread_uuid, **_: vote if thread_uuid == older else None
+        order = lambda cards: [item["thread_uuid"] for item in discussion_items(cards)]
+        vote = self.vote
+        self.assertEqual(order(self.cards()), [older, newer], "The control: an open vote comes first.")
+        cases = {
+            "Voting closed · Result pending": self.vote | {"read_at": NOW + timedelta(days=8)},
+            "Voting paused · Coordinator being restored": self.vote | {"ballot": self.vote["ballot"] | {"recovery": "PAUSED"}},
+            "Voting ended · Organisation closed": self.vote | {"ballot": self.vote["ballot"] | {"recovery": "ENDED"}},
+        }
+        for line, vote in cases.items():
+            with self.subTest(line=line):
+                cards = self.cards()
+                self.assertEqual(order(cards), [newer, older], "A vote no one can answer must not take first place.")
+                self.assertEqual([item["status"] for item in discussion_items(cards) if item["thread_uuid"] == older],
+                                 [line], "The line must say why the vote cannot be answered (C1-654 (a); capture AC).")
+                self.assertEqual(cards["waiting"], [], "A vote no one can answer must never wait on the reader.")
+
     def test_an_election_takes_no_status_and_never_waits(self):
         """An election's Suggestion is listed by its title with no status line, no priority and nothing waiting."""
         panels = {

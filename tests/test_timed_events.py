@@ -1,9 +1,7 @@
 """TIMED EVENTS engine through a real consumer: a Board office term end (ELECT).
 
 The module is also the URL configuration for TE-01's test entry: two routes that exist
-only here, added to the product's own routes. No route on main calls an LO-scoped
-service yet, so the handoff is proved through a view written as the front end will
-write them.
+only here, added to the product's own routes. The test controls confirmation and refusal.
 """
 
 import json
@@ -16,6 +14,7 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.core.handlers.wsgi import WSGIHandler
+from django.middleware.csrf import get_token
 from django.db import IntegrityError, connection, connections, transaction
 from django.db.utils import ConnectionDoesNotExist
 from django.http import JsonResponse
@@ -415,10 +414,10 @@ class TimedEventsTests(TransactionTestCase):
 
     @override_settings(ROOT_URLCONF="tests.test_timed_events")
     def test_activity_boundary(self):
-        """TE-01. A successful, confirmed, signed-in request opens at most one due item in its own LO after its response closes, and nothing else does.
+        """TE-01. A successful, confirmed, signed-in POST opens at most one due item in its own LO after its response closes, and nothing else does.
 
         Cases, each through the real middleware and a real response close: the host switch
-        off; a refusal the view handled; a marked request the view did not confirm; a later
+        off; an inert GET even when the test view confirms; a refusal the view handled; a marked request the view did not confirm; a later
         confirmed request that touches no LO; a session the landed gate turns away; the
         opening, with nothing opened inside the request and exactly one after its close;
         the same with Django's own connection cleanup running first, as on a server; an
@@ -442,10 +441,13 @@ class TimedEventsTests(TransactionTestCase):
 
         # The host switch is off unless a host turns it on.
         self.assertIs(settings.INTEVIA_TIMED_EVENTS_WAKE, False)
-        self.assertEqual(client.get(scoped).json(), {"inside": untouched})
+        self.assertEqual(client.post(scoped).json(), {"inside": untouched})
         self.assertEqual(facts(), (untouched, untouched), "TE-01 switch off: a confirmed request must wake nothing.")
 
         with self.settings(INTEVIA_TIMED_EVENTS_WAKE=True):
+            self.assertEqual(client.get(scoped).json(), {"inside": untouched})
+            self.assertEqual(facts(), (untouched, untouched),
+                             "Even a test view that tries to confirm a read must leave no engine work.")
             # Requests that must leave nothing for the engine: no probe, no effect, no skip.
             for case, url, body in (
                 ("a refusal the view handled", f"/te-test/scoped/{other.organism_id}/", {"refused": "service"}),
@@ -453,19 +455,19 @@ class TimedEventsTests(TransactionTestCase):
                 ("a later confirmed request that touches no LO", "/te-test/unscoped/", {"unscoped": True}),
             ):
                 with self.subTest(nothing=case):
-                    self.assertEqual(client.get(url).json(), body)
+                    self.assertEqual(client.post(url).json(), body)
                     self.assertEqual(facts(), (untouched, untouched), "TE-01 nothing: " + case + ".")
             with self.subTest(nothing="a session the landed gate turns away"):
                 stale = _signed_in(holder)
                 session = stale.session
                 session[SESSION_ACCESS_EPOCH_KEY] = holder.access_epoch + 1
                 session.save()
-                self.assertEqual(stale.get(scoped).status_code, 302)
+                self.assertEqual(stale.post(scoped).status_code, 302)
                 self.assertEqual(facts(), (untouched, untouched),
                                  "TE-01 nothing: an identity the session gate refuses never reaches the wake.")
 
             # The opening. Inside the request nothing has opened; after its close exactly one item has.
-            self.assertEqual(client.get(scoped).json(), {"inside": untouched},
+            self.assertEqual(client.post(scoped).json(), {"inside": untouched},
                              "TE-01 opening: nothing may open while the request is being answered.")
             self.assertEqual(facts(), ([1, 1, 1, 0], untouched),
                              "TE-01 opening: after the response closes, exactly one of the LO's two due items "
@@ -479,7 +481,10 @@ class TimedEventsTests(TransactionTestCase):
             (receipts, ends, probes, skips), _other = facts()
             self.assertEqual((receipts, ends, skips), (1, 1, 0), "TE-01: an idle turn of another consumer opens nothing.")
             cookies = "; ".join(f"{name}={morsel.value}" for name, morsel in client.cookies.items())
-            environ = RequestFactory().get(scoped, HTTP_COOKIE=cookies).environ
+            source = RequestFactory().get(scoped)
+            form = {"csrfmiddlewaretoken": get_token(source)}
+            cookies += f"; {settings.CSRF_COOKIE_NAME}=" + source.META["CSRF_COOKIE"]
+            environ = RequestFactory().post(scoped, form, HTTP_COOKIE=cookies).environ
             response = WSGIHandler()(environ, lambda status, headers, exc_info=None: None)
             self.assertEqual(json.loads(b"".join(response)), {"inside": [1, 1, probes, 0]})
             self.assertEqual(facts(), ([1, 1, probes, 0], untouched),
