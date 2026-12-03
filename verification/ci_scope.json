@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "rulings": [
   "HG_DECISION_CI_ONE_HOUR_CEILING_AND_SUITE_REDUCTION_20261201 4f1d6fd657f76e2379d6efcdf44eb08e2727d8e8b3dfc9168121cf955fec7d8f",
   "HG_DECISION_CI_ONE_HOUR_CEILING_RUN_CANCELLED_20261201 c8aa8725ebf7ff8f820271cf4abaf89eb2c93680b2b7f266041293cb29bd8851",
@@ -12,7 +12,7 @@
   "B": "C1-500 Board and vote process flows, covered by use cases UC-117 to UC-128"
  },
  "parts": 6,
- "timing_source": "CI run 46699507943 (1 Dec 2026), test seconds per method; C1-188's new and changed modules from its PC run times 0.356",
+ "timing_source": "PR 47058460924 attempt 1 (7a68a778), t_total seconds per collected ID, grouped by module including both import spellings",
  "excluded": {
   "test_board_discussion_readers": "A",
   "test_c500_bundle": "B",
@@ -373,7 +373,7 @@
   "test_c500_release_migrations": 1,
   "test_c500_settlement_proof": 1,
   "test_c500_signature": 6,
-  "test_circle_capacity_deadline": 6,
+  "test_circle_capacity_deadline": 2,
   "test_circle_committee_dormancy": 4,
   "test_circle_dated_custody_and_coverage": 2,
   "test_circle_operations": 3,
@@ -391,8 +391,8 @@
   "test_cq_decisions": 3,
   "test_cq_settings_authority": 5,
   "test_discussion_boards": 2,
-  "test_discussion_office_links": 5,
-  "test_discussion_posts": 5,
+  "test_discussion_office_links": 2,
+  "test_discussion_posts": 4,
   "test_election_mandates": 6,
   "test_elections": 1,
   "test_em_a": 1,
@@ -407,7 +407,7 @@
   "test_ilc_sources": 1,
   "test_intevia_clock": 2,
   "test_intevia_clock_deadlines": 2,
-  "test_intevia_clock_only_one": 5,
+  "test_intevia_clock_only_one": 2,
   "test_intevia_clock_only_one_code": 2,
   "test_intevia_clock_readers": 4,
   "test_law_acts": 6,
@@ -437,5 +437,11 @@
   "test_ud_alpha_database_family": 1,
   "test_ud_alpha_settings": 1,
   "test_ud_loopback_mail": 3
+ },
+ "assign_retained": {
+  "test_c500_independent": 1,
+  "test_c500_mandates": 1,
+  "test_c500_pair_clarity": 3,
+  "test_c500_payment_approval": 4
  }
 }

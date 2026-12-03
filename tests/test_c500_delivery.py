@@ -12,7 +12,7 @@ from tests.test_c500_care_guidance import footprint, start_before_delivery
 from tests.test_c500_followups import case_at_result, receipts
 from tests.test_c500_mandates import read_mandate
 from tests.test_c500_policy_settlement import policy_trial
-from tests.test_cq_clarity import CQClarityTests
+from tests import test_cq_clarity as clarity_tests
 from tests.test_uc1_office_page import signed_in
 from tests.test_uc2_pages import activate_trustees
 
@@ -113,8 +113,12 @@ class DeliveryTests(TransactionTestCase):
         self.assertEqual(footprint(), once)
 
     def test_result_keeps_the_admitted_editions_at_close(self):
+        """A result's contributions are the reply editions admitted at close.
+
+        Later edits, replies or unhiding add none, and a later hide removes one for every reader.
+        """
         scope, _ = case_at_result(self)
-        journey, category, opening = CQClarityTests.topic(self, scope)
+        journey, category, opening = clarity_tests.CQClarityTests.topic(self, scope)
         command = journey | {"category_uuid": category}
         def reply(words):
             return discussion_posts.reply(**command, post_uuid=uuid4(), request_uuid=uuid4(), markdown=words)
@@ -210,11 +214,12 @@ class DeliveryTests(TransactionTestCase):
         self.assertEqual(receipts(), [])
 
     def test_reply_between_deadline_and_late_settlement_is_outside_the_cut(self):
+        """A reply posted after the vote deadline, before the late settlement, is outside the contributions."""
         from datetime import datetime, timedelta
         from intevia.test_postgresql_backend import clock
 
         scope, _ = case_at_result(self)
-        journey, category, opening = CQClarityTests.topic(self, scope)
+        journey, category, opening = clarity_tests.CQClarityTests.topic(self, scope)
         command = journey | {"category_uuid": category}
         before = discussion_posts.reply(**command, post_uuid=uuid4(), request_uuid=uuid4(), markdown="Before closing.")
         cq.put_forward(**journey, version_uuid=opening["version"], request_uuid=uuid4())

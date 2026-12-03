@@ -9,10 +9,9 @@ Within an excluded module, the methods listed in "retained" stay in CI: GPT Astr
 1 Dec 2026 named them as hidden-risk claims (authority, privacy and disclosure, record integrity, migrations and
 database guards, escaping) that no kept test proves.
 
-The kept modules are split into parts that run as separate CI jobs. A module listed in "assign" runs in that part;
-a module not listed (a new test file) goes to a part chosen by a stable hash of its name, so a new file is never
-dropped. Both the collection and the runner apply the same selection, so the step still reconciles what ran
-against what was collected.
+Membership is decided before placement. "assign" places kept modules. In version 2, "assign_retained" places
+only the listed methods of an excluded module together. Unassigned modules use their stable name hash, so new
+files are included. Collection and execution share this selection.
 
 The selection applies only when INTEVIA_CI_SCOPE is "1" (set by the route for its S015 step). INTEVIA_S015_PART,
 "k/N", picks one part; without it, every kept module runs.
@@ -39,8 +38,12 @@ def load_scope(path=SCOPE_FILE):
     with open(path, encoding="utf-8") as handle:
         scope = json.load(handle)
     required = {"version", "rulings", "groups", "parts", "timing_source", "excluded", "retained", "assign"}
-    if not isinstance(scope, dict) or set(scope) != required or scope["version"] != 1:
-        raise ScopeError("ci_scope.json does not have the declared keys and version 1")
+    if not isinstance(scope, dict) or type(scope.get("version")) is not int or scope["version"] not in (1, 2):
+        raise ScopeError("ci_scope.json must declare version 1 or 2.")
+    if scope["version"] == 2:
+        required.add("assign_retained")
+    if set(scope) != required:
+        raise ScopeError("ci_scope.json does not have the declared keys for version %d." % scope["version"])
     parts = scope["parts"]
     if not isinstance(parts, int) or isinstance(parts, bool) or not 1 <= parts <= 8:
         raise ScopeError("ci_scope.json parts must be a whole number from 1 to 8")
@@ -61,6 +64,15 @@ def load_scope(path=SCOPE_FILE):
             raise ScopeError("assigned module %r is malformed or names a part outside 1..%d" % (name, parts))
         if name in scope["excluded"]:
             raise ScopeError("module %r is both excluded and assigned" % name)
+    placements = scope.get("assign_retained", {})
+    if not isinstance(placements, dict):
+        raise ScopeError("ci_scope.json assign_retained must map excluded modules to part numbers.")
+    retained_modules = {module_of(test_id) for test_id in retained}
+    for name, part in placements.items():
+        if name not in retained_modules:
+            raise ScopeError("Module %r must be excluded and have a retained test before placement." % name)
+        if type(part) is not int or not 1 <= part <= parts:
+            raise ScopeError("Retained module %r needs a whole part number from 1 to %d." % (name, parts))
     return scope
 
 
@@ -81,6 +93,8 @@ def module_of(test_id):
 
 def part_of(module, scope):
     assigned = scope["assign"].get(module)
+    if assigned is None:
+        assigned = scope.get("assign_retained", {}).get(module)
     if assigned is not None:
         return assigned
     return int(hashlib.sha256(module.encode("utf-8")).hexdigest(), 16) % scope["parts"] + 1
