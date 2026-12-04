@@ -112,7 +112,8 @@ class RoutedFixTests(SimpleTestCase):
         self.assertIn("primary", buttons["Save appearance"])
         self.assertIn("secondary", buttons["Confirm sign out"])
         sheet = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
-        self.assertIn(".button-row:has(>.button),.office-switch-actions:has(form+form){gap:2rem}", sheet)
+        self.assertEqual(declarations(sheet, ".button-row:has(>.button)").get("gap"), "2rem",
+                         "Paired command buttons must retain the shared gap.")
 
 
     def read_card(self, *, enabled=True, chosen=False, coordinator=True):

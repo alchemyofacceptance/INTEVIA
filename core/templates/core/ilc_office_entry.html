@@ -3,7 +3,7 @@
 {% block title %}{% if entry.state == "released" %}{{ entry.kind }}{% elif entry %}ILC record{% else %}Record unavailable{% endif %} | INTEVIA{% endblock %}
 {% block content %}
 {% if entry.state == "released" %}
-<h1 class="record-heading page-title">{{ entry.kind }}</h1>
+<h1 class="record-heading page-title">{% if entry.kind == "CARE · Observation" or entry.kind == "CARE assistance turned on" or entry.kind == "CARE assistance turned off" %}{% glossary_term "CARE" %}{{ entry.kind|slice:"4:" }}{% else %}{{ entry.kind }}{% endif %}</h1>
 {% if entry.observation %}
 <article class="notice care office-observation">
   {% if not entry.enabled %}<details><summary>Show CARE observation</summary>{% endif %}
@@ -12,7 +12,7 @@
 </article>
 {% else %}<div class="card">
   <p>{{ entry.sentence }}</p>
-  <dl class="office-facts">
+  <dl class="record-facts">
     {% if entry.authority %}<dt>Authority</dt><dd>{{ entry.authority }}</dd>{% endif %}
     <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=entry.effective_at only %}</dd>
     <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=entry.recorded_at only %}</dd>
@@ -20,7 +20,7 @@
   {% if entry.result_address or entry.act %}<div class="record-links">{% if entry.result_address %}{% include "core/components/vote_result_link.html" with address=entry.result_address office_return=office_return only %}{% endif %}{% if entry.act %}{% url 'office_adoption_act' org office entry.act.binding entry.act.version as target %}<a href="{% office_onward target office_return %}">View adoption act</a>{% endif %}</div>{% endif %}
   {% if entry.roles %}<details>
     <summary>{{ entry.role_heading|default:"Authority and record details" }}</summary>
-    <dl class="office-facts">
+    <dl class="record-facts">
       {% for role, value in entry.roles.items %}
       <dt>{{ role }}</dt><dd>{{ value }}</dd>
       {% endfor %}
@@ -29,9 +29,9 @@
 </div>{% endif %}
 {% include "core/components/ilc_office_back.html" %}
 {% elif entry.state == "known" %}
-<h1 class="record-heading page-title">ILC (INTEVIA Lineage Chain) record</h1>
+<h1 class="record-heading page-title">{% glossary_term "ILC" %} (INTEVIA Lineage Chain) record</h1>
 <div class="card">
-  <h2>Record exists · {{ entry.kind }}</h2>
+  <h2>Record exists · {% if entry.kind == "CARE assistance setting change" %}{% glossary_term "CARE" %} assistance setting change{% else %}{{ entry.kind }}{% endif %}</h2>
   {% if entry.issuer_name %}<p>Your organisation inherited this law. The issuer’s adoption details are restricted.</p>
   <p>Adopted by {{ entry.issuer_name }}.</p>
   <p>You can read the version that applies in your organisation.</p>

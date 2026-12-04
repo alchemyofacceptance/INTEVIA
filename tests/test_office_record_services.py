@@ -1121,7 +1121,7 @@ class OfficeRecordTests(TransactionTestCase):
                 return type(error.exception), error.exception.code, str(error.exception)
 
             unknown = unavailable(uuid4())
-            self.assertEqual(unknown, (care.SettingRefused, "CARE_SETTING_UNAVAILABLE", "This office record is unavailable to you."),
+            self.assertEqual(unknown, (care.SettingRefused, "CARE_SETTING_UNAVAILABLE", "This record is unavailable to you."),
                              "An unknown office must use the single public unavailable response.")
             self.assertEqual(unavailable(office), unknown,
                              "A readable law without a visible office pin must disclose exactly as much as an unknown office.")

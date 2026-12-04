@@ -1,13 +1,15 @@
 """Read an actual 0142 result, including the evidence required for a carried adoption."""
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
+from tests.s015_0021_support import register_test_learner
 from tests.test_uc1_office_page import signed_in
 
 from core.models import Identity
-from src.intevia.services import cq, discussion
+from src.intevia.services import cq, discussion, library_laws
 from tests.test_c500_decision_pages import address, read_pages
 from tests.test_c500_joint_settlement import joint_ready
 from tests.test_c500_policy_settlement import ready
@@ -16,7 +18,43 @@ from tests.test_uc2_pages import FIXTURE_HASHERS
 
 @override_settings(ALLOWED_HOSTS=["testserver"], PASSWORD_HASHERS=FIXTURE_HASHERS, INTEVIA_TIMED_EVENTS_WAKE=False)
 class ReleasedResultWordsTests(TransactionTestCase):
+    def test_adopted_words_require_the_exact_law_grant(self):
+        """The Policy body and destination require result access and both exact law grants."""
+        _, scope, last = ready(self)
+        cq.answer(**last)
+        client, _, released, result = read_pages(scope)
+        words = "The Board approves repairs."
+        link = reverse("organisation_law_version", args=(scope["organism_uuid"], result, 2))
+        self.assertContains(released, words, msg_prefix="The admitted result must first show the adopted clause.")
+        self.assertContains(released, link, msg_prefix="The admitted result must first link to its exact version.")
+        outsider = register_test_learner(username="visitor-" + uuid4().hex)
+        refused = signed_in(outsider).get(released.request["PATH_INFO"])
+        self.assertNotContains(refused, words, status_code=404,
+                               msg_prefix="A non-member must not receive the Policy text through the result.")
+        self.assertNotContains(refused, link, status_code=404,
+                               msg_prefix="A non-member must not receive the adopted version link.")
+        read_version = library_laws.our_law_version
+        for deny_at in (1, 2):
+            calls = []
+
+            def release(**kwargs):
+                if kwargs["binding"] == result:
+                    calls.append(kwargs["version_number"])
+                    if len(calls) == deny_at:
+                        raise library_laws.LawReadUnavailable()
+                return read_version(**kwargs)
+
+            with self.subTest(denied_read=deny_at), patch.object(library_laws, "our_law_version", side_effect=release):
+                response = client.get(released.request["PATH_INFO"])
+                self.assertEqual(calls, [2] * deny_at,
+                                 "The exact law must be checked for this reader and a refusal must stop the read.")
+                self.assertNotContains(response, words, msg_prefix="The result alone cannot release the Policy body.")
+                self.assertNotContains(response, link, msg_prefix="A withheld Policy must have no destination.")
+                self.assertNotContains(response, "Policy wording adopted",
+                                       msg_prefix="There must be no wording block for a withheld Policy.")
+
     def test_missing_exact_publication_evidence_makes_a_carried_result_unavailable(self):
+        """Missing publication evidence withholds both parts of an otherwise readable joint result."""
         _, scope, last, _, _ = joint_ready(self, edited=True)
         cq.answer(**last)
         client, _, original, result = read_pages(scope)
@@ -24,6 +62,8 @@ class ReleasedResultWordsTests(TransactionTestCase):
                             msg_prefix="Reading the intact adoption must show the exact approved payment.")
         self.assertNotContains(original, 'id="result-wording"',
                                msg_prefix="An applied joint vote should retain its existing settlement card alone.")
+        self.assertContains(original, "The Board reviews repair quotations.",
+                            msg_prefix="The intact joint result must first release its adopted Policy clause.")
         query = discussion._rows
         join = "JOIN public.core_libpublicationfact f ON f.operation_uuid=r.act_uuid"
         omitted = []
@@ -46,8 +86,11 @@ class ReleasedResultWordsTests(TransactionTestCase):
                             msg_prefix="A missing publication fact must return the ordinary unavailable page.")
         self.assertNotContains(unavailable, "Keep both quotations.", status_code=404,
                                msg_prefix="The unavailable result should disclose no approved payment wording.")
+        self.assertNotContains(unavailable, "The Board reviews repair quotations.", status_code=404,
+                               msg_prefix="An unavailable result cannot disclose the adopted Policy clause.")
 
     def test_defeated_bundle_reads_both_frozen_editions_and_keeps_the_policy_grant(self):
+        """A defeated bundle releases its frozen editions only within the reader's existing grants."""
         _, scope, last, _, _ = joint_ready(self, edited=True, choice="NOT_QUALIFIED")
         voter = self.second_voter(scope, last["ballot_uuid"])
         live = signed_in(voter).get(reverse("discussion_topic", args=address(scope)))
@@ -55,7 +98,7 @@ class ReleasedResultWordsTests(TransactionTestCase):
                             msg_prefix="The second trustee must be able to read these Policy words while voting on the bundle.")
         cq.answer(**last)
         _, _, result, _ = read_pages(scope)
-        policy_edition = "Policy revision · Version 2"
+        policy_edition = "Policy wording proposed (not adopted) · Version 2"
         public = "Approve £94 for the repair."
         private = "The Board reviews repair quotations."
         heading = "Wording voted on · Version 3"
@@ -67,7 +110,7 @@ class ReleasedResultWordsTests(TransactionTestCase):
         self.assertContains(result, public, msg_prefix="The payment must be the edited £94 wording bound to the ballot.")
         self.assertContains(result, "Keep both quotations.", msg_prefix="The frozen payment should retain its second line.")
         self.assertNotContains(result, "Approve the £84 door repair.", msg_prefix="The Topic opening must not supply the payment voted on.")
-        self.assertContains(result, "Policy revision · Version 2", msg_prefix="The Policy should identify its second signed edition.")
+        self.assertContains(result, "Policy wording proposed (not adopted) · Version 2", msg_prefix="The Policy should identify its second signed edition.")
         self.assertContains(result, private, msg_prefix="The admitted writer should read the exact Policy edition voted on.")
         self.assertNotContains(result, "[#approval]", msg_prefix="The wording card should use the shared clause renderer.")
         _, _, voter_result, _ = read_pages(scope, voter)
@@ -81,6 +124,7 @@ class ReleasedResultWordsTests(TransactionTestCase):
                             msg_prefix="The withheld Policy section must explain why the reader sees no clause.")
 
     def test_defeated_policy_only_reads_its_signed_words_without_a_payment(self):
+        """Only admitted readers see the signed Policy edition after a Policy-only defeat."""
         _, scope, last = ready(self, "NOT_QUALIFIED")
         voter = self.second_voter(scope, last["ballot_uuid"])
         live = signed_in(voter).get(reverse("discussion_topic", args=address(scope)))
@@ -89,7 +133,7 @@ class ReleasedResultWordsTests(TransactionTestCase):
         cq.answer(**last)
         _, _, result, _ = read_pages(scope)
         private = "The Board approves repairs."
-        policy_edition = "Policy revision · Version 1"
+        policy_edition = "Policy wording proposed (not adopted) · Version 1"
         self.assertContains(result, "Wording voted on · Version 1",
                             msg_prefix="The defeated Policy-only result should identify its first signed version.")
         self.assertContains(result, "The Board approves repairs.", msg_prefix="The admitted writer should see the held Policy text.")

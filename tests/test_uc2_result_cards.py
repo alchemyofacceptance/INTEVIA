@@ -191,7 +191,7 @@ class ResultTimeWordTests(SimpleTestCase):
                   "wording_version_number": 1, "carried_no_attached_act": False} | changes
         context = {"result": record, **discussion_pages._result_context(record)}
         page = Markup(render_to_string("core/discussion_result.html", context, request=request))
-        rows, = [node for node in page.select("dl", classes=("office-facts",))
+        rows, = [node for node in page.select("dl", classes=("record-facts",))
                  if "vote-names" not in node["attrs"]["class"].split()]
         return [node["text"].strip() for node in page.select("dt", within=rows)]
 
@@ -359,7 +359,7 @@ class VoteSectionLayoutTests(SimpleTestCase):
                          "The outcome's name leads the red card in bold.")
         inside = children(page, card)
         self.assertEqual([node["attrs"].get("id") or " ".join(classes(node)) for node in inside],
-                         ["meta", "participation-summary", "office-facts vote-names", "own-answer"],
+                         ["meta", "participation-summary", "record-facts vote-names", "own-answer"],
                          "The vote card holds, in order: the status line, the ring beside its counts, the names, the member's own answer.")
         self.assertEqual(inside[0]["text"], "Vote ended · Voting closed 24 November 2026, 19:01 UTC",
                          "The status line names the times and does not repeat the outcome.")

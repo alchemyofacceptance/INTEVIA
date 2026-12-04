@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from core.management.commands import setup_alpha_trustee as alpha
 from src.intevia.services import circle_commands, discussion, discussion_posts, ilc_sources
+from tests.glossary_read import main_words
 from tests.test_uc1_render import declarations
 from tests import test_discussion_office_links as pins
 from tests import test_law_acts as laws
@@ -267,7 +268,6 @@ class ButtonSpacingTests(SimpleTestCase):
             self.assertEqual(actual, "0", f"Reading the adjacent element for {neighbor} should clear {prop}. Got {actual!r}.")
 
 
-
 @override_settings(ALLOWED_HOSTS=["testserver"], PASSWORD_HASHERS=FIXTURE_HASHERS)
 class EntryAccountTests(TransactionTestCase):
     def test_historical_setting_accounts(self):
@@ -280,8 +280,9 @@ class EntryAccountTests(TransactionTestCase):
         for key, word in ((off, "off"), (on, "on")):
             with self.subTest(change=word):
                 response = client.get(entry_url(owner, office, "setting_change", key))
-                sentence = f"The organisation turned CARE (AI assistance) {word}.".encode()
-                actual = (response.status_code, sentence in response.content and f"CARE assistance turned {word}".encode() in response.content)
+                words = main_words(response)
+                sentence = f"The organisation turned CARE (AI assistance) {word}."
+                actual = (response.status_code, sentence.encode() in response.content and f"CARE assistance turned {word}" in words)
                 self.assertEqual(actual, (200, True), f"Opening the {word} act after the later On choice should show its own account; got {actual}.")
 
     def test_topic_opening_account(self):

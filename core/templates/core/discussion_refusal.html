@@ -1,5 +1,5 @@
 {% extends "core/base.html" %}
-{% load f0_ui %}
+{% load f0_ui static %}
 {% block title %}Discussion submission | INTEVIA{% endblock %}
 {% block content %}
 {% if organisation and circle %}
@@ -24,11 +24,25 @@
 {% if correctable %}
   {% if topic %}{% include "core/components/reply_form.html" %}{% else %}{% include "core/components/start_topic_form.html" %}{% endif %}
 {% elif entered.title or entered.markdown %}<section class="record-section">
-  <h2 class="record-heading">Your submitted text</h2>
-  {% if entered.title %}<p>{{ entered.title }}</p>{% endif %}
-  {% if entered.markdown %}{{ entered.markdown|linebreaks }}{% endif %}
+  <h2 class="record-heading">Attempted submission</h2>
+  <div class="card attempted-submission">
+    <div class="submission-text" dir="auto">{{ entered.title }}{% if entered.title and entered.markdown %}
+
+{% endif %}{{ entered.markdown }}</div>
+    <div class="submission-tools" hidden>
+      <button type="button" class="submission-copy" aria-label="Copy your text">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <g class="copy-sheets"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/></g>
+          <path class="copy-tick" d="m4 12 5 5L20 6"/>
+        </svg>
+      </button>
+      <span class="copy-tip" aria-hidden="true" hidden>Copy your text</span>
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
+    </div>
+  </div>
+  <script src="{% static 'core/submission_copy.js' %}" defer></script>
 </section>{% endif %}
-{% if board_org and not in_card_board %}
+{% if board_org and board_circle and not in_card_board and not neutral_return %}
   <p class="discussion-actions link-row">
     {% if topic.thread_uuid and not in_card_topic %}
       {% url 'discussion_topic' board_org board_circle topic.thread_uuid as topic_url %}

@@ -1,6 +1,6 @@
 {% load f0_ui %}<details class="office-adoption">
   <summary>Adoption record</summary>
-  <dl class="office-facts">
+  <dl class="record-facts">
     {% if adoption.body %}<dt>Adopting body</dt><dd>{{ adoption.body }}</dd>{% endif %}
     {% if adoption.route %}<dt>Adoption route</dt><dd>{{ adoption.route }}</dd>{% endif %}
     {% include "core/components/policy_people.html" with facts=adoption only %}

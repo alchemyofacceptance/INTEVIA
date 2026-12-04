@@ -4,6 +4,8 @@ import re
 from django import template
 from django.db import DatabaseError, transaction
 from django.urls import reverse
+from django.utils.html import escape, format_html
+from core import glossary
 from src.intevia.services import discussion, discussion_posts
 from src.intevia.services.organism_membership_service import OrganismMembershipReader
 from core.office_journey import office_destination, office_onward, office_origin
@@ -14,6 +16,69 @@ register = template.Library()
 
 register.filter("initials", initials)
 register.filter("topic_type_label", topic_type_label)
+
+
+_GLOSSARY_SEEN = object()
+
+
+@register.simple_tag(takes_context=True)
+def care_reply_needs_intro(context):
+    return "CARE" not in context.render_context.dicts[1].get(_GLOSSARY_SEEN, ())
+
+
+class GlossaryTermNode(template.Node):
+    def __init__(self, entry):
+        self.entry = entry
+
+    def render(self, context):
+        entry = self.entry
+        # The first render frame sits above builtins and survives include ... only.
+        page = context.render_context.dicts[1]
+        seen = page.setdefault(_GLOSSARY_SEEN, set())
+        if entry.term in seen:
+            return escape(entry.term)
+        seen.add(entry.term)
+        return format_html(
+            '<span class="glossary-use">'
+            '<a class="glossary-link" href="{}#{}" target="_blank" rel="noopener" '
+            'aria-label="{} — {}. Opens the INTEVIA Glossary in a new tab.">'
+            '{}<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+            '<path d="M10 5H4v15h15v-6M14 3h7v7M21 3 11 13"/></svg></a>'
+            '<span class="glossary-tip" aria-hidden="true" hidden>{}</span></span>',
+            reverse("glossary"), entry.anchor, entry.term, entry.expansion,
+            entry.term, entry.expansion,
+        )
+
+
+@register.tag
+def glossary_term(parser, token):
+    parts = token.split_contents()
+    if len(parts) == 2:
+        for entry in glossary.ENTRIES:
+            if parts[1] in (f'"{entry.term}"', f"'{entry.term}'"):
+                return GlossaryTermNode(entry)
+    raise template.TemplateSyntaxError("glossary_term needs one quoted Glossary term.")
+
+
+class PlainGlossaryNode(template.Node):
+    def __init__(self, nodelist):
+        self.nodelist = nodelist
+
+    def render(self, context):
+        page = context.render_context.dicts[1]
+        visible = page.setdefault(_GLOSSARY_SEEN, set())
+        page[_GLOSSARY_SEEN] = {entry.term for entry in glossary.ENTRIES}
+        try:
+            return self.nodelist.render(context)
+        finally:
+            page[_GLOSSARY_SEEN] = visible
+
+
+@register.tag
+def glossary_plain(parser, token):
+    body = parser.parse(("endglossary_plain",))
+    parser.delete_first_token()
+    return PlainGlossaryNode(body)
 
 
 @register.filter
@@ -67,6 +132,17 @@ def _discussion_url(request, memberships):
     return None
 
 
+def _library_url(request, memberships, admitted_org):
+    # Interim until December unit 5 builds LIBRARY. Only successful renders
+    # supply library_org. A route, membership or Back link cannot grant it.
+    if admitted_org is None or admitted_org not in memberships or not request.resolver_match:
+        return None
+    # ILC and adoption routes carry canonical strings, the other routes UUIDs.
+    if str(request.resolver_match.kwargs.get("org")) != str(admitted_org):
+        return None
+    return reverse("organisation_laws", args=[admitted_org])
+
+
 @register.simple_tag(takes_context=True)
 def ui_frame(context):
     request = context["request"]
@@ -79,7 +155,7 @@ def ui_frame(context):
     current = request.resolver_match.url_name if request.resolver_match else ""
     active = {
         "shell": "home", "f0-explore": "explore", "f0-history": "history",
-        "f0-you": "you", "login": "you", "restricted": "you",
+        "f0-you": "you", "glossary": "you", "login": "you", "restricted": "you",
         "f0-organisation": "organisation", "office_page": "organisation",
         "office_adoption_act": "organisation", "ilc_office_entry": "organisation", "organisation_home": "organisation",
         "organisation_settings": "organisation", "organisation_assistance_change": "organisation",
@@ -96,7 +172,7 @@ def ui_frame(context):
         {"id":"history", "label":"History", "icon":"history", "url":reverse("f0-history")},
         {"id":"you", "label":"You" if signed_in else "Sign in", "icon":"you", "url":you_url if signed_in else reverse("login")},
     ]
-    scope = "you" if current == "f0-you" else "organisation"
+    scope = "you" if current in {"f0-you", "glossary"} else "organisation"
     in_discussion = current.startswith("discussion_") or current in {
         "board_discussion", "bundle_split", "bundle_edit", "bundle_policy", "independent_action",
         "restart_payment", "alternative_policy_suggestion", "withdraw_policy_suggestion",
@@ -109,21 +185,27 @@ def ui_frame(context):
     elif in_events or in_discussion:
         active = "organisation"
     show_domains = in_discussion or in_events or current in {
-        "f0-organisation", "f0-you", "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
+        "f0-organisation", "f0-you", "glossary", "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
         "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
     } or context.get("catalogue_domains", False)
     if current == "f0-domain":
         scope = request.resolver_match.kwargs.get("scope", "organisation")
         active = "you" if scope == "you" else "organisation"
     discussion_url = _discussion_url(request, memberships) if show_domains and scope == "organisation" and not restricted else None
+    in_laws = current in {"organisation_laws", "organisation_law_version"}
     domains=[]
     for slug,label in DOMAINS.items():
+        if slug == "library" and scope == "organisation":
+            laws_url = _library_url(request, memberships, context.get("library_org")) if show_domains else None
+            domains.append({"slug": slug, "label": label, "enabled": bool(laws_url),
+                            "current": in_laws, "url": laws_url or reverse("f0-domain", args=[scope, slug])})
+            continue
         if slug == "discussion" and scope == "organisation":
             domains.append({"slug": slug, "label": label, "enabled": bool(discussion_url),
                             "current": in_discussion, "url": discussion_url})
             continue
         enabled=slug=="events" and scope=="organisation"
-        domains.append({"slug":slug,"label":label,"enabled":enabled,"current":enabled and in_events,
+        domains.append({"slug":slug,"label":label,"enabled":enabled,"current":(enabled and in_events) or (current == "glossary" and slug == "library"),
                         "url":reverse("event-list") if enabled else reverse("f0-domain",args=[scope,slug])})
     return {"colour_mode":colour_mode,"tabs":tabs,"active":active,"initials":initials(name),"you_url":you_url,
             "restricted_page":restricted_page,"show_domains":show_domains and not restricted_page,"domains":domains}
@@ -349,6 +431,8 @@ def office_timeline(record, query=None, request=None):
                 row["sentence_link"] = dict(zip(("before", "words", "after"), named))
             else:
                 row["version_beneath"] = True
+        if kind == "setting_change":
+            row["setting_change"] = True
         row["ilc_address"] = entry.get("ilc_address")
         if kind == "care_observation":
             row["care"] = True

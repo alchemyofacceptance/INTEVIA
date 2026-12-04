@@ -1,7 +1,7 @@
 {% extends "core/base.html" %}
-{% block title %}CARE reply history | INTEVIA{% endblock %}
+{% load f0_ui %}{% block title %}CARE reply history | INTEVIA{% endblock %}
 {% block content %}
-<h1 class="page-title record-heading">CARE reply history</h1>
+<h1 class="page-title record-heading">{% glossary_term "CARE" %} reply history</h1>
 <p class="meta">{{ topic.title }} · Version {{ post.version_number }} · {% include "core/components/office_time.html" with stamp=post.version_recorded_at only %}</p>
 {% include "core/components/care_reply.html" with history_page=True %}
 {% if versions|length > 1 %}<ul class="version-list">{% for number in versions reversed %}

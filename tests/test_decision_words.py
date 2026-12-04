@@ -61,7 +61,7 @@ class DecisionWordsTests(TestCase):
 
 class DecisionProducerTests(DatabaseTestCase):
     def test_installed_sentences_have_a_public_reading(self):
-        """U2A-06. Each installed assessment or committee sentence survives its authorised reader."""
+        """U2A-06. Each installed decision producer keeps its admitted sentences at the authorised reader."""
         from src.intevia.services import cq
 
         readers = {
@@ -70,6 +70,11 @@ class DecisionProducerTests(DatabaseTestCase):
             "cmt_message": (decision_words.vote_reason,),
             "cmt_form_plan": (decision_words.vote_reason,),
             "cmt_work_plan": (decision_words.vote_reason,),
+            "cq4_circle_plan": (decision_words.vote_reason,),
+            "cq4_plan": (decision_words.vote_reason,),
+            "elect_settings_plan": (decision_words.vote_reason,),
+            "cq_input": (decision_words.vote_reason,),
+            "cq3_policy_problem": (decision_words.public_reason,),
         }
         # Installed bodies include the edits made by later migrations, not just
         # the first CREATE FUNCTION or the Python vocabulary being checked.

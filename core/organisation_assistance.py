@@ -68,7 +68,7 @@ def _refusal(request, code, next_url=None, choice=None):
         account = match and match.func is you
         next_url = reverse("shell" if account else "f0-organisation")
         action = "Back to home" if account else "Your organisations in INTEVIA"
-    return render(request, "core/office_switch_refusal.html", {
+    return render(request, "core/action_refusal.html", {
         "title": title, "why": why, "effect": effect, "action": action, "help_text": help_text, "next_url": next_url,
         "choice": choice,
     }, status=status)
@@ -150,7 +150,7 @@ def change_assistance(request, org):
                                       predecessor=predecessor, request_uuid=request_uuid)
     except care.SettingRefused as exc:
         if exc.code == "CARE_SETTING_UNAVAILABLE":
-            return render(request, "core/organisation_unavailable.html", status=404)
+            return render(request, "core/organisation_unavailable.html", {"refused_submission": True}, status=404)
         return _refusal(request, exc.code, settings_url, retained if exc.code in (
             "CARE_SETTING_INPUT", "CARE_SETTING_PREDECESSOR", "CARE_SETTING_REPLAY"
         ) else None)

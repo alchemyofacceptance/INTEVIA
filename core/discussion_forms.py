@@ -228,9 +228,10 @@ def _envelope(request, token, operation, org, circle, thread):
         raise discussion.DiscussionRefused(code="form") from None
 
 
-def _unavailable(request, org):
+def _unavailable(request, org, *, refused_submission=False, outcome_uncertain=False):
     return render(request, "core/discussion_unavailable.html",
-                  {"back_organisation": _back_organisation(request.user, org)}, status=404)
+                  {"back_organisation": _back_organisation(request.user, org),
+                   "refused_submission": refused_submission, "outcome_uncertain": outcome_uncertain}, status=404)
 
 
 def refusal(request, code, context=None, entered=None, swept=False):
@@ -334,7 +335,7 @@ def refusal(request, code, context=None, entered=None, swept=False):
                    else "This Board cannot decide publication of this Policy.")
             action = "Back to Topic"
     policy_read_failed = (code == "unknown" and "policy_vote_intent" in context
-                          and "policy_vote_writing" not in context)
+                          and not context.get("policy_vote_writing"))
     if policy_read_failed:
         title, why = "The page could not be shown.", "The record could not be read just now."
         effect, action = "This request started no vote.", "Back to Topic" if context.get("topic") else None
@@ -349,7 +350,6 @@ def refusal(request, code, context=None, entered=None, swept=False):
     uncertain = code == "unknown" or swept
     destination, label = _next_read(context, uncertain)
     context["in_card_topic"] = bool(context.get("topic"))
-    context["in_card_board"] = not context.get("topic")
     instruction = None
     if policy_read_failed and not context.get("topic"):
         destination, label = _next_read({}, False)
@@ -363,7 +363,7 @@ def refusal(request, code, context=None, entered=None, swept=False):
         destination = "#discussion-form"
         label = "Review the Topic" if code == "office_type" else "Correct the form"
         instruction = action if code == "office_type" else None
-        context["in_card_topic"] = context["in_card_board"] = False
+        context["in_card_topic"] = False
     elif uncertain:
         if context.get("vote_action_url"):
             destination = context["vote_action_url"]
@@ -378,6 +378,10 @@ def refusal(request, code, context=None, entered=None, swept=False):
         context["in_card_topic"] = label != "Review the current Policy"
     elif action and action != "Review the version" and context.get("topic"):
         instruction = action
+    org, circle = context.get("board_org"), context.get("board_circle")
+    context["in_card_board"] = bool(org and circle and not context.get("review_again")
+                                    and destination == reverse("board_discussion", args=(org, circle)))
+    context["neutral_return"] = destination == reverse("f0-organisation")
     context.update(title=title, why=why, effect=effect, action=label, next_url=destination,
                    instruction=instruction, entered=entered or {},
                    help_text=None if context.get("due_contact") else reader_help(request, subject, context))
@@ -461,7 +465,7 @@ def start_form(request, org, circle):
     office = context["office"]
     context["command"] = issue_form(request, "start", org, circle,
                                     office=office["office_definition_uuid"] if office else None)
-    return render(request, "core/discussion_start.html", context)
+    return render(request, "core/discussion_start.html", dict(context, library_org=org))
 
 
 def reply_gate(context):
@@ -548,10 +552,10 @@ def submit(request, org, circle, thread=None):
         except IntegrityError as exc:
             discussion.translate_refusal(exc)
     except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
-        return _unavailable(request, org)
+        return _unavailable(request, org, refused_submission=True)
     except discussion.DiscussionRefused as exc:
         if exc.code == "DISC_UNAVAILABLE":
-            return _unavailable(request, org)
+            return _unavailable(request, org, refused_submission=True)
         return refusal(request, exc.code, context, entered)
     except DatabaseError:
         return refusal(request, "unknown", context, entered)

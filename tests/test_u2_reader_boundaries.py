@@ -50,6 +50,18 @@ class ReaderBoundaries(SimpleTestCase):
             with self.subTest(source=source):
                 self.assertIs(law_pages._version_words(source, [(None, source)]), False,
                               "A partial reading would misstate the version and hide recorded words.")
+        # Preserve exact bound identity, including equality, before the page
+        # decides whether to show the recorded text expanded or collapsed.
+        for bounds, expected in (
+            ('"maximum":7', "This version sets a maximum of 7 trustees for the Board."),
+            ('"minimum":3,"maximum":7', "This version sets a minimum of 3 and a maximum of 7 trustees for the Board."),
+            ('"minimum":5,"maximum":5', "This version sets the Board size at 5 trustees."),
+            ('"minimum":1', "This version sets a minimum of 1 trustee for the Board."),
+        ):
+            source = '{"board_makeup":{' + bounds + '}}'
+            with self.subTest(bounds=bounds):
+                self.assertEqual(law_pages._version_words(source, [(None, source)]), expected,
+                                 "The reading must preserve which exact limits the law sets.")
         exact = '{"board_makeup":{"minimum":9007199254740993.0}}'
         self.assertEqual(law_pages._version_words(exact, [(None, exact)]),
                          "This version sets a minimum of 9007199254740993 trustees for the Board.",
@@ -119,14 +131,34 @@ class ReaderBoundaries(SimpleTestCase):
         self.assertNotContains(response, "INTEVIA cannot show all of this law in plain words.")
         self.assertNotContains(response, "# Decisions")
 
+    def test_prose_markers_do_not_mask_machine_records(self):
+        """A prose marker releases no summary and cannot hide a later malformed machine provision."""
+        for line in ("Trustees meet monthly.", "[1] Minutes", "[01] The Board meets monthly.",
+                     "[-] item", "[1a] text", "[true story] text"):
+            with self.subTest(line=line):
+                parts = law_pages.law_text_parts(line)
+                self.assertIsNone(law_pages._version_words(line, parts),
+                                  "Prose must select neither a machine warning nor a summary.")
+                self.assertEqual(parts, [(None, line)], "The recorded prose must remain intact.")
+                for record in ('{"board_makeup":', '[1, 2,]', '[1, 2]', '{"board_makeup":{"minimum":3}}'):
+                    mixed = line + "\r\n" + record
+                    self.assertIs(law_pages._version_words(mixed, law_pages.law_text_parts(mixed)), False,
+                                  "A later machine line must still prevent a partial reading.")
+        for record in ("[01]", "[-]", "[1a]", "[true story]", "[1,] Minutes", "[1a", "[1]"):
+            with self.subTest(record=record):
+                self.assertIs(law_pages._version_words(record, [(None, record)]), False,
+                              "A bare array or damaged record must retain its warning.")
+
     def test_line_endings_preserve_the_board_makeup_sentence(self):
         """U2A-09. A complete Board provision reads the same with stored or normalised line endings."""
         lines = ("{", '  "board_makeup": {"minimum": 3}', "}")
         expected = "This version sets a minimum of 3 trustees for the Board."
         for ending in ("\r\n", "\r"):
             source = ending.join(lines)
-            for parts in ([(None, "\n".join(lines))], law_pages.law_text_parts(source)):
-                with self.subTest(ending=ending, normalised=parts[0][1] != source):
+            stored = law_pages.law_text_parts(source)
+            self.assertEqual(stored, [(None, source)], "The unmarked source must reach the reader unchanged.")
+            for label, parts in (("LF projection", [(None, "\n".join(lines))]), ("stored source", stored)):
+                with self.subTest(ending=ending, projection=label):
                     self.assertEqual(law_pages._version_words(source, parts), expected,
                                      "A line ending alone must not turn a complete version into mixed text.")
 

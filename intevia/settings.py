@@ -60,7 +60,7 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'intevia.urls'
-CSRF_FAILURE_VIEW = 'core.office_switch.csrf_failure'
+CSRF_FAILURE_VIEW = 'core.organisation_assistance.csrf_failure'
 
 TEMPLATES = [
     {

@@ -50,6 +50,6 @@ def submit(request, context, scope, data, panel):
     token = signing.dumps(dict(data, confirmation=dict(review, step="confirm", fingerprint=fingerprint)),
                           salt=forms.FORM_SALT)
     return render(request, "core/adoption_vote_review.html", dict(
-        context, command=token, policy=entry, motion=panel["motion"],
+        context, library_org=org, command=token, policy=entry, motion=panel["motion"],
         parts=policy_display_parts(request.user, org, text, title=entry["title"]),
         back=reverse("discussion_topic", args=(org, circle, thread)) + "#vote"))

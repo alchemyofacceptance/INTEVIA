@@ -8,6 +8,7 @@ from django.db import connection
 from django.test import TransactionTestCase, override_settings
 from django.test.signals import template_rendered
 
+from tests.glossary_read import ReadingMarkup
 from tests.test_f0_ui import Markup
 from tests.test_uc1_office_page import assert_private, office_path, signed_in
 
@@ -281,7 +282,7 @@ class OfficeDisplayTests(TransactionTestCase):
         self.assertEqual((switched.status_code, switched.get("Location")), (302, settings_path),
                          "The Coordinator’s real Off submission must return to organisation settings.")
         off = self.client.get(self.path)
-        page = Markup(off.content.decode())
+        page = ReadingMarkup(off.content.decode())
         timeline, = page.select("ol", classes=("office-timeline",))
         labels = [n["text"] for n in page.select("strong", within=timeline)]
         self.assertIn("CARE assistance turned off", labels, "The human Off choice must remain in the office history.")

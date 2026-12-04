@@ -204,7 +204,7 @@ def edit_form(request, org, circle, thread, post):
         "command": forms.issue_form(request, _operation(post), org, circle, thread=thread,
                                     version=target["version_uuid"], confirmation=query),
     }
-    return render(request, "core/discussion_edit.html", context)
+    return render(request, "core/discussion_edit.html", dict(context, library_org=org))
 
 
 def _refuse_withdrawn_wording(request, org, circle, thread, post, request_uuid):
@@ -273,10 +273,10 @@ def save(request, org, circle, thread, post):
         except IntegrityError as exc:
             discussion.translate_refusal(exc)
     except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
-        return forms._unavailable(request, org)
+        return forms._unavailable(request, org, refused_submission=True)
     except discussion.DiscussionRefused as exc:
         if exc.code == "DISC_UNAVAILABLE":
-            return forms._unavailable(request, org)
+            return forms._unavailable(request, org, refused_submission=True)
         return forms.refusal(request, exc.code, context, entered)
     except DatabaseError:
         return forms.refusal(request, "unknown", context, entered)

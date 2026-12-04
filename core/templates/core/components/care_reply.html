@@ -1,6 +1,11 @@
+{% load f0_ui %}
+{% if not post.care_card.enabled and not history_page %}
+  {% care_reply_needs_intro as introduce_care %}
+  {% if introduce_care %}<p>This reply is from {% glossary_term "CARE" %}.</p>{% endif %}
+{% endif %}
 <aside class="notice care office-observation" id="post-{{ post.post_uuid }}" aria-label="CARE {{ post.care_card.label }}">
   {% if not post.care_card.enabled %}<details><summary>CARE · {{ post.care_card.label }}</summary>{% endif %}
-  {% if post.care_card.enabled %}{% if history_page %}<h2 class="voice-heading">CARE · {{ post.care_card.label }}</h2>{% else %}<h3 class="voice-heading">CARE · {{ post.care_card.label }}</h3>{% endif %}{% endif %}
+  {% if post.care_card.enabled %}{% if history_page %}<h2 class="voice-heading">{% glossary_term "CARE" %} · {{ post.care_card.label }}</h2>{% else %}<h3 class="voice-heading">{% glossary_term "CARE" %} · {{ post.care_card.label }}</h3>{% endif %}{% endif %}
   <p>{{ post.markdown }}</p>
   {% with card=post.care_card %}
   {% if card.sentence %}

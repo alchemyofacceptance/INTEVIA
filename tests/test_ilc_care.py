@@ -11,6 +11,7 @@ from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
 from src.intevia.services import library_laws, office_record
+from tests.glossary_read import record_links
 from tests import test_office_record_guards as guards
 from tests.office_record_support import approved_office, a1_adopt_policy
 from tests.test_f0_ui import Markup
@@ -100,7 +101,7 @@ class CareEntryTests(TransactionTestCase):
                 source = f'Source: clause “{stored["source_locator"]}”, version {stored["source_version"]}'
                 self.assertIn(source, receipt["text"])
                 self.assertIn("This ILC entry is unavailable to you.", receipt["text"])
-                self.assertFalse(dom.select("a", within=receipt))
+                self.assertFalse(record_links(dom, within=receipt), "An unproved observation must offer no record link.")
                 self.assertEqual(client.get(link).status_code, 404)
         set_choice(owner, reader, False)
         with patch.object(library_laws, "our_law_version", side_effect=library_laws.LawReadUnavailable):
@@ -129,7 +130,8 @@ class CareEntryTests(TransactionTestCase):
         self.assertEqual(retained["history"], human)
         for key in ("office", "tenure", "decisions", "provisions", "topics"):
             self.assertEqual(retained[key], reference[key])
-        self.assertContains(response, "The organisation turned CARE (AI assistance) off.")
+        self.assertContains(response, "The organisation turned CARE (AI assistance) off.",
+                            msg_prefix="The human choice must survive the failed history read in plain text")
         self.assertNotContains(response, "Observation recorded")
         self.assertNotIn(stored["words"], unescape(response.content.decode()))
 

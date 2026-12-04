@@ -32,12 +32,20 @@ def shown(page, within):
     ring, = page.select("div", within=within, classes=("participation-ring",))
     summary, = page.select("div", within=within, classes=("participation-summary",))
     lists = page.select("dl", within=within, classes=("vote-names",))
+    counts = []
+    for row in page.select("p", within=summary):
+        chip, = page.select("span", within=row, classes=("answer",))
+        number, = page.select("strong", within=row)
+        label = chip["text"].strip()
+        if label.startswith(("✓ ", "✕ ", "— ", "… ")):
+            label = label[2:]
+        counts.append((label, number["text"].strip()))
     return {
         "words": (ring["attrs"].get("role"), ring["attrs"].get("aria-label")),
         "centre": [node["text"].strip() for node in page.select("div", within=ring, classes=("ring-centre",))],
         "arcs": [(node["attrs"]["class"], node["attrs"]["stroke-dasharray"].split()[0])
                  for node in page.select("circle", within=ring, classes=("ring-segment",))],
-        "counts": [(" ".join(p["text"].split()[1:-1]), p["text"].split()[-1]) for p in page.select("p", within=summary)],
+        "counts": counts,
         "names": [list(zip([dt["text"].strip() for dt in page.select("dt", within=rows)],
                            [dd["text"].strip() for dd in page.select("dd", within=rows)], strict=True)) for rows in lists],
     }
@@ -86,7 +94,7 @@ class RingProjectionTests(SimpleTestCase):
         page = Markup(render_to_string("core/components/board_vote.html", {"vote": vote}))
         section, = page.select("section", id="vote")
         seen = shown(page, section)
-        self.assertEqual(seen["counts"], [("For", "2"), ("Against", "1"), ("Did not answer", "1")],
+        self.assertEqual(seen["counts"], [("For", "2"), ("Against", "1"), ("Didn't answer", "1")],
                          "Under totals only the counts must still be shown.")
         self.assertEqual((seen["names"], page.select("dl", within=section)), ([], []),
                          "Under totals only the vote section must list no one.")
@@ -117,10 +125,10 @@ class RingProjectionTests(SimpleTestCase):
         self.assertEqual(names["NO_ANSWER"], ["Ada Birch", "Sol Reed"], "Those who did not answer are ordered the same way.")
 
     def test_pb5_05_the_result_ring_splits_by_answer_and_names_each_row(self):
-        """Captures AF and AK4. For, Against, Abstain only where allowed, Did not answer; rows with no one are left out."""
+        """Captures AF and AK4. For, Against, Abstain only where allowed, Didn't answer; rows with no one are left out."""
         ring = result_ring(tally(names={"QUALIFIED": ["Mira <Alder>", "Rowan Fell"], "NOT_QUALIFIED": ["Sol Reed"],
                                         "ABSTAIN": [], "NO_ANSWER": ["Kit Vale"]}), "Board members")
-        self.assertEqual(ring["text"], "4 Board members: 2 For, 1 Against, 1 Did not answer",
+        self.assertEqual(ring["text"], "4 Board members: 2 For, 1 Against, 1 Didn't answer",
                          "The ring must say its whole count in words for a screen reader.")
         self.assertEqual([(s["key"], s["length"], s["glass"]) for s in ring["segments"]],
                          [("consented", "50.000", True), ("declined", "25.000", True), ("pending", "25.000", False)],
@@ -128,16 +136,16 @@ class RingProjectionTests(SimpleTestCase):
         markup = render_to_string("core/components/vote_ring.html", {"ring": ring})
         seen = shown(Markup("<main>" + markup + "</main>"), None)
         self.assertEqual(seen["centre"], ["4"], "The closed ring's centre is the icon and the total, as the open ring's.")
-        self.assertEqual(seen["counts"], [("For", "2"), ("Against", "1"), ("Did not answer", "1")],
+        self.assertEqual(seen["counts"], [("For", "2"), ("Against", "1"), ("Didn't answer", "1")],
                          "The counts beside the ring must read in words, as the open ring's do.")
-        self.assertEqual(seen["names"], [[("For", "Mira <Alder>, Rowan Fell"), ("Against", "Sol Reed"), ("Did not answer", "Kit Vale")]],
+        self.assertEqual(seen["names"], [[("For", "Mira <Alder>, Rowan Fell"), ("Against", "Sol Reed"), ("Didn't answer", "Kit Vale")]],
                          "Each answer's row must list its people, those who did not answer included.")
         self.assertNotIn("<Alder>", markup, "A name must reach the page as text, never as markup.")
         with_abstain = result_ring(tally(**{"for": 1, "abstain": 1, "abstain_allowed": True}), "Board members")
         self.assertEqual([(c["key"], c["label"], c["count"]) for c in with_abstain["counts"]],
-                         [("consented", "For", 1), ("declined", "Against", 1), ("abstained", "Abstain", 1), ("pending", "Did not answer", 1)],
+                         [("consented", "For", 1), ("declined", "Against", 1), ("abstained", "Abstain", 1), ("pending", "Didn't answer", 1)],
                          "Where the vote allowed Abstain it has its own row and arc, in the shared amber (capture AO1), "
-                         "between Against and Did not answer.")
+                         "between Against and Didn't answer.")
         self.assertNotIn("names", with_abstain, "A tally without names must give the page no name rows.")
         none_abstained = result_ring(tally(abstain_allowed=True), "Board members")
         self.assertEqual(none_abstained["counts"][2], {"key": "abstained", "symbol": "—", "label": "Abstain", "count": 0},
@@ -161,7 +169,7 @@ class RingProjectionTests(SimpleTestCase):
             discussion_pages._closed_vote_ring(context)
             return context["vote"].get("ring")
 
-        self.assertEqual(ring()["text"], "4 Board members: 2 For, 1 Against, 1 Did not answer",
+        self.assertEqual(ring()["text"], "4 Board members: 2 For, 1 Against, 1 Didn't answer",
                          "The vote section must draw the result this ballot produced, not an earlier ballot's.")
         for vote in ({"phase": "VOTING"}, {"election": True}, {"ballot_uuid": None}, {"ballot_uuid": uuid4()}):
             with self.subTest(vote=sorted(vote)):
@@ -214,13 +222,13 @@ class ClosedVoteRingPageTests(TransactionTestCase):
 
     def expected(self, case, last="unchanged"):
         first, second, third, fourth = [person.display_name for person in case.people]
-        return {"words": ("img", "4 Board members: 2 For, 1 Against, 1 Did not answer"), "centre": ["4"],
+        return {"words": ("img", "4 Board members: 2 For, 1 Against, 1 Didn't answer"), "centre": ["4"],
                 "arcs": [("ring-segment consented glass", "50.000"), ("ring-segment declined glass", "25.000"),
                          ("ring-segment pending", "25.000")],
-                "counts": [("For", "2"), ("Against", "1"), ("Did not answer", "1")],
+                "counts": [("For", "2"), ("Against", "1"), ("Didn't answer", "1")],
                 # PC1-05 (capture BW, BW5): the two For names read alphabetically, not in account order.
                 "names": [[("For", ", ".join(sorted([first, third], key=str.casefold))), ("Against", second),
-                           ("Did not answer", fourth if last == "unchanged" else last)]]}
+                           ("Didn't answer", fourth if last == "unchanged" else last)]]}
 
     def closed(self):
         case = closed_board_vote()
@@ -246,7 +254,7 @@ class ClosedVoteRingPageTests(TransactionTestCase):
         case = self.closed()
         seen = self.topic_ring(signed_in(case.people[3]), case)
         self.assertEqual(seen, self.expected(case),
-                         "The closed vote must show For, Against and Did not answer as arcs, as counts and by name, "
+                         "The closed vote must show For, Against and Didn't answer as arcs, as counts and by name, "
                          "with the trustee who did not answer named.")
 
     def test_pb5_03_the_result_page_agrees_with_the_topic_and_a_severed_name_is_dropped(self):

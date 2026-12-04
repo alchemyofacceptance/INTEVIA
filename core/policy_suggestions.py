@@ -1,4 +1,5 @@
 """Trustee entry from an admitted Policy or Board result. No address transcription."""
+import json
 from unicodedata import normalize
 from urllib.parse import urlencode
 from uuid import UUID
@@ -7,12 +8,13 @@ from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.crypto import salted_hmac
 from django.views.decorators.http import require_http_methods
 
 from core.cache import personal_response
 from core.discussion_forms import issue_form, _envelope, reader_help
 from core.law_pages import _unavailable, law_text_parts, split_policy_heading, policy_display_parts
-from core.policy_pages import FormInput, _one, _draft_fields, _speculative
+from core.policy_pages import FormInput, _PRIVATE_UNCHANGED, _form_page, _one, _draft_fields, _speculative
 from src.intevia.services import discussion, library_laws, policy_proposals as proposals, policy_work
 
 
@@ -72,7 +74,7 @@ def _wording(content, fields):
 
 
 def refusal(request, back, why, status, effect="This request recorded no Suggestion.", *, subject="Policy"):
-    return render(request, "core/office_switch_refusal.html", dict(title="The Suggestion could not be started.",
+    return render(request, "core/action_refusal.html", dict(title="The Suggestion could not be started.",
         why=why, effect=effect, action="Go back" if back else "Your organisations in INTEVIA",
         next_url=back or reverse("f0-organisation"),
         help_text=reader_help(request, None if status in (403, 503) else subject)), status=status)
@@ -82,6 +84,10 @@ def refusal(request, back, why, status, effect="This request recorded no Suggest
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
 def compose(request, org, circle=None, thread=None, result=None, bundle=False):
+    return _form_page(request, _suggest, org, circle, thread, result, bundle)
+
+
+def _suggest(request, org, circle, thread, result, bundle, *, submitted):
     back = reverse("discussion_result", args=(org, circle, thread, result)) if result else reverse("organisation_laws", args=(org,))
     if bundle:
         back = reverse("discussion_topic", args=(org, circle, thread))
@@ -89,15 +95,87 @@ def compose(request, org, circle=None, thread=None, result=None, bundle=False):
         with transaction.atomic():
             return _compose(request, org, circle, thread, result, back, bundle)
     except (discussion.DiscussionUnavailable, library_laws.LawReadUnavailable):
-        return _unavailable(request)
+        return _PRIVATE_UNCHANGED
     except discussion.DiscussionRefused:
         return refusal(request, back, "Reopen the form and review the current Policy.", 409)
     except proposals.ProposalRefused as exc:
         return refusal(request, back, str(exc), 409)
     except DatabaseError:
         return refusal(request, back, "The record could not be confirmed.", 503,
-                       "Check the Board discussion before trying again." if request.method == "POST"
+                       "Check the Board discussion before trying again." if submitted
                        else "This visit recorded nothing.")
+
+
+def _payment_words(fields):
+    return [field["value"].replace("\r\n", "\n").replace("\r", "\n") for field in fields]
+
+
+def _payment_office(credential, org, circle, thread, payment):
+    from src.intevia.services import care_discussion, discussion_posts
+
+    page = discussion_posts.read_thread(credential=credential, organism_uuid=org,
+                                        circle_uuid=circle, thread_uuid=thread)
+    opening = page["posts"][0] if page["posts"] else None
+    if (not opening or opening["hidden"] or opening["markdown"] is None
+            or opening["version_uuid"] != payment["version_uuid"] or page["topic"]["title"] is None):
+        return None
+    pin = page["topic"].get("office_definition_uuid")
+    if pin is not None:
+        return pin
+
+    # An unpinned opening can have a released observation for this exact edition.
+    # A prior offer on the same Topic cannot supply the office after an edit.
+    receipts = discussion._rows("""SELECT receipt FROM public.core_c500guidance
+        WHERE thread_uuid=%s AND cause=%s AND kind='PAYMENT_GAP'""", [thread, opening["version_uuid"]])
+    if len(receipts) != 1:
+        return None
+    card = care_discussion.payment_card(credential, org, thread, receipts[0]["receipt"])
+    if card.get("enabled") and card.get("still_current"):
+        return card.get("definition_uuid")
+    return None
+
+
+def _choice_evidence(credential, org, circle, thread, payment, candidates):
+    from src.intevia.services import care_assistance, member_navigation, office_record
+
+    pin = _payment_office(credential, org, circle, thread, payment) if payment else None
+    if payment and pin is None:
+        return {}
+    try:
+        directory = member_navigation.member_navigation(credential=credential, organism_uuid=org, office_pin=pin)
+    except member_navigation.NavigationUnavailable:
+        return {}
+    offices = [directory.get("linked_office")] if payment else directory["board_offices"]
+    eligible = {law["binding"]: law for law in candidates}
+    matches = {}
+    for office in offices:
+        if not office or not office.get("label"):
+            continue
+        definition = office["office_definition_uuid"]
+        try:
+            care_assistance.read_assistance(credential=credential, organism_uuid=org,
+                                            office_definition_uuid=definition)
+        except care_assistance.SettingRefused:
+            continue
+        # The office reader resolves the recorded locator against the governing
+        # version and separately checks this reader's grant to the exact adoption.
+        provisions, _ = office_record._provisions(credential, org, definition)
+        for row in provisions:
+            law = eligible.get(row["binding"])
+            if (not law or row["status"] not in ("in_force_now", "cited_and_in_force")
+                    or not row["version_link"] or row["version"] != law["version_number"]
+                    or row["adoption_record"] != law["act"] or row["adopting_body"] != org
+                    or row["library_reference"] != law["library_reference"]):
+                continue
+            locator = row.get("locator")
+            if not locator or locator == "payment-result":
+                continue
+            # Cross-check against the chooser's own released text. Never insert
+            # a result address or render the office projection as raw markup.
+            words = [body.strip() for key, body in law_text_parts(law["content"]) if key == locator]
+            if len(words) == 1 and words[0] and normalize("NFC", words[0]) == row.get("clause"):
+                matches.setdefault(law["binding"], {})[locator] = (words[0], office["label"] if payment else None)
+    return {binding: next(iter(clauses.values())) for binding, clauses in matches.items() if len(clauses) == 1}
 
 
 def _compose(request, org, circle, thread, result, back, bundle=False):
@@ -107,7 +185,6 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
     candidates = [law for law in laws if law["class_name"] == "POLICY" and law["issuer"] == org
                   and not law["inherited"] and proposals.current_basis(board["organism_id"], law)]
     marks = library_laws.law_display_rows(org, candidates)
-    choices = [dict(mark, url=request.path + "?" + urlencode({"policy": mark["binding"]})) for mark in marks]
     selected = request.GET.get("policy")
     payment = None
     offer = None
@@ -146,7 +223,7 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
         selected = str(source["binding_id"])
         back = reverse("discussion_topic", args=(org, circle, alternative))
     paper = next((law for law in candidates if str(law["binding"]) == selected), None)
-    ctx = dict(bundle=bundle, payment=payment, back=back, choices=choices, catalogue_domains=True, chooser=request.path)
+    ctx = dict(bundle=bundle, payment=payment, back=back, catalogue_domains=True, chooser=request.path)
     if result:
         from src.intevia.services import cq_reads
         origin = cq_reads.result_post(credential=request.user, organism_uuid=org, circle_uuid=circle,
@@ -160,7 +237,16 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
     if paper is None:
         if request.method == "POST" or selected:
             return refusal(request, back, "This Policy is no longer available for this revision.", 409)
-        return render(request, "core/policy_suggestion.html", ctx)
+        evidence = _choice_evidence(request.user, org, circle, thread, payment, candidates) if candidates else {}
+        choices = []
+        for mark in marks:
+            binding = mark["binding"]
+            clause, office = evidence.get(binding, (None, None))
+            choices.append(dict(title=mark["title"], version_number=mark["version_number"],
+                                url=request.path + "?" + urlencode({"policy": binding}), clause=clause, office=office))
+        if payment:
+            choices.sort(key=lambda choice: not choice["office"])
+        return render(request, "core/policy_suggestion.html", dict(ctx, choices=choices, library_org=org))
     mark = next(m for m in marks if m["binding"] == paper["binding"])
     access = policy_work.revision_access(request.user, org, paper, "In force now")
     if not access:
@@ -187,12 +273,34 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
         if _speculative(request):
             return refusal(request, back, "A preview cannot submit this form.", 400)
         token = _one(request.POST, "review")
+        action = _one(request.POST, "action")
+        payment_reply = action in ("keep_payment", "discard_payment")
+        if payment_reply:
+            prompt = _envelope(request, token, "edit_payment", org, paper["binding"], thread)
+            token = prompt["confirmation"]["review"]
         env = _envelope(request, token, "suggest_policy", org, paper["binding"], result)
         if env.get("confirmation") != snap:
             return refusal(request, back, "The Policy or its contributor list changed. Review it again.", 409)
         ctx["review"] = token
-        action = _one(request.POST, "action")
-        if action == "choose":
+        if payment_reply or action == "edit_payment":
+            if not bundle or not payment or not payment.get("post_uuid"):
+                raise discussion.DiscussionUnavailable()
+            if any(len(request.POST.getlist(field["name"])) != 1 for field in fields):
+                raise discussion.DiscussionRefused(code="form")
+            if action != "keep_payment":
+                if not ctx.get("payment_edit"):
+                    raise discussion.DiscussionUnavailable()
+                words = _payment_words(fields)
+                changed = words != _payment_words(_draft_fields(body)) and any(word.strip() for word in words)
+                stamp = salted_hmac("core.payment-edit.words", json.dumps(words), algorithm="sha256").hexdigest()
+                if not changed or (payment_reply and prompt["confirmation"]["stamp"] == stamp):
+                    response = redirect(ctx["payment_edit"])
+                    response.status_code = 303
+                    return response
+                ctx["confirm_payment"] = True
+                ctx["review"] = issue_form(request, "edit_payment", org, paper["binding"], thread=thread,
+                                           confirmation={"review": token, "stamp": stamp})
+        elif action == "choose":
             ctx["confirm_discard"] = True
         elif action == "discard":
             return redirect(request.path)
@@ -224,6 +332,8 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
             return refusal(request, back, "Reopen this form to continue.", 400)
     else:
         ctx["review"] = issue_form(request, "suggest_policy", org, paper["binding"], thread=result, confirmation=snap)
+    if not ctx.get("error"):
+        ctx["library_org"] = org
     return render(request, "core/policy_suggestion.html", ctx, status=400 if ctx.get("error") else 200)
 
 
@@ -239,7 +349,7 @@ def withdraw(request, org, circle, thread):
         proposals.withdraw_revision(credential=request.user, organism_uuid=org, circle_uuid=circle, thread_uuid=thread,
                                     request_uuid=UUID(env["request"]))
     except (discussion.DiscussionUnavailable, discussion.DiscussionRefused):
-        return _unavailable(request)
+        return _unavailable(request, refused_submission=True)
     except proposals.ProposalRefused as exc:
         return refusal(request, back, str(exc), 409, "Nothing was withdrawn.")
     except DatabaseError:

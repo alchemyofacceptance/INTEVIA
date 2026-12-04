@@ -140,7 +140,7 @@ def count_ring(answered, eligible, label):
 # classes, as the shared participation component already draws them: "consented" is the For green,
 # "declined" the Against red and "abstained" the Abstain amber. "pending" is the share that did not
 # answer, drawn flat.
-NO_ANSWER_LABEL = "Did not answer"
+NO_ANSWER_LABEL = "Didn't answer"
 
 
 def result_ring(tally, label):
@@ -154,7 +154,7 @@ def result_ring(tally, label):
             ("declined", "✕", words["NOT_QUALIFIED"], tally["against"], "NOT_QUALIFIED")]
     if tally["abstain_allowed"] or tally["abstain"]:
         rows.append(("abstained", "—", words["ABSTAIN"], tally["abstain"], "ABSTAIN"))
-    rows.append(("pending", "…", NO_ANSWER_LABEL, tally["no_answer"], "NO_ANSWER"))
+    rows.append(("pending", "", NO_ANSWER_LABEL, tally["no_answer"], "NO_ANSWER"))
     summary = ", ".join(f"{count} {word}" for _, _, word, count, _ in rows)
     ring = {"total": tally["eligible"], "label": label, "text": f"{tally['eligible']} {label}: {summary}",
             "segments": ring_segments([(key, count) for key, _, _, count, _ in rows], tally["eligible"]),

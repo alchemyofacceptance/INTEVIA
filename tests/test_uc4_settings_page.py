@@ -12,6 +12,7 @@ from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 from core import organisation_pages as pages
 from core.models import OrganismMembership
 from src.intevia.services import organism_membership_service, timed_events_handoff as handoff
+from tests.glossary_read import ReadingMarkup
 from tests import test_c1b_departure
 from tests.cq_authority_support import authority
 from tests.office_record_support import approved_office
@@ -44,6 +45,7 @@ def render_settings(setting, owner=None):
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class SettingsPageTests(TransactionTestCase):
     def test_member_without_office_reads_settings(self):
+        """An ordinary member can read the current choice and its origin but receives no command."""
         owner, founder = ordinary_birth()
         client = signed_in(add_member(owner))
         path = settings_url(owner.organism_id)
@@ -55,17 +57,18 @@ class SettingsPageTests(TransactionTestCase):
             response = client.get(path)
             self.assertEqual(response.status_code, 200, "An ordinary member needs no office to read the setting.")
             assert_private(self, response)
-            page = Markup(response.content.decode())
+            page = ReadingMarkup(response.content.decode())
             cards = page.select("section", classes=("notice", "care"))
             self.assertEqual([h["text"] for h in page.select("h1", classes=("record-heading", "page-title"))],
                              ["Organisation settings"], "The page must use the shared Organisation settings title.")
             self.assertEqual([h["text"] for card in cards for h in page.select("h2", within=card)],
                              ["CARE assistance"], "One CARE assistance section must name the setting.")
             self.assertEqual([p["text"].strip() for card in cards for p in page.select("p", within=card)],
-                             [expected, "Only the Organisation Coordinator can change this."], "Show the recorded state and distinguish a default from an explicit choice.")
+                             ["Circular Automated Response Engine", expected, "Only the Organisation Coordinator can change this."], "Show the recorded state and distinguish a default from an explicit choice.")
             self.assertFalse(page.select("form") or page.select("button"), "A member without the office must see no command.")
 
     def test_unavailable_is_indistinguishable(self):
+        """Hidden targets have identical settings refusals within each kind of visit."""
         owner, _ = ordinary_birth()
         foreign, foreign_founder = ordinary_birth()
         reader = register_test_learner(username="uc4b-" + uuid4().hex)
@@ -82,6 +85,9 @@ class SettingsPageTests(TransactionTestCase):
         # Keep the same signed-in shell for each status and byte comparison.
         missing = unseen(uuid4())
         expected = render_to_string("core/organisation_unavailable.html", request=missing[0].wsgi_request).encode()
+        self.assertEqual(expected.count(b"Opening this page changed nothing."), 1,
+                         "The private settings read must have a single read effect.")
+        refused = expected.replace(b"Opening this page changed nothing.", b"This request changed nothing.")
         cases = [("unknown", missing), ("non-member", unseen(owner.organism_id))]
         with patch("tests.test_sr_office_guards.seed_identity", return_value=reader.pk):
             add_member(owner)
@@ -100,7 +106,7 @@ class SettingsPageTests(TransactionTestCase):
             with self.subTest(reason=reason):
                 self.assertEqual((opened.status_code, opened.content), (404, expected),
                                  "Every unseen target must give the same ordinary unavailable page on GET.")
-                self.assertEqual((posted.status_code, posted.content), (404, expected),
+                self.assertEqual((posted.status_code, posted.content), (404, refused),
                                  "An unseen target must give the identical ordinary unavailable page on POST.")
                 for response in (opened, posted):
                     assert_private(self, response)
@@ -132,6 +138,7 @@ class SettingsPageTests(TransactionTestCase):
                          "GET, HEAD and prefetch must each leave the actual request slip empty.")
 
     def test_home_settings_row(self):
+        """The Settings row has no descriptor and its destination remains withheld during probation."""
         owner, founder = ordinary_birth()
         reader = add_member(owner)
         client = signed_in(reader)
@@ -146,7 +153,7 @@ class SettingsPageTests(TransactionTestCase):
             self.assertEqual([n["text"] for a in links for n in page.select("strong", within=a)],
                              ["Organisation settings"], "One divided-list row must open this organisation’s settings.")
             self.assertEqual([n["text"] for a in links for n in page.select("small", within=a)],
-                             ["CARE assistance for this organisation"], "The row must say which setting is available.")
+                             [], "The Settings row must have no descriptor.")
             fixture_membership_state(owner, founder, reader, OrganismMembership.State.PROBATIONARY)
             response = client.get(url)
             self.assertEqual(response.status_code, 200, "Probation must still admit the organisation home.")
@@ -272,7 +279,7 @@ class SettingsPresentationTests(SimpleTestCase):
 
     def test_failed_read_without_an_address_keeps_the_retry_as_text(self):
         """An unaddressed settings failure may offer only the neutral organisation list."""
-        from core.office_switch import failed_settings_read
+        from core.organisation_assistance import failed_settings_read
 
         request = self.request()
         request.resolver_match = None

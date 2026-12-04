@@ -1013,6 +1013,11 @@ def _answer_refusal(board, thread, actor, ballot, at):
     return None
 
 
+def _own_answer_cut(row):
+    deadline = row.get("ballot_deadline")
+    return min(row["read_at"], deadline) if deadline is not None else row["read_at"]
+
+
 def _open_ballot(board, thread, actor, row):
     """Project the open ordinary ballot for this one reader: the count, and only their own answer.
 
@@ -1043,7 +1048,7 @@ def _open_ballot(board, thread, actor, row):
            WHERE o.act_uuid=%s AND o.board_uuid=%s AND o.thread_uuid=%s
              AND o.operation IN ('PROCEED','OPEN_VOTE','REOPEN_VOTE')
              AND o.facts->>'event_kind'='DECISION'""",
-        [row["clarity_reader"], actor.pk, at, at, row["ballot_uuid"], board["board_uuid"], thread],
+        [row["clarity_reader"], actor.pk, _own_answer_cut(row), at, row["ballot_uuid"], board["board_uuid"], thread],
     )
     if not rows:
         return None
@@ -1158,7 +1163,7 @@ def _due_check(board, actor, thread, row):
 
 @transaction.atomic
 def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, preview_prepared=False,
-                     include_publications=False, include_due=False):
+                     include_publications=False, include_due=False, answer_check=False):
     """Return the admitted Board reader's vote line, wording and available command.
 
     A live draft follows the opening post. An opened ballot pins its own version;
@@ -1201,6 +1206,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                   (head.facts->>'closed_at')::timestamptz AS closed_at,
                   head.operation AS head_operation, head.facts#>>'{count,kind}' AS outcome,
                   ballot.act_uuid AS ballot_uuid,
+                  (ballot.facts->>'deadline')::timestamptz AS ballot_deadline,
                   CASE WHEN c.kind='GOVERNANCE' THEN 'BOARD'
                        WHEN public.cmt_live((public.cmt_current(c.id,public.intevia_clock_statement(),
                               public.intevia_clock_statement())).binding,public.intevia_clock_statement(),
@@ -1240,6 +1246,13 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
     if not rows:
         return None
     row = rows[0]
+    if answer_check:
+        current = {}
+        if row["act_uuid"]:
+            current["ballot_uuid"] = row["ballot_uuid"]
+            if row.get("typed_mandate"):
+                current["typed_kind"] = row["attachment_kind"]
+        return current
     panel = {}
     if row.get("independent_purpose"):
         panel["independent_purpose"] = row["independent_purpose"]
@@ -1303,7 +1316,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                 """SELECT a.request->>'choice' AS choice FROM public.core_cqact a
                    WHERE a.operation='ANSWER' AND a.request->>'ballot'=%s
                      AND a.actor_id=%s AND a.recorded_at<=%s ORDER BY a.ordinal LIMIT 1""",
-                [str(row["ballot_uuid"]), actor.pk, row["read_at"]],
+                [str(row["ballot_uuid"]), actor.pk, _own_answer_cut(row)],
             )
             if own:
                 panel["decided_own_answer"] = own[0]["choice"]

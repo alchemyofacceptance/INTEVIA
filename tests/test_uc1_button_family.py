@@ -3,6 +3,7 @@ import hashlib
 from pathlib import Path
 from types import SimpleNamespace
 
+from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.staticfiles import finders
 from django.test import RequestFactory, SimpleTestCase, override_settings
@@ -18,6 +19,25 @@ FAMILY = ".button:is(.secondary,.success,.danger)" + LIVE
 FRAME_FACE = ":is(.button.secondary,.nav-item[aria-current=page],.domain-item[aria-current=page])"
 FRAME_PAINT = FAMILY + ",:is(.nav-item,.domain-item)[aria-current=page]"
 VARIANTS = ("primary", "secondary", "success", "danger")
+
+
+class ButtonSpacingTests(SimpleTestCase):
+    def test_shared_command_insets(self):
+        """Prose on both sides of a command shares one inset in the source and served styles."""
+        for path in ("core/styles/theme.css", "core/static/core/f0.css"):
+            with self.subTest(stylesheet=path):
+                css = "".join((settings.BASE_DIR / path).read_text(encoding="utf-8").split())
+                self.assertIn("--action-text-gap:20px", css,
+                              f"{path} must define the 20px gap between a command and the text on either side.")
+                rules = [block for block in css.split("}") if "padding-block:var(--action-text-gap)" in block]
+                self.assertEqual(len(rules), 1,
+                                 f"{path} should set both insets in one shared rule. Found {len(rules)} rules.")
+                selector, _, body = rules[0].rpartition("{")
+                for name in (".notice", ".card", ".record-section", ".link-row", ".discussion-actions",
+                             ".button-row", ".clarity-responses", ".button"):
+                    self.assertIn(name, selector, f"The shared rule in {path} must cover {name}.")
+                self.assertIn("margin-block:0", body,
+                              f"Extra row margins in {path} would add space outside the shared insets.")
 
 
 class GlassButtonTests(SimpleTestCase):

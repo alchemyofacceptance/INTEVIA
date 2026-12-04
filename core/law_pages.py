@@ -37,12 +37,17 @@ def _version_words(source, parts):
     starts = ((text, match.start(1)) for text in visible
               for match in re.finditer(r"(?m)^[ \t\ufeff]*([\[{])", text))
     machine_start = re.compile(r'\{\s*"|\[\s*(?:[\[{"0-9-]|true\b|false\b|null\b)')
+    prose_marker = re.compile(
+        r'\[[ \t]*(?:[0-9]+[A-Za-z]?|-|(?:true|false|null)(?:[ \t]+[A-Za-z]+)+)[ \t]*\][ \t]+(?=[^\W_])'
+    )
     for text, start in starts:
         try:
             _, end = decoder.raw_decode(text, start)
         except (RecursionError, OverflowError):
             return False
         except ValueError:
+            if prose_marker.match(text, start):
+                continue
             if machine_start.match(text, start):
                 return False
             continue
@@ -127,8 +132,9 @@ def policy_display_parts(credential, org, content, title=None):
     return law_display_parts(credential, org, body)
 
 
-def _unavailable(request):
-    return render(request, "core/organisation_unavailable.html", status=404)
+def _unavailable(request, *, refused_submission=False):
+    return render(request, "core/organisation_unavailable.html",
+                  {"refused_submission": refused_submission}, status=404)
 
 
 @personal_response
@@ -146,7 +152,7 @@ def law_list(request, org):
     except (library_laws.LawReadUnavailable, member_navigation.NavigationUnavailable):
         return _unavailable(request)
     return render(request, "core/organisation_laws.html", {
-        "organisation": owner, "groups": groups, "catalogue_domains": True,
+        "organisation": owner, "library_org": org, "groups": groups, "catalogue_domains": True,
     })
 
 
@@ -179,7 +185,7 @@ def law_version(request, org, binding, version_number):
     page_title = f'{class_label}: {mark["title"]}' if named else class_label
     version_words = _version_words(row["content"], parts)
     return render(request, "core/organisation_law_version.html", {
-        **entry, "office_return": office_return(request, org),
+        **entry, "library_org": org, "office_return": office_return(request, org),
         "organisation": owner, "catalogue_domains": True, "mark": mark, "earlier": page["earlier"],
         "title": page_title, "version": row["version_number"],
         "is_current": page["status"] == "In force now", "status": page["status"],

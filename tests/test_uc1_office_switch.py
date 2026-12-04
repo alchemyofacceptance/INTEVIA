@@ -9,7 +9,7 @@ from django.template.loader import render_to_string
 from django.test import Client, RequestFactory, SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import include, path, resolve, reverse
 
-from core import office_switch, organisation_pages, ui_views
+from core import organisation_assistance, organisation_pages, ui_views
 from core.cache import appearance_privacy
 from tests.test_f0_ui import Markup
 from tests.test_uc1_office_page import assert_private, care_state_text, signed_in
@@ -24,7 +24,7 @@ urlpatterns = [
     path("probe/you/", ui_views.you, name="probe-account"),
     path("probe/<uuid:org>/<uuid:office>/", ui_views.office_page, name="probe-read"),
     path("probe/<uuid:org>/settings/", organisation_pages.organisation_settings, name="probe-settings"),
-    path("probe/<uuid:org>/act/", office_switch.change_assistance, name="probe-change"),
+    path("probe/<uuid:org>/act/", organisation_assistance.change_assistance, name="probe-change"),
     path("probe/public/", plain_page, name="probe-public"),
     path("", include("intevia.urls")),
 ]
@@ -46,6 +46,7 @@ class PrivacyMarkerTests(SimpleTestCase):
         assert_private(self, response)
 
     def test_privacy_follows_the_resolved_view_on_early_refusal(self):
+        """Early refusals keep the same privacy boundary as the resolved view."""
         client = Client(enforce_csrf_checks=True)
         args = [uuid4(), uuid4()]
         for name, route_args in (("probe-account", []), ("probe-read", args), ("probe-change", args[:1])):
@@ -63,7 +64,7 @@ class PrivacyMarkerTests(SimpleTestCase):
                 short = appearance_privacy(lambda request: HttpResponse(status=302))(pending)
                 assert_private(self, short)
         routed = resolve(reverse("organisation_assistance_change", args=args[:1]))
-        self.assertIs(routed.func, office_switch.change_assistance,
+        self.assertIs(routed.func, organisation_assistance.change_assistance,
                       "The new product route must retain the callback used by the form-security hook.")
         public = client.get(reverse("probe-public"))
         self.assertEqual(public.status_code, 200, "The unmarked neighbouring view must be reachable.")
@@ -73,8 +74,9 @@ class PrivacyMarkerTests(SimpleTestCase):
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class SwitchRefusalTests(SimpleTestCase):
     def test_refusal_titles_precede_the_red_card(self):
+        """The record heading introduces each refusal outside its alert."""
         cases = (
-            ("office_switch_refusal", {"title": "Your choice was refused."}, "Your choice was refused."),
+            ("action_refusal", {"title": "Your choice was refused."}, "Your choice was refused."),
             ("organisation_unavailable", {}, "Page unavailable"),
             ("office_unavailable", {}, "Office record unavailable"),
         )
@@ -143,7 +145,7 @@ class SwitchRefusalTests(SimpleTestCase):
             with patch.object(care, "set_assistance", side_effect=care.SettingRefused("CARE_SETTING_UNAVAILABLE")):
                 unseen = request.resolver_match.func(request, org)
             self.assertEqual((unseen.status_code, unseen.content),
-                             (404, render_to_string("core/organisation_unavailable.html", request=request).encode()),
+                             (404, render_to_string("core/organisation_unavailable.html", {"refused_submission": True}, request=request).encode()),
                              "Loss of membership during the command must discard any retained choice.")
         with patch.object(care, "read_organisation_assistance", side_effect=OperationalError("fixture interruption")), \
              patch.object(care, "set_assistance") as command:

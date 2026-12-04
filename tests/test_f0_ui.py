@@ -520,6 +520,7 @@ class DesignLanguageStyleTests(SimpleTestCase):
             self.assertNotIn(own, plain, "Outside CARE's boxes a box heading must keep the page's serif heading: no " + own + ".")
 
     def test_dl_06_unavailable_pages_speak_in_the_red_refusal_box(self):
+        """AN. Each private alert contains the explanation and its one authorised return."""
         from uuid import uuid4
 
         request = RequestFactory().get("/")
@@ -528,8 +529,9 @@ class DesignLanguageStyleTests(SimpleTestCase):
         for template, context, way_back in (
             ("discussion_unavailable", {"back_organisation": owner}, "Back to Alder Beck Trust"),
             ("discussion_unavailable", {}, "Your organisations in INTEVIA"),
-            ("office_unavailable", {}, None),
-            ("organisation_unavailable", {}, None),
+            ("office_unavailable", {"back_organisation": owner}, "Back to Alder Beck Trust"),
+            ("office_unavailable", {}, "Your organisations in INTEVIA"),
+            ("organisation_unavailable", {}, "Your organisations in INTEVIA"),
         ):
             with self.subTest(template=template, way_back=way_back):
                 page = Markup(render_to_string(f"core/{template}.html", context, request=request))
@@ -543,12 +545,14 @@ class DesignLanguageStyleTests(SimpleTestCase):
                                     "INTEVIA's words must sit inside the refusal box: " + paragraph["text"].strip())
                 links = page.select("a", within=main)
                 ways = [(a["text"].strip(), a["attrs"].get("class")) for a in links]
-                self.assertEqual(ways, [(way_back, "button secondary")] if way_back else [],
-                                 "The way back must be one secondary button, and absent where the page offers none.")
-                for link in links:
-                    self.assertFalse(any(parent is boxes[0] for parent in link["parents"]),
-                                     "The way back is the member's action, so it must sit outside the refusal box: "
-                                     + link["text"].strip())
+                self.assertEqual(ways, [(way_back, "button secondary")],
+                                 "The private page must have just one secondary return.")
+                self.assertTrue(any(parent is boxes[0] for parent in links[0]["parents"]),
+                                "The way back must sit inside the same red alert as the explanation.")
+                expected = (reverse("organisation_home", args=(owner["organism_uuid"],))
+                            if context.get("back_organisation") else reverse("f0-organisation"))
+                self.assertEqual(links[0]["attrs"].get("href"), expected,
+                                 "Only a released organisation may replace the neutral destination.")
 
 
 class PostQuoteStyleTests(SimpleTestCase):

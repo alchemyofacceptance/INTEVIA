@@ -1,5 +1,5 @@
 {% extends "core/base.html" %}
 {% block title %}Page unavailable | INTEVIA{% endblock %}
 {% block content %}<h1 class="record-heading page-title">Page unavailable</h1>
-{% include "core/components/private_page.html" only %}
+{% include "core/components/private_page.html" with refused_submission=refused_submission only %}
 {% endblock %}

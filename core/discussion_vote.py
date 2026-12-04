@@ -54,7 +54,7 @@ def _vote_card(vote):
     if phase == "VOTING":
         if deadline_passed:
             # The ruled render's words (HG capture H, 2b): say when voting closed.
-            return "Voting closed" + (" · Closed " + _utc(deadline) if deadline else " · Awaiting result"), "Wording voted on", False
+            return "Voting closed · Closed " + _utc(deadline), "Wording voted on", False
         line = "Voting open" + (" · Closes " + _utc(deadline) if deadline else "")
         return line, "Wording being voted on", False
     if phase in ("RESULT", "CLOSED", "WITHDRAWN", "NO_BALLOT"):
@@ -101,7 +101,6 @@ def _vote_card(vote):
         "CLARITY_GATE": "Clarity confirmations required",
         "RESPONSE_DUE": "Clarity response period ended",
         "VOTES_CAST": "Votes cast",
-        "AWAITING_SETTLEMENT": "Voting closed · Awaiting result",
     }.get(phase, "Vote status unavailable")
     return line, "Wording voted on" if vote.get("ballot_uuid") else "Wording at closure", False
 
@@ -161,8 +160,7 @@ def _clarity_forms(vote, request, org, circle, thread):
 # INTEVIA's line for a member who reads an open vote they cannot answer. A declared
 # conflict already has its own line in the same box.
 BALLOT_NOTES = {
-    "CQ_SAT_OUT": "You did not confirm that you were clear on this wording, so you sit out this vote.",
-    "CQ_PROBATION_VOTE": "Probationary members can discuss this Suggestion but cannot vote.",
+    code: forms.VOTE_REASONS[code] for code in ("CQ_SAT_OUT", "CQ_PROBATION_VOTE")
 }
 
 
@@ -263,6 +261,7 @@ def _record_due(request, org, circle, thread, context, signed_head):
     else:
         failure = None
         try:
+            context["due_sweep_started"] = True
             cq.catch_up(credential=request.user)
         except discussion.DiscussionRefused as exc:
             if exc.code == "DISC_UNAVAILABLE":
@@ -396,6 +395,12 @@ def submit(request, org, circle, thread, operation):
         return forms.refusal(request, "preview")
     context = {}
     doubtful = None
+
+    def private_refusal():
+        if context.get("due_sweep_started"):
+            return forms._unavailable(request, org, outcome_uncertain=True)
+        return forms._unavailable(request, org, refused_submission=True)
+
     try:
         data = forms._envelope(request, forms._one(request.POST, "vote_command"),
                                operation, org, circle, thread)
@@ -458,7 +463,7 @@ def submit(request, org, circle, thread, operation):
                 # Capture N: under the submission lock, a form for a ballot the Topic has since
                 # replaced is refused, even when it would replay its own earlier receipt.
                 current = cq.board_topic_vote(credential=request.user, organism_uuid=org,
-                                              circle_uuid=circle, thread_uuid=thread)
+                                              circle_uuid=circle, thread_uuid=thread, answer_check=True)
                 if current is None:
                     raise discussion.DiscussionUnavailable()
                 if current.get("ballot_uuid") != signed:
@@ -486,19 +491,19 @@ def submit(request, org, circle, thread, operation):
             else:
                 cq.confirm_prepared(**args, confirmation=data["confirmation"])
     except discussion.DiscussionUnavailable:
-        return forms._unavailable(request, org)
+        return private_refusal()
     except discussion.DiscussionRefused as exc:
         if exc.code == "DISC_UNAVAILABLE":
-            return forms._unavailable(request, org)
+            return private_refusal()
         return forms.refusal(request, exc.code, context)
     except IntegrityError as error:
         try:
             cq.translate_refusal(error)
         except discussion.DiscussionUnavailable:
-            return forms._unavailable(request, org)
+            return private_refusal()
         except discussion.DiscussionRefused as exc:
             if exc.code == "DISC_UNAVAILABLE":
-                return forms._unavailable(request, org)
+                return private_refusal()
             return forms.refusal(request, exc.code, context)
         except IntegrityError:
             if doubtful:

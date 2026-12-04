@@ -26,7 +26,13 @@
       <p class="next-action link-row">{% include "core/components/button.html" with href=organisations label="Your organisations in INTEVIA" variant="secondary" only %}</p>
     {% endif %}
     <p>{{ effect.help_text }}</p>
-  {% elif effect.law_url %}<p>Policy in force at the decision: <a href="{% office_onward effect.law_url office_return %}">{{ effect.law.title|default:"Policy" }} · Version {{ effect.law.number }}</a></p>{% endif %}
+  {% elif effect.law_url %}
+    {% if adopted_policy_parts %}
+      <p><strong>Policy wording adopted</strong></p>
+      {% include "core/components/law_text.html" with parts=adopted_policy_parts office_return=office_return only %}
+    {% endif %}
+    <p>Policy in force at the decision: <a href="{% office_onward effect.law_url office_return %}">{{ effect.law.title|default:"Policy" }} · Version {{ effect.law.number }}</a></p>
+  {% endif %}
   {% if effect.payment %}<p><strong>Payment wording approved</strong></p><p>{{ effect.payment|linebreaksbr }}</p>{% endif %}
   {% if effect.restart_url %}<form method="post" action="{{ effect.restart_url }}">{% csrf_token %}
     <input type="hidden" name="command" value="{{ effect.command }}">

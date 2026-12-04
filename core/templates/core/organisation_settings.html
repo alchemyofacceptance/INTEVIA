@@ -6,14 +6,15 @@
 {% record_breadcrumb "Organisation settings" organisation.short_label home %}
 <h1 class="record-heading page-title">Organisation settings</h1>
 <section class="notice care" aria-labelledby="settings-assistance">
-  <h2 id="settings-assistance">CARE assistance</h2>
+  <h2 id="settings-assistance">{% glossary_term "CARE" %} assistance</h2>
+  <p class="meta">Circular Automated Response Engine</p>
   <p><span class="tag {% if setting.enabled %}ok{% else %}neutral{% endif %}">{% if setting.enabled %}On{% else %}Off{% endif %}</span>{% if setting.choice_source == "default" %} · On by default{% elif setting.choice_source == "chosen" %} · Organisation choice{% endif %}</p>
   {% if setting.switched_by and setting.switched_by_name %}
-    <dl class="office-facts"><dt>Chosen by</dt><dd>{{ setting.switched_by_name }}</dd></dl>
+    <dl class="record-facts"><dt>Chosen by</dt><dd>{{ setting.switched_by_name }}</dd></dl>
   {% endif %}
   {% if setting.can_change %}
     <p>As Organisation Coordinator, you can change this.</p>
-    <div class="office-switch-actions">
+    <div class="assistance-actions">
       <form method="post" action="{% url 'organisation_assistance_change' organisation.organism_uuid %}">
         {% csrf_token %}
         <input type="hidden" name="predecessor" value="{{ setting.switch_receipt|default:'' }}">

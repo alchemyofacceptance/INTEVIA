@@ -1,7 +1,9 @@
 """Box 12a. The exact law, payment citation, draft receipt and drafter's declaration."""
 
+from unittest.mock import patch
 from uuid import uuid4
 
+from django.db import DatabaseError
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
@@ -109,10 +111,14 @@ class PolicyRevisionTests(TransactionTestCase):
         old = reverse("policy_revise", args=(owner.organism_id, binding, 1))
         self.assertNotContains(client.get(reverse("organisation_law_version", args=(owner.organism_id, binding, 1))),
                                "Suggest a Policy revision")
-        for reply in (client.get(old), client.post(old, {"action": "save"}),
-                      client.get(reverse("policy_revise", args=(owner.organism_id, uuid4(), 1)))):
-            self.assertContains(reply, "INTEVIA could not open this page. To protect privacy, INTEVIA does not say whether the page exists or who can read it. Opening this page changed nothing.", status_code=404)
-        self.assertEqual(LibraryResourceVersion.objects.filter(resource=first.resource).count(), 1)
+        read = "Opening this page changed nothing."
+        for reply, effect in ((client.get(old), read), (client.post(old, {"action": "save"}), "This request changed nothing."),
+                              (client.get(reverse("policy_revise", args=(owner.organism_id, uuid4(), 1))), read)):
+            self.assertContains(reply, "INTEVIA could not open this page. To protect privacy, INTEVIA does not say "
+                                "whether the page exists or who can read it. " + effect, status_code=404,
+                                msg_prefix="Retired revision forms must report only the confirmed effect.")
+        self.assertEqual(LibraryResourceVersion.objects.filter(resource=first.resource).count(), 1,
+                         "A refused revision must leave the version count unchanged.")
 
     def test_attached_result_cannot_supply_a_historical_payment_citation(self):
         from django.urls import resolve
@@ -126,7 +132,7 @@ class PolicyRevisionTests(TransactionTestCase):
         self.assertEqual(LibraryResourceVersion.objects.filter(resource=first.resource).count(), 1)
 
     def test_drafter_explicit_declaration_and_private_receipt(self):
-        """L04-own. Credit, access, explicit affirmation, one claim on replay and its recorded time."""
+        """L04-own. Protect credit and access, roll back refusal and record one timed claim on replay."""
         org, drafter = laws.ordinary_birth()
         prior = laws.add_member(org)
         ref = "declaration-" + uuid4().hex
@@ -155,6 +161,31 @@ class PolicyRevisionTests(TransactionTestCase):
         absent = client.post(url, fields)
         self.assertEqual(library_policy._rows(claim_sql, params), [], "Missing affirmation must record zero own claims.")
         self.assertContains(absent, "Correct the form below and submit it again.", status_code=400)
+        declare = library_policy.declare_authorship
+
+        def refuse_after_claim(**values):
+            declare(**values)
+            self.assertEqual(len(library_policy._rows(claim_sql, params)), 1,
+                             "The refusal must follow an actual claim inside the page transaction.")
+            raise library_policy.PolicyRefused("Withheld declaration detail")
+
+        with patch.object(library_policy, "declare_authorship", side_effect=refuse_after_claim) as attempted:
+            refused = client.post(url, fields | {"affirm": "yes"})
+            attempted.assert_called_once()
+        self.assertEqual(library_policy._rows(claim_sql, params), [],
+                         "The page must roll back the claim before reporting no change.")
+        self.assertContains(refused, "This request changed nothing.", count=1, status_code=404,
+                            msg_prefix="The refused declaration must report its confirmed rollback.")
+        for text in ("Opening this page changed nothing.", "Withheld declaration detail", SECOND_TEXT):
+            self.assertNotContains(refused, text, status_code=404,
+                                   msg_prefix="A private refusal must withhold the draft and its cause.")
+        with patch.object(library_policy, "declare_authorship", side_effect=DatabaseError) as uncertain:
+            unknown = client.post(url, fields | {"affirm": "yes"})
+            uncertain.assert_called_once()
+        self.assertContains(unknown, "Your declaration may already be recorded.", status_code=503,
+                            msg_prefix="An unconfirmed write must retain the uncertainty warning.")
+        self.assertNotContains(unknown, "changed nothing.", status_code=503,
+                               msg_prefix="A failed confirmation cannot prove an unchanged record.")
         for _ in range(2):
             posted = client.post(url, fields | {"affirm": "yes"})
             self.assertEqual((posted.status_code, posted.get("Location")), (303, url))

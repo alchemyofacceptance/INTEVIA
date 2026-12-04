@@ -149,7 +149,9 @@ class PublicationJourneyTests(TransactionTestCase):
             withheld = reader.get(failed_url)
             self.assertContains(withheld, "The Policy was not published.")
             self.assertNotContains(withheld, CLAUSE)
-            self.assertNotContains(withheld, "/laws/")
+            # The domain bar's Library link is not a link to this law; only the page content must hold none.
+            content = withheld.content.decode().split("<main", 1)[1].split("</main>", 1)[0]
+            self.assertNotIn("/laws/", content)
             self.assertFalse(discussion._rows("SELECT 1 FROM public.core_libpublicationfact WHERE version_id=%s",
                                               [version.pk]))
             transaction.set_rollback(True)
@@ -166,7 +168,9 @@ class PublicationJourneyTests(TransactionTestCase):
         self.assertContains(page, MOTION)
         self.assertNotContains(page, CLAUSE)
         self.assertNotContains(page, "in force")
-        self.assertFalse(any("/laws/" in a["attrs"].get("href", "") for a in Markup(page.content.decode()).select("a")))
+        dom = Markup(page.content.decode())
+        main, = dom.select("main")
+        self.assertFalse(any("/laws/" in a["attrs"].get("href", "") for a in dom.select("a", within=main)))
 
 
 def result_detail_fixture(board, thread, result, ballot, disposition, proof, stamp):

@@ -10,7 +10,7 @@ from django.views.decorators.http import require_http_methods
 from core.cache import personal_response
 from core.discussion_forms import _envelope, issue_form, reader_help
 from core.law_pages import _unavailable, policy_display_parts, split_policy_heading
-from core.policy_pages import FormInput, _draft_fields, _one, _speculative
+from core.policy_pages import FormInput, _PRIVATE_UNCHANGED, _form_page, _draft_fields, _one, _speculative
 from core.policy_suggestions import _wording, refusal
 from src.intevia.services import cq, discussion, discussion_posts, independent_suggestions as independent
 from src.intevia.services import policy_proposals, policy_work
@@ -48,12 +48,16 @@ def commands(request,row,org,circle,thread):
 @login_required(login_url="login")
 @require_http_methods(["GET","HEAD","POST"])
 @transaction.atomic
-def action(request,org,circle,thread,operation):
+def action(request, org, circle, thread, operation):
+    return _form_page(request, _action, org, circle, thread, operation)
+
+
+def _action(request, org, circle, thread, operation, *, submitted):
     back = reverse("discussion_topic",args=(org,circle,thread))
     subject = "decision"
     try:
         scope = dict(credential=request.user,organism_uuid=org,circle_uuid=circle,thread_uuid=thread)
-        if operation not in ("forward","copy","change") or (request.method!="POST" and operation!="change"):
+        if operation not in ("forward","copy","change") or (not submitted and operation!="change"):
             raise discussion.DiscussionUnavailable()
         actor,board = policy_proposals._admit(request.user,org,circle,thread,None)
         row = independent.read(actor,board,thread)
@@ -71,14 +75,14 @@ def action(request,org,circle,thread,operation):
             base = row["wording"] if row["show_words"] else row["adopted_words"]
             contributors = row["credits"] if row["show_words"] else row["adopted_credits"]
             ctx = dict(back=back,policy=policy,independent=True,from_law=not row["show_words"],
-                       words=_one(request.POST,"words") if request.method=="POST" else base,
-                       fields=_draft_fields(split_policy_heading(base)[1],request.POST if request.method=="POST" else None) if policy else [],
+                       words=_one(request.POST,"words") if submitted else base,
+                       fields=_draft_fields(split_policy_heading(base)[1],request.POST if submitted else None) if policy else [],
                        authors=policy_work.contributor_rows(set(contributors)|{actor.pk},contributors,actor.pk),
                        declaration=policy_proposals.DECLARATION)
-        if request.method!="POST":
+        if not submitted:
             ctx["review"] = issue_form(request,op,org,circle,thread=thread,version=row["version"],
                                        confirmation={"from_law":ctx["from_law"]})
-            return render(request,"core/bundle_edit.html",ctx)
+            return render(request, "core/bundle_edit.html", dict(ctx, library_org=org))
         token = _one(request.POST,"review")
         env = _envelope(request,token,op,org,circle,thread)
         if _speculative(request):
@@ -109,7 +113,7 @@ def action(request,org,circle,thread,operation):
     except (policy_proposals.ProposalRefused,cq.CQRefused) as exc:
         return refusal(request,back,str(exc),409,"This request recorded no new vote.", subject=subject)
     except (discussion.DiscussionUnavailable,discussion.DiscussionRefused):
-        return _unavailable(request)
+        return _PRIVATE_UNCHANGED
     except DatabaseError:
         return refusal(request,back,"The request could not be confirmed.",503,"Check the Topic before trying again.")
 
@@ -141,7 +145,7 @@ def restart_payment(request, org, circle, thread, result):
         child = independent.restart_payment(credential=request.user, organism_uuid=org, circle_uuid=circle,
             thread_uuid=thread, result_uuid=result, request_uuid=UUID(token["request"]))
     except (discussion.DiscussionUnavailable, discussion.DiscussionRefused, FormInput):
-        return _unavailable(request)
+        return _unavailable(request, refused_submission=True)
     except policy_proposals.ProposalRefused as exc:
         return refusal(request, back, str(exc), 409, subject="decision")
     except DatabaseError:

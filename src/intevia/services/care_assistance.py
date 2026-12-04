@@ -12,7 +12,7 @@ _MEMBER_STATES = ("ACTIVE", "SUSPENDED", "RESTRICTED", "PROBATIONARY")
 
 _MESSAGES = {
     "CARE_SETTING_INPUT": "Supply exact references and choose on or off.",
-    "CARE_SETTING_UNAVAILABLE": "This office record is unavailable to you.",
+    "CARE_SETTING_UNAVAILABLE": "This record is unavailable to you.",
     "CARE_SETTING_AUTHORITY": "Only the Organisation Coordinator can change CARE assistance.",
     "CARE_SETTING_PREDECESSOR": "The CARE setting has changed. Reload it before choosing again.",
     "CARE_SETTING_REPLAY": "This request reference was already used for a different action.",

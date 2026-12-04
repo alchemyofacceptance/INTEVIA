@@ -1,15 +1,15 @@
 {% extends "core/base.html" %}
-{% block title %}{% if bundle %}Add a Policy change to this vote{% else %}Suggest a Policy revision{% endif %} | INTEVIA{% endblock %}
+{% load f0_ui %}{% block title %}{% if bundle %}Add a Policy change to this vote{% else %}Suggest a Policy revision{% endif %} | INTEVIA{% endblock %}
 {% block content %}
 <h1 class="record-heading page-title">{% if bundle %}Add a Policy change to this vote{% else %}Suggest a Policy revision{% endif %}</h1>
 {% if payment %}<article class="card"><h2>Payment to be decided</h2><p>{{ payment.markdown }}</p>
-{% if payment_edit %}<div class="link-row">{% include "core/components/button.html" with href=payment_edit variant="secondary" label="Edit wording" only %}</div>{% endif %}</article>{% endif %}
+{% if payment_edit and not confirm_payment and not confirm_discard %}<div class="link-row">{% if selected %}<button class="button secondary" type="submit" form="policy-form" name="action" value="edit_payment" formnovalidate>Edit wording</button>{% else %}{% include "core/components/button.html" with href=payment_edit variant="secondary" label="Edit wording" only %}{% endif %}</div>{% endif %}</article>{% endif %}
 {% if origin %}<article class="card"><h2>Board decision</h2><p>{{ origin }}</p></article>{% endif %}
 {% if selected %}
 <article class="card office-provision"><h2>{{ selected.title }}</h2><p>In force now · Version {{ number }}</p>
 {% include "core/components/law_text.html" with parts=parts only %}
 <p class="link-row"><a href="{{ law_url }}">Read this Policy and its earlier versions</a></p></article>
-{% if bundle %}{% if guidance %}<aside class="notice care office-observation"><h2 class="voice-heading">CARE · Guidance</h2>
+{% if bundle %}{% if guidance %}<aside class="notice care office-observation"><h2 class="voice-heading">{% glossary_term "CARE" %} · Guidance</h2>
 <p>{{ guidance }}</p>
 <p>The clause as it stands is in the field below. CARE suggests adding who approves ordinary payments while the office is vacant. The wording is yours to decide.</p>
 <p>The Board votes once on both parts: a vote For agrees to the payment and to this Policy change.</p></aside>
@@ -22,10 +22,14 @@
 {% if not bundle %}<label>Suggestion title (visible in the Board discussion)<input{% if error %} id="correction-fields"{% endif %} name="title" maxlength="90" value="{{ title }}" required></label>{% endif %}
 <fieldset><legend>Proposed wording</legend>{% for field in fields %}
 <label><span{% if fields|length == 1 %} class="sr-only"{% endif %}>{% if field.key %}Clause “{{ field.key }}”{% else %}Wording{% endif %}</span>
-<textarea{% if error and bundle and forloop.first %} id="correction-fields"{% endif %} name="{{ field.name }}" rows="4"{% if field.required %} required{% endif %}>{{ field.value }}</textarea></label>{% endfor %}</fieldset>
+<textarea{% if error and bundle and forloop.first %} id="correction-fields"{% endif %} name="{{ field.name }}" rows="4"{% if field.required %} required{% endif %}>{% if bundle %}
+{% endif %}{{ field.value }}</textarea></label>{% endfor %}</fieldset>
 <h2 class="record-heading contributors-heading">Contributors</h2>{% include "core/components/policy_authors.html" with authors=authors number=number only %}
 <div class="policy-declaration"><label><input type="checkbox" name="affirm" value="yes" required> <span>{{ declaration }}</span></label></div>
-{% if confirm_discard %}<div class="notice"><p>Discard your wording and choose another Policy?</p>
+{% if confirm_payment %}<div class="notice"><p>Discard your proposed Policy wording and edit the payment?</p>
+<div class="button-row"><button class="button secondary" name="action" value="keep_payment" formnovalidate>Keep editing</button>
+<button class="button secondary" name="action" value="discard_payment" formnovalidate>Discard changes and edit payment</button></div></div>
+{% elif confirm_discard %}<div class="notice"><p>Discard your wording and choose another Policy?</p>
 <div class="button-row"><button class="button secondary" name="action" value="keep" formnovalidate>Keep editing</button>
 <button class="button secondary" name="action" value="discard" formnovalidate>Discard changes</button></div></div>
 {% else %}<div class="discussion-actions"><button class="button command primary" name="action" value="submit">{% if bundle %}Add this Policy change{% else %}Start the Suggestion{% endif %}</button>
@@ -33,7 +37,13 @@
 {% include "core/components/button.html" with href=back variant="secondary" label="Go back" only %}</div>{% endif %}
 </form>
 {% else %}{% if bundle %}<p>A vote For agrees to both parts.</p>{% endif %}<h2 class="record-heading">Choose a Policy</h2>
-{% if choices %}<ul class="version-list">{% for choice in choices %}<li class="link-row"><a href="{{ choice.url }}">{{ choice.title }} · {{ choice.reference }} · Version {{ choice.version_number }}</a></li>{% endfor %}</ul>
+{% if choices %}
+<p>{% if bundle %}Which Policy needs to change for this payment? Choose one to review its wording.{% else %}Choose the Policy you want to change. You can read its wording before you propose a change.{% endif %}</p>
+<ul class="version-list">{% for choice in choices %}
+<li class="link-row"><a href="{{ choice.url }}">{{ choice.title }} · Version {{ choice.version_number }}</a>
+{% if choice.clause %}{% if choice.office %}<div>Office linked to this Policy — {{ choice.office }}</div>{% endif %}
+<div class="meta">Key clause</div><div class="office-clause">{{ choice.clause }}</div>{% endif %}</li>
+{% endfor %}</ul>
 {% else %}<p>No local Policy is available to revise here.</p>{% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=back variant="secondary" label="Go back" only %}</div>{% endif %}
 {% endblock %}

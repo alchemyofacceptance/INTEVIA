@@ -17,8 +17,8 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
-from core import ilc_pages, policy_pages, policy_suggestions, bundle_pages, independent_pages
-from core import discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, office_switch, organisation_pages, views, ui_views
+from core import glossary, ilc_pages, policy_pages, policy_suggestions, bundle_pages, independent_pages
+from core import discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, organisation_assistance, organisation_pages, views, ui_views
 
 urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/<uuid:thread>/result/<uuid:result>/suggest-payment/',
@@ -38,11 +38,12 @@ urlpatterns = [
     path('intevia/<uuid:org>/laws/suggestions/new/', policy_suggestions.compose, name='policy_suggestion'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/suggest-policy/',
          policy_suggestions.compose, name='result_policy_suggestion'),
+    path('glossary/', glossary.glossary_page, name='glossary'),
     path('explore/', ui_views.placeholder, {"section": "explore"}, name='f0-explore'),
     path('intevia/', organisation_pages.entry, name='f0-organisation'),
     path('intevia/<uuid:org>/', organisation_pages.home, name='organisation_home'),
     path('intevia/<uuid:org>/settings/', organisation_pages.organisation_settings, name='organisation_settings'),
-    path('intevia/<uuid:org>/settings/assistance/', office_switch.change_assistance, name='organisation_assistance_change'),
+    path('intevia/<uuid:org>/settings/assistance/', organisation_assistance.change_assistance, name='organisation_assistance_change'),
     path('intevia/<uuid:org>/laws/', law_pages.law_list, name='organisation_laws'),
     path('intevia/<uuid:org>/laws/<uuid:binding>/versions/<int:version_number>/',
          law_pages.law_version, name='organisation_law_version'),

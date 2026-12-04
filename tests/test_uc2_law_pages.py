@@ -145,7 +145,7 @@ class LawMarkupTests(SimpleTestCase):
         summary, = page.select("summary", within=record)
         self.assertIs(summary["parents"][-1], record)
         self.assertEqual(summary["text"], "Adoption record")
-        facts, = page.select("dl", within=record, classes=("office-facts",))
+        facts, = page.select("dl", within=record, classes=("record-facts",))
         terms = page.select("dt", within=facts)
         values = page.select("dd", within=facts)
         self.assertEqual(terms, page.select("dt"))

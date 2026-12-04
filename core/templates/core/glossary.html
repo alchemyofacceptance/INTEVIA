@@ -1,0 +1,13 @@
+{% extends "core/base.html" %}
+{% block title %}INTEVIA Glossary | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">INTEVIA Glossary</h1>
+<p>Select a term to find out what it means in INTEVIA.</p>
+<p class="glossary-index">{% for entry in entries %}<a href="#{{ entry.anchor }}">{{ entry.term }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+{% for entry in entries %}
+<section class="card glossary-entry" id="{{ entry.anchor }}" aria-labelledby="{{ entry.anchor }}-heading">
+  <h2 id="{{ entry.anchor }}-heading" tabindex="-1">{{ entry.term }} — {{ entry.expansion }}</h2>
+  <p>{{ entry.text }}</p>
+</section>
+{% endfor %}
+{% endblock %}

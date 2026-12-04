@@ -2,7 +2,7 @@
 <section class="office-path record-section" aria-labelledby="office-history">
   <h2 class="record-heading" id="office-history">The path here</h2>
   {% if rows %}
-    <p>Each entry links to its record in the ILC (INTEVIA Lineage Chain).</p>
+    <p>Each entry links to its record in the {% glossary_term "ILC" %}.</p>
     <div class="office-history-bar">
       <span>{% if total == 1 %}Showing 1 entry, newest first{% elif pages == 1 %}Showing all {{ total }} entries, newest first{% else %}Showing entries {{ first }} to {{ last }} of {{ total }}, newest first{% endif %}</span>
       {% include "core/components/list_paging.html" with paging=paging part="size" only %}
@@ -12,10 +12,10 @@
         <li>
           <span class="office-entry-number">Entry {{ row.number }} of {{ total }}</span>
           {% include "core/components/office_time.html" with stamp=row.at only %}
-          <strong>{% if row.care %}<span class="office-care-label">CARE</span> · Observation recorded{% else %}{{ row.action }}{% endif %}</strong>
+          <strong>{% if row.care %}<span class="office-care-label">{% glossary_term "CARE" %}</span> · Observation recorded{% elif row.setting_change and row.action|slice:":5" == "CARE " %}{% glossary_term "CARE" %}{{ row.action|slice:"4:" }}{% else %}{{ row.action }}{% endif %}</strong>
           <p>{% if row.sentence_link %}{{ row.sentence_link.before }}<a href="{% office_record_href request office 'office-history' 'organisation_law_version' row.law_address %}">{{ row.sentence_link.words }}</a>{{ row.sentence_link.after }}{% else %}{{ row.sentence }}{% endif %}</p>
           {% if row.result_address or row.version_beneath %}<div class="record-links">{% if row.result_address %}<a href="{% office_record_href request office 'office-history' 'discussion_result' row.result_address %}">View vote result</a>{% endif %}{% if row.version_beneath %}<a href="{% office_record_href request office 'office-history' 'organisation_law_version' row.law_address %}">View version {{ row.law_address.2 }}</a>{% endif %}</div>{% endif %}
-          {% if row.attribution %}<dl class="office-facts"><dt>Adopting body</dt><dd>{{ row.attribution.body }}</dd>{% include "core/components/policy_people.html" with facts=row.attribution only %}</dl>{% endif %}
+          {% if row.attribution %}<dl class="record-facts"><dt>Adopting body</dt><dd>{{ row.attribution.body }}</dd>{% include "core/components/policy_people.html" with facts=row.attribution only %}</dl>{% endif %}
           {% if row.locator %}<span class="office-timeline-note">{% include "core/components/office_source.html" with locator=row.locator version=row.version only %}</span>{% endif %}
           {% if row.ilc_address %}<a href="{% office_entry_href request row.ilc_address %}">View in ILC</a>
           {% else %}<span class="office-timeline-note">This ILC entry is unavailable to you.</span>

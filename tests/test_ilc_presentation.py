@@ -109,7 +109,8 @@ class PresentationTests(TransactionTestCase):
         main, = dom.select("main")
         links = [(n["text"].strip(), n["attrs"]["href"]) for n in dom.select("a", within=main)]
         version = law["version_number"]
-        self.assertEqual(links, [(f"View version {version}", reverse("organisation_law_version", args=(owner.organism_id, law["binding"], version))),
+        self.assertEqual(links, [("ILC", reverse("glossary") + "#ilc"),
+                                 (f"View version {version}", reverse("organisation_law_version", args=(owner.organism_id, law["binding"], version))),
                                  ("Back to office", reverse("office_page", args=(owner.organism_id, office)))])
         self.assertLess(main["text"].index("Adopted by INTEVIA."), main["text"].index("View version"))
 

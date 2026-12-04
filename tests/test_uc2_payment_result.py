@@ -39,7 +39,7 @@ def facts(page):
 
     The closed vote's name rows are a second list of the same pattern (the posts box, part PB-5); they are not these.
     """
-    rows, = [node for node in page.select("dl", classes=("office-facts",))
+    rows, = [node for node in page.select("dl", classes=("record-facts",))
              if "vote-names" not in node["attrs"]["class"].split()]
     terms = [node["text"].strip() for node in page.select("dt", within=rows)]
     return dict(zip(terms, page.select("dd", within=rows), strict=True))

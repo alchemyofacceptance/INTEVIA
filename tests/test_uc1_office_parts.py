@@ -101,7 +101,8 @@ class OfficePartsTests(SimpleTestCase):
                                  "Each version must show its own in-force and recorded instants.")
         topics = self.one(page, "section", **{"aria-labelledby": "office-topics"})
         topic = self.one(page, "li", within=topics)
-        self.assertEqual(self.one(page, "span", within=topic)["text"], self.topic["title"], "The released Topic title must be verbatim.")
+        titles = [s["text"] for s in page.select("span", within=topic) if not page.select("span", within=s)]
+        self.assertEqual(titles, [self.topic["title"]], "The released Topic title must be verbatim.")
         self.assertEqual(self.one(page, "time", within=topic)["attrs"]["datetime"], self.topic["created_at"].isoformat(),
                          "The Topic must show the recorded opening time supplied by the office read.")
         self.assertIn("Office version 1", topic["text"], "The Topic must retain its own pinned office version.")
@@ -137,7 +138,8 @@ class OfficePartsTests(SimpleTestCase):
         self.assertEqual((title["text"], title["attrs"]["id"], detail["attrs"]["id"]),
                          (linked["title"], link["attrs"]["aria-labelledby"], link["attrs"]["aria-describedby"]))
         self.assertEqual(self.one(page, "span", within=link, **{"aria-hidden": "true"})["text"], "›")
-        self.assertEqual(self.one(page, "span", within=rows[1])["text"], plain["title"])
+        titles = [s["text"] for s in page.select("span", within=rows[1]) if not page.select("span", within=s)]
+        self.assertEqual(titles, [plain["title"]], "A plain Topic must show its title once, in its own span.")
         self.assertFalse(page.select("a", within=rows[1]), "A released title alone must grant no destination.")
         self.assertNotIn("›", rows[1]["text"], "A plain Topic must have no link marker.")
         for row, topic in zip(rows, (linked, plain), strict=True):

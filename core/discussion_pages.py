@@ -187,7 +187,7 @@ def care_version(request, org, circle, thread, post, version):
         return render(request, "core/discussion_unavailable.html",
                       {"back_organisation": _back_organisation(request.user, org)}, status=404)
     return render(request, "core/care_version.html", {
-        "board_org": org, "board_circle": circle, "topic": detail["topic"], "post": row,
+        "library_org": org, "board_org": org, "board_circle": circle, "topic": detail["topic"], "post": row,
         "versions": [r["version_number"] for r in history if not r["hidden"] and r["markdown"] is not None],
     })
 
@@ -282,7 +282,7 @@ def _page(request, org, circle, thread=None):
     else:
         group_forum(context["categories"], request.GET)
         context["forum_reader"] = salted_hmac("forum-display-preferences", str(request.user.pk)).hexdigest()
-    return render(request, template, context)
+    return render(request, template, dict(context, library_org=org))
 
 
 @personal_response
@@ -409,7 +409,25 @@ def discussion_result(request, org, circle, thread, result):
             # Capture AW1: the result page names its Topic, only to a reader who may open the Topic.
             context["topic_title"] = detail["topic"]["title"]
     effect = record.get("settled_policy")
-    if effect and effect.get("applied") is False:
+    if (effect and effect.get("applied") is True and effect.get("law")
+            and effect["kind"] in ("PUBLISH_AND_ADOPT_POLICY", "BUNDLED_BALLOT")):
+        from core.law_pages import policy_display_parts
+
+        law = effect["law"]
+        try:
+            version, _ = library_laws.our_law_version(
+                credential=request.user, organism_uuid=org,
+                binding=law["binding"], version_number=law["number"])
+            if (version["binding"] != law["binding"] or version["version_number"] != law["number"]
+                    or version["issuer"] != org):
+                raise library_laws.LawReadUnavailable()
+        except library_laws.LawReadUnavailable:
+            context["settlement"].pop("law_url", None)
+            context["settlement"].pop("law", None)
+        else:
+            context["adopted_policy_parts"] = policy_display_parts(
+                request.user, version["issuer"], version["content"], law["title"])
+    elif effect and effect.get("applied") is False:
         from core.law_pages import law_display_parts
         from src.intevia.services.library_laws import law_heading
         from src.intevia.services import settled_policy
@@ -426,4 +444,4 @@ def discussion_result(request, org, circle, thread, result):
     if context.get("topic_url") and (record.get("count") or {}).get("kind") in ("QUALIFIED", "NOT_QUALIFIED_VOTE", "NOT_QUALIFIED_TIE"):
         from core.policy_suggestions import entry_url
         context["suggest_url"] = entry_url(request.user, org, circle=circle, thread=thread, result=result)
-    return render(request, "core/discussion_result.html", context)
+    return render(request, "core/discussion_result.html", dict(context, library_org=org))

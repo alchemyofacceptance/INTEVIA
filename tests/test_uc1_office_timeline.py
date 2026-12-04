@@ -9,6 +9,7 @@ from django.template import Context, Template
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
+from tests.glossary_read import ReadingMarkup, definition, record_links
 from tests.test_f0_ui import Markup
 from tests.test_uc1_render import contrast, declarations
 from tests.test_uc1_office_page import assert_private, office_path, signed_in
@@ -79,9 +80,9 @@ class TimelineTests(SimpleTestCase):
         """A publication row returned without its law address shows its sentence and links no law version."""
         entry = self.entry("publication", "Policy version published", version=2, subject="The Board")
         raw = self.render([entry])
-        self.assertEqual((self.sentences(raw), [a["text"] for a in Markup(raw).select("a")]),
+        self.assertEqual((self.sentences(raw), [a["text"] for a in record_links(Markup(raw))]),
                          (["The Board published version 2 of the Policy."], []),
-                         "A row without a released law address must name its version in plain words and link nothing.")
+                         "A row without a released law address must name its version in plain words and link no record.")
 
     def test_linked_version_words_keep_the_subject_as_text(self):
         """A publication row's subject stays human text when its version words carry the law link."""
@@ -90,7 +91,7 @@ class TimelineTests(SimpleTestCase):
                            subject="Board <b>&</b> Friends", law_address=(org, binding, 2))
         raw = self.render([entry])
         page = Markup(raw)
-        links = [(a["text"], a["attrs"]["href"]) for a in page.select("a")]
+        links = [(a["text"], a["attrs"]["href"]) for a in record_links(page)]
         self.assertEqual((self.sentences(raw), links, page.select("b")),
                          (["Board <b>&</b> Friends published version 2 of the Policy."],
                           [("version 2 of the Policy", reverse("organisation_law_version", args=(org, binding, 2)))], []),
@@ -178,7 +179,7 @@ class TimelineTests(SimpleTestCase):
         raw = self.render([off, on], care={"enabled": False})
         self.assertEqual(self.sentences(raw), ["The organisation turned CARE (AI assistance) off.", "The organisation turned CARE (AI assistance) on."],
                          "Each human switch sentence must use the setting recorded at that change.")
-        page = Markup(raw)
+        page = ReadingMarkup(raw)
         self.assertEqual([n["text"] for n in page.select("strong")], [off["label"], on["label"]],
                          "Turning CARE Off must keep both human switch actions.")
         self.assertFalse(page.select("span", classes=("office-care-label",)), "A human switch must not carry CARE authorship.")
@@ -190,7 +191,7 @@ class TimelineTests(SimpleTestCase):
         live = dict(words="Different current guidance.", source_locator="different", source_version=7)
         raw = self.render([entry], care={"enabled": True, "observation": live})
         self.assertEqual(self.sentences(raw), [words], "A CARE history row must show its own stored words verbatim.")
-        page = Markup(raw)
+        page = ReadingMarkup(raw)
         self.assertEqual([n["text"] for n in page.select("span", classes=("office-care-label",))], ["CARE"],
                          "The observation needs an explicit visible CARE label.")
         self.assertEqual([n["text"].strip() for n in page.select("span", classes=("office-timeline-note",))],
@@ -223,7 +224,7 @@ class TimelineTests(SimpleTestCase):
         newest = self.entry("setting_change", "CARE assistance turned off", enabled=False, at=self.at + timedelta(microseconds=1))
         oldest = self.entry("topic", "Topic started: Earlier", at=self.at - timedelta(days=1))
         history = [newest, vote, law, oldest]
-        page = Markup(self.render(history))
+        page = ReadingMarkup(self.render(history))
         lists = page.select("ol", classes=("office-timeline",))
         self.assertEqual(len(lists), 1, "Office history must be one ordered list in the reading order.")
         items = [n for n in page.select("li") if n["parents"][-1] is lists[0]]
@@ -252,18 +253,18 @@ class TimelineTests(SimpleTestCase):
                          "History must omit attribution field names from text, attributes, comments and hidden markup.")
 
     def test_ilc_link_requires_a_released_destination(self):
-        """I26. Without a released address the short history has no focusable destination or leaked keys. Adding the one admitted pointer gives precisely that row an accessible link."""
+        """I26. Only the released row links to its record. Withheld notices stay inert and leak no keys."""
         history = [self.entry("law_adoption", "Office provision adopted"),
                    self.entry("setting_change", "CARE assistance turned off", enabled=False)]
         raw = self.render(history)
         page = Markup(raw)
         timeline, = page.select("ol", classes=("office-timeline",))
-        self.assertFalse(page.select("a", within=timeline), "The withheld ILC notice must have no destination.")
+        self.assertFalse(record_links(page, within=timeline), "The withheld ILC notice must have no destination.")
         self.assertFalse(any(n["tag"] in ("button", "input") or
                              any(k in n["attrs"] for k in ("href", "tabindex", "onclick", "contenteditable"))
-                             for n in page.nodes if any(p is timeline for p in n["parents"])),
-                         "The timeline entries must not introduce a keyboard stop or interactive stand-in.")
-        controls = [node["tag"] for node in page.nodes
+                             for n in page.nodes if not definition(n) and any(p is timeline for p in n["parents"])),
+                         "Only a Glossary definition may add a keyboard stop here.")
+        controls = [node["tag"] for node in page.nodes if not definition(node)
                     if node["tag"] in ("a", "button", "input", "select", "textarea", "details", "summary", "iframe")
                     or any(key in node["attrs"] for key in ("href", "tabindex", "onclick", "contenteditable"))
                     or (node["tag"] in ("audio", "video") and "controls" in node["attrs"])]
@@ -288,9 +289,9 @@ class TimelineTests(SimpleTestCase):
         history[1]["ilc_address"] = OfficeSourceAddress(org, office, "setting_change", history[1]["ilc_link"])
         page = Markup(self.render(history))
         withheld, admitted = page.select("li")
-        self.assertFalse(page.select("a", within=withheld))
+        self.assertFalse(record_links(page, within=withheld), "The first row still has no released record.")
         self.assertIn(ILC_NOTICE, withheld["text"])
-        links = page.select("a", within=admitted)
+        links = record_links(page, within=admitted)
         expected = reverse("ilc_office_entry", args=(org, office, "setting_change", history[1]["ilc_link"]))
         self.assertEqual([(a["text"], a["attrs"]["href"]) for a in links], [("View in ILC", expected)])
 
@@ -364,7 +365,7 @@ class TimelinePageTests(TransactionTestCase):
             response = client.get(url)
             self.assertEqual(response.status_code, 200, "The bound member must be able to read the office in either setting.")
             assert_private(self, response)
-            page = Markup(response.content.decode())
+            page = ReadingMarkup(response.content.decode())
             lists = page.select("ol", classes=("office-timeline",))
             self.assertEqual(len(lists), 1, "The live office page must include its permitted history as one timeline.")
             rows = []

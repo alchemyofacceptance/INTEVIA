@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from core import models
 from src.intevia.services import discussion_posts, ilc_sources
+from tests.glossary_read import ReadingMarkup, record_links
 from tests import test_discussion_office_links as pins
 from tests import test_c500_film_record as film_journey
 from tests.test_f0_ui import Markup
@@ -60,7 +61,7 @@ class HistoryLinkTests(TransactionTestCase):
                 self.assertEqual((entry.context["entry"]["kind"], entry.context["entry"]["effective_at"]), (heading, row["at"]))
 
     def test_unproved_observation_has_no_office_link(self):
-        """Withhold the observation’s role evidence and check the admitted On row, its absent href and the checked pointer, the unproved native roles and the saved entry’s refusal."""
+        """Withhold the observation’s role evidence and check the admitted On row, its absent record href and the checked pointer, the unproved native roles and the saved entry’s refusal."""
         owner, reader, office, _, _, stored = observed_office()
         client = signed_in(reader)
         home = reverse("office_page", args=(owner.organism_id, office))
@@ -83,7 +84,7 @@ class HistoryLinkTests(TransactionTestCase):
             care, = [r for r in page.select("li") if page.select("span", within=r, classes=("office-care-label",))]
             self.assertIn(stored["words"], care["text"])
             self.assertIn("This ILC entry is unavailable to you.", care["text"])
-            self.assertFalse(page.select("a", within=care))
+            self.assertFalse(record_links(page, within=care), "Missing role evidence must withhold the observation link.")
             self.assertEqual(client.get(path).status_code, 404)
             set_choice(owner, reader, False)
             off = client.get(home)
@@ -229,7 +230,7 @@ class HistoryLinkTests(TransactionTestCase):
         client = signed_in(reader)
         visit = client.get(film.office_url, {"show": "all"})
         self.assertEqual(visit.status_code, 200)
-        page = Markup(visit.content.decode())
+        page = ReadingMarkup(visit.content.decode())
         main, = page.select("main")
         links = {urlsplit(a["attrs"]["href"]).path: a["attrs"]["href"] for a in page.select("a", within=main)}
         self.assertIn(topic, links)

@@ -10,6 +10,7 @@ from core.care_identity import CARE_ID
 from core.management.commands.setup_alpha_trustee import DUTIES_TEXT
 from src.intevia.services import bundled_ballots, care_assistance, care_discussion, cq
 from src.intevia.services import discussion, discussion_posts, library_policy, office_record
+from tests.glossary_read import main_words
 from tests import cq_authority_support as seats
 from tests.office_record_support import a1_adopt_policy, a1_definition
 from tests.test_discussion_office_links import record_office
@@ -329,6 +330,7 @@ class PaymentGapTests(TransactionTestCase):
             self.assertEqual(len(history), 2 if accepted_first else 1)
 
     def test_offer_history_uses_the_topic_grant_and_hidden_state(self):
+        """Only a permitted reader of the visible Topic can read its offer history."""
         from tests.s015_0021_support import register_test_learner
         from tests.test_law_acts import add_member
 
@@ -337,7 +339,9 @@ class PaymentGapTests(TransactionTestCase):
         member = add_member(self.owner)
         outsider = register_test_learner(username="visitor-" + uuid4().hex)
         url = path(self.owner,self.circle,opening["thread"])
-        self.assertContains(signed_in(member).get(url), "CARE · Observation")
+        first = signed_in(member).get(url)
+        self.assertEqual(first.status_code, 200, "The admitted member must reach the Topic.")
+        self.assertIn("CARE · Observation", main_words(first), "The original observation must be visible.")
         bundled_ballots.form(**command)
         reader = signed_in(member)
         visible = reader.get(url)
@@ -637,7 +641,11 @@ class PaymentGapTests(TransactionTestCase):
         offered = manual + f"&offer={receipt['receipt']}"
         client = signed_in(self.trustee)
         plain = "A vote For agrees to both parts."
-        care = "CARE · Guidance"
+        def no_guidance(response, *, msg_prefix, status_code=200):
+            self.assertNotContains(response, "CARE · Guidance", status_code=status_code, msg_prefix=msg_prefix)
+            self.assertNotIn("CARE · Guidance", main_words(response), msg_prefix)
+            self.assertFalse(Markup(response.content.decode()).select("aside", classes=("notice", "care")), msg_prefix)
+
         guidance = client.get(offered)
         page = Markup(guidance.content.decode())
         cards = page.select("aside", classes=["notice", "care"])
@@ -656,15 +664,15 @@ class PaymentGapTests(TransactionTestCase):
         for target in (url, manual):
             ordinary = client.get(target)
             self.assertContains(ordinary, plain, count=1, msg_prefix="Opening the manual form with CARE On should give one plain voting line")
-            self.assertNotContains(ordinary, care, msg_prefix="Opening the manual form with CARE On should withhold the CARE card")
+            no_guidance(ordinary, msg_prefix="Opening the manual form with CARE On should withhold the CARE card")
         forged = client.get(manual + f"&offer={uuid4()}")
-        self.assertNotContains(forged, care, status_code=409, msg_prefix="An unknown offer should refuse the form without guidance")
+        no_guidance(forged, status_code=409, msg_prefix="An unknown offer should refuse the form without guidance")
         care_assistance.set_assistance(credential=self.founder.credential, organism_uuid=self.owner.organism_id,
                                       predecessor=None, enabled=False, request_uuid=uuid4())
-        self.assertNotContains(client.get(offered), care, status_code=409, msg_prefix="Reopening the former offer with CARE Off should refuse it")
+        no_guidance(client.get(offered), status_code=409, msg_prefix="Reopening the former offer with CARE Off should refuse it")
         ordinary = client.get(manual)
         self.assertContains(ordinary, plain, count=1, msg_prefix="Entering manually after CARE turns Off should keep the plain voting line")
-        self.assertNotContains(ordinary, care, msg_prefix="Entering manually after CARE turns Off should omit CARE guidance")
+        no_guidance(ordinary, msg_prefix="Entering manually after CARE turns Off should omit CARE guidance")
 
     def test_chooser_edit_returns_to_plain_policy_chooser(self):
         """The chooser opens the author's payment editor. Cancel and save both return to the plain chooser with the current wording."""
@@ -688,7 +696,8 @@ class PaymentGapTests(TransactionTestCase):
         self.assertContains(returned, words, msg_prefix="Returning from the editor should display the saved payment wording")
 
     def test_payment_editor_returns_to_verified_policy_and_offer(self):
-        """The payment card holds only its heading, words and Edit wording; Cancel returns to the same page; saving returns to the manual or CARE form with its parameters; the saved opening appears; other trustees get no edit control; a tampered return refuses with 400."""
+        """Only the author can edit the payment and return to the verified manual or CARE form."""
+        from tests.test_policy_revision_pages import hidden_fields
         from tests.test_f0_ui import Markup
         from tests.test_uc2_pages import command_form
 
@@ -698,14 +707,19 @@ class PaymentGapTests(TransactionTestCase):
         receipt, = self.receipts(opening["thread"])
         client = signed_in(self.trustee)
         for index, url in enumerate((manual, manual + f"&offer={receipt['receipt']}"), 1):
-            page = Markup(client.get(url).content.decode())
+            response = client.get(url)
+            page = Markup(response.content.decode())
             card = page.select("article")[0]
             actual = [(n["tag"], n["text"].strip()) for n in page.nodes if n["parents"] and n["parents"][-1] is card]
             expected_words = WORDS if index == 1 else WORDS + " Visit 1."
             expected = [("h2", "Payment to be decided"), ("p", expected_words), ("div", "Edit wording")]
             self.assertEqual(actual, expected, f"Opening the payment card should show its heading, words and edit action only. Got {actual!r}.")
-            edit, = page.select("a", within=card, classes=["button", "secondary"])
-            form = client.get(edit["attrs"]["href"])
+            edits = page.select("button", within=card, form="policy-form", value="edit_payment")
+            self.assertEqual(len(edits), 1, "Edit wording must send the proposed Policy fields for a discard check.")
+            fields = {n["attrs"]["name"]: n["text"].removeprefix("\n") for n in page.select("textarea")}
+            edit = client.post(url, hidden_fields(response) | fields | {"action": "edit_payment"})
+            self.assertEqual(edit.status_code, 303, "Unchanged Policy words must go straight to the payment editor.")
+            form = client.get(edit.url)
             self.assertContains(form, f'href="{url.replace("&", "&amp;")}"', msg_prefix="Cancel should return to this same payment form")
             save_url, data = command_form(form)
             new_words = f"Approve the £84 repair to the community room door. Visit {index}."
@@ -715,9 +729,9 @@ class PaymentGapTests(TransactionTestCase):
             self.assertContains(client.get(url), new_words, msg_prefix="Returning to the payment form should show the saved opening")
         other = Markup(signed_in(self.founder).get(manual).content.decode())
         other_card = other.select("article")[0]
-        links = other.select("a", within=other_card, classes=["button"])
+        links = [n for tag in ("a", "button") for n in other.select(tag, within=other_card, classes=["button"])]
         self.assertFalse(links, f"Another trustee reading this payment should have no author edit command. Got {len(links)}.")
-        altered = edit["attrs"]["href"].partition("?")[0] + "?bundle=invalid"
+        altered = edit.url.partition("?")[0] + "?bundle=invalid"
         refused = client.get(altered)
         self.assertEqual(refused.status_code, 400, f"Opening a changed return token should refuse the edit form. Got {refused.status_code}.")
         self.assertNotContains(refused, 'name="markdown"', status_code=refused.status_code, msg_prefix="A refused return should expose no edit command")

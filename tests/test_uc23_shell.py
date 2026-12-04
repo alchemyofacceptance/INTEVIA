@@ -224,7 +224,7 @@ class ScopeAndShellTests(TransactionTestCase):
             with mock.patch.object(discussion_forms, "_read_page", side_effect=discussion_forms.discussion.DiscussionUnavailable), \
                  mock.patch.object(discussion_forms, "_back_organisation", return_value=None):
                 private = client.post(action, data)
-            for part in ("INTEVIA could not open this page. To protect privacy, INTEVIA does not say whether the page exists or who can read it. Opening this page changed nothing.", "If you think you should have access", "contact an Organisation Coordinator."):
+            for part in ("INTEVIA could not open this page. To protect privacy, INTEVIA does not say whether the page exists or who can read it. This request changed nothing.", "If you think you should have access", "contact an Organisation Coordinator."):
                 self.assertContains(private, part, status_code=404, msg_prefix="An unavailable discussion must use the approved private refusal.")
             self.assertNotContains(private, "Earlier wording", status_code=404, msg_prefix="The private page must disclose no form or Topic text.")
             assert_private(self, private)
@@ -350,6 +350,7 @@ class RefusalFixWitnessTests(SimpleTestCase):
                                  "The help line must name the nearest coordinator with the right article.")
 
     def test_refusals_keep_text_and_never_show_service_messages(self):
+        """Only literal user text, never service messages or markup, is available for recovery."""
         with projected_forms() as (client, org, circle, category, thread):
             url = reverse("discussion_topic", args=(org, circle, thread))
             action, fields = command_form(client.get(url))
@@ -374,11 +375,16 @@ class RefusalFixWitnessTests(SimpleTestCase):
             self.assertContains(stale, "If you need help, contact an Organisation Coordinator.", status_code=400,
                                 msg_prefix="A refusal without a known Circle must name an Organisation Coordinator.")
             page = Markup(stale.content.decode())
-            self.assertIn("Your submitted text", [n["text"] for n in page.select("h2")],
+            self.assertIn("Attempted submission", [n["text"] for n in page.select("h2")],
                           "A refusal without Board context must still give the reader their typed text.")
             self.assertContains(stale, "&lt;i&gt;Kept &amp; typed&lt;/i&gt;", status_code=400,
                                 msg_prefix="The kept text must be shown as text, not markup.")
             self.assertNotContains(stale, "<i>Kept", status_code=400, msg_prefix="Typed markup must not become an HTML element.")
+            sources = page.select("div", classes=("submission-text",))
+            self.assertEqual([node["text"] for node in sources], [typed["title"] + "\n\n" + typed["markdown"]],
+                             "Only the title and body, separated by a blank line, may enter the copy source.")
+            self.assertFalse(page.select("b", within=sources[0]) or page.select("i", within=sources[0]),
+                             "Neither title nor body may create elements in the copy source.")
 
 
 class VoteTransportTests(SimpleTestCase):
@@ -806,6 +812,7 @@ class VotePanelPresentationTests(SimpleTestCase):
                                  "The confirmation keeps its own action row with its consequence.")
 
     def test_vote_line_names_each_state_in_plain_words(self):
+        """Reachable vote phases name their state and an unknown phase stays neutral."""
         stamp = "22 November 2026, 13:00 UTC"
         rows = [
             ("PREPARATION", "Preparation · Deadline " + stamp),
@@ -819,7 +826,6 @@ class VotePanelPresentationTests(SimpleTestCase):
             ("CLOSED", "Suggestion closed · " + stamp),
             ("WITHDRAWN", "Suggestion withdrawn · " + stamp),
             ("NO_BALLOT", "No vote opened · " + stamp),
-            ("AWAITING_SETTLEMENT", "Voting closed · Awaiting result"),
             ("UNRECOGNISED", "Vote status unavailable"),
         ]
         for phase, expected in rows:

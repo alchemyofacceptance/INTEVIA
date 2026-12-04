@@ -15,17 +15,34 @@ class ContinuityRefused(ValueError):
 
 
 def query(alias, sql, *parameters):
+    """Return the single value of a one-row SQL query.
+
+    Used for the root continuity checks written in SQL. Each
+    caller selects one function result, so a row always comes
+    back; a NULL result is returned as None.
+    """
     with connections[alias].cursor() as cursor:
         cursor.execute(sql, parameters)
         return cursor.fetchone()[0]
 
 
 def require_request(key):
+    """Refuse unless the request key is a UUID.
+
+    The key names the request, so a repeat with the same key
+    can be matched to the act it already recorded.
+    """
     if not isinstance(key, UUID):
         raise ContinuityRefused("A request UUID is required.")
 
 
 def replay(model, alias, key, **expected):
+    """Find a prior act by request UUID in this model.
+
+    Reads the first row for the key on the given database.
+    Returns None if there is none, raises ContinuityRefused if
+    any supplied field differs, and otherwise returns the row.
+    """
     previous = model.objects.using(alias).filter(request_uuid=key).first()
     if previous is not None and any(getattr(previous, k) != v for k, v in expected.items()):
         raise ContinuityRefused("This request already records a different act.")
@@ -33,6 +50,17 @@ def replay(model, alias, key, **expected):
 
 
 def set_value(*, credential, organism_uuid, setting, person_uuid, request_uuid, alias="default"):
+    """Name the root's confirmer or Emergency Steward.
+
+    Even a replay needs the effective Founder Steward and an
+    active identity for the named person. A matching request
+    then returns its decision before the checks below.
+
+    Neither choice may be the founder. The confirmer must
+    differ from both successors, and the Emergency Steward
+    from the current confirmer. A new decision links to the
+    last one for this setting, if any.
+    """
     require_request(request_uuid)
     if setting not in ("CONFIRMER", "EMERGENCY_STEWARD"):
         raise ContinuityRefused("Choose the confirmer or the Emergency Steward.")
@@ -60,12 +88,32 @@ def set_value(*, credential, organism_uuid, setting, person_uuid, request_uuid, 
 
 
 def loss_scope(lo, genesis, kind, confirmer_value, beneficiary):
+    """Build the scope for a finding of founder unavailability.
+
+    Targets the confirmer decision's request UUID and binds
+    the event kind to the root and its founding basis. The
+    founder is tested and the successor is protected. Keep it
+    aligned with the scope r_loss_source builds separately
+    for confirm_loss.
+    """
     return Scope(lo.organism_id, confirmer_value.request_uuid, "R:CONFIRM:" + kind,
                  "UNAVAILABILITY_DETERMINATION", genesis.founder_id, beneficiary.pk,
                  lo.founding_authority_basis.basis_uuid)
 
 
 def confirm_loss(*, credential, organism_uuid, event_kind, finding_uuid, request_uuid, alias="default"):
+    """Confirm the founder's incapacity or death.
+
+    Only the current confirmer may act, and the event needs a
+    named successor and a recorded finding. A matching request
+    returns its earlier confirmation before the event checks.
+
+    Death bars a further event. Incapacity bars another
+    incapacity until restoration. The latest finding in scope
+    must be the one supplied, made by the confirmer and
+    QUALIFIED, and must have occurred after any restoration
+    known for this root.
+    """
     require_request(request_uuid)
     if event_kind not in ("INCAPACITY", "DEATH"):
         raise ContinuityRefused("Choose independently established incapacity or death.")
@@ -95,6 +143,13 @@ def confirm_loss(*, credential, organism_uuid, event_kind, finding_uuid, request
 
 
 def recovery_scope(lo, loss):
+    """Build the scope of a finding that capacity is regained.
+
+    The finding tests and protects the founder and targets the
+    loss confirmation's request. confirm_regained_capacity
+    records it; r_restoration_office checks it before
+    restore_founder acts.
+    """
     return Scope(lo.organism_id, loss.request_uuid, "R:REGAINED_CAPACITY",
                  "EXECUTION_ELIGIBILITY_QUALIFICATION", lo.founder_identity_id,
                  lo.founder_identity_id, lo.founding_authority_basis.basis_uuid)
@@ -144,6 +199,14 @@ def restore_founder(*, credential, organism_uuid, loss_uuid, finding_uuid, reque
 
 
 def grant_act(domains, bounds, end):
+    """Build the R:PUBLISH_OWN act name for a grant.
+
+    domains is EDUCATION, LIBRARY or BOTH. bounds must be
+    nonblank text of at most 240 characters; its original
+    UTF-8 bytes, surrounding spaces included, are hashed with
+    SHA-256. The name joins the prefix, domains, canonical end
+    time or NO_FIXED_END, and the hex digest with colons.
+    """
     if domains not in ("EDUCATION", "LIBRARY", "BOTH"):
         raise ContinuityRefused("Choose the exact EDUCATION or LIBRARY publication scope.")
     if not isinstance(bounds, str) or not bounds.strip() or len(bounds) > 240:
@@ -153,6 +216,12 @@ def grant_act(domains, bounds, end):
 
 
 def holder_scope(lo, confirmation, domains, bounds, end):
+    """Build the scope of a finding that qualifies the holder.
+
+    The successor named in the confirmation is both the person
+    tested and the one protected; the act is grant_act's name.
+    issue_grant fingerprints it for r_can_issue.
+    """
     return Scope(lo.organism_id, confirmation.request_uuid, grant_act(domains, bounds, end),
                  "EXECUTION_ELIGIBILITY_QUALIFICATION", confirmation.beneficiary_id,
                  confirmation.beneficiary_id, lo.founding_authority_basis.basis_uuid)
@@ -197,6 +266,19 @@ def issue_grant(*, credential, organism_uuid, confirmation_uuid, grant_uuid, bas
 
 def activate(*, credential, organism_uuid, confirmation_uuid, grant_uuid, basis_uuid, finding_uuid,
              domains, bounds, hard_expiry, request_uuid, alias="default"):
+    """Record a successor's authority to publish their own work.
+
+    The confirmation must name the actor. The grant, basis and
+    holder finding are resolved before replay, and a matching
+    request returns the old activation without rechecking
+    whether its grant still applies.
+
+    A new activation needs r_grant_ok and the active Guiding
+    Steward office for a death, or the Emergency Steward
+    office for an incapacity. Only an incapacity creates an
+    envelope for PUBLISH_OWN with the root, domains, bounds
+    and expiry.
+    """
     require_request(request_uuid)
     grant_act(domains, bounds, hard_expiry)
     with command_context(alias, credential, organism_uuid) as (lo, actor, at):
@@ -236,6 +318,15 @@ def activate(*, credential, organism_uuid, confirmation_uuid, grant_uuid, basis_
 
 
 def publication_capacity(alias, lo, actor, domain, at):
+    """Return the source of authority to publish in one domain.
+
+    The domain is EDUCATION or LIBRARY and the person needs an
+    active identity. One time bounds both when acts took
+    effect and when they were known. FOUNDER:<office_id> comes
+    first, otherwise ACTIVATION:<request_uuid> for the latest
+    qualifying activation covering the domain. ContinuityRefused
+    is raised when SQL returns no authority.
+    """
     result = query(alias, "SELECT public.r_publication_capacity(%s,%s,%s,%s,%s)",
                    lo.pk, actor.pk, domain, at, at)
     if result is None:

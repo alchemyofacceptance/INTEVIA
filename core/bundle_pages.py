@@ -9,8 +9,8 @@ from django.views.decorators.http import require_http_methods
 
 from core.cache import personal_response
 from core.discussion_forms import issue_form, _envelope, reader_help
-from core.law_pages import _unavailable, split_policy_heading
-from core.policy_pages import FormInput, _draft_fields, _one, _speculative
+from core.law_pages import split_policy_heading
+from core.policy_pages import FormInput, _PRIVATE_UNCHANGED, _form_page, _draft_fields, _one, _speculative
 from core.policy_suggestions import _wording, refusal
 from src.intevia.services import bundled_ballots as bundles, discussion, policy_proposals as proposals, policy_work
 
@@ -26,6 +26,10 @@ def _quote_payment(wording):
 @require_http_methods(["GET", "HEAD", "POST"])
 @transaction.atomic
 def edit(request, org, circle, thread, purpose):
+    return _form_page(request, _edit, org, circle, thread, purpose)
+
+
+def _edit(request, org, circle, thread, purpose, *, submitted):
     back = reverse("discussion_topic", args=(org, circle, thread))
     try:
         actor, board = proposals._admit(request.user, org, circle, thread, None)
@@ -35,7 +39,6 @@ def edit(request, org, circle, thread, purpose):
             raise discussion.DiscussionUnavailable()
         policy = purpose == "policy"
         words = pair[purpose+"_words"]
-        submitted = request.method == "POST"
         fields = _draft_fields(split_policy_heading(words)[1], request.POST if submitted else None) if policy else []
         ctx = dict(back=back,policy=policy,fields=fields,words=_one(request.POST,"words") if submitted else words,
                    declaration=proposals.DECLARATION,ordinal=pair["ordinal"],
@@ -59,9 +62,11 @@ def edit(request, org, circle, thread, purpose):
                 return response
         else:
             ctx["review"]=issue_form(request,op,org,circle,thread=thread,version=pair["pair"])
+        if not ctx.get("error"):
+            ctx["library_org"] = org
         return render(request,"core/bundle_edit.html",ctx,status=400 if ctx.get("error") else 200)
     except (discussion.DiscussionUnavailable,discussion.DiscussionRefused):
-        return _unavailable(request)
+        return _PRIVATE_UNCHANGED
     except proposals.ProposalRefused as exc:
         return refusal(request,back,str(exc),409,"This request recorded no changed part.",
                        subject="decision" if purpose == "payment" else "Policy")
@@ -73,12 +78,16 @@ def edit(request, org, circle, thread, purpose):
 @login_required(login_url="login")
 @require_http_methods(["GET","HEAD","POST"])
 @transaction.atomic
-def split(request,org,circle,thread):
+def split(request, org, circle, thread):
+    return _form_page(request, _split, org, circle, thread)
+
+
+def _split(request, org, circle, thread, *, submitted):
     back=reverse("discussion_topic",args=(org,circle,thread))
     try:
         actor,board=proposals._admit(request.user,org,circle,thread,None)
         pair=bundles.current(actor,board,thread)
-        if request.method=="POST":
+        if submitted:
             env=_envelope(request,_one(request.POST,"review"),"split_pair",org,circle,thread)
             if _speculative(request):
                 raise discussion.DiscussionRefused(code="form")
@@ -91,10 +100,10 @@ def split(request,org,circle,thread):
             raise discussion.DiscussionUnavailable()
         token=issue_form(request,"split_pair",org,circle,thread=thread,version=pair["pair"])
         return render(request, "core/bundle_split.html", dict(
-            back=back, review=token, quoted_payment=_quote_payment(pair["payment_words"]),
+            library_org=org, back=back, review=token, quoted_payment=_quote_payment(pair["payment_words"]),
         ))
     except (discussion.DiscussionUnavailable,discussion.DiscussionRefused):
-        return _unavailable(request)
+        return _PRIVATE_UNCHANGED
     except proposals.ProposalRefused as exc:
         return refusal(request,back,str(exc),409,"This request recorded no division.", subject="decision")
     except DatabaseError:

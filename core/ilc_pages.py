@@ -39,7 +39,7 @@ def office_entry(request, org, office, kind, key):
         return render(request, template, {"outage": True}, status=503)
     if entry is None:
         return render(request, template, status=404)
-    return render(request, template, {"entry": entry, "org": source_org, "office": source_office,
+    return render(request, template, {"entry": entry, "library_org": source_org, "org": source_org, "office": source_office,
                                       "office_return": origin})
 
 
@@ -88,4 +88,4 @@ def adoption_act(request, org, office, binding, version_number):
         return render(request, "core/ilc_office_entry.html", status=404)
     except DatabaseError:
         return render(request, "core/ilc_office_entry.html", {"outage": True}, status=503)
-    return render(request, template, context)
+    return render(request, template, dict(context, library_org=org))

@@ -9,12 +9,35 @@ from django.db import DatabaseError, transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import Resolver404, resolve, reverse
+from django.views import View
 
 from core.cache import personal_response
 from core.discussion_forms import _envelope, reader_help, issue_form
 from core.law_pages import _unavailable, law_text_parts, policy_display_parts, split_policy_heading
 from core.ui_views import is_prefetch
 from src.intevia.services import discussion, library_laws, library_policy, policy_work
+
+
+# The page returns this only on a private denial before a write or after
+# rollback. Ordinary responses, including uncertain saves, pass through.
+_PRIVATE_UNCHANGED = object()
+
+
+class _FormPage(View):
+    def get(self, request, page, *args):
+        outcome = page(request, *args, submitted=False)
+        if outcome is _PRIVATE_UNCHANGED:
+            return _unavailable(request)
+        return outcome
+
+    def post(self, request, page, *args):
+        outcome = page(request, *args, submitted=True)
+        if outcome is _PRIVATE_UNCHANGED:
+            return _unavailable(request, refused_submission=True)
+        return outcome
+
+
+_form_page = _FormPage.as_view()
 
 
 class FormInput(ValueError):
@@ -70,7 +93,7 @@ def _refuse(request, reason, back, *, declaration=False):
                     effect, "Reopen the form."),
     }
     status, title, why, result, action = facts[reason]
-    return render(request, "core/office_switch_refusal.html", dict(
+    return render(request, "core/action_refusal.html", dict(
         title=title, why=why, effect=result, action=action if back else "Your organisations in INTEVIA",
         next_url=back or reverse("f0-organisation"),
         help_text=reader_help(request, None if reason in ("method", "csrf", "preview", "unknown", "read", "authority") else "Policy")), status=status)
@@ -150,7 +173,7 @@ def _legacy_receipt(request, org, binding, number, law, access):
     return None
 
 
-def _revise(request, org, binding, number):
+def _revise(request, org, binding, number, *, submitted):
     """Keep old bookmarks and authenticated receipts while retiring the page's write."""
     from core.policy_suggestions import entry_url
     from src.intevia.services import policy_proposals
@@ -160,8 +183,8 @@ def _revise(request, org, binding, number):
     law, status = page["law"], page["status"]
     access = policy_work.revision_access(request.user, org, law, status)
     if not access:
-        return _unavailable(request)
-    if request.method == "POST" and not _speculative(request):
+        return _PRIVATE_UNCHANGED
+    if submitted and not _speculative(request):
         existing = _legacy_receipt(request, org, binding, number, law, access)
         if existing:
             response = HttpResponseRedirect(existing)
@@ -170,11 +193,11 @@ def _revise(request, org, binding, number):
     try:
         policy_proposals.destination(request.user, org)
     except discussion.DiscussionUnavailable:
-        return _unavailable(request)
+        return _PRIVATE_UNCHANGED
     current = page["current_version"] or {"binding": binding, "version_number": number}
     back = reverse("organisation_law_version", args=(org, current["binding"], current["version_number"]))
-    if request.method == "POST":
-        return render(request, "core/office_switch_refusal.html", dict(
+    if submitted:
+        return render(request, "core/action_refusal.html", dict(
             title="This revision form has been retired.", why="A Policy change now starts as a Board Suggestion.",
             effect="This request recorded no new version.", action="Back to Policy", next_url=back,
             help_text=reader_help(request, "Policy")), status=409)
@@ -182,21 +205,20 @@ def _revise(request, org, binding, number):
     return HttpResponseRedirect(target or back)
 
 
-def _receipt(request, org, reference, version_number):
+def _receipt(request, org, reference, version_number, *, submitted):
     """Bind the drafter’s affirmative response to the same bytes and complete roster they saw."""
-    post = request.method == "POST"
     work = policy_work.draft_receipt(request.user, org, reference, version_number)
     target = dict(content_sha256=work["content_sha256"], authors=_author_keys(work["authors"]))
     back = (reverse("organisation_law_version", args=(org, work["binding"], work["version_number"]))
             if work["binding"] is not None else None)
     context = dict(work=work, back=back, catalogue_domains=True)
-    if post:
+    if submitted:
         if not work["own"]:
-            return _unavailable(request)
+            return _unavailable(request, refused_submission=True)
         token = _post_review(request, "declare_policy", org, reference, version_number)
         reviewed = token["confirmation"]
         if reviewed != target:
-            return _unavailable(request)
+            return _unavailable(request, refused_submission=True)
         if _speculative(request):
             return _refuse(request, "preview", request.path, declaration=True)
         if _one(request.POST, "affirm") == "yes":
@@ -210,28 +232,34 @@ def _receipt(request, org, reference, version_number):
         context["review"] = issue_form(request, "declare_policy", org, reference, thread=version_number,
                                        confirmation=target)
     context["parts"] = policy_display_parts(request.user, org, work["content"])
+    if not context.get("error"):
+        context["library_org"] = org
     return render(request, "core/policy_receipt.html", context, status=400 if context.get("error") else 200)
 
 
 def _page(request, handler, org, target, number):
     """Finish the transaction before reporting a write, distinguishing a failed read from an uncertain save."""
-    response = None
-    declaring = handler is _receipt
     if request.method not in ("GET", "HEAD", "POST"):
         response = _refuse(request, "method", request.path)
         response["Allow"] = "GET, HEAD, POST"
         return response
+    return _form_page(request, _policy_action, handler, org, target, number)
+
+
+def _policy_action(request, handler, org, target, number, *, submitted):
+    response = None
+    declaring = handler is _receipt
     try:
         with transaction.atomic():
-            response = handler(request, org, target, number)
+            response = handler(request, org, target, number, submitted=submitted)
         return response
     except (library_laws.LawReadUnavailable, discussion.DiscussionRefused):
-        return _unavailable(request)
+        return _PRIVATE_UNCHANGED
     except library_policy.PolicyRefused as exc:
         reason = {"LIB_STALE_HEAD": "stale", "LIB_AUTHORITY_SOURCE_REQUIRED": "authority",
                   "LIB_REQUEST_CONFLICT": "conflict"}.get(exc.code)
         if declaring or not reason:
-            return _unavailable(request)
+            return _PRIVATE_UNCHANGED
         return _refuse(request, reason, reverse("organisation_law_version", args=(org, target, number)))
     except Unconfirmed as exc:
         return _refuse(request, "unknown", exc.args[0], declaration=declaring)

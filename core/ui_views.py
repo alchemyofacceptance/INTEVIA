@@ -75,7 +75,7 @@ def office_page(request, org, office):
                     from core.discussion_forms import office_start_url
                     start_topic_url = office_start_url(request.user, org, office_board, pin)
     return render(request, "core/office_page.html", {
-        "office_org": org, "office_board": office_board, "start_topic_url": start_topic_url,
+        "library_org": org, "office_org": org, "office_board": office_board, "start_topic_url": start_topic_url,
         "organisation_url": organisation_url, "board_url": board_url,
         "record": page,
     })

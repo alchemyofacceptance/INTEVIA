@@ -199,7 +199,7 @@ class ResultPageSummaryTests(SimpleTestCase):
         decision = next(card for card in page.select("article", classes=("card",)) if page.select("h2", within=card)[0]["text"] == "Decision")
         order = [node for node in page.nodes if node["parents"] and node["parents"][-1] is decision]
         self.assertEqual([node["tag"] + "." + ".".join(classes(node)) for node in order],
-                         ["h2.", "dl.office-facts", "h3.", "ul.result-tests", "div.participation-summary"],
+                         ["h2.", "dl.record-facts", "h3.", "ul.result-tests", "div.participation-summary"],
                          "The summary follows the outcome and dates and comes before the ring.")
         self.assertEqual(order[2]["text"], "How this result was reached")
         self.assertEqual([(chip, words) for chip, words, _ in shown_tests(page)],

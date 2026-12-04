@@ -6,13 +6,13 @@
 <p class="meta">Version {{ act.version }}</p>
 <div class="card">
   {% if event %}
-  <dl class="office-facts">
+  <dl class="record-facts">
     <dt>Adopting body</dt><dd>{{ act.body }}{% if act.through_coordinator %}, acting through its Organisation Coordinator{% endif %}</dd>
     <dt>Adoption route</dt><dd>{{ act.route }}</dd>
     <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=event.effective_at only %}</dd>
     <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=event.recorded_at only %}</dd>
   </dl>
-  <details><summary>Record details</summary><dl class="office-facts">
+  <details><summary>Record details</summary><dl class="record-facts">
     {% for role, value in event.roles.items %}<dt>{{ role }}</dt><dd>{{ value }}</dd>{% endfor %}
   </dl></details>
   {% include "core/components/board_publication.html" with publication=act.publication office_return=office_return only %}
@@ -25,8 +25,11 @@
 <div class="link-row">
   {% url 'organisation_law_version' org act.binding act.version as target %}<a href="{% office_onward target office_return %}">View version {{ act.version }}</a>
 </div>
-{% if event %}<div class="link-row">
-  {% url 'ilc_office_entry' org office 'law_adoption' key as target %}<a href="{% office_onward target office_return %}">View in ILC (INTEVIA Lineage Chain)</a>
-</div>{% endif %}
+{% if event %}
+<p>This adoption is recorded in the {% glossary_term "ILC" %}.</p>
+<div class="link-row">
+  {% url 'ilc_office_entry' org office 'law_adoption' key as target %}<a href="{% office_onward target office_return %}">View in ILC</a>
+</div>
+{% endif %}
 {% include "core/components/ilc_office_back.html" %}
 {% endblock %}

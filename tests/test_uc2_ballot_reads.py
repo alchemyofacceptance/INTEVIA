@@ -3,6 +3,7 @@
 Each test seats its own Board of three through the real routes and opens one
 ordinary Suggestion's vote. Nothing here renders new page content: box 8b does.
 """
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest import mock
 from uuid import uuid4
@@ -113,7 +114,7 @@ class BallotReadTests(TransactionTestCase):
         cq.answer(**self.as_reader(case, person), ballot_uuid=ballot, choice=choice, request_uuid=uuid4())
 
     def test_b8a_01_ballot_projects_only_own_answer_and_captured_options(self):
-        """D09. Each member sees their own answer alone; a fresh attempt starts unanswered."""
+        """D09. Each own answer stays on its ballot and the answer check follows the fresh attempt."""
         case = open_board_vote(changes={"abstention": True, "low_turnout": "NEW_CQ",
                                         "quorum_form": "ABSOLUTE", "quorum_value": 5})
         founder, coordinator, trustee = case.people
@@ -137,6 +138,9 @@ class BallotReadTests(TransactionTestCase):
                              (first["ballot_uuid"], 3, 2), "Every reader must see the same count: 2 of 3 answered.")
         # Three answers cannot reach this ballot's floor of five, so the rule opens the second attempt.
         self.answer(case, trustee, first["ballot_uuid"], "NOT_QUALIFIED")
+        current = cq.board_topic_vote(**self.as_reader(case, founder), answer_check=True)
+        self.assertEqual(current, {"ballot_uuid": self.panel(case, founder)["ballot_uuid"]},
+                         "The answer comparison needs only the new ballot, never an old answer or another reader's data.")
         for person in case.people:
             fresh = self.ballot(case, person)
             self.assertNotEqual(fresh["ballot_uuid"], first["ballot_uuid"],
@@ -147,6 +151,47 @@ class BallotReadTests(TransactionTestCase):
                              "An answer belongs to its own ballot: on the fresh attempt nobody has answered yet.")
             self.assertEqual(fresh["options"], FOR_AGAINST + ["ABSTAIN"],
                              "The re-run keeps the options its first ballot captured.")
+
+    def test_topic_own_answer_respects_both_inclusive_cuts(self):
+        """Open and decided reads release my answer only through the earlier of the ballot deadline and read time."""
+        case = open_board_vote()
+        first, second, third = case.people
+        ballot = self.ballot(case, first)["ballot_uuid"]
+        self.answer(case, first, ballot, "QUALIFIED")
+        rows = discussion._rows
+        answer, = rows("""SELECT recorded_at FROM public.core_cqact
+                         WHERE operation='ANSWER' AND request->>'ballot'=%s""", [str(ballot)])
+        stamp = answer["recorded_at"]
+        tick = timedelta(microseconds=1)
+
+        def check(phase, read_at, deadline, expected):
+            # Vary only the two instants in the admitted head projection. The
+            # answer, reader, ballot, count and both answer queries are real.
+            def at_cut(sql, params=()):
+                result = rows(sql, params)
+                if result and "ballot_deadline" in result[0]:
+                    self.assertEqual(result[0]["ballot_deadline"], original_deadline,
+                                     "The Topic must take the deadline from the ballot that received the answer.")
+                    return [dict(result[0], read_at=read_at, ballot_deadline=deadline)]
+                return result
+
+            with mock.patch.object(discussion, "_rows", side_effect=at_cut):
+                panel = self.panel(case, first)
+            self.assertEqual(panel["phase"], phase, "Exercise the open and decided branches separately.")
+            actual = panel["ballot"]["own_answer"] if phase == "VOTING" else panel.get("decided_own_answer")
+            self.assertEqual(actual, expected,
+                             f"{phase}: an answer at {stamp} must be visible up to and including "
+                             f"the earlier of {read_at} and {deadline}. Expected {expected}, got {actual}.")
+
+        original_deadline = self.panel(case, first)["deadline"]
+        for phase in ("VOTING", "RESULT"):
+            if phase == "RESULT":
+                for person in (second, third):
+                    self.answer(case, person, ballot, "QUALIFIED")
+            with self.subTest(phase=phase):
+                check(phase, stamp + tick, stamp, "QUALIFIED")
+                check(phase, stamp + tick, stamp - tick, None)
+                check(phase, stamp - tick, stamp + tick, None)
 
     def test_b8a_02_count_only_and_no_participant_name_while_voting_is_open(self):
         """D14. Under NAMED reporting the read and the page still carry the count and no name."""

@@ -7,7 +7,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
 from core.cache import personal_response
-from core.office_switch import failed_settings_read, settings_read_method_refusal
+from core.organisation_assistance import failed_settings_read, settings_read_method_refusal
 from core.ui_views import PAGES
 from src.intevia.services import care_assistance, circle_commands, circle_participation, member_navigation as navigation
 from src.intevia.services.organism_membership_service import OrganismMembershipReader
@@ -88,7 +88,7 @@ def _member_page(request, org, circle=None):
         return render(request, "core/organisation_unavailable.html", status=404)
 
     owner = page["organisation"]
-    context = {"organisation": owner, "organisation_chips": _chips(request.user, memberships, owner)}
+    context = {"organisation": owner, "library_org": org, "organisation_chips": _chips(request.user, memberships, owner)}
     if circle is None:
         context.update(circles=page["circles"], show_settings=page.get("show_settings", False))
         return render(request, "core/organisation_home.html", context)
@@ -129,7 +129,7 @@ def organisation_settings(request, org):
     context = {"organisation": owner, "setting": setting}
     if setting["can_change"]:
         context["request_uuid"] = uuid4()
-    return render(request, "core/organisation_settings.html", context)
+    return render(request, "core/organisation_settings.html", dict(context, library_org=org))
 
 
 @personal_response

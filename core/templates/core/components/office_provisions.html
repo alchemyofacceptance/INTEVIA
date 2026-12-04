@@ -1,4 +1,4 @@
-<section class="record-section" aria-labelledby="office-provisions">
+{% load f0_ui %}<section class="record-section" aria-labelledby="office-provisions">
   <h2 class="record-heading" id="office-provisions">Constitutional Law related to this office</h2>
   {% for group in groups %}
     {% if group.tier %}
@@ -9,7 +9,7 @@
       {% if row.provision.status == "cited_at_definition" %}
         <details class="card office-provision">
           <summary>Cited when the office was defined · Version {{ row.provision.version }}</summary>
-          {% include "core/components/office_provision.html" with row=row office=office grouped=group.tier office_return=office_return only %}
+          {% glossary_plain %}{% include "core/components/office_provision.html" with row=row office=office grouped=group.tier office_return=office_return only %}{% endglossary_plain %}
         </details>
       {% else %}
         <article class="card office-provision">

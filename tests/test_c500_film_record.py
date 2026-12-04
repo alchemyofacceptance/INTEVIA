@@ -118,16 +118,21 @@ class FilmRecordTests(TransactionTestCase):
         self.assertEqual([(link["text"].strip(), urlsplit(href).path)],
                          [("Treasurer office · Version 2", self.law_url)],
                          "The joint settlement card should link to the Policy version adopted by that vote.")
+        return card["text"]
 
     def test_trustee_and_later_member_read_the_same_joint_decision(self):
+        """The result alone carries the adopted clause, even for a later member after succession."""
         for role in ("trustee", "later member"):
             if role == "later member":
                 self.six_months_later()
             client = signed_in(self.rowan if role == "trustee" else self.remy)
             with self.subTest(role=role):
                 topic = client.get(self.topic_url)
-                self.check_card(topic)
-                self.check_card(client.get(self.vote_url))
+                summary = self.check_card(topic)
+                decision = self.check_card(client.get(self.vote_url))
+                self.assertNotIn(VACANCY, summary, "The Topic summary must not gain the result's Policy body.")
+                self.assertIn(VACANCY, decision, f"The {role} must read the clause adopted at this vote.")
+                self.assertNotIn(SUCCESSOR, decision, "The later Policy cannot replace the words adopted at this vote.")
                 page = Markup(topic.content.decode())
                 card, = page.select("aside", id=f"post-{self.offer}")
                 disclosures = [d for d in page.select("details", within=card)

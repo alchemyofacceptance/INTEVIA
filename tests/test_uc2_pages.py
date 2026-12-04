@@ -718,6 +718,7 @@ class BoardVotePageTests(TransactionTestCase):
 
     @override_settings(PASSWORD_HASHERS=FIXTURE_HASHERS)
     def test_revoked_category_refused_on_form_and_submit(self):
+        """Revoked category visibility leaves no details on opening or sending the form."""
         owner, board, _, coordinator, trustee = seated_board()
         support = post_support.DiscussionPostTests()
         args = support.read_args(support.board(owner, coordinator, board))
@@ -753,8 +754,11 @@ class BoardVotePageTests(TransactionTestCase):
         with patch.object(discussion_posts, "start_topic") as start_service:
             sent = reader.post(hidden_action, hidden_fields | dict(category=str(hidden), type="TOPIC",
                                                                     title="Withdrawn access", markdown="Private draft."))
-            for denied in (sent, reader.get(address)):
-                self.assertEqual((denied.status_code, denied.content), (404, missing.content),
+            self.assertEqual(missing.content.count(b"Opening this page changed nothing."), 1,
+                             "The missing category must give a single read effect.")
+            refused = missing.content.replace(b"Opening this page changed nothing.", b"This request changed nothing.")
+            for denied, expected in ((sent, refused), (reader.get(address), missing.content)):
+                self.assertEqual((denied.status_code, denied.content), (404, expected),
                                  "Loss of category visibility must use the same private page as a missing category.")
             self.assertFalse(start_service.called, "A concealed category must stop both form paths before the service.")
 

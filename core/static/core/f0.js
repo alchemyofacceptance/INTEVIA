@@ -32,3 +32,76 @@
     });
   }
 })();
+
+(() => {
+  const entries = document.querySelectorAll("section.glossary-entry[id]");
+  if (!entries.length) return;
+
+  const focusEntry = () => {
+    for (const entry of entries) {
+      if (location.hash !== "#" + entry.id) continue;
+      entry.scrollIntoView({block: "start"});
+      entry.querySelector("h2").focus({preventScroll: true});
+      break;
+    }
+  };
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) requestAnimationFrame(focusEntry);
+  });
+  window.addEventListener("hashchange", focusEntry);
+  for (const link of document.querySelectorAll(".glossary-index a")) {
+    link.addEventListener("click", event => {
+      if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey &&
+          link.hash === location.hash) requestAnimationFrame(focusEntry);
+    });
+  }
+})();
+
+(() => {
+  const uses = document.querySelectorAll(".glossary-use");
+  if (!uses.length) return;
+  for (const use of uses) {
+    const link = use.querySelector(".glossary-link");
+    const tip = use.querySelector(".glossary-tip");
+    let hovering = false;
+    const position = () => {
+      if (tip.hidden) return;
+      const box = use.getBoundingClientRect();
+      const room = document.documentElement.clientWidth - tip.offsetWidth - 8;
+      tip.style.left = (Math.max(8, Math.min(box.left, room)) - box.left) + "px";
+      let bottom = window.innerHeight;
+      for (const bar of document.querySelectorAll(".main-nav, .domain-nav")) {
+        const rect = bar.getBoundingClientRect();
+        if (rect.top > box.top && rect.left < box.right && rect.right > box.left) {
+          bottom = Math.min(bottom, rect.top);
+        }
+      }
+      tip.classList.toggle("above", box.bottom + tip.offsetHeight > bottom &&
+                           box.top >= tip.offsetHeight);
+    };
+    const show = () => {
+      tip.hidden = false;
+      position();
+    };
+    use.addEventListener("pointerenter", event => {
+      if (event.pointerType === "touch") return;
+      hovering = true;
+      show();
+    });
+    use.addEventListener("pointerleave", () => {
+      hovering = false;
+      if (document.activeElement !== link) tip.hidden = true;
+    });
+    link.addEventListener("focus", show);
+    link.addEventListener("blur", () => {
+      if (!hovering) tip.hidden = true;
+    });
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, {passive: true});
+  }
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      for (const tip of document.querySelectorAll(".glossary-tip")) tip.hidden = true;
+    }
+  });
+})();
