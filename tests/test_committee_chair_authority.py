@@ -254,7 +254,7 @@ class NamedCommitteeBodyTests(TransactionTestCase):
         self.fx = committee.CircleCommitteeDormancyTests()
         self.fx.setUp()
         self.decider = self.fx.committee(self.fx.general)
-        self.target = self.fx.committee(self.fx.general)
+        self.target = self.fx.committee(self.fx.general, short_label="Nominations-2")
         for voter in self.fx.voters[1:]:
             c.join(self.fx.general, self.decider, voter)
             c.join(self.fx.general, self.target, voter)

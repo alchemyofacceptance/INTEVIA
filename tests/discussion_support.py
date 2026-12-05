@@ -14,15 +14,18 @@ from src.intevia.services.organism_office_consent_service import (
 from src.intevia.services.organism_role_service import OrganismRoleService
 from tests import s015_0021_support as support
 from tests import test_law_acts as fixtures
+from tests.circle_reason_support import REASON
 
 
-def independent_circle(lo, actor, *, name=None):
+def independent_circle(lo, actor, *, name=None, short_label=None):
     member = fixtures.add_member(lo)
     circle = circle_commands.form(credential=actor.credential, organism_uuid=lo.organism_id,
-        circle_uuid=uuid4(), kind="GENERIC", name=name, purpose="DISC1 independent Circle office", request_uuid=uuid4())
+        circle_uuid=uuid4(), kind="GENERIC", name=name,
+        short_label=short_label, purpose="DISC1 independent Circle office", request_uuid=uuid4())
     membership = models.OrganismMembership.objects.get(identity=member, living_organism=lo)
     request = circle_commands.request_place(credential=member.credential, organism_uuid=lo.organism_id,
         circle_uuid=circle.circle_uuid, membership_uuid=membership.membership_uuid,
+        join_message=REASON,
         request_uuid=uuid4(), consent="DISC1 office witness")
     place = circle_commands.admit(credential=actor.credential, organism_uuid=lo.organism_id,
         circle_uuid=circle.circle_uuid, request_uuid=request.request_uuid)

@@ -21,6 +21,7 @@ from tests import s015_0021_support as support
 from tests import test_cq_clarity as clarity
 from tests import test_law_acts as law
 from tests import test_sr_office_actions as office
+from tests.circle_reason_support import reason_for
 
 
 class ElectionMandateTests(TransactionTestCase):
@@ -122,13 +123,13 @@ class ElectionMandateTests(TransactionTestCase):
             governed, {"kind": "LAW", "spec": proposal.content(), "text": version.content}, trustees
         )
 
-    def committee(self, scope):
+    def committee(self, scope, *, short_label="Nominations"):
         return circles.form(
             **scope,
             circle_uuid=uuid4(),
             request_uuid=uuid4(),
             kind="GENERIC",
-            name="Nominations and Elections",
+            name="Nominations and Elections", short_label=short_label,
             purpose="Administer only the election powers the Board grants.",
         )
 
@@ -139,6 +140,7 @@ class ElectionMandateTests(TransactionTestCase):
             **(local | {"credential": successor.credential}),
             membership_uuid=member.membership_uuid,
             request_uuid=uuid4(),
+            join_message=reason_for(committee),
             consent="I request this committee place.",
         )
         place = circles.admit(**local, request_uuid=req.request_uuid)

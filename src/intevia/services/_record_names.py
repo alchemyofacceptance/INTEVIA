@@ -39,13 +39,15 @@ def full_name_and_short_label(*, owner_id, cut, circle=None):
             return _CIRCLE_NAMES[circle.kind]
         if circle.kind != "GENERIC":
             raise ValueError("Unrecognised Circle kind.")
-        name = CircleBirthDescription.objects.filter(
+        pair = CircleBirthDescription.objects.filter(
             circle_id=circle.pk,
             circle__parent_organism_id=owner_id,
             effective_at__lte=cut,
             recorded_at__lte=cut,
-        ).values_list("name", flat=True).first()
-        fallback = "Circle"
+        ).values_list("name", "short_label").first()
+        if not pair or not pair[0].strip():
+            return "Circle", "Circle"
+        return pair[0], pair[1] or pair[0]
 
     label = name if name and name.strip() else fallback
     return label, label

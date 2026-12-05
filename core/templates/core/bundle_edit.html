@@ -3,18 +3,19 @@
 {% block content %}
 <h1 class="record-heading page-title">{% include "core/components/bundle_edit_heading.html" with policy=policy independent=independent only %}</h1>
 {% if from_law %}<p>Start from the Policy in force. You can propose your own changes here.</p>{% endif %}
-<form method="post" class="discussion-form{% if policy %} contributors-form{% endif %}">{% csrf_token %}
+<form method="post" class="discussion-form field-stack{% if policy %} contributors-form{% endif %}">{% csrf_token %}
 <input type="hidden" name="review" value="{{ review }}">
 {% if error %}
   {% include "core/components/policy_form_error.html" with correction=True effect="This request saved no changes." %}
 {% elif proposal_refusal %}
   {% include "core/components/notice.html" with kind="refusal" message=proposal_refusal effect=effect next_instruction=help_text only %}
 {% endif %}
-{% if policy %}{% for field in fields %}<label><span{% if fields|length == 1 %} class="sr-only"{% endif %}>{% if field.key %}Clause “{{ field.key }}”{% else %}Wording{% endif %}</span>
-<textarea{% if error and forloop.first %} id="correction-fields"{% endif %} name="{{ field.name }}" rows="5" required>{{ field.value }}</textarea></label>{% endfor %}
-<h2 class="record-heading contributors-heading">Contributors</h2>
+{% if policy %}{% for field in fields %}<div class="field"><label><span{% if fields|length == 1 %} class="sr-only"{% endif %}>{% if field.key %}Clause “{{ field.key }}”{% else %}Wording{% endif %}</span>
+<textarea{% if error and forloop.first %} id="correction-fields"{% endif %} name="{{ field.name }}" rows="5" required>{{ field.value }}</textarea></label></div>{% endfor %}
+<div class="field"><h2 class="record-heading contributors-heading">Contributors</h2>
 <ul>{% for author in authors %}<li>{{ author.name }}</li>{% endfor %}</ul>
-<div class="policy-declaration"><label><input type="checkbox" name="affirm" value="yes" required> <span>{{ declaration }}</span></label></div>
-{% else %}<label>Payment wording<textarea{% if error %} id="correction-fields"{% endif %} name="words" rows="5" required>{{ words }}</textarea></label>{% endif %}
+</div>
+<div class="field policy-declaration"><label><input type="checkbox" name="affirm" value="yes" required> <span>{{ declaration }}</span></label></div>
+{% else %}<div class="field"><label><span>Payment wording</span><textarea{% if error %} id="correction-fields"{% endif %} name="words" rows="5" required>{{ words }}</textarea></label></div>{% endif %}
 <div class="discussion-actions">{% if independent %}{% include "core/components/button.html" with type="submit" label="Start my Suggestion" only %}{% else %}{% include "core/components/button.html" with type="submit" label="Save this change" only %}{% endif %}<a class="button secondary" href="{{ back }}">Cancel</a></div>
 </form>{% endblock %}

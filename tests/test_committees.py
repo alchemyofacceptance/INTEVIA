@@ -216,7 +216,8 @@ class CommitteeTests(TransactionTestCase):
         """C-02. A level-two parent needs the Board for Policy but can form an authorised child."""
         lo, general, board, voters = self.board(subscription=True)
         founder = voters[0]
-        parent, child = self.committee(general), self.committee(general)
+        parent = self.committee(general)
+        child = self.committee(general, short_label="Nominations-2")
         local = general | {"circle_uuid": parent.circle_uuid}
         inside = general | {"circle_uuid": child.circle_uuid}
         for person in voters[1:]:
@@ -250,6 +251,7 @@ class CommitteeTests(TransactionTestCase):
                 [version.pk],
             ),
             [],
+            msg="A recommendation alone must not adopt the Policy.",
         )
         exact = dict(
             area="reserves",
@@ -261,7 +263,8 @@ class CommitteeTests(TransactionTestCase):
         )
         proposal["spec"]["recommendation"] = str(decision["result"])
         adopted = c.decide_instrument(self, board, proposal, voters)
-        self.assertEqual(adopted["plan"]["recommendation"], str(decision["result"]))
+        self.assertEqual(adopted["plan"]["recommendation"], str(decision["result"]),
+            msg="Adoption must cite this exact recommendation.")
         exact_adoption = disc._rows(
             """SELECT b.version_id, e.event_uuid FROM public.core_organismlawbinding b
                JOIN public.core_livingorganismevent e ON e.id=b.adoption_event_id
@@ -271,10 +274,12 @@ class CommitteeTests(TransactionTestCase):
         self.assertEqual(
             exact_adoption,
             [{"version_id": version.pk, "event_uuid": adopted["implementation"]}],
+            msg="Only the recommended version may be adopted by this act.",
         )
 
         self.assertTrue(
-            entitlement_effective(lo.organism_id, "COMMITTEE_PARENT_FORMATION")
+            entitlement_effective(lo.organism_id, "COMMITTEE_PARENT_FORMATION"),
+            msg="This parent needs the entitlement to form a child.",
         )
         sub, _ = c.mandate(
             lo,
@@ -288,14 +293,16 @@ class CommitteeTests(TransactionTestCase):
         )
         child_receipt = c.decide_instrument(self, local, sub, voters)
         self.assertEqual(
-            child_receipt["plan"]["committee"]["delegating_parent"], binding
+            child_receipt["plan"]["committee"]["delegating_parent"], binding,
+            msg="The child must cite the parent delegation.",
         )
         # Initiation checks the attachment before any ballot opens. One real chair can try.
         exceeds = c.step(inside, sub["spec"]["proposal"], "RECOMMEND", **exact)
         self.refusal(inside, exceeds, "CMT_LEVEL_3")
 
         # Local terms govern the chair. The LO's Policy independently requires a trustee.
-        self.assertEqual(child_receipt["plan"]["committee"]["chair_basis"]["key"], "terms.chair_board_member")
+        self.assertEqual(child_receipt["plan"]["committee"]["chair_basis"]["key"], "terms.chair_board_member",
+            msg="The child Chair requirement must come from its terms.")
         # Keep one ordinary member in the child when its only trustee leaves.
         remaining = c.join(general, child, law.add_member(lo))
         place = models.CircleParticipation.objects.get(circle=child, membership__identity=founder)
@@ -304,7 +311,8 @@ class CommitteeTests(TransactionTestCase):
                    %s,%s,statement_timestamp(),statement_timestamp())""",
             [lo.pk, child.pk],
         )
-        self.assertEqual(trustees, [{"member_id": place.membership_id}])
+        self.assertEqual(trustees, [{"member_id": place.membership_id}],
+            msg="Only the qualifying trustee may count.")
 
         departure = circles.leave(**inside, participation_uuid=place.participation_uuid, request_uuid=uuid4(), confirmed=True)
         # Fix effective time at the departure. Read after commit, when its end is visible.
@@ -317,12 +325,14 @@ class CommitteeTests(TransactionTestCase):
             [departure.effective_at, sub["spec"]["proposal"], child.pk,
              remaining.membership_id, lo.pk, child.pk],
         )
-        self.assertEqual(state, {"mandate_live": True, "remaining_place": True, "trustees": 0})
+        self.assertEqual(state, {"mandate_live": True, "remaining_place": True, "trustees": 0},
+            msg="Loss of the trustee must leave the mandate and other place intact.")
         gaps = disc._rows(
             """SELECT effective_at,basis->>'binding' AS binding FROM public.core_cmtcomposition
                WHERE mandate=%s AND requirement='TRUSTEE' AND unmet""", [sub["spec"]["proposal"]],
         )
-        self.assertEqual(gaps, [{"effective_at": departure.effective_at, "binding": binding}])
+        self.assertEqual(gaps, [{"effective_at": departure.effective_at, "binding": binding}],
+            msg="The gap must begin at departure and cite this mandate.")
 
     def test_chair_and_floor_follow_the_constitution_at_the_seat_boundary(self):
         """C-03. The constitutional Board-place rule bounds the actual committee office."""
@@ -621,12 +631,14 @@ class CommitteeTests(TransactionTestCase):
         self.assertEqual(
             (before["live"], before["plan"]["committee"]["finding"]),
             (True, "Invoices received."),
+            msg="The filed finding must stand immediately before expiry.",
         )
-        self.assertEqual((at_end["live"], at_end["plan"]["code"]), (False, "CMT_ENDED"))
+        self.assertEqual((at_end["live"], at_end["plan"]["code"]), (False, "CMT_ENDED"),
+            msg="At expiry the same mandate must no longer authorise the act.")
 
         # TIMED EVENTS, the dated mandate end. A second committee's mandate ends at a real date
         # a few seconds ahead: a fixture date, chosen only to fall after its own adoption.
-        near = self.committee(general)
+        near = self.committee(general, short_label="Nominations-2")
         near_end = support.database_now() + timedelta(seconds=NEAR_END_SECONDS)
         near_instrument, _ = c.mandate(
             lo, founder, near, "4", kind="AD_HOC", ends_at=near_end.isoformat(), publisher=c.first_version
@@ -1365,8 +1377,8 @@ class CommitteeTests(TransactionTestCase):
         lo, general, board, voters = self.board(subscription=True)
         founder = voters[0]
         parent = self.committee(general)
-        parent_formed_child = self.committee(general)
-        board_formed_child = self.committee(general)
+        parent_formed_child = self.committee(general, short_label="Nominations-2")
+        board_formed_child = self.committee(general, short_label="Nominations-3")
         parent_scope = general | {"circle_uuid": parent.circle_uuid}
         for voter in voters[1:]:
             c.join(general, parent, voter)
@@ -1418,6 +1430,7 @@ class CommitteeTests(TransactionTestCase):
             self.assertEqual(
                 (mandate["parent_binding"], mandate["delegating_parent"]),
                 (binding, expected_grant),
+                msg="Each child must retain its actual parent and source of delegation.",
             )
             children.append(general | {"circle_uuid": circle.circle_uuid})
             child_bindings.append(child["spec"]["proposal"])
@@ -1428,6 +1441,7 @@ class CommitteeTests(TransactionTestCase):
                 [child_bindings],
             ),
             [{"live": True}, {"live": True}],
+            msg="Both child mandates must be live before task completion.",
         )
 
         outside, wrong_version = c.first_version(
@@ -1462,14 +1476,16 @@ class CommitteeTests(TransactionTestCase):
                FROM public.cq_ballot_entries(%s,statement_timestamp())""",
             [binding, ballot],
         )
-        self.assertEqual(live_vote, {"eligible": 4, "yes": 3, "live": True})
+        self.assertEqual(live_vote, {"eligible": 4, "yes": 3, "live": True},
+            msg="Three votes must qualify while the mandate is still live.")
         completed = c.decide_instrument(
             self,
             board,
             c.step(board, binding, "COMPLETE_TASK", task="reserve review"),
             voters,
         )
-        self.assertEqual(completed["plan"]["committee"]["completed"], binding)
+        self.assertEqual(completed["plan"]["committee"]["completed"], binding,
+            msg="The Board must complete this parent task.")
         fx.cast(pending, ballot, last_voter, choice="NOT_QUALIFIED")
         (settlement,) = disc._rows(
             """SELECT act_uuid, facts->'count' AS count,
@@ -1488,26 +1504,31 @@ class CommitteeTests(TransactionTestCase):
                 settlement["reason"],
             ),
             ("QUALIFIED", 3, 3, 1, "NO_EFFECT", cq.MESSAGES["CMT_ENDED"]),
+            msg="The qualifying count must stand without effect after expiry.",
         )
         self.assertIsNone(
             cq_reads.implementation_record(
                 **pending, result_uuid=settlement["act_uuid"]
-            )["effect"]
+            )["effect"],
+            msg="An ended mandate must not produce an implementation.",
         )
         (laws,) = disc._rows(
             "SELECT count(*) AS n FROM public.core_organismlawbinding WHERE binding_uuid=%s OR version_id=%s",
             [proposed["spec"]["proposal"], version.pk],
         )
-        self.assertEqual(laws["n"], 0)
+        self.assertEqual(laws["n"], 0,
+            msg="No new law may follow from the ended mandate.")
 
         (parent_history,) = committees.history(**parent_scope)
         self.assertEqual(
             (parent_history["implementation"], parent_history["in_force"]),
             (formed["implementation"], False),
+            msg="The original parent decision must remain readable after its power ends.",
         )
         dependent, independent = (committees.history(**scope)[0] for scope in children)
         self.assertEqual(
-            (dependent["in_force"], independent["in_force"]), (False, True)
+            (dependent["in_force"], independent["in_force"]), (False, True),
+            msg="Only the dependent child must lose its power.",
         )
         kept = cq_reads.implementation_record(
             **parent_scope,
@@ -1521,6 +1542,7 @@ class CommitteeTests(TransactionTestCase):
                 kept["committee"]["finding"],
             ),
             (reported["implementation"], "REPORT", "Reserves reviewed."),
+            msg="The original report and its finding must remain readable.",
         )
 
     def test_members_stand_down_board_and_recover_its_authority(self):
@@ -1573,7 +1595,7 @@ class CommitteeTests(TransactionTestCase):
         founder = voters[0]
         gov = models.Circle.objects.get(circle_uuid=board["circle_uuid"])
         circle = circles.form(**general, circle_uuid=committee_id, request_uuid=uuid4(), kind="GENERIC",
-                              name="Reserves committee", purpose="Review reserves and administer the Treasurer election.")
+                              name="Reserves committee", short_label="Reserves", purpose="Review reserves and administer the Treasurer election.")
         local = general | {"circle_uuid": committee_id}
         # The worker holds the committee office but never the LO Coordinator office.
         worker = voters[1]
@@ -1604,14 +1626,17 @@ class CommitteeTests(TransactionTestCase):
         )
         binding = forming["spec"]["proposal"]
         grant = c.decide_instrument(self, board, forming, voters)
-        self.assertEqual(elections.power_history(**general, scope=scope)[-1]["holder"], str(committee_id))
+        self.assertEqual(elections.power_history(**general, scope=scope)[-1]["holder"], str(committee_id),
+            msg="The committee must hold the delegated power before stand-down.")
         activity_id, service = c.assigned_activity(founder, circle, binding, worker=worker, with_service=True)
         bound = c.decide_instrument(self, local, c.step(local, binding, "BIND_WORK", activity=str(activity_id)), voters)
 
         places = dict(models.CircleParticipation.objects.filter(circle=gov).values_list("pk", "participation_uuid"))
         offices = set(models.ContextualRoleAssignment.objects.filter(circle=gov).values_list("pk", flat=True))
-        self.assertEqual(len(places), 3)
-        self.assertTrue(offices)
+        self.assertEqual(len(places), 3,
+            msg="Three places must be present before stand-down.")
+        self.assertTrue(offices,
+            msg="The Board must have occupied offices before stand-down.")
         offices.add(secretary.pk)
         office_events = models.ContextualRoleAssignmentStateEvent.objects.filter(assignment=secretary)
         award = office_events.get(action="ASSIGN")
@@ -1626,21 +1651,27 @@ class CommitteeTests(TransactionTestCase):
                 action="END", prior_state="ACTIVE", resulting_state="ENDED",
                 at=support.database_now(), effective_at=due, tag="c108-secretary-" + uuid4().hex)
         scheduled = office_events.get(pk=scheduled_pk)
-        self.assertEqual((scheduled.action, scheduled.effective_at), ("END", due))
-        self.assertLess(scheduled.recorded_at, due)
+        self.assertEqual((scheduled.action, scheduled.effective_at), ("END", due),
+            msg="The future office ending must be scheduled for the agreed date.")
+        self.assertLess(scheduled.recorded_at, due,
+            msg="The ending must be recorded before it takes effect.")
         self.assertEqual(law.query_one("SELECT ending FROM public.elect_vacancy_sources WHERE ending=%s",
-                                     [scheduled.event_uuid]), scheduled.event_uuid)
+                                     [scheduled.event_uuid]), scheduled.event_uuid,
+            msg="The scheduled ending must be a vacancy source.")
         seat = models.CircleParticipation.objects.get(circle=gov, seat_id="trustee-1", membership__identity=worker)
         notice = elections.resign_board_place(**(general | {"credential": worker.credential}),
             participation_uuid=seat.participation_uuid, binding_uuid=UUID(article["binding"]),
             version_id=article["version"], provision="Notice", request_uuid=uuid4())
-        self.assertEqual(notice["effect"], "DATED")
+        self.assertEqual(notice["effect"], "DATED",
+            msg="The resignation must carry a future effective date.")
         original = models.CircleParticipationEnd.objects.get(participation=seat, composed_from_event_uuid=notice["act"])
-        self.assertEqual(original.effective_at, due)
+        self.assertEqual(original.effective_at, due,
+            msg="The original place ending must match the notice date.")
         known_before = support.database_now()
         activity = models.ServiceActivity.objects.get(activity_id=activity_id)
         assignment = models.ServiceActivityAssignment.objects.get(activity=activity)
-        self.assertEqual(committees.work_holder(activity, assignment, "default", person=worker.pk), worker.pk)
+        self.assertEqual(committees.work_holder(activity, assignment, "default", person=worker.pk), worker.pk,
+            msg="The worker must still hold the work before stand-down.")
         life = models.CircleStateEvent.objects.get(circle=gov, action="ACTIVATE")
         att = cq.stand_down_attachment(organism_uuid=lo.organism_id, circle_uuid=gov.circle_uuid,
                                        lifecycle_uuid=life.event_uuid, board_uuid=disc._board_id(lo.organism_id, None))
@@ -1648,14 +1679,19 @@ class CommitteeTests(TransactionTestCase):
         result = decision["result"]
         marker = "c108-stand-down:" + str(result)
         edge = models.CircleStateEvent.objects.get(circle=gov, evidence_reference=marker)
-        self.assertLess(edge.effective_at, original.effective_at)
-        self.assertIn(original.pk, decision["plan"]["targets"]["superseded_place_endings"])
-        self.assertIn(str(scheduled.event_uuid), decision["plan"]["targets"]["superseded_office_endings"])
-        self.assertLess(scheduled.recorded_at, edge.effective_at)
+        self.assertLess(edge.effective_at, original.effective_at,
+            msg="Stand-down must take effect before the scheduled ending.")
+        self.assertIn(original.pk, decision["plan"]["targets"]["superseded_place_endings"],
+            msg="The plan must supersede the previously scheduled place ending.")
+        self.assertIn(str(scheduled.event_uuid), decision["plan"]["targets"]["superseded_office_endings"],
+            msg="The plan must identify the scheduled office ending.")
+        self.assertLess(scheduled.recorded_at, edge.effective_at,
+            msg="The notice must predate the stand-down.")
         down = office_events.get(action="END", evidence_reference=marker)
         self.assertEqual((down.predecessor_id, down.sequence, down.effective_at, down.prior_state,
                           down.resulting_state, down.evidence_reference),
-                         (scheduled.pk, scheduled.sequence + 1, edge.effective_at, "ACTIVE", "ENDED", marker))
+                         (scheduled.pk, scheduled.sequence + 1, edge.effective_at, "ACTIVE", "ENDED", marker),
+            msg="The new ending must follow the recorded predecessor and cite stand-down.")
 
         def office_history():
             with connection.cursor() as cur:  # l1_commitment is database-assigned and not on the model.
@@ -1670,71 +1706,101 @@ class CommitteeTests(TransactionTestCase):
             WHERE a.thread_uuid=r.thread_uuid AND a.operation='ANSWER' AND a.actor_id=%s
               AND a.request->>'ballot'=r.request->>'ballot'""", [result, voters[-1].pk])
         self.assertEqual(cq.answer(**(general | {"credential": voters[-1].credential}), thread_uuid=answer["thread_uuid"],
-            ballot_uuid=UUID(answer["ballot"]), request_uuid=answer["act_uuid"], choice="QUALIFIED"), answer["act_uuid"])
-        self.assertEqual(office_history(), before_replay)
+            ballot_uuid=UUID(answer["ballot"]), request_uuid=answer["act_uuid"], choice="QUALIFIED"), answer["act_uuid"],
+            msg="Replaying the final vote must return the original act.")
+        self.assertEqual(office_history(), before_replay,
+            msg="Vote replay must preserve office history.")
         self.assertEqual(list(office_events.filter(action="END").order_by("sequence").values_list(
             "event_uuid", "effective_at", "recorded_at", "evidence_reference")),
             [(scheduled.event_uuid, due, scheduled.recorded_at, scheduled.evidence_reference),
-             (down.event_uuid, edge.effective_at, down.recorded_at, marker)])
+             (down.event_uuid, edge.effective_at, down.recorded_at, marker)],
+            msg="The office history must preserve the scheduled and superseding endings.")
         self.assertEqual(list(models.CircleParticipationEnd.objects.filter(participation=seat)
             .order_by("effective_at").values_list("effective_at", "composed_from_event_uuid")),
-            [(edge.effective_at, result), (due, notice["act"])])
-        self.assertEqual(law.query_one("SELECT public.elect_place_end(%s,%s)", [seat.pk, known_before]), due)
-        self.assertEqual(law.query_one("SELECT public.elect_place_end(%s,statement_timestamp())", [seat.pk]), edge.effective_at)
-        self.assertEqual((edge.action, edge.prior_state, edge.resulting_state), ("STAND_DOWN", "ACTIVE", "DORMANT"))
+            [(edge.effective_at, result), (due, notice["act"])],
+            msg="Both place endings must remain attributable to their own acts.")
+        self.assertEqual(law.query_one("SELECT public.elect_place_end(%s,%s)", [seat.pk, known_before]), due,
+            msg="The earlier reader must still see the scheduled date.")
+        self.assertEqual(law.query_one("SELECT public.elect_place_end(%s,statement_timestamp())", [seat.pk]), edge.effective_at,
+            msg="The later reader must see the earlier stand-down date.")
+        self.assertEqual((edge.action, edge.prior_state, edge.resulting_state), ("STAND_DOWN", "ACTIVE", "DORMANT"),
+            msg="Standing down must move the active Board to dormant.")
         self.assertEqual(law.query_one("SELECT public.cq3_board(%s,statement_timestamp(),statement_timestamp())",
-                                       [lo.pk]), None)
+                                       [lo.pk]), None,
+            msg="The dormant Board must no longer be available as the acting Board.")
         self.assertCountEqual(models.CircleParticipationEnd.objects.filter(
             composing_rule_reference=marker, composed_from_event_uuid=result, effective_at=edge.effective_at
-        ).values_list("participation_id", flat=True), places)
+        ).values_list("participation_id", flat=True), places,
+            msg="Stand-down must end exactly the affected places.")
         ended = dict(models.ContextualRoleAssignmentStateEvent.objects.filter(
             evidence_reference=marker, action="END", resulting_state="ENDED", effective_at=edge.effective_at
         ).values_list("assignment_id", "event_uuid"))
-        self.assertEqual(set(ended), offices)
+        self.assertEqual(set(ended), offices,
+            msg="Stand-down must end exactly the affected offices.")
         self.assertCountEqual([row["identity_id"] for row in disc._rows(
             """SELECT identity_id FROM public.core_organismmembership WHERE living_organism_id=%s
             AND public.disc_member_state(%s,identity_id,statement_timestamp())='ACTIVE'""", [lo.pk, lo.pk]
-        )], [v.pk for v in voters])
-        self.assertEqual(decision["plan"]["targets"]["mandates"], [str(binding)])
-        self.assertFalse(law.query_one("SELECT public.cmt_live(%s,statement_timestamp(),statement_timestamp())", [binding]))
+        )], [v.pk for v in voters],
+            msg="The members must retain their active memberships.")
+        self.assertEqual(decision["plan"]["targets"]["mandates"], [str(binding)],
+            msg="The decision must identify the affected mandate.")
+        self.assertFalse(law.query_one("SELECT public.cmt_live(%s,statement_timestamp(),statement_timestamp())", [binding]),
+            msg="The mandate must cease to operate after stand-down.")
         self.assertTrue(law.query_one("""SELECT EXISTS(SELECT FROM public.l_laws_at(%s,statement_timestamp(),
-            statement_timestamp()) WHERE binding=%s)""", [lo.organism_id, binding]))
+            statement_timestamp()) WHERE binding=%s)""", [lo.organism_id, binding]),
+            msg="The cited law must remain visible until changed.")
         history = elections.power_history(**general, scope=scope)
         self.assertEqual([(r["result"], r["holder"]) for r in history],
-                         [(grant["result"], str(committee_id)), (result, "LO_MEMBERSHIP")])
-        self.assertEqual(history[-1]["predecessor"], str(grant["implementation"]))
+                         [(grant["result"], str(committee_id)), (result, "LO_MEMBERSHIP")],
+            msg="The power must return from the committee to the membership.")
+        self.assertEqual(history[-1]["predecessor"], str(grant["implementation"]),
+            msg="The return must cite the delegation it replaces.")
         (receipt,) = disc._rows("SELECT receipt,cause FROM public.core_cmtcustody WHERE predecessor=%s",
                                 [bound["implementation"]])
-        self.assertEqual(receipt["cause"], {"stand_down": str(result), "custodian": "LO_COORDINATORS", "organism": lo.pk})
-        self.assertEqual(committees.work_holder(activity, assignment, "default", person=founder.pk), founder.pk)
-        self.assertIsNone(committees.work_holder(activity, assignment, "default", person=voters[1].pk))
+        self.assertEqual(receipt["cause"], {"stand_down": str(result), "custodian": "LO_COORDINATORS", "organism": lo.pk},
+            msg="The custody record must identify this stand-down and organisation.")
+        self.assertEqual(committees.work_holder(activity, assignment, "default", person=founder.pk), founder.pk,
+            msg="The Organisation Coordinator must now hold the work.")
+        self.assertIsNone(committees.work_holder(activity, assignment, "default", person=voters[1].pk),
+            msg="The other voter must have no custody by virtue of voting.")
         expected = ("This work passed to an Organisation Coordinator when the Board stood down. "
                     "This request cannot change it. Its custody record is unchanged. "
                     "Ask an Organisation Coordinator to pick it up or arrange reassignment.")
-        with self.assertRaisesMessage(activities.ServiceActivityActorError, expected):
+        with self.assertRaises(activities.ServiceActivityActorError,
+                 msg="The former assignee must no longer be able to accept.") as denied:
             service.accept_service_assignment(activities.AcceptServiceAssignmentCommand(
                 credential=worker.credential, request_reference=uuid4().hex, idempotency_key=uuid4().hex,
                 occurred_at=support.database_now(), activity_id=activity_id))
-        with self.assertRaisesMessage(cq.CQRefused, expected):
+        self.assertIn(expected, str(denied.exception),
+                      "The former assignee must be told why acceptance is unavailable.")
+        with self.assertRaises(cq.CQRefused,
+                 msg="The former committee must no longer be able to reassign.") as denied:
             c.start(self, local, c.step(local, binding, "REASSIGN_WORK", activity=str(activity_id),
                 predecessor=str(receipt["receipt"]), office=str(office_id)))
-        self.assertFalse(disc._rows("SELECT receipt FROM public.core_cmtcustody WHERE predecessor=%s", [receipt["receipt"]]))
+        self.assertIn(expected, str(denied.exception),
+                      "The former committee must be told why reassignment is unavailable.")
+        self.assertFalse(disc._rows("SELECT receipt FROM public.core_cmtcustody WHERE predecessor=%s", [receipt["receipt"]]),
+            msg="Neither refused attempt may change custody.")
         elections.catch_up_vacancies(credential=founder.credential)
         for table in ("elect_vacancy_sources", "core_electvacancy"):
             self.assertEqual(law.query_one("SELECT count(*) FROM public." + table +
-                " WHERE organism_id=%s AND ending=ANY(%s::uuid[])", [lo.pk, [*places.values(), *ended.values(), scheduled.event_uuid]]), 0)
+                " WHERE organism_id=%s AND ending=ANY(%s::uuid[])", [lo.pk, [*places.values(), *ended.values(), scheduled.event_uuid]]), 0,
+                msg="Catch-up must not create a vacancy for a superseded ending.")
         # Retire the Board-adopted Policy by the pre-GOVERNANCE route. The Board's original act survives.
         doc, version = documents[-1]
         retire = replace(law.adoption(lo, doc), operation="RETIRE", intent="RETIRE", predecessor=UUID(str(binding)),
                          version=version.version_number).content()
         changed = c.decide_instrument(self, general, {"kind": "LAW", "text": version.content, "spec": retire}, voters)
-        self.assertEqual(changed["plan"]["route"], "CQ_MEMBERSHIP")
+        self.assertEqual(changed["plan"]["route"], "CQ_MEMBERSHIP",
+            msg="The members must decide the next change.")
         self.assertFalse(law.query_one("""SELECT EXISTS(SELECT FROM public.l_laws_at(%s,statement_timestamp(),
-            statement_timestamp()) WHERE binding=%s)""", [lo.organism_id, binding]))
+            statement_timestamp()) WHERE binding=%s)""", [lo.organism_id, binding]),
+            msg="The former binding must no longer be in force.")
         current = cq.settings(**general)
         off = cq.settings_attachment(organism_uuid=lo.organism_id, predecessor=current["version"], changes={"enabled": False})
         c.decide_instrument(self, general, off, voters)
-        self.assertIs(cq.settings(**general)["settings"]["enabled"], False)
+        self.assertIs(cq.settings(**general)["settings"]["enabled"], False,
+            msg="The members must be able to switch off voting under these settings.")
 
     def test_members_restore_the_same_board_on_its_new_elected_terms(self):
         """C1-108-R. A restoration vote authorises the same Board only after its constitutional seats are filled."""

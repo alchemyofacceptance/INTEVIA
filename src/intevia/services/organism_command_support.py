@@ -145,24 +145,31 @@ class S015CommandReceiptMalformed(S015CommandSubstrateError):
 
 
 class S015CommandContended(S015CommandSubstrateError):
-    """Authored outcome for residual database contention (T-LOCK-1).
+    """Report database contention on an S015 command (T-LOCK-1).
 
-    contention_translated raises this from an OperationalError whose direct
-    cause carries SQLSTATE 40P01 (deadlock detected), 40001 (serialization
-    failure) or 55P03 (lock not available), when no atomic block remains
-    open on the selected connection. The command wrappers place that
-    translation outside their transaction so the named statement or commit
-    failure is handled after rollback. On an admitted active entry, the
-    intake record committed before that transaction remains.
+    contention_translated raises this from OperationalError
+    when no atomic block remains on the selected connection
+    and the direct cause carries SQLSTATE 40P01 (deadlock),
+    40001 (serialization failure) or 55P03 (lock unavailable).
+    On an admitted active entry, the intake record committed
+    before the command's transaction remains.
 
-    The message is the Human Governor's T-LOCK-1 text. With the bound
-    request's received_at, it states that no governed record was written
-    and that the record of receipt was kept. Without received_at, including
-    at the admission boundary and on entries the intake does not yet serve,
-    it retains the original text stating that the attempt made no changes.
-    diagnostic_sqlstate records the code, and the translator preserves the
-    original OperationalError as the cause. Constructing this exception
-    does not itself roll back a transaction. Nothing is retried.
+    The constructor stores diagnostic_sqlstate and received_at.
+    It sets the T-LOCK-1 message. Without a receipt time, the
+    message says the attempt made no changes. With a receipt
+    time, it says no governed record was written and gives the
+    time of the receipt that INTEVIA kept.
+
+    For a marked committee refresh drain recognised by
+    committee_refresh.rolled_back, the translator replaces
+    that message with the busy wording from ruling AG and
+    sets refresh_busy to True. Both stored fields remain.
+    Other instances have no refresh_busy default. Read the
+    flag with getattr and a default of False.
+
+    The translator keeps the original OperationalError as the
+    cause. Constructing this exception neither rolls back a
+    transaction nor retries the command.
     """
 
     def __init__(
@@ -531,31 +538,37 @@ def contention_translated(
     *,
     received_at: datetime | None = None,
 ):
-    """Translate named contention after the wrapped transaction block exits.
+    """Translate selected errors after the command block exits.
 
-    Place this wrapper outside the command's transaction block on
-    database_alias. It does not open, commit or roll back a transaction.
-    The transaction block is responsible for rolling back the named
-    statement or commit failure before that failure reaches this wrapper.
+    Place this wrapper outside transaction.atomic, as
+    authority_atomic and OrganismMembershipService's
+    _execute_open_membership do. It manages no transaction,
+    does not verify rollback and never retries the command.
 
-    An OperationalError whose direct cause's sqlstate is 40P01, 40001 or
-    55P03 is raised as S015CommandContended(sqlstate), with received_at when
-    one is given, from the original exception, only when no atomic block
-    remains open on database_alias. If an enclosing atomic block remains, or
-    the error does not match, the original exception propagates unchanged.
-    Nothing is retried.
+    Only OperationalError is caught. Read sqlstate from its
+    direct cause. Re-raise the same error unless the code is
+    40P01, 40001 or 55P03 and no atomic block remains on
+    database_alias.
 
-    Used outside transaction.atomic by authority_atomic and by
-    OrganismMembershipService.open_membership. The no-open-atomic-block
-    check restricts translation to the outermost case; it is not a separate
-    check that rollback occurred.
+    Construct S015CommandContended with that code and
+    received_at. Without a receipt time, the T-LOCK-1 text
+    says the attempt made no changes. With a receipt time,
+    it gives that time and says the receipt was kept.
 
-    Source: PKT_LOCK_1_BUILD_COMMISSION_v1_0.md, section 2.6, with the Human
-    Governor's outermost-transaction correction in section 3.2.
+    Then ask committee_refresh.rolled_back about the error.
+    It requires 55P03 or 40P01, the CMT_REFRESH_BUSY primary
+    message and the cmt_flush constraint, with no atomic
+    block open and autocommit on. Only then set refresh_busy
+    to True and replace the whole message with ruling AG's
+    busy wording. Keep diagnostic_sqlstate and received_at.
 
-    received_at, when given, is the bound request's receipt time;
-    S015CommandContended then states that the record of the request's
-    receipt was kept.
+    In either translated case, raise the outcome from the
+    original OperationalError. All other errors from the
+    wrapped block pass through unchanged.
+
+    Source: PKT_LOCK_1_BUILD_COMMISSION_v1_0.md, section 2.6,
+    with the Human Governor's outermost-transaction correction
+    in section 3.2.
     """
     try:
         yield

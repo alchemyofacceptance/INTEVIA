@@ -29,7 +29,35 @@ HEAD = "0105_circle_vacancy_episode"
 
 
 def migrate(name):
-    MigrationExecutor(connection).migrate([("core", name)])
+    return MigrationExecutor(connection).migrate([("core", name)])
+
+
+def seat_at_0104(request_model, fixture, circle, member):
+    # A 0104 request has no message. Use the migration's own columns
+    # and keys, with the applicant's lock and the original eligibility cut.
+    alias = connection.alias
+    org = fixture.lo.organism_id
+    with commands.command_context(alias, member.identity.credential, org) as (lo, applicant, at):
+        if (member.identity_id, member.living_organism_id, circle.parent_organism_id) != (applicant.pk, lo.pk, lo.pk):
+            raise AssertionError("The applicant and Circle must belong to this organisation.")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT public.circle_eligible(%s,%s,%s,%s)", [circle.pk, member.pk, at, at])
+            if cursor.fetchone() != (True,):
+                raise AssertionError("The applicant must be eligible for this Circle at 0104.")
+        request = request_model.objects.using(alias).create(
+            request_uuid=uuid4(), circle_id=circle.pk, membership_id=member.pk,
+            initiated_by="CIRCLE_MEMBER", consent_reference="member-request",
+            enterer_identity_id=applicant.pk, seat_rule_uuid=lo.founding_authority_basis.basis_uuid,
+            seat_id=str(member.membership_uuid), occurred_at=at, effective_at=at, received_at=at,
+        )
+    # The decision writer needs a live FK instance. Load just the old
+    # request shape and use the actual Coordinator authority and writer.
+    with commands.command_context(alias, fixture.actor.credential, org) as (lo, officer, at):
+        pending = (models.CircleJoinRequest.objects.using(alias).defer("join_message")
+                   .select_related("circle", "membership__identity")
+                   .get(request_uuid=request.request_uuid, circle__parent_organism=lo,
+                        circle=circle, membership=member, initiated_by="CIRCLE_MEMBER"))
+        return commands._application_answer(alias, pending, officer, "ACCEPT", at)
 
 
 def migration_footprint(circles, cut):
@@ -94,15 +122,15 @@ class CircleVacancyRolloutTests(TransactionTestCase):
         support._require_disposable_fixture_database()
         received_head = support.current_applied_core_head(connection)[0][1]
         self.addCleanup(migrate, received_head)
-        migrate(PREVIOUS)
+        request_model = migrate(PREVIOUS).apps.get_model("core", "CircleJoinRequest")
         support.supply_identity_colour_mode(self)
         # The fixture writes under 0104, before the settlement writer exists.
         with patch.object(commands, "settle_vacancy", return_value=None):
             old, expired = form_with_members()
             fresh = old.form()
-            volunteer = old.seat(expired, old.fx._bystander())
-            replacement = old.seat(fresh, old.fx._bystander())
-            old.seat(fresh, old.fx._bystander())
+            volunteer = seat_at_0104(request_model, old, expired, old.fx._bystander())
+            replacement = seat_at_0104(request_model, old, fresh, old.fx._bystander())
+            seat_at_0104(request_model, old, fresh, old.fx._bystander())
             expired_loss = leave(old, expired, models.CircleParticipation.objects.get(circle=expired,
                                  membership=old.fx.founder_member))
             recovered_loss = leave(old, fresh, models.CircleParticipation.objects.get(circle=fresh,

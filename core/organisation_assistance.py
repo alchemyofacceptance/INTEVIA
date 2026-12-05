@@ -103,6 +103,12 @@ def csrf_failure(request, reason=""):
                   or (match.url_name or "").startswith("discussion_clarity_")):
         from core.discussion_forms import refusal
         return refusal(request, "csrf")
+    if match and match.url_name == "circle_join":
+        from core.circle_join import failure
+        return failure(request, "csrf", 403)
+    if match and match.url_name == "circle_birth":
+        from core.circle_birth import csrf_refusal
+        return csrf_refusal(request)
     if match and match.url_name in ("policy_suggestion", "result_policy_suggestion", "alternative_policy_suggestion", "withdraw_policy_suggestion"):
         from core.policy_suggestions import refusal
         back = None if match.url_name == "withdraw_policy_suggestion" else request.get_full_path()

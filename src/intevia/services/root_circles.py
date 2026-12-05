@@ -1,6 +1,7 @@
-"""R's initial inventory uses the ordinary GENERIC Circle route and unchanged SE checks."""
+"""Prepare root Birthing and replay existing Circle inventory receipts."""
 from dataclasses import dataclass
-from uuid import UUID,uuid4,uuid5
+from uuid import UUID,uuid4
+from django.conf import settings
 from django.db import connections
 from core import models
 from core.organism_contract import OrganismAction
@@ -8,7 +9,6 @@ from src.intevia.services import circle_commands as circles
 from src.intevia.services import organism_application_service as applications
 from src.intevia.services.organism_authority import S015Authority
 from src.intevia.services.organism_application_authority import ProductionApplicationAuthorityProvider
-from src.intevia.services.organism_entitlement_service import check_allowance
 from src.intevia.services.organism_formation_service import (
     OrganismPhaseAdvanceService,PhaseAdvanceCommand,OrganismBirthingService,BirthingCommand)
 
@@ -24,6 +24,19 @@ INVENTORY=(
  ('INTEVIA Technology','Build and run the platform: product, releases, IT and security.'),
  ('INTEVIA Marketing and Communications','Brand, public communication, newsletters and launches; share community work with Relationships.'),
 )
+
+# C1-756 reserves Finance and Operations for the special Circle route.
+SHORT_LABELS = {
+    "INTEVIA Education": "Education",
+    "INTEVIA Library": "Library",
+    "INTEVIA Support": "Support",
+    "INTEVIA Relationships": "Relationships",
+    "INTEVIA People": "People",
+    "INTEVIA Legal and Compliance": "Legal",
+    "INTEVIA Technology": "Technology",
+    "INTEVIA Marketing and Communications": "Marketing",
+}
+
 
 def now(alias='default'):
     """Return the database statement clock on alias.
@@ -110,7 +123,6 @@ def prepare_birthing(*,credential,organism_uuid,inputs:RootBirthingInputs,alias=
 
 
 def birth_inventory(*,credential,organism_uuid,request_uuid:UUID,alias='default'):
-    """All ten births/descriptions and the completion receipt commit or roll back together."""
     if connections[alias].in_atomic_block:
         raise circles.CircleAccessRefused("Call birth_inventory outside an existing transaction so it can commit the batch.")
     if type(request_uuid) is not UUID:raise TypeError('request_uuid must be a UUID')
@@ -120,17 +132,14 @@ def birth_inventory(*,credential,organism_uuid,request_uuid:UUID,alias='default'
         if prior:
             if prior.batch_uuid!=request_uuid:raise circles.CircleAccessRefused('The initial Circle inventory is already recorded.')
             return prior
-        if not models.LivingOrganismEvent.objects.using(alias).filter(living_organism=lo,action='BIRTHING',effective_at__lte=at,recorded_at__lte=at).exists():
-            raise circles.CircleAccessRefused('Complete the ordinary Birthing and accepted SE election before the initial Circle inventory.')
-        allowance=check_allowance(lo.organism_id,'circles',10,at,database_alias=alias)
-        if allowance.status!='within':raise circles.CircleAccessRefused(allowance.message)
-        records=[]
-        for name,purpose in INVENTORY:
-            circle=circles.form(credential=credential,organism_uuid=organism_uuid,
-                circle_uuid=uuid5(lo.organism_id,'R:initial:'+name),kind='GENERIC',name=name,purpose=purpose,
-                request_uuid=uuid5(request_uuid,name),alias=alias)
-            records.append(dict(name=name,circle_uuid=str(circle.circle_uuid)))
-        result=models.RootCircleBatch.objects.using(alias).create(batch_uuid=request_uuid,living_organism=lo,
-            enterer=actor,circles=records,effective_at=now(alias))
-        with connections[alias].cursor() as cursor:cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')
-        return result
+        # BR, interim until C1-756. Never substitute ordinary Circles.
+        message = (
+            "INTEVIA's own Circles can't be set up yet. "
+            "Two of them, Finance and Operations, need the special Circle route, "
+            "which is still being built. Nothing was recorded. "
+            "Set up INTEVIA's Circles once that route is in place."
+        )
+        address = (getattr(settings, "INTEVIA_SUPPORT_ADDRESS", "") or "").strip()
+        if address:
+            message += f" If you need help, contact INTEVIA Support at {address}."
+        raise circles.CircleAccessRefused(message)

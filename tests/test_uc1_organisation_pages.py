@@ -40,11 +40,14 @@ class OrganisationRouteTests(TransactionTestCase):
         visitor = Client()
         with patch.object(pages.OrganismMembershipReader, "list_own_memberships") as reads:
             public = visitor.get(entry)
-            self.assertContains(public, "Join or found an organisation", msg_prefix="A visitor keeps the public landing.")
+            self.assertContains(public, "Sign in to see the organisations and events available to you.",
+                                msg_prefix="A visitor must get the public sign-in invitation.")
+            self.assertNotContains(public, "with this account", msg_prefix="A visitor has no admitted account here.")
             self.assertFalse(reads.called, "A visitor must never ask the private membership reader.")
         empty = signed_in(register_test_learner(username="circle-reader-" + uuid4().hex))
         zero = empty.get(entry)
-        self.assertContains(zero, "Join or found an organisation", msg_prefix="Zero memberships keep the public landing.")
+        self.assertIn("There's no organisation to open with this account.", markup(zero).select("main")[0]["text"],
+                      "A signed-in reader with no organisation needs the account-specific explanation.")
         self.assertFalse(chips(markup(zero)), "The public landing must disclose no organisation chips.")
         assert_private(self, zero)
 
@@ -105,7 +108,7 @@ class OrganisationRouteTests(TransactionTestCase):
         self.assertEqual([n["text"] for n in page.select("h1")], ["Board of Trustees"],
                          "The Board heading must use its full name.")
         self.assertContains(response, "Governance Circle", msg_prefix="The page must identify the kind of Circle.")
-        self.assertContains(response, "The Board of Trustees is the organisation", msg_prefix="The Board must have its admitted Description.")
+        self.assertContains(response, "The Board of Trustees is the organisation", msg_prefix="The Board must have its admitted Purpose.")
         self.assertFalse(page.select("section", **{"aria-labelledby": "status-heading"}),
                          "A listed Board must make no claim about operating status.")
         assert_private(self, response)
@@ -124,11 +127,12 @@ class OrganisationRouteTests(TransactionTestCase):
         assert_private(self, wrong)
 
     def test_nonparticipant_reads_description_and_participant_reads_status(self):
+        """Only participation adds operating status to the member’s introduction."""
         from tests.discussion_support import independent_circle
         from tests.test_law_acts import add_member, ordinary_birth
 
         owner, founder = ordinary_birth()
-        circle, participant = independent_circle(owner, founder, name="River stewards")
+        circle, participant = independent_circle(owner, founder, name="River stewards", short_label="River")
         args = {"organism_uuid": owner.organism_id, "circle_uuid": circle.circle_uuid}
         url = member_url(owner.organism_id, circle.circle_uuid)
         ordinary = signed_in(add_member(owner)).get(url)
@@ -254,6 +258,7 @@ class OrganisationPresentationTests(SimpleTestCase):
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class BoardDescriptionTests(TransactionTestCase):
     def test_board_introduction_is_visible_in_full_without_disclosure(self):
+        """The full Board introduction is distinguished by source, even with identical text."""
         from src.intevia.services import circle_commands
         from tests.test_law_acts import add_member, ordinary_birth
 
@@ -268,21 +273,23 @@ class BoardDescriptionTests(TransactionTestCase):
             self.assertEqual(response.status_code, 200, "The member must reach the selected Circle.")
             page = markup(response)
             sections = page.select("section", **{"aria-labelledby": "description-heading"})
-            self.assertEqual(len(sections), 1, "The page must have one Description section.")
+            self.assertEqual(len(sections), 1, "The page must have one Purpose section.")
+            self.assertEqual([h["text"] for h in page.select("h2", within=sections[0])], ["Purpose"],
+                             "Both introductions must use the Purpose heading.")
             return page, sections[0]
 
         page, section = description(board)
         self.assertFalse(page.select("details", within=section),
                          "The Board introduction must be visible immediately without opening a disclosure.")
         self.assertEqual([p["text"] for p in page.select("p", within=section)], [sentence],
-                         "The Description must show the complete approved Board sentence.")
+                         "The Purpose section must show the complete approved Board sentence.")
         for label in ("Read more", "Read less"):
             self.assertNotIn(label, section["text"], "The Board introduction must have no disclosure action.")
 
         # Identical words entered as a birth purpose still qualify for the long-purpose disclosure.
         generic = circle_commands.form(
             credential=founder.credential, organism_uuid=owner.organism_id, circle_uuid=uuid4(),
-            kind="GENERIC", name="River stewards", purpose=sentence, request_uuid=uuid4(),
+            kind="GENERIC", name="River stewards", short_label="River", purpose=sentence, request_uuid=uuid4(),
         )
         page, section = description(generic)
         folded = page.select("details", within=section)

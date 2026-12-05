@@ -343,12 +343,13 @@ html{@variant dark-page {
  .board-office-list > li:not(:last-child) > a:last-child { margin-block-end:var(--space-xl) }
 }
 .description-text,.description-excerpt { white-space:pre-line; overflow-wrap:anywhere }
-.circle-description summary { cursor:pointer; color:var(--color-primary); padding-block:var(--space-sm) }
-.circle-description .read-less,.circle-description details[open] .read-more { display:none }
+.circle-description summary,.field-guidance summary { cursor:pointer; color:var(--color-primary); padding-block:var(--space-sm) }
+.circle-description .read-less,.circle-description details[open] .read-more,
+.field-guidance .read-less,.field-guidance[open] .read-more { display:none }
 @supports selector(:has(details[open])) {
  .circle-description:has(details[open]) .description-excerpt { display:none }
 }
-.circle-description details[open] .read-less { display:inline }
+.circle-description details[open] .read-less,.field-guidance[open] .read-less { display:inline }
 
 .post-quote { margin:0 0 var(--space-md); border-inline-start:3px solid var(--color-line);
  padding-inline-start:var(--space-md); overflow-wrap:anywhere }
@@ -491,22 +492,6 @@ details[open] + .office-adoption { margin-block-start:0; }
  display:block; inline-size:fit-content; align-content:end; padding-block-end:1px; text-box-trim:trim-end; text-box-edge:cap alphabetic;
 }
 
-.discussion-form:not(.contributors-form) > :is(label,.discussion-actions) { margin-block:0; }
-.discussion-form.contributors-form { row-gap:0; }
-.contributors-form > :where(:not(input[type=hidden])) { margin-block:0; }
-.contributors-form > :where(:not(input[type=hidden])) ~ :where(:not(input[type=hidden])) { margin-block-start:32px; }
-.contributors-form > :where(:not(input[type=hidden])) ~ .contributors-heading { margin-block-start:24px; }
-.contributors-form > .contributors-heading + ul { margin-block-start:8px; padding-inline-start:0; list-style:none; }
-.contributors-form fieldset > label { margin-block:0; }
-.contributors-form fieldset > label + label { margin-block-start:32px; }
-/* Keep the 44px label target while measuring row space from the visible declaration. */
-.contributors-form .policy-declaration label {
- display:flex; align-items:flex-start; gap:8px; min-block-size:44px;
- padding-block:13px; margin-block:-13px;
-}
-.contributors-form .policy-declaration span { padding-block-end:4px; text-box-trim:trim-both; text-box-edge:cap alphabetic; }
-.contributors-form .policy-declaration input { flex:none; }
-
 /* Particular to the Board vote: a member's own declared reason, and the Clarity input row.
    Corners, glass and the voice box come from the shared components. */
 #vote .vote-reason { background-color:var(--color-primary-soft); overflow-wrap:anywhere; }
@@ -641,3 +626,34 @@ details[open] + .office-adoption { margin-block-start:0; }
   padding:var(--space-xs) var(--space-sm); border-radius:var(--radius-sm);
   background:var(--color-text); color:var(--color-surface); font-size:var(--text-sm);
 }
+
+/* An opt-in field stack. Existing discussion forms keep their current layout. */
+.field-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:32px; max-width:48rem; margin-block:24px }
+.field-stack > :is(.notice,p,.button-row,.record-facts) { margin:0 }
+:is(.card,.notice).field-stack > :last-child:has(> .button) { margin-block:0 }
+.field-stack > .field { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin:0 }
+.field-stack > .field > * { margin:0 }
+.field-stack > .field > :is(input,textarea,select) { font-weight:var(--weight); width:100%; min-width:0; min-height:44px }
+/* Existing forms keep their enclosing labels and native fieldsets. */
+.field-stack > .discussion-actions { margin-block:0 }
+.field-stack > .field > label > :is(input:not([type=checkbox]),textarea,select) {
+ font-weight:var(--weight); width:100%; min-width:0; min-height:44px;
+}
+.field-stack > fieldset { margin:0; padding:0; border:0; min-inline-size:0 }
+.field-stack > fieldset > .field-stack { margin:0; padding-block-start:8px }
+.field-stack .contributors-heading + ul { padding-inline-start:0; list-style:none }
+.field-stack .policy-declaration label {
+ display:flex; align-items:flex-start; gap:8px; min-block-size:44px;
+}
+.field-stack .policy-declaration span { padding-block-end:4px; text-box-trim:trim-both; text-box-edge:cap alphabetic; }
+.field-stack .policy-declaration input { flex:none }
+.field-guidance summary { padding-inline:var(--space-sm); min-block-size:var(--touch) }
+.field-guidance .help { margin:0 }
+.field-stack :is(.notice,dd) { overflow-wrap:anywhere }
+/* Wrap the trail between items. Allow a long historical fallback to scroll locally. */
+.short-label,.org-chip,.record-crumb .wide-path > :not([aria-current]),.record-crumb .phone-path > :not(.sr-only) {
+ white-space:nowrap; overflow-wrap:normal; max-inline-size:100%; overflow-x:auto;
+}
+.record-crumb .phone-path > span:not(.sr-only) { display:inline-block }
+.short-label { display:inline-block; vertical-align:bottom }
+.circle-list > li > a > span:has(> .short-label) { min-inline-size:0 }

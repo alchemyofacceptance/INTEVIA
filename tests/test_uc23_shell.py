@@ -194,7 +194,7 @@ class ScopeAndShellTests(TransactionTestCase):
             action, fields = command_form(client.get(url))
             entered = '<submitted-example title="&">Earlier wording</submitted-example>'
             data = fields | {"markdown": entered, "quote": ""}
-            help_text, open_help = "If you need help, contact a Board Coordinator.", "If you need help, contact an Organisation Coordinator."
+            help_text, open_help = "If you need help, contact a Circle Coordinator for Board.", "If you need help, contact an Organisation Coordinator."
             with mock.patch.object(discussion_forms.discussion_posts, "reply",
                                    side_effect=discussion_forms.discussion.DiscussionRefused(code="DISC_QUOTE")):
                 known = client.post(action, data)
@@ -313,7 +313,7 @@ class OfficeTypeFormTests(SimpleTestCase):
                             self.assertEqual([n["text"].strip() for n in page.select("p", within=alert)], [
                                 "Only the Topic type can be linked to an office.", "This request recorded no new contribution.",
                                 "Submit the Topic below to keep the office link.", "Review the Topic",
-                                "If you need help, contact a Board Coordinator.",
+                                "If you need help, contact a Circle Coordinator for Board.",
                             ], "The refusal must explain the office rule and how to correct this very submission.")
                             self.assertContains(denied, "About this office · Treasurer", status_code=400,
                                                 msg_prefix="The trustee must see which office the corrected draft will cite.")
@@ -340,14 +340,15 @@ class RefusalFixWitnessTests(SimpleTestCase):
     """VC fix v1.0 witnesses (Gemini step 2, O1): the help line, the plain default, kept text and prerender."""
 
     def test_help_line_names_the_nearest_coordinator(self):
-        cases = (({"circle": {"short_label": "Applications"}}, "If you need help, contact an Applications Coordinator."),
-                 ({"circle": {"short_label": "Board"}}, "If you need help, contact a Board Coordinator."),
+        """The help line uses the nearest admitted scope without guessing pronunciation."""
+        cases = (({"circle": {"short_label": "Applications"}}, "If you need help, contact a Circle Coordinator for Applications."),
+                 ({"circle": {"short_label": "Board"}}, "If you need help, contact a Circle Coordinator for Board."),
                  ({"circle": None}, "If you need help, contact an Organisation Coordinator."),
                  ({}, "If you need help, contact an Organisation Coordinator."))
         for context, line in cases:
             with self.subTest(context=context):
                 self.assertEqual(discussion_forms.help_line(context), line,
-                                 "The help line must name the nearest coordinator with the right article.")
+                                 "The help line must use the admitted short label or the organisation fallback.")
 
     def test_refusals_keep_text_and_never_show_service_messages(self):
         """Only literal user text, never service messages or markup, is available for recovery."""

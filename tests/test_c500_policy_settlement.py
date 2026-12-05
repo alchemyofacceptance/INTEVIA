@@ -7,9 +7,8 @@ from django.test import TransactionTestCase
 
 from core.models import Identity, LibraryResourceVersion
 from src.intevia.services import cq, cq_reads, discussion, library_policy, policy_proposals
-from tests.s015_0021_support import migrate_to_target_with_restore
 from tests.test_c500_mandates import read_mandate
-from tests.test_c500_signature import reviewed
+from tests.test_c500_signature import board_before_release, reviewed
 
 
 @contextmanager
@@ -26,8 +25,8 @@ def policy_trial():
             cursor.execute(original)
 
 
-def ready(case, choice="QUALIFIED", *, leave_founder_out=False):
-    signed = reviewed(case)
+def ready(case, choice="QUALIFIED", *, leave_founder_out=False, prepared_board=None):
+    signed = reviewed(case, prepared_board=prepared_board)
     thread = policy_proposals.start_revision(title="Revision for vote", **signed)
     scope = {key: signed[key] for key in ("credential", "organism_uuid", "circle_uuid")}
     scope["thread_uuid"] = thread
@@ -96,8 +95,8 @@ class PolicySettlementTests(TransactionTestCase):
         self.assertEqual(LibraryResourceVersion.objects.count(), before)
 
     def test_unreleased_writer_refuses_without_recording_the_last_answer(self):
-        migrate_to_target_with_restore(self, ("core", "0141_vote_result_incident"))
-        _, scope, last = ready(self)
+        prepared = board_before_release(self)
+        _, scope, last = ready(self, prepared_board=prepared)
         with self.assertRaises(cq.CQRefused):
             cq.answer(**last)
         self.assertEqual(settle(scope), [])

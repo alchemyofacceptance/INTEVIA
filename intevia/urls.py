@@ -18,7 +18,7 @@ from django.contrib import admin
 from django.urls import path
 
 from core import glossary, ilc_pages, policy_pages, policy_suggestions, bundle_pages, independent_pages
-from core import discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, organisation_assistance, organisation_pages, views, ui_views
+from core import circle_birth, circle_join, discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, organisation_assistance, organisation_pages, views, ui_views
 
 urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/<uuid:thread>/result/<uuid:result>/suggest-payment/',
@@ -51,7 +51,9 @@ urlpatterns = [
          policy_pages.revise, name='policy_revise'),
     path('intevia/<uuid:org>/policy-work/<path:reference>/<int:version_number>/',
          policy_pages.receipt, name='policy_draft_receipt'),
+    path('intevia/<uuid:org>/circles/create/', circle_birth.create, name='circle_birth'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/', organisation_pages.circle_page, name='circle_page'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/join/', circle_join.submit, name='circle_join'),
     path('intevia/<str:org>/offices/<str:office>/laws/<str:binding>/versions/<str:version_number>/adoption/',
          ilc_pages.adoption_act, name='office_adoption_act'),
     path('intevia/<str:org>/offices/<str:office>/ilc/<str:kind>/<str:key>/',

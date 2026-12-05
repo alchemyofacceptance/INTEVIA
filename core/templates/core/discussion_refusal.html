@@ -19,7 +19,7 @@
     <p class="next-action link-row">{% include 'core/components/button.html' with href=next_url label=action variant='secondary' only %}</p>
   {% endif %}
   {% if due_status %}<p>{{ due_status }}</p>{% endif %}
-  {% if help_text %}<p>{{ help_text }}</p>{% endif %}
+  {% if help_text %}<p>{{ help_text|short_label_in_notice }}</p>{% endif %}
 </div>
 {% if correctable %}
   {% if topic %}{% include "core/components/reply_form.html" %}{% else %}{% include "core/components/start_topic_form.html" %}{% endif %}

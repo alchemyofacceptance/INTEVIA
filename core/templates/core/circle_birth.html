@@ -1,0 +1,43 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Create Circle | INTEVIA{% endblock %}
+{% block content %}
+{% if organisation %}
+  {% url 'organisation_home' organisation.organism_uuid as back_url %}
+  {% record_breadcrumb "Create Circle" organisation.short_label back_url %}
+{% else %}
+  {% url 'f0-organisation' as back_url %}
+{% endif %}
+<h1 class="record-heading page-title">Create Circle</h1>
+{% if command %}
+<form class="discussion-form field-stack" method="post" action="{% url 'circle_birth' organisation.organism_uuid %}" novalidate data-circle-birth{% if not parts %} data-suggest-short-label{% endif %}>
+  {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
+{% else %}
+<div class="field-stack">
+{% endif %}
+  {% if parts %}
+    <div class="notice refusal" role="alert" tabindex="-1" autofocus>
+      <p>{{ parts.0|short_label_in_notice }} {{ parts.1 }}</p>
+      <p>{{ parts.2|short_label_in_notice }}</p>
+      <p>{{ parts.3 }}</p>
+      <p>{{ parts.4 }}</p>
+    </div>
+  {% endif %}
+  {% if fields %}
+    {% include 'core/components/field.html' with field=fields.name only %}
+    {% include 'core/components/field.html' with field=fields.short_label more="Use letters or digits, with single hyphens between parts. Choose a short label no other Circle in this organisation has used. It stays taken even if the Circle becomes dormant, is suspended or closes. Capitals make no difference. Accents do." only %}
+    {% include 'core/components/field.html' with field=fields.purpose more="Start with why: the need or hope that brings people together. Then say briefly what the Circle will do about it. One or two sentences is enough. For example: 'Newer members often feel unsure where to begin. We meet monthly to share practice and answer questions, so everyone finds their feet.'" only %}
+    {% if command %}<p>You’ll join the Circle and become its first Circle Coordinator.</p>{% endif %}
+  {% elif answers %}
+    <dl class="record-facts">
+      <dt>Circle name</dt><dd>{{ answers.name }}</dd>
+      <dt>Short label</dt><dd><span class="short-label">{{ answers.short_label }}</span></dd>
+      <dt>Purpose</dt><dd class="description-text">{{ answers.purpose }}</dd>
+    </dl>
+  {% endif %}
+  <div class="button-row">
+    {% if command %}{% include 'core/components/button.html' with type='submit' label='Create Circle' only %}{% endif %}
+    {% include 'core/components/button.html' with href=back_url variant='secondary' label='Back to organisation' only %}
+  </div>
+{% if command %}</form>{% else %}</div>{% endif %}
+{% endblock %}

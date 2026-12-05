@@ -17,14 +17,15 @@ from tests.test_uc1_record_names import form_generic, name_sources
 
 class CircleDescriptionTests(TransactionTestCase):
     def test_nonparticipant_reads_only_the_selected_birth_purpose(self):
+        """Only the selected Circle contributes its purpose to this member’s read."""
         owner, founder = ordinary_birth()
         reader = add_member(owner)
         scope = {"credential": reader.credential, "organism_uuid": owner.organism_id}
-        sibling = form_generic(owner, founder, "Welcome circle")
+        sibling = form_generic(owner, founder, "Welcome circle", short_label="Welcome")
         purpose = ("We survey the river and publish the results for members. " * 3).strip()
         circle = circle_commands.form(credential=founder.credential, organism_uuid=owner.organism_id,
                                       circle_uuid=uuid4(), kind="GENERIC", purpose=purpose,
-                                      name="River circle", request_uuid=uuid4())
+                                      name="River circle", short_label="River", request_uuid=uuid4())
         self.assertFalse(models.CircleParticipation.objects.filter(circle=circle, membership__identity=reader).exists(),
                          "This reader must have no place in the selected Circle.")
 
@@ -35,7 +36,7 @@ class CircleDescriptionTests(TransactionTestCase):
         page = navigation.member_navigation(**scope, circle_uuid=circle.circle_uuid)
         self.assertEqual(page["selected_circle"], {
             "circle_uuid": circle.circle_uuid, "kind": "GENERIC", "full_name": "River circle",
-            "short_label": "River circle", "description": {"source": "birth_purpose", "text": purpose}},
+            "short_label": "River", "description": {"source": "birth_purpose", "text": purpose}},
             "The selected Circle must return its complete stored purpose and source without birth attribution.")
         self.assertIn(sibling.circle_uuid, {row["circle_uuid"] for row in page["circles"]},
                       "The read must exercise a second visible Circle with a different purpose.")
@@ -69,6 +70,7 @@ class CircleDescriptionTests(TransactionTestCase):
                          "The installed Board introduction must reproduce the governed sentence and source.")
 
     def test_missing_and_later_birth_descriptions_are_empty(self):
+        """A Circle introduction appears only after its description is recorded."""
         owner, founder = ordinary_birth()
         circle = form_generic(owner, founder)
         scope = {"credential": founder.credential, "organism_uuid": owner.organism_id, "circle_uuid": circle.circle_uuid}
@@ -77,7 +79,7 @@ class CircleDescriptionTests(TransactionTestCase):
             return navigation.member_navigation(**scope)["selected_circle"]["description"]
 
         self.assertIsNone(description(), "A Circle with no stored birth description must have an empty Description.")
-        named = form_generic(owner, founder, "River group")
+        named = form_generic(owner, founder, "River group", short_label="River")
         scope["circle_uuid"] = named.circle_uuid
         row = models.CircleBirthDescription.objects.get(circle=named)
         cut = row.effective_at
@@ -90,10 +92,11 @@ class CircleDescriptionTests(TransactionTestCase):
                              "The stored introduction must become available at its exact recording time.")
 
     def test_unreachable_selections_refuse_before_name_or_purpose_lookup(self):
+        """An unreachable Circle reveals neither name nor purpose."""
         owner, founder = ordinary_birth()
         other, other_founder = ordinary_birth()
-        local = form_generic(owner, founder, "Local group")
-        foreign = form_generic(other, other_founder, "Foreign group")
+        local = form_generic(owner, founder, "Local group", short_label="Local")
+        foreign = form_generic(other, other_founder, "Foreign group", short_label="Foreign")
         reader = add_member(owner)
         scope = {"credential": reader.credential, "organism_uuid": owner.organism_id}
         self.assertEqual(navigation.member_navigation(**scope, circle_uuid=local.circle_uuid)["selected_circle"]["circle_uuid"],

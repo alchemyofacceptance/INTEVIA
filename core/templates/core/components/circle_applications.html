@@ -1,0 +1,87 @@
+{% url 'circle_join' organisation.organism_uuid circle.circle_uuid as submit_url %}
+{% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
+{% if parts %}
+<section class="record-section" aria-label="Request">
+  {% include 'core/components/circle_join_notice.html' with parts=parts retained=retained only %}
+  <div class="button-row">
+    {% if receipt == 'lost' or receipt == 'closed' %}
+      {% include 'core/components/button.html' with href=organisation_url label='Back to organisation' variant='secondary' only %}
+    {% elif receipt == 'answered' or receipt == 'cannot_admit' %}
+      {% include 'core/components/button.html' with href=circle_url|add:'#join-requests' label='Requests to join' variant='secondary' only %}
+    {% else %}
+      {% include 'core/components/button.html' with href=circle_url label='Back to Circle' variant='secondary' only %}
+    {% endif %}
+  </div>
+</section>
+{% else %}
+{% if receipt == 'WITHDRAWN' %}<p class="notice" role="status">You withdrew your request.</p>{% endif %}
+{% if applications.ask %}
+<section class="record-section" aria-labelledby="join-heading">
+  <h2 class="record-heading" id="join-heading">Join this Circle</h2>
+  <form class="card field-stack" novalidate method="post" action="{{ submit_url }}">
+    {% csrf_token %}<input type="hidden" name="command" value="{{ applications.ask }}">
+    {% if applications.correction %}
+      {% include 'core/components/circle_join_notice.html' with parts=applications.correction only %}
+    {% endif %}
+    {% include 'core/components/field.html' with field=applications.form.message more=applications.guidance only %}
+    <div class="button-row">{% include 'core/components/button.html' with type='submit' label='Ask to join' only %}</div>
+  </form>
+</section>
+{% endif %}
+{% for row in applications.pending %}
+<section class="record-section" aria-label="Your request">
+  <h2 class="record-heading">Your request</h2>
+  <div class="notice" role="status">
+    <p>You’ve asked to join. A Circle Coordinator will consider your request.</p>
+    {% if row.join_message %}<p class="description-text">Your message: {{ row.join_message }}</p>{% endif %}
+  </div>
+  <form class="button-row" method="post" action="{{ submit_url }}">
+    {% csrf_token %}<input type="hidden" name="command" value="{{ row.withdraw }}">
+    {% include 'core/components/button.html' with type='submit' variant='secondary' label='Withdraw request' only %}
+  </form>
+</section>
+{% endfor %}
+{% if applications.history %}
+<section class="record-section" aria-labelledby="your-requests">
+  <h2 class="record-heading" id="your-requests">Your requests</h2>
+  {% for row in applications.history %}
+  <details class="card">
+    <summary>{% if row.answer == 'ACCEPT' %}Accepted{% else %}Declined{% endif %} · {% include 'core/components/office_time.html' with stamp=row.answered_at only %}</summary>
+    {% if row.join_message %}<p class="description-text">Your message: {{ row.join_message }}</p>{% else %}<p>No message supplied.</p>{% endif %}
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+{% if applications.office %}
+<section class="record-section" aria-labelledby="join-requests">
+  <h2 class="record-heading" id="join-requests">Requests to join</h2>
+  {% if receipt == 'ACCEPT' %}<p class="notice" role="status">You accepted the request.</p>
+  {% elif receipt == 'DECLINE' %}<p class="notice" role="status">You declined the request.</p>{% endif %}
+  {% for row in applications.waiting %}
+  <article class="card" aria-labelledby="applicant-{{ forloop.counter }}">
+    <p class="description-text" id="applicant-{{ forloop.counter }}"><strong>{{ row.name }}</strong> · asked {% include 'core/components/office_time.html' with stamp=row.recorded_at only %}</p>
+    {% if row.join_message %}<p class="description-text">{{ row.join_message }}</p>{% else %}<p>No message supplied.</p>{% endif %}
+    {% if row.accept %}
+    <form class="button-row" method="post" action="{{ submit_url }}" aria-labelledby="applicant-{{ forloop.counter }}">
+      {% csrf_token %}
+      <button class="button command primary" type="submit" name="command" value="{{ row.accept }}">Accept</button>
+      <button class="button secondary" type="submit" name="command" value="{{ row.decline }}">Decline</button>
+    </form>
+    {% endif %}
+  </article>
+  {% empty %}<p>No requests are waiting.</p>{% endfor %}
+  {% if applications.answered %}
+  <details>
+    <summary>Answered requests</summary>
+    {% for row in applications.answered %}
+    <article class="card">
+      <p class="description-text"><strong>{{ row.name }}</strong> · {% if row.answer == 'ACCEPT' %}Accepted{% else %}Declined{% endif %}</p>
+      <p>Asked {% include 'core/components/office_time.html' with stamp=row.recorded_at only %}</p>
+      {% if row.join_message %}<p class="description-text">{{ row.join_message }}</p>{% else %}<p>No message supplied.</p>{% endif %}
+    </article>
+    {% endfor %}
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}

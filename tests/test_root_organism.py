@@ -194,51 +194,83 @@ class RootOrganismTests(TransactionTestCase):
         self.assertEqual(lo.founder_identity_id,g.founder_id)
         self.guards()
 
-    def test_ten_root_circles_use_governed_birth(self):
-        """R-03: actual SE election and ten ordinary qualified births; no root fixture or grant."""
+    def test_fresh_root_inventory_is_held(self):
+        """R-03: a fresh root request refuses before any write, even with a valid election."""
+        from django.test import override_settings
         from src.intevia.services import root_circles, circle_commands
         from src.intevia.services.organism_entitlement_service import check_allowance
-        lo=self.successful(support.command());g=models.RootGenesis.objects.get(organism_uuid=lo.organism_id)
-        args=dict(credential=g.founder.credential,organism_uuid=lo.organism_id,request_uuid=uuid4())
-        with transaction.atomic(), self.assertRaisesRegex(circle_commands.CircleAccessRefused, "outside an existing transaction"):
+
+        lo = self.successful(support.command())
+        founder = models.RootGenesis.objects.get(organism_uuid=lo.organism_id).founder
+        args = dict(credential=founder.credential, organism_uuid=lo.organism_id, request_uuid=uuid4())
+        with transaction.atomic(), self.assertRaisesRegex(
+            circle_commands.CircleAccessRefused, "outside an existing transaction",
+            msg="The inventory must still own its transaction.",
+        ):
             root_circles.birth_inventory(**args)
-        with self.assertRaisesRegex(circle_commands.CircleAccessRefused,'Birthing'):
-            root_circles.birth_inventory(**args)
-        error,result=_attempt(lambda:support.prepare_root_beta(lo,g.founder))
-        self.assertIsNone(error,'Actual root Birthing and SE election must complete; failure type: '+type(error).__name__)
-        self.assertIsNotNone(result.entitlement_uuid,'The real beta election must compose its own grant.')
-        self.assertEqual(check_allowance(lo.organism_id, 'circles', 10, fixtures.database_now()).status, 'within')
-        before=models.ContextualRoleAssignment.objects.count();original=circle_commands.form;reached=[]
-        def bad_third(**kwargs):
-            reached.append(kwargs['name'])
-            if len(reached)==3:kwargs['name']=''
-            return original(**kwargs)
-        with patch.object(circle_commands,'form',side_effect=bad_third):
-            error,_=_attempt(lambda:root_circles.birth_inventory(**args))
-        self.assertEqual(reached, [name for name, _ in root_circles.INVENTORY[:3]],
-                         'The first two births must succeed before the third form call refuses.')
-        self.assertIsInstance(error,ValueError,'A blank third Circle name must refuse.')
-        self.assertFalse(models.Circle.objects.filter(parent_organism=lo).exists(),'Both earlier births must roll back with the last refusal.')
-        self.assertFalse(models.CircleBirthDescription.objects.exists())
-        self.assertFalse(models.RootCircleBatch.objects.exists())
-        self.assertEqual(models.ContextualRoleAssignment.objects.count(),before)
-        error,batch=_attempt(lambda:root_circles.birth_inventory(**args))
-        self.assertIsNone(error,'Ten Circles must complete through actual birth; failure type: '+type(error).__name__)
-        self.assertEqual(len(batch.circles),10)
-        self.assertEqual(root_circles.birth_inventory(**args).pk,batch.pk,'Exact replay must not create more Circles.')
-        descriptions=models.CircleBirthDescription.objects.filter(circle__parent_organism=lo).select_related('circle')
-        self.assertEqual({(d.name,d.purpose) for d in descriptions},set(root_circles.INVENTORY))
-        self.assertEqual(models.Circle.objects.filter(parent_organism=lo).count(),10)
-        for d in descriptions:
-            self.assertEqual((d.circle.kind,self.fold('core_circle',d.circle_id)),('GENERIC','ACTIVE'))
-            with connection.cursor() as cursor:
-                now=fixtures.database_now()
-                cursor.execute('SELECT person FROM public.circle_holders(%s,%s,%s)',[d.circle_id,now,now])
-                self.assertEqual(cursor.fetchall(),[(g.founder_id,)],'Each actual Circle needs its founder as qualified Coordinator.')
-            self.assertEqual(models.CircleParticipation.objects.get(circle=d.circle).membership.identity_id,g.founder_id)
-        self.assertFalse(descriptions.filter(name='INTEVIA Community').exists())
-        self.assertFalse(models.Circle.objects.filter(parent_organism=lo,kind__in=('GOVERNANCE','OPERATIONS','FINANCE')).exists())
+        expected = (
+            "INTEVIA's own Circles can't be set up yet. Two of them, Finance and Operations, "
+            "need the special Circle route, which is still being built. Nothing was recorded. "
+            "Set up INTEVIA's Circles once that route is in place."
+        )
+        tables = (models.Circle, models.CircleStateEvent, models.CircleBirthDescription,
+                  models.CircleParticipation, models.ContextualRoleAssignment, models.RootCircleBatch)
+        attempts = []
+
+        def observe(execute, sql, params, many, context):
+            action = str(sql).lstrip().split(None, 1)[0].upper()
+            if action in {"INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE"}:
+                attempts.append(action)
+            return execute(sql, params, many, context)
+
+        for address in ("", "root-help@example.invalid"):
+            if address:
+                support.prepare_root_beta(lo, founder)
+                self.assertEqual(check_allowance(lo.organism_id, "circles", 10, fixtures.database_now()).status,
+                                 "within", "The second refusal must be independent of capacity.")
+            before = tuple(table.objects.count() for table in tables)
+            with override_settings(INTEVIA_SUPPORT_ADDRESS=address), connection.execute_wrapper(observe):
+                with self.assertRaises(circle_commands.CircleAccessRefused,
+                                       msg="A fresh root inventory must wait.") as denied:
+                    root_circles.birth_inventory(**args)
+            help_line = " If you need help, contact INTEVIA Support at root-help@example.invalid." if address else ""
+            self.assertEqual(str(denied.exception), expected + help_line,
+                             "Explain the hold and offer only the configured support route.")
+            self.assertEqual(attempts, [], "Even a subsequently rolled-back write is too early.")
+            self.assertEqual(tuple(table.objects.count() for table in tables), before,
+                             "No birth, office, place, description or receipt may be added.")
         self.guards()
+
+    def test_historical_root_inventory_replays_without_new_birth(self):
+        """R-03H: only the original key replays the unchanged pre-upgrade inventory receipt."""
+        from src.intevia.services import root_circles, circle_commands
+
+        lo = self.successful(support.command())
+        founder = models.RootGenesis.objects.get(organism_uuid=lo.organism_id).founder
+        support.prepare_root_beta(lo, founder)
+        snapshot = support.prior_inventory(self, lo, founder)
+        args = dict(credential=founder.credential, organism_uuid=lo.organism_id)
+        tables = (models.Circle, models.CircleStateEvent, models.CircleBirthDescription,
+                  models.CircleParticipation, models.ContextualRoleAssignment, models.RootCircleBatch)
+        before = tuple(table.objects.count() for table in tables)
+        batch = root_circles.birth_inventory(**args, request_uuid=snapshot["batch_uuid"])
+        self.assertEqual((batch.pk, batch.circles), (snapshot[batch._meta.pk.attname], snapshot["circles"]),
+                         "The founder must recover the same receipt and ordered inventory.")
+        with self.assertRaisesRegex(circle_commands.CircleAccessRefused, "already recorded",
+                                    msg="A different key must not recover this receipt."):
+            root_circles.birth_inventory(**args, request_uuid=uuid4())
+        self.assertEqual(models.RootCircleBatch.objects.values().get(living_organism=lo), snapshot,
+                         "Reading and replay must preserve every recorded field.")
+        self.assertEqual(tuple(table.objects.count() for table in tables), before,
+                         "Replay must not repeat any part of the birth.")
+        descriptions = models.CircleBirthDescription.objects.filter(circle__parent_organism=lo)
+        self.assertEqual(set(descriptions.values_list("name", "purpose")), set(root_circles.INVENTORY),
+                         "Preserve the historical names and purposes.")
+        self.assertFalse(descriptions.filter(short_label__isnull=False).exists(),
+                         "Replay must never confirm a short label on someone's behalf.")
+        self.guards()
+
+    test_historical_root_inventory_replays_without_new_birth.ISOLATION_FULL_CAPTURE = True
 
     def test_publication_requires_declaration_and_exact_authorship(self):
         """R-04 PARTIAL: explicit declaration and closed missing-interface boundary, not a publication pass."""

@@ -17,6 +17,7 @@ from tests.test_c500_followups import case_at_result, receipts
 from tests.test_c500_joint_settlement import approvals
 from tests.test_c500_mandates import read_mandate
 from tests.test_c500_policy_settlement import settle
+from tests.test_c500_signature import board_before_release
 from tests.test_policy_revision_pages import SECOND_TEXT, board_result
 from tests.test_uc1_office_page import signed_in
 from tests.test_uc2_pages import FIXTURE_HASHERS
@@ -85,8 +86,8 @@ class ReleaseBoundaryTests(TransactionTestCase):
                          "A settings decision must leave the payment approvals and Library versions unchanged.")
 
     def test_historic_publication_receipt_reopens_on_its_original_result(self):
-        migrate_to_target_with_restore(self, ("core", "0141_vote_result_incident"))
-        owner, writer, _, _, _, url, result = board_result(self, publication=True)
+        prepared = board_before_release(self)
+        owner, writer, _, _, _, url, result = board_result(self, publication=True, prepared_board=prepared)
         coords = resolve(url).kwargs
         scope = dict(credential=writer.credential, organism_uuid=owner.organism_id,
                      circle_uuid=coords["circle"], thread_uuid=coords["thread"])
@@ -106,8 +107,8 @@ class ReleaseBoundaryTests(TransactionTestCase):
 
     def old_revision_request(self):
         """Issue the authentic saved form on the predecessor while its cited Policy still governs."""
-        migrate_to_target_with_restore(self, ("core", "0141_vote_result_incident"))
-        owner, writer, first, binding, reference, payment_url, result = board_result(self)
+        prepared = board_before_release(self)
+        owner, writer, first, binding, reference, payment_url, result = board_result(self, prepared_board=prepared)
         org = owner.organism_id
         client = signed_in(writer)
         url = reverse("policy_revise", args=(org, binding, 1))
@@ -148,8 +149,8 @@ class ReleaseBoundaryTests(TransactionTestCase):
                          "Opening a historic receipt or retrying with different words should preserve exactly the two saved versions.")
 
     def test_pre_release_personal_payment_keeps_its_own_voted_wording(self):
-        migrate_to_target_with_restore(self, ("core", "0141_vote_result_incident"))
-        writer, proposer, parent, split = divided.parts(self, put_parent_forward=False)
+        prepared = board_before_release(self)
+        writer, proposer, parent, split = divided.parts(self, put_parent_forward=False, prepared_board=prepared)
         source = parent | {"thread_uuid": split["payment_child"], "credential": proposer.credential}
         words = "Approve £79 for the community room door repair."
         child = independent_suggestions.suggest(**source, version=divided.detail(source)["version"],

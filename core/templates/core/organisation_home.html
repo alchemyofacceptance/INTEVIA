@@ -7,9 +7,13 @@
   <h2 class="record-heading" id="circle-list-heading">Circles</h2>
   {% if circles %}<ul class="circle-list">
     {% for item in circles %}<li><a href="{% url 'circle_page' organisation.organism_uuid item.circle_uuid %}">
-      <span><strong>{{ item.short_label }}</strong><small>{{ item.kind|circle_kind_label }}</small></span><span aria-hidden="true">›</span>
+      <span><strong class="short-label">{{ item.short_label }}</strong><small>{{ item.kind|circle_kind_label }}</small></span><span aria-hidden="true">›</span>
     </a></li>{% endfor %}
   </ul>{% else %}<p>No Circles are available to you here.</p>{% endif %}
+  {% if show_circle_birth %}
+    {% url 'circle_birth' organisation.organism_uuid as birth_url %}
+    <p class="link-row">{% include 'core/components/button.html' with href=birth_url label='Create Circle' only %}</p>
+  {% endif %}
 </section>
 <section class="record-section" aria-labelledby="laws-heading">
   <h2 class="record-heading" id="laws-heading">Laws</h2>

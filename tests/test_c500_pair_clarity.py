@@ -13,12 +13,15 @@ from tests import cq_authority_support as boards
 from tests.test_cq_clarity import elapsed_clarity
 
 
-def initiated(case, *, clarity):
+def initiated(case, *, clarity, prepared_board=None):
     with patch(
         "tests.test_policy_revision_pages.activate_trustees",
         side_effect=lambda scope, board: activate_trustees(scope, board, clarity=clarity),
     ):
-        signature, scope, opening = payment(case)
+        if prepared_board is None:
+            signature, scope, opening = payment(case)
+        else:
+            signature, scope, opening = payment(case, prepared_board=prepared_board)
     bundles.form(payment_opening=opening,**signature)
     cq.put_forward(**scope,request_uuid=uuid4(),version_uuid=opening,attachment=read_mandate(scope))
     return signature,scope

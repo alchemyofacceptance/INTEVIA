@@ -15,8 +15,9 @@ from core.models import Identity
 from core.ui import DOMAINS, participation
 
 PAGES = {
-    "explore": ("Explore", "Explore the spaces open to you", "Organisation browsing arrives with peek 1; the wider domains arrive with peek 6."),
-    "organisation": ("INTEVIA", "INTEVIA", "Organisation screens arrive with peek 1. Public domain journeys arrive with their later website slices."),
+    "explore": ("Explore", "Explore the spaces open to you", "You can see which events are available to you."),
+    "organisation": ("Organisation", "Organisation", ("There's no organisation to open with this account. "
+                      "You can see which events are available to you.")),
     "history": ("History", "Your record history", "The combined history view arrives in a later website slice. For now, open an Event to read the registration or attendance history available to you. Visitor access to public-marked records arrives with the privacy slice; this page grants no new access."),
 }
 
@@ -25,8 +26,17 @@ PAGES = {
 def placeholder(request, section):
     if section not in PAGES:
         raise Http404
+    return landing_page(request, section)
+
+
+def landing_page(request, section):
     title, heading, message = PAGES[section]
-    return render(request,"core/ui_placeholder.html",{"title":title,"heading":heading,"message":message,"section":section})
+    discovery = section in ("organisation", "explore")
+    if discovery and not request.user.is_authenticated:
+        message = "Sign in to see the organisations and events available to you."
+    return render(request, "core/ui_placeholder.html", {
+        "title": title, "heading": heading, "message": message, "section": section, "discovery": discovery,
+    })
 
 def is_prefetch(request):
     # Either purpose header can mark a speculative request, including prefetch;prerender.

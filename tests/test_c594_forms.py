@@ -66,23 +66,25 @@ class FilmFormTests(SimpleTestCase):
                 self.assertIn(expected, html, f"Rendering {len(keys)} Policy fields should give {key} its labelled textarea. Expected {expected!r} was absent.")
 
     def test_contributor_layout(self):
-        """Both forms group their Contributors heading and author list and use the shared zero grid gap, margin reset and 24/8/32px steps."""
+        """Both Policy forms keep the Contributors heading and list 8px apart within the shared 32px stack."""
         for template, data in (("bundle_edit", {"policy": True}), ("policy_suggestion", {"selected": True})):
             page = Markup(self.form(template, dict(data, authors=[{"name":"Mira Alder"}])))
-            form, = page.select("form", classes=["discussion-form", "contributors-form"])
-            children = [n for n in page.nodes if n["parents"] and n["parents"][-1] is form]
+            form, = page.select("form", classes=["discussion-form", "field-stack", "contributors-form"])
+            heading, = page.select("h2", within=form, classes=["contributors-heading"])
+            group = heading["parents"][-1]
+            self.assertIs(group["parents"][-1], form, f"Opening {template} should put Contributors in the form grid.")
+            self.assertIn("field", group["attrs"].get("class", "").split(),
+                          f"Opening {template} should keep the heading and authors in one field.")
+            children = [n for n in page.nodes if n["parents"] and n["parents"][-1] is group]
             order = [(n["tag"], n["text"].strip()) for n in children if n["tag"] in ("h2", "ul")]
             self.assertEqual(order, [("h2","Contributors"),("ul","Mira Alder")], f"Opening {template} should show the heading then the contributor list. Got {order}.")
-            heading, = page.select("h2", within=form)
-            self.assertIn("contributors-heading", heading["attrs"]["class"].split(), f"Opening {template} should style the Contributors heading. Got {heading['attrs']}.")
         css = (Path(settings.BASE_DIR) / "core/static/core/f0.css").read_text(encoding="utf-8")
-        child = ":where(:not(input[type=hidden]))"
         for selector, name, size in (
-            (".discussion-form.contributors-form", "row-gap", "0"),
-            (".contributors-form>"+child, "margin-block", "0"),
-            (".contributors-form>"+child+"~"+child, "margin-block-start", "32px"),
-            (".contributors-form>"+child+"~.contributors-heading", "margin-block-start", "24px"),
-            (".contributors-form>.contributors-heading+ul", "margin-block-start", "8px"),
+            (".field-stack", "gap", "32px"),
+            (".field-stack>.field", "gap", "8px"),
+            (".field-stack>.field", "margin", "0"),
+            (".field-stack>.field>*", "margin", "0"),
+            (".field-stack>fieldset>.field-stack", "padding-block-start", "8px"),
         ):
             actual = declarations(css, selector).get(name)
             self.assertEqual(actual, size, f"Reading {selector} should give {name} {size}. Got {actual!r}.")
@@ -95,7 +97,7 @@ class FilmFormTests(SimpleTestCase):
             self.assertIn(expected, html, f"Rendering {template} should keep the declaration text in its checkbox label. Expected {expected!r} was absent.")
 
         css = (Path(settings.BASE_DIR) / "core/static/core/f0.css").read_text(encoding="utf-8")
-        actual = declarations(css, ".contributors-form .policy-declaration label").get("min-block-size")
+        actual = declarations(css, ".field-stack .policy-declaration label").get("min-block-size")
         self.assertEqual(actual, "44px", f"Rendering either declaration should give its label a 44px touch target. Got {actual!r}.")
 
     def test_terminal_card_command(self):
@@ -115,14 +117,25 @@ class FilmFormTests(SimpleTestCase):
         self.assertEqual(actual, "2px", f"Reading both section successors should find their 2px heading correction. Got {actual!r}.")
 
     def test_card_command_before_help(self):
-        """A non-CARE card or notice keeps 20px margins for its middle command row and trims the paragraphs above and below it."""
+        """A command between prose in a non-CARE card or notice keeps a 20px inset on each side."""
         css = (Path(settings.BASE_DIR) / "core/static/core/f0.css").read_text(encoding="utf-8")
-        root = ":is(.card,.notice):not(.care)>"
-        row = ":is(.link-row,.button-row,.discussion-actions)"
+        root = ":is(main,.record-section,.card,.notice,.panel,article,section):not(.care)>"
+        before = root + ":is(p,h1,h2,h3,.post-text,.office-clause):not(:has(>.button))"
+        row = ":is(.link-row,.button-row,.discussion-actions,.clarity-responses,form:not(.discussion-form,.panel))"
+        command = before + "+" + row + ":has(>.button,>form>.button)"
+        after = ":is(p,h2,h3,.office-clause)"
+        middle = command + ":has(+" + after + "):not(:has(+*>.button))"
+        above = (before + ":has(+" + row + ">.button,+.clarity-responses>form>.button)"
+                 + ":has(+*+" + after + "):not(:has(+*+*>.button))")
+        below = command + "+" + after + ":not(:has(>.button))"
         for selector, name, expected in (
-            (root+row+":has(>.button):has(+p)", "margin-block", "20px"),
-            (root+"p:has(+"+row+">.button):has(+*+p)", "margin-block-end", "0"),
-            (root+row+":has(>.button)+p", "margin-block-start", "0"),
+            (":root", "--action-text-gap", "20px"),
+            (middle, "padding-block", "var(--action-text-gap)"),
+            (middle, "margin-block", "0"),
+            (above, "margin-block-end", "0"),
+            (above, "text-box-trim", "trim-end"),
+            (below, "margin-block-start", "0"),
+            (below, "text-box-trim", "trim-start"),
         ):
             actual = declarations(css, selector).get(name)
             self.assertEqual(actual, expected, f"Reading {selector} around a middle command should give {name} {expected}. Got {actual!r}.")
@@ -144,8 +157,11 @@ class FilmFormTests(SimpleTestCase):
                 page = Markup(self.form("bundle_edit", dict(independent=independent, policy=policy, error="Check the wording.")))
                 actual = [n["text"].strip() for tag in ("title", "h1") for n in page.select(tag)]
                 self.assertEqual(actual, [heading + " | INTEVIA", heading], f"Opening {heading} should name the exact edit in the tab and heading. Got {actual}.")
-                alerts = [n["text"] for n in page.select("p", classes=("notice", "refusal"), role="alert")]
-                self.assertEqual(alerts, ["Check the wording."], f"Reading {heading} after refusal should announce the error. Got {alerts}.")
+                alerts = page.select("div", classes=("notice", "refusal"), role="alert")
+                self.assertEqual(len(alerts), 1, f"{heading} should announce one correction card. Found {len(alerts)}.")
+                paragraphs = [node["text"].strip() for node in page.select("p", within=alerts[0])]
+                self.assertEqual(paragraphs.count("Check the wording."), 1,
+                                 f"{heading} should announce the exact error once inside the alert. Got {paragraphs!r}.")
 
     def test_proposal_labels_and_return_command(self):
         """Both proposal variants retain accessible clause names and group Go back after the other commands."""
@@ -168,16 +184,22 @@ class FilmFormTests(SimpleTestCase):
     def test_payment_editor_uses_the_form_gap(self):
         """Reply, opening and payment editors use the discussion form with a 32px grid and zero field and command margins."""
         page = Markup(self.form("bundle_edit", {"back": "/", "policy": False}))
-        forms = page.select("form", classes=["discussion-form"])
+        forms = page.select("form", classes=["discussion-form", "field-stack"])
         self.assertEqual(len(forms), 1, f"Opening the payment editor should select its measured layout. Got {len(forms)} forms.")
         org, circle, thread = uuid4(), uuid4(), uuid4()
         for template, context in (("discussion_edit", {"edit": {"save_url": "/save/", "cancel_url": "/"}}),
                                   ("components/reply_form", {"board_org": org, "board_circle": circle, "topic": {"thread_uuid": thread}})):
-            form, = Markup(self.form(template, context)).select("form", classes=["discussion-form"])
+            form, = Markup(self.form(template, context)).select("form", classes=["discussion-form", "field-stack"])
             self.assertNotIn("contributors-form", form["attrs"]["class"].split(), f"Opening {template} should use the ordinary 32px discussion grid. Got {form['attrs']}.")
         css = (Path(settings.BASE_DIR) / "core/static/core/f0.css").read_text(encoding="utf-8")
-        expected = ".discussion-form:not(.contributors-form)>:is(label,.discussion-actions){margin-block:0}"
-        self.assertIn(expected, css, "Reading the compiled payment layout should find zero extra margins on the field and commands; rule missing.")
+        for selector, prop, expected in (
+            (".field-stack", "gap", "32px"),
+            (".field-stack>.field", "margin", "0"),
+            (".field-stack>.field>*", "margin", "0"),
+            (".field-stack>.discussion-actions", "margin-block", "0"),
+        ):
+            self.assertEqual(declarations(css, selector).get(prop), expected,
+                             f"The payment editor needs {prop} of {expected} on {selector}.")
 
     def test_discard_confirmation_keeps_only_the_two_wording_choices(self):
         """Both proposal variants group Keep editing and Discard changes in one shared button row, omit Go back there and retain it in the chooser."""

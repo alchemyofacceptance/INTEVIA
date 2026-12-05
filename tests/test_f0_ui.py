@@ -115,8 +115,22 @@ class F0PresentationTests(SimpleTestCase):
             mains=markup.select("main",id="main-content")
             self.assertEqual(len(mains),1,"The destination must retain its main content region.")
             self.assertTrue(markup.select("a",within=mains[0],classes=() if route == "f0-you" else ("button",),href=reverse("event-list")),"The signed-in page must offer an Events action in its content, not only in the domain bar.")
-        # TEMPORARY F0-TEMP-02: VC retires this prose assertion when website slice 1 lands.
-        self.assertContains(self.client.get(reverse("f0-organisation")),"Join or found an organisation",msg_prefix="A learner needs to know organisations will be available.")
+        for route in ("f0-organisation", "f0-explore"):
+            landing = self.client.get(reverse(route))
+            page = Markup(landing.content.decode())
+            main = page.select("main", id="main-content")[0]
+            expected = "You can see which events are available to you."
+            if route == "f0-organisation":
+                expected = "There's no organisation to open with this account. " + expected
+                self.assertEqual([h["text"] for h in page.select("h1", within=main)], ["Organisation"],
+                                 "The empty Organisation page must identify the destination.")
+            self.assertIn(expected, main["text"], "Give the signed-in reader the correct Events guidance.")
+            self.assertNotIn("peek 1", main["text"], "Do not expose internal delivery stages.")
+            with patch("django.contrib.auth.middleware.get_user",return_value=AnonymousUser()):
+                visitor = self.client.get(reverse(route))
+                self.assertContains(visitor, "Sign in to see the organisations and events available to you.",
+                                    count=1, msg_prefix="Give one sign-in invitation on each public landing.")
+                self.assertNotContains(visitor, "peek 1", msg_prefix="Public readers need no delivery stage.")
         self.assertContains(self.client.get(reverse("f0-you")),"Confirm sign out",msg_prefix="Sign-out confirmation must be available without JavaScript.")
         self.identity.access_state="restricted"
         response=self.client.get(reverse("restricted"))
@@ -694,3 +708,161 @@ class CareReplyLinkStyleTests(SimpleTestCase):
         """A CARE row before help retains its ink adjustment, leaving terminal rows to the general card rule."""
         css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         self.assertIn(".notice.care .link-row:has(>.button):not(:last-child){margin-block-start:1.3125rem}", css)
+
+
+class CircleReasonPresentationTests(SimpleTestCase):
+    def fragment(self, **changes):
+        from core.circle_join import _GUIDANCE, AskForm
+
+        context = {
+            "organisation": {"organism_uuid": "11111111-1111-4111-8111-111111111111"},
+            "circle": {"circle_uuid": "22222222-2222-4222-8222-222222222222"},
+            "organisation_url": "/organisation/",
+            "applications": {"ask": "fixture", "form": AskForm(), "guidance": _GUIDANCE},
+        }
+        return render_to_string("core/components/circle_applications.html", context | changes,
+                                request=RequestFactory().get("/"))
+
+    def test_reason_help(self):
+        """JR01: the required question explains its audience before the folded retention and phone advice."""
+        tree = Markup(self.fragment())
+        area, = tree.select("textarea", name="message")
+        label, = tree.select("label", **{"for": area["attrs"]["id"]})
+        self.assertEqual(label["text"].strip(), "Why do you want to join this Circle?", "Ask the ruled question.")
+        shown, = tree.select("p", id=area["attrs"]["aria-describedby"])
+        self.assertFalse(any(p["tag"] == "details" for p in shown["parents"]), "Show readers before expansion.")
+        self.assertIn("You and this Circle’s Coordinators can read your reason, including future Coordinators.",
+                      shown["text"], "State the audience beside the question.")
+        details, = tree.select("details", classes=("field-guidance",))
+        self.assertNotIn("open", details["attrs"], "Keep the longer advice folded initially.")
+        for line in (
+            "Read more",
+            "After a decision, only you and this Circle’s Coordinators, including future Coordinators, can read your reason.",
+            "If you withdraw, your reason stays in the record but no one is shown it.",
+            "On a phone, you can tap the microphone on your keyboard and speak your reason.",
+        ):
+            self.assertIn(line, details["text"], "Read more must carry the agreed reader and retention guidance.")
+
+    def test_return_label(self):
+        """JR02: the Circle return follows the last section independently of the notice’s own return."""
+        from tests.test_uc1_organisation_pages import (
+            OrganisationPresentationTests,
+            member_url,
+        )
+
+        self.assertFalse(Markup(self.fragment()).select("a", href="/organisation/"),
+                         "The normal requests panel must not own the page return.")
+        notice = Markup(self.fragment(parts=("a", "b", "c", "d", "e"), receipt="closed"))
+        self.assertEqual([n["text"].strip() for n in notice.select("a", href="/organisation/")],
+                         ["Back to organisation"], "Keep the closed notice’s own return.")
+        fixture = OrganisationPresentationTests()
+        fixture.setUp()
+        destination = member_url(fixture.owner["organism_uuid"])
+        for detail in (None, {"state": "ACTIVE", "deadline": None}):
+            tree = Markup(fixture.read(detail=detail).content.decode())
+            main, = tree.select("main")
+            buttons = tree.select("a", within=main, href=destination, classes=("button", "secondary"))
+            self.assertEqual([b["text"].strip() for b in buttons], ["Back to organisation"],
+                             "Even without a requests panel the page needs one secondary return.")
+            sections = tree.select("section", within=main)
+            self.assertGreater(tree.nodes.index(buttons[0]), tree.nodes.index(sections[-1]),
+                               "The return belongs after the final section, including Operating status.")
+
+    def measure(self, probe):
+        browser = installed_browser()
+        self.assertTrue(browser, "Set CHROME_BIN to a Chromium browser to measure the rendered form.")
+        sheet = Path(finders.find("core/f0.css")).resolve().as_uri()
+        script = Path(finders.find("core/f0.js")).resolve().as_uri()
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory, "form.html")
+            target.write_text(
+                '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="' + sheet + '">'
+                + self.fragment() + '<pre id="observed"></pre><script src="' + script + '"></script>'
+                + '<script>const field = document.querySelector("textarea");'
+                + 'document.querySelector("#observed").textContent = JSON.stringify((() => {'
+                + probe + '})());</script>', encoding="utf-8",
+            )
+            args = [browser, "--headless", "--disable-gpu", "--disable-extensions", "--no-first-run",
+                    "--window-size=390,844", "--dump-dom", f"--user-data-dir={Path(directory, 'profile')}"]
+            if hasattr(os, "getuid") and os.getuid() == 0:
+                args.append("--no-sandbox")
+            result = subprocess.run([*args, target.as_uri()], check=True, capture_output=True, timeout=25)
+        observed = re.search(rb'<pre id="observed">([^<]+)</pre>', result.stdout)
+        self.assertIsNotNone(observed, "The browser must return a measurement from the real form.")
+        return json.loads(observed[1])
+
+    def test_live_reason_count(self):
+        """JR03: editing the reason updates the trimmed character count and reveals the approaching maximum."""
+        counts = self.measure(r"""
+            const counter = field.nextElementSibling;
+            const samples = [counter.textContent];
+            for (const value of ["  🌱\nx\t", "x".repeat(899), "x".repeat(900), "x".repeat(1000), ""]) {
+                field.value = value;
+                field.dispatchEvent(new Event("input", {bubbles:true}));
+                samples.push(counter.textContent);
+            }
+            return samples;
+        """)
+        self.assertEqual(counts, [
+            "0 of at least 180 characters", "3 of at least 180 characters", "899 of at least 180 characters",
+            "900 of at least 180 characters (maximum 999)", "1000 of at least 180 characters (maximum 999)",
+            "0 of at least 180 characters",
+        ], "Count Unicode characters on each edit, including paste and removal.")
+
+    def test_last_row_gap(self):
+        """JR04: the Ask row starts one 32 px gap below the field whether its guidance is folded or open."""
+        gaps = self.measure("""
+            const block = field.closest(".field");
+            const row = block.nextElementSibling;
+            return [false, true].map(open => {
+                block.querySelector("details").open = open;
+                return row.getBoundingClientRect().top - block.getBoundingClientRect().bottom;
+            });
+        """)
+        for gap in gaps:
+            self.assertAlmostEqual(gap, 32, delta=1, msg="The last card action must not add a second margin.")
+
+
+class CircleActivityPresentationTests(SimpleTestCase):
+    def test_month_disclosures(self):
+        """MR01: only the latest month opens and earlier years enclose their own collapsed months."""
+        from datetime import date
+
+        years = [
+            {"year": "2027", "months": [
+                {"month": date(2027, 2, 1), "size": 5, "answered": 3, "has_votes": True},
+                {"month": date(2027, 1, 1), "size": 4, "answered": 0, "has_votes": False},
+            ]},
+            {"year": "2026", "months": [{"month": date(2026, 12, 1), "size": 1, "answered": 0, "has_votes": True}]},
+        ]
+        tree = Markup(render_to_string("core/components/circle_activity.html",
+                                      {"activity": {"years": years}}))
+        panels = tree.select("details")
+        labels = [s["text"].strip() for s in tree.select("summary")]
+        self.assertEqual(labels, ["February 2027 · 5 members", "January 2027 · 4 members",
+                                  "2026", "December 2026 · 1 member"],
+                         "Keep month sizes visible at the right level, newest first.")
+        self.assertEqual(["open" in panel["attrs"] for panel in panels], [True, False, False, False],
+                         "Only the current month starts open.")
+        self.assertIs(panels[-1]["parents"][-1], panels[-2], "The previous year must own its months.")
+        facts = [dd["text"].strip() for dd in tree.select("dd", within=panels[0])]
+        self.assertEqual(facts, [
+            "3 of 5 members", "We can't yet show this. Events are not yet linked to Circles.",
+            "We can't yet show this. Completed work is not yet recorded.",
+        ], "Keep the two unavailable sources distinct from a measured share.")
+
+    def test_no_vote_and_no_answers(self):
+        """MR02: an empty voting month is distinct from a closed vote with no respondents."""
+        from datetime import date
+
+        rows = [
+            {"month": date(2027, 2, 1), "size": 5, "answered": 0, "has_votes": False},
+            {"month": date(2027, 1, 1), "size": 5, "answered": 0, "has_votes": True},
+            {"month": date(2026, 12, 1), "size": 0, "answered": 0, "has_votes": False},
+        ]
+        years = [{"year": "2027", "months": rows[:2]}, {"year": "2026", "months": rows[2:]}]
+        tree = Markup(render_to_string("core/components/circle_activity.html", {"activity": {"years": years}}))
+        facts = [dd["text"].strip() for dd in tree.select("dd")]
+        self.assertEqual(facts[::3], ["No Circle votes closed this month.", "0 of 5 members",
+                                     "No Circle votes closed this month."],
+                         "Only a vote that closed can show zero turnout.")

@@ -23,8 +23,7 @@ def help_line(context):
     label = ((context.get("circle") or {}).get("short_label") or "").strip()
     if not label:
         return "If you need help, contact an Organisation Coordinator."
-    article = "an" if label[0].lower() in "aeiou" else "a"
-    return f"If you need help, contact {article} {label} Coordinator."
+    return f"If you need help, contact a Circle Coordinator for {label}."
 
 
 def _occupied(user, org, circle, *, chair):

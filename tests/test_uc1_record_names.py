@@ -19,10 +19,11 @@ def name_sources(queries):
     return [table for query in queries for table in tables if table in query["sql"].lower()]
 
 
-def form_generic(owner, founder, name=None):
+def form_generic(owner, founder, name=None, *, short_label=None):
     return circle_commands.form(
         credential=founder.credential, organism_uuid=owner.organism_id, circle_uuid=uuid4(),
         kind="GENERIC", purpose="Care for the local river", name=name, request_uuid=uuid4(),
+        short_label=short_label,
     )
 
 
@@ -81,10 +82,11 @@ class RecordNameTests(TransactionTestCase):
                              "An organisation without founding content must never borrow a name or show an identifier.")
 
     def test_generic_birth_name_and_fallback(self):
+        """The admitted pair comes from one visible description or its proper fallback."""
         from tests.test_law_acts import ordinary_birth
 
         owner, founder = ordinary_birth()
-        named = form_generic(owner, founder, "River stewards")
+        named = form_generic(owner, founder, "River stewards", short_label="River")
         unnamed = form_generic(owner, founder)
         birth = models.CircleBirthDescription.objects.get(circle=named)
         visible = max(birth.recorded_at, birth.effective_at)
@@ -94,7 +96,7 @@ class RecordNameTests(TransactionTestCase):
             self.assertEqual(name_sources(queries), [models.CircleBirthDescription._meta.db_table],
                              "The observer must recognise the permitted birth-description query.")
             self.assertEqual(names,
-                             ("River stewards", "River stewards"), "Both Circle labels must equal the birth name.")
+                             ("River stewards", "River"), "Read the name and confirmed short label together.")
             self.assertEqual(full_name_and_short_label(owner_id=owner.pk, circle=named,
                                                       cut=visible - timedelta(microseconds=1)),
                              ("Circle", "Circle"), "A Circle name must wait until its birth description is visible.")
@@ -119,13 +121,14 @@ class RecordNameTests(TransactionTestCase):
         self.assertEqual(name_sources(queries), [], "A refused office read must query neither name source.")
 
     def test_foreign_circle_is_refused_before_name_lookup(self):
+        """A foreign Circle is refused before any name lookup."""
         from src.intevia.services import care_assistance as care
         from tests.test_discussion_office_links import office_basis, record_office
         from tests.test_law_acts import ordinary_birth
 
         owner, founder = ordinary_birth()
         other, other_founder = ordinary_birth()
-        foreign = form_generic(other, other_founder, "Other river group")
+        foreign = form_generic(other, other_founder, "Other river group", short_label="Other")
         office = record_office(owner, founder, office_basis(owner, founder))
         with transaction.atomic():
             actor = care._actor(founder.credential)

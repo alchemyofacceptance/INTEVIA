@@ -5935,6 +5935,7 @@ class GovernedRule(_S015AppendOnly):
 
 
 class CircleJoinRequest(_S015AppendOnly):
+    join_message = models.TextField(null=True, editable=False, serialize=False)
     request_uuid = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
     circle = models.ForeignKey(Circle, on_delete=models.PROTECT, related_name="+")
     membership = models.ForeignKey(OrganismMembership, on_delete=models.PROTECT, related_name="+")
@@ -6458,6 +6459,7 @@ class CircleBirthDescription(_S015AppendOnly):
     circle = models.OneToOneField(Circle,on_delete=models.PROTECT,related_name='birth_description')
     birth_event = models.OneToOneField(CircleStateEvent,on_delete=models.PROTECT,related_name='+')
     name = models.CharField(max_length=90)
+    short_label = models.TextField(null=True, editable=False)
     purpose = models.CharField(max_length=240)
     enterer = models.ForeignKey(Identity,on_delete=models.PROTECT,related_name='+')
     enterer_access_epoch = models.PositiveBigIntegerField()

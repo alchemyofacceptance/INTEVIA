@@ -7,9 +7,9 @@ from django.test import TransactionTestCase
 
 from core.models import Identity, LibraryResourceVersion
 from src.intevia.services import bundled_ballots, cq, cq_reads, discussion
-from tests.s015_0021_support import migrate_to_target_with_restore
 from tests.test_c500_pair_clarity import initiated
 from tests.test_c500_policy_settlement import ready, settle, voting_members
+from tests.test_c500_signature import board_before_release
 
 
 @contextmanager
@@ -27,8 +27,8 @@ def settlement_trial():
             cursor.execute(original)
 
 
-def joint_ready(case, *, edited=False, choice="QUALIFIED", skip_signer=False):
-    signed, scope = initiated(case, clarity=False)
+def joint_ready(case, *, edited=False, choice="QUALIFIED", skip_signer=False, prepared_board=None):
+    signed, scope = initiated(case, clarity=False, prepared_board=prepared_board)
     if edited:
         payment = bundled_ballots.edit(**scope, purpose="PAYMENT", predecessor=signed["request_uuid"],
             request_uuid=uuid4(), wording="Approve £94 for the repair.\nKeep both quotations.", affirm=False)
@@ -116,8 +116,8 @@ class JointSettlementTests(TransactionTestCase):
         self.assertEqual(discussion._rows("SELECT result FROM public.core_c500paymentapproval", []), [])
 
     def test_real_bundle_release_gate_preserves_the_two_answers(self):
-        migrate_to_target_with_restore(self, ("core", "0141_vote_result_incident"))
-        _, scope, last, _, _ = joint_ready(self)
+        prepared = board_before_release(self)
+        _, scope, last, _, _ = joint_ready(self, prepared_board=prepared)
         with self.assertRaises(cq.CQRefused):
             cq.answer(**last)
         self.assertEqual(settle(scope), [])

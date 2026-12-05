@@ -8,8 +8,8 @@ from tests.test_c500_signature import reviewed
 from tests import test_cq_clarity as clarity
 
 
-def payment(case):
-    signature = reviewed(case)
+def payment(case, *, prepared_board=None):
+    signature = reviewed(case, prepared_board=prepared_board)
     scope = {key: signature[key] for key in ("credential", "organism_uuid", "circle_uuid")}
     journey, _, topic = clarity.CQClarityTests.topic(case, scope, markdown="Approve the £84 door repair.")
     signature.update(origin_kind="LIVE_PAYMENT", origin_thread=journey["thread_uuid"])

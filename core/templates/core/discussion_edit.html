@@ -8,9 +8,9 @@
 <h1 class="page-title record-heading">{{ edit.heading }}</h1>
 <p class="meta">{{ topic.title }} · {{ edit.place }}</p>
 {% include "core/components/notice.html" with message=edit.terms effect=edit.clarity only %}
-<form class="discussion-form" method="post" action="{{ edit.save_url }}">
+<form class="discussion-form field-stack" method="post" action="{{ edit.save_url }}">
   {% csrf_token %}<input type="hidden" name="command" value="{{ edit.command }}">
-  <label>{{ edit.field_label }}<textarea name="markdown" required rows="6">{{ edit.markdown }}</textarea></label>
+  <div class="field"><label><span>{{ edit.field_label }}</span><textarea name="markdown" required rows="6">{{ edit.markdown }}</textarea></label></div>
   <div class="discussion-actions">
     {% include "core/components/button.html" with type="submit" variant="primary" label="Save new version" only %}
     {% include "core/components/button.html" with href=edit.cancel_url variant="secondary" label="Cancel" only %}

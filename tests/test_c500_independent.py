@@ -16,8 +16,8 @@ from tests.test_uc1_office_page import signed_in
 from tests.test_uc2_pages import FIXTURE_HASHERS
 
 
-def parts(case, *, put_parent_forward):
-    signed,scope,opening = payment(case)
+def parts(case, *, put_parent_forward, prepared_board=None):
+    signed,scope,opening = payment(case, prepared_board=prepared_board)
     bundles.form(payment_opening=opening,**signed)
     if put_parent_forward:
         cq.put_forward(**scope,request_uuid=uuid4(),version_uuid=opening,attachment=read_mandate(scope))

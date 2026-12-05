@@ -30,9 +30,11 @@ def hidden_fields(response):
             for node in page.select("input", within=form, type="hidden")}
 
 
-def board_result(case, *, publication=False, first_text=FIRST_TEXT, board_size=3):
+def board_result(case, *, publication=False, first_text=FIRST_TEXT, board_size=3, prepared_board=None):
     """Adopt v1 before Board activation, then settle one real, Clarity-off motion."""
-    owner, scope, trustees, board = boards.ordinary(board_size, board=True)
+    if prepared_board is None:
+        prepared_board = boards.ordinary(board_size, board=True)
+    owner, scope, trustees, board = prepared_board
     founder, officer = trustees[:2]
     ref = "repair-duties-" + uuid4().hex
     first, binding, adopted = a1_adopt_policy(owner, founder, ref, first_text)

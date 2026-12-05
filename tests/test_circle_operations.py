@@ -13,6 +13,7 @@ from src.intevia.services import circle_participation as places
 from tests import s015_0021_support as fixtures
 from tests import test_c2_determinations as findings
 from tests import test_sr_office_actions as offices
+from tests.circle_reason_support import REASON, reason_for
 from tests.test_c1_rejoin import _attempt
 
 
@@ -99,6 +100,7 @@ class CircleOperationsTests(TransactionTestCase):
             circle_uuid=circle.circle_uuid,
             membership_uuid=member.membership_uuid,
             request_uuid=uuid4(),
+            join_message=reason_for(circle),
             consent="member-request",
         )
 
@@ -175,6 +177,7 @@ class CircleOperationsTests(TransactionTestCase):
                     circle_uuid=circle_uuid,
                     membership_uuid=foreign.founder_member.membership_uuid,
                     request_uuid=uuid4(),
+                    join_message=REASON,
                     consent="member-request",
                 )
             )[0]

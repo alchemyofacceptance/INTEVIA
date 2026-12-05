@@ -17,6 +17,7 @@ from tests import cq_settings_support as motions
 from tests import s015_0021_support as support
 from tests import test_cq_decisions as decisions
 from tests import test_law_acts as fixtures
+from tests.circle_reason_support import REASON
 from tests.test_cq_clarity import elapsed_clarity, subscriber_options_lapsed
 from tests.test_law_records import Document
 
@@ -462,6 +463,7 @@ class CQSettingsAuthorityTests(TransactionTestCase):
                 **(local | {"credential": voter.credential}),
                 membership_uuid=membership.membership_uuid,
                 request_uuid=uuid4(),
+                join_message=REASON,
                 consent="Serve on the reserves Circle",
             )
             circle_commands.admit(**local, request_uuid=request.request_uuid)

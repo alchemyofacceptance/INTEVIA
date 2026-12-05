@@ -2,13 +2,14 @@
 from uuid import uuid4
 
 from django.contrib.auth.decorators import login_required
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, InterfaceError, transaction
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
+from core import circle_join
 from core.cache import personal_response
 from core.organisation_assistance import failed_settings_read, settings_read_method_refusal
-from core.ui_views import PAGES
+from core.ui_views import landing_page
 from src.intevia.services import care_assistance, circle_commands, circle_participation, member_navigation as navigation
 from src.intevia.services.organism_membership_service import OrganismMembershipReader
 
@@ -43,10 +44,7 @@ def entry(request):
         return redirect("organisation_home", org=chips[0]["organism_uuid"])
     if chips:
         return render(request, "core/organisation_chooser.html", {"organisation_chips": chips})
-    title, heading, message = PAGES["organisation"]
-    return render(request, "core/ui_placeholder.html", {
-        "section": "organisation", "title": title, "heading": heading, "message": message,
-    })
+    return landing_page(request, "organisation")
 
 
 def _status(credential, org, circle):
@@ -74,6 +72,10 @@ def _excerpt(text):
 
 
 def _member_page(request, org, circle=None):
+    try:
+        saved = circle_join.receipt(request, org, circle) if circle else None
+    except navigation.NavigationUnavailable:
+        return render(request, "core/organisation_unavailable.html", {"refused_submission": True}, status=404)
     memberships = _memberships(request)
     if org not in memberships:
         return render(request, "core/organisation_unavailable.html", status=404)
@@ -81,16 +83,20 @@ def _member_page(request, org, circle=None):
         # Keep this owner's lock across the directory, participation and status reads.
         with transaction.atomic():
             page = navigation.member_navigation(credential=request.user, organism_uuid=org, circle_uuid=circle,
-                                                include_discussion=circle is not None, include_settings_link=circle is None)
+                                                include_discussion=circle is not None, include_settings_link=circle is None,
+                                                include_applications=circle is not None, include_people=circle is not None,
+                                                include_activity=circle is not None)
             selected = page.get("selected_circle")
             status = _status(request.user, org, selected) if selected else None
+            applications = circle_join.present(request, org, circle, page.get("applications"), saved) if circle else {}
     except navigation.NavigationUnavailable:
         return render(request, "core/organisation_unavailable.html", status=404)
 
     owner = page["organisation"]
     context = {"organisation": owner, "library_org": org, "organisation_chips": _chips(request.user, memberships, owner)}
     if circle is None:
-        context.update(circles=page["circles"], show_settings=page.get("show_settings", False))
+        context.update(circles=page["circles"], show_settings=page.get("show_settings", False),
+                       show_circle_birth=page.get("show_circle_birth", False))
         return render(request, "core/organisation_home.html", context)
     if selected["kind"] == "GOVERNANCE":
         context["board_offices"] = page["board_offices"]
@@ -99,7 +105,8 @@ def _member_page(request, org, circle=None):
     description = selected["description"]
     text = description["text"] if description else ""
     excerpt = _excerpt(text) if description and description["source"] == "birth_purpose" else ""
-    context.update(circle=selected, status=status, description=text, excerpt=excerpt)
+    context.update(circle=selected, status=status, description=text, excerpt=excerpt,
+                   people=page.get("people"), activity=page.get("activity"), **applications)
     return render(request, "core/circle_page.html", context)
 
 
@@ -136,4 +143,8 @@ def organisation_settings(request, org):
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD"])
 def circle_page(request, org, circle):
-    return _member_page(request, org, circle)
+    try:
+        return _member_page(request, org, circle)
+    except (DatabaseError, InterfaceError):
+        # Do not identify a queue or assume rollback when the access read itself failed.
+        return circle_join.failure(request, "unknown" if "join_result" in request.GET else "unavailable", 503)

@@ -39,6 +39,7 @@ from tests import (
     test_cq_clarity as clarity,
 )
 from tests import test_law_acts as fixtures
+from tests.circle_reason_support import REASON
 
 
 def c500_migration_overlays():
@@ -882,6 +883,7 @@ class CQDecisionTests(TransactionTestCase):
                 **(local | {"credential": member.credential}),
                 membership_uuid=row.membership_uuid,
                 request_uuid=uuid4(),
+                join_message=REASON,
                 consent="Discuss Circle business",
             )
             circle_commands.admit(**local, request_uuid=join.request_uuid)

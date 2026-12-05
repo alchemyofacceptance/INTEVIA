@@ -1,0 +1,24 @@
+<section class="record-section" aria-labelledby="people-heading">
+  <h2 class="record-heading" id="people-heading">People in this Circle</h2>
+  {% if people.unavailable %}
+  <div class="notice refusal" role="alert">
+    <p>We could not show who is in this Circle. The membership records are unavailable.</p>
+    <p>Opening this page changed nothing.</p>
+    <p>Open the Circle again later.</p>
+    <p>If you need help, contact an Organisation Coordinator.</p>
+  </div>
+  {% elif people.coordinators or people.members %}
+  <div class="card">
+    <dl class="record-facts">
+      {% if people.coordinators %}
+      <dt>Circle Coordinator{{ people.coordinators|pluralize }}</dt>
+      <dd>{{ people.coordinators|join:", " }}</dd>
+      {% endif %}
+      {% if people.members %}
+      <dt>Members</dt>
+      <dd>{{ people.members|join:", " }}</dd>
+      {% endif %}
+    </dl>
+  </div>
+  {% else %}<p>No one is in this Circle at the moment.</p>{% endif %}
+</section>

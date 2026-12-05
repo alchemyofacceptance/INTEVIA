@@ -161,7 +161,7 @@ def ui_frame(context):
         "organisation_settings": "organisation", "organisation_assistance_change": "organisation",
         "organisation_laws": "organisation", "organisation_law_version": "organisation",
         "policy_revise": "organisation", "policy_draft_receipt": "organisation",
-        "circle_page": "organisation",
+        "circle_page": "organisation", "circle_birth": "organisation",
     }.get(current, "")
     restricted_page = current == "restricted"
     memberships = _frame_memberships(identity) if not restricted else []
@@ -187,7 +187,7 @@ def ui_frame(context):
     show_domains = in_discussion or in_events or current in {
         "f0-organisation", "f0-you", "glossary", "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
         "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
-    } or context.get("catalogue_domains", False)
+    } or (current == "circle_birth" and context.get("library_org") is not None) or context.get("catalogue_domains", False)
     if current == "f0-domain":
         scope = request.resolver_match.kwargs.get("scope", "organisation")
         active = "you" if scope == "you" else "organisation"
@@ -282,11 +282,25 @@ def office_provisions(record, request=None):
             "office_return": office_origin(request, office.get("requested_definition"), "office-provisions")}
 
 
+@register.filter
+def short_label_in_notice(text):
+    # Only the two quoted short-label slots and the admitted help suffix use this filter.
+    prefix = "If you need help, contact a Circle Coordinator for "
+    if text.startswith(prefix) and text.endswith("."):
+        return format_html('{}<span class="short-label">{}</span>.', prefix, text[len(prefix):-1])
+    before, start, rest = text.partition("‘")
+    label, end, after = rest.partition("’")
+    if start and end:
+        return format_html('{}‘<span class="short-label">{}</span>’{}', before, label, after)
+    return text
+
+
 @register.inclusion_tag("core/components/record_breadcrumb.html")
-def record_breadcrumb(current, organisation, organisation_url=None, circle=None, circle_url=None):
+def record_breadcrumb(current, organisation, organisation_url=None, circle=None, circle_url=None, short_current=False):
     ancestors = [(label, url) for label, url in ((organisation, organisation_url), (circle, circle_url)) if label]
     parent, parent_url = ancestors[-1] if ancestors else (None, None)
-    return {"current": current, "ancestors": ancestors, "parent": parent, "parent_url": parent_url}
+    return {"current": current, "ancestors": ancestors, "parent": parent, "parent_url": parent_url,
+            "short_current": short_current}
 
 
 def _page_versions(record):

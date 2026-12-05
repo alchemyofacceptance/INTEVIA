@@ -30,6 +30,7 @@ from src.intevia.services.organism_authority import S015Authority
 from tests import cq_settings_support, discussion_support
 from tests import s015_0021_support as support
 from tests import test_law_acts as fixtures
+from tests.circle_reason_support import REASON
 from tests.test_law_records import Document, query_one
 
 
@@ -303,6 +304,7 @@ class CQClarityTests(TransactionTestCase):
             **(circle_scope | {"credential": author.credential}),
             membership_uuid=member.membership_uuid,
             request_uuid=uuid4(),
+            join_message=REASON,
             consent="Participate in this Circle",
         )
         circle_commands.admit(

@@ -56,6 +56,7 @@ def adjudicate(case, *args):
 
 class CommitteeRefreshTests(TransactionTestCase):
     def test_local_rule_and_its_ending_select_the_parent_and_delegated_child(self):
+        """A local Chair rule and its ending reach the same parent and delegated child."""
         harness = suite.CommitteeTests()
         basis = []
         def prepare_law(owner, founder, article, article_version):
@@ -63,7 +64,8 @@ class CommitteeRefreshTests(TransactionTestCase):
         lo, general, board, voters = committees.formation_board(harness,offering="COMPLIMENTARY_BETA",after_article=prepare_law)
         prior, binding, _ = basis
         founder = voters[0]
-        parent, child = harness.committee(general), harness.committee(general)
+        parent = harness.committee(general)
+        child = harness.committee(general, short_label="Nominations-2")
         for voter in voters[1:]:
             committees.join(general,parent,voter)
         form, _ = committees.mandate(lo, founder, parent, "2", terms={"form_children":True},
@@ -74,17 +76,23 @@ class CommitteeRefreshTests(TransactionTestCase):
         committees.decide_instrument(harness, general | {"circle_uuid":parent.circle_uuid}, sub, voters)
         expected = sorted(UUID(row["spec"]["proposal"]) for row in (form,sub))
         words = json.dumps({"committees":{"chair_board_member":True,"sub_board_member":True}})
-        self.assertEqual(targets(binding, "An unrelated change."), [])
-        self.assertEqual(targets(binding, words), expected)
-        self.assertEqual(targets(binding, '{"committee_work":{"return_to":"CHAIR"}}'), [])
+        self.assertEqual(targets(binding, "An unrelated change."), [],
+            msg="Unrelated changes must select no committee.")
+        self.assertEqual(targets(binding, words), expected,
+            msg="The local rule must reach both parent and child.")
+        self.assertEqual(targets(binding, '{"committee_work":{"return_to":"CHAIR"}}'), [],
+            msg="A work-only change must leave these Chair requirements alone.")
         def history():
             return discussion._rows("""SELECT mandate,requirement,unmet,basis FROM public.core_cmtcomposition
                 WHERE mandate IN (%s,%s) ORDER BY effective_at,recorded_at,requirement""", expected)
         before = history()
         decision = adjudicate(self,board,voters,binding,prior,words, {"chair":True,"work":False})
-        self.assertEqual(history(), before)
-        self.assertEqual(targets(decision, "The rule now uses ordinary wording."), expected)
-        self.assertEqual(discussion._rows("SELECT * FROM public.cmt_refresh_batch", []), [])
+        self.assertEqual(history(), before,
+            msg="The trial must leave the earlier composition history intact.")
+        self.assertEqual(targets(decision, "The rule now uses ordinary wording."), expected,
+            msg="Ending the rule must select the same two mandates.")
+        self.assertEqual(discussion._rows("SELECT * FROM public.cmt_refresh_batch", []), [],
+            msg="No pending refresh batch may remain.")
 
     def exercise_custody(self, seated):
         from tests.test_cq_clarity import CQClarityTests

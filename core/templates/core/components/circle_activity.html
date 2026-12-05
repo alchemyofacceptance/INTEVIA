@@ -1,0 +1,33 @@
+<section class="record-section" aria-labelledby="circle-activity-heading">
+  <h2 class="record-heading" id="circle-activity-heading">Circle activity</h2>
+  {% if activity.unavailable %}
+    <div class="notice refusal" role="alert">
+      <p>We could not show Circle activity. The records are unavailable.</p>
+      <p>Opening this page changed nothing.</p>
+      <p>Open the Circle again later.</p>
+      <p>If you need help, contact an Organisation Coordinator.</p>
+    </div>
+  {% else %}
+    <p class="help">How the Circle as a whole is taking part. These are shares of the Circle’s members. No one’s individual activity is shown.</p>
+    {% for year in activity.years %}
+      {% if not forloop.first %}<details class="field-guidance"><summary>{{ year.year }}</summary>{% endif %}
+      {% for row in year.months %}
+        <details class="field-guidance"{% if forloop.parentloop.first and forloop.first %} open{% endif %}>
+          <summary>{{ row.month|date:"F Y" }} · {{ row.size }} member{{ row.size|pluralize }}</summary>
+          <dl class="record-facts">
+            <dt>Took part in a Circle decision</dt>
+            <dd>{% if row.unavailable %}We could not show this month’s share. The vote records do not agree.
+              {% elif not row.has_votes %}No Circle votes closed this month.
+              {% elif row.answered == None %}We can’t yet show this. A vote result is still due.
+              {% else %}{{ row.answered }} of {{ row.size }} member{{ row.size|pluralize }}{% endif %}</dd>
+            <dt>Attended a Circle event</dt>
+            <dd>We can't yet show this. Events are not yet linked to Circles.</dd>
+            <dt>Completed Circle work they claimed</dt>
+            <dd>We can't yet show this. Completed work is not yet recorded.</dd>
+          </dl>
+        </details>
+      {% endfor %}
+      {% if not forloop.first %}</details>{% endif %}
+    {% endfor %}
+  {% endif %}
+</section>

@@ -16,9 +16,9 @@
 {% endif %}
 {% if error %}{% include "core/components/policy_form_error.html" with effect="This request recorded no declaration." %}{% endif %}
 {% if review %}
-  <form id="policy-form" class="discussion-form" method="post">
+  <form id="policy-form" class="discussion-form field-stack" method="post">
     {% csrf_token %}<input type="hidden" name="review" value="{{ review }}">
-    <label><input id="policy-affirm" type="checkbox" name="affirm" value="yes" required> I declare my authorship of this exact version and confirm its recorded author list is complete.</label>
+    <div class="field policy-declaration"><label><input id="policy-affirm" type="checkbox" name="affirm" value="yes" required> <span>I declare my authorship of this exact version and confirm its recorded author list is complete.</span></label></div>
     <div class="discussion-actions">{% include "core/components/button.html" with type="submit" label="I declare my authorship" only %}</div>
   </form>
 {% endif %}

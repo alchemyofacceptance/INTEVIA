@@ -1,11 +1,11 @@
-<form class="discussion-form"{% if correctable %} id="discussion-form" tabindex="-1" aria-describedby="discussion-error"{% endif %} method="post" action="{% url 'discussion_reply' board_org board_circle topic.thread_uuid %}">
+<form class="discussion-form field-stack"{% if correctable %} id="discussion-form" tabindex="-1" aria-describedby="discussion-error"{% endif %} method="post" action="{% url 'discussion_reply' board_org board_circle topic.thread_uuid %}">
   {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
-  <label>Quote an earlier post (optional)
+  <div class="field"><label><span>Quote an earlier post (optional)</span>
     <select name="quote"><option value="">No quotation</option>
     {% for post in posts %}{% if post.version_uuid and not post.care_guidance and post.markdown != None %}
       <option value="{{ post.version_uuid }}"{% if post.version_uuid|stringformat:"s" == entered.quote %} selected{% endif %}>{% if post.post_number == 1 %}Opening post{% else %}Post {{ post.post_number }}{% endif %}{% if post.version_number >= 2 %} · Version {{ post.version_number }}{% endif %}</option>
     {% endif %}{% endfor %}</select>
-  </label>
-  <label>Your reply<textarea name="markdown" required rows="4">{{ entered.markdown }}</textarea></label>
+  </label></div>
+  <div class="field"><label><span>Your reply</span><textarea name="markdown" required rows="4">{{ entered.markdown }}</textarea></label></div>
   <div>{% include 'core/components/button.html' with type='submit' variant='primary' label='Post reply' only %}</div>
 </form>

@@ -7,6 +7,7 @@ from uuid import uuid4
 from core import models
 from src.intevia.services import circle_commands as circles, cq, committees
 from src.intevia.services import discussion as disc
+from tests.circle_reason_support import reason_for
 from tests import test_law_acts as law
 
 
@@ -76,6 +77,7 @@ def join(scope, circle, person):
         **(local | {"credential": person.credential}),
         membership_uuid=member.membership_uuid,
         request_uuid=uuid4(),
+        join_message=reason_for(circle),
         consent="I request this committee place.",
     )
     return circles.admit(**local, request_uuid=req.request_uuid)

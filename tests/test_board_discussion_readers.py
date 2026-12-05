@@ -175,7 +175,8 @@ class BoardDiscussionReaderPageTests(TransactionTestCase):
         thread = topic["thread"]
         org, circle = owner.organism_id, board.circle_uuid
         page = member.get(path(owner, board, thread))
-        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.status_code, 200,
+            msg="The ordinary member must be able to read the original Topic.")
         before = read_counts()
         for operation, noun, reason, target in (
             ("reply", "reply", "Only Board members can reply here.", thread),
@@ -188,24 +189,28 @@ class BoardDiscussionReaderPageTests(TransactionTestCase):
                     "command": token, "markdown": "A second opinion.", "category": str(category),
                     "title": "Door repair", "type": "TOPIC",
                 })
-                self.assertEqual(response.status_code, 403)
+                self.assertEqual(response.status_code, 403,
+                    msg="An unauthorised contribution must be refused.")
                 assert_private(self, response)
                 markup = Markup(response.content.decode())
                 card, = markup.select("div", id="discussion-error")
-                self.assertEqual([n["text"] for n in markup.select("h1")], [f"Your {noun} could not be recorded."])
+                self.assertEqual([n["text"] for n in markup.select("h1")], [f"Your {noun} could not be recorded."],
+                    msg="Name the specific contribution that was refused.")
                 self.assertEqual([n["text"].strip() for n in markup.select("p", within=card)], [
                     reason, "This request recorded no new contribution.",
                     "Back to Topic" if target else "Back to Board discussion",
-                    "If you need help, contact a Board Coordinator.",
+                    "If you need help, contact a Circle Coordinator for Board.",
                 ], "The authority refusal must preserve the effect, next action and nearest help.")
                 button, = markup.select("a", within=card, classes=("button", "secondary"))
                 expected_url = path(owner, board, thread) if target else reverse("board_discussion", args=(org, circle))
                 self.assertEqual(button["attrs"]["href"], expected_url,
                                  "The reader must return to the released read without a submission.")
-                self.assertNotContains(response, 'name="command"', status_code=403)
+                self.assertNotContains(response, 'name="command"', status_code=403,
+                    msg_prefix="A refused contribution must not include a resubmission token.")
         start_url = reverse("discussion_start_form", args=(org, circle))
         for address in (start_url, f"{start_url}?category={category}"):
-            self.assertContains(member.get(address), "Only Board members can start a Topic here.", status_code=403)
+            self.assertContains(member.get(address), "Only Board members can start a Topic here.", status_code=403,
+                msg_prefix="The preview must explain who can start a Topic.")
         self.assertEqual(read_counts(), before, "The forced submissions and form previews must leave no records.")
 
     def test_hidden_suggestion_and_foreign_reader_keep_private_404(self):

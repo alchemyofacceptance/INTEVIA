@@ -3,12 +3,14 @@
 from contextlib import contextmanager
 from datetime import timezone
 from hashlib import sha256
+from unicodedata import normalize
 from uuid import uuid4, uuid5
 
 from django.db import IntegrityError, connections
 
 from core import models
-from src.intevia.services import committee_refresh
+from src.intevia.services import committee_refresh, circle_short_labels as labels
+from src.intevia.services.circle_birth_messages import BirthRefused, FIXED_CLASH
 from src.intevia.services import scoped_determinations as scoped
 from src.intevia.services.circle_participation import CircleAccessRefused
 from src.intevia.services.clock import database_now
@@ -22,6 +24,8 @@ from src.intevia.services.organism_command_support import (
 from src.intevia.services.organism_entitlement_service import (
     check_allowance,
     entitlement_effective,
+    entitlement_summary,
+    S015EntitlementTechnicalFailure,
 )
 
 
@@ -31,10 +35,24 @@ def qualified_root(alias, lo, at):
         return cursor.fetchone()[0] is True
 
 
-def check_creation_allowance(alias, lo, at):
-    check = check_allowance(lo.organism_id, "circles", 1, at, database_alias=alias)
-    if check.status != "within":
-        raise CircleAccessRefused(check.message)
+def check_creation_allowance(alias, lo, at, *, named=False):
+    try:
+        check = check_allowance(lo.organism_id, "circles", 1, at, database_alias=alias)
+        if check.status == "within":
+            return
+        if named and check.status == "cannot_check":
+            raise BirthRefused("R61")
+        if named:
+            if check.limit == 9 and entitlement_summary(
+                lo.organism_id, at=at, database_alias=alias,
+            )["package"] == "FREE_TIER":
+                raise BirthRefused("R60")
+            raise BirthRefused("R60", allowance_reason=check.message)
+    except S015EntitlementTechnicalFailure:
+        if not named:
+            raise
+        raise BirthRefused("R61") from None
+    raise CircleAccessRefused(check.message)
 
 
 def unavailable():
@@ -185,6 +203,36 @@ def write_event(
     return event_uuid
 
 
+def _birth_authority(alias, lo, actor, at, circle_uuid, purpose):
+    # Interim SF-A3. Only the authority step widens under V11-31.
+    with connections[alias].cursor() as cur:
+        cur.execute("SELECT public.disc_member_state(%s,%s,%s)", [lo.pk, actor.pk, at])
+        state, = cur.fetchone()
+    if state != "ACTIVE":
+        raise BirthRefused("R63")
+    # No evidence is recorded for a malformed submission. The same input
+    # must pass canonical validation before this reference can be used.
+    raw = purpose if type(purpose) is str and len(purpose) <= 240 else ""
+    act = "FORM:GENERIC:" + sha256(raw.encode()).hexdigest()
+    try:
+        return lo_source(alias, lo, circle_uuid, act, actor, at)[1]
+    except CircleAccessRefused:
+        raise BirthRefused("R59") from None
+
+
+def _birth_text(value, field, limit, missing, long):
+    if type(value) is not str or not value.strip():
+        raise BirthRefused(missing)
+    if len(value) > limit:
+        raise BirthRefused(long)
+    if "\x00" in value:
+        raise BirthRefused("R62")
+    try:
+        return _canonical_key(value, field, limit)
+    except ValueError:
+        raise BirthRefused("R62") from None
+
+
 def form(
     *,
     credential,
@@ -195,97 +243,133 @@ def form(
     request_uuid,
     alias="default",
     name=None,
+    short_label=None,
 ):
     """Birth a GENERIC Circle atomically, or prepare a functional designation on its existing route."""
-    if name is not None:
-        name = _canonical_key(name, "name", 90)
-        if kind != "GENERIC":
-            raise CircleAccessRefused("Initial named birth currently requires an ordinary GENERIC Circle.")
-    purpose = _canonical_key(purpose, "purpose", 240)
     if kind not in {"GENERIC", "APPLICATION", "FINANCE", "OPERATIONS"}:
         raise CircleAccessRefused(
             "Choose an ordinary Circle kind or use the existing GOVERNANCE creation route."
         )
-    with command_context(alias, credential, organism_uuid) as (lo, actor, at):
-        ref = "circle-purpose:" + purpose
-        previous = (
-            models.CircleStateEvent.objects.using(alias)
-            .filter(event_uuid=request_uuid)
-            .first()
+    named = name is not None or short_label is not None
+    if named and kind != "GENERIC":
+        raise BirthRefused("R62")
+    if type(short_label) is str:
+        short_label = normalize("NFC", short_label)
+    try:
+        try:
+            with command_context(alias, credential, organism_uuid, require_member=named) as (lo, actor, at):
+                return _form_locked(alias, credential, lo, actor, at, circle_uuid, kind,
+                                    purpose, request_uuid, name, short_label, named)
+        except IntegrityError as error:
+            cause = error.__cause__
+            if (getattr(cause, "sqlstate", None) != "23505"
+                    or getattr(getattr(cause, "diag", None), "constraint_name", None) != "u4_label_once"
+                    or connections[alias].in_atomic_block or not connections[alias].get_autocommit()):
+                raise
+            if not named:
+                raise CircleAccessRefused(FIXED_CLASH) from None
+        # Only the exact label conflict can reach this fresh, post-rollback read.
+        with command_context(alias, credential, organism_uuid, require_member=named) as (lo, actor, at):
+            _birth_authority(alias, lo, actor, at, circle_uuid, purpose)
+            labels.clash(alias, lo, at, name, short_label)
+    except BirthRefused:
+        raise
+    except CircleAccessRefused as error:
+        if not named or str(error) == committee_refresh.BUSY:
+            raise
+        raise BirthRefused("R63") from None
+
+
+def _form_locked(alias, credential, lo, actor, at, circle_uuid, kind,
+                 purpose, request_uuid, name, short_label, named):
+    if kind == "GENERIC":
+        source = _birth_authority(alias, lo, actor, at, circle_uuid, purpose)
+    if named:
+        if type(short_label) not in (str, type(None)):
+            raise BirthRefused("R43")
+        name = _birth_text(name, "name", 90, "R37", "R38")
+        purpose = _birth_text(purpose, "purpose", 240, "R39", "R40")
+    else:
+        purpose = _canonical_key(purpose, "purpose", 240)
+    ref = "circle-purpose:" + purpose
+    previous = models.CircleStateEvent.objects.using(alias).filter(event_uuid=request_uuid).first()
+    if previous:
+        if (previous.circle.parent_organism_id, previous.circle.circle_uuid, previous.circle.kind,
+            previous.action, previous.evidence_reference) != (lo.pk, circle_uuid, kind, "CREATE_DORMANT", ref):
+            raise BirthRefused("R62")
+        with connections[alias].cursor() as cur:
+            cur.execute("SELECT enterer_identity_id FROM public.core_circlestateevent WHERE id=%s",
+                        [previous.pk])
+            if cur.fetchone()[0] != actor.pk:
+                raise BirthRefused("R62")
+        descriptions = models.CircleBirthDescription.objects.using(alias).filter(
+            circle=previous.circle, birth_event=previous,
         )
-        if previous:
-            if (
-                previous.circle.parent_organism_id,
-                previous.circle.circle_uuid,
-                previous.circle.kind,
-                previous.action,
-                previous.evidence_reference,
-            ) == (lo.pk, circle_uuid, kind, "CREATE_DORMANT", ref):
-                with connections[alias].cursor() as cur:
-                    cur.execute(
-                        "SELECT enterer_identity_id FROM core_circlestateevent WHERE id=%s",
-                        [previous.pk],
-                    )
-                    if cur.fetchone()[0] == actor.pk:
-                        description = models.CircleBirthDescription.objects.using(alias).filter(circle=previous.circle).first()
-                        if (description.name if description else None) != name:
-                            unavailable()
-                        return previous.circle
-            unavailable()
+        if named:
+            if descriptions.values_list("name", "short_label").first() != (name, short_label):
+                raise BirthRefused("R62")
+        elif descriptions.exists():
+            # An unnamed replay needs only proof of absence, also on historical schemas.
+            raise BirthRefused("R62")
+        return previous.circle
+    if kind != "GENERIC":
         act = "FORM:" + kind + ":" + sha256(purpose.encode()).hexdigest()
-        if kind == "GENERIC":
-            _, source = lo_source(alias, lo, circle_uuid, act, actor, at)
-        else:
-            _, source = evidence(alias, lo, circle_uuid, act, actor, actor, at)
-        check_creation_allowance(alias, lo, at)
-        if kind != "GENERIC":
-            if not entitlement_effective(
-                lo.organism_id, kind + "_CIRCLE", at=at, database_alias=alias
-            ):
-                raise CircleAccessRefused(
-                    "This functional Circle needs the corresponding LO entitlement."
-                )
-            if (
-                models.Circle.objects.using(alias)
-                .filter(parent_organism=lo, kind=kind)
-                .exists()
-            ):
-                raise CircleAccessRefused(
-                    "This organisation already has the designated Circle. Use its existing record."
-                )
-        circle = models.Circle.objects.using(alias).create(
-            circle_uuid=circle_uuid,
-            parent_organism=lo,
-            kind=kind,
-            state=models.Circle.State.DORMANT,
-            current_state_effective_at=at,
-            state_known_at=at,
-            founding_reference=source,
-            state_source_event_set_fingerprint=_empty_anchor_fingerprint(
-                database_alias=alias,
-                anchor_token="core_circle",
-                anchor_uuid=circle_uuid,
-            ),
-        )
-        write_event(
-            alias,
-            circle,
-            actor,
-            "CREATE_DORMANT",
-            "DORMANT",
-            source,
-            ref,
-            request_uuid,
-            at,
-        )
-        if kind == "GENERIC":
-            _seat_founder_and_activate(alias, lo, actor, credential, circle, request_uuid)
-            circle.refresh_from_db(using=alias)
-            if name is not None:
-                models.CircleBirthDescription.objects.using(alias).create(circle=circle,
-                    birth_event=models.CircleStateEvent.objects.using(alias).get(circle=circle,event_uuid=request_uuid),
-                    name=name,purpose=purpose,enterer=actor,enterer_access_epoch=actor.access_epoch,effective_at=database_now(alias))
-        return circle
+        _, source = evidence(alias, lo, circle_uuid, act, actor, actor, at)
+    check_creation_allowance(alias, lo, at, named=named)
+    if named:
+        labels.check(alias, lo, at, name, short_label)
+    if kind != "GENERIC":
+        if not entitlement_effective(
+            lo.organism_id, kind + "_CIRCLE", at=at, database_alias=alias
+        ):
+            raise CircleAccessRefused(
+                "This functional Circle needs the corresponding LO entitlement."
+            )
+        if (
+            models.Circle.objects.using(alias)
+            .filter(parent_organism=lo, kind=kind)
+            .exists()
+        ):
+            raise CircleAccessRefused(
+                "This organisation already has the designated Circle. Use its existing record."
+            )
+        labels.check_fixed(alias, lo, kind)
+    circle = models.Circle.objects.using(alias).create(
+        circle_uuid=circle_uuid,
+        parent_organism=lo,
+        kind=kind,
+        state=models.Circle.State.DORMANT,
+        current_state_effective_at=at,
+        state_known_at=at,
+        founding_reference=source,
+        state_source_event_set_fingerprint=_empty_anchor_fingerprint(
+            database_alias=alias,
+            anchor_token="core_circle",
+            anchor_uuid=circle_uuid,
+        ),
+    )
+    write_event(
+        alias,
+        circle,
+        actor,
+        "CREATE_DORMANT",
+        "DORMANT",
+        source,
+        ref,
+        request_uuid,
+        at,
+    )
+    if kind == "GENERIC":
+        _seat_founder_and_activate(alias, lo, actor, credential, circle, request_uuid)
+        circle.refresh_from_db(using=alias)
+        if name is not None:
+            models.CircleBirthDescription.objects.using(alias).create(
+                circle=circle,
+                birth_event=models.CircleStateEvent.objects.using(alias).get(circle=circle, event_uuid=request_uuid),
+                name=name, short_label=short_label, purpose=purpose, enterer=actor,
+                enterer_access_epoch=actor.access_epoch, effective_at=database_now(alias),
+            )
+    return circle
 
 
 def _seat_founder_and_activate(alias, lo, actor, credential, circle, opening_uuid):
@@ -551,6 +635,19 @@ def operating_status_detail(*, credential, organism_uuid, circle_uuid, alias="de
         return {"state": state, "deadline": episode[2] if episode else None, "message": None}
 
 
+JOIN_MINIMUM = 180
+JOIN_MAXIMUM = 999
+
+
+def join_reason_text(message):
+    # Count, compare and store the textarea's single line break representation.
+    return message.replace("\r\n", "\n").strip()
+
+
+def join_reason_length(message):
+    return len(join_reason_text(message or ""))
+
+
 def request_place(
     *,
     credential,
@@ -560,7 +657,14 @@ def request_place(
     request_uuid,
     consent,
     alias="default",
+    join_message=None,
 ):
+    if join_message is not None and (
+        type(join_message) is not str or not join_message or "\x00" in join_message
+    ):
+        unavailable()
+    if join_message is not None:
+        join_message = join_reason_text(join_message)
     consent = _canonical_key(consent, "consent", 255)
     with command_context(alias, credential, organism_uuid) as (lo, actor, at):
         member = (
@@ -582,7 +686,8 @@ def request_place(
                 prior.membership_id,
                 prior.consent_reference,
                 prior.initiated_by,
-            ) == (circle.pk, member.pk, consent, "CIRCLE_MEMBER"):
+                prior.join_message,
+            ) == (circle.pk, member.pk, consent, "CIRCLE_MEMBER", join_message):
                 return prior
             unavailable()
         with connections[alias].cursor() as cur:
@@ -594,12 +699,20 @@ def request_place(
                 raise CircleAccessRefused(
                     "This membership cannot request an ordinary place here. Check eligibility or the Board seat route."
                 )
+            cur.execute("SELECT EXISTS (SELECT FROM public.cmt_mandates WHERE circle_id = %s)", [circle.pk])
+            ordinary = circle.kind == "GENERIC" and not cur.fetchone()[0]
+            if ordinary:
+                if not JOIN_MINIMUM <= join_reason_length(join_message) <= JOIN_MAXIMUM:
+                    unavailable()
+            elif join_message is not None:
+                unavailable()
         return models.CircleJoinRequest.objects.using(alias).create(
             request_uuid=request_uuid,
             circle=circle,
             membership=member,
             initiated_by="CIRCLE_MEMBER",
             consent_reference=consent,
+            join_message=join_message,
             enterer_identity=actor,
             seat_rule_uuid=lo.founding_authority_basis.basis_uuid,
             seat_id=str(member.membership_uuid),

@@ -94,10 +94,10 @@
       </div>
     </article>
   {% elif vote.member_form.operation == "CONFLICT" or vote.member_form.operation == "QUESTION" and reply_command %}
-    <form id="clarity-input" tabindex="-1" class="discussion-form" method="post" action="{{ vote.member_form.url }}">
+    <form id="clarity-input" tabindex="-1" class="discussion-form field-stack" method="post" action="{{ vote.member_form.url }}">
       {% csrf_token %}<input type="hidden" name="vote_command" value="{{ vote.member_form.token }}">
-      {% if vote.member_form.operation == "QUESTION" %}<p>Your question is a reply in this Board Topic. Organisation members who can read the Topic can read it.</p>{% endif %}
-      <label>{{ vote.member_form.field_label }}<textarea name="{{ vote.member_form.field }}" required rows="3"></textarea></label>
+      <div class="field">{% if vote.member_form.operation == "QUESTION" %}<p>Your question is a reply in this Board Topic. Organisation members who can read the Topic can read it.</p>{% endif %}
+      <label><span>{{ vote.member_form.field_label }}</span><textarea name="{{ vote.member_form.field }}" required rows="3"></textarea></label></div>
       <div class="discussion-actions">
         {% include "core/components/button.html" with type="submit" label=vote.member_form.submit only %}
         {% include "core/components/button.html" with href=vote.member_form.cancel variant="secondary" label="Cancel" only %}
@@ -147,16 +147,16 @@
     {% if vote.prepare_url %}
       <p class="discussion-actions link-row">{% include "core/components/button.html" with href=vote.prepare_url label="Mark as prepared" only %}</p>
     {% elif vote.command %}
-      <form method="post" class="{% if vote.publications or vote.adoptions %}discussion-form{% else %}discussion-actions{% endif %}" action="{% url vote.route board_org board_circle topic.thread_uuid %}">
+      <form method="post" class="{% if vote.publications or vote.adoptions %}discussion-form field-stack{% else %}discussion-actions{% endif %}" action="{% url vote.route board_org board_circle topic.thread_uuid %}">
         {% csrf_token %}
         {% if vote.publications or vote.adoptions %}
-          <label for="publication-choice">What are you putting to a vote?
+          <div class="field"><label for="publication-choice"><span>What are you putting to a vote?</span>
           <select id="publication-choice" name="vote_command">
             <option value="{{ vote.command }}" selected>Proposal only</option>
             {% for item in vote.publications %}<option value="{{ item.token }}">Publish a Policy version · {{ item.title }} · {{ item.reference }} · Version {{ item.version_number }}</option>{% endfor %}
             {% for item in vote.adoptions %}<option value="{{ item.token }}">Adopt a published Policy version · {{ item.title }} · {{ item.reference }} · Version {{ item.version_number }}</option>{% endfor %}
           </select></label>
-          <p>Proposal only puts the motion to a vote now. Choose a Policy to review its wording first.</p>
+          <p>Proposal only puts the motion to a vote now. Choose a Policy to review its wording first.</p></div>
         {% else %}<input type="hidden" name="vote_command" value="{{ vote.command }}">{% endif %}
         {% if vote.publications or vote.adoptions %}<div class="discussion-actions">{% endif %}
         {% include "core/components/button.html" with type="submit" label=vote.label only %}

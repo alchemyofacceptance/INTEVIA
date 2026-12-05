@@ -111,7 +111,7 @@ class ReviewTests(SimpleTestCase):
         self.assertEqual(offenders, [], f"Reading stylesheets, templates or the F0 script in tests should explicitly decode UTF-8. Found {offenders}.")
 
     def test_browser_measures_clause_and_notice_gaps(self):
-        """Both real form templates separate errors and clauses by 32px and follow 24/8/32/32 at Contributors. Terminal CARE uses 20/20 and CARE before help keeps 21 above."""
+        """Both real form templates separate errors and clauses by 32px and follow 32/8/32/32 at Contributors. Terminal CARE uses 20/20 and CARE before help keeps 21 above."""
         browser = installed_browser()
         self.assertTrue(browser, "Measuring the Policy forms requires an installed Chrome, Chromium or Edge browser.")
         sheet = Path(finders.find("core/f0.css")).resolve().as_uri()
@@ -120,16 +120,18 @@ class ReviewTests(SimpleTestCase):
         forms = []
         for template in ("bundle_edit", "policy_suggestion"):
             rendered = test_c594_forms.FilmFormTests().form(template, data)
-            form = re.search(r'<form[^>]*class="discussion-form contributors-form".*?</form>', rendered, re.S)
+            form = re.search(r'<form[^>]*class="discussion-form field-stack contributors-form".*?</form>', rendered, re.S)
             self.assertIsNotNone(form, f"Opening {template} should give a Contributors form to measure. It was absent.")
             forms.append(form.group())
         care = '<aside class="notice care"><p>Policy</p><div class="link-row"><a class="button" href="#">Open</a></div>'
         script = """const gap = (a,b) => Math.round(b.getBoundingClientRect().top-a.getBoundingClientRect().bottom);
         const values = [...document.forms].map(f => {
             const error = f.querySelector('.notice'), field = f.querySelectorAll('label:has(textarea)');
-            const head = f.querySelector('h2'), list = head.nextElementSibling, declaration = list.nextElementSibling;
-            return [gap(error,error.nextElementSibling),gap(field[0],field[1]),gap(head.previousElementSibling,head),
-                    gap(head,list),gap(list,declaration),gap(declaration,declaration.nextElementSibling)];
+            const head = f.querySelector('.contributors-heading'), list = head.nextElementSibling;
+            const group = head.parentElement, declaration = group.nextElementSibling;
+            return [gap(error,error.nextElementSibling),gap(field[0],field[1]),gap(group.previousElementSibling,head),
+                    gap(head,list),gap(list,declaration),gap(declaration,declaration.nextElementSibling),
+                    ...Array.from(field, label => gap(label.querySelector('span'),label.querySelector('textarea')))];
         });
         const notice = [...document.querySelectorAll('aside.care')].map(n => [getComputedStyle(n.querySelector('.link-row')).marginBlockStart,getComputedStyle(n).paddingBlockEnd]);
         document.querySelector('output').textContent = JSON.stringify({values,notice});"""
@@ -143,7 +145,7 @@ class ReviewTests(SimpleTestCase):
             output = subprocess.run([*args, page.as_uri()], capture_output=True, check=True, timeout=25).stdout
         values = json.loads(re.search(rb"<output>([^<]+)</output>", output)[1])
         for form, gaps in zip(("payment Policy edit", "Policy suggestion"), values["values"], strict=True):
-            self.assertEqual(gaps, [32,32,24,8,32,32], f"Measuring the {form} should separate errors, both clauses and Contributors by the specified pixels. Got {gaps}.")
+            self.assertEqual(gaps, [32,32,32,8,32,32,8,8], f"Measuring the {form} should separate errors, both clauses and Contributors by the specified pixels. Got {gaps}.")
         self.assertEqual(values["notice"][0], ["20px", "20px"], f"Measuring the final CARE command should give equal 20px above and below. Got {values['notice'][0]}.")
         self.assertEqual(values["notice"][1][0], "21px", f"Measuring CARE's command before help should retain 21px above. Got {values['notice'][1]}.")
 
@@ -158,7 +160,7 @@ class ReviewTests(SimpleTestCase):
         states = ("Discussion", "Events", "none")
         cases = [(width, current) for width in (360, 375) for current in states]
         editor = test_c594_forms.FilmFormTests().form("bundle_edit", {"back": "/", "policy": False})
-        form = re.search(r'<form[^>]*class="discussion-form".*?</form>', editor, re.S)[0]
+        form = re.search(r'<form[^>]*class="discussion-form field-stack".*?</form>', editor, re.S)[0]
         with tempfile.TemporaryDirectory() as directory:
             for current in states:
                 domains = [dict(slug=name.lower(), label=name, url="#", enabled=True, current=name == current)

@@ -1,0 +1,8 @@
+{% extends "core/base.html" %}
+{% block title %}Page unavailable | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">Page unavailable</h1>
+{% include 'core/components/circle_join_notice.html' with parts=parts only %}
+{% url 'f0-organisation' as back %}
+<div class="button-row">{% include 'core/components/button.html' with href=back variant='secondary' label='Your organisations in INTEVIA' only %}</div>
+{% endblock %}

@@ -29,10 +29,11 @@ def scope(owner, reader):
 
 class MemberNavigationTests(TransactionTestCase):
     def test_navigation_lists_all_and_only_this_organisations_circles(self):
+        """The member directory shows only this organisation’s admitted Circle names."""
         owner, founder = ordinary_birth(board_seats=1)
         foreign, other = ordinary_birth()
-        river = form_generic(owner, founder, "River stewards")
-        elsewhere = form_generic(foreign, other, "Other river")
+        river = form_generic(owner, founder, "River stewards", short_label="River")
+        elsewhere = form_generic(foreign, other, "Other river", short_label="Other")
         elsewhere_office = record_office(foreign, other, office_basis(foreign, other))
         board = models.Circle.objects.get(parent_organism=owner, kind="GOVERNANCE")
         reader = add_member(owner)
@@ -45,7 +46,7 @@ class MemberNavigationTests(TransactionTestCase):
             page = navigation.member_navigation(**scope(owner, reader))
         circles = {(c["circle_uuid"], c["full_name"], c["short_label"], c["kind"]) for c in page["circles"]}
         self.assertEqual(circles, {(board.circle_uuid, "Board of Trustees", "Board", "GOVERNANCE"),
-                                   (river.circle_uuid, "River stewards", "River stewards", "GENERIC")},
+                                   (river.circle_uuid, "River stewards", "River", "GENERIC")},
                          "The non-participating member must find the Board and the other Circle by name.")
         org_name = models.LOFoundingContentVersion.objects.get(living_organism=owner, version=1).name
         self.assertEqual(page["organisation"], {"organism_uuid": owner.organism_id, "full_name": org_name,
@@ -68,12 +69,13 @@ class MemberNavigationTests(TransactionTestCase):
             self.assertEqual(name_sources(refused), [], "A refused owner must cause no display-name lookup.")
 
     def test_probationary_navigation_preserves_reach(self):
+        """Navigation preserves the Circle access of a member on probation."""
         owner, founder, pinned, definition, _, _ = approved_office()
         hidden = record_office(owner, founder, replace(definition, code="SECRETARY"))
         reader = add_member(owner)
         person = scope(owner, reader)
         author = scope(owner, founder)
-        circle = form_generic(owner, founder, "Welcome group")
+        circle = form_generic(owner, founder, "Welcome group", short_label="Welcome")
         category = discussion_category(owner, founder, circle.circle_uuid)
         local = author | {"circle_uuid": circle.circle_uuid}
         fixture_membership_state(owner, founder, reader, "PROBATIONARY")
@@ -163,10 +165,11 @@ class MemberNavigationTests(TransactionTestCase):
                          ["Label from the helper"], "The Board must publish the label returned by the helper.")
 
     def test_navigation_uses_one_cut_after_the_owner_lock(self):
+        """Navigation uses one time cut taken after the organisation lock."""
         owner, founder, office, _, _, _ = approved_office()
         reader = add_member(owner)
         before_birth = database_now()
-        later = form_generic(owner, founder, "Later group")
+        later = form_generic(owner, founder, "Later group", short_label="Later")
         birth = models.CircleStateEvent.objects.get(circle=later, sequence=1)
         self.assertLess(before_birth, max(birth.effective_at, birth.recorded_at, birth.received_at),
                         "The later Circle's first event must lie beyond the controlled cut.")

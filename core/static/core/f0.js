@@ -105,3 +105,68 @@
     }
   });
 })();
+
+(() => {
+  // A suggestion only. Submission always sends the displayed answer.
+  for (const form of document.querySelectorAll("form[data-suggest-short-label]")) {
+    const name = form.elements.namedItem("name");
+    const label = form.elements.namedItem("short_label");
+    let edited = Boolean(label.value);
+    let suggested = "";
+    label.addEventListener("input", () => { edited = true; });
+    name.addEventListener("input", () => {
+      if (edited || label.value !== suggested) return;
+      const parts = name.value.normalize("NFC").match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) || [];
+      if (/^(the|a|an)$/i.test(parts[0])) parts.shift();
+      const first = Array.from(parts[0] || "").slice(0, 14).join("").replace(/-$/, "");
+      suggested = /^(?:care)(?:-|$)|intevia/iu.test(first) ? "" : first;
+      label.value = suggested;
+    });
+  }
+})();
+
+(() => {
+  for (const form of document.querySelectorAll("form[data-circle-birth]")) {
+    const submit = form.querySelector('button[type="submit"]');
+    if (!submit) continue;
+    const label = submit.textContent;
+    form.addEventListener("submit", event => {
+      if (event.defaultPrevented) return;
+      if (submit.disabled) {
+        event.preventDefault();
+        return;
+      }
+      submit.disabled = true;
+      submit.setAttribute("aria-busy", "true");
+      submit.textContent = "… " + label;
+    });
+    window.addEventListener("pageshow", () => {
+      submit.disabled = false;
+      submit.removeAttribute("aria-busy");
+      submit.textContent = label;
+    });
+  }
+})();
+
+(() => {
+  for (const field of document.querySelectorAll("textarea[data-join-reason]")) {
+    const counter = document.createElement("p");
+    counter.className = "help";
+    counter.setAttribute("role", "status");
+    field.after(counter);
+    const update = () => {
+      const characters = Array.from(field.value);
+      const space = /[\p{White_Space}\u001c-\u001f]/u;
+      let start = 0;
+      let end = characters.length;
+      while (start < end && space.test(characters[start])) start++;
+      while (end > start && space.test(characters[end - 1])) end--;
+      const count = end - start;
+      const limit = count >= 900 ? " (maximum 999)" : "";
+      counter.textContent = count + " of at least 180 characters" + limit;
+    };
+    field.addEventListener("input", update);
+    window.addEventListener("pageshow", update);
+    update();
+  }
+})();

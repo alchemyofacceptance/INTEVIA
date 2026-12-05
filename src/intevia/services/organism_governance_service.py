@@ -3685,6 +3685,20 @@ class OrganismGovernanceService:
 
         Source: SB-G build commission v1.0, section 6, Circle creation.
         """
+        # An ordinary Circle may have taken Board before this designation.
+        # Preserve the existing duplicate-GOVERNANCE refusal on its own route.
+        with connections[self._alias].cursor() as cursor:
+            cursor.execute("""
+                SELECT EXISTS (
+                    SELECT FROM public.u4_label_holders(%s) AS h
+                    JOIN public.core_circle AS c ON c.id = h.anchor_id
+                    WHERE c.kind = 'GENERIC'
+                      AND h.held_label COLLATE public.u4_label_ci = 'Board'
+                )
+            """, [organism.pk])
+            if cursor.fetchone()[0]:
+                from src.intevia.services.circle_birth_messages import FIXED_CLASH
+                raise SBGGovernanceUnavailable(FIXED_CLASH)
         circle = Circle.objects.using(self._alias).create(
             circle_uuid=circle_uuid,
             parent_organism=organism,

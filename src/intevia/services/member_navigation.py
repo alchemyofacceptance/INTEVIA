@@ -2,11 +2,12 @@
 
 from uuid import UUID
 
-from django.db import transaction
+from django.db import DatabaseError, InterfaceError, transaction
 
 from core.models import CircleBirthDescription, CircleStateEvent, OrganismMembership, OrganismRoleDefinition
-from src.intevia.services import _record_names, discussion, discussion_posts
+from src.intevia.services import _circle_activity, _record_names, discussion, discussion_posts
 from src.intevia.services._office_family import office_family, office_family_head
+from src.intevia.services.circle_participation import LIVE_PLACES
 from src.intevia.services.clock import database_now
 from src.intevia.services.organism_command_support import _lock_actor, _lock_registered_organism
 
@@ -104,6 +105,19 @@ def _admitted_scope(credential, organism_uuid):
     return actor, owner_id, cut, state
 
 
+def may_create_circle(actor, owner_id, cut, state):
+    # Same membership and effective office as a named GENERIC command.
+    # Both callers hold the actor and organisation locks for this cut.
+    if state != "ACTIVE" or not OrganismMembership.objects.filter(
+        living_organism_id=owner_id, identity=actor, state="ACTIVE",
+    ).exists():
+        return False
+    return discussion._rows(
+        "SELECT public.circle_lo_office(%s,%s,%s,%s) IS NOT NULL AS held",
+        [owner_id, actor.pk, cut, cut],
+    )[0]["held"]
+
+
 def _organisation_name(organism_uuid, owner_id, cut):
     full, short = _record_names.full_name_and_short_label(owner_id=owner_id, cut=cut)
     return {"organism_uuid": organism_uuid, "full_name": full, "short_label": short}
@@ -131,22 +145,45 @@ def _linked_office(offices, owner_id, cut, pin):
     return by_definition.get(head["role_uuid"]) if head else None
 
 
-def _board_topic_count(credential, organism_uuid, circle_uuid):
-    """Count the Topics this reader may open in the Board's discussion (HG capture AG of 24 Nov 2026, AG1).
-
-    The same reads as the Board discussion list: the categories this reader's audience admits, then each
-    category's Topics, counting only those whose title this reader may see. A count only; no title, name
-    or text leaves this function. Raises DiscussionUnavailable when the reader may not see the discussion.
-    """
+def _open_topic_ids(credential, organism_uuid, circle_uuid, *, governance_only):
+    # BY and AG1 use exactly the discussion list's category audience and title test.
     scope = {"credential": credential, "organism_uuid": organism_uuid, "circle_uuid": circle_uuid}
-    categories = discussion.board_categories(**scope, governance_only=True)["categories"]
-    return sum(1 for category in categories
-               for row in discussion_posts.category_topics(**scope, category_uuid=category["category_uuid"])
-               if row["title"] is not None)
+    categories = discussion.board_categories(**scope, governance_only=governance_only)["categories"]
+    return [row["thread_uuid"] for category in categories
+            for row in discussion_posts.category_topics(**scope, category_uuid=category["category_uuid"])
+            if row["title"] is not None]
+
+
+def _circle_people(organism_uuid, circle_id, cut):
+    # AZ: only after the selected destination and reader have been admitted together.
+    # A live place and an office are separate facts. Never resolve through a severed link.
+    rows = discussion._rows(f"""
+        WITH places AS ({LIVE_PLACES}),
+        here AS (
+            SELECT DISTINCT membership_id, membership_uuid, identity_id
+              FROM places WHERE circle_id=%(circle)s
+        )
+        SELECT r.display_name AS name, h.member IS NOT NULL AS coordinator
+          FROM here p
+          LEFT JOIN public.core_identityresolution r ON r.identity_id=p.identity_id
+            AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered z
+                             WHERE z.identity_id=p.identity_id)
+          LEFT JOIN public.circle_holders(%(circle)s, %(at)s, %(known)s) h
+            ON h.member=p.membership_uuid AND h.person=p.identity_id
+         ORDER BY p.membership_id
+    """, {"lo": organism_uuid, "circle": circle_id, "at": cut, "known": cut})
+    groups = {"coordinators": [], "members": []}
+    for row in rows:
+        group = "coordinators" if row["coordinator"] else "members"
+        groups[group].append((row["name"] or "").strip() or "Member")
+    for names in groups.values():
+        names.sort(key=str.casefold)
+    return groups
 
 
 def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_discussion=False, office_pin=None,
-                      include_offices=True, include_settings_link=False):
+                      include_offices=True, include_settings_link=False, include_applications=False,
+                      include_people=False, include_activity=False):
     """Read member destinations and the optional selected Circle's introduction at one cut.
 
     include_offices=False skips the Board's office list for a page that shows none (box 9 Advisor, part 2,
@@ -170,6 +207,7 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
 
         circles = []
         selected = None
+        selected_id = None
         for birth in births:
             circle = birth.circle
             full, short = _record_names.full_name_and_short_label(owner_id=owner_id, cut=cut, circle=circle)
@@ -177,6 +215,7 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
                            "full_name": full, "short_label": short}
             circles.append(destination)
             if circle.circle_uuid == circle_uuid:
+                selected_id = birth.circle_id
                 selected = {**destination, "description": _circle_description(birth, full, cut)}
 
         if not include_offices and office_pin is None:
@@ -194,10 +233,37 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
                 "circles": circles, "board_offices": offices}
         if include_settings_link:
             page["show_settings"] = state != "PROBATIONARY"
+            page["show_circle_birth"] = may_create_circle(actor, owner_id, cut, state)
         if office_pin is not None:
             page["linked_office"] = _linked_office(offices, owner_id, cut, office_pin)
         if selected is not None:
             page["selected_circle"] = selected
+            if include_people and state == "ACTIVE":
+                try:
+                    with transaction.atomic():
+                        page["people"] = _circle_people(organism_uuid, selected_id, cut)
+                except (DatabaseError, InterfaceError):
+                    page["people"] = {"unavailable": True}
+            open_topics = None
+            if include_activity and state in ("ACTIVE", "SUSPENDED", "RESTRICTED"):
+                try:
+                    with transaction.atomic():
+                        try:
+                            open_topics = _open_topic_ids(
+                                credential, organism_uuid, circle_uuid, governance_only=selected["kind"] == "GOVERNANCE",
+                            )
+                        except discussion.DiscussionUnavailable:
+                            # No readable discussion is normal for a Circle without a board or a place.
+                            open_topics = []
+                        page["activity"] = _circle_activity.read(owner_id, selected_id, cut, open_topics)
+                except (DatabaseError, InterfaceError):
+                    page["activity"] = {"unavailable": True}
+            if include_applications and selected["kind"] == "GENERIC" and state == "ACTIVE":
+                from src.intevia.services import circle_applications
+
+                page["applications"] = circle_applications._panel(actor, owner_id, cut, circle_uuid)
+            elif include_applications and selected["kind"] == "GENERIC" and state in ("SUSPENDED", "RESTRICTED"):
+                page["applications"] = {"blocked": True}
             if include_discussion and selected["kind"] == "GOVERNANCE":
                 try:
                     destinations = discussion_posts.visible_boards(credential=credential)
@@ -209,7 +275,9 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
                 )
                 if page["discussion_available"]:
                     try:
-                        page["discussion_topic_count"] = _board_topic_count(credential, organism_uuid, circle_uuid)
+                        if open_topics is None:
+                            open_topics = _open_topic_ids(credential, organism_uuid, circle_uuid, governance_only=True)
+                        page["discussion_topic_count"] = len(open_topics)
                     except discussion.DiscussionUnavailable:
                         # The discussion closed to this reader between the two reads: no row and no count.
                         page["discussion_available"] = False

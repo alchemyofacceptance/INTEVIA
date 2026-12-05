@@ -3,11 +3,11 @@
 {% block title %}{{ circle.full_name }} | INTEVIA{% endblock %}
 {% block content %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
-{% record_breadcrumb circle.short_label organisation.short_label organisation_url %}
+{% record_breadcrumb circle.short_label organisation.short_label organisation_url short_current=True %}
 <h1 class="record-heading page-title">{{ circle.full_name }}</h1>
 <p class="eyebrow">{{ circle.kind|circle_kind_label }}</p>
 <section class="card" aria-labelledby="description-heading">
-  <h2 id="description-heading">Description</h2>
+  <h2 id="description-heading">Purpose</h2>
   {% if excerpt %}
   <div class="circle-description">
     <p class="description-excerpt">{{ excerpt }}</p>
@@ -18,6 +18,8 @@
   {% elif description %}<p class="description-text">{{ description }}</p>
   {% else %}<p>No description is available.</p>{% endif %}
 </section>
+{% if people %}{% include "core/components/circle_people.html" with people=people only %}{% endif %}
+{% if applications or parts %}{% include "core/components/circle_applications.html" %}{% endif %}
 {% if board_offices != None %}
 <section class="record-section" aria-labelledby="board-offices-heading">
   <h2 class="record-heading" id="board-offices-heading">Board offices</h2>
@@ -54,9 +56,11 @@
   </ul>
 </section>
 {% endif %}
+{% if activity %}{% include "core/components/circle_activity.html" with activity=activity only %}{% endif %}
 {% if status %}<section class="notice" aria-labelledby="status-heading">
   <h2 id="status-heading">Operating status</h2>
   <p>{{ status.state }}</p>
   {% if status.deadline %}<p>Deadline · <time datetime="{{ status.deadline|date:'c' }}">{{ status.deadline|date:"j F Y, H:i T" }}</time></p>{% endif %}
 </section>{% endif %}
+<div class="button-row">{% include 'core/components/button.html' with href=organisation_url variant='secondary' label='Back to organisation' only %}</div>
 {% endblock %}

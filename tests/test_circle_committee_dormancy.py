@@ -36,7 +36,7 @@ class CircleCommitteeDormancyTests(TransactionTestCase):
         self.founder, self.member, _ = self.voters
 
     def form_mandate(self, *, parent=None):
-        circle = self.committee(self.general)
+        circle = self.committee(self.general, short_label="Nominations" if parent is None else "Nominations-2")
         for voter in self.voters[1:]:
             c.join(self.general, circle, voter)
         terms = {"committee_work": {"return_to": "CHAIR"}}
@@ -51,7 +51,8 @@ class CircleCommitteeDormancyTests(TransactionTestCase):
                                terms=terms, publisher=c.first_version, **fields)
         receipt = c.decide_instrument(self, where, forming, self.voters)
         if parent is not None:
-            self.assertIsNotNone(receipt["plan"]["committee"]["delegating_parent"])
+            self.assertIsNotNone(receipt["plan"]["committee"]["delegating_parent"],
+                msg="A child mandate must identify the parent that delegated authority.")
         return circle, forming["spec"]["proposal"]
 
     def lose_chair(self, circle):

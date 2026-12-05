@@ -68,7 +68,7 @@
       {% elif decision.purpose == "one_payment" %}<h3>One payment</h3>{% endif %}
       <p><strong>{{ decision.outcome }}</strong> {{ decision.label|capfirst }}{% if decision.adopted_version %} · Version {{ decision.adopted_version }}{% endif %}</p>
       <dl class="record-facts">
-        {% if decision.body %}<dt>Deciding body</dt><dd>{% if decision.attribution.body %}{{ decision.attribution.body }}{% elif decision.deciding_body_name %}{{ decision.deciding_body_name }}{% else %}{{ record.office.board_short_label|default:"Board" }}{% endif %}</dd>{% endif %}
+        {% if decision.body %}<dt>Deciding body</dt><dd>{% if decision.attribution.body %}{{ decision.attribution.body }}{% elif decision.deciding_body_name %}{{ decision.deciding_body_name }}{% else %}<span class="short-label">{{ record.office.board_short_label|default:"Board" }}</span>{% endif %}</dd>{% endif %}
         {% include "core/components/policy_people.html" with facts=decision.attribution only %}
         <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=decision.effective_at only %}</dd>
         <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=decision.recorded_at only %}</dd>
