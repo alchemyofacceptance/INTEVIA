@@ -91,6 +91,7 @@ from src.intevia.services.organism_command_support import (
     S015CommandAtomicityRequired,
     S015CommandMutexUnavailable,
     S015CommandReceiptMalformed,
+    S015CommandContended,
     S015CommandReplayMismatch,
     S015CommandSubstrateError,
     _canonical_key,
@@ -887,6 +888,8 @@ def office_action_support_details(error, action="Changing this office"):
     """Render only disclosed rules and known action names; never infer private causes.
     
     Support class A offers a known next action, B explains a restriction without a recovery route here, and C needs technical support. Return text and category only; do not claim that a support ticket exists."""
+    if isinstance(error, S015CommandContended) and getattr(error, "refresh_busy", False):
+        return "A", str(error)
     if isinstance(error, S015AssignmentRuleRefused):
         return error.support_class, error.support_message
     support_pending = "INTEVIA could not confirm the outcome of this action. Check its current record before trying again. INTEVIA Support needs the error details to investigate."

@@ -29,6 +29,19 @@ class GenesisRefused(ValueError):
 
 @dataclass(frozen=True)
 class GenesisAccount:
+    """Hold one frozen registration input for GENESIS.
+
+    execute passes username and password to registration.
+    terms_accepted records this person's own acceptance.
+    It defaults to False and _check requires exactly True
+    for each account, separately from the founder's
+    acceptance on behalf of the root.
+
+    The generated repr omits password but shows username
+    and terms_accepted. The password remains accessible
+    on the instance. Construction neither validates the
+    credentials nor registers the person.
+    """
     username: str
     password: str = field(repr=False)
     terms_accepted: bool = False
@@ -36,6 +49,36 @@ class GenesisAccount:
 
 @dataclass(frozen=True)
 class GenesisCommand:
+    """Hold the frozen inputs for one Alpha root founding.
+
+    organism_uuid identifies the proposed root. founder
+    and nominee supply separate registration inputs.
+    The founder acts in the founding decision. The nominee
+    is nominated for the successor offices. Nomination
+    alone does not assign those offices.
+
+    terms_version_uuid selects the fixture terms used for
+    both registrations and the root. genesis_terms_accepted
+    records the founder's separate assent for the root.
+
+    request_reference and idempotency_key identify the
+    request in the decision and GENESIS record. The key
+    also feeds event keys. Even the same key cannot replay
+    a completed founding. The purpose field is part of
+    the request fingerprint and of the founding content.
+
+    principal_invocation carries the authority record,
+    designation_invocation the original proposal and
+    adoption_capture the adoption and correction.
+    Their exact bytes establish integrity only.
+
+    The generated repr omits all three evidence fields
+    and each nested account omits its password. Other
+    fields, including usernames and the key, remain
+    visible. execute passes the evidence bytes to the
+    GENESIS record. Construction checks no evidence,
+    authenticates nobody and creates no root.
+    """
     organism_uuid: UUID
     founder: GenesisAccount
     nominee: GenesisAccount
@@ -50,16 +93,38 @@ class GenesisCommand:
 
 
 def _now():
+    """Return the database statement clock reading.
+
+    Select public.intevia_clock_statement() on Django's
+    default connection and return the first column of
+    the first row without conversion.
+    """
     with connection.cursor() as cursor:
         cursor.execute('SELECT public.intevia_clock_statement()')
         return cursor.fetchone()[0]
 
 
 def _fingerprint(token, key):
+    """Return the empty event-set digest for an anchor.
+
+    Pass token as the anchor token and key as its UUID
+    to the shared helper on the default database. The
+    database builds and digests the envelope with an
+    empty record list. Database errors propagate.
+    """
     return _empty_anchor_fingerprint(database_alias='default', anchor_token=token, anchor_uuid=key)
 
 
 def _cache(anchor, key, at):
+    """Build initial cache fields for a new anchor.
+
+    Use at for both current_state_effective_at and
+    state_known_at. Pass anchor as the table token and
+    key as its UUID to get the empty event-set digest
+    from the database. Put that digest in
+    state_source_event_set_fingerprint and return the
+    dictionary without saving the anchor.
+    """
     return dict(current_state_effective_at=at, state_known_at=at,
                 state_source_event_set_fingerprint=_fingerprint(anchor, key))
 
@@ -84,6 +149,14 @@ def _append(anchor, actor, basis, decision, fp, key, at, action, outcome, eviden
 
 
 def _refresh(anchor, at):
+    """Request a cache refresh and reload the anchor.
+
+    Pass the anchor's table name, primary key, at and a
+    database statement clock reading to
+    public.s015_refresh_governed_cache. Ignore the SQL
+    result, then call refresh_from_db on the same object.
+    Return None on success.
+    """
     with connection.cursor() as cursor:
         cursor.execute('SELECT public.s015_refresh_governed_cache(%s,%s,%s,public.intevia_clock_statement())',
                        [anchor._meta.db_table,anchor.pk,at])
@@ -91,6 +164,30 @@ def _refresh(anchor, at):
 
 
 def _check(command):
+    """Check command shape, evidence and fixture eligibility.
+
+    Raise GenesisRefused at the first failed check:
+    1. Require exactly GenesisCommand and an organism_uuid
+       of type UUID, excluding subclasses of either.
+    2. Check principal_invocation, designation_invocation
+       and adoption_capture in order. Each must be exactly
+       bytes and match its issued SHA-256 digest.
+    3. Check request_reference, idempotency_key and purpose
+       in order. Require exact str values with non-blank
+       content. Their untrimmed limits are 128, 120 and
+       4000 characters respectively.
+    4. Require genesis_terms_accepted to be exactly True.
+    5. Check founder then nominee. Each must have type
+       GenesisAccount exactly and its terms_accepted
+       must be exactly True.
+    6. Require fixture_terms_permitted to allow the
+       default database's configured name.
+
+    Return None on success. The name check cannot prove
+    ownership. No operator is authenticated and no rows
+    are read or written here. execute checks for an
+    existing root and looks up the terms version later.
+    """
     if type(command) is not GenesisCommand or type(command.organism_uuid) is not UUID:
         raise GenesisRefused('GENESIS requires the issued command and a new root UUID.')
     for raw, expected in ((command.principal_invocation,contract.PRINCIPAL_SHA256),

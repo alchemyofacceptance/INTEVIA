@@ -248,7 +248,7 @@ class AdoptionFormTests(SimpleTestCase):
             panel = dict(operation="INITIATE", opening_version=opening, motion=MOTION, publications=[], adoptions=[item])
             mock = stack.enter_context
             mock(patch.object(discussion_forms, "_read_page", return_value=("core/discussion_topic.html", context)))
-            mock(patch.object(discussion_vote.transaction, "atomic", side_effect=lambda: nullcontext()))
+            mock(patch.object(discussion_vote.transaction, "atomic", side_effect=lambda *, using=None: nullcontext()))
             mock(patch.object(discussion, "_actor"))
             mock(patch.object(cq, "_lock"))
             mock(patch.object(discussion_forms, "_back_organisation", return_value=None))

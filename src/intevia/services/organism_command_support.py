@@ -41,6 +41,7 @@ from core.models import (
     OrganismRoleDefinition,
 )
 from core.organism_contract import OrganismAction
+from src.intevia.services import committee_refresh
 from src.intevia.services.organism_authority import (
     QualifiedS015AuthorityDecision,
     S015Authority,
@@ -564,7 +565,13 @@ def contention_translated(
             sqlstate in {"40P01", "40001", "55P03"}
             and not transaction.get_connection(database_alias).in_atomic_block
         ):
-            raise S015CommandContended(sqlstate, received_at=received_at) from exc
+            outcome = S015CommandContended(sqlstate, received_at=received_at)
+            if committee_refresh.rolled_back(exc, database_alias):
+                # Keep the intake cut and diagnostic fields. Only this failed
+                # drain has AG's wording instead of ordinary contention text.
+                outcome.refresh_busy = True
+                outcome.args = (committee_refresh.BUSY,)
+            raise outcome from exc
         raise
 
 

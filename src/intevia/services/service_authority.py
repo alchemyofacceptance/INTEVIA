@@ -33,9 +33,11 @@ class ServiceCommandNotAuthorised(PermissionError):
 class ServiceCommandAuthorityRequest:
     """The facts a provider is asked to authorise.
 
-    Frozen, with slots. Nothing here checks a field's type
-    or value. qualify requires the provider's response to
-    echo all nine fields equal.
+    Frozen, with slots. The class checks nothing itself.
+    qualify requires an exact ServiceCommandAction action and
+    exact int actor_pk and actor_access_epoch here, then
+    requires the provider's response to echo all nine fields:
+    evaluated_at as the same UTC instant, the others equal.
     """
     database_alias: str
     actor_pk: int
@@ -50,12 +52,14 @@ class ServiceCommandAuthorityRequest:
 
 @dataclass(frozen=True, slots=True)
 class ServiceCommandAuthorityResponse:
-    """A provider's answer: the request echoed, plus a reference.
+    """The request fields and the provider's reference.
 
-    Frozen, with slots. authority_reference is the
-    provider's own reference for its decision. Nothing here
-    checks a field. qualify accepts only this exact type,
-    and all ten fields go into the decision reference.
+    This frozen, slotted class does not validate its fields.
+    qualify requires this exact response class. It requires
+    action to have type ServiceCommandAction and both actor_pk
+    and actor_access_epoch to have type int, all exactly.
+    All ten fields, including authority_reference, contribute
+    to the decision reference.
     """
     database_alias: str
     actor_pk: int
@@ -83,10 +87,11 @@ class ServiceCommandAuthorityProvider(Protocol):
     ) -> ServiceCommandAuthorityResponse | None:
         """Return an authority response for qualification, or None.
 
-        After its alias and atomic checks, qualify calls this method
-        once with request by keyword. None or any result other than
-        an exact ServiceCommandAuthorityResponse causes a refusal.
-        qualify then checks the response. Provider exceptions escape.
+        qualify calls this method once with request by keyword,
+        after its alias, atomic and request field type checks.
+        None or any result other than an exact
+        ServiceCommandAuthorityResponse causes a refusal. qualify
+        then checks the response. Provider exceptions escape.
         """
         ...
 
@@ -214,9 +219,10 @@ class ServiceCommandAuthority:
 
     Ask the injected provider inside an atomic block. Return a
     QualifiedServiceCommandDecision when its response passes the
-    echo, reference and encoding steps. Explicit refusals raise
-    ServiceCommandNotAuthorised. Other errors can propagate.
-    This class performs no row reads, locks or writes of its own.
+    type, echo, reference and encoding steps. Explicit refusals
+    raise ServiceCommandNotAuthorised. Other errors can
+    propagate. This class performs no row reads, locks or
+    writes of its own.
     """
     def __init__(
         self,
@@ -244,36 +250,53 @@ class ServiceCommandAuthority:
         *,
         request: ServiceCommandAuthorityRequest,
     ) -> QualifiedServiceCommandDecision:
-        """Qualify one provider response and return its decision.
+        """Qualify one response and return the decision.
 
-        First require matching database aliases. Look up the alias,
-        then require its connection's in_atomic_block flag. Any
-        depth counts. Call provider.authorise(request=request) once.
-        Require an exact ServiceCommandAuthorityResponse. Compare
-        its nine echoed fields to the request in declaration order
-        using Python inequality, stopping at the first mismatch.
+        Require the request alias to match the bound alias.
+        Look up the bound connection and require its
+        in_atomic_block flag to be true at any depth.
 
-        Require an exact str authority_reference. Strip it, check
-        for empty text, length over 255, then non-NFC text. Refuse
-        if stripping changed an otherwise valid reference. Hash the
-        response with decision_reference_for and return its fields
-        and that reference in a QualifiedServiceCommandDecision.
+        Check action, actor_pk and actor_access_epoch in that
+        order. Require exactly ServiceCommandAction, int and
+        int. Do not check the request's class. Call
+        provider.authorise(request=request) once. Require
+        exactly ServiceCommandAuthorityResponse, then repeat
+        the three type checks on the response.
 
-        Explicit refusals raise ServiceCommandNotAuthorised. An
-        unknown matching alias raises Django's ConnectionDoesNotExist.
-        Errors from the provider, field access or comparison escape,
-        as do TypeError, ValueError and other encoding failures.
-        The request type and echoed field types are unchecked. A
-        plain string action can match and then raise AttributeError
-        on .value. The qualifier performs no writes of its own.
+        Compare the nine echoes in request declaration order.
+        Read each response field before the request field.
+        Use Python != for the first eight. For evaluated_at,
+        call canonical_timestamp on the response time, then
+        the request time. Each must be a datetime with tzinfo
+        and a UTC offset. Compare the UTC strings with !=.
+        Stop at the first mismatch. Only here do ValueError
+        and OverflowError from conversion count as a mismatch.
+
+        Require authority_reference to be an exact str.
+        Strip its ends. Reject an empty result, more than
+        255 characters or text outside NFC, in that order.
+        Reject any change made by stripping.
+
+        Call decision_reference_for on the response. Return
+        a QualifiedServiceCommandDecision with the response
+        fields and the digest reference. Keep the provider's
+        evaluated_at. This method makes no writes of its own.
+
+        Failed checks raise ServiceCommandNotAuthorised.
+        An unknown matching alias raises ConnectionDoesNotExist.
+        Provider, field access and comparison errors propagate.
+        Other conversion errors propagate, as do errors during
+        encoding, including the second response time conversion.
         """
         if request.database_alias != self.database_alias:
             raise ServiceCommandNotAuthorised("database alias mismatch")
         if not connections[self.database_alias].in_atomic_block:
             raise ServiceCommandNotAuthorised("outer atomic transaction is required")
+        _require_command_types(request)
         response = self.provider.authorise(request=request)
         if type(response) is not ServiceCommandAuthorityResponse:
             raise ServiceCommandNotAuthorised("authority response is unavailable")
+        _require_command_types(response)
         echoed = (
             "database_alias",
             "actor_pk",
@@ -285,8 +308,19 @@ class ServiceCommandAuthority:
             "idempotency_key",
             "evaluated_at",
         )
-        if any(getattr(response, name) != getattr(request, name) for name in echoed):
-            raise ServiceCommandNotAuthorised("authority response mismatch")
+        for name in echoed:
+            supplied = getattr(response, name)
+            expected = getattr(request, name)
+            if name == "evaluated_at":
+                # Use the same instant as the decision bytes, even when
+                # a local clock shows the same hour twice.
+                try:
+                    supplied = canonical_timestamp(supplied)
+                    expected = canonical_timestamp(expected)
+                except (ValueError, OverflowError):
+                    raise ServiceCommandNotAuthorised("authority response mismatch") from None
+            if supplied != expected:
+                raise ServiceCommandNotAuthorised("authority response mismatch")
         authority_reference = _bounded_reference(
             response.authority_reference,
             "authority_reference",
@@ -308,6 +342,26 @@ class ServiceCommandAuthority:
             evaluated_at=response.evaluated_at,
             decision_reference=reference,
         )
+
+
+def _require_command_types(value: ServiceCommandAuthorityRequest | ServiceCommandAuthorityResponse) -> None:
+    """Check three field types in order and return None.
+
+    Check action first, then actor_pk, then actor_access_epoch.
+    Require exactly ServiceCommandAction, int and int.
+    Reject plain text for action and reject bool or any other
+    int subclass for either integer.
+    Raise ServiceCommandNotAuthorised at the first wrong type.
+    A missing field raises AttributeError if reached.
+    No other fields or values are checked.
+    """
+    # Text choices compare equal to their strings, and bool is an int subclass.
+    if (
+        type(value.action) is not ServiceCommandAction
+        or type(value.actor_pk) is not int
+        or type(value.actor_access_epoch) is not int
+    ):
+        raise ServiceCommandNotAuthorised("invalid command authority field type")
 
 
 def _bounded_reference(value: str, name: str, maximum: int) -> str:

@@ -2991,7 +2991,32 @@ class ServiceWorkSubmission(models.Model):
         if self.transition_id and self.submitted_at != self.transition.occurred_at:
             raise ValidationError("submission occurrence time must match transition")
         assignment = self.activity.assignment_rows.first()
-        if assignment is not None and assignment.assignee_id != self.submitted_by_id:
+        if (
+            self.activity.initiating_domain == ServiceActivity.InitiatingDomain.SERVICE
+            and self.activity.initiating_domain_reference.startswith(("committee:", "board:"))
+        ):
+            # The offer stays immutable. A handover changes the holder, even
+            # when the original assignee remains active. Never infer custody
+            # from the offer when the worker query returns no receipt.
+            if (
+                assignment is None or not self.transition_id
+                or self.transition.action != ServiceActivityTransition.Action.SUBMIT_WORK
+                or self.transition.actor_id != self.submitted_by_id
+            ):
+                raise ValidationError("reserved submission must match its worker transition")
+            known = self.transition.authority_evaluated_at
+            with connections[self.activity._state.db].cursor() as cursor:
+                for at in (self.submitted_at, known):
+                    cursor.execute(
+                        """SELECT EXISTS (
+                               SELECT FROM public.cmt_worker(%s, %s, %s) w
+                                WHERE w.holder = %s AND w.receipt IS NOT NULL
+                           )""",
+                        [self.activity_id, at, known, self.submitted_by_id],
+                    )
+                    if not cursor.fetchone()[0]:
+                        raise ValidationError("submitter must hold the reserved work at both times")
+        elif assignment is not None and assignment.assignee_id != self.submitted_by_id:
             raise ValidationError("submitter must be the immutable assignee")
 
     def save(self, *args, **kwargs):

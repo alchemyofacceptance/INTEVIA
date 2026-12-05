@@ -15,7 +15,7 @@ from core.cache import personal_response
 from core.discussion_pages import _back_organisation, _read_page
 from core.ui import TOPIC_TYPES
 from core.ui_views import is_prefetch
-from src.intevia.services import discussion, discussion_posts, member_navigation
+from src.intevia.services import committee_refresh, discussion, discussion_posts, member_navigation
 
 FORM_SALT = "core.board-discussion.form.v1"
 def help_line(context):
@@ -144,6 +144,7 @@ EDIT_ACTIONS = {
 
 VOTE_REASONS = {
     "due_refused": "A rule prevented the check from completing.",
+    committee_refresh.CODE: committee_refresh.REASON,
     "DISC_CLOSED": "This Topic is closed.",
     "CQ_DISABLED": "Voting is switched off for this organisation.",
     "CQ_RESTRICTED": "Your membership permits reading only.",
@@ -236,6 +237,16 @@ def _unavailable(request, org, *, refused_submission=False, outcome_uncertain=Fa
 
 def refusal(request, code, context=None, entered=None, swept=False):
     context = dict(context or {})
+    if code == committee_refresh.CODE and not swept:
+        # A single rolled-back act. Offer a read, never a resubmission.
+        destination, label = _next_read(context, False)
+        return render(request, "core/discussion_refusal.html", {
+            "title": committee_refresh.TITLE,
+            "why": committee_refresh.REASON,
+            "effect": committee_refresh.EFFECT,
+            "instruction": committee_refresh.NEXT,
+            "next_url": destination, "action": label,
+        }, status=409)
     match = request.resolver_match
     noun = "reply" if match and match.url_name == "discussion_reply" else "Topic"
     answer = bool(match and match.url_name == "discussion_answer")

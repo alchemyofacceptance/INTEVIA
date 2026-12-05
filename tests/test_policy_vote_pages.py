@@ -55,7 +55,7 @@ class PublicationChoiceTests(SimpleTestCase):
             current = dict(current=True, declared=True, wording="[#approval] The Board approves ordinary payments.")
             patcher = stack.enter_context
             patcher(patch.object(discussion_forms, "_read_page", return_value=("core/discussion_topic.html", base_context)))
-            patcher(patch.object(discussion_vote.transaction, "atomic", side_effect=lambda: nullcontext()))
+            patcher(patch.object(discussion_vote.transaction, "atomic", side_effect=lambda *, using=None: nullcontext()))
             patcher(patch.object(discussion, "_actor"))
             patcher(patch.object(cq, "_lock"))
             patcher(patch.object(discussion_forms, "_back_organisation", return_value=None))

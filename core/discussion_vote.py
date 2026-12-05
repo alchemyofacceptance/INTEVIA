@@ -18,7 +18,7 @@ from core.law_pages import policy_display_parts
 from core.vote_tests import progress_line, vote_rule_rows
 from core.ui import INSUFFICIENT_PARTICIPATION, ballot_choice_labels, count_ring, danger_card, own_answer_card, vote_status_line
 from core.ui_views import is_prefetch
-from src.intevia.services import cq, cq_reads, discussion, discussion_posts
+from src.intevia.services import committee_refresh, cq, cq_reads, discussion, discussion_posts
 
 
 def _utc(value):
@@ -268,7 +268,7 @@ def _record_due(request, org, circle, thread, context, signed_head):
                 raise discussion.DiscussionUnavailable() from None
             # Capture O: the sweep records each piece of due work in its own transaction, so a refusal
             # from here on may follow work already recorded. The receipt must not say nothing was recorded.
-            failure = "due_refused"
+            failure = exc.code if exc.code == committee_refresh.CODE else "due_refused"
         except (DatabaseError, InterfaceError):
             # Capture Q (D2): an unknown outcome after the sweep began takes capture O's form, with the unknown reason.
             failure = "unknown"
@@ -420,7 +420,7 @@ def submit(request, org, circle, thread, operation):
                 raise discussion.DiscussionRefused(code="form")
             context["policy_vote_intent"] = data["confirmation"].get("intent")
         key = UUID(data["request"])
-        with transaction.atomic():
+        with cq.command_atomic():
             # Take the writer's identity, request and organisation locks in its order.
             actor = discussion._actor(request.user)
             cq._lock(key, org)

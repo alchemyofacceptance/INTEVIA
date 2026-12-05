@@ -164,7 +164,7 @@ def catch_up_vacancies(*, credential):
             [actor.pk, actor.pk])
     started = False
     for source in pending:
-        with transaction.atomic():
+        with cq.command_atomic():
             actor = disc._actor(credential)
             disc._rows("SELECT id FROM public.core_livingorganism WHERE id=%s FOR UPDATE", [source["organism_id"]])
             rows = disc._rows("""SELECT public.elect_start_vacancy(%s,%s,%s) AS started
@@ -266,7 +266,7 @@ def appoint_to_vacancy(*, credential, organism_uuid, ending_uuid, command):
 def catch_up_terms(*, credential, organism_uuid):
     """Record outstanding Board term consequences in one authorised LO. Safe to repeat."""
     try:
-        with transaction.atomic():
+        with cq.command_atomic():
             actor = disc._actor(credential)
             owner = cq._read_owner(actor, organism_uuid)
             disc._rows("SELECT id FROM public.core_livingorganism WHERE id=%s FOR UPDATE", [owner])
@@ -332,7 +332,7 @@ def resign_board_place(*, participation_uuid, binding_uuid=None, version_id=None
 
 def _continuity_command(operation, fields, *, credential, organism_uuid, request_uuid):
     try:
-        with transaction.atomic():
+        with cq.command_atomic():
             actor = disc._actor(credential)
             key, owner = cq._id(request_uuid), cq._id(organism_uuid)
             received = cq._lock(key, owner)

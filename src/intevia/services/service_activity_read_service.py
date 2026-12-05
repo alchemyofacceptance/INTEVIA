@@ -1514,6 +1514,8 @@ class ServiceActivityReadService:
                 e for e in t_evidence
                 if e.evidence_kind == ServiceActivityEvidenceKind.SUBMISSION_SUPPORT.value
             ]
+            # The writer inserts these rows in command order, before display sorting.
+            support_ev.sort(key=lambda row: row.pk)
             support_refs = [e.reference for e in support_ev]
             return {
                 "submission_reference": submission.submission_reference,

@@ -812,7 +812,7 @@ class ServiceActivityService:
 
         if not isinstance(command.activity_id, UUID):
             raise ServiceActivityValidationError("activity_id must be a UUID")
-        if not isinstance(command.service_version_pk, int) or command.service_version_pk < 1:
+        if type(command.service_version_pk) is not int or command.service_version_pk < 1:
             raise ServiceActivityValidationError("service_version_pk must be a positive integer")
         if not isinstance(command.initiating_domain, InitiatingDomain):
             raise ServiceActivityValidationError("initiating_domain is invalid")

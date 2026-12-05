@@ -11,7 +11,7 @@ from uuid import UUID, uuid4, uuid5
 
 from django.db import IntegrityError, connections, transaction
 
-from src.intevia.services import care_discussion, cq_reads
+from src.intevia.services import care_discussion, committee_refresh, cq_reads
 from src.intevia.services import discussion as disc
 from src.intevia.services import timed_events_handoff as handoff
 
@@ -218,7 +218,19 @@ class CQRefused(disc.DiscussionRefused):
         super().__init__(MESSAGES.get(code, disc.UNAVAILABLE), code=code)
 
 
+def _refresh_busy(message):
+    outcome = CQRefused(committee_refresh.CODE)
+    outcome.args = (message,)
+    return outcome
+
+
+def command_atomic():
+    return committee_refresh.atomic(_refresh_busy)
+
+
 def translate_refusal(error):
+    if committee_refresh.rolled_back(error):
+        raise _refresh_busy(committee_refresh.BUSY) from None
     code = getattr(getattr(error.__cause__, "diag", None), "message_primary", None)
     if code == "DISC_UNAVAILABLE":
         raise disc.DiscussionUnavailable() from error
@@ -370,7 +382,7 @@ def _command(
     **fields,
 ):
     try:
-        with transaction.atomic():
+        with command_atomic():
             actor = disc._actor(credential)
             owner = _id(organism_uuid)
             key = _id(request_uuid)
@@ -610,7 +622,7 @@ def catch_up(*, credential):
 
         changed = catch_up_vacancies(credential=credential)
         for item in due:
-            with transaction.atomic():
+            with command_atomic():
                 actor = disc._actor(credential)
                 head = item["act_uuid"]
                 if item["phase"] == "VOTING":

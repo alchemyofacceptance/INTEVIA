@@ -8,6 +8,7 @@ from uuid import UUID, uuid5
 from django.db import connection, transaction
 
 from core import models
+from src.intevia.services import committee_refresh
 from src.intevia.services.law_acts import AdoptLawCommand, LawProposal, OrganismLawService
 from src.intevia.services.library_service import LibraryService
 
@@ -167,7 +168,7 @@ def enter_constitutional_charters(*, credential, library_authority, request_id: 
                                       idempotency_key=key)
             admitted.append((command, service._admit(command)))
     results = []
-    with transaction.atomic():
+    with committee_refresh.atomic(CharterEntryRefused):
         for command, bound in admitted:
             result = service._execute_admitted(command, bound)
             if result.status != "ADOPT" or result.route != "FOUNDER_STEWARD":

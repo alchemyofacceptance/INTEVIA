@@ -5,9 +5,10 @@ from datetime import timezone
 from hashlib import sha256
 from uuid import uuid4, uuid5
 
-from django.db import IntegrityError, connections, transaction
+from django.db import IntegrityError, connections
 
 from core import models
+from src.intevia.services import committee_refresh
 from src.intevia.services import scoped_determinations as scoped
 from src.intevia.services.circle_participation import CircleAccessRefused
 from src.intevia.services.clock import database_now
@@ -44,7 +45,7 @@ def unavailable():
 
 @contextmanager
 def command_context(alias, credential, organism_uuid, *, require_member=False):
-    with transaction.atomic(using=alias):
+    with committee_refresh.atomic(CircleAccessRefused, using=alias):
         actor = _lock_actor(
             database_alias=alias, credential=credential, unavailable=CircleAccessRefused
         )

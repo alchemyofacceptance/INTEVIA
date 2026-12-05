@@ -252,6 +252,8 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0141_vote_result_incident"] = {
 }
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0142_release_c500_settlement"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0141_vote_result_incident"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0143_bound_committee_refresh"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0142_release_c500_settlement"])
 LEDGER_TABLES = ("django_migrations",)
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -346,6 +348,7 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           # 0139 +3: validate the offer, append its edit, verify the pair at commit.
                           "0139_care_offer_uptake": 788,
                           "0142_release_c500_settlement": 788,  # Function body only.
+                          "0143_bound_committee_refresh": 788,  # Replace cmt_drain's body only.
                           "0141_vote_result_incident": 788,  # Operational Django table; no application trigger.
                           "0140_late_payment_restart": 788,  # The new foreign key adds only internal triggers.
                           "0110_discussion_office_link": 727,  # FK triggers are internal; the two posting functions keep their OIDs.
