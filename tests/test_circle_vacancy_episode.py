@@ -441,6 +441,10 @@ class CircleVacancyEpisodeTests(TransactionTestCase):
                 cursor.execute("DROP TRIGGER " + name + " ON public.core_circlestateevent")
                 cursor.execute(source)
 
+            # The enclosing rollback restores the head, including the 0146 place guard.
+            special = import_module("core.migrations.0146_special_circle_opening")
+            special.prepare_reverse(None, editor)
+            special.uninstall(None, editor)
             import_module("core.migrations.0139_care_offer_uptake").uninstall(None, editor)
             import_module("core.migrations.0138_care_discussion_guidance").uninstall(None, editor)
             import_module("core.migrations.0134_committee_refresh_projection").uninstall(None, editor)
@@ -538,6 +542,10 @@ class CircleVacancyEpisodeTests(TransactionTestCase):
                                "FROM public.core_livingorganism WHERE id=%s", [cut, cut, fixture.organism.pk])
                 return result, cursor.fetchone()
 
+            # The enclosing rollback restores the head, including the 0146 place guard.
+            special = import_module("core.migrations.0146_special_circle_opening")
+            special.prepare_reverse(None, editor)
+            special.uninstall(None, editor)
             import_module("core.migrations.0139_care_offer_uptake").uninstall(None, editor)
             import_module("core.migrations.0138_care_discussion_guidance").uninstall(None, editor)
             import_module("core.migrations.0134_committee_refresh_projection").uninstall(None, editor)

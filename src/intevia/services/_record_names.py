@@ -1,6 +1,6 @@
 """Interim display names for already admitted organisation and Circle reads."""
 
-from django.db import connection
+from django.db import connection, connections
 from django.db.transaction import TransactionManagementError
 
 from core.models import CircleBirthDescription, LOFoundingContentVersion
@@ -51,6 +51,21 @@ def full_name_and_short_label(*, owner_id, cut, circle=None):
 
     label = name if name and name.strip() else fallback
     return label, label
+
+
+def circle_heading(*, owner_id, cut, circle, full_name, alias="default"):
+    """Presentation only. The caller must admit the reader and select this Circle first."""
+    db = connections[alias]
+    if not db.in_atomic_block:
+        raise TransactionManagementError("Resolve the heading inside the admitted read.")
+    if circle.parent_organism_id != owner_id:
+        raise ValueError("The Circle does not belong to the admitted organisation.")
+    if circle.kind in {"FINANCE", "OPERATIONS"}:
+        with db.cursor() as cur:
+            cur.execute("SELECT public.r_circle_root_qualified(%s,%s,%s)", [owner_id, cut, cut])
+            if cur.fetchone()[0] is True:
+                return "INTEVIA " + _CIRCLE_NAMES[circle.kind][0]
+    return full_name
 
 
 def office_label(code):

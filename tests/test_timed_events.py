@@ -998,6 +998,58 @@ class TimedEventsTests(TransactionTestCase):
 
     test_measures_are_read_by_the_technology_circle_and_nobody_else.ISOLATION_FULL_CAPTURE = True
 
+    def test_mixed_technology_access(self):
+        """I09: only a live place in the receipted Technology Circle grants the measures read."""
+        from src.intevia.services import circle_commands as circles, root_circles, root_genesis
+        from src.intevia.services import timed_events_measures as measures
+        from tests import root_genesis_support
+
+        root = root_genesis.execute(root_genesis_support.command())
+        actor = models.RootGenesis.objects.get(organism_uuid=root.organism_id).founder
+        root_genesis_support.prepare_root_beta(root, actor)
+        record = root_circles._record_inventory
+        observed = []
+
+        def denied():
+            with self.assertRaises(circles.CircleAccessRefused, msg="Keep the cross-organisation totals private.") as error:
+                measures.read(credential=actor.credential)
+            self.assertEqual(str(error.exception), circles._UNAVAILABLE, "Give no reason for lost access.")
+
+        def before_receipt(alias, lo, founder, key, entries):
+            technology = next(entry["circle_uuid"] for entry in entries if entry["name"] == "INTEVIA Technology")
+            place = models.CircleParticipation.objects.get(
+                circle__parent_organism=lo, circle__circle_uuid=technology, membership__identity=actor)
+            cut = root_circles.now(alias)
+            with connection.cursor() as cur:
+                cur.execute("SELECT public.circle_place_at(%s,%s,%s,%s)",
+                            [place.circle_id, place.membership_id, cut, cut])
+                self.assertEqual(cur.fetchone(), (True,), "The place must already be live.")
+            self.assertFalse(models.RootCircleBatch.objects.filter(living_organism=lo).exists(),
+                             "Only the receipt is still missing.")
+            denied()
+            observed.append(place.pk)
+            return record(alias, lo, founder, key, entries)
+
+        with mock.patch.object(root_circles, "_record_inventory", side_effect=before_receipt):
+            batch = root_circles.birth_inventory(credential=actor.credential, organism_uuid=root.organism_id,
+                                                  request_uuid=uuid4())
+        place = models.CircleParticipation.objects.get(
+            circle__parent_organism=root, circle__circle_uuid=batch.circles[8]["circle_uuid"], membership__identity=actor)
+        self.assertEqual(observed, [place.pk], "Compare the very same place on both sides of the receipt.")
+        self.assertEqual(sorted(measures.read(credential=actor.credential)),
+                         ["consumers", "pace_rows_by_last_failure", "receipts", "sampled_at", "skips_lower_bound"],
+                         "The current holder may read the aggregate groups.")
+        circles.leave(credential=actor.credential, organism_uuid=root.organism_id,
+                      circle_uuid=place.circle.circle_uuid, participation_uuid=place.participation_uuid,
+                      request_uuid=uuid4(), confirmed=True)
+        self.assertTrue(models.CircleParticipationEnd.objects.filter(participation=place).exists(),
+                        "End only this Circle place.")
+        self.assertTrue(models.OrganismMembership.objects.filter(pk=place.membership_id, state="ACTIVE").exists(),
+                        "Keep root membership live.")
+        self.assertTrue(models.RootCircleBatch.objects.filter(pk=batch.pk).exists(), "Keep the root receipt.")
+        denied()
+
+
     def test_limits_are_one_fixed_version(self):
         """TE-05. The engine runs under one fixed version of its limits, and storage accepts no other.
 

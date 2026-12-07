@@ -376,6 +376,8 @@
   "test_c500_settlement_proof": 1,
   "test_c500_signature": 6,
   "test_circle_birth_screen": 2,
+  "test_special_circle_join": 2,
+  "test_special_circle_opening": 2,
   "test_circle_activity": 2,
   "test_circle_join_screen": 2,
   "test_circle_capacity_deadline": 2,

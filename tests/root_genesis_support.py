@@ -37,12 +37,16 @@ def counts():
     return {'credentials':User.objects.count(),**{name:getattr(models,name).objects.count() for name in names}}
 
 
-def prepare_root_beta(lo,founder):
+def prepare_root_beta(lo,founder, *, offering_choice="COMPLIMENTARY_BETA"):
     """Explicit disposable inputs, using the real gateway, phase, Birthing and SE routes."""
     from hashlib import sha256
     from src.intevia.services.root_circles import RootBirthingInputs,prepare_birthing
     fixtures._require_disposable_fixture_database()
     text='Disposable R rehearsal offering text: explicitly elect the existing complimentary beta package.'
+    if offering_choice == "FREE":
+        text = "Disposable R rehearsal offering text: explicitly elect Free."
+    elif offering_choice != "COMPLIMENTARY_BETA":
+        raise ValueError("Choose a supported rehearsal offering.")
     digest=sha256(text.encode()).hexdigest()
     from django.db.models import Max
     version=(models.OrganismEntitlementPolicyText.objects.aggregate(n=Max('policy_version'))['n'] or 0)+1
@@ -53,7 +57,7 @@ def prepare_root_beta(lo,founder):
                 require_cq_to_change_lo_settings=False,require_cq_to_change_application_question=False),
             application_settings=dict(applications_open=True,automatic_acceptance=False,processing_responsibility='LO'),
             application_question=dict(question_text='Why join INTEVIA?',answer_format='LONG_ANSWER'),
-            offering_choice='COMPLIMENTARY_BETA',policy_version=version,policy_text_sha256=digest))
+            offering_choice=offering_choice,policy_version=version,policy_text_sha256=digest))
 
 
 def continuity_person():

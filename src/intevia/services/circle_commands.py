@@ -6,6 +6,7 @@ from hashlib import sha256
 from unicodedata import normalize
 from uuid import uuid4, uuid5
 
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connections
 
 from core import models
@@ -17,13 +18,13 @@ from src.intevia.services.clock import database_now
 from src.intevia.services.organism_authority import authority_target_fingerprint
 from src.intevia.services.organism_command_support import (
     _canonical_key,
+    _canonical_uuid,
     _empty_anchor_fingerprint,
     _lock_actor,
     _lock_registered_organism,
 )
 from src.intevia.services.organism_entitlement_service import (
     check_allowance,
-    entitlement_effective,
     entitlement_summary,
     S015EntitlementTechnicalFailure,
 )
@@ -55,10 +56,17 @@ def check_creation_allowance(alias, lo, at, *, named=False):
     raise CircleAccessRefused(check.message)
 
 
+_UNAVAILABLE = "This request cannot use the selected Circle or membership. Check the organisation and selection."
+
+
 def unavailable():
-    raise CircleAccessRefused(
-        "This request cannot use the selected Circle or membership. Check the organisation and selection."
-    )
+    raise CircleAccessRefused(_UNAVAILABLE)
+
+
+def _circle_unavailable(cause=None):
+    refusal = CircleAccessRefused(_UNAVAILABLE)
+    refusal.code = "CIRCLE_UNAVAILABLE"
+    raise refusal from cause
 
 
 @contextmanager
@@ -233,6 +241,17 @@ def _birth_text(value, field, limit, missing, long):
         raise BirthRefused("R62") from None
 
 
+def _authority_lost(error, *, batch=False):
+    cause = error.__cause__
+    reason = getattr(getattr(cause, "diag", None), "message_primary", None)
+    return getattr(cause, "sqlstate", None) == "23514" and (
+        reason in {"U4E_FIRST_STANDING", "U4F_ACTIVATION_AUTHORITY",
+                   "U4F_OFFICE_LAPSED", "U4D_OPENING_AUTHORITY"}
+        or (batch and reason in {"R_ROOT_CIRCLE_BATCH_SOURCE", "U4I_BATCH_LAPSE",
+                                     "U4D_CIRCLE_CAPACITY"})
+    )
+
+
 def form(
     *,
     credential,
@@ -245,14 +264,32 @@ def form(
     name=None,
     short_label=None,
 ):
-    """Birth a GENERIC Circle atomically, or prepare a functional designation on its existing route."""
+    """Birth an ordinary Circle or open one special Circle and activate it with its first Coordinator while voting is off."""
     if kind not in {"GENERIC", "APPLICATION", "FINANCE", "OPERATIONS"}:
         raise CircleAccessRefused(
             "Choose an ordinary Circle kind or use the existing GOVERNANCE creation route."
         )
     named = name is not None or short_label is not None
+    try:
+        organism_uuid = models.LivingOrganism._meta.get_field("organism_id").to_python(organism_uuid)
+        if organism_uuid is None:
+            raise ValueError
+    except (TypeError, ValueError, AttributeError, ValidationError):
+        if kind == "GENERIC" and named:
+            raise BirthRefused("R63") from None
+        _circle_unavailable()
+    if kind != "GENERIC":
+        try:
+            circle_uuid = _canonical_uuid(circle_uuid, "circle_uuid")
+            request_uuid = _canonical_uuid(request_uuid, "request_uuid")
+            purpose = _canonical_key(purpose, "purpose", 240)
+            purpose.encode("utf-8")
+        except (TypeError, ValueError):
+            _circle_unavailable()
+        if "\x00" in purpose:
+            _circle_unavailable()
     if named and kind != "GENERIC":
-        raise BirthRefused("R62")
+        _circle_unavailable()
     if type(short_label) is str:
         short_label = normalize("NFC", short_label)
     try:
@@ -262,6 +299,8 @@ def form(
                                     purpose, request_uuid, name, short_label, named)
         except IntegrityError as error:
             cause = error.__cause__
+            if kind != "GENERIC" and _authority_lost(error):
+                _circle_unavailable(error)
             if (getattr(cause, "sqlstate", None) != "23505"
                     or getattr(getattr(cause, "diag", None), "constraint_name", None) != "u4_label_once"
                     or connections[alias].in_atomic_block or not connections[alias].get_autocommit()):
@@ -275,13 +314,233 @@ def form(
     except BirthRefused:
         raise
     except CircleAccessRefused as error:
+        if kind != "GENERIC" and str(error) == _UNAVAILABLE and not getattr(error, "code", None):
+            _circle_unavailable()
         if not named or str(error) == committee_refresh.BUSY:
             raise
         raise BirthRefused("R63") from None
 
 
+def _special_source(alias, lo, actor, circle_uuid, kind, request_uuid, purpose, at):
+    with connections[alias].cursor() as cur:
+        cur.execute(
+            """SELECT member_key, member_uuid, rule_key, basis_text, opening_ref, admission_ref
+                 FROM public.u4d_source(%s,%s,%s,%s,%s,%s,%s,%s)""",
+            [lo.pk, circle_uuid, kind, actor.pk, request_uuid, purpose, at, at],
+        )
+        rows = cur.fetchmany(2)
+    if len(rows) != 1:
+        _circle_unavailable()
+    return rows[0]
+
+
+def _take_first_special_office(alias, lo, circle, actor, place, key):
+    from src.intevia.services.organism_role_service import _circle_coordinator_definition
+
+    at = database_now(alias)
+    with connections[alias].cursor() as cur:
+        cur.execute(
+            """SELECT member_key, holder, proposal_key, seating_key, place_text,
+                      nomination, appointment, standing_text
+                 FROM public.u4e_first(%s,%s,%s,%s)""",
+            [circle.pk, key, at, at],
+        )
+        rows = cur.fetchmany(2)
+    if len(rows) != 1:
+        _circle_unavailable()
+    member, holder, propose, assign, evidence, nomination, appointment, standing = rows[0]
+    if holder != actor.pk or member != place.membership_id or place.circle_id != circle.pk:
+        _circle_unavailable()
+    if models.ContextualRoleAssignment.objects.using(alias).filter(assignment_uuid=key).exists():
+        _circle_unavailable()
+    definition = _circle_coordinator_definition(alias, lo, actor, nomination, at)
+    office = models.ContextualRoleAssignment.objects.using(alias).create(
+        assignment_uuid=key, membership_id=member, role_definition=definition, circle=circle,
+        state="PROPOSED", current_state_effective_at=at, state_known_at=at,
+        state_source_event_set_fingerprint=_empty_anchor_fingerprint(
+            database_alias=alias, anchor_token="core_contextualroleassignment", anchor_uuid=key),
+    )
+    write_event(alias, office, actor, "PROPOSE", "PROPOSED", nomination, evidence, propose, at)
+    office.refresh_from_db(using=alias)
+    write_event(alias, office, actor, "ASSIGN", "ACTIVE", appointment, standing, assign, database_now(alias))
+    _activate_special(alias, circle, actor)
+
+
+def _activate_special(alias, circle, actor):
+    circle.refresh_from_db(using=alias)
+    at = database_now(alias)
+    with connections[alias].cursor() as cur:
+        cur.execute("""SELECT activation_key, decision_text, reference_text
+                       FROM public.u4f_activation(%s,%s,%s,%s)""", [circle.pk, actor.pk, at, at])
+        rows = cur.fetchmany(2)
+    if len(rows) != 1:
+        _circle_unavailable()
+    key, decision, evidence_text = rows[0]
+    write_event(alias, circle, actor, "ACTIVATE", "ACTIVE", decision, evidence_text, key, at)
+    circle.refresh_from_db(using=alias)
+
+
+def _verified_activation(alias, circle, actor, key=None):
+    with connections[alias].cursor() as cur:
+        cur.execute("""SELECT live.event_uuid FROM public.core_circlestateevent live
+                       CROSS JOIN LATERAL public.u4f_activation(live.circle_id,live.enterer_identity_id,
+                                               live.effective_at,live.recorded_at) bound
+                       WHERE live.circle_id=%s AND live.enterer_identity_id=%s AND live.sequence=2
+                         AND live.action='ACTIVATE' AND live.resulting_state='ACTIVE'
+                         AND live.event_uuid=bound.activation_key
+                         AND live.authority_decision_reference=bound.decision_text
+                         AND live.evidence_reference=bound.reference_text""", [circle.pk, actor.pk])
+        rows = cur.fetchmany(2)
+    if len(rows) != 1 or (key is not None and rows[0][0] != key):
+        _circle_unavailable()
+    return rows[0][0]
+
+
+
+def _special_place(alias, lo, circle, actor, at, key, proof):
+    member_id, member_uuid, rule_key, basis, _, admission = proof
+    facts = dict(seat_rule_uuid=rule_key, seat_id=str(member_uuid), enterer_identity=actor,
+                 occurred_at=at, effective_at=at, received_at=at)
+    request = models.CircleJoinRequest.objects.using(alias).create(
+        request_uuid=key, circle=circle, membership_id=member_id, initiated_by="APPLICANT",
+        consent_reference="u4d1:" + str(key), join_message=None, **facts,
+    )
+    transport = dict(actor_state="LIVING_ORGANISM", actor_capacity="STANDING", entry_mode="TRANSPORT",
+                     composing_rule_state="NA_TRANSPORT", composer_state="NA_TRANSPORT", **facts)
+    decision = models.CircleAdmissionDecision.objects.using(alias).create(
+        decision_uuid=key, request=request, route="SPECIAL_TAKE_UP", constitutional_route="ORG_COORD_NO_VOTE",
+        deciding_party="office:LO_COORDINATOR", deciding_identity=actor, self_decision=True, outcome="ACCEPT",
+        settings_basis=basis, authority_decision_reference=admission, **transport,
+    )
+    place = models.CircleParticipation.objects.using(alias).create(
+        participation_uuid=key, circle=circle, membership_id=member_id, decision=decision, **transport,
+    )
+    _take_first_special_office(alias, lo, circle, actor, place, key)
+
+
+def _legacy_receipt(alias, lo, actor, circle_uuid, kind, key, ref):
+    # A non-holder can only read their own instrument receipt. Never look up
+    # an unscoped key for that caller or use a legacy proof for a fresh act.
+    with connections[alias].cursor() as cur:
+        cur.execute(
+            """SELECT c.id FROM public.core_circle c
+                 JOIN public.core_circlestateevent e ON e.circle_id=c.id
+                 WHERE c.parent_organism_id=%s AND c.circle_uuid=%s AND c.kind=%s
+                   AND e.enterer_identity_id=%s AND e.event_uuid=%s AND e.sequence=1
+                   AND e.action='CREATE_DORMANT' AND e.evidence_reference=%s
+                   AND e.authority_decision_reference=c.founding_reference
+                   AND e.authority_decision_reference=public.circle_decision(c.parent_organism_id,
+                       public.circle_source(c.parent_organism_id,c.circle_uuid,
+                         'FORM:'||c.kind||':'||encode(sha256(convert_to(substr(e.evidence_reference,16),'UTF8')),'hex'),
+                         e.enterer_identity_id,e.enterer_identity_id,e.effective_at,e.recorded_at),
+                       e.effective_at,e.recorded_at)""",
+            [lo.pk, circle_uuid, kind, actor.pk, key, ref],
+        )
+        rows = cur.fetchmany(2)
+    if len(rows) != 1:
+        _circle_unavailable()
+    return models.Circle.objects.using(alias).get(pk=rows[0][0], parent_organism=lo)
+
+
+def _special_receipt(alias, lo, actor, opening):
+    key = opening.event_uuid
+    if models.CircleParticipation.objects.using(alias).filter(
+        circle_id=opening.circle_id, participation_uuid=key, membership__identity=actor,
+        decision__decision_uuid=key, decision__route="SPECIAL_TAKE_UP",
+        decision__constitutional_route="ORG_COORD_NO_VOTE", decision__deciding_identity=actor,
+        decision__request__request_uuid=key, decision__request__circle_id=opening.circle_id,
+        decision__request__consent_reference="u4d1:" + str(key),
+    ).exists():
+        # Check the first seat at its own cuts. Later events do not rewrite the receipt.
+        with connections[alias].cursor() as cur:
+            cur.execute("""SELECT public.u4e_seated(a.circle_id,a.id,s.effective_at,s.recorded_at)
+                             FROM public.core_contextualroleassignment a
+                             JOIN public.core_contextualroleassignmentstateevent s ON s.assignment_id=a.id
+                            WHERE a.circle_id=%s AND a.assignment_uuid=%s AND s.action='ASSIGN' AND s.sequence=2""",
+                        [opening.circle_id, key])
+            if cur.fetchone() != (True,):
+                _circle_unavailable()
+        _verified_activation(alias, opening.circle, actor)
+        return opening.circle
+    return _legacy_receipt(alias, lo, actor, opening.circle.circle_uuid, opening.circle.kind,
+                           key, opening.evidence_reference)
+
+
+def _replay_refused(kind):
+    if kind == "GENERIC":
+        raise BirthRefused("R62")
+    _circle_unavailable()
+
+
+def _root_ordinary(alias, lo, actor, batch_key, name):
+    from src.intevia.services import root_circles
+
+    if not connections[alias].in_atomic_block or name not in root_circles.SHORT_LABELS:
+        unavailable()
+    batch_key = _canonical_uuid(batch_key, "batch_key")
+    at = database_now(alias)
+    root_circles._founder(alias, lo, actor, at)
+    return _form_locked(
+        alias, actor.credential, lo, actor, at, uuid5(lo.organism_id, "R:initial:" + name),
+        "GENERIC", dict(root_circles.INVENTORY)[name], uuid5(batch_key, name),
+        name, root_circles.SHORT_LABELS[name], True, root_batch=batch_key,
+    )
+
+
+def _root_reservation(alias, lo, at, circle_uuid, request_uuid, name, label, purpose, batch_key):
+    if not lo.platform_root:
+        return
+    # The historical 0143 rehearsal has no label functions. It supplies
+    # descriptions separately. Current unnamed anchors are checked at commit.
+    if name is None and label is None:
+        return
+    with connections[alias].cursor() as cur:
+        cur.execute("""SELECT slot.full_name,slot.short_label,slot.kind,slot.purpose,hit.by_name,hit.by_label
+                         FROM public.u4h_slots() slot
+                         CROSS JOIN LATERAL public.u4i_reserved(%s,%s,slot.full_name,slot.short_label) hit
+                        WHERE hit.by_name OR hit.by_label
+                           OR public.u4h_key(%s,'R:initial:'||slot.full_name)=%s""",
+                    [name, label, lo.organism_id, circle_uuid])
+        rows = cur.fetchall()
+    if batch_key is not None:
+        if (len(rows) == 1 and rows[0][:4] == (name, label, "GENERIC", purpose)
+                and circle_uuid == uuid5(lo.organism_id, "R:initial:" + name)
+                and request_uuid == uuid5(batch_key, name) and qualified_root(alias, lo, at)):
+            return
+        unavailable()
+    if rows:
+        blocked_name = any(row[4] for row in rows)
+        blocked_label = any(row[5] for row in rows)
+        if not blocked_name and not blocked_label:
+            raise BirthRefused("R63")
+        raise BirthRefused("R49" if blocked_name and blocked_label else "R46" if blocked_name else "R45")
+
+
+@contextmanager
+def _activation_target(alias, credential, organism_uuid, circle_uuid):
+    authorised = False
+    try:
+        with command_context(alias, credential, organism_uuid, require_member=True) as (lo, actor, at):
+            # Prove the office before reading a target, even a missing one.
+            with connections[alias].cursor() as cur:
+                cur.execute("SELECT public.circle_lo_office(%s,%s,%s,%s)", [lo.pk, actor.pk, at, at])
+                office, = cur.fetchone()
+                if office is None:
+                    _circle_unavailable()
+            circle = target_circle(alias, lo, circle_uuid)
+            authorised = True
+            yield lo, actor, at, circle, office
+    except CircleAccessRefused as error:
+        if str(error) == committee_refresh.BUSY or getattr(error, "code", None) == "CIRCLE_UNAVAILABLE":
+            raise
+        if not authorised or str(error) == _UNAVAILABLE:
+            _circle_unavailable()
+        raise
+
+
+
 def _form_locked(alias, credential, lo, actor, at, circle_uuid, kind,
-                 purpose, request_uuid, name, short_label, named):
+                 purpose, request_uuid, name, short_label, named, *, root_batch=None):
     if kind == "GENERIC":
         source = _birth_authority(alias, lo, actor, at, circle_uuid, purpose)
     if named:
@@ -289,42 +548,50 @@ def _form_locked(alias, credential, lo, actor, at, circle_uuid, kind,
             raise BirthRefused("R43")
         name = _birth_text(name, "name", 90, "R37", "R38")
         purpose = _birth_text(purpose, "purpose", 240, "R39", "R40")
-    else:
+    elif kind == "GENERIC":
         purpose = _canonical_key(purpose, "purpose", 240)
     ref = "circle-purpose:" + purpose
+    if kind != "GENERIC":
+        with connections[alias].cursor() as cur:
+            cur.execute("SELECT public.circle_lo_office(%s,%s,%s,%s)", [lo.pk, actor.pk, at, at])
+            office, = cur.fetchone()
+        if office is None:
+            return _legacy_receipt(alias, lo, actor, circle_uuid, kind, request_uuid, ref)
     previous = models.CircleStateEvent.objects.using(alias).filter(event_uuid=request_uuid).first()
     if previous:
         if (previous.circle.parent_organism_id, previous.circle.circle_uuid, previous.circle.kind,
             previous.action, previous.evidence_reference) != (lo.pk, circle_uuid, kind, "CREATE_DORMANT", ref):
-            raise BirthRefused("R62")
+            _replay_refused(kind)
         with connections[alias].cursor() as cur:
             cur.execute("SELECT enterer_identity_id FROM public.core_circlestateevent WHERE id=%s",
                         [previous.pk])
             if cur.fetchone()[0] != actor.pk:
-                raise BirthRefused("R62")
+                _replay_refused(kind)
         descriptions = models.CircleBirthDescription.objects.using(alias).filter(
             circle=previous.circle, birth_event=previous,
         )
         if named:
             if descriptions.values_list("name", "short_label").first() != (name, short_label):
-                raise BirthRefused("R62")
+                _replay_refused(kind)
         elif descriptions.exists():
             # An unnamed replay needs only proof of absence, also on historical schemas.
-            raise BirthRefused("R62")
+            _replay_refused(kind)
+        if kind != "GENERIC":
+            return _special_receipt(alias, lo, actor, previous)
         return previous.circle
     if kind != "GENERIC":
-        act = "FORM:" + kind + ":" + sha256(purpose.encode()).hexdigest()
-        _, source = evidence(alias, lo, circle_uuid, act, actor, actor, at)
+        proof = _special_source(alias, lo, actor, circle_uuid, kind, request_uuid, purpose, at)
+        if lo.platform_root and root_batch is None:
+            _circle_unavailable()
+        source = proof[4]
+        if models.Circle.objects.using(alias).filter(circle_uuid=circle_uuid).exists():
+            _circle_unavailable()
+    if kind == "GENERIC" and lo.platform_root:
+        _root_reservation(alias, lo, at, circle_uuid, request_uuid, name, short_label, purpose, root_batch)
     check_creation_allowance(alias, lo, at, named=named)
     if named:
         labels.check(alias, lo, at, name, short_label)
     if kind != "GENERIC":
-        if not entitlement_effective(
-            lo.organism_id, kind + "_CIRCLE", at=at, database_alias=alias
-        ):
-            raise CircleAccessRefused(
-                "This functional Circle needs the corresponding LO entitlement."
-            )
         if (
             models.Circle.objects.using(alias)
             .filter(parent_organism=lo, kind=kind)
@@ -359,7 +626,9 @@ def _form_locked(alias, credential, lo, actor, at, circle_uuid, kind,
         request_uuid,
         at,
     )
-    if kind == "GENERIC":
+    if kind != "GENERIC":
+        _special_place(alias, lo, circle, actor, at, request_uuid, proof)
+    else:
         _seat_founder_and_activate(alias, lo, actor, credential, circle, request_uuid)
         circle.refresh_from_db(using=alias)
         if name is not None:
@@ -635,6 +904,7 @@ def operating_status_detail(*, credential, organism_uuid, circle_uuid, alias="de
         return {"state": state, "deadline": episode[2] if episode else None, "message": None}
 
 
+_SPECIAL_JOIN = ("APPLICATION", "FINANCE", "OPERATIONS")
 JOIN_MINIMUM = 180
 JOIN_MAXIMUM = 999
 
@@ -646,6 +916,67 @@ def join_reason_text(message):
 
 def join_reason_length(message):
     return len(join_reason_text(message or ""))
+
+
+@contextmanager
+def _join_context(alias, credential, owner, circle, request, *membership):
+    from uuid import UUID
+
+    keys = (owner, circle, request, *membership)
+    try:
+        # Preserve ordinary UUID strings. Reject malformed identifiers before lookup.
+        for value in keys:
+            if type(value) is not UUID:
+                if type(value) is not str:
+                    _circle_unavailable()
+                if str(UUID(value)) != value.lower():
+                    _circle_unavailable()
+    except ValueError:
+        _circle_unavailable()
+    special = False
+    try:
+        with command_context(alias, credential, owner) as context:
+            lo, _, _ = context
+            special = models.Circle.objects.using(alias).filter(
+                parent_organism=lo, circle_uuid=circle, kind__in=_SPECIAL_JOIN,
+            ).exists()
+            if special:
+                try:
+                    for value in keys:
+                        _canonical_uuid(value, "join key")
+                except (TypeError, ValueError):
+                    _circle_unavailable()
+            yield context
+    except CircleAccessRefused as error:
+        if special and not getattr(error, "code", None) and str(error) == _UNAVAILABLE:
+            _circle_unavailable(error)
+        raise
+    except IntegrityError as error:
+        cause = error.__cause__
+        if (special and getattr(cause, "sqlstate", None) == "23514"
+                and getattr(getattr(cause, "diag", None), "message_primary", None)
+                in {"U4J_REQUEST", "U4J_ANSWER"}):
+            _circle_unavailable(error)
+        raise
+
+
+def _join_receipt(alias, request, person, at, *, office=False):
+    with connections[alias].cursor() as cur:
+        if office:
+            cur.execute("SELECT public.u4j_office(%s,%s,%s,%s) IS NOT NULL",
+                        [request.circle_id, person.pk, at, at])
+        else:
+            cur.execute("""SELECT public.c1b_period_at(%s,%s,%s)=public.c1b_period_at(%s,%s,%s)
+                              AND public.s015_fold_effective_state('core_organismmembership',%s,%s,%s)='ACTIVE'
+                              AND public.s015_fold_effective_state('core_livingorganism',%s,%s,%s)='ACTIVE'
+                              AND EXISTS (SELECT FROM public.core_livingorganism org WHERE org.id=%s
+                                  AND (NOT org.platform_root OR public.r_circle_root_qualified(org.id,%s,%s)))""",
+                        [request.membership_id, request.effective_at, request.recorded_at,
+                         request.membership_id, at, at, request.membership_id, at, at,
+                         request.circle.parent_organism_id, at, at,
+                         request.circle.parent_organism_id, at, at])
+        if cur.fetchone() != (True,):
+            unavailable()
 
 
 def request_place(
@@ -666,7 +997,7 @@ def request_place(
     if join_message is not None:
         join_message = join_reason_text(join_message)
     consent = _canonical_key(consent, "consent", 255)
-    with command_context(alias, credential, organism_uuid) as (lo, actor, at):
+    with _join_context(alias, credential, organism_uuid, circle_uuid, request_uuid, membership_uuid) as (lo, actor, at):
         member = (
             models.OrganismMembership.objects.using(alias)
             .filter(living_organism=lo, identity=actor, membership_uuid=membership_uuid)
@@ -688,6 +1019,8 @@ def request_place(
                 prior.initiated_by,
                 prior.join_message,
             ) == (circle.pk, member.pk, consent, "CIRCLE_MEMBER", join_message):
+                if circle.kind in _SPECIAL_JOIN and prior.join_message is not None:
+                    _join_receipt(alias, prior, actor, at)
                 return prior
             unavailable()
         with connections[alias].cursor() as cur:
@@ -696,16 +1029,28 @@ def request_place(
                 [circle.pk, member.pk, at, at],
             )
             if not cur.fetchone()[0] or circle.kind == "GOVERNANCE":
+                if circle.kind in _SPECIAL_JOIN:
+                    _circle_unavailable()
                 raise CircleAccessRefused(
                     "This membership cannot request an ordinary place here. Check eligibility or the Board seat route."
                 )
             cur.execute("SELECT EXISTS (SELECT FROM public.cmt_mandates WHERE circle_id = %s)", [circle.pk])
-            ordinary = circle.kind == "GENERIC" and not cur.fetchone()[0]
+            mandated, = cur.fetchone()
+            special = circle.kind in _SPECIAL_JOIN
+            ordinary = special or (circle.kind == "GENERIC" and not mandated)
             if ordinary:
                 if not JOIN_MINIMUM <= join_reason_length(join_message) <= JOIN_MAXIMUM:
                     unavailable()
             elif join_message is not None:
                 unavailable()
+            if special:
+                if consent != "circle-application:" + str(request_uuid):
+                    unavailable()
+                cur.execute("""SELECT public.u4j_member(%s,%s,%s,
+                                   public.c1b_period_at(%s,%s,%s),%s,%s)""",
+                            [circle.pk, member.pk, request_uuid, member.pk, at, at, at, at])
+                if cur.fetchone() != (True,):
+                    unavailable()
         return models.CircleJoinRequest.objects.using(alias).create(
             request_uuid=request_uuid,
             circle=circle,
@@ -723,7 +1068,7 @@ def request_place(
 
 
 def admit(*, credential, organism_uuid, circle_uuid, request_uuid, alias="default"):
-    with command_context(alias, credential, organism_uuid) as (lo, actor, at):
+    with _join_context(alias, credential, organism_uuid, circle_uuid, request_uuid) as (lo, actor, at):
         req = (
             models.CircleJoinRequest.objects.using(alias)
             .select_related("circle", "membership__identity")
@@ -737,61 +1082,26 @@ def admit(*, credential, organism_uuid, circle_uuid, request_uuid, alias="defaul
         )
         if not req:
             unavailable()
-        if req.circle.kind == "GENERIC":
+        if req.circle.kind == "GENERIC" or (req.circle.kind in _SPECIAL_JOIN and req.join_message is not None):
             return _application_answer(alias, req, actor, "ACCEPT", at)
-        prior = models.CircleAdmissionDecision.objects.using(alias).filter(request=req).first()
-        if prior is not None:
-            if prior.deciding_identity_id != actor.pk:
-                unavailable()
-            return models.CircleParticipation.objects.using(alias).get(decision=prior)
-        finding, source = evidence(
-            alias,
-            lo,
-            circle_uuid,
-            "ADMIT:" + str(request_uuid),
-            actor,
-            req.membership.identity,
-            at,
-        )
-        common = dict(
-            seat_id=req.seat_id,
-            seat_rule_uuid=req.seat_rule_uuid,
-            actor_state="LIVING_ORGANISM",
-            actor_capacity="STANDING",
-            entry_mode="TRANSPORT",
-            enterer_identity=actor,
-            composing_rule_state="NA_TRANSPORT",
-            composer_state="NA_TRANSPORT",
-            occurred_at=at,
-            effective_at=at,
-            received_at=at,
-        )
-        decision = models.CircleAdmissionDecision.objects.using(alias).create(
-            request=req,
-            route="ORDINARY",
-            constitutional_route="INSTRUMENT",
-            deciding_party="INSTRUMENT",
-            deciding_identity=actor,
-            self_decision=actor.pk == req.membership.identity_id,
-            outcome="ACCEPT",
-            authority_decision_reference=source,
-            settings_basis="finding:" + str(finding.determination_uuid),
-            **common,
-        )
-        return models.CircleParticipation.objects.using(alias).create(
-            circle=req.circle, membership=req.membership, decision=decision, **common
-        )
+        # Earlier instrument decisions remain replayable by their own decider only.
+        prior = models.CircleAdmissionDecision.objects.using(alias).filter(
+            request=req, route="ORDINARY", constitutional_route="INSTRUMENT",
+            deciding_identity=actor, outcome="ACCEPT").first()
+        if prior is None:
+            unavailable()
+        return models.CircleParticipation.objects.using(alias).get(decision=prior)
 
 
 def answer_application(*, credential, organism_uuid, circle_uuid, request_uuid, outcome, alias="default"):
     """Append one answer to an application. ACCEPT also creates the person's place."""
     if outcome not in {"ACCEPT", "DECLINE", "WITHDRAWN"}:
         raise CircleAccessRefused("Choose an application outcome.")
-    with command_context(alias, credential, organism_uuid) as (lo, actor, at):
+    with _join_context(alias, credential, organism_uuid, circle_uuid, request_uuid) as (lo, actor, at):
         request = models.CircleJoinRequest.objects.using(alias).select_related("circle", "membership__identity").filter(
-            circle__parent_organism=lo, circle__kind="GENERIC", circle__circle_uuid=circle_uuid,
+            circle__parent_organism=lo, circle__kind__in=("GENERIC", *_SPECIAL_JOIN), circle__circle_uuid=circle_uuid,
             request_uuid=request_uuid, initiated_by="CIRCLE_MEMBER").first()
-        if request is None:
+        if request is None or (request.circle.kind in _SPECIAL_JOIN and request.join_message is None):
             unavailable()
         return _application_answer(alias, request, actor, outcome, at)
 
@@ -801,21 +1111,31 @@ def _application_answer(alias, req, actor, outcome, at):
     if prior:
         if (prior.outcome, prior.deciding_identity_id) != (outcome, actor.pk):
             unavailable()
+        if req.circle.kind in _SPECIAL_JOIN:
+            _join_receipt(alias, req, actor, at, office=outcome != "WITHDRAWN")
         return models.CircleParticipation.objects.using(alias).get(decision=prior) if outcome == "ACCEPT" else prior
     common = dict(seat_id=req.seat_id, seat_rule_uuid=req.seat_rule_uuid, actor_capacity="STANDING",
                   entry_mode="TRANSPORT", enterer_identity=actor, composing_rule_state="NA_TRANSPORT",
                   composer_state="NA_TRANSPORT", occurred_at=at, effective_at=at, received_at=at)
-    if outcome == "WITHDRAWN":
+    if req.circle.kind in _SPECIAL_JOIN:
+        with connections[alias].cursor() as cur:
+            cur.execute("SELECT public.u4j_answer(%s,%s,%s,%s,%s)", [req.pk, actor.pk, outcome, at, at])
+            source, = cur.fetchone()
+        if source is None:
+            unavailable()
+    elif outcome == "WITHDRAWN":
         if actor.pk != req.membership.identity_id:
             unavailable()
         with connections[alias].cursor() as cur:
             cur.execute("SELECT public.circle_office_decision(%s,%s,'WITHDRAW',%s,%s)",
                         [req.request_uuid, req.circle.circle_uuid, actor.pk, actor.pk])
             source, = cur.fetchone()
-        party = dict(actor_state="PARTY", actor=actor, actor_access_epoch=actor.access_epoch, deciding_party="APPLICANT")
     else:
         _, source = _office_source(alias, "SELECT public.circle_current_office(%s,%s,%s,%s)",
                                    [req.circle_id, actor.pk, at, at], req.request_uuid, outcome, actor, req.membership.identity)
+    if outcome == "WITHDRAWN":
+        party = dict(actor_state="PARTY", actor=actor, actor_access_epoch=actor.access_epoch, deciding_party="APPLICANT")
+    else:
         party = dict(actor_state="LIVING_ORGANISM", deciding_party="office:CIRCLE_COORDINATOR")
     decision = models.CircleAdmissionDecision.objects.using(alias).create(
         request=req, route="APPLICATION_MODE", constitutional_route="APPLICATION", deciding_identity=actor,
@@ -962,11 +1282,19 @@ def activate(*, credential, organism_uuid, circle_uuid, request_uuid, committee_
     from src.intevia.services import cq
     from src.intevia.services.organism_command_support import _canonical_uuid
 
-    request_uuid = _canonical_uuid(request_uuid, "request_uuid")
-    if restoration_result_uuid is not None:
-        restoration_result_uuid = _canonical_uuid(restoration_result_uuid, "restoration_result_uuid")
-    with command_context(alias, credential, organism_uuid, require_member=True) as (lo, actor, at):
-        circle = target_circle(alias, lo, circle_uuid)
+    try:
+        request_uuid = _canonical_uuid(request_uuid, "request_uuid")
+        circle_uuid = models.Circle._meta.get_field("circle_uuid").to_python(circle_uuid)
+        organism_uuid = models.LivingOrganism._meta.get_field("organism_id").to_python(organism_uuid)
+        if restoration_result_uuid is not None:
+            restoration_result_uuid = _canonical_uuid(restoration_result_uuid, "restoration_result_uuid")
+    except (TypeError, ValueError, ValidationError, AttributeError):
+        _circle_unavailable()
+    with _activation_target(alias, credential, organism_uuid, circle_uuid) as (lo, actor, at, circle, office):
+        if circle.kind in {"APPLICATION", "FINANCE", "OPERATIONS"}:
+            if committee_chair_board_member is not None or restoration_result_uuid is not None:
+                _circle_unavailable()
+            return _verified_activation(alias, circle, actor, request_uuid)
         events = models.CircleStateEvent.objects.using(alias)
         if restoration_result_uuid is not None and circle.kind != "GOVERNANCE":
             unavailable()
@@ -994,14 +1322,14 @@ def activate(*, credential, organism_uuid, circle_uuid, request_uuid, committee_
             unavailable()
         act = f"ACTIVATE:{opening.event_uuid}:{request_uuid}"
         if circle.kind == "GENERIC":
-            office, decision = lo_source(alias, lo, circle.circle_uuid, act, actor, at)
+            with connections[alias].cursor() as cur:
+                cur.execute("SELECT public.circle_office_decision(%s,%s,%s,%s,%s)",
+                            [office, circle.circle_uuid, act, actor.pk, actor.pk])
+                decision, = cur.fetchone()
             ref = f"formation:{opening.event_uuid}|office:{office}"
         elif circle.kind == "GOVERNANCE":
             # The office permits presentation. Birthing supplies the authority.
             with connections[alias].cursor() as cur:
-                cur.execute("SELECT public.circle_lo_office(%s,%s,%s,%s)", [lo.pk, actor.pk, at, at])
-                if cur.fetchone()[0] is None:
-                    unavailable()
                 if restoration_result_uuid is None:
                     cur.execute("SELECT public.cq3_birth_proof(%s,%s,%s,%s)", [circle.pk, actor.pk, at, at])
                     ref, = cur.fetchone()
@@ -1023,11 +1351,7 @@ def activate(*, credential, organism_uuid, circle_uuid, request_uuid, committee_
                             [circle.circle_uuid, request_uuid, ref])
                 decision, = cur.fetchone()
         else:
-            try:
-                finding, decision = evidence(alias, lo, circle.circle_uuid, act, actor, actor, at)
-            except (scoped.QualificationRefused, CircleAccessRefused):
-                unavailable()
-            ref = f"formation:{opening.event_uuid}|finding:{finding.determination_uuid}"
+            unavailable()
         with connections[alias].cursor() as cur:
             cur.execute("SELECT public.circle_activation_problem(%s,%s,%s,%s,%s,%s,%s,%s)",
                         [circle.pk, actor.pk, request_uuid, decision, ref, at, at, at])
@@ -1045,7 +1369,6 @@ def activate(*, credential, organism_uuid, circle_uuid, request_uuid, committee_
                 **_BOARD_MAKEUP_REFUSALS,
                 "CIRCLE_G4_OPERATIVE_VOTING": "The Birthing choice is recorded. Activation still needs operative voting.",
                 "CIRCLE_G4_GOVERNANCE_AUTHORITY": "GOVERNANCE needs its Birthing choice or whole-membership decision and operative voting.",
-                "CIRCLE_G4_DESIGNATION_AUTHORITY": "This functional Circle needs its founding choice or membership decision.",
             }
             raise CircleAccessRefused(reasons.get(problem) or cq.MESSAGES[problem])
         try:
