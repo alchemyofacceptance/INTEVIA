@@ -1,0 +1,22 @@
+{
+ "schema": "tar8.policy/1",
+ "hard_ms": 950000,
+ "target_ms": 810000,
+ "max_parts": 12,
+ "new_test_rule": "same_run_ratio",
+ "unmeasured_ms": 45000,
+ "basis": "legacy_weight",
+ "rulings": [
+  "FH",
+  "FI",
+  "FJ"
+ ],
+ "reference_set": {
+  "ruling": "FQ",
+  "classes": [
+   "test_uc4_organisation_assistance.LimitedMembershipReadTests",
+   "test_office_record_services.TreasurerClauseMigrationTests",
+   "test_c2_recovery.TimedWorkerTests"
+  ]
+ }
+}

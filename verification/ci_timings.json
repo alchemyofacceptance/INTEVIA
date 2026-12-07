@@ -1,0 +1,5054 @@
+{
+ "attempt": 1,
+ "basis": "legacy_weight",
+ "parts": 10,
+ "schema": "tar8.timings/1",
+ "source_commit": "fe306ee63a584aec14a8a7f36fec5d14deae1723",
+ "source_run": 47874473429,
+ "tests": {
+  "test_alpha_trustee_setup.AlphaDatabaseBoundaryTests.test_nonqualifying_database_stops_before_provisioning": {
+   "charge_ms": 2,
+   "part": 8
+  },
+  "test_alpha_trustee_setup.AlphaDatabaseBoundaryTests.test_owned_name_must_equal_the_configured_name": {
+   "charge_ms": 1,
+   "part": 8
+  },
+  "test_alpha_trustee_setup.AlphaTrusteeSetupTests.test_a0_finishes_on_original_appointments_after_interrupted_seating": {
+   "charge_ms": 6497,
+   "part": 8
+  },
+  "test_alpha_trustee_setup.AlphaTrusteeSetupTests.test_a1_departure_ends_only_the_treasurers_membership_and_appointment": {
+   "charge_ms": 6485,
+   "part": 8
+  },
+  "test_alpha_trustee_setup.AlphaTrusteeSetupTests.test_film_law_titles_follow_real_adoption_and_successor": {
+   "charge_ms": 3885,
+   "part": 8
+  },
+  "test_alpha_trustee_setup.AlphaTrusteeSetupTests.test_interrupted_people_stage_resumes_and_founding_replays": {
+   "charge_ms": 3324,
+   "part": 8
+  },
+  "test_alpha_trustee_setup.AlphaTrusteeSetupTests.test_interruption_after_drafting_keeps_initial_law_out_of_the_register": {
+   "charge_ms": 3499,
+   "part": 8
+  },
+  "test_alpha_trustee_setup.AlphaTrusteeSetupTests.test_interruption_after_publication_keeps_initial_law_out_of_the_register": {
+   "charge_ms": 3500,
+   "part": 8
+  },
+  "test_alpha_trustee_setup.AlphaTrusteeSetupTests.test_root_resumes_from_issued_bytes_and_refuses_changed_source": {
+   "charge_ms": 1530,
+   "part": 8
+  },
+  "test_board_discussion_audience.BoardDiscussionAudienceTests.test_0119_round_trip_restores_the_exact_posting_guard": {
+   "charge_ms": 1488,
+   "part": 8
+  },
+  "test_board_discussion_audience.BoardDiscussionAudienceTests.test_board_welcome_read_needs_both_switch_and_local_opening": {
+   "charge_ms": 5180,
+   "part": 8
+  },
+  "test_board_discussion_audience.BoardDiscussionAudienceTests.test_foreign_ended_proposed_and_inactive_are_denied": {
+   "charge_ms": 5425,
+   "part": 8
+  },
+  "test_board_discussion_audience.BoardDiscussionAudienceTests.test_former_trustee_reads_on_membership_alone": {
+   "charge_ms": 3768,
+   "part": 8
+  },
+  "test_board_discussion_audience.BoardDiscussionAudienceTests.test_ordinary_circle_and_organisation_keep_their_original_audience": {
+   "charge_ms": 6859,
+   "part": 8
+  },
+  "test_board_discussion_audience.BoardDiscussionAudienceTests.test_probationary_welcome_read_has_no_board_posting_source": {
+   "charge_ms": 6041,
+   "part": 8
+  },
+  "test_board_discussion_audience.BoardDiscussionAudienceTests.test_reading_does_not_enrol_remy_or_authorise_a_ballot_answer": {
+   "charge_ms": 6099,
+   "part": 8
+  },
+  "test_board_discussion_audience.BoardDiscussionAudienceTests.test_restricted_and_suspended_members_read_without_a_source": {
+   "charge_ms": 5415,
+   "part": 8
+  },
+  "test_board_discussion_audience.BoardDiscussionAudienceTests.test_unseated_member_reads_but_has_no_posting_source": {
+   "charge_ms": 5505,
+   "part": 8
+  },
+  "test_board_discussion_audience.BoardDiscussionAudienceTests.test_whole_family_keeps_the_read_predicate_out_of_database_functions": {
+   "charge_ms": 684,
+   "part": 8
+  },
+  "test_board_discussion_opening.BoardDiscussionOpeningTests.test_bd_01_activation_opens_discussion_and_announcements": {
+   "charge_ms": 3077,
+   "part": 1
+  },
+  "test_board_discussion_opening.BoardDiscussionOpeningTests.test_bd_02_the_opening_is_recorded_once_as_the_activations_own_act": {
+   "charge_ms": 3174,
+   "part": 1
+  },
+  "test_board_discussion_opening.BoardDiscussionOpeningTests.test_bd_03_a_dormant_board_has_no_discussion": {
+   "charge_ms": 2816,
+   "part": 1
+  },
+  "test_board_discussion_opening.BoardDiscussionOpeningTests.test_bd_04_an_ordinary_circle_is_unchanged": {
+   "charge_ms": 2465,
+   "part": 1
+  },
+  "test_board_discussion_opening.BoardDiscussionOpeningTests.test_bd_05_the_board_page_links_to_its_discussion_only_once_it_exists": {
+   "charge_ms": 3531,
+   "part": 1
+  },
+  "test_board_discussion_opening.BoardDiscussionOpeningTests.test_bd_10_a_refused_opening_rolls_the_activation_back": {
+   "charge_ms": 2901,
+   "part": 1
+  },
+  "test_board_discussion_opening.ExistingBoardDiscussionStepTests.test_bd_06_the_step_opens_an_existing_active_boards_discussion_as_its_activator": {
+   "charge_ms": 3402,
+   "part": 1
+  },
+  "test_board_discussion_opening.ExistingBoardDiscussionStepTests.test_bd_07_the_step_skips_and_reports_a_board_whose_activator_cannot_sign_in": {
+   "charge_ms": 3090,
+   "part": 1
+  },
+  "test_board_discussion_opening.ExistingBoardDiscussionStepTests.test_bd_08_running_the_step_again_changes_nothing": {
+   "charge_ms": 3141,
+   "part": 1
+  },
+  "test_board_discussion_opening.ExistingBoardDiscussionStepTests.test_bd_09_the_step_skips_a_board_whose_activator_left_their_board_place": {
+   "charge_ms": 3201,
+   "part": 1
+  },
+  "test_board_discussion_readers.BoardDiscussionReadBoundaryTests.test_no_private_detail_read_after_discussion_only_admission": {
+   "charge_ms": 2,
+   "part": 5
+  },
+  "test_board_discussion_readers.BoardDiscussionReadBoundaryTests.test_only_named_python_reads_use_the_wider_audience": {
+   "charge_ms": 158,
+   "part": 5
+  },
+  "test_board_discussion_readers.BoardDiscussionReadBoundaryTests.test_scope_keyword_changes_only_the_outer_read": {
+   "charge_ms": 4,
+   "part": 5
+  },
+  "test_board_discussion_readers.BoardDiscussionReaderPageTests.test_forced_contributions_have_their_own_five_part_refusals": {
+   "charge_ms": 7065,
+   "part": 5
+  },
+  "test_board_discussion_readers.BoardDiscussionReaderPageTests.test_member_reads_only_the_released_category_history": {
+   "charge_ms": 4665,
+   "part": 5
+  },
+  "test_c183_care_account.CareMigrationTests.test_account_has_only_its_reserved_identity_and_unusable_credential": {
+   "charge_ms": 152,
+   "part": 3
+  },
+  "test_c183_care_account.CareMigrationTests.test_empty_reverse_removes_only_the_triplet_and_reinstalls": {
+   "charge_ms": 646,
+   "part": 3
+  },
+  "test_c183_care_account.CareMigrationTests.test_occupied_display_name_refuses_before_any_write": {
+   "charge_ms": 795,
+   "part": 3
+  },
+  "test_c183_care_account.CareMigrationTests.test_occupied_username_refuses_before_any_write": {
+   "charge_ms": 947,
+   "part": 3
+  },
+  "test_c183_care_account.CareMigrationTests.test_reverse_refuses_a_reference_before_pausing_the_recorder": {
+   "charge_ms": 238,
+   "part": 3
+  },
+  "test_c183_care_account.CareMigrationTests.test_reverse_refuses_an_incomplete_triplet": {
+   "charge_ms": 229,
+   "part": 3
+  },
+  "test_c183_care_account.CareMigrationTests.test_reverse_refuses_each_non_fk_reference": {
+   "charge_ms": 1009,
+   "part": 3
+  },
+  "test_c183_care_account.CareReseedTests.test_flush_restores_one_matching_care_triplet": {
+   "charge_ms": 4589,
+   "part": 3
+  },
+  "test_c183_care_account.CareRouteTests.test_admin_add_reserves_the_username": {
+   "charge_ms": 194,
+   "part": 3
+  },
+  "test_c183_care_account.CareRouteTests.test_admin_edit_reserves_the_username": {
+   "charge_ms": 229,
+   "part": 3
+  },
+  "test_c183_care_account.CareRouteTests.test_admin_signin_refuses_care_by_its_public_identity": {
+   "charge_ms": 89,
+   "part": 3
+  },
+  "test_c183_care_account.CareRouteTests.test_bound_session_is_dismissed_for_care": {
+   "charge_ms": 109,
+   "part": 3
+  },
+  "test_c183_care_account.CareRouteTests.test_development_provisioning_reserves_both_names": {
+   "charge_ms": 82,
+   "part": 3
+  },
+  "test_c183_care_account.CareRouteTests.test_fixed_username_route_explains_the_reservation": {
+   "charge_ms": 81,
+   "part": 3
+  },
+  "test_c183_care_account.CareRouteTests.test_operator_account_command_reserves_the_username": {
+   "charge_ms": 91,
+   "part": 3
+  },
+  "test_c183_care_account.CareRouteTests.test_product_form_refuses_the_system_identity": {
+   "charge_ms": 98,
+   "part": 3
+  },
+  "test_c183_care_account.CareRouteTests.test_registration_reserves_username_and_display_name": {
+   "charge_ms": 91,
+   "part": 3
+  },
+  "test_c183_care_account.CareRouteTests.test_supported_registration_shows_the_same_refusal": {
+   "charge_ms": 91,
+   "part": 3
+  },
+  "test_c183_care_authority.CareAuthorityTests.test_gateway_checks_every_role_before_birthing_returns": {
+   "charge_ms": 1854,
+   "part": 10
+  },
+  "test_c183_care_authority.CareAuthorityTests.test_membership_open_explains_the_system_account_refusal": {
+   "charge_ms": 1868,
+   "part": 10
+  },
+  "test_c183_care_authority.CareAuthorityTests.test_only_the_observation_accepts_care_as_writer_principal": {
+   "charge_ms": 1872,
+   "part": 10
+  },
+  "test_c183_care_authority.CareAuthorityTests.test_pair_matcher_resolves_both_care_references": {
+   "charge_ms": 2634,
+   "part": 10
+  },
+  "test_c183_care_authority.CareAuthorityTests.test_the_membership_anchor_refuses_the_system_subject": {
+   "charge_ms": 1856,
+   "part": 10
+  },
+  "test_c183_care_authority.CareAuthorityTests.test_writer_checks_the_command_and_anchor_before_dispatch": {
+   "charge_ms": 1806,
+   "part": 10
+  },
+  "test_c183_office_concurrency.OfficeConcurrencyTests.test_distinct_openers_commit_across_organisations": {
+   "charge_ms": 5596,
+   "part": 4
+  },
+  "test_c183_office_concurrency.OfficeConcurrencyTests.test_same_opener_across_organisations": {
+   "charge_ms": 5316,
+   "part": 4
+  },
+  "test_c1_rejoin.RejoinTests.test_01_new_period_preserves_old_chain": {
+   "charge_ms": 1792,
+   "part": 4
+  },
+  "test_c1_rejoin.RejoinTests.test_02_application_at_ending_time_refuses": {
+   "charge_ms": 1442,
+   "part": 4
+  },
+  "test_c1_rejoin.RejoinTests.test_03_old_condition_blocks_acceptance": {
+   "charge_ms": 1592,
+   "part": 4
+  },
+  "test_c1_rejoin.RejoinTests.test_04_unfinished_office_is_not_inherited": {
+   "charge_ms": 1762,
+   "part": 4
+  },
+  "test_c1_rejoin.RejoinTests.test_05_competing_rejoins_leave_one_application": {
+   "charge_ms": 1547,
+   "part": 4
+  },
+  "test_c1b_conditions.ConditionTests.test_decline_closes_only_the_replacement_offer": {
+   "charge_ms": 2443,
+   "part": 2
+  },
+  "test_c1b_conditions.ConditionTests.test_departing_mentor_leaves_visible_unresolved_condition": {
+   "charge_ms": 2463,
+   "part": 2
+  },
+  "test_c1b_conditions.ConditionTests.test_departure_of_either_party_closes_the_offer": {
+   "charge_ms": 3616,
+   "part": 2
+  },
+  "test_c1b_conditions.ConditionTests.test_mail_refusal_is_saved_without_reversing_assignment": {
+   "charge_ms": 2315,
+   "part": 2
+  },
+  "test_c1b_conditions.ConditionTests.test_offer_acceptance_requires_the_named_mentor_and_replays": {
+   "charge_ms": 2387,
+   "part": 2
+  },
+  "test_c1b_conditions.ConditionTests.test_probation_records_terms_but_refuses_coordinator_and_cq": {
+   "charge_ms": 2358,
+   "part": 2
+  },
+  "test_c1b_conditions.ConditionTests.test_replacement_preserves_periods_and_original_mentor": {
+   "charge_ms": 2404,
+   "part": 2
+  },
+  "test_c1b_departure.DepartureTests.test_confirmation_is_bound_to_the_request": {
+   "charge_ms": 2241,
+   "part": 7
+  },
+  "test_c1b_departure.DepartureTests.test_consequences_rollback_together_then_commit": {
+   "charge_ms": 2819,
+   "part": 7
+  },
+  "test_c1b_departure.DepartureTests.test_departure_before_seat_start_refuses": {
+   "charge_ms": 2148,
+   "part": 7
+  },
+  "test_c1b_departure.DepartureTests.test_dormant_holder_can_leave_without_unpausing": {
+   "charge_ms": 2969,
+   "part": 7
+  },
+  "test_c1b_departure.DepartureTests.test_probationer_counts_for_essential_coverage": {
+   "charge_ms": 2503,
+   "part": 7
+  },
+  "test_c2_determinations.ScopedFindingTests.test_beneficiary_cannot_determine": {
+   "charge_ms": 949,
+   "part": 2
+  },
+  "test_c2_determinations.ScopedFindingTests.test_contested_finding_preserves_history": {
+   "charge_ms": 1271,
+   "part": 2
+  },
+  "test_c2_determinations.ScopedFindingTests.test_derived_authority": {
+   "charge_ms": 1121,
+   "part": 2
+  },
+  "test_c2_determinations.ScopedFindingTests.test_target_and_hard_expiry": {
+   "charge_ms": 1106,
+   "part": 2
+  },
+  "test_c2_recovery.RecoveryTests.test_departure_and_recovery_roll_back_together": {
+   "charge_ms": 2206,
+   "part": 10
+  },
+  "test_c2_recovery.RecoveryTests.test_existing_roster_cannot_certify_a_false_assessment": {
+   "charge_ms": 1685,
+   "part": 10
+  },
+  "test_c2_recovery.RecoveryTests.test_seating_coordinator_restores_active_with_governance_office_still_vacant": {
+   "charge_ms": 3335,
+   "part": 10
+  },
+  "test_c2_recovery.RecoveryTests.test_second_window_volunteer_reactivates_before_exclusive_end": {
+   "charge_ms": 2324,
+   "part": 10
+  },
+  "test_c2_recovery.RecoveryTests.test_volunteer_consent_then_fresh_assessment_restores": {
+   "charge_ms": 3116,
+   "part": 10
+  },
+  "test_c2_recovery.TimedWorkerTests.test_worker_replays_both_boundaries_once": {
+   "charge_ms": 2735,
+   "part": 10
+  },
+  "test_c3_lifecycle.LifecycleTests.test_ended_basis_preserves_prior_decision": {
+   "charge_ms": 3312,
+   "part": 8
+  },
+  "test_c3_lifecycle.LifecycleTests.test_lapse_at_exclusive_boundary": {
+   "charge_ms": 3503,
+   "part": 8
+  },
+  "test_c3_lifecycle.LifecycleTests.test_no_replacement_preserves_work_and_routes_hold": {
+   "charge_ms": 2972,
+   "part": 8
+  },
+  "test_c3_lifecycle.LifecycleTests.test_recusal_is_local_and_derived_reviewer_refuses": {
+   "charge_ms": 3002,
+   "part": 8
+  },
+  "test_c3_lifecycle.LifecycleTests.test_replacement_retains_original_rule_after_change": {
+   "charge_ms": 3219,
+   "part": 8
+  },
+  "test_c3_lifecycle.LifecycleTests.test_title_cannot_supply_procedural_mandate": {
+   "charge_ms": 2953,
+   "part": 8
+  },
+  "test_c500_basis.BasisTests.test_local_binding_head_and_text_must_agree": {
+   "charge_ms": 7408,
+   "part": 3
+  },
+  "test_c500_basis.BasisTests.test_result_origin_is_the_exact_board_topic_and_decided_act": {
+   "charge_ms": 7476,
+   "part": 3
+  },
+  "test_c500_bundle.FormationTests.test_formation_and_plain_initiation_both_lock_orders": {
+   "charge_ms": 15958,
+   "part": 6
+  },
+  "test_c500_bundle.FormationTests.test_human_formation_and_old_form": {
+   "charge_ms": 8978,
+   "part": 6
+  },
+  "test_c500_bundle.FormationTests.test_stale_opening_and_spent_offer": {
+   "charge_ms": 8839,
+   "part": 6
+  },
+  "test_c500_care_guidance.GuidanceTests.test_care_cannot_answer_an_open_ballot_even_after_a_guidance_receipt": {
+   "charge_ms": 10595,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_committed_care_event_matches_without_granting_a_second_write": {
+   "charge_ms": 9253,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_committed_receipt_survives_mutation_and_populated_reversal": {
+   "charge_ms": 9159,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_effective_notice_requires_its_own_applied_binding": {
+   "charge_ms": 13948,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_followup_cards_read_stored_words_and_release_each_destination_again": {
+   "charge_ms": 29271,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_genuine_cause_cannot_be_redirected_to_another_topic": {
+   "charge_ms": 9825,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_missing_native_body_rolls_back_the_guidance_and_retries_once": {
+   "charge_ms": 9195,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_native_authority_is_only_for_the_complete_care_reply": {
+   "charge_ms": 9203,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_off_and_closed_destinations_do_not_receive_guidance": {
+   "charge_ms": 16736,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_real_proposal_yields_one_native_reply_with_its_composed_event": {
+   "charge_ms": 9409,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_simultaneous_delivery_has_one_receipt_and_one_post": {
+   "charge_ms": 9148,
+   "part": 9
+  },
+  "test_c500_care_guidance.GuidanceTests.test_unknown_cause_type_and_reserved_account_commands_are_refused": {
+   "charge_ms": 9772,
+   "part": 9
+  },
+  "test_c500_claim_materialiser.MaterialiserTests.test_ballot_binds_the_edited_policy_signature": {
+   "charge_ms": 9770,
+   "part": 1
+  },
+  "test_c500_claim_materialiser.MaterialiserTests.test_changed_divided_copy_retains_the_actual_signers": {
+   "charge_ms": 12115,
+   "part": 1
+  },
+  "test_c500_claim_materialiser.MaterialiserTests.test_held_and_carried_sources_are_distinct_and_result_only": {
+   "charge_ms": 8382,
+   "part": 1
+  },
+  "test_c500_committee_refresh.CommitteeRefreshTests.test_local_rule_and_its_ending_select_the_parent_and_delegated_child": {
+   "charge_ms": 21179,
+   "part": 3
+  },
+  "test_c500_committee_refresh.CommitteeRefreshTests.test_vacant_chair_leaves_work_unheld": {
+   "charge_ms": 21796,
+   "part": 3
+  },
+  "test_c500_committee_refresh.CommitteeRefreshTests.test_work_returns_to_the_seated_chair": {
+   "charge_ms": 20186,
+   "part": 3
+  },
+  "test_c500_cutover.StrandedHeadTests.test_draft_then_publication_alone_preserve_the_governing_page": {
+   "charge_ms": 11309,
+   "part": 2
+  },
+  "test_c500_cutover.StrandedHeadTests.test_old_generic_put_forward_cannot_replace_the_held_instrument": {
+   "charge_ms": 7233,
+   "part": 2
+  },
+  "test_c500_deadline_settlement.DeadlineSettlementTests.test_joint_deadline_by_non_trustee_catch_up": {
+   "charge_ms": 15082,
+   "part": 5
+  },
+  "test_c500_deadline_settlement.DeadlineSettlementTests.test_policy_deadline_by_non_trustee_catch_up": {
+   "charge_ms": 13637,
+   "part": 5
+  },
+  "test_c500_decision_pages.DecisionCardTests.test_an_unreleased_law_and_an_unapplied_result_offer_no_approval_destination": {
+   "charge_ms": 19,
+   "part": 4
+  },
+  "test_c500_decision_pages.DecisionPagesTests.test_direct_restart_by_an_unseated_member_cannot_create_a_child": {
+   "charge_ms": 11897,
+   "part": 4
+  },
+  "test_c500_decision_pages.RestartCauseTests.test_genuine_applied_joint_result_cannot_start_a_row_08_payment": {
+   "charge_ms": 14496,
+   "part": 4
+  },
+  "test_c500_delivery.DeliveryTests.test_off_at_delivery_and_reenable_start_a_new_period": {
+   "charge_ms": 12348,
+   "part": 7
+  },
+  "test_c500_delivery.DeliveryTests.test_page_reads_leave_a_deliverable_cause_pending": {
+   "charge_ms": 14303,
+   "part": 7
+  },
+  "test_c500_delivery.DeliveryTests.test_phase_hold_does_not_starve_another_cause_and_close_rechecks_the_fact": {
+   "charge_ms": 18047,
+   "part": 7
+  },
+  "test_c500_delivery.DeliveryTests.test_post_commit_ballot_close_retries_one_still_valid_cause": {
+   "charge_ms": 13157,
+   "part": 7
+  },
+  "test_c500_delivery.DeliveryTests.test_reopen_and_restore_never_release_a_missed_update": {
+   "charge_ms": 12332,
+   "part": 7
+  },
+  "test_c500_delivery.DeliveryTests.test_reply_between_deadline_and_late_settlement_is_outside_the_cut": {
+   "charge_ms": 10922,
+   "part": 7
+  },
+  "test_c500_delivery.DeliveryTests.test_result_keeps_the_admitted_editions_at_close": {
+   "charge_ms": 16436,
+   "part": 7
+  },
+  "test_c500_delivery.DeliveryTests.test_switch_off_wins_even_when_its_stamp_is_later_than_the_waiting_delivery_statement": {
+   "charge_ms": 9880,
+   "part": 7
+  },
+  "test_c500_division.DivisionTests.test_second_start_failure_rolls_back_the_first": {
+   "charge_ms": 12303,
+   "part": 5
+  },
+  "test_c500_division.DivisionTests.test_split_and_direct_open_both_lock_orders": {
+   "charge_ms": 22085,
+   "part": 5
+  },
+  "test_c500_division.DivisionTests.test_two_children_preserve_authors_and_no_vote": {
+   "charge_ms": 14262,
+   "part": 5
+  },
+  "test_c500_editions.EditionTests.test_stale_pair_and_personal_declaration": {
+   "charge_ms": 9486,
+   "part": 8
+  },
+  "test_c500_film_record.FilmRecordTests.test_trustee_and_later_member_read_the_same_joint_decision": {
+   "charge_ms": 29523,
+   "part": 4
+  },
+  "test_c500_followups.FollowupTests.test_deferred_departure_delivers_only_after_its_result_commits": {
+   "charge_ms": 14484,
+   "part": 4
+  },
+  "test_c500_followups.FollowupTests.test_delivery_error_leaves_the_committed_proposal_available_for_exact_retry": {
+   "charge_ms": 9118,
+   "part": 4
+  },
+  "test_c500_followups.FollowupTests.test_equal_words_keep_distinct_causes_and_destinations": {
+   "charge_ms": 15327,
+   "part": 4
+  },
+  "test_c500_followups.FollowupTests.test_final_conflict_delivers_from_its_own_result": {
+   "charge_ms": 14679,
+   "part": 4
+  },
+  "test_c500_followups.FollowupTests.test_only_the_committed_start_posts_and_replay_keeps_the_same_receipt": {
+   "charge_ms": 10469,
+   "part": 4
+  },
+  "test_c500_followups.FollowupTests.test_only_the_exact_committed_result_posts_adopted": {
+   "charge_ms": 15199,
+   "part": 4
+  },
+  "test_c500_guidance_audiences.GuidanceAudienceTests.test_followup_refuses_a_wider_destination_and_admits_a_narrower_one": {
+   "charge_ms": 9970,
+   "part": 4
+  },
+  "test_c500_http_adoption_delivery.HttpAdoptionDeliveryTests.test_refused_answer_and_defeated_vote_never_announce_adoption": {
+   "charge_ms": 12539,
+   "part": 9
+  },
+  "test_c500_http_adoption_delivery.HttpAdoptionDeliveryTests.test_rollback_at_request_commit_discards_the_pending_adoption": {
+   "charge_ms": 13685,
+   "part": 9
+  },
+  "test_c500_independent.IndependentCardTests.test_actions_follow_the_current_person_and_wording_grant": {
+   "charge_ms": 2,
+   "part": 10
+  },
+  "test_c500_independent.IndependentPaymentResultTests.test_changed_copy_releases_its_own_words_only_on_verified_receipts": {
+   "charge_ms": 13204,
+   "part": 10
+  },
+  "test_c500_independent.IndependentPaymentResultTests.test_split_payment_refuses_an_attachment_referral_or_previous_thread": {
+   "charge_ms": 10100,
+   "part": 10
+  },
+  "test_c500_independent.IndependentTests.test_copied_policy_retains_source_credit_when_writer_is_absent": {
+   "charge_ms": 10596,
+   "part": 10
+  },
+  "test_c500_independent.IndependentTests.test_signed_changes_and_private_preparation": {
+   "charge_ms": 10087,
+   "part": 10
+  },
+  "test_c500_joint_settlement.JointSettlementTests.test_last_answer_adopts_before_recording_the_exact_edited_payment": {
+   "charge_ms": 14273,
+   "part": 7
+  },
+  "test_c500_joint_settlement.JointSettlementTests.test_missing_approval_rejects_the_commit_and_restores_the_previous_head": {
+   "charge_ms": 13274,
+   "part": 7
+  },
+  "test_c500_joint_settlement.JointSettlementTests.test_policy_only_applies_without_an_approval": {
+   "charge_ms": 13029,
+   "part": 7
+  },
+  "test_c500_joint_settlement.JointSettlementTests.test_real_bundle_release_gate_preserves_the_two_answers": {
+   "charge_ms": 14625,
+   "part": 7
+  },
+  "test_c500_joint_settlement.JointSettlementTests.test_rejected_joint_motion_records_a_count_only": {
+   "charge_ms": 11569,
+   "part": 7
+  },
+  "test_c500_joint_settlement.JointSettlementTests.test_rival_draft_head_preserves_the_count_and_makes_no_joint_effect": {
+   "charge_ms": 13073,
+   "part": 7
+  },
+  "test_c500_law_plan.ProspectiveLawTests.test_duplicate_markers_refused_by_the_shared_rule": {
+   "charge_ms": 11202,
+   "part": 5
+  },
+  "test_c500_law_plan.ProspectiveLawTests.test_future_and_stored_version_have_the_same_affected_citations": {
+   "charge_ms": 9566,
+   "part": 5
+  },
+  "test_c500_law_plan.ProspectiveLawTests.test_nomination_at_formation_and_later_at_put_forward": {
+   "charge_ms": 11056,
+   "part": 5
+  },
+  "test_c500_law_plan.ProspectiveLawTests.test_unpublished_successor_is_assessed_without_writing_it": {
+   "charge_ms": 11176,
+   "part": 5
+  },
+  "test_c500_library_plan.LibraryPlanTests.test_repeatable_projection_and_colliding_request": {
+   "charge_ms": 9842,
+   "part": 8
+  },
+  "test_c500_lost_response.LostResponseTests.test_committed_joint_result_is_recovered_on_a_fresh_connection": {
+   "charge_ms": 13218,
+   "part": 2
+  },
+  "test_c500_lost_response.LostResponseTests.test_failed_operator_delivery_keeps_the_contact_link_without_claiming_notice": {
+   "charge_ms": 10481,
+   "part": 2
+  },
+  "test_c500_lost_response.LostResponseTests.test_local_capture_cannot_acknowledge_an_operator_alert": {
+   "charge_ms": 750,
+   "part": 2
+  },
+  "test_c500_lost_response.LostResponseTests.test_rollback_repeat_records_one_separate_acknowledged_incident": {
+   "charge_ms": 12686,
+   "part": 2
+  },
+  "test_c500_lost_response.LostResponseTests.test_saved_answer_without_a_settlement_returns_to_the_open_vote": {
+   "charge_ms": 9739,
+   "part": 2
+  },
+  "test_c500_lost_response.LostResponseTests.test_unavailable_receipt_read_keeps_the_outcome_uncertain": {
+   "charge_ms": 11317,
+   "part": 2
+  },
+  "test_c500_mandates.MandateTests.test_pair_cannot_go_forward_ordinary_or_with_a_substituted_version": {
+   "charge_ms": 10954,
+   "part": 7
+  },
+  "test_c500_mandates.MandateTests.test_policy_only_binds_its_signature_and_untyped_topic_refuses_it": {
+   "charge_ms": 10754,
+   "part": 7
+  },
+  "test_c500_office_journeys.OfficeReturnTests.test_history_return_requires_the_same_reader_and_current_office_grant": {
+   "charge_ms": 2,
+   "part": 3
+  },
+  "test_c500_office_journeys.OfficeReturnTests.test_return_capability_is_bound_to_its_destination": {
+   "charge_ms": 1,
+   "part": 3
+  },
+  "test_c500_office_policy_history.OfficePolicyHistoryTests.test_inherited_attribution_does_not_supply_a_vote": {
+   "charge_ms": 3755,
+   "part": 8
+  },
+  "test_c500_office_policy_history.OfficePolicyHistoryTests.test_joint_vote_has_one_historical_binding_and_recognises_own_entry": {
+   "charge_ms": 14383,
+   "part": 8
+  },
+  "test_c500_office_policy_history.OfficePolicyHistoryTests.test_pin_only_reader_keeps_legacy_board_route_without_private_people": {
+   "charge_ms": 14977,
+   "part": 8
+  },
+  "test_c500_pages.EntryTests.test_decided_origin_through_chooser_and_confirmed_discard": {
+   "charge_ms": 11745,
+   "part": 10
+  },
+  "test_c500_pair_clarity.PairClarityTests.test_author_confirms_again_and_last_clear_freezes_both": {
+   "charge_ms": 13676,
+   "part": 3
+  },
+  "test_c500_pair_clarity.PairClarityTests.test_due_rule_freezes_pair": {
+   "charge_ms": 14312,
+   "part": 3
+  },
+  "test_c500_pair_clarity.PairClarityTests.test_prepared_direct_to_vote_freezes_edited_pair": {
+   "charge_ms": 9791,
+   "part": 3
+  },
+  "test_c500_payment_approval.ApprovalChildTests.test_original_payment_has_its_author_and_no_child_is_written_at_projection": {
+   "charge_ms": 10043,
+   "part": 9
+  },
+  "test_c500_payment_approval.ApprovalChildTests.test_policy_alone_has_no_approval_and_unsourced_inserts_are_refused": {
+   "charge_ms": 10295,
+   "part": 9
+  },
+  "test_c500_payment_approval.ApprovalChildTests.test_projected_child_cannot_claim_an_unrelated_ordinary_result": {
+   "charge_ms": 10065,
+   "part": 9
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_a_filled_office_invalidates_its_recorded_vacancy": {
+   "charge_ms": 9246,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_an_observation_in_another_organisation_cannot_supply_this_board": {
+   "charge_ms": 8443,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_another_office_citing_the_same_policy_and_a_title_alone_are_silent": {
+   "charge_ms": 7029,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_card_edit_failure_rolls_back_formation_and_can_be_retried": {
+   "charge_ms": 6622,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_care_versions_are_absent_from_human_quote_choices_and_submissions": {
+   "charge_ms": 11788,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_confirmed_offer_links_the_human_formation_to_one_care_edit": {
+   "charge_ms": 12093,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_direct_versions_reapply_the_source_grants_and_keep_the_original_inert": {
+   "charge_ms": 12249,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_forged_or_stale_offer_rolls_back_the_human_signature": {
+   "charge_ms": 7651,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_intervening_library_draft_keeps_the_payment_silent": {
+   "charge_ms": 5744,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_off_history_opens_the_record_inside_a_labelled_closed_disclosure": {
+   "charge_ms": 8721,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_off_skips_event_and_cosmetic_edit_or_read_does_not_backfill": {
+   "charge_ms": 7470,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_offer_and_manual_formation_in_both_lock_orders": {
+   "charge_ms": 8763,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_offer_history_uses_the_topic_grant_and_hidden_state": {
+   "charge_ms": 9431,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_only_current_authentic_opening_or_meaningful_edit_can_supply_the_cause": {
+   "charge_ms": 7666,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_payment_editor_returns_to_verified_policy_and_offer": {
+   "charge_ms": 22010,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_policy_form_guidance_requires_the_current_offer_and_setting": {
+   "charge_ms": 13146,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_probationary_welcome_reader_can_open_the_card_but_cannot_follow_private_sources": {
+   "charge_ms": 10754,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_result_cut_includes_the_offer_but_not_a_followup_delivered_after_close": {
+   "charge_ms": 9780,
+   "part": 6
+  },
+  "test_c500_payment_gap.PaymentGapTests.test_source_links_and_offer_have_their_own_grants": {
+   "charge_ms": 7455,
+   "part": 6
+  },
+  "test_c500_policy_settlement.PolicySettlementTests.test_carry_mints_publishes_adopts_and_replay_preserves_one_effect": {
+   "charge_ms": 12406,
+   "part": 9
+  },
+  "test_c500_policy_settlement.PolicySettlementTests.test_rejected_vote_leaves_no_policy_version": {
+   "charge_ms": 10662,
+   "part": 9
+  },
+  "test_c500_policy_settlement.PolicySettlementTests.test_stale_predecessor_leaves_count_and_no_successor": {
+   "charge_ms": 10777,
+   "part": 9
+  },
+  "test_c500_policy_settlement.PolicySettlementTests.test_suppressed_binding_rolls_back_last_answer_and_all_policy_writes": {
+   "charge_ms": 13413,
+   "part": 9
+  },
+  "test_c500_policy_settlement.PolicySettlementTests.test_unreleased_writer_refuses_without_recording_the_last_answer": {
+   "charge_ms": 13535,
+   "part": 9
+  },
+  "test_c500_recovery.RecoveryBallotTests.test_dissolution_keeps_historical_answers_and_ends_scheduling": {
+   "charge_ms": 10488,
+   "part": 10
+  },
+  "test_c500_recovery.RecoveryBallotTests.test_dual_role_departure_rolls_back_on_election_vacancy": {
+   "charge_ms": 10094,
+   "part": 10
+  },
+  "test_c500_recovery.RecoveryBallotTests.test_expiry_noticed_after_opening_pauses_the_same_ballot": {
+   "charge_ms": 9799,
+   "part": 10
+  },
+  "test_c500_recovery.RecoveryBallotTests.test_loss_races_division_in_both_orders": {
+   "charge_ms": 18125,
+   "part": 10
+  },
+  "test_c500_recovery.RecoveryBallotTests.test_loss_races_the_last_answer_in_both_orders": {
+   "charge_ms": 21867,
+   "part": 10
+  },
+  "test_c500_recovery.RecoveryBallotTests.test_pause_preserves_answers_refuses_writes_and_skips_the_timer": {
+   "charge_ms": 10231,
+   "part": 10
+  },
+  "test_c500_recovery.RecoveryBallotTests.test_preparation_and_clarity_are_filtered_and_commands_remain_unspent": {
+   "charge_ms": 14312,
+   "part": 10
+  },
+  "test_c500_recovery.RecoveryBallotTests.test_separate_offices_permit_pause_but_volunteer_cannot_be_appointed": {
+   "charge_ms": 10284,
+   "part": 10
+  },
+  "test_c500_release.ReleaseTests.test_joint_signed_initiation_stores_its_command_mandate": {
+   "charge_ms": 11029,
+   "part": 7
+  },
+  "test_c500_release.ReleaseTests.test_joint_signed_last_answer_applies_the_exact_payment_under_the_new_policy": {
+   "charge_ms": 15138,
+   "part": 7
+  },
+  "test_c500_release.ReleaseTests.test_only_both_issued_kinds_are_enabled": {
+   "charge_ms": 1085,
+   "part": 7
+  },
+  "test_c500_release.ReleaseTests.test_policy_signed_initiation_stores_its_command_mandate": {
+   "charge_ms": 10099,
+   "part": 7
+  },
+  "test_c500_release.ReleaseTests.test_policy_signed_last_answer_applies_without_a_payment": {
+   "charge_ms": 15219,
+   "part": 7
+  },
+  "test_c500_release.ReleaseTests.test_reverse_then_forward_restores_the_installed_definition": {
+   "charge_ms": 3600,
+   "part": 7
+  },
+  "test_c500_release_boundaries.ReleaseBoundaryTests.test_historic_publication_receipt_reopens_on_its_original_result": {
+   "charge_ms": 10552,
+   "part": 2
+  },
+  "test_c500_release_boundaries.ReleaseBoundaryTests.test_pre_release_personal_payment_keeps_its_own_voted_wording": {
+   "charge_ms": 15657,
+   "part": 2
+  },
+  "test_c500_release_boundaries.ReleaseBoundaryTests.test_read_due_then_press_records_the_result_and_delivers_the_exact_update_once": {
+   "charge_ms": 11726,
+   "part": 2
+  },
+  "test_c500_release_boundaries.ReleaseBoundaryTests.test_saved_pre_release_draft_receipt_resolves_only_its_exact_request": {
+   "charge_ms": 10743,
+   "part": 2
+  },
+  "test_c500_release_boundaries.ReleaseBoundaryTests.test_settings_vote_open_before_release_keeps_its_instrument": {
+   "charge_ms": 5444,
+   "part": 2
+  },
+  "test_c500_release_boundaries.ReleaseBoundaryTests.test_unspent_pre_release_form_cannot_mint_a_draft": {
+   "charge_ms": 10080,
+   "part": 2
+  },
+  "test_c500_release_migrations.ReleaseMigrationTests.test_each_empty_step_preserves_all_dependent_views": {
+   "charge_ms": 4638,
+   "part": 6
+  },
+  "test_c500_release_migrations.ReleaseMigrationTests.test_each_step_retains_a_signed_alternative_and_protects_an_incident": {
+   "charge_ms": 15825,
+   "part": 6
+  },
+  "test_c500_released_restart.ReleasedRestartTests.test_downgrade_preserves_both_the_late_restart_and_the_incident": {
+   "charge_ms": 8210,
+   "part": 4
+  },
+  "test_c500_released_result_words.ReleasedResultWordsTests.test_adopted_words_require_the_exact_law_grant": {
+   "charge_ms": 15925,
+   "part": 4
+  },
+  "test_c500_released_result_words.ReleasedResultWordsTests.test_defeated_bundle_reads_both_frozen_editions_and_keeps_the_policy_grant": {
+   "charge_ms": 17090,
+   "part": 4
+  },
+  "test_c500_released_result_words.ReleasedResultWordsTests.test_defeated_policy_only_reads_its_signed_words_without_a_payment": {
+   "charge_ms": 14738,
+   "part": 4
+  },
+  "test_c500_released_result_words.ReleasedResultWordsTests.test_missing_exact_publication_evidence_makes_a_carried_result_unavailable": {
+   "charge_ms": 14978,
+   "part": 4
+  },
+  "test_c500_settled_policy.SettledPolicyTests.test_divided_payment_reads_the_qualified_words_and_law_at_its_own_cut": {
+   "charge_ms": 12004,
+   "part": 2
+  },
+  "test_c500_settled_policy.SettledPolicyTests.test_joint_approval_replays_the_edited_words_and_exact_adoption": {
+   "charge_ms": 11111,
+   "part": 2
+  },
+  "test_c500_settlement_proof.JointProofTests.test_departed_signer_keeps_the_original_declaration_and_a_different_trustee_enters": {
+   "charge_ms": 18244,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_executor_restriction_precedes_last_answer": {
+   "charge_ms": 12119,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_fault_at_each_child_leaves_the_complete_old_record_then_retries_once": {
+   "charge_ms": 38325,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_final_answer_precedes_nomination": {
+   "charge_ms": 15511,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_first_bundle_competes_for_the_common_predecessor": {
+   "charge_ms": 19259,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_foreign_binding_and_another_genuine_result_fail_reverse_verification": {
+   "charge_ms": 27876,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_interrupted_writes_return_the_database_failure_and_retry_once": {
+   "charge_ms": 38450,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_joint_result_precedes_stand_down": {
+   "charge_ms": 15466,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_last_answer_precedes_executor_restriction": {
+   "charge_ms": 14726,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_pending_nomination_precedes_final_answer": {
+   "charge_ms": 13617,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_populated_downgrade_preserves_the_commit_proof_and_both_release_gates": {
+   "charge_ms": 15501,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_reverse_proof_refuses_a_different_recorded_time": {
+   "charge_ms": 14998,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_scheduled_coordinator_expiry_crosses_the_deferred_commit": {
+   "charge_ms": 20250,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_second_bundle_competes_for_the_common_predecessor": {
+   "charge_ms": 18530,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_simultaneous_retry_and_conflicting_reuse_leave_one_approval": {
+   "charge_ms": 14358,
+   "part": 5
+  },
+  "test_c500_settlement_proof.JointProofTests.test_stand_down_precedes_the_joint_result": {
+   "charge_ms": 12862,
+   "part": 5
+  },
+  "test_c500_signature.SignatureTests.test_exact_signature_replay_without_a_library_version": {
+   "charge_ms": 8242,
+   "part": 5
+  },
+  "test_c500_signature.SignatureTests.test_signing_checks_the_origin_category_for_this_trustee": {
+   "charge_ms": 7186,
+   "part": 5
+  },
+  "test_c500_signature.SignatureTests.test_unchecked_or_incomplete_roster_records_nothing": {
+   "charge_ms": 8707,
+   "part": 5
+  },
+  "test_c500_start.StartTests.test_hide_opening_ends_once_and_restore_keeps_the_ending": {
+   "charge_ms": 11198,
+   "part": 7
+  },
+  "test_c500_start.StartTests.test_starts_and_alternatives_leave_separate_receipts": {
+   "charge_ms": 10641,
+   "part": 7
+  },
+  "test_c594_forum.ForumReaderTests.test_film_suggestion_advances_on_public_vote_stages": {
+   "charge_ms": 11430,
+   "part": 4
+  },
+  "test_c594_forum.ForumReaderTests.test_last_visible_activity_precedes_creation_order": {
+   "charge_ms": 11631,
+   "part": 4
+  },
+  "test_c594_forum.ForumReaderTests.test_trustee_pin_order_and_withheld_opening": {
+   "charge_ms": 15159,
+   "part": 4
+  },
+  "test_c594_forum.ForumReaderTests.test_type_keys_match_the_postgresql_constraint": {
+   "charge_ms": 638,
+   "part": 4
+  },
+  "test_c594_forum.ForumReaderTests.test_unsettled_ballot_leaves_the_rival_first": {
+   "charge_ms": 10865,
+   "part": 4
+  },
+  "test_c594_navigation.FrameTests.test_destination_filters_membership_organisation_and_circle_separately": {
+   "charge_ms": 4,
+   "part": 3
+  },
+  "test_c594_navigation.FrameTests.test_only_an_admitted_discussion_can_supply_the_destination": {
+   "charge_ms": 3,
+   "part": 3
+  },
+  "test_c594_navigation.FrameTests.test_personal_domains_do_not_read_organisation_boards": {
+   "charge_ms": 2,
+   "part": 3
+  },
+  "test_c594_review.ReviewTests.test_payment_card_obeys_editor_gate": {
+   "charge_ms": 3,
+   "part": 5
+  },
+  "test_c594_topics.LawGrantTests.test_current_link_requires_the_released_local_policy": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_c644_home_cards.HomeCardAssemblyTests.test_a_board_that_refuses_the_reader_leaves_the_other_boards_whole": {
+   "charge_ms": 2,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardAssemblyTests.test_a_preparation_item_waits_only_on_its_author": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardAssemblyTests.test_a_reader_without_a_board_place_is_not_given_every_suggestion": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardAssemblyTests.test_a_vote_no_one_can_answer_says_why_and_never_waits": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardAssemblyTests.test_an_election_takes_no_status_and_never_waits": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardAssemblyTests.test_an_organisation_that_withholds_its_name_contributes_nothing": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardAssemblyTests.test_only_topics_the_board_reader_returned_with_a_title_are_listed": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardAssemblyTests.test_order_does_not_follow_a_phase_the_vote_read_withholds": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardAssemblyTests.test_the_contribution_helper_is_asked_only_about_title_admitted_topics": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardFailureTests.test_a_failed_cards_read_is_rolled_back_and_the_home_page_is_served": {
+   "charge_ms": 5965,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardPageTests.test_a_failed_read_is_logged_with_its_cause_and_returns_no_cards": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardPageTests.test_titles_and_names_are_escaped": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardPrivacyTests.test_a_contributor_who_leaves_the_organisation_is_shown_nothing": {
+   "charge_ms": 4740,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardPrivacyTests.test_a_member_who_leaves_the_organisation_is_refused_by_both_statements": {
+   "charge_ms": 6422,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardPrivacyTests.test_a_member_without_a_board_place_is_told_no_phase": {
+   "charge_ms": 7219,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardPrivacyTests.test_a_suggestion_in_preparation_waits_only_on_its_author": {
+   "charge_ms": 9952,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardPrivacyTests.test_a_trustee_who_resigns_the_board_keeps_only_their_own_topic": {
+   "charge_ms": 4509,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardPrivacyTests.test_trustees_see_the_open_vote_and_outsiders_see_nothing": {
+   "charge_ms": 11796,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardStatementTests.test_the_contribution_statement_looks_only_within_the_topics_it_is_given": {
+   "charge_ms": 5,
+   "part": 7
+  },
+  "test_c644_home_cards.HomeCardStatementTests.test_the_phase_statement_applies_the_open_vote_counts_audience_check": {
+   "charge_ms": 12,
+   "part": 7
+  },
+  "test_ci_scope.ScopePlacementTests.test_invalid_retained_placement": {
+   "charge_ms": 2,
+   "part": 3
+  },
+  "test_ci_scope.ScopePlacementTests.test_new_module_hash": {
+   "charge_ms": 1,
+   "part": 3
+  },
+  "test_ci_scope.ScopePlacementTests.test_retained_placement": {
+   "charge_ms": 1,
+   "part": 3
+  },
+  "test_circle_activity.CircleActivityTests.test_before_midnight": {
+   "charge_ms": 10509,
+   "part": 2
+  },
+  "test_circle_activity.CircleActivityTests.test_board_readers": {
+   "charge_ms": 2525,
+   "part": 2
+  },
+  "test_circle_activity.CircleActivityTests.test_distinct_members": {
+   "charge_ms": 14762,
+   "part": 2
+  },
+  "test_circle_activity.CircleActivityTests.test_inconsistent_month": {
+   "charge_ms": 14742,
+   "part": 2
+  },
+  "test_circle_activity.CircleActivityTests.test_midnight": {
+   "charge_ms": 11377,
+   "part": 2
+  },
+  "test_circle_activity.CircleActivityTests.test_places_over_time": {
+   "charge_ms": 3010,
+   "part": 2
+  },
+  "test_circle_activity.CircleActivityTests.test_probation": {
+   "charge_ms": 4411,
+   "part": 2
+  },
+  "test_circle_activity.CircleActivityTests.test_read_failure": {
+   "charge_ms": 2767,
+   "part": 2
+  },
+  "test_circle_activity.CircleActivityTests.test_scope": {
+   "charge_ms": 3329,
+   "part": 2
+  },
+  "test_circle_activity.CircleActivityTests.test_topic_visibility": {
+   "charge_ms": 11740,
+   "part": 2
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_blank_support_address": {
+   "charge_ms": 2014,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_clash_requires_further_submission": {
+   "charge_ms": 3194,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_confirmed_busy": {
+   "charge_ms": 1958,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_coordinator_lands_on_recorded_circle": {
+   "charge_ms": 2912,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_csrf_and_preview": {
+   "charge_ms": 2086,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_dormant_board_clash": {
+   "charge_ms": 1637,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_empty_fields_cannot_open_unnamed_circle": {
+   "charge_ms": 2113,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_escaped_correction": {
+   "charge_ms": 2755,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_exact_and_changed_replay": {
+   "charge_ms": 2764,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_field_boundaries": {
+   "charge_ms": 2376,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_free_allowance": {
+   "charge_ms": 7185,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_lost_commit_response": {
+   "charge_ms": 2723,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_member_cannot_open_or_submit": {
+   "charge_ms": 2203,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_office_lost_before_post": {
+   "charge_ms": 2309,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_office_lost_before_return": {
+   "charge_ms": 2961,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_reserved_answers": {
+   "charge_ms": 2215,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_session_and_owner_binding": {
+   "charge_ms": 2036,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_trimmed_birth_answers": {
+   "charge_ms": 2702,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_unavailable_allowance": {
+   "charge_ms": 2026,
+   "part": 3
+  },
+  "test_circle_birth_screen.BirthScreenTests.test_withheld_match": {
+   "charge_ms": 2736,
+   "part": 3
+  },
+  "test_circle_capacity_deadline.CircleCapacityDeadlineTests.test_board_cannot_transfer_election_to_expired_recipient": {
+   "charge_ms": 9090,
+   "part": 6
+  },
+  "test_circle_capacity_deadline.CircleCapacityDeadlineTests.test_circle_reporting_authority_at_its_deadline": {
+   "charge_ms": 7206,
+   "part": 6
+  },
+  "test_circle_capacity_deadline.CircleCapacityDeadlineTests.test_committee_cannot_exercise_its_law_grant_after_expiry": {
+   "charge_ms": 13400,
+   "part": 6
+  },
+  "test_circle_capacity_deadline.CircleCapacityDeadlineTests.test_gi_owner_authority_at_its_deadline": {
+   "charge_ms": 15333,
+   "part": 6
+  },
+  "test_circle_committee_dormancy.CircleCommitteeDormancyTests.test_board_can_fill_the_reserved_chair_while_the_mandate_has_no_power": {
+   "charge_ms": 13762,
+   "part": 8
+  },
+  "test_circle_committee_dormancy.CircleCommitteeDormancyTests.test_child_expiry_stops_only_its_own_mandate": {
+   "charge_ms": 19389,
+   "part": 8
+  },
+  "test_circle_committee_dormancy.CircleCommitteeDormancyTests.test_deadline_returns_assigned_work_and_refuses_its_former_worker": {
+   "charge_ms": 27175,
+   "part": 8
+  },
+  "test_circle_committee_dormancy.CircleCommitteeDormancyTests.test_deadline_returns_work_in_progress_and_refuses_submission": {
+   "charge_ms": 21405,
+   "part": 8
+  },
+  "test_circle_committee_dormancy.CircleCommitteeDormancyTests.test_parent_expiry_vetoes_an_active_child": {
+   "charge_ms": 21108,
+   "part": 8
+  },
+  "test_circle_dated_custody_and_coverage.DatedCustodyAndCoverageTests.test_elect_vacancy_commits_the_seats_work_return": {
+   "charge_ms": 11525,
+   "part": 6
+  },
+  "test_circle_dated_custody_and_coverage.DatedCustodyAndCoverageTests.test_last_lo_coordinator_term_opens_real_coverage": {
+   "charge_ms": 1412,
+   "part": 6
+  },
+  "test_circle_dated_custody_and_coverage.DatedCustodyAndCoverageTests.test_roster_change_reforecasts_the_later_lo_term_before_elect_ends_the_treasury": {
+   "charge_ms": 3916,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_acceptance": {
+   "charge_ms": 4830,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_applicant_name_after_severance": {
+   "charge_ms": 4481,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_ask_replay": {
+   "charge_ms": 4401,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_binding": {
+   "charge_ms": 3363,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_decline": {
+   "charge_ms": 4978,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_deliberate_post": {
+   "charge_ms": 3088,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_dormancy": {
+   "charge_ms": 3158,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_earlier_request": {
+   "charge_ms": 5970,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_guarded_reverse": {
+   "charge_ms": 3312,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_handover": {
+   "charge_ms": 5681,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_immutable_message": {
+   "charge_ms": 3159,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_message_guard": {
+   "charge_ms": 2724,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_padded_service_reason": {
+   "charge_ms": 2709,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_private_scope": {
+   "charge_ms": 4370,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_queue": {
+   "charge_ms": 4469,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_read_only_after_issue": {
+   "charge_ms": 2982,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_reader_failure": {
+   "charge_ms": 3281,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_reason_correction": {
+   "charge_ms": 5552,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_reason_edges": {
+   "charge_ms": 4361,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_reason_service": {
+   "charge_ms": 2653,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_reason_storage_ceiling": {
+   "charge_ms": 2712,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_reserved_routes": {
+   "charge_ms": 8872,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_rollback": {
+   "charge_ms": 3204,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_service_replay": {
+   "charge_ms": 3066,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_settled": {
+   "charge_ms": 4412,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_stale_ask": {
+   "charge_ms": 4282,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_uncertain": {
+   "charge_ms": 3438,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_waiting": {
+   "charge_ms": 3263,
+   "part": 6
+  },
+  "test_circle_join_screen.JoinScreenTests.test_withdrawal": {
+   "charge_ms": 4178,
+   "part": 6
+  },
+  "test_circle_operations.CircleOperationsTests.test_admission_direct_write_requires_source_and_rolls_back": {
+   "charge_ms": 6145,
+   "part": 5
+  },
+  "test_circle_operations.CircleOperationsTests.test_circle_coordinator_operating_journey": {
+   "charge_ms": 8764,
+   "part": 5
+  },
+  "test_circle_operations.CircleOperationsTests.test_circle_departure_direct_write_and_atomicity": {
+   "charge_ms": 7523,
+   "part": 5
+  },
+  "test_circle_operations.CircleOperationsTests.test_owned_work_waits_for_an_authorised_parent": {
+   "charge_ms": 5470,
+   "part": 5
+  },
+  "test_circle_operations.CircleOperationsTests.test_two_places_one_person_foreign_membership_hidden": {
+   "charge_ms": 4955,
+   "part": 5
+  },
+  "test_circle_people.CirclePeopleTests.test_admission_boundary": {
+   "charge_ms": 3133,
+   "part": 9
+  },
+  "test_circle_people.CirclePeopleTests.test_board_place": {
+   "charge_ms": 2860,
+   "part": 9
+  },
+  "test_circle_people.CirclePeopleTests.test_equal_names": {
+   "charge_ms": 2923,
+   "part": 9
+  },
+  "test_circle_people.CirclePeopleTests.test_missing_evidence": {
+   "charge_ms": 3084,
+   "part": 9
+  },
+  "test_circle_people.CirclePeopleTests.test_name_resolution": {
+   "charge_ms": 2908,
+   "part": 9
+  },
+  "test_circle_people.CirclePeopleTests.test_office_change": {
+   "charge_ms": 4150,
+   "part": 9
+  },
+  "test_circle_people.CirclePeopleTests.test_probation": {
+   "charge_ms": 4819,
+   "part": 9
+  },
+  "test_circle_people.CirclePeopleTests.test_read_boundary": {
+   "charge_ms": 3537,
+   "part": 9
+  },
+  "test_circle_people.CirclePeopleTests.test_scope_refusal": {
+   "charge_ms": 4049,
+   "part": 9
+  },
+  "test_circle_people.CirclePeopleTests.test_selected_circle_only": {
+   "charge_ms": 3404,
+   "part": 9
+  },
+  "test_circle_prerequisites.CirclePrerequisiteTests.test_member_can_read_only_their_own_circle_place": {
+   "charge_ms": 2067,
+   "part": 8
+  },
+  "test_circle_prerequisites.CirclePrerequisiteTests.test_purpose_is_bound_to_dormant_creation": {
+   "charge_ms": 1560,
+   "part": 8
+  },
+  "test_circle_prerequisites.CirclePrerequisiteTests.test_service_finding_names_its_role_and_confers_no_circle_office": {
+   "charge_ms": 1823,
+   "part": 8
+  },
+  "test_circle_short_label_guards.LabelGuards.test_database_clash_rechecked": {
+   "charge_ms": 3190,
+   "part": 3
+  },
+  "test_circle_short_label_guards.LabelGuards.test_direct_duplicate": {
+   "charge_ms": 3250,
+   "part": 3
+  },
+  "test_circle_short_label_guards.LabelGuards.test_direct_owner": {
+   "charge_ms": 2673,
+   "part": 3
+  },
+  "test_circle_short_label_guards.LabelGuards.test_format": {
+   "charge_ms": 3031,
+   "part": 3
+  },
+  "test_circle_short_label_guards.LabelGuards.test_late_description": {
+   "charge_ms": 2737,
+   "part": 3
+  },
+  "test_circle_short_label_guards.LabelGuards.test_no_rewrite": {
+   "charge_ms": 2692,
+   "part": 3
+  },
+  "test_circle_short_label_guards.LabelGuards.test_old_name": {
+   "charge_ms": 5598,
+   "part": 3
+  },
+  "test_circle_short_label_guards.LabelGuards.test_reserved": {
+   "charge_ms": 2914,
+   "part": 3
+  },
+  "test_circle_short_label_guards.LabelGuards.test_reverse_refuses": {
+   "charge_ms": 2834,
+   "part": 3
+  },
+  "test_circle_short_label_guards.LabelGuards.test_rollback": {
+   "charge_ms": 3179,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_bare_reservation": {
+   "charge_ms": 2541,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_bare_storage": {
+   "charge_ms": 3726,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_earlier_openings": {
+   "charge_ms": 14034,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_finance_substitute": {
+   "charge_ms": 9769,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_fixed_key_vectors": {
+   "charge_ms": 710,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_foreign_activation": {
+   "charge_ms": 3760,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_full_label": {
+   "charge_ms": 2521,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_inventory_keys": {
+   "charge_ms": 679,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_key_only_storage": {
+   "charge_ms": 3106,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_label_input_hold": {
+   "charge_ms": 9075,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_label_only_storage": {
+   "charge_ms": 3684,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_long_bare_label": {
+   "charge_ms": 2577,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_malformed_owner": {
+   "charge_ms": 1967,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_missing_test_marker": {
+   "charge_ms": 9005,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_mixed_inventory": {
+   "charge_ms": 14126,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_name_held_as_label": {
+   "charge_ms": 2515,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_narrowed_trigger": {
+   "charge_ms": 779,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_operations_substitute": {
+   "charge_ms": 8968,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_other_heading": {
+   "charge_ms": 4607,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_receipt_order": {
+   "charge_ms": 9219,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_receipt_shape": {
+   "charge_ms": 8914,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_reserved_after_flush": {
+   "charge_ms": 3245,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_reserved_ordinary": {
+   "charge_ms": 2627,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_root_heading": {
+   "charge_ms": 15011,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_root_input_hold": {
+   "charge_ms": 8886,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_slot_non_founder": {
+   "charge_ms": 2474,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_slot_outside_command": {
+   "charge_ms": 2579,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_slot_outside_eight": {
+   "charge_ms": 2401,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_slot_purpose": {
+   "charge_ms": 9040,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_unqualified_heading": {
+   "charge_ms": 14119,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_unreceipted_name": {
+   "charge_ms": 3073,
+   "part": 3
+  },
+  "test_circle_short_label_guards.RootLabelGuard.test_wrong_inventory": {
+   "charge_ms": 10571,
+   "part": 3
+  },
+  "test_circle_short_label_races.LabelRaces.test_commit": {
+   "charge_ms": 2771,
+   "part": 1
+  },
+  "test_circle_short_label_races.LabelRaces.test_release": {
+   "charge_ms": 3260,
+   "part": 1
+  },
+  "test_circle_short_labels.LabelTests.test_birth_record": {
+   "charge_ms": 3025,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_board_second": {
+   "charge_ms": 2551,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_case_and_accent": {
+   "charge_ms": 3614,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_clash_needs_another_submission": {
+   "charge_ms": 4200,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_fixed_first": {
+   "charge_ms": 1881,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_functional_second": {
+   "charge_ms": 3094,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_no_cross_owner_disclosure": {
+   "charge_ms": 4076,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_no_disclosure_after_office_loss": {
+   "charge_ms": 3364,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_protected_fields": {
+   "charge_ms": 4419,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_qualified_root": {
+   "charge_ms": 4911,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_replay": {
+   "charge_ms": 3131,
+   "part": 7
+  },
+  "test_circle_short_labels.LabelTests.test_separate_organisations": {
+   "charge_ms": 4732,
+   "part": 7
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_0105_requires_exact_predecessor_and_successor": {
+   "charge_ms": 3127,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_0109_refuses_drift_before_changing_any_pinned_function": {
+   "charge_ms": 766,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_circle_claim_skips_a_held_target_without_charging": {
+   "charge_ms": 3006,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_expired_volunteer_sees_the_cause_at_the_entitled_cut": {
+   "charge_ms": 5674,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_final_lo_departure_effective_before_deadline_closes_at_exit": {
+   "charge_ms": 2854,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_final_place_closes_a_recorded_vacancy_dormancy": {
+   "charge_ms": 5047,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_last_loss_owns_the_half_open_deadline": {
+   "charge_ms": 4863,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_member_exit_settles_both_occurrences_before_its_write": {
+   "charge_ms": 4078,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_office_and_recovery_place_check_the_execution_cut": {
+   "charge_ms": 4403,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_parent_assignment_and_reseat_share_one_commit": {
+   "charge_ms": 6575,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_two_parent_issuers_cannot_take_the_same_vacancy": {
+   "charge_ms": 5176,
+   "part": 3
+  },
+  "test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_vacancy_records_keep_the_causal_times": {
+   "charge_ms": 7450,
+   "part": 3
+  },
+  "test_circle_vacancy_rollout.CircleVacancyRolloutTests.test_populated_rollout_preserves_dates_or_refuses_the_whole_step": {
+   "charge_ms": 10271,
+   "part": 6
+  },
+  "test_clock_column_default_refusals.ClockColumnDefaultRefusalTests.test_the_column_defaults_step_refuses_what_it_does_not_expect_and_changes_nothing": {
+   "charge_ms": 832,
+   "part": 2
+  },
+  "test_clock_conversion_refusals.ClockConversionRefusalTests.test_the_conversion_step_refuses_what_it_does_not_expect_and_changes_nothing": {
+   "charge_ms": 957,
+   "part": 7
+  },
+  "test_clock_time_field_migrations.ClockTimeFieldMigrationTests.test_the_time_field_migrations_run_no_database_operation_in_either_direction": {
+   "charge_ms": 208,
+   "part": 3
+  },
+  "test_clock_time_fields.ClockTimeFieldTests.test_automatic_times_are_the_clocks_on_create_save_and_bulk_create": {
+   "charge_ms": 96,
+   "part": 5
+  },
+  "test_clock_time_fields.ClockTimeFieldTests.test_every_automatic_time_field_is_the_clocks_and_reads_the_write_connection": {
+   "charge_ms": 64,
+   "part": 5
+  },
+  "test_committee_chair_authority.CommitteeChairAuthorityTests.test_child_chair_is_reserved_across_both_deadlines": {
+   "charge_ms": 22635,
+   "part": 8
+  },
+  "test_committee_chair_authority.CommitteeChairAuthorityTests.test_child_chair_releases_only_after_lawful_parent_reseat": {
+   "charge_ms": 27206,
+   "part": 8
+  },
+  "test_committee_chair_authority.NamedCommitteeBodyTests.test_named_appointing_circle_must_be_active": {
+   "charge_ms": 14804,
+   "part": 8
+  },
+  "test_committee_chair_authority.NamedCommitteeBodyTests.test_named_completion_circle_must_be_active": {
+   "charge_ms": 14470,
+   "part": 8
+  },
+  "test_committees.CommitteeTests.test_chair_and_floor_follow_the_constitution_at_the_seat_boundary": {
+   "charge_ms": 21073,
+   "part": 4
+  },
+  "test_committees.CommitteeTests.test_end_boundary_and_stale_decision_preserve_history": {
+   "charge_ms": 31109,
+   "part": 4
+  },
+  "test_committees.CommitteeTests.test_fixed_term_chair_holding_seat_work_ends_by_the_clock": {
+   "charge_ms": 21947,
+   "part": 4
+  },
+  "test_committees.CommitteeTests.test_level_ceiling_exact_recommendation_and_parent_scope": {
+   "charge_ms": 26544,
+   "part": 4
+  },
+  "test_committees.CommitteeTests.test_members_restore_the_same_board_on_its_new_elected_terms": {
+   "charge_ms": 15032,
+   "part": 4
+  },
+  "test_committees.CommitteeTests.test_members_stand_down_board_and_recover_its_authority": {
+   "charge_ms": 21920,
+   "part": 4
+  },
+  "test_committees.CommitteeTests.test_paired_designation_on_the_free_route": {
+   "charge_ms": 22000,
+   "part": 4
+  },
+  "test_committees.CommitteeTests.test_reserves_work_returns_once_and_stays_with_the_board_without_a_chair": {
+   "charge_ms": 48337,
+   "part": 4
+  },
+  "test_committees.CommitteeTests.test_returned_seat_work_is_not_handed_on_to_a_successor_chair": {
+   "charge_ms": 14664,
+   "part": 4
+  },
+  "test_committees.CommitteeTests.test_task_completion_ends_delegation_and_preserves_history": {
+   "charge_ms": 33426,
+   "part": 4
+  },
+  "test_committees.CommitteeTests.test_work_recovered_after_an_early_end_is_not_dated_by_the_nominal_end": {
+   "charge_ms": 18339,
+   "part": 4
+  },
+  "test_cq_authority.CQAuthorityTests.test_active_board_keeps_voting_on_and_records_the_refusal": {
+   "charge_ms": 4496,
+   "part": 5
+  },
+  "test_cq_authority.CQAuthorityTests.test_below_three_referral_and_office_limits": {
+   "charge_ms": 21706,
+   "part": 5
+  },
+  "test_cq_authority.CQAuthorityTests.test_circle_gi_and_governance_birth_only": {
+   "charge_ms": 20292,
+   "part": 5
+  },
+  "test_cq_authority.CQAuthorityTests.test_concurrent_final_answer_rollback_and_reversal": {
+   "charge_ms": 4636,
+   "part": 5
+  },
+  "test_cq_authority.CQAuthorityTests.test_defeated_attachment_has_no_effect": {
+   "charge_ms": 5239,
+   "part": 5
+  },
+  "test_cq_authority.CQAuthorityTests.test_first_activation_requires_birthing_voting_and_three_seats": {
+   "charge_ms": 9490,
+   "part": 5
+  },
+  "test_cq_authority.CQAuthorityTests.test_lo_gi_lifecycle_and_interim_authority": {
+   "charge_ms": 6908,
+   "part": 5
+  },
+  "test_cq_authority.CQAuthorityTests.test_membership_protected_act_once_and_stale_disposition": {
+   "charge_ms": 5037,
+   "part": 5
+  },
+  "test_cq_authority.CQAuthorityTests.test_scene_five_safeguarding_policy_and_board_boundary": {
+   "charge_ms": 24379,
+   "part": 5
+  },
+  "test_cq_clarity.CQClarityTests.test_access_refusal_rollback_and_populated_reversal": {
+   "charge_ms": 2784,
+   "part": 4
+  },
+  "test_cq_clarity.CQClarityTests.test_at_deadline_unclear_members_and_free_clarity_setting": {
+   "charge_ms": 6951,
+   "part": 4
+  },
+  "test_cq_clarity.CQClarityTests.test_competing_wording_completion_and_due_catch_up": {
+   "charge_ms": 3879,
+   "part": 4
+  },
+  "test_cq_clarity.CQClarityTests.test_constitutional_entitlement_scope_and_retirement": {
+   "charge_ms": 10516,
+   "part": 4
+  },
+  "test_cq_clarity.CQClarityTests.test_free_settings_versions_and_authority": {
+   "charge_ms": 2310,
+   "part": 4
+  },
+  "test_cq_clarity.CQClarityTests.test_subscriber_initiation_and_reporting_history_on_lapse": {
+   "charge_ms": 10188,
+   "part": 4
+  },
+  "test_cq_clarity.CQClarityTests.test_timed_preparation_and_idempotent_rule_catch_up": {
+   "charge_ms": 3160,
+   "part": 4
+  },
+  "test_cq_clarity.CQClarityTests.test_wording_revisions_confirmations_and_early_lock": {
+   "charge_ms": 3550,
+   "part": 4
+  },
+  "test_cq_decisions.CQDecisionTests.test_atomic_result_integrity_and_populated_reversal": {
+   "charge_ms": 11532,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_ballot_conflict_duplicate_abstention_and_eligible_period": {
+   "charge_ms": 6250,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_circle_probation_access_and_reference_audience": {
+   "charge_ms": 19246,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_concurrent_settings_and_opening_snapshot": {
+   "charge_ms": 4250,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_default_tie_and_exact_threshold_bases": {
+   "charge_ms": 4683,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_governance_result_audience_for_unseated_member": {
+   "charge_ms": 15745,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_july_reporting_rule_and_decision_trace": {
+   "charge_ms": 3782,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_low_turnout_and_distinct_no_decision_results": {
+   "charge_ms": 6170,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_one_fresh_retry_exhausts_automation": {
+   "charge_ms": 5563,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_open_read_embargo_and_early_release": {
+   "charge_ms": 4504,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_reporting_switch_mid_vote_and_permanent_totals_only": {
+   "charge_ms": 5864,
+   "part": 3
+  },
+  "test_cq_decisions.CQDecisionTests.test_riverside_and_default_quorum_boundaries": {
+   "charge_ms": 3992,
+   "part": 3
+  },
+  "test_cq_settings_authority.CQSettingsAuthorityTests.test_01_qualified_settings_cite_deciding_result": {
+   "charge_ms": 3211,
+   "part": 1
+  },
+  "test_cq_settings_authority.CQSettingsAuthorityTests.test_02_only_qualified_current_target_takes_effect": {
+   "charge_ms": 7082,
+   "part": 1
+  },
+  "test_cq_settings_authority.CQSettingsAuthorityTests.test_03_office_route_obeys_voting_state": {
+   "charge_ms": 5221,
+   "part": 1
+  },
+  "test_cq_settings_authority.CQSettingsAuthorityTests.test_04_open_ballot_keeps_its_rules": {
+   "charge_ms": 4243,
+   "part": 1
+  },
+  "test_cq_settings_authority.CQSettingsAuthorityTests.test_05_circle_reporting_inherits_or_uses_its_vote": {
+   "charge_ms": 19766,
+   "part": 1
+  },
+  "test_cq_settings_authority.CQSettingsAuthorityTests.test_06_reporting_trace_respects_audience_and_lapse": {
+   "charge_ms": 23178,
+   "part": 1
+  },
+  "test_december_founding.DecemberFoundingTests.test_one_founder_without_bypass": {
+   "charge_ms": 1471,
+   "part": 9
+  },
+  "test_decision_words.DecisionProducerTests.test_installed_sentences_have_a_public_reading": {
+   "charge_ms": 95,
+   "part": 3
+  },
+  "test_decision_words.DecisionWordsTests.test_legacy_reasons_are_exact_and_scoped": {
+   "charge_ms": 100,
+   "part": 3
+  },
+  "test_decision_words.DecisionWordsTests.test_unrecognised_reasons_are_never_echoed": {
+   "charge_ms": 35,
+   "part": 3
+  },
+  "test_discussion_boards.DiscussionBoardTests.test_access_probation_permission_and_departure": {
+   "charge_ms": 2516,
+   "part": 10
+  },
+  "test_discussion_boards.DiscussionBoardTests.test_circle_coordinator_has_only_local_authority": {
+   "charge_ms": 5153,
+   "part": 10
+  },
+  "test_discussion_boards.DiscussionBoardTests.test_defaults_rule_provisioning_and_root": {
+   "charge_ms": 4753,
+   "part": 10
+  },
+  "test_discussion_boards.DiscussionBoardTests.test_free_cap_beta_exception_and_lapse_projection": {
+   "charge_ms": 3657,
+   "part": 10
+  },
+  "test_discussion_boards.DiscussionBoardTests.test_history_retirement_guards_rollback_and_reversal": {
+   "charge_ms": 2603,
+   "part": 10
+  },
+  "test_discussion_boards.DiscussionBoardTests.test_p2c_r1_circle_welcome_requires_deliberate_local_act": {
+   "charge_ms": 8857,
+   "part": 10
+  },
+  "test_discussion_boards.DiscussionBoardTests.test_p2c_r4_probation_audience_is_board_specific": {
+   "charge_ms": 12792,
+   "part": 10
+  },
+  "test_discussion_boards.DiscussionBoardTests.test_p2c_r6_foreign_category_and_functional_refusal_order": {
+   "charge_ms": 3062,
+   "part": 10
+  },
+  "test_discussion_boards.DiscussionBoardTests.test_p2c_r9_input_contract_and_single_actor_acquisition": {
+   "charge_ms": 2042,
+   "part": 10
+  },
+  "test_discussion_boards.DiscussionBoardTests.test_p2d_s3_welcome_new_board_replay_and_already_open_refusal": {
+   "charge_ms": 6588,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeLinkTests.test_child_must_match_start": {
+   "charge_ms": 4558,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeLinkTests.test_link_requires_eligible_target": {
+   "charge_ms": 6873,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeLinkTests.test_only_circle_topic_start_carries_reference": {
+   "charge_ms": 7379,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeMigrationTests.test_migration_preserves_link_history": {
+   "charge_ms": 17279,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeSearchTests.test_current_office_finds_earlier_version": {
+   "charge_ms": 6185,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeSearchTests.test_link_visibility_follows_opening_title": {
+   "charge_ms": 8174,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeSearchTests.test_search_discloses_no_unreadable_board": {
+   "charge_ms": 8599,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeSearchTests.test_search_uses_exact_category": {
+   "charge_ms": 7337,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeStartTests.test_no_office_authority_bypass": {
+   "charge_ms": 5982,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeStartTests.test_retry_preserves_original_selection": {
+   "charge_ms": 5443,
+   "part": 10
+  },
+  "test_discussion_office_links.DiscussionOfficeStartTests.test_start_records_exact_office": {
+   "charge_ms": 6013,
+   "part": 10
+  },
+  "test_discussion_posts.DiscussionPostTests.test_circle_local_moderation_announcements_and_retired_category": {
+   "charge_ms": 15017,
+   "part": 9
+  },
+  "test_discussion_posts.DiscussionPostTests.test_guards_rollback_request_scope_and_populated_reversal": {
+   "charge_ms": 4019,
+   "part": 9
+  },
+  "test_discussion_posts.DiscussionPostTests.test_hide_layers_quotes_history_and_restore_prior_state": {
+   "charge_ms": 5550,
+   "part": 9
+  },
+  "test_discussion_posts.DiscussionPostTests.test_p2c_r3_scope_before_author_and_coordinator_authority": {
+   "charge_ms": 7042,
+   "part": 9
+  },
+  "test_discussion_posts.DiscussionPostTests.test_p2c_r5_request_identity_across_both_executors": {
+   "charge_ms": 5387,
+   "part": 9
+  },
+  "test_discussion_posts.DiscussionPostTests.test_p2c_r8_read_predicate_indexes_installed": {
+   "charge_ms": 124,
+   "part": 9
+  },
+  "test_discussion_posts.DiscussionPostTests.test_p2d_s1_owner_arguments_precede_every_object_lookup": {
+   "charge_ms": 2900,
+   "part": 9
+  },
+  "test_discussion_posts.DiscussionPostTests.test_p2d_s4_new_identity_scope_and_replay_completion": {
+   "charge_ms": 4479,
+   "part": 9
+  },
+  "test_discussion_posts.DiscussionPostTests.test_probation_departure_and_posting_after_entitlement_loss": {
+   "charge_ms": 10522,
+   "part": 9
+  },
+  "test_discussion_posts.DiscussionPostTests.test_quote_reads_the_referenced_version_with_its_body_permission": {
+   "charge_ms": 3288,
+   "part": 9
+  },
+  "test_discussion_posts.DiscussionPostTests.test_topics_numbered_quotes_versions_order_and_closure": {
+   "charge_ms": 3654,
+   "part": 9
+  },
+  "test_election_mandates.ElectionMandateTests.test_committee_grant_and_return_move_only_the_named_election": {
+   "charge_ms": 32184,
+   "part": 9
+  },
+  "test_election_mandates.ElectionMandateTests.test_settings_ballot_keeps_its_opening_mandate_during_transfer": {
+   "charge_ms": 15651,
+   "part": 9
+  },
+  "test_election_mandates.ElectionMandateTests.test_vacancy_starts_one_cited_route_and_holds_constitutional_silence": {
+   "charge_ms": 22211,
+   "part": 9
+  },
+  "test_elections.ElectionTests.test_advance_cites_dated_resignation_assessment_before_term_catch_up": {
+   "charge_ms": 4823,
+   "part": 6
+  },
+  "test_elections.ElectionTests.test_count_requires_turnout_then_a_unique_qualified_candidate": {
+   "charge_ms": 645,
+   "part": 6
+  },
+  "test_elections.ElectionTests.test_future_office_tracks_original_seat_term_and_lo_departure": {
+   "charge_ms": 6351,
+   "part": 6
+  },
+  "test_elections.ElectionTests.test_hard_storage_applies_the_constitutional_seat_route_at_birthing": {
+   "charge_ms": 2841,
+   "part": 6
+  },
+  "test_elections.ElectionTests.test_holder_notice_seat_dependent_offices_and_vacancies": {
+   "charge_ms": 9159,
+   "part": 6
+  },
+  "test_elections.ElectionTests.test_member_election_seats_trustee_before_activation": {
+   "charge_ms": 6190,
+   "part": 6
+  },
+  "test_elections.ElectionTests.test_office_election_follows_constitutional_body_and_consent": {
+   "charge_ms": 10651,
+   "part": 6
+  },
+  "test_elections.ElectionTests.test_recognised_incumbents_require_constitution_consent_and_remaining_term": {
+   "charge_ms": 10693,
+   "part": 6
+  },
+  "test_elections.ElectionTests.test_result_authorises_exact_person_and_place": {
+   "charge_ms": 4103,
+   "part": 6
+  },
+  "test_elections.ElectionTests.test_secret_receipts_and_withdrawal_across_reads": {
+   "charge_ms": 5050,
+   "part": 6
+  },
+  "test_elections.ElectionTests.test_term_boundaries_and_adjacent_succession": {
+   "charge_ms": 6535,
+   "part": 6
+  },
+  "test_em_a.EmailFoundationTests.test_01_atomic_intent_and_one_request": {
+   "charge_ms": 720,
+   "part": 3
+  },
+  "test_em_a.EmailFoundationTests.test_02_outage_bounded_and_uncertain_not_retried": {
+   "charge_ms": 766,
+   "part": 3
+  },
+  "test_em_a.EmailFoundationTests.test_03_expired_claim_fenced_and_workers_overlap": {
+   "charge_ms": 754,
+   "part": 3
+  },
+  "test_em_a.EmailFoundationTests.test_04_reserved_capacity_and_marketing_refusal": {
+   "charge_ms": 742,
+   "part": 3
+  },
+  "test_em_a.EmailFoundationTests.test_05_verification_expiry_single_use_and_resend": {
+   "charge_ms": 748,
+   "part": 3
+  },
+  "test_em_a.EmailFoundationTests.test_06_audience_and_content_boundaries": {
+   "charge_ms": 716,
+   "part": 3
+  },
+  "test_em_a.EmailFoundationTests.test_07_recheck_address_before_capture": {
+   "charge_ms": 669,
+   "part": 3
+  },
+  "test_em_a.EmailFoundationTests.test_08_housekeeping_preserves_governed_evidence_and_dedupe": {
+   "charge_ms": 707,
+   "part": 3
+  },
+  "test_em_a.EmailFoundationTests.test_09_operator_view_local_only_and_read_only": {
+   "charge_ms": 726,
+   "part": 3
+  },
+  "test_em_a.EmailFoundationTests.test_10_template_immutability_and_provider_seam": {
+   "charge_ms": 765,
+   "part": 3
+  },
+  "test_f0_ui.F0PresentationTests.test_01_existing_pages_keep_records_forms_and_messages": {
+   "charge_ms": 34,
+   "part": 5
+  },
+  "test_f0_ui.F0PresentationTests.test_04_catalogue_is_opt_in_and_has_every_state": {
+   "charge_ms": 30,
+   "part": 5
+  },
+  "test_f0_ui.F0PresentationTests.test_05_anonymous_counts_never_render_people": {
+   "charge_ms": 2,
+   "part": 5
+  },
+  "test_f0_ui.F0PresentationTests.test_08_domain_variants_and_local_assets_only": {
+   "charge_ms": 32,
+   "part": 5
+  },
+  "test_guiding_intentions.GuidingIntentionTests.test_exact_local_law_required_for_lo_and_circle": {
+   "charge_ms": 6826,
+   "part": 1
+  },
+  "test_guiding_intentions.GuidingIntentionTests.test_objectives_current_members_all_circles_and_exact_refusals": {
+   "charge_ms": 5388,
+   "part": 1
+  },
+  "test_guiding_intentions.GuidingIntentionTests.test_objectives_two_coordinates_exact_laws_and_review_flags": {
+   "charge_ms": 5946,
+   "part": 1
+  },
+  "test_guiding_intentions.GuidingIntentionTests.test_office_scope_exact_refusals_and_forged_sources": {
+   "charge_ms": 6700,
+   "part": 1
+  },
+  "test_guiding_intentions.GuidingIntentionTests.test_revision_retirement_immutable_history_and_atomic_failure": {
+   "charge_ms": 3178,
+   "part": 1
+  },
+  "test_ilc_adoption.AdoptionTests.test_act_validation_and_render_boundary": {
+   "charge_ms": 4145,
+   "part": 5
+  },
+  "test_ilc_adoption.AdoptionTests.test_adoption_is_exact_implementation": {
+   "charge_ms": 24787,
+   "part": 5
+  },
+  "test_ilc_adoption.AdoptionTests.test_inherited_admission_prelock": {
+   "charge_ms": 8231,
+   "part": 5
+  },
+  "test_ilc_adoption.AdoptionTests.test_inherited_issuer_restricted_act": {
+   "charge_ms": 3977,
+   "part": 5
+  },
+  "test_ilc_adoption.AdoptionTests.test_inherited_issuer_roles_and_purity": {
+   "charge_ms": 3973,
+   "part": 5
+  },
+  "test_ilc_adoption.AdoptionTests.test_inherited_local_reference": {
+   "charge_ms": 4050,
+   "part": 5
+  },
+  "test_ilc_adoption.AdoptionTests.test_intermediate_adoption": {
+   "charge_ms": 35438,
+   "part": 5
+  },
+  "test_ilc_adoption.AdoptionTests.test_joint_publication_belongs_to_adoption": {
+   "charge_ms": 20477,
+   "part": 5
+  },
+  "test_ilc_adoption.AdoptionTests.test_sibling_grant": {
+   "charge_ms": 19594,
+   "part": 5
+  },
+  "test_ilc_adoption.AdoptionTests.test_withheld_inherited_link": {
+   "charge_ms": 3588,
+   "part": 5
+  },
+  "test_ilc_care.CareEntryTests.test_historical_clause": {
+   "charge_ms": 2860,
+   "part": 10
+  },
+  "test_ilc_care.CareEntryTests.test_legacy_roles": {
+   "charge_ms": 4136,
+   "part": 10
+  },
+  "test_ilc_care.CareEntryTests.test_no_off_live_advice": {
+   "charge_ms": 2804,
+   "part": 10
+  },
+  "test_ilc_care.CareEntryTests.test_no_wake_bound": {
+   "charge_ms": 3546,
+   "part": 10
+  },
+  "test_ilc_care.CareEntryTests.test_off_history_fault_preserves_human_facts": {
+   "charge_ms": 2505,
+   "part": 10
+  },
+  "test_ilc_care.CareEntryTests.test_on_keeps_history_without_exact_destination": {
+   "charge_ms": 2880,
+   "part": 10
+  },
+  "test_ilc_care.CareEntryTests.test_openable_while_off": {
+   "charge_ms": 2457,
+   "part": 10
+  },
+  "test_ilc_care.CareEntryTests.test_read_is_inert": {
+   "charge_ms": 3102,
+   "part": 10
+  },
+  "test_ilc_care.CareEntryTests.test_system_roles": {
+   "charge_ms": 7294,
+   "part": 10
+  },
+  "test_ilc_entry.ButtonSpacingTests.test_button_row_after_a_card": {
+   "charge_ms": 3,
+   "part": 6
+  },
+  "test_ilc_entry.EntryAccountTests.test_historical_setting_accounts": {
+   "charge_ms": 2394,
+   "part": 6
+  },
+  "test_ilc_entry.EntryAccountTests.test_topic_opening_account": {
+   "charge_ms": 5074,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_canonical_entry_address": {
+   "charge_ms": 2400,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_closing_response_leaves_due_work_and_observation_untouched": {
+   "charge_ms": 3087,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_foreign_missing_same_response": {
+   "charge_ms": 3181,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_future_entry_kind_is_private": {
+   "charge_ms": 2234,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_joint_result_under_adoption_kind": {
+   "charge_ms": 24621,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_known_only": {
+   "charge_ms": 6257,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_released_entry_times_and_return": {
+   "charge_ms": 2358,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_restricted_law_adoption": {
+   "charge_ms": 2383,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_return_grant_database_outage": {
+   "charge_ms": 2508,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_source_outage": {
+   "charge_ms": 2246,
+   "part": 6
+  },
+  "test_ilc_entry.EntryTests.test_unproved_row_remains_distinct": {
+   "charge_ms": 2511,
+   "part": 6
+  },
+  "test_ilc_links.HistoryLinkTests.test_each_link_opens_its_record": {
+   "charge_ms": 23971,
+   "part": 9
+  },
+  "test_ilc_links.HistoryLinkTests.test_facts_only_history_keeps_human_links": {
+   "charge_ms": 3649,
+   "part": 9
+  },
+  "test_ilc_links.HistoryLinkTests.test_off_observation_clause_keeps_the_history_return": {
+   "charge_ms": 3677,
+   "part": 9
+  },
+  "test_ilc_links.HistoryLinkTests.test_office_pin_cannot_open_superseded_board_adoption_from_history": {
+   "charge_ms": 30695,
+   "part": 9
+  },
+  "test_ilc_links.HistoryLinkTests.test_office_return": {
+   "charge_ms": 21686,
+   "part": 9
+  },
+  "test_ilc_links.HistoryLinkTests.test_private_source_part": {
+   "charge_ms": 5958,
+   "part": 9
+  },
+  "test_ilc_links.HistoryLinkTests.test_probation_pin_is_narrow": {
+   "charge_ms": 22599,
+   "part": 9
+  },
+  "test_ilc_links.HistoryLinkTests.test_provision_act_and_law_keep_the_origin": {
+   "charge_ms": 13225,
+   "part": 9
+  },
+  "test_ilc_links.HistoryLinkTests.test_unproved_observation_has_no_office_link": {
+   "charge_ms": 3190,
+   "part": 9
+  },
+  "test_ilc_presentation.PresentationTests.test_joint_history_order": {
+   "charge_ms": 13918,
+   "part": 5
+  },
+  "test_ilc_presentation.PresentationTests.test_local_in_force_dates": {
+   "charge_ms": 3139,
+   "part": 5
+  },
+  "test_ilc_presentation.PresentationTests.test_marked_and_unmarked_law_text": {
+   "charge_ms": 892,
+   "part": 5
+  },
+  "test_ilc_presentation.PresentationTests.test_recorded_coordinator_and_vote_links": {
+   "charge_ms": 2724,
+   "part": 5
+  },
+  "test_ilc_presentation.PresentationTests.test_shared_taglines": {
+   "charge_ms": 2810,
+   "part": 5
+  },
+  "test_ilc_presentation.PresentationTests.test_stub_return_order": {
+   "charge_ms": 3213,
+   "part": 5
+  },
+  "test_ilc_publication.PublicationEntryTests.test_appointing_authority_publication_version": {
+   "charge_ms": 3412,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_coordinator_has_no_vote": {
+   "charge_ms": 2636,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_coordinator_sentence_on_policy_version": {
+   "charge_ms": 2680,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_coordinator_subject_on_timeline_and_provision": {
+   "charge_ms": 3094,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_fact_operation_is_required": {
+   "charge_ms": 2587,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_historical_fact_and_transition": {
+   "charge_ms": 3059,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_only_the_kind_when_both_destinations_are_withheld": {
+   "charge_ms": 2721,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_open_real_publication": {
+   "charge_ms": 13706,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_policy_only_publication": {
+   "charge_ms": 13564,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_publication_timeline_keeps_exact_law": {
+   "charge_ms": 24378,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_result_permission_refused_as_publication": {
+   "charge_ms": 20783,
+   "part": 7
+  },
+  "test_ilc_publication.PublicationEntryTests.test_two_act_addresses_share_one_vote": {
+   "charge_ms": 13944,
+   "part": 7
+  },
+  "test_ilc_roles.RoleTests.test_actual_roles": {
+   "charge_ms": 17676,
+   "part": 8
+  },
+  "test_ilc_roles.RoleTests.test_blank_resolution_has_no_display_name": {
+   "charge_ms": 2492,
+   "part": 8
+  },
+  "test_ilc_roles.RoleTests.test_coordinator_receipt_matches_each_part_of_the_event": {
+   "charge_ms": 4421,
+   "part": 8
+  },
+  "test_ilc_roles.RoleTests.test_historical_chooser": {
+   "charge_ms": 2999,
+   "part": 8
+  },
+  "test_ilc_roles.RoleTests.test_missing_decision_detail": {
+   "charge_ms": 2217,
+   "part": 8
+  },
+  "test_ilc_roles.RoleTests.test_read_refusals": {
+   "charge_ms": 2421,
+   "part": 8
+  },
+  "test_ilc_roles.RoleTests.test_setting_authority": {
+   "charge_ms": 2487,
+   "part": 8
+  },
+  "test_ilc_roles.RoleTests.test_setting_capacity_requires_receipt": {
+   "charge_ms": 2476,
+   "part": 8
+  },
+  "test_ilc_roles.RoleTests.test_severed_person": {
+   "charge_ms": 2706,
+   "part": 8
+  },
+  "test_ilc_roles.RoleTests.test_totals_only": {
+   "charge_ms": 25558,
+   "part": 8
+  },
+  "test_ilc_roles.StateTests.test_result_name_requires_exact_grant": {
+   "charge_ms": 1,
+   "part": 8
+  },
+  "test_ilc_roles.StateTests.test_setting_name_grant_is_boolean": {
+   "charge_ms": 1,
+   "part": 8
+  },
+  "test_ilc_roles.StateTests.test_states_are_distinct": {
+   "charge_ms": 1,
+   "part": 8
+  },
+  "test_ilc_sources.OfficeSourceTests.test_original_adoption": {
+   "charge_ms": 2675,
+   "part": 3
+  },
+  "test_ilc_sources.OfficeSourceTests.test_owner_is_part_of_lookup": {
+   "charge_ms": 2615,
+   "part": 3
+  },
+  "test_ilc_sources.OfficeSourceTests.test_setting_version": {
+   "charge_ms": 2317,
+   "part": 3
+  },
+  "test_ilc_sources.OfficeSourceTests.test_topic_opening": {
+   "charge_ms": 5496,
+   "part": 3
+  },
+  "test_ilc_sources.OfficeSourceTests.test_two_producer_routes": {
+   "charge_ms": 1618,
+   "part": 3
+  },
+  "test_ilc_sources.OfficeSourceTests.test_vote_not_implementation": {
+   "charge_ms": 12649,
+   "part": 3
+  },
+  "test_intevia_clock.InteviaClockTests.test_a_database_with_the_clock_app_must_hold_the_counter": {
+   "charge_ms": 783,
+   "part": 10
+  },
+  "test_intevia_clock.InteviaClockTests.test_a_move_stands_alone_and_a_later_transaction_reads_one_offset": {
+   "charge_ms": 711,
+   "part": 10
+  },
+  "test_intevia_clock.InteviaClockTests.test_each_face_keeps_its_built_in_meaning": {
+   "charge_ms": 782,
+   "part": 10
+  },
+  "test_intevia_clock.InteviaClockTests.test_each_face_keeps_its_built_in_meaning_after_a_move": {
+   "charge_ms": 781,
+   "part": 10
+  },
+  "test_intevia_clock.InteviaClockTests.test_no_transaction_can_straddle_a_move": {
+   "charge_ms": 1009,
+   "part": 10
+  },
+  "test_intevia_clock.InteviaClockTests.test_production_refuses_a_database_that_ever_held_the_moving_part": {
+   "charge_ms": 897,
+   "part": 10
+  },
+  "test_intevia_clock.InteviaClockTests.test_the_clock_moves_forward_by_what_is_asked": {
+   "charge_ms": 729,
+   "part": 10
+  },
+  "test_intevia_clock.InteviaClockTests.test_the_clock_refuses_every_move_that_is_not_forward": {
+   "charge_ms": 749,
+   "part": 10
+  },
+  "test_intevia_clock.InteviaClockTests.test_the_reset_returns_a_moved_clock_to_real_time": {
+   "charge_ms": 1348,
+   "part": 10
+  },
+  "test_intevia_clock.InteviaClockTests.test_the_reset_returns_the_clock_inside_the_database_reset": {
+   "charge_ms": 4932,
+   "part": 10
+  },
+  "test_intevia_clock_deadlines.ClockDeadlineTests.test_a_date_the_clock_has_passed_is_refused_as_a_date_really_past": {
+   "charge_ms": 2865,
+   "part": 6
+  },
+  "test_intevia_clock_only_one.OnlyOneClockTests.test_the_catalogue_reads_the_time_only_through_the_faces": {
+   "charge_ms": 9213,
+   "part": 2
+  },
+  "test_intevia_clock_only_one_code.OnlyOneClockCodeTests.test_a_test_that_moves_the_clock_is_read_with_what_it_reaches": {
+   "charge_ms": 7,
+   "part": 8
+  },
+  "test_intevia_clock_only_one_code.OnlyOneClockCodeTests.test_python_reads_the_time_only_through_the_clock": {
+   "charge_ms": 9156,
+   "part": 8
+  },
+  "test_intevia_clock_only_one_code.OnlyOneClockCodeTests.test_the_inventory_is_read_from_a_plain_directory_without_git": {
+   "charge_ms": 3,
+   "part": 8
+  },
+  "test_intevia_clock_only_one_code.OnlyOneClockCodeTests.test_the_reading_of_python_judges_the_agreed_cases": {
+   "charge_ms": 7,
+   "part": 8
+  },
+  "test_intevia_clock_readers.ClockReaderTests.test_a_lease_ends_for_the_worker_and_for_the_operators_count_at_one_instant": {
+   "charge_ms": 1221,
+   "part": 7
+  },
+  "test_intevia_clock_readers.ClockReaderTests.test_a_request_keeps_its_receipt_time_across_a_rollback_a_move_and_a_retry": {
+   "charge_ms": 1728,
+   "part": 7
+  },
+  "test_intevia_clock_readers.ClockReaderTests.test_a_session_older_than_the_move_is_signed_out_and_wakes_nothing_until_it_signs_in_again": {
+   "charge_ms": 2761,
+   "part": 7
+  },
+  "test_law_acts.LawActTests.test_charters_enter_whole_and_inherited_protection_refuses_retirement": {
+   "charge_ms": 2743,
+   "part": 4
+  },
+  "test_law_acts.LawActTests.test_competing_adoptions_replay_supersession_and_retirement": {
+   "charge_ms": 1586,
+   "part": 4
+  },
+  "test_law_acts.LawActTests.test_inherited_citation_keeps_exact_version_across_successors_and_gap": {
+   "charge_ms": 3394,
+   "part": 4
+  },
+  "test_law_acts.LawActTests.test_nominations_deferral_and_closed_routes": {
+   "charge_ms": 1720,
+   "part": 4
+  },
+  "test_law_acts.LawActTests.test_protected_authority_members_and_root": {
+   "charge_ms": 3984,
+   "part": 4
+  },
+  "test_law_records.LawRecordTests.test_overlapping_versions_and_competing_first_windows": {
+   "charge_ms": 1712,
+   "part": 5
+  },
+  "test_law_records.LawRecordTests.test_platform_scope_and_ownership": {
+   "charge_ms": 2331,
+   "part": 5
+  },
+  "test_law_records.LawRecordTests.test_publication_archive_and_source_of_law": {
+   "charge_ms": 1775,
+   "part": 5
+  },
+  "test_library_laws.LibraryGovernanceTextTests.test_education_alias_reaches_its_original_context": {
+   "charge_ms": 1,
+   "part": 10
+  },
+  "test_library_laws.LibraryGovernanceTextTests.test_grp13_authorised_text_and_supersession": {
+   "charge_ms": 2,
+   "part": 10
+  },
+  "test_library_laws.LibraryLawsTests.test_coordinator_publishes_and_adopts_policy": {
+   "charge_ms": 2465,
+   "part": 10
+  },
+  "test_library_laws.LibraryLawsTests.test_our_laws_disclosure": {
+   "charge_ms": 2395,
+   "part": 10
+  },
+  "test_library_laws.LibraryLawsTests.test_our_laws_exact_versions_at_two_cuts": {
+   "charge_ms": 3844,
+   "part": 10
+  },
+  "test_library_laws.LibraryLawsTests.test_publication_evidence_refusal_is_atomic": {
+   "charge_ms": 2226,
+   "part": 10
+  },
+  "test_library_laws.LibraryLawsTests.test_returning_author_records_own_declaration_beside_carried_attribution": {
+   "charge_ms": 2029,
+   "part": 10
+  },
+  "test_library_laws.LibraryLawsTests.test_root_default_request_validates_credential_and_organisation_first": {
+   "charge_ms": 1785,
+   "part": 10
+  },
+  "test_library_laws.LibraryLawsTests.test_root_publishes_own_exact_version": {
+   "charge_ms": 2864,
+   "part": 10
+  },
+  "test_library_laws.LibraryLawsTests.test_version_writers_authenticate_before_provenance_and_hide_unavailable_versions": {
+   "charge_ms": 2087,
+   "part": 10
+  },
+  "test_migration_reversibility.MigrationReversibilityTests.test_every_migration_after_the_base_can_be_undone_and_reapplied": {
+   "charge_ms": 25918,
+   "part": 7
+  },
+  "test_migration_reversibility.MigrationReversibilityTests.test_the_descent_names_the_migration_the_executor_was_reversing": {
+   "charge_ms": 970,
+   "part": 7
+  },
+  "test_n72w_service_activity_read_witness.N72W1SupportReferenceOrderWitness.test_changed_support_is_rejected_on_both_reads": {
+   "charge_ms": 2571,
+   "part": 9
+  },
+  "test_n72w_service_activity_read_witness.N72W1SupportReferenceOrderWitness.test_non_holder_needs_exact_visibility": {
+   "charge_ms": 2662,
+   "part": 9
+  },
+  "test_n72w_service_activity_read_witness.N72W1SupportReferenceOrderWitness.test_reordered_support_is_not_a_replay": {
+   "charge_ms": 2530,
+   "part": 9
+  },
+  "test_n72w_service_activity_read_witness.N72W1SupportReferenceOrderWitness.test_w1_support_references_given_in_reverse_of_database_order": {
+   "charge_ms": 3213,
+   "part": 9
+  },
+  "test_n72w_service_activity_read_witness.N72W2CreateTrueKeyWitness.test_w2_create_given_json_true_for_the_integer_key": {
+   "charge_ms": 2622,
+   "part": 9
+  },
+  "test_office_record_guards.CareRequesterMigrationTests.test_care_entered_observation_refuses_reverse_at_reference_preflight": {
+   "charge_ms": 3513,
+   "part": 9
+  },
+  "test_office_record_guards.CareRequesterMigrationTests.test_legacy_observation_survives_upgrade_and_reverse": {
+   "charge_ms": 4131,
+   "part": 9
+  },
+  "test_office_record_guards.CareRequesterMigrationTests.test_new_format_detail_refuses_reverse_at_preflight": {
+   "charge_ms": 3455,
+   "part": 9
+  },
+  "test_office_record_guards.OfficeRecordGuardTests.test_0111_refuses_drift_in_each_shared_definition": {
+   "charge_ms": 1210,
+   "part": 9
+  },
+  "test_office_record_guards.OfficeRecordGuardTests.test_0111_refuses_populated_reversal": {
+   "charge_ms": 5870,
+   "part": 9
+  },
+  "test_office_record_guards.OfficeRecordGuardTests.test_detail_history_resists_mutation": {
+   "charge_ms": 3256,
+   "part": 9
+  },
+  "test_office_record_guards.OfficeRecordGuardTests.test_inactive_identity_is_refused_before_the_organisation_lock": {
+   "charge_ms": 3111,
+   "part": 9
+  },
+  "test_office_record_guards.OfficeRecordGuardTests.test_observation_pair_matches_its_source": {
+   "charge_ms": 5309,
+   "part": 9
+  },
+  "test_office_record_guards.OfficeRecordGuardTests.test_opener_is_checked_at_insert_and_erased_before_storage": {
+   "charge_ms": 4399,
+   "part": 9
+  },
+  "test_office_record_guards.OfficeRecordGuardTests.test_setting_pair_is_required_on_both_sides": {
+   "charge_ms": 2356,
+   "part": 9
+  },
+  "test_office_record_services.OfficeRecordTests.test_each_office_part_has_its_own_audience": {
+   "charge_ms": 9039,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_first_display_preserves_ruled_attribution": {
+   "charge_ms": 5837,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_first_readers_share_one_committed_observation": {
+   "charge_ms": 4366,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_historic_guidance_uses_its_own_clause": {
+   "charge_ms": 7697,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_history_failure_delivers_facts_after_rollback": {
+   "charge_ms": 6787,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_interim_switch_requires_effective_owner_office": {
+   "charge_ms": 5541,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_off_removes_only_care_output": {
+   "charge_ms": 9081,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_off_wins_before_first_display": {
+   "charge_ms": 3940,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_off_without_an_observation_keeps_human_history": {
+   "charge_ms": 6997,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_office_facts_use_effective_tenure": {
+   "charge_ms": 7112,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_office_omits_payment_after_marker_removed": {
+   "charge_ms": 25726,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_office_pin_preserves_probationary_law_access": {
+   "charge_ms": 10328,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_office_provisions_keep_exact_current_and_historic_law": {
+   "charge_ms": 7653,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_office_rejects_defeated_payment_citation": {
+   "charge_ms": 27591,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_office_rejects_malformed_payment_citation": {
+   "charge_ms": 25096,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_office_rejects_membership_result_citation": {
+   "charge_ms": 26429,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_office_rejects_publication_as_payment": {
+   "charge_ms": 25439,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_only_the_approved_treasurer_clause_qualifies": {
+   "charge_ms": 7219,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_only_the_cited_and_adoption_results_are_indexed": {
+   "charge_ms": 24475,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_outer_commit_controls_delivery": {
+   "charge_ms": 4249,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_setting_is_local_and_defaults_on": {
+   "charge_ms": 5013,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_switch_replay_cannot_fork_lineage": {
+   "charge_ms": 2473,
+   "part": 7
+  },
+  "test_office_record_services.OfficeRecordTests.test_whole_charter_keeps_its_inherited_ilc_destination": {
+   "charge_ms": 4261,
+   "part": 7
+  },
+  "test_office_record_services.TreasurerClauseMigrationTests.test_0114_switches_the_qualified_clause_and_reverses": {
+   "charge_ms": 5309,
+   "part": 7
+  },
+  "test_policy_adoption_pages.AdoptionFormTests.test_signed_review_and_recovery": {
+   "charge_ms": 37,
+   "part": 6
+  },
+  "test_policy_adoption_pages.PolicyAdoptionTests.test_adoption_preserves_reviewed_binding": {
+   "charge_ms": 15298,
+   "part": 6
+  },
+  "test_policy_adoption_pages.PolicyAdoptionTests.test_adoption_requires_publication": {
+   "charge_ms": 7397,
+   "part": 6
+  },
+  "test_policy_publication_result.PublicationJourneyTests.test_effect_matches_published_successor": {
+   "charge_ms": 9018,
+   "part": 10
+  },
+  "test_policy_publication_result.PublicationJourneyTests.test_prepare_attached_publication": {
+   "charge_ms": 9522,
+   "part": 10
+  },
+  "test_policy_publication_result.PublicationLayoutTests.test_dy_choice_keeps_usual_button_layout": {
+   "charge_ms": 2,
+   "part": 10
+  },
+  "test_policy_publication_result.PublicationLayoutTests.test_word_motion_and_instrument_have_distinct_versions": {
+   "charge_ms": 3,
+   "part": 10
+  },
+  "test_policy_publication_result.PublicationResultProjectionTests.test_result_is_outcome_only_for_unseated_member": {
+   "charge_ms": 131,
+   "part": 10
+  },
+  "test_policy_result_links.PolicyResultLinksTests.test_plain_payment_destination": {
+   "charge_ms": 9690,
+   "part": 7
+  },
+  "test_policy_result_links.PolicyResultLinksTests.test_publication_belongs_to_its_version": {
+   "charge_ms": 22922,
+   "part": 7
+  },
+  "test_policy_revision_pages.PolicyRevisionTests.test_attached_result_cannot_supply_a_historical_payment_citation": {
+   "charge_ms": 8354,
+   "part": 8
+  },
+  "test_policy_revision_pages.PolicyRevisionTests.test_drafter_explicit_declaration_and_private_receipt": {
+   "charge_ms": 2503,
+   "part": 8
+  },
+  "test_policy_revision_pages.PolicyRevisionTests.test_legacy_save_resolves_only_the_existing_exact_receipt": {
+   "charge_ms": 9704,
+   "part": 8
+  },
+  "test_policy_revision_pages.PolicyRevisionTests.test_old_bookmark_keeps_unseated_reader_out": {
+   "charge_ms": 7782,
+   "part": 8
+  },
+  "test_policy_vote_pages.PolicyPublicationTests.test_publication_put_forward": {
+   "charge_ms": 10022,
+   "part": 6
+  },
+  "test_policy_vote_pages.PublicationChoiceTests.test_choice_preserves_attachment": {
+   "charge_ms": 46,
+   "part": 6
+  },
+  "test_root_organism.RootOrganismTests.test_allowance_failure": {
+   "charge_ms": 2189,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_bad_inventory_owner": {
+   "charge_ms": 2173,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_batch_construction_log": {
+   "charge_ms": 8376,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_board_stops_preflight": {
+   "charge_ms": 2267,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_emergency_confirmation_expiry_and_restoration": {
+   "charge_ms": 3886,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_final_slot_fault": {
+   "charge_ms": 20955,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_founder_only_root_values_and_accountability": {
+   "charge_ms": 2373,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_fresh_root_inventory_is_held": {
+   "charge_ms": 2316,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_future_governance": {
+   "charge_ms": 2386,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_genesis_and_reserved_route_boundaries": {
+   "charge_ms": 2497,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_genesis_root_offices_and_accounts": {
+   "charge_ms": 1714,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_historical_root_inventory_replays_without_new_birth": {
+   "charge_ms": 9429,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_inventory_competition": {
+   "charge_ms": 13869,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_inventory_restart": {
+   "charge_ms": 11572,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_loss_before_receipt": {
+   "charge_ms": 8154,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_missing_birthing": {
+   "charge_ms": 1765,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_mixed_root_inventory": {
+   "charge_ms": 12099,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_no_public_root_special": {
+   "charge_ms": 2645,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_nomination_and_death_succession_authority": {
+   "charge_ms": 3931,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_publication_requires_declaration_and_exact_authorship": {
+   "charge_ms": 1689,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_root_batch_commit_loss": {
+   "charge_ms": 11198,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_root_special_needs_batch": {
+   "charge_ms": 3612,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_slot_refusal": {
+   "charge_ms": 2239,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_ten_places_before_first": {
+   "charge_ms": 2187,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_unreadable_governance": {
+   "charge_ms": 2326,
+   "part": 10
+  },
+  "test_root_organism.RootOrganismTests.test_voting_stops_preflight": {
+   "charge_ms": 2515,
+   "part": 10
+  },
+  "test_s015_0021_negative_direct_sql.AppendOnly.test_neg_each_event_table_append_only_attachment_by_operation": {
+   "charge_ms": 1389,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.CacheBoundary.test_neg_insert_with_non_empty_set_fingerprint": {
+   "charge_ms": 981,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.CacheBoundary.test_neg_non_owner_cannot_write_register": {
+   "charge_ms": 768,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.CacheBoundary.test_neg_placeholder_never_refreshed_refused_at_commit": {
+   "charge_ms": 815,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.CacheBoundary.test_neg_raw_coordinate_update_without_ticket": {
+   "charge_ms": 987,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.CacheBoundary.test_neg_raw_update_of_cache_value_same_value": {
+   "charge_ms": 1319,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.CacheBoundary.test_neg_read_route_never_serves_cache_at_other_coordinates": {
+   "charge_ms": 992,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.ChainClosure.test_neg_anchor_without_sequence_one_at_commit": {
+   "charge_ms": 758,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.ChainClosure.test_neg_head_rewind": {
+   "charge_ms": 1000,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.ChainClosure.test_neg_orphan_sequence_two_without_predecessor": {
+   "charge_ms": 1027,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.ChainClosure.test_neg_sequence_one_with_prior_state": {
+   "charge_ms": 977,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FoundingCompleteness.test_neg_nonroot_duplicate_active_versions": {
+   "charge_ms": 950,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FoundingCompleteness.test_neg_nonroot_limb8_no_coordinator": {
+   "charge_ms": 869,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FoundingCompleteness.test_neg_root_limb1_no_sequence_one_event": {
+   "charge_ms": 905,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FoundingCompleteness.test_neg_root_limb2_completion_omitted": {
+   "charge_ms": 849,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FoundingCompleteness.test_neg_root_limb3_founder_membership_chain_empty": {
+   "charge_ms": 854,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FoundingCompleteness.test_neg_root_limb4_no_founder_steward_assignment": {
+   "charge_ms": 1115,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FoundingCompleteness.test_neg_root_limb5_no_requirement": {
+   "charge_ms": 901,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FoundingCompleteness.test_neg_root_limb6_no_assessment": {
+   "charge_ms": 880,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FoundingCompleteness.test_neg_root_limb8_five_of_six_codes": {
+   "charge_ms": 913,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FoundingCoordinatorBinding.test_neg_founding_coordinator_must_name_its_own_founding_act": {
+   "charge_ms": 1020,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FourTimeGrammar.test_neg_caller_supplied_recorded_at": {
+   "charge_ms": 971,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FourTimeGrammar.test_neg_occurred_after_received": {
+   "charge_ms": 1004,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.FourTimeGrammar.test_neg_temporal_basis_null_kind_with_reference_on_all_twelve_tables": {
+   "charge_ms": 1358,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.LockOrder.test_neg_noncanonical_two_organism_write": {
+   "charge_ms": 1045,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.PlatformRoot.test_neg_second_root_refused_by_singleton": {
+   "charge_ms": 975,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.PlatformRoot.test_neg_update_flag_refused_either_direction": {
+   "charge_ms": 1019,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.PriorState.test_neg_prior_state_not_the_effective_order_predecessor": {
+   "charge_ms": 987,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.ReservedRoleCodes.test_neg_each_reserved_name_on_non_root": {
+   "charge_ms": 1081,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.RoleDefinitionImmutability.test_neg_each_fixed_column": {
+   "charge_ms": 990,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.Structure.test_neg_assessment_declares_absent_roster": {
+   "charge_ms": 981,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.Structure.test_neg_founder_steward_for_non_founder": {
+   "charge_ms": 1008,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.Structure.test_neg_membership_and_role_in_different_organisms": {
+   "charge_ms": 1488,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.Structure.test_neg_self_mentor": {
+   "charge_ms": 1080,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.VocabulariesAndShapes.test_neg_assignment_seventh_token": {
+   "charge_ms": 1166,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.VocabulariesAndShapes.test_neg_circle_active_on_anchor": {
+   "charge_ms": 983,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.VocabulariesAndShapes.test_neg_circle_active_on_event": {
+   "charge_ms": 1323,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.VocabulariesAndShapes.test_neg_decision_reference_wrong_prefix": {
+   "charge_ms": 992,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.VocabulariesAndShapes.test_neg_planning_result_fourth_token": {
+   "charge_ms": 995,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.VocabulariesAndShapes.test_neg_reference_not_canonical": {
+   "charge_ms": 999,
+   "part": 6
+  },
+  "test_s015_0021_negative_direct_sql.VocabulariesAndShapes.test_neg_role_scope_third_token": {
+   "charge_ms": 979,
+   "part": 6
+  },
+  "test_s015_0022_contract.S0150022ContractTests.test_reinsert_after_severance_is_refused": {
+   "charge_ms": 789,
+   "part": 1
+  },
+  "test_s015_0022_contract.S0150022ReadOnlyTests.test_final_schema_objects_and_trigger_names_exist": {
+   "charge_ms": 105,
+   "part": 1
+  },
+  "test_s015_0022_contract.S0150022ReadOnlyTests.test_l2_preimage_refuses_every_body_while_u14_stands": {
+   "charge_ms": 101,
+   "part": 1
+  },
+  "test_seed_o24_application_terminal_finality.ApplicationTerminalFinalityTests.test_decision_then_withdrawal_refuses_at_earlier_and_later_effective_times": {
+   "charge_ms": 1185,
+   "part": 10
+  },
+  "test_seed_o24_application_terminal_finality.ApplicationTerminalFinalityTests.test_second_decision_is_refused_by_application_uniqueness": {
+   "charge_ms": 1200,
+   "part": 10
+  },
+  "test_seed_o24_application_terminal_finality.ApplicationTerminalFinalityTests.test_threaded_decision_and_withdrawal_leave_one_terminal_row": {
+   "charge_ms": 1409,
+   "part": 10
+  },
+  "test_seed_o24_application_terminal_finality.ApplicationTerminalFinalityTests.test_withdrawal_then_decision_and_engagement_refuse_independently": {
+   "charge_ms": 1067,
+   "part": 10
+  },
+  "test_service_authority_contract.ServiceAuthorityContractTests.test_action_needs_the_command_enum": {
+   "charge_ms": 763,
+   "part": 2
+  },
+  "test_service_authority_contract.ServiceAuthorityContractTests.test_actor_key_and_epoch_are_exact_integers": {
+   "charge_ms": 756,
+   "part": 2
+  },
+  "test_service_authority_contract.ServiceAuthorityContractTests.test_bound_decision": {
+   "charge_ms": 727,
+   "part": 2
+  },
+  "test_service_authority_contract.ServiceAuthorityContractTests.test_changed_echo": {
+   "charge_ms": 751,
+   "part": 2
+  },
+  "test_service_authority_contract.ServiceAuthorityContractTests.test_decision_field_parity": {
+   "charge_ms": 741,
+   "part": 2
+  },
+  "test_service_authority_contract.ServiceAuthorityContractTests.test_echo_is_the_same_instant": {
+   "charge_ms": 727,
+   "part": 2
+  },
+  "test_service_authority_contract.ServiceAuthorityContractTests.test_exact_response_required": {
+   "charge_ms": 914,
+   "part": 2
+  },
+  "test_service_authority_contract.ServiceAuthorityContractTests.test_invalid_authority_reference": {
+   "charge_ms": 765,
+   "part": 2
+  },
+  "test_service_authority_contract.ServiceAuthorityContractTests.test_matching_transaction_required": {
+   "charge_ms": 783,
+   "part": 2
+  },
+  "test_service_authority_contract.ServiceAuthorityContractTests.test_provider_refuses": {
+   "charge_ms": 778,
+   "part": 2
+  },
+  "test_service_refresh_board.BoardRefreshTests.test_live_limit": {
+   "charge_ms": 12745,
+   "part": 2
+  },
+  "test_service_refresh_board.BoardRefreshTests.test_opposite_order": {
+   "charge_ms": 12844,
+   "part": 2
+  },
+  "test_service_refresh_board.BoardRefreshTests.test_resignation": {
+   "charge_ms": 16079,
+   "part": 2
+  },
+  "test_service_refresh_committee.CommitteeRefreshTests.test_departure": {
+   "charge_ms": 20613,
+   "part": 10
+  },
+  "test_service_refresh_committee.CommitteeRefreshTests.test_live_limit": {
+   "charge_ms": 17808,
+   "part": 10
+  },
+  "test_service_refresh_committee.CommitteeRefreshTests.test_opposite_order": {
+   "charge_ms": 17865,
+   "part": 10
+  },
+  "test_service_work_authority.OrdinaryWorkTests.test_circle_recipient": {
+   "charge_ms": 3504,
+   "part": 9
+  },
+  "test_service_work_authority.OrdinaryWorkTests.test_identical_replay": {
+   "charge_ms": 2473,
+   "part": 9
+  },
+  "test_service_work_authority.OrdinaryWorkTests.test_independent_reviewer_can_complete": {
+   "charge_ms": 2562,
+   "part": 9
+  },
+  "test_service_work_authority.OrdinaryWorkTests.test_private_refusal": {
+   "charge_ms": 3014,
+   "part": 9
+  },
+  "test_service_work_authority.OrdinaryWorkTests.test_recorded_opening": {
+   "charge_ms": 2348,
+   "part": 9
+  },
+  "test_service_work_authority.OrdinaryWorkTests.test_revoked_replay": {
+   "charge_ms": 4039,
+   "part": 9
+  },
+  "test_service_work_authority.OrdinaryWorkTests.test_self_review": {
+   "charge_ms": 2332,
+   "part": 9
+  },
+  "test_service_work_authority.OrdinaryWorkTests.test_wrong_scope": {
+   "charge_ms": 3007,
+   "part": 9
+  },
+  "test_service_work_board.BoardWorkTests.test_former_holder_replay": {
+   "charge_ms": 12675,
+   "part": 1
+  },
+  "test_service_work_board.BoardWorkTests.test_returned_holder_cannot_review": {
+   "charge_ms": 14359,
+   "part": 1
+  },
+  "test_service_work_board.BoardWorkTests.test_review_after_handover": {
+   "charge_ms": 12856,
+   "part": 1
+  },
+  "test_service_work_board.BoardWorkTests.test_vacant_chair": {
+   "charge_ms": 3815,
+   "part": 1
+  },
+  "test_service_work_committee.CommitteeWorkTests.test_later_binding_cannot_backdate_decline": {
+   "charge_ms": 13318,
+   "part": 1
+  },
+  "test_service_work_committee.CommitteeWorkTests.test_mandate_history_selects_the_route": {
+   "charge_ms": 12148,
+   "part": 1
+  },
+  "test_service_work_committee.CommitteeWorkTests.test_offer_is_not_custody": {
+   "charge_ms": 13306,
+   "part": 1
+  },
+  "test_service_work_committee.CommitteeWorkTests.test_provider_requires_binding": {
+   "charge_ms": 8508,
+   "part": 1
+  },
+  "test_service_work_committee.CommitteeWorkTests.test_writer_interface_error_is_uncertain": {
+   "charge_ms": 8385,
+   "part": 1
+  },
+  "test_shared_event_append.SharedAppendTests.test_personal_offer_retains_attribution_and_distinct_keys": {
+   "charge_ms": 2452,
+   "part": 1
+  },
+  "test_shared_event_append.SharedAppendTests.test_trigger_then_departure_continue_one_chain": {
+   "charge_ms": 1836,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_appointment_replay": {
+   "charge_ms": 5752,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_board_inside_window": {
+   "charge_ms": 5514,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_board_limit": {
+   "charge_ms": 5637,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_competing_assignments": {
+   "charge_ms": 6487,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_confirmation_period": {
+   "charge_ms": 5793,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_consent_lock_order": {
+   "charge_ms": 4710,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_coordinator_keys": {
+   "charge_ms": 5318,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_declined": {
+   "charge_ms": 4933,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_exact_expiry": {
+   "charge_ms": 4591,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_finance_handover": {
+   "charge_ms": 20471,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_late_assent": {
+   "charge_ms": 4667,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_local_handover": {
+   "charge_ms": 7974,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_no_fixed_term": {
+   "charge_ms": 5322,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_office_replaced": {
+   "charge_ms": 9451,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_one_office": {
+   "charge_ms": 5372,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_opening_purpose": {
+   "charge_ms": 19983,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_operations_handover": {
+   "charge_ms": 20231,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_other_coordinator": {
+   "charge_ms": 7881,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_owner_boundary": {
+   "charge_ms": 6763,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_replay_after_return": {
+   "charge_ms": 6962,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_reverse_nomination": {
+   "charge_ms": 4641,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_root_late_confirmation": {
+   "charge_ms": 20268,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_storage_expiry": {
+   "charge_ms": 4754,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_storage_term": {
+   "charge_ms": 4977,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_substituted_consent": {
+   "charge_ms": 5122,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_unqualified_issuer": {
+   "charge_ms": 16931,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_window": {
+   "charge_ms": 650,
+   "part": 1
+  },
+  "test_special_circle_join.AppointmentTests.test_withdrawn": {
+   "charge_ms": 4969,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_adverse_request": {
+   "charge_ms": 3961,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_applicant_leaves": {
+   "charge_ms": 3367,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_contested_admission": {
+   "charge_ms": 4029,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_decline": {
+   "charge_ms": 4180,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_direct_instrument": {
+   "charge_ms": 3334,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_join_keys": {
+   "charge_ms": 3438,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_join_storage_lapse": {
+   "charge_ms": 3744,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_mandate": {
+   "charge_ms": 10223,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_mismatched_agreement": {
+   "charge_ms": 3196,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_no_instrument": {
+   "charge_ms": 3693,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_office_lapse": {
+   "charge_ms": 4084,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_office_replay": {
+   "charge_ms": 4120,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_one_request_and_place": {
+   "charge_ms": 4373,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_reason_contract": {
+   "charge_ms": 3730,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_reserved_boundary": {
+   "charge_ms": 8465,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_reverse_reason": {
+   "charge_ms": 3455,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_root_membership": {
+   "charge_ms": 16418,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_storage_reason": {
+   "charge_ms": 4174,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_storage_source": {
+   "charge_ms": 3826,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_three_offices": {
+   "charge_ms": 8264,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_withdrawal": {
+   "charge_ms": 3646,
+   "part": 1
+  },
+  "test_special_circle_join.SpecialJoinTests.test_wrong_circle": {
+   "charge_ms": 4493,
+   "part": 1
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_activation": {
+   "charge_ms": 3150,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_activation_decision": {
+   "charge_ms": 2734,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_activation_expiry": {
+   "charge_ms": 4185,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_activation_key": {
+   "charge_ms": 2747,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_activation_receipt": {
+   "charge_ms": 3386,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_activation_required": {
+   "charge_ms": 3696,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_activation_retry_key": {
+   "charge_ms": 2533,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_activation_seating": {
+   "charge_ms": 2750,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_active_board": {
+   "charge_ms": 3337,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_admission": {
+   "charge_ms": 2030,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_adverse_activation": {
+   "charge_ms": 2489,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_adverse_seat": {
+   "charge_ms": 2974,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_authority_at_commit": {
+   "charge_ms": 2947,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_board_at_activation": {
+   "charge_ms": 4116,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_capacity": {
+   "charge_ms": 8407,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_chain": {
+   "charge_ms": 5394,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_changed_term": {
+   "charge_ms": 2398,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_commit_office": {
+   "charge_ms": 3496,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_commit_voting": {
+   "charge_ms": 2913,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_disputed_appointment": {
+   "charge_ms": 2536,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_disputed_seat": {
+   "charge_ms": 2953,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_fixed_label": {
+   "charge_ms": 2632,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_hidden_key": {
+   "charge_ms": 3185,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_history": {
+   "charge_ms": 3344,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_inactive_definition": {
+   "charge_ms": 2267,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_last_leaves": {
+   "charge_ms": 3301,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_later_refusal": {
+   "charge_ms": 4176,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_legacy": {
+   "charge_ms": 3587,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_malformed_activation": {
+   "charge_ms": 3182,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_no_office_receipt": {
+   "charge_ms": 3870,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_no_root_application": {
+   "charge_ms": 2565,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_no_seat": {
+   "charge_ms": 2116,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_nomination_source": {
+   "charge_ms": 2183,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_one_kind": {
+   "charge_ms": 3143,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_orphan": {
+   "charge_ms": 3209,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_other_enterer": {
+   "charge_ms": 2693,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_other_officer_receipt": {
+   "charge_ms": 3257,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_owner": {
+   "charge_ms": 2999,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_padded_purpose": {
+   "charge_ms": 2757,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_parent_handover": {
+   "charge_ms": 3504,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_place": {
+   "charge_ms": 2119,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_plain_member": {
+   "charge_ms": 2052,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_proposal_term": {
+   "charge_ms": 3174,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_proposer": {
+   "charge_ms": 3209,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_qualified_root": {
+   "charge_ms": 14059,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_replay": {
+   "charge_ms": 3298,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_request": {
+   "charge_ms": 2014,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_reverse": {
+   "charge_ms": 3062,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_root_cut": {
+   "charge_ms": 6213,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_route": {
+   "charge_ms": 2025,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_self_seated": {
+   "charge_ms": 3197,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_setting": {
+   "charge_ms": 2059,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_special_vacancy": {
+   "charge_ms": 4052,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_substitution": {
+   "charge_ms": 3092,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_two_cuts": {
+   "charge_ms": 4101,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_voting_at_activation": {
+   "charge_ms": 2938,
+   "part": 8
+  },
+  "test_special_circle_opening.SpecialOpeningTests.test_wrong_decision": {
+   "charge_ms": 2389,
+   "part": 8
+  },
+  "test_sr_definitions.SRDefinitionCommandTests.test_03_definition_lifecycle_keeps_history_and_creates_no_office": {
+   "charge_ms": 2599,
+   "part": 5
+  },
+  "test_sr_definitions.SRDefinitionCommandTests.test_04_cq_refusal_on_all_three_acts_retains_only_attempt_evidence": {
+   "charge_ms": 1822,
+   "part": 5
+  },
+  "test_sr_definitions.SRDefinitionCommandTests.test_05_reserved_and_entitlement_refusals_precede_writes": {
+   "charge_ms": 1698,
+   "part": 5
+  },
+  "test_sr_definitions.SRDefinitionCommandTests.test_06_class_c_missing_citation_and_retirement_holder_rollback": {
+   "charge_ms": 2580,
+   "part": 5
+  },
+  "test_sr_definitions.SRDefinitionCommandTests.test_07_sr30_reached_at_real_command_commit": {
+   "charge_ms": 1768,
+   "part": 5
+  },
+  "test_sr_definitions.SRDefinitionCommandTests.test_09_completed_retry_and_changed_content_and_malformed_receipt": {
+   "charge_ms": 1712,
+   "part": 5
+  },
+  "test_sr_definitions.SRDefinitionCommandTests.test_10_real_founding_still_records_c1_definition": {
+   "charge_ms": 1769,
+   "part": 5
+  },
+  "test_sr_definitions.SRDefinitionVocabularyTests.test_01_v1_corpus_is_read_only_and_reproduces_installed_facts": {
+   "charge_ms": 9,
+   "part": 5
+  },
+  "test_sr_definitions.SRDefinitionVocabularyTests.test_02_v2_forms_round_trip_exact_facts_and_reject_cross_form_keys": {
+   "charge_ms": 46,
+   "part": 5
+  },
+  "test_sr_h_safeguards.SRHSafeguardPureTests.test_05_provider_refuses_reserved_amend_and_retire_targets": {
+   "charge_ms": 2,
+   "part": 7
+  },
+  "test_sr_h_safeguards.SRHSafeguardPureTests.test_06_consent_receipts_are_strict_and_faults_are_not_request_mismatches": {
+   "charge_ms": 1,
+   "part": 7
+  },
+  "test_sr_h_safeguards.SRHSafeguardPureTests.test_07_admission_experiments_require_explicit_selection": {
+   "charge_ms": 159,
+   "part": 7
+  },
+  "test_sr_h_safeguards.SROfficeSafeguardTests.test_01_stale_assign_is_refused_by_database": {
+   "charge_ms": 2227,
+   "part": 7
+  },
+  "test_sr_h_safeguards.SROfficeSafeguardTests.test_02_coordinator_definition_cannot_be_replaced_or_retired": {
+   "charge_ms": 1968,
+   "part": 7
+  },
+  "test_sr_h_safeguards.SROfficeSafeguardTests.test_03_board_retirement_is_refused_but_custom_retirement_commits": {
+   "charge_ms": 2082,
+   "part": 7
+  },
+  "test_sr_h_safeguards.SROfficeSafeguardTests.test_04_successor_kind_is_fixed_in_both_directions": {
+   "charge_ms": 2273,
+   "part": 7
+  },
+  "test_sr_h_safeguards.SROfficeSafeguardTests.test_08_retired_code_cannot_restart_without_latest_predecessor": {
+   "charge_ms": 1900,
+   "part": 7
+  },
+  "test_sr_office_actions.SROfficeActionTests.test_01_board_and_custom_office_routes_commit_and_replay": {
+   "charge_ms": 5919,
+   "part": 3
+  },
+  "test_sr_office_actions.SROfficeActionTests.test_02_current_policy_and_stale_definition_refusals_reach_the_service": {
+   "charge_ms": 2716,
+   "part": 3
+  },
+  "test_sr_office_actions.SROfficeActionTests.test_03_held_office_is_refused_but_other_offices_confer_no_authority": {
+   "charge_ms": 3024,
+   "part": 3
+  },
+  "test_sr_office_actions.SROfficeActionTests.test_04_unavailable_custom_access_preserves_existing_chains": {
+   "charge_ms": 3050,
+   "part": 3
+  },
+  "test_sr_office_actions.SROfficeActionTests.test_05_named_body_uses_only_its_recorded_alternative": {
+   "charge_ms": 3585,
+   "part": 3
+  },
+  "test_sr_office_actions.SROfficeActionTests.test_06_two_definition_contenders_cannot_both_create_one_office": {
+   "charge_ms": 1629,
+   "part": 3
+  },
+  "test_sr_office_actions.SROfficeActionTests.test_07_all_office_entries_translate_real_contention_and_retry": {
+   "charge_ms": 4266,
+   "part": 3
+  },
+  "test_sr_office_actions.SROfficeActionTests.test_08_participation_is_required_and_its_creation_cut_is_observed": {
+   "charge_ms": 4328,
+   "part": 3
+  },
+  "test_sr_office_actions.SROfficeActionTests.test_09_end_and_reassign_keep_old_versions_and_terms_do_not_pause": {
+   "charge_ms": 7208,
+   "part": 3
+  },
+  "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_01_non_coordinator_assign_as_party_act_refused_by_attribution_guard": {
+   "charge_ms": 964,
+   "part": 3
+  },
+  "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_02_non_coordinator_assign_without_consent_refused_by_consent_guard": {
+   "charge_ms": 1079,
+   "part": 3
+  },
+  "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_03_lawful_non_coordinator_chain_commits_and_coordinator_conditions_verbatim": {
+   "charge_ms": 1189,
+   "part": 3
+  },
+  "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_04_founder_held_non_coordinator_office_not_caught_by_founder_protection": {
+   "charge_ms": 1064,
+   "part": 3
+  },
+  "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_05_second_assign_while_office_held_refused": {
+   "charge_ms": 1093,
+   "part": 3
+  },
+  "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_06_propose_refused_without_custom_entitlement_and_on_superseded_version": {
+   "charge_ms": 981,
+   "part": 3
+  },
+  "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_07_reserved_root_office_act_refused_at_the_guard": {
+   "charge_ms": 1019,
+   "part": 3
+  },
+  "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_08_circle_scope_unguarded_and_other_holdings_do_not_count_as_held": {
+   "charge_ms": 1201,
+   "part": 3
+  },
+  "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_09_migration_0052_forward_reverse_clean_and_populated_reverse_refused": {
+   "charge_ms": 2864,
+   "part": 3
+  },
+  "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_10_concurrent_assigns_of_one_office_leave_one_active_appointment": {
+   "charge_ms": 938,
+   "part": 3
+  },
+  "test_sr_provider.SRProviderPureTests.test_01_vacancy_observation_uses_one_cut_and_support_explains_missing_context": {
+   "charge_ms": 139,
+   "part": 6
+  },
+  "test_sr_provider.SRProviderTests.test_02_proposals_apply_the_current_definition_rule_and_custom_gate": {
+   "charge_ms": 1739,
+   "part": 6
+  },
+  "test_sr_provider.SRProviderTests.test_05_live_consent_refuses_stale_nomination_but_keeps_withdrawal": {
+   "charge_ms": 1620,
+   "part": 6
+  },
+  "test_sr_provider.SRProviderTests.test_07_coordinator_qualification_remains": {
+   "charge_ms": 1130,
+   "part": 6
+  },
+  "test_sr_provider.SRProviderTests.test_08_reserved_office_consent_actions_refuse_at_the_live_provider": {
+   "charge_ms": 1622,
+   "part": 6
+  },
+  "test_timed_events.TimedEventsTests.test_activity_boundary": {
+   "charge_ms": 6384,
+   "part": 5
+  },
+  "test_timed_events.TimedEventsTests.test_an_attempt_that_may_not_act_or_is_refused_by_name_leaves_nothing": {
+   "charge_ms": 7099,
+   "part": 5
+  },
+  "test_timed_events.TimedEventsTests.test_backlog_progress": {
+   "charge_ms": 10436,
+   "part": 5
+  },
+  "test_timed_events.TimedEventsTests.test_limits_are_one_fixed_version": {
+   "charge_ms": 901,
+   "part": 5
+  },
+  "test_timed_events.TimedEventsTests.test_made_here_is_the_writing_transaction_and_no_other": {
+   "charge_ms": 2921,
+   "part": 5
+  },
+  "test_timed_events.TimedEventsTests.test_measures_are_read_by_the_technology_circle_and_nobody_else": {
+   "charge_ms": 14720,
+   "part": 5
+  },
+  "test_timed_events.TimedEventsTests.test_mixed_technology_access": {
+   "charge_ms": 17341,
+   "part": 5
+  },
+  "test_timed_events.TimedEventsTests.test_once_including_rollback": {
+   "charge_ms": 4241,
+   "part": 5
+  },
+  "test_u1_due_authority.DueAuthorityTests.test_answer_handoff": {
+   "charge_ms": 7731,
+   "part": 4
+  },
+  "test_u1_due_authority.DueAuthorityTests.test_clarity_handoff": {
+   "charge_ms": 7916,
+   "part": 4
+  },
+  "test_u1_due_authority.DueAuthorityTests.test_non_member_cannot_dispatch": {
+   "charge_ms": 5655,
+   "part": 4
+  },
+  "test_u1_due_authority.DueAuthorityTests.test_preparation_due": {
+   "charge_ms": 6454,
+   "part": 4
+  },
+  "test_u1_due_authority.DueAuthorityTests.test_prepare_handoff": {
+   "charge_ms": 6810,
+   "part": 4
+  },
+  "test_u1_due_authority.DueAuthorityTests.test_reads_leave_an_empty_slip": {
+   "charge_ms": 6271,
+   "part": 4
+  },
+  "test_u1_due_authority.DueAuthorityTests.test_record_confirms_only_the_first_press": {
+   "charge_ms": 8546,
+   "part": 4
+  },
+  "test_u1_due_authority.DueAuthorityTests.test_response_due": {
+   "charge_ms": 7046,
+   "part": 4
+  },
+  "test_u1_due_authority.DueAuthorityTests.test_standing_rechecked": {
+   "charge_ms": 6840,
+   "part": 4
+  },
+  "test_u1_due_authority.DueAuthorityTests.test_sweep_result_does_not_prove_this_result": {
+   "charge_ms": 8165,
+   "part": 4
+  },
+  "test_u1_due_authority.ElectionDeadlineTests.test_board_election_head_is_bound": {
+   "charge_ms": 7652,
+   "part": 4
+  },
+  "test_u2_reader_boundaries.ReaderBoundaries.test_a_withheld_payment_cannot_drive_the_explanation": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2_reader_boundaries.ReaderBoundaries.test_line_endings_preserve_the_board_makeup_sentence": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2_reader_boundaries.ReaderBoundaries.test_no_partial_or_rounded_law": {
+   "charge_ms": 2,
+   "part": 5
+  },
+  "test_u2_reader_boundaries.ReaderBoundaries.test_numbered_prose_has_no_machine_warning": {
+   "charge_ms": 7,
+   "part": 5
+  },
+  "test_u2_reader_boundaries.ReaderBoundaries.test_policy_read_failure_before_topic_release": {
+   "charge_ms": 4,
+   "part": 5
+  },
+  "test_u2_reader_boundaries.ReaderBoundaries.test_prose_markers_do_not_mask_machine_records": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2_reader_boundaries.ReaderBoundaries.test_refused_proposal_is_not_a_form_error": {
+   "charge_ms": 4,
+   "part": 5
+  },
+  "test_u2_reader_boundaries.ReaderBoundaries.test_unreachable_board_releases_no_occupancy": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2b_glossary.GlossaryBoundaries.test_closed_provision_cannot_spend_care": {
+   "charge_ms": 2,
+   "part": 5
+  },
+  "test_u2b_glossary.GlossaryBoundaries.test_definitions_outside_controls": {
+   "charge_ms": 12,
+   "part": 5
+  },
+  "test_u2b_glossary.GlossaryBoundaries.test_escaped_text": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2b_glossary.GlossaryBoundaries.test_first_closed_care_reply": {
+   "charge_ms": 4,
+   "part": 5
+  },
+  "test_u2b_glossary.GlossaryBoundaries.test_included_terms": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2b_glossary.GlossaryBoundaries.test_only_the_setting_action_spends_the_care_link": {
+   "charge_ms": 2,
+   "part": 5
+  },
+  "test_u2b_glossary.GlossaryBoundaries.test_response_reset": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2b_glossary.LibraryBoundary.test_library_follows_only_the_readers_selected_organisation": {
+   "charge_ms": 11,
+   "part": 5
+  },
+  "test_u2b_glossary.LibraryBoundary.test_unseen_laws_and_offices_keep_the_same_response": {
+   "charge_ms": 23,
+   "part": 5
+  },
+  "test_u2b_payment_edit.PaymentEditBoundaryTests.test_confirmation_cannot_outlive_the_reviewed_opening": {
+   "charge_ms": 4,
+   "part": 3
+  },
+  "test_u2b_payment_edit.PaymentEditBoundaryTests.test_discard_is_bound_to_the_payment_question_and_words": {
+   "charge_ms": 5,
+   "part": 3
+  },
+  "test_u2b_payment_edit.PaymentEditBoundaryTests.test_discard_requires_fresh_edit_authority": {
+   "charge_ms": 3,
+   "part": 3
+  },
+  "test_u2b_policy_choices.ChoiceEvidenceTests.test_exact_current_adoption_only": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2b_policy_choices.ChoiceEvidenceTests.test_no_result_address_or_ambiguous_clause": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2b_policy_choices.ChoiceEvidenceTests.test_unpinned_evidence_needs_current_visible_payment": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2b_policy_choices.ChoiceEvidenceTests.test_withheld_destinations_confer_no_evidence": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2b_refusal_state.PrivateFormTests.test_bundle_edit_denied_before_change": {
+   "charge_ms": 9,
+   "part": 5
+  },
+  "test_u2b_refusal_state.PrivateFormTests.test_independent_action_denied_before_command": {
+   "charge_ms": 13,
+   "part": 5
+  },
+  "test_u2b_refusal_state.PrivateFormTests.test_revision_denied_at_destination": {
+   "charge_ms": 5,
+   "part": 5
+  },
+  "test_u2b_refusal_state.PrivateFormTests.test_revision_denied_before_legacy_lookup": {
+   "charge_ms": 4,
+   "part": 5
+  },
+  "test_u2b_refusal_state.PrivateFormTests.test_split_denied_before_division": {
+   "charge_ms": 5,
+   "part": 5
+  },
+  "test_u2b_refusal_state.PrivateFormTests.test_suggestion_denied_before_either_writer": {
+   "charge_ms": 19,
+   "part": 5
+  },
+  "test_u2b_refusal_state.PrivateFormTests.test_unavailable_receipt_never_declares": {
+   "charge_ms": 4,
+   "part": 5
+  },
+  "test_u2b_refusal_state.RefusalStateTests.test_policy_write_state_does_not_grant_a_destination": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_u2b_refusal_state.RefusalStateTests.test_private_refusal_after_due_work_makes_no_claim_of_no_change": {
+   "charge_ms": 4,
+   "part": 5
+  },
+  "test_u2b_refusal_state.RefusalStateTests.test_recovery_source_excludes_other_fields_and_preserves_literal_lines": {
+   "charge_ms": 3,
+   "part": 5
+  },
+  "test_uc1_appearance.AppearanceMigrationTests.test_existing_identity_follows_device": {
+   "charge_ms": 1660,
+   "part": 9
+  },
+  "test_uc1_appearance.AppearanceViewTests.test_appearance_refuses_an_epoch_change_at_the_update": {
+   "charge_ms": 973,
+   "part": 9
+  },
+  "test_uc1_appearance.AppearanceViewTests.test_appearance_requires_valid_own_post": {
+   "charge_ms": 1011,
+   "part": 9
+  },
+  "test_uc1_appearance.AppearanceViewTests.test_you_saves_only_the_signed_in_identity": {
+   "charge_ms": 2053,
+   "part": 9
+  },
+  "test_uc1_board_office_route.BoardOfficeJourneyTests.test_office_link_with_a_different_member_organisation_is_unavailable": {
+   "charge_ms": 4831,
+   "part": 4
+  },
+  "test_uc1_board_office_route.BoardOfficeProjectionTests.test_only_the_board_shows_links_and_withheld_tenure_has_no_status": {
+   "charge_ms": 12,
+   "part": 4
+  },
+  "test_uc1_board_office_route.BoardOfficeProjectionTests.test_withheld_name_keeps_held_chip_only": {
+   "charge_ms": 4,
+   "part": 4
+  },
+  "test_uc1_circle_description.CircleDescriptionTests.test_missing_and_later_birth_descriptions_are_empty": {
+   "charge_ms": 3399,
+   "part": 9
+  },
+  "test_uc1_circle_description.CircleDescriptionTests.test_unreachable_selections_refuse_before_name_or_purpose_lookup": {
+   "charge_ms": 6420,
+   "part": 9
+  },
+  "test_uc1_member_navigation.MemberNavigationTests.test_board_uses_the_admitted_office_label": {
+   "charge_ms": 2832,
+   "part": 3
+  },
+  "test_uc1_member_navigation.MemberNavigationTests.test_board_vacancy_matches_effective_tenure": {
+   "charge_ms": 4342,
+   "part": 3
+  },
+  "test_uc1_member_navigation.MemberNavigationTests.test_navigation_distinguishes_read_only_membership_from_departure": {
+   "charge_ms": 3193,
+   "part": 3
+  },
+  "test_uc1_member_navigation.MemberNavigationTests.test_navigation_lists_all_and_only_this_organisations_circles": {
+   "charge_ms": 4957,
+   "part": 3
+  },
+  "test_uc1_member_navigation.MemberNavigationTests.test_navigation_uses_one_cut_after_the_owner_lock": {
+   "charge_ms": 3452,
+   "part": 3
+  },
+  "test_uc1_member_navigation.MemberNavigationTests.test_probationary_navigation_preserves_reach": {
+   "charge_ms": 9622,
+   "part": 3
+  },
+  "test_uc1_office_chooser.OfficeChooserTests.test_default_blank_and_severed_choices_have_no_name_line": {
+   "charge_ms": 2663,
+   "part": 10
+  },
+  "test_uc1_office_display.OfficeDisplayTests.test_first_get_publishes_the_committed_guidance": {
+   "charge_ms": 4110,
+   "part": 7
+  },
+  "test_uc1_office_display.OfficeDisplayTests.test_only_a_real_get_can_present": {
+   "charge_ms": 5410,
+   "part": 7
+  },
+  "test_uc1_office_page.OfficeMarkupTests.test_unavailable_office_returns_only_to_an_admitted_organisation": {
+   "charge_ms": 6,
+   "part": 2
+  },
+  "test_uc1_office_page.OfficePageTests.test_member_pages_keep_responses_private": {
+   "charge_ms": 3057,
+   "part": 2
+  },
+  "test_uc1_office_page.OfficePageTests.test_probationary_page_renders_only_its_pin": {
+   "charge_ms": 6741,
+   "part": 2
+  },
+  "test_uc1_office_parts.OfficePartsTests.test_citation_links_to_its_own_released_act_or_stays_plain": {
+   "charge_ms": 25,
+   "part": 3
+  },
+  "test_uc1_office_parts.OfficePartsTests.test_law_groups_keep_arrival_order_and_unknown_rows_stand_alone": {
+   "charge_ms": 10,
+   "part": 3
+  },
+  "test_uc1_office_parts.OfficePartsTests.test_observation_needs_one_matching_current_office_basis": {
+   "charge_ms": 20,
+   "part": 3
+  },
+  "test_uc1_office_parts.OfficePartsTests.test_office_topics_use_glass_rows_and_only_released_links": {
+   "charge_ms": 4,
+   "part": 3
+  },
+  "test_uc1_office_switch.OfficeSwitchTests.test_explicit_default_and_both_already_notices": {
+   "charge_ms": 3037,
+   "part": 9
+  },
+  "test_uc1_office_switch.OfficeSwitchTests.test_only_the_coordinator_can_post_the_switch": {
+   "charge_ms": 3392,
+   "part": 9
+  },
+  "test_uc1_office_switch.OfficeSwitchTests.test_switch_rejects_unsafe_form_submissions": {
+   "charge_ms": 3033,
+   "part": 9
+  },
+  "test_uc1_office_switch.OfficeSwitchTests.test_switch_uses_the_submitted_predecessor": {
+   "charge_ms": 2927,
+   "part": 9
+  },
+  "test_uc1_office_switch.PrivacyMarkerTests.test_privacy_follows_the_resolved_view_on_early_refusal": {
+   "charge_ms": 16,
+   "part": 9
+  },
+  "test_uc1_office_switch.PrivacyMarkerTests.test_unsafe_settings_alias_gets_the_read_method_refusal": {
+   "charge_ms": 3,
+   "part": 9
+  },
+  "test_uc1_office_switch.SwitchRefusalTests.test_refusal_titles_precede_the_red_card": {
+   "charge_ms": 7,
+   "part": 9
+  },
+  "test_uc1_office_switch.SwitchRefusalTests.test_switch_refusals_explain_the_next_action": {
+   "charge_ms": 15,
+   "part": 9
+  },
+  "test_uc1_office_timeline.TimelinePageTests.test_off_keeps_human_content_verbatim": {
+   "charge_ms": 7926,
+   "part": 3
+  },
+  "test_uc1_office_timeline.TimelineTests.test_history_has_no_enterer": {
+   "charge_ms": 3,
+   "part": 3
+  },
+  "test_uc1_office_timeline.TimelineTests.test_history_links_follow_each_released_result": {
+   "charge_ms": 2,
+   "part": 3
+  },
+  "test_uc1_office_timeline.TimelineTests.test_ilc_link_requires_a_released_destination": {
+   "charge_ms": 3,
+   "part": 3
+  },
+  "test_uc1_office_timeline.TimelineTests.test_linked_version_words_keep_the_subject_as_text": {
+   "charge_ms": 2,
+   "part": 3
+  },
+  "test_uc1_office_timeline.TimelineTests.test_observation_uses_its_stored_words_and_source": {
+   "charge_ms": 3,
+   "part": 3
+  },
+  "test_uc1_office_timeline.TimelineTests.test_publication_requires_its_subject": {
+   "charge_ms": 1,
+   "part": 3
+  },
+  "test_uc1_office_timeline.TimelineTests.test_the_office_record_names_the_policy_of_each_admitted_version": {
+   "charge_ms": 1,
+   "part": 3
+  },
+  "test_uc1_office_timeline.TimelineTests.test_version_one_is_linked_exactly_when_its_own_policy_has_a_successor": {
+   "charge_ms": 1,
+   "part": 3
+  },
+  "test_uc1_office_timeline.TimelineTests.test_withheld_law_address_links_no_version": {
+   "charge_ms": 2,
+   "part": 3
+  },
+  "test_uc1_organisation_pages.OrganisationPresentationTests.test_status_displays_state_and_deadline_only": {
+   "charge_ms": 5,
+   "part": 10
+  },
+  "test_uc1_organisation_pages.OrganisationRouteTests.test_entry_selects_only_own_organisations": {
+   "charge_ms": 3198,
+   "part": 10
+  },
+  "test_uc1_organisation_pages.OrganisationRouteTests.test_nonparticipant_reads_description_and_participant_reads_status": {
+   "charge_ms": 3217,
+   "part": 10
+  },
+  "test_uc1_record_names.OfficeLabelTests.test_office_codes_are_words": {
+   "charge_ms": 1,
+   "part": 1
+  },
+  "test_uc1_record_names.OfficeLabelTests.test_office_label_preserves_intevia": {
+   "charge_ms": 1,
+   "part": 1
+  },
+  "test_uc1_record_names.RecordNameTests.test_fixed_circle_names_and_labels": {
+   "charge_ms": 638,
+   "part": 1
+  },
+  "test_uc1_record_names.RecordNameTests.test_foreign_circle_is_refused_before_name_lookup": {
+   "charge_ms": 3943,
+   "part": 1
+  },
+  "test_uc1_record_names.RecordNameTests.test_founding_name_at_the_read_cut": {
+   "charge_ms": 2010,
+   "part": 1
+  },
+  "test_uc1_record_names.RecordNameTests.test_founding_name_waits_for_receipt_alone": {
+   "charge_ms": 864,
+   "part": 1
+  },
+  "test_uc1_record_names.RecordNameTests.test_generic_birth_name_and_fallback": {
+   "charge_ms": 3172,
+   "part": 1
+  },
+  "test_uc1_record_names.RecordNameTests.test_names_require_the_read_transaction": {
+   "charge_ms": 664,
+   "part": 1
+  },
+  "test_uc1_record_names.RecordNameTests.test_refused_owner_never_reads_name_sources": {
+   "charge_ms": 2438,
+   "part": 1
+  },
+  "test_uc1_routed_fixes.RoutedFixTests.test_ancestors_obey_navigation_grants": {
+   "charge_ms": 11,
+   "part": 5
+  },
+  "test_uc23_shell.DiscussionNavigationTests.test_board_back_is_the_same_secondary_button": {
+   "charge_ms": 11,
+   "part": 5
+  },
+  "test_uc23_shell.DiscussionNavigationTests.test_correctable_start_has_one_board_destination": {
+   "charge_ms": 10,
+   "part": 5
+  },
+  "test_uc23_shell.DiscussionNavigationTests.test_index_start_uses_shared_button_and_selected_category": {
+   "charge_ms": 4,
+   "part": 5
+  },
+  "test_uc23_shell.DiscussionNavigationTests.test_preparation_refusal_outside_board_names_only_the_author": {
+   "charge_ms": 2,
+   "part": 5
+  },
+  "test_uc23_shell.DiscussionNavigationTests.test_reply_refusal_returns_to_its_topic": {
+   "charge_ms": 10,
+   "part": 5
+  },
+  "test_uc23_shell.DiscussionNavigationTests.test_unknown_start_returns_to_board_to_look_for_topic": {
+   "charge_ms": 7,
+   "part": 5
+  },
+  "test_uc23_shell.DiscussionNavigationTests.test_vote_refusals_explain_the_actual_cause": {
+   "charge_ms": 12,
+   "part": 5
+  },
+  "test_uc23_shell.OfficeTypeFormTests.test_office_type_refusal_and_correction": {
+   "charge_ms": 39,
+   "part": 5
+  },
+  "test_uc23_shell.PreparationPromptTests.test_clarity_and_direct_vote_explain_the_next_step": {
+   "charge_ms": 9,
+   "part": 5
+  },
+  "test_uc23_shell.PreparationPromptTests.test_no_ballot_prompt_names_the_actual_reason": {
+   "charge_ms": 6,
+   "part": 5
+  },
+  "test_uc23_shell.QuotedPostPresentationTests.test_full_quote_has_one_container": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_uc23_shell.QuotedPostPresentationTests.test_long_quote_folds_at_word_and_escapes_both_copies": {
+   "charge_ms": 2,
+   "part": 5
+  },
+  "test_uc23_shell.QuotedPostPresentationTests.test_quote_picker_labels_and_exact_version_values": {
+   "charge_ms": 2,
+   "part": 5
+  },
+  "test_uc23_shell.QuotedPostPresentationTests.test_quote_precedes_reply_and_identifies_its_fixed_version": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_uc23_shell.QuotedPostPresentationTests.test_quote_preview_drops_punctuation_only_at_cut": {
+   "charge_ms": 3,
+   "part": 5
+  },
+  "test_uc23_shell.QuotedPostPresentationTests.test_short_quote_including_180_is_shown_whole": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_uc23_shell.RefusalFixWitnessTests.test_help_line_names_the_nearest_coordinator": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_uc23_shell.RefusalFixWitnessTests.test_refusals_keep_text_and_never_show_service_messages": {
+   "charge_ms": 16,
+   "part": 5
+  },
+  "test_uc23_shell.ResultCardProjectionTests.test_hidden_result_keeps_its_number_and_has_no_link": {
+   "charge_ms": 8,
+   "part": 5
+  },
+  "test_uc23_shell.ScopeAndShellTests.test_entered_bodies_stay_text": {
+   "charge_ms": 904,
+   "part": 5
+  },
+  "test_uc23_shell.ScopeAndShellTests.test_five_part_refusals": {
+   "charge_ms": 1123,
+   "part": 5
+  },
+  "test_uc23_shell.ScopeAndShellTests.test_http_commands_require_genuine_post": {
+   "charge_ms": 989,
+   "part": 5
+  },
+  "test_uc23_shell.ScopeAndShellTests.test_private_responses_are_indistinguishable": {
+   "charge_ms": 12017,
+   "part": 5
+  },
+  "test_uc23_shell.ScopeAndShellTests.test_topic_type_labels": {
+   "charge_ms": 916,
+   "part": 5
+  },
+  "test_uc23_shell.TopicClarityFocusTests.test_chairs_admitted_buttons_follow_the_ruled_order_and_variants": {
+   "charge_ms": 13,
+   "part": 5
+  },
+  "test_uc23_shell.TopicClarityFocusTests.test_reply_is_default_and_cancel_restores_it_for_each_clarity_form": {
+   "charge_ms": 48,
+   "part": 5
+  },
+  "test_uc23_shell.TopicClarityFocusTests.test_unavailable_state_keeps_the_ordinary_reply_permission": {
+   "charge_ms": 8,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_ballot_heading_tracks_status": {
+   "charge_ms": 5,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_clarity_wording_uses_the_deciding_body": {
+   "charge_ms": 7,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_database_failure_withholds_panel_and_command": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_decisions_and_no_decision_results": {
+   "charge_ms": 7,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_edit_note_tracks_clarity_deadline": {
+   "charge_ms": 4,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_focus_and_stop_colours_follow_the_selected_vote_form": {
+   "charge_ms": 10,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_initial_command_and_stop_previews_keep_their_own_sections": {
+   "charge_ms": 3,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_preparation_help_describes_the_readers_context": {
+   "charge_ms": 3,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_private_reason_sits_between_system_feedback_and_wording": {
+   "charge_ms": 4,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_response_row_orders_only_the_available_controls": {
+   "charge_ms": 3,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_topic_opening_and_reply_version_labels": {
+   "charge_ms": 6,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_unlabelled_terminal_reason_checked_once": {
+   "charge_ms": 1,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_vote_feedback_groups_each_sections_messages_by_speaker": {
+   "charge_ms": 11,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_vote_line_names_each_state_in_plain_words": {
+   "charge_ms": 9,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_vote_line_uses_read_cut_and_terminal_act": {
+   "charge_ms": 5,
+   "part": 5
+  },
+  "test_uc23_shell.VotePanelPresentationTests.test_wording_heading_version_and_edit_hint": {
+   "charge_ms": 5,
+   "part": 5
+  },
+  "test_uc23_shell.VoteTransportTests.test_only_an_intentional_vote_post_reaches_the_command": {
+   "charge_ms": 101,
+   "part": 5
+  },
+  "test_uc23_shell.VoteTransportTests.test_translated_unavailable_uses_the_private_response": {
+   "charge_ms": 12,
+   "part": 5
+  },
+  "test_uc2_ballot_page.BallotPageTests.test_b8b_02_a_stale_form_records_nothing_and_a_replay_records_once": {
+   "charge_ms": 17789,
+   "part": 8
+  },
+  "test_uc2_ballot_reads.BallotReadTests.test_b8a_01_ballot_projects_only_own_answer_and_captured_options": {
+   "charge_ms": 7635,
+   "part": 2
+  },
+  "test_uc2_ballot_reads.BallotReadTests.test_b8a_02_count_only_and_no_participant_name_while_voting_is_open": {
+   "charge_ms": 7451,
+   "part": 2
+  },
+  "test_uc2_ballot_reads.BallotReadTests.test_b8a_03_vote_reads_record_nothing_when_a_result_is_due": {
+   "charge_ms": 7622,
+   "part": 2
+  },
+  "test_uc2_ballot_reads.BallotReadTests.test_topic_own_answer_respects_both_inclusive_cuts": {
+   "charge_ms": 7117,
+   "part": 2
+  },
+  "test_uc2_ballot_reads.OpenBallotGuardTests.test_b8a_04_only_an_active_or_probationary_reader_receives_own_ballot_state": {
+   "charge_ms": 2,
+   "part": 2
+  },
+  "test_uc2_board_page_row.BoardDiscussionRowTests.test_pb7_02_a_reader_without_the_discussion_gets_no_section_and_no_hint": {
+   "charge_ms": 9,
+   "part": 1
+  },
+  "test_uc2_board_page_row.BoardTopicCountTests.test_pb7_05_the_count_is_the_topics_this_reader_may_open": {
+   "charge_ms": 10264,
+   "part": 1
+  },
+  "test_uc2_closed_vote_ring.ClosedVoteRingPageTests.test_pb5_03_the_result_page_agrees_with_the_topic_and_a_severed_name_is_dropped": {
+   "charge_ms": 7707,
+   "part": 1
+  },
+  "test_uc2_closed_vote_ring.RingProjectionTests.test_pb5_04_a_totals_only_result_shows_the_ring_and_counts_and_no_name": {
+   "charge_ms": 3,
+   "part": 1
+  },
+  "test_uc2_due_result.DueResultTests.test_b8c_01_the_result_is_recorded_only_by_the_explicit_press": {
+   "charge_ms": 9964,
+   "part": 2
+  },
+  "test_uc2_due_result.DueResultTests.test_b8c_03_a_refusal_after_the_sweep_began_does_not_deny_what_was_recorded": {
+   "charge_ms": 8898,
+   "part": 2
+  },
+  "test_uc2_due_result.DueResultTests.test_b8c_04_an_unknown_outcome_after_the_sweep_began_takes_the_same_receipt": {
+   "charge_ms": 8942,
+   "part": 2
+  },
+  "test_uc2_law_pages.AdoptionBodyPageTests.test_original_minimum_keeps_its_interim_authority_after_activation": {
+   "charge_ms": 5057,
+   "part": 6
+  },
+  "test_uc2_law_pages.AdoptionBodyPageTests.test_probationary_exact_pin_withholds_the_board_name_but_keeps_the_route": {
+   "charge_ms": 13069,
+   "part": 6
+  },
+  "test_uc2_law_pages.AdoptionDisclosureTests.test_founding_route_requires_activation_to_be_absent_at_the_adoption_cut": {
+   "charge_ms": 2,
+   "part": 6
+  },
+  "test_uc2_law_pages.AdoptionDisclosureTests.test_withheld_board_label": {
+   "charge_ms": 1,
+   "part": 6
+  },
+  "test_uc2_law_pages.LawMarkupTests.test_earlier_links_need_their_own_release_at_the_pinned_cuts": {
+   "charge_ms": 1,
+   "part": 6
+  },
+  "test_uc2_law_pages.LawMarkupTests.test_earlier_version_resolves_only_the_current_matching_law": {
+   "charge_ms": 1,
+   "part": 6
+  },
+  "test_uc2_law_pages.LawMarkupTests.test_historic_release_must_agree_on_all_three_coordinates": {
+   "charge_ms": 2,
+   "part": 6
+  },
+  "test_uc2_law_pages.LawMarkupTests.test_marked_and_unmarked_text_on_every_law_page": {
+   "charge_ms": 24,
+   "part": 6
+  },
+  "test_uc2_law_pages.LawPageReleaseTests.test_all_private_refusals_have_one_body": {
+   "charge_ms": 3840,
+   "part": 6
+  },
+  "test_uc2_law_pages.LawPageReleaseTests.test_first_link_survives_the_successors_exact_start": {
+   "charge_ms": 2452,
+   "part": 6
+  },
+  "test_uc2_law_pages.LawPageReleaseTests.test_retired_adoption_is_released_at_its_start_after_readoption": {
+   "charge_ms": 2324,
+   "part": 6
+  },
+  "test_uc2_law_pages.LawPageReleaseTests.test_same_published_film_reference_in_another_organisation": {
+   "charge_ms": 3170,
+   "part": 6
+  },
+  "test_uc2_pages.AuthorClarityAndConflictTests.test_0118_reverses_to_the_five_exact_0117_bodies": {
+   "charge_ms": 2731,
+   "part": 2
+  },
+  "test_uc2_pages.AuthorClarityAndConflictTests.test_author_posts_are_refused_without_a_response_or_reply": {
+   "charge_ms": 6882,
+   "part": 2
+  },
+  "test_uc2_pages.AuthorClarityAndConflictTests.test_conflict_with_a_silent_remaining_member_stays_in_clarity": {
+   "charge_ms": 5902,
+   "part": 2
+  },
+  "test_uc2_pages.AuthorClarityAndConflictTests.test_conflict_with_an_outstanding_question_stays_in_clarity": {
+   "charge_ms": 7721,
+   "part": 2
+  },
+  "test_uc2_pages.AuthorClarityAndConflictTests.test_declarer_cannot_turn_an_open_question_into_a_rule_opening": {
+   "charge_ms": 6990,
+   "part": 2
+  },
+  "test_uc2_pages.AuthorClarityAndConflictTests.test_last_conflict_leaving_two_records_only_the_declaration": {
+   "charge_ms": 6721,
+   "part": 2
+  },
+  "test_uc2_pages.AuthorClarityAndConflictTests.test_last_conflict_opens_with_the_author_and_replays": {
+   "charge_ms": 8759,
+   "part": 2
+  },
+  "test_uc2_pages.AuthorClarityAndConflictTests.test_marked_conflict_requires_a_matching_child": {
+   "charge_ms": 6819,
+   "part": 2
+  },
+  "test_uc2_pages.AuthorClarityAndConflictTests.test_reword_keeps_only_the_author_clear_and_last_peer_opens": {
+   "charge_ms": 7267,
+   "part": 2
+  },
+  "test_uc2_pages.AuthorClarityAndConflictTests.test_writer_refuses_both_author_responses": {
+   "charge_ms": 4407,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityCommandTests.test_01_member_declares_a_conflict_with_their_own_basis": {
+   "charge_ms": 13134,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityCommandTests.test_03_partial_clarity_waits_for_the_deadline": {
+   "charge_ms": 10767,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityCommandTests.test_04_only_the_chair_can_extend_and_confirm_closure": {
+   "charge_ms": 16055,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityCommandTests.test_05_only_the_author_can_confirm_withdrawal": {
+   "charge_ms": 11567,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityCommandTests.test_06_stale_clarity_conflict_cannot_become_a_ballot_conflict": {
+   "charge_ms": 8599,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityCommandTests.test_no_chair_reserves_opening_to_the_rule": {
+   "charge_ms": 7927,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityCommandTests.test_two_effective_chairs_reserve_opening_to_the_rule": {
+   "charge_ms": 11622,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityResponseTests.test_02_stale_wording_is_refused_and_current_wording_counts": {
+   "charge_ms": 14124,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityResponseTests.test_03_question_and_reply_share_one_commit_and_replay": {
+   "charge_ms": 12685,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityResponseTests.test_04_count_is_private_and_never_lists_confirmers": {
+   "charge_ms": 8036,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityResponseTests.test_07_outsider_and_ineligible_member_cannot_respond": {
+   "charge_ms": 7034,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityResponseTests.test_08_only_the_confirmed_reader_sees_the_current_wording_status": {
+   "charge_ms": 10799,
+   "part": 2
+  },
+  "test_uc2_pages.BoardClarityResponseTests.test_09_a_question_after_confirmation_withdraws_personal_clarity": {
+   "charge_ms": 11259,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_0115_preparation_body_and_authority_round_trip": {
+   "charge_ms": 7242,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_board_lists_only_visible_topics": {
+   "charge_ms": 8852,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_board_result_occupies_its_recorded_post_number": {
+   "charge_ms": 8554,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_changed_electorate_requires_an_updated_prompt": {
+   "charge_ms": 8673,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_election_author_needs_the_responsible_office": {
+   "charge_ms": 3084,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_motion_text_is_scoped_to_version_and_reader": {
+   "charge_ms": 6992,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_organisation_coordinator_cannot_prepare_another_authors_suggestion": {
+   "charge_ms": 2399,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_other_trustee_cannot_preview_or_submit_preparation": {
+   "charge_ms": 6828,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_reply_replay_creates_one_post": {
+   "charge_ms": 3305,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_restricted_motion_preview_matches_no_vote_act": {
+   "charge_ms": 7824,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_retired_vote_provision_preview_matches_no_vote_act": {
+   "charge_ms": 6016,
+   "part": 2
+  },
+  "test_uc2_pages.BoardVotePageTests.test_revoked_category_refused_on_form_and_submit": {
+   "charge_ms": 7003,
+   "part": 2
+  },
+  "test_uc2_pages.ClarityRuleOpeningTests.test_0116_reverses_and_refuses_installed_drift": {
+   "charge_ms": 3690,
+   "part": 2
+  },
+  "test_uc2_pages.ClarityRuleOpeningTests.test_changed_election_slate_refuses_the_last_response": {
+   "charge_ms": 3940,
+   "part": 2
+  },
+  "test_uc2_pages.ClarityRuleOpeningTests.test_child_refusal_rolls_back_the_last_confirmation": {
+   "charge_ms": 3294,
+   "part": 2
+  },
+  "test_uc2_pages.ClarityRuleOpeningTests.test_committee_opens_under_its_own_mandate": {
+   "charge_ms": 13335,
+   "part": 2
+  },
+  "test_uc2_pages.ClarityRuleOpeningTests.test_deadline_blocks_the_last_confirmation": {
+   "charge_ms": 2840,
+   "part": 2
+  },
+  "test_uc2_pages.ClarityRuleOpeningTests.test_marked_parent_requires_its_child": {
+   "charge_ms": 2969,
+   "part": 2
+  },
+  "test_uc2_pages.ClarityRuleOpeningTests.test_opening_authority_and_transport": {
+   "charge_ms": 2857,
+   "part": 2
+  },
+  "test_uc2_pages.ClarityRuleOpeningTests.test_trigger_filters_partial_responses": {
+   "charge_ms": 768,
+   "part": 2
+  },
+  "test_uc2_pages.ClarityRuleOpeningTests.test_two_contending_confirmations_open_one_ballot": {
+   "charge_ms": 2455,
+   "part": 2
+  },
+  "test_uc2_payment_result.CarriedPaymentPageTests.test_b9_02_result_only_member_reads_the_whole_result": {
+   "charge_ms": 9159,
+   "part": 1
+  },
+  "test_uc2_payment_result.UnpinnedBoardPagesTests.test_b9_09_unpinned_start_and_board_list_read_no_offices": {
+   "charge_ms": 4053,
+   "part": 1
+  },
+  "test_uc2_payment_result.UnpinnedBoardPagesTests.test_b9_10_unpinned_topic_and_result_pages_read_no_offices": {
+   "charge_ms": 8005,
+   "part": 1
+  },
+  "test_uc2_post_edit.NoPanelNoEditWordingTests.test_pc1_07_a_failed_vote_read_offers_no_edit_wording_and_refuses_the_form": {
+   "charge_ms": 16,
+   "part": 8
+  },
+  "test_uc2_post_edit.ReplyEditWindowTests.test_pb4_07_a_replayed_save_records_once": {
+   "charge_ms": 7652,
+   "part": 8
+  },
+  "test_uc2_post_edit.ReplyEditWindowTests.test_pc1_06_a_save_repeated_after_the_15_minutes_gets_its_receipt": {
+   "charge_ms": 8550,
+   "part": 8
+  },
+  "test_uc2_post_edit.SuggestionWordingEditTests.test_pb4_03_no_edit_wording_once_voting_opens_and_the_route_refuses": {
+   "charge_ms": 18924,
+   "part": 8
+  },
+  "test_uc2_post_edit.SuggestionWordingEditTests.test_pb4_04_another_member_sees_no_control_and_is_refused": {
+   "charge_ms": 8593,
+   "part": 8
+  },
+  "test_uc2_post_edit.SuggestionWordingEditTests.test_pb8_01_a_form_held_through_a_withdrawal_cannot_change_the_wording": {
+   "charge_ms": 17670,
+   "part": 8
+  },
+  "test_uc2_post_edit.WithdrawnWordingCheckTests.test_pb8_03_only_a_fresh_edit_of_withdrawn_wording_is_refused_and_the_lock_comes_first": {
+   "charge_ms": 4,
+   "part": 8
+  },
+  "test_uc2_posts_who_when.PostBylinePageTests.test_pb1_06_a_severed_author_is_no_longer_named": {
+   "charge_ms": 6266,
+   "part": 6
+  },
+  "test_uc2_posts_who_when.PostBylineProjectionTests.test_pb1_02_byline_words_for_new_edited_and_withheld_posts": {
+   "charge_ms": 4,
+   "part": 6
+  },
+  "test_uc2_posts_who_when.PostBylineProjectionTests.test_pb1_05_read_names_only_readable_posts": {
+   "charge_ms": 1,
+   "part": 6
+  },
+  "test_uc2_result_cards.InsufficientParticipationPageTests.test_pb6b_06_one_answer_of_four_shows_the_red_card_on_both_pages_and_the_answer_only_to_its_member": {
+   "charge_ms": 7637,
+   "part": 5
+  },
+  "test_uc2_result_cards.ResultPageDangerAndAnswerTests.test_pb6b_05_the_own_answer_read_is_the_readers_own_and_never_an_elections": {
+   "charge_ms": 2,
+   "part": 5
+  },
+  "test_uc2_result_tests.ResultPageSummaryTests.test_pb6c_07_the_topic_is_named_and_linked_only_where_the_reader_may_open_it": {
+   "charge_ms": 7,
+   "part": 5
+  },
+  "test_uc2_result_tests.ResultPageSummaryTests.test_pb6c_08_the_red_card_counts_abstentions_and_the_rule_read_is_the_ballots_own": {
+   "charge_ms": 3,
+   "part": 5
+  },
+  "test_uc2_vote_rule.OpenVoteRulePageTests.test_pb6d_05_the_read_takes_the_rule_from_the_ballot_and_the_number_from_the_engine": {
+   "charge_ms": 1,
+   "part": 3
+  },
+  "test_uc4_organisation_assistance.LimitedMembershipReadTests.test_suspended_and_restricted_members_can_read": {
+   "charge_ms": 2192,
+   "part": 4
+  },
+  "test_uc4_organisation_assistance.OrganisationAssistanceTests.test_choice_is_local_and_read_at_the_admission_cut": {
+   "charge_ms": 3135,
+   "part": 4
+  },
+  "test_uc4_organisation_assistance.OrganisationAssistanceTests.test_departed_foreign_unknown_and_unbound_get_the_same_refusal": {
+   "charge_ms": 3243,
+   "part": 4
+  },
+  "test_uc4_organisation_assistance.OrganisationAssistanceTests.test_failed_setting_query_propagates_its_database_error": {
+   "charge_ms": 1987,
+   "part": 4
+  },
+  "test_uc4_organisation_assistance.OrganisationAssistanceTests.test_member_on_probation_gets_the_same_refusal": {
+   "charge_ms": 2037,
+   "part": 4
+  },
+  "test_uc4_organisation_assistance.OrganisationAssistanceTests.test_member_without_office_reads_default_then_chosen_off": {
+   "charge_ms": 2052,
+   "part": 4
+  },
+  "test_uc4_organisation_assistance.OrganisationAssistanceTests.test_read_preserves_setting_observation_events_and_wake": {
+   "charge_ms": 2809,
+   "part": 4
+  },
+  "test_uc4_organisation_assistance.OrganisationChooserProjectionTests.test_withheld_chooser_never_starts_a_name_lookup": {
+   "charge_ms": 1,
+   "part": 4
+  },
+  "test_uc4_settings_page.SettingsPageTests.test_unavailable_is_indistinguishable": {
+   "charge_ms": 3760,
+   "part": 4
+  },
+  "test_uc4_settings_page.SettingsPresentationTests.test_failed_read_shows_the_five_part_503": {
+   "charge_ms": 7,
+   "part": 4
+  },
+  "test_ud_alpha_database_family.AlphaDatabaseFamilyTests.test_01_fixture_terms_family_truth_table": {
+   "charge_ms": 1,
+   "part": 3
+  },
+  "test_ud_alpha_settings.AlphaSettingsTests.test_01_database_gate_refuses_before_any_connection": {
+   "charge_ms": 22,
+   "part": 5
+  },
+  "test_ud_alpha_settings.AlphaSettingsTests.test_02_localhost_only_wake_marker_and_secret_key": {
+   "charge_ms": 7,
+   "part": 5
+  },
+  "test_ud_loopback_mail.LoopbackRelayTests.test_01_forbidden_settings_refuse_before_claim": {
+   "charge_ms": 952,
+   "part": 9
+  },
+  "test_ud_loopback_mail.LoopbackRelayTests.test_02_success_replay_and_conflict_at_a_loopback_sink": {
+   "charge_ms": 1036,
+   "part": 9
+  },
+  "test_ud_loopback_mail.LoopbackRelayTests.test_03_only_alpha_selects_the_relay": {
+   "charge_ms": 867,
+   "part": 9
+  },
+  "test_ud_loopback_mail.LoopbackRelayTests.test_04_definite_refusal_and_unknown_outcome": {
+   "charge_ms": 2158,
+   "part": 9
+  },
+  "test_ud_loopback_mail.LoopbackRelayTests.test_05_no_second_copy_after_a_lost_delivery_transaction": {
+   "charge_ms": 1004,
+   "part": 9
+  },
+  "test_ud_loopback_mail.LoopbackRelayTests.test_06_direct_calls_keep_one_capture_and_one_copy": {
+   "charge_ms": 649,
+   "part": 9
+  },
+  "test_utb_office_timeline.HistoryRequestTests.test_paging_choice_ends_with_the_request": {
+   "charge_ms": 3659,
+   "part": 8
+  }
+ }
+}
