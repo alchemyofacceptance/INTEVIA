@@ -6001,7 +6001,7 @@ class CircleAdmissionDecision(_S015AppendOnly):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(route__in=("CIRCLE_FOUNDING", "GOVERNANCE_CONSTITUTIONAL", "ORDINARY", "APPLICATION_MODE")),
+                condition=models.Q(route__in=("CIRCLE_FOUNDING", "GOVERNANCE_CONSTITUTIONAL", "ORDINARY", "APPLICATION_MODE", "SPECIAL_TAKE_UP")),
                 name="sbg_circledecision_route_ck",
             ),
             models.CheckConstraint(
@@ -6030,6 +6030,10 @@ class CircleAdmissionDecision(_S015AppendOnly):
                 ) | models.Q(
                     route="GOVERNANCE_CONSTITUTIONAL", constitutional_route="RECOGNITION",
                     deciding_identity__isnull=True, outcome="ACCEPT",
+                ) | models.Q(
+                    route="SPECIAL_TAKE_UP", constitutional_route="ORG_COORD_NO_VOTE",
+                    deciding_party="office:LO_COORDINATOR", deciding_identity__isnull=False,
+                    self_decision=True, outcome="ACCEPT",
                 ),
                 name="sbg_circledecision_route_shape_ck",
             ),

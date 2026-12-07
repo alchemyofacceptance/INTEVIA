@@ -76,6 +76,12 @@ def _circle_description(birth, full_name, cut):
             f"The {full_name} is the organisation's Governance Circle. "
             "Here you can find its offices and the records you can read."
         )}
+    if birth.circle.kind in ("APPLICATION", "FINANCE", "OPERATIONS"):
+        prefix = "circle-purpose:"
+        if birth.action == "CREATE_DORMANT" and birth.evidence_reference.startswith(prefix):
+            purpose = birth.evidence_reference[len(prefix):]
+            if purpose.strip():
+                return {"source": "birth_purpose", "text": purpose}
     if birth.circle.kind == "GENERIC":
         purpose = CircleBirthDescription.objects.filter(
             circle_id=birth.circle_id, birth_event_id=birth.pk, effective_at__lte=cut, recorded_at__lte=cut,
@@ -196,7 +202,7 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
             circle__parent_organism_id=owner_id, sequence=1, received_at__lte=cut,
             effective_at__lte=cut, recorded_at__lte=cut,
         ).select_related("circle").only(
-            "circle", "circle__circle_uuid", "circle__kind", "circle__parent_organism_id",
+            "action", "evidence_reference", "circle", "circle__circle_uuid", "circle__kind", "circle__parent_organism_id",
         ).order_by("circle__circle_uuid")
         if state == "PROBATIONARY":
             reachable = _probation_destinations(owner_id, actor.pk, cut)
@@ -217,6 +223,10 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
             if circle.circle_uuid == circle_uuid:
                 selected_id = birth.circle_id
                 selected = {**destination, "description": _circle_description(birth, full, cut)}
+                if circle.kind in ("FINANCE", "OPERATIONS"):
+                    selected["page_heading"] = _record_names.circle_heading(
+                        owner_id=owner_id, cut=cut, circle=circle, full_name=full,
+                    )
 
         if not include_offices and office_pin is None:
             offices = []

@@ -258,6 +258,8 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0144_circle_short_labels"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0143_bound_committee_refresh"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0145_circle_join_message"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0144_circle_short_labels"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0146_special_circle_opening"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0145_circle_join_message"])
 LEDGER_TABLES = ("django_migrations",)
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -352,6 +354,7 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           # 0139 +3: validate the offer, append its edit, verify the pair at commit.
                           "0139_care_offer_uptake": 788,
                           "0142_release_c500_settlement": 788,  # Function body only.
+                          "0146_special_circle_opening": 792,  # Fourteen body swaps and seventeen helpers, no trigger DDL.
                           "0145_circle_join_message": 792,  # Private request text at insert only.
                           "0144_circle_short_labels": 791,  # Anchor, description and root batch guards.
                           "0143_bound_committee_refresh": 788,  # Replace cmt_drain's body only.
