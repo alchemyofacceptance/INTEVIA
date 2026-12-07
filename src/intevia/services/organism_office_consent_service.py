@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 from django.contrib.auth.models import User
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 
 from core.models import (
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
     from src.intevia.services.command_intake import BoundRequest
 
 
+_logger = logging.getLogger(__name__)
 _ACTION = OrganismAction.RECORD_OFFICE_CONSENT
 _COMMAND_DOMAIN = b"INTEVIA:S015:OFFICE_CONSENT_COMMAND:v1\x00"
 _COMMAND_SCHEMA = "intevia.s015.office-consent-command.v1"
@@ -58,6 +60,14 @@ _ACTIONS = frozenset({"CONSENT", "DECLINE", "WITHDRAW"})
 class S015OfficeConsentCommandError(Exception):
     """Base class for this module's office-consent command errors."""
     support_class = "C"
+
+
+class S015OfficeConsentClosed(S015OfficeConsentCommandError):
+    support_class = "A"
+
+
+class S015OfficeConsentExpired(S015OfficeConsentClosed):
+    code = "U4A_EXPIRED"
 
 
 class S015OfficeConsentAuthorityUnavailable(S015OfficeConsentCommandError):
@@ -216,7 +226,7 @@ class OfficeAppointmentConsentService(_OrganismCommandService):
                 exc.support_class, exc.support_message = office_consent_support_details(
                     exc, OFFICE_ACTION_NAMES.get(command.action, "Responding to this office nomination"))
             except Exception:
-                pass
+                _logger.warning("Office support details could not be prepared.")
             raise
 
     def _record_office_consent(
@@ -264,7 +274,14 @@ class OfficeAppointmentConsentService(_OrganismCommandService):
         notice_before_office_intake(self._alias, actor_ref.pk, shape.idempotency_key,
                                     assignment_uuid=command.assignment_uuid, action="RECORD_OFFICE_CONSENT")
         bound = admit_request(self._alias, entry, actor_ref, shape)
-        return self._execute_record_office_consent(command, bound)
+        try:
+            return self._execute_record_office_consent(command, bound)
+        except IntegrityError as error:
+            cause = error.__cause__
+            if (getattr(cause, "sqlstate", None) == "23514"
+                    and getattr(getattr(cause, "diag", None), "message_primary", None) == "U4A_EXPIRED"):
+                raise S015OfficeConsentExpired("This nomination has expired.") from error
+            raise
 
     def _execute_record_office_consent(
         self, command: RecordOfficeConsentCommand, bound: BoundRequest,
@@ -400,6 +417,10 @@ class OfficeAppointmentConsentService(_OrganismCommandService):
         if replay is not None:
             return replay
 
+        # Match command_context before taking any owner or assignment row.
+        from src.intevia.services.organism_command_support import _lock_registered_organism
+
+        _lock_registered_organism(self._alias, nomination.membership.living_organism.organism_id)
         organism = (
             LivingOrganism.objects.using(self._alias)
             .select_for_update()
@@ -450,12 +471,23 @@ class OfficeAppointmentConsentService(_OrganismCommandService):
                 "This nomination belongs to a membership period that ended. Consent is unchanged. "
                 "Use a fresh nomination for the current membership period."
             )
-        previous_ordinal = OfficeAppointmentConsent.objects.using(self._alias).filter(
+        previous_ordinal, previous = OfficeAppointmentConsent.objects.using(self._alias).filter(
             assignment=nomination,
-        ).order_by("-ordinal").values_list("ordinal", flat=True).first() or 0
+        ).order_by("-ordinal").values_list("ordinal", "action").first() or (0, None)
         if nomination.circle_id is not None and role.code == "COORDINATOR" and role.scope == "CIRCLE":
             from src.intevia.services.circle_commands import settle_vacancy
             settle_vacancy(self._alias, nomination.circle, actor)
+            if nomination.circle.kind in ("APPLICATION", "FINANCE", "OPERATIONS"):
+                if previous in ("DECLINE", "WITHDRAW"):
+                    raise S015OfficeConsentClosed("This nomination has closed.")
+                if command.action in ("CONSENT", "DECLINE"):
+                    from django.db import connections as consent_connections
+
+                    with consent_connections[self._alias].cursor() as cursor:
+                        cursor.execute("SELECT public.u4a_in_time(%s,public.intevia_clock_instant())",
+                                       [proposal.recorded_at])
+                        if cursor.fetchone() != (True,):
+                            raise S015OfficeConsentExpired("This nomination has expired.")
         consent = OfficeAppointmentConsent.objects.using(self._alias).create(
             assignment=nomination,
             proposal_event=proposal,
@@ -567,6 +599,9 @@ __all__ = [
     "OfficeConsentCommandResult",
     "RecordOfficeConsentCommand",
     "S015OfficeConsentAuthorityUnavailable",
+    "S015OfficeConsentClosed",
     "S015OfficeConsentCommandError",
+    "S015OfficeConsentExpired",
     "S015OfficeConsentNotFound",
+    "S015OfficeConsentSuperseded",
 ]

@@ -1,10 +1,10 @@
 {% extends "core/base.html" %}
 {% load f0_ui %}
-{% block title %}{{ circle.full_name }} | INTEVIA{% endblock %}
+{% block title %}{{ circle.page_heading|default:circle.full_name }} | INTEVIA{% endblock %}
 {% block content %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
 {% record_breadcrumb circle.short_label organisation.short_label organisation_url short_current=True %}
-<h1 class="record-heading page-title">{{ circle.full_name }}</h1>
+<h1 class="record-heading page-title">{{ circle.page_heading|default:circle.full_name }}</h1>
 <p class="eyebrow">{{ circle.kind|circle_kind_label }}</p>
 <section class="card" aria-labelledby="description-heading">
   <h2 id="description-heading">Purpose</h2>

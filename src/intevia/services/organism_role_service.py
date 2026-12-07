@@ -64,6 +64,7 @@ at effective_at and received_at (C_FOUNDER_PROTECTED).
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -127,6 +128,7 @@ if TYPE_CHECKING:
     from src.intevia.services.command_intake import BoundRequest
 
 
+_logger = logging.getLogger(__name__)
 _COMMAND_DOMAIN = b"INTEVIA:S015:ORGANISM_ROLE_COMMAND:v1\x00"
 _TARGET_SCHEMA = "intevia.s015.organism-role-target.v1"
 _COMMAND_SCHEMA = "intevia.s015.organism-role-command.v1"
@@ -914,6 +916,25 @@ def office_action_support_details(error, action="Changing this office"):
     return "C", support_pending
 
 
+def _office_keys(*values):
+    from src.intevia.services import circle_commands as circles
+
+    try:
+        return tuple(_canonical_uuid(value, "office key") for value in values)
+    except (TypeError, ValueError):
+        circles.unavailable()
+
+
+def _office_replay(alias, circle, actor, at):
+    from src.intevia.services import circle_commands as circles
+
+    if circle.kind in circles._SPECIAL_JOIN:
+        with connections[alias].cursor() as cur:
+            cur.execute("SELECT public.u4j_office(%s,%s,%s,%s)", [circle.pk, actor.pk, at, at])
+            if cur.fetchone()[0] is None:
+                circles.unavailable()
+
+
 def _circle_mandate(alias, lo, circle, act, actor, beneficiary, at, assignment_uuid):
     # Disclose private nomination or consent details only after the caller qualifies for this act.
     from src.intevia.services import circle_commands as circles
@@ -930,6 +951,10 @@ def _circle_mandate(alias, lo, circle, act, actor, beneficiary, at, assignment_u
     if circle.kind == "GENERIC":
         return circles._office_source(alias, "SELECT public.circle_appointing_office(%s,%s,%s,%s,%s,%s)",
             [circle.pk, actor.pk, beneficiary.pk, assignment_uuid, at, at], circle.circle_uuid, act, actor, beneficiary)[1]
+    if circle.kind in circles._SPECIAL_JOIN:
+        return circles._office_source(alias, "SELECT public.u4a_issuer(%s,%s,%s,%s,%s,%s,%s)",
+            [circle.pk, actor.pk, beneficiary.pk, assignment_uuid, act, at, at],
+            circle.circle_uuid, act, actor, beneficiary)[1]
     try:
         return circles.evidence(alias, lo, circle.circle_uuid, act, actor, beneficiary, at)[1]
     except (scoped.QualificationRefused, CircleAccessRefused):
@@ -1036,8 +1061,8 @@ class OrganismRoleService(_OrganismCommandService):
         from src.intevia.services.circle_participation import CircleAccessRefused
 
         alias = self._alias
-        assignment_uuid = _canonical_uuid(assignment_uuid, "assignment_uuid")
-        request_uuid = _canonical_uuid(request_uuid, "request_uuid")
+        organism_uuid, circle_uuid, participation_uuid, assignment_uuid, request_uuid = _office_keys(
+            organism_uuid, circle_uuid, participation_uuid, assignment_uuid, request_uuid)
         with circles.command_context(alias, credential, organism_uuid, require_member=True) as (lo, actor, at):
             place = CircleParticipation.objects.using(alias).select_related("circle", "membership__identity").filter(
                 circle__parent_organism=lo, circle__circle_uuid=circle_uuid, participation_uuid=participation_uuid
@@ -1050,6 +1075,7 @@ class OrganismRoleService(_OrganismCommandService):
             if prior is not None:
                 if (prior.action == "PROPOSE" and prior.actor_id == actor.pk and prior.evidence_reference == ref
                         and prior.assignment.assignment_uuid == assignment_uuid and prior.assignment.circle_id == circle.pk):
+                    _office_replay(alias, circle, actor, at)
                     return assignment_uuid
                 circles.unavailable()
             source = _circle_mandate(alias, lo, circle, f"NOMINATE:{assignment_uuid}:{ref}", actor, member.identity, at, assignment_uuid)
@@ -1079,10 +1105,11 @@ class OrganismRoleService(_OrganismCommandService):
         from src.intevia.services.circle_participation import CircleAccessRefused
 
         alias = self._alias
+        organism_uuid, circle_uuid, assignment_uuid, request_uuid = _office_keys(
+            organism_uuid, circle_uuid, assignment_uuid, request_uuid)
         if effective_until_state not in {"FIXED", "NONE"} or (effective_until_state == "FIXED") != (effective_until is not None):
             raise CircleAccessRefused("Specify the term authorised for this appointment.")
         term = canonical_timestamp(effective_until) if effective_until is not None else "NONE"
-        request_uuid = _canonical_uuid(request_uuid, "request_uuid")
         with circles.command_context(alias, credential, organism_uuid, require_member=True) as (lo, actor, at):
             office = ContextualRoleAssignment.objects.using(alias).select_related(
                 "circle", "membership__identity", "role_definition", "head_state_event"
@@ -1090,6 +1117,8 @@ class OrganismRoleService(_OrganismCommandService):
                      membership__living_organism=lo, role_definition__living_organism=lo,
                      role_definition__scope="CIRCLE", role_definition__code="COORDINATOR").first()
             if office is None:
+                circles.unavailable()
+            if office.circle.kind in circles._SPECIAL_JOIN and effective_until_state != "NONE":
                 circles.unavailable()
             if office.circle.kind == "GENERIC" and effective_until_state != "NONE":
                 raise CircleAccessRefused("GENERIC Circle Coordinator service has no fixed term.")
@@ -1100,11 +1129,13 @@ class OrganismRoleService(_OrganismCommandService):
                 prior = cur.fetchone()
             if prior is not None:
                 if prior == (office.pk, "ASSIGN", actor.pk, effective_until_state, effective_until):
+                    _office_replay(alias, office.circle, actor, at)
                     return request_uuid
                 circles.unavailable()
             member = office.membership
             source = _circle_mandate(alias, lo, office.circle, f"APPOINT:{office.assignment_uuid}:{term}", actor, member.identity, at, office.assignment_uuid)
-            if lo.platform_root and (office.circle.kind != "GENERIC" or not circles.qualified_root(alias, lo, at)):
+            if lo.platform_root and (office.circle.kind not in ("GENERIC", "FINANCE", "OPERATIONS")
+                                     or not circles.qualified_root(alias, lo, at)):
                 raise CircleAccessRefused("This appointment needs INTEVIA's APPLICATION Circle or governed initial appointment route.")
             _, until = _validate_term(effective_until_state=effective_until_state, effective_until=effective_until,
                                       effective_at=at)
@@ -1129,6 +1160,8 @@ class OrganismRoleService(_OrganismCommandService):
                     ref, = cur.fetchone()
                 if ref is None:
                     raise CircleAccessRefused("The appointment needs a qualified office, membership, place and consent.")
+            elif office.circle.kind in circles._SPECIAL_JOIN:
+                ref = f"cw1:{consent_uuid}:{proposal.event_uuid}"
             else:
                 standing = scoped.qualified(alias, circles.case_scope(lo, office.assignment_uuid, "COUNT_OFFICE",
                                                                        member.identity, member.identity), at, at)
@@ -1144,7 +1177,7 @@ class OrganismRoleService(_OrganismCommandService):
             try:
                 exc.support_class, exc.support_message = office_action_support_details(exc, "Nominating someone for this office")
             except Exception:
-                pass
+                _logger.warning("Office support details could not be prepared.")
             raise
 
     def _propose_assignment_with_intake(self, command: ProposeAssignmentCommand) -> AssignmentCommandResult:
@@ -1193,7 +1226,7 @@ class OrganismRoleService(_OrganismCommandService):
             try:
                 exc.support_class, exc.support_message = office_action_support_details(exc, OFFICE_ACTION_NAMES.get(command.action, "Changing this office"))
             except Exception:
-                pass
+                _logger.warning("Office support details could not be prepared.")
             raise
 
     def _transition_assignment_with_intake(self, command: TransitionAssignmentCommand) -> AssignmentCommandResult:

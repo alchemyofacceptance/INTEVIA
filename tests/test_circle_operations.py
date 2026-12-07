@@ -94,14 +94,16 @@ class CircleOperationsTests(TransactionTestCase):
         return circle
 
     def request(self, circle, member):
+        key = uuid4()
+        special = circle.kind in ("APPLICATION", "FINANCE", "OPERATIONS")
         return commands.request_place(
             credential=member.identity.credential,
             organism_uuid=self.lo.organism_id,
             circle_uuid=circle.circle_uuid,
             membership_uuid=member.membership_uuid,
-            request_uuid=uuid4(),
-            join_message=reason_for(circle),
-            consent="member-request",
+            request_uuid=key,
+            join_message=REASON if special else reason_for(circle),
+            consent="circle-application:" + str(key) if special else "member-request",
         )
 
     def seat(self, circle, member):
@@ -304,7 +306,6 @@ class CircleOperationsTests(TransactionTestCase):
         finance = commands.form(**self.args, circle_uuid=target, kind="FINANCE", purpose=purpose, request_uuid=uuid4())
         application = self.request(finance, member)
         act = "ADMIT:" + str(application.request_uuid)
-        self.grant(target, act, beneficiary=member.identity)
         replay = dict(circle_uuid=target, request_uuid=application.request_uuid)
         place = commands.admit(**self.args, **replay)
         self.assertEqual(commands.admit(**self.args, **replay).pk, place.pk)

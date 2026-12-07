@@ -630,6 +630,21 @@ class MigrationReversibilityTests(TransactionTestCase):
         with connection.cursor() as cursor:
             self.assertEqual(chair_parent, [True], "REV-01 must see the exact 0108 bodies before continuing downward.")
             chair.expect(cursor, True)
+            successors = {}
+            if ("core", "0146_special_circle_opening") in ledger_before:
+                # Pin only the three changed bodies. Keep each full 0108 wrapper.
+                pins = {
+                    "public.sbg_guard_circleparticipation()": "4765ddc81b3575b93485a4ee932d4eb72829de651a3a342361c8545157510f8c",
+                    "public.circle_coordinator_event()": "c01d4d4642413f34869fcb6ae2685a73937ba4695d877a2414d42e10f8f16ebf",
+                    "public.circle_guard_active_event()": "07bf336d9ea1df6163d00614a165f36e2739774373dac63ae48d25a454133158",
+                }
+                opening = import_module("core.migrations.0146_special_circle_opening")
+                for sig, old, new in opening.PAIRS:
+                    if sig in pins:
+                        self.assertEqual(sha256(new.encode()).hexdigest(), pins[sig],
+                                         "The 0146 body must match its independent pin: " + sig)
+                        successors[sig] = (old, new)
+                self.assertEqual(set(successors), set(pins), "All three 0146 successors must be present.")
             for signature, _, after in reseat.REPLACEMENTS:
                 installed = reseat.definition(cursor, signature)
                 if signature == care.WRITER and ("core", "0111_care_office_record") in ledger_before:
@@ -640,8 +655,14 @@ class MigrationReversibilityTests(TransactionTestCase):
                         (CARE_ROUTINES_0113[0] if account_key in ledger_before else CARE_ROUTINES_0112[0]),
                         "Restoration must recover the exact CARE event writer for the received schema.",
                     )
+                elif signature in successors:
+                    old, new = successors.pop(signature)
+                    self.assertEqual(after.count(old), 1, "Expected one exact 0108 body for " + signature)
+                    self.assertEqual(installed, after.replace(old, new, 1),
+                                     "Restoration must recover the exact 0146 definition for " + signature)
                 else:
                     self.assertEqual(installed, after, "Restoration must preserve this 0108 function: " + signature)
+            self.assertFalse(successors, "Every pinned successor must have a checked 0108 predecessor.")
             for signature, body in reseat.ADDITIONS:
                 if signature != reseat.RESEATABLE:
                     self.assertEqual(reseat.definition(cursor, signature), body, "Restoring 0109 must preserve this 0108 addition: " + signature)

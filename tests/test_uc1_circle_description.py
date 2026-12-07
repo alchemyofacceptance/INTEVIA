@@ -124,9 +124,20 @@ class CircleDescriptionTests(TransactionTestCase):
 
 
 class FunctionalCircleDescriptionTests(SimpleTestCase):
-    def test_functional_kinds_have_no_introduction(self):
+    def test_special_circle_shows_only_its_recorded_opening_purpose(self):
+        """Show the special Circle's own opening purpose only when recorded."""
         for kind in ("APPLICATION", "FINANCE", "OPERATIONS"):
-            with self.subTest(kind=kind):
-                birth = SimpleNamespace(circle=SimpleNamespace(kind=kind))
-                self.assertIsNone(navigation._circle_description(birth, kind.title(), None),
-                                  "A functional Circle must have an empty Description without a source lookup.")
+            purpose = f"Look after {kind.lower()} work."
+            reference = "circle-purpose:" + purpose
+            for action, evidence, expected in (
+                ("CREATE_DORMANT", reference, {"source": "birth_purpose", "text": purpose}),
+                ("CREATE_DORMANT", "", None),
+                ("CREATE_DORMANT", "circle-purpose:   ", None),
+                ("CREATE_DORMANT", "other:" + purpose, None),
+                ("ACTIVATE", reference, None),
+            ):
+                with self.subTest(kind=kind, action=action, evidence=evidence):
+                    birth = SimpleNamespace(circle=SimpleNamespace(kind=kind), action=action,
+                                            evidence_reference=evidence)
+                    self.assertEqual(navigation._circle_description(birth, kind.title(), None), expected,
+                                     "Only the recorded opening purpose should appear.")

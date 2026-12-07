@@ -1,8 +1,14 @@
-"""Prepare root Birthing and replay existing Circle inventory receipts."""
+"""Prepare Birthing, rehearse the mixed root inventory and recover authorised receipts."""
+from contextlib import contextmanager
 from dataclasses import dataclass
-from uuid import UUID,uuid4
+import logging
+import re
+from uuid import UUID, uuid4, uuid5
 from django.conf import settings
-from django.db import connections
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, connections
+from src.intevia.services.organism_command_support import _canonical_uuid
+from src.intevia.services.organism_entitlement_service import check_allowance
 from core import models
 from core.organism_contract import OrganismAction
 from src.intevia.services import circle_commands as circles
@@ -122,17 +128,76 @@ def prepare_birthing(*,credential,organism_uuid,inputs:RootBirthingInputs,alias=
         offering_choice=inputs.offering_choice,policy_version=inputs.policy_version,policy_text_sha256=inputs.policy_text_sha256))
 
 
-def birth_inventory(*,credential,organism_uuid,request_uuid:UUID,alias='default'):
-    if connections[alias].in_atomic_block:
-        raise circles.CircleAccessRefused("Call birth_inventory outside an existing transaction so it can commit the batch.")
-    if type(request_uuid) is not UUID:raise TypeError('request_uuid must be a UUID')
-    with circles.command_context(alias,credential,organism_uuid,require_member=True) as (lo,actor,at):
-        _founder(alias,lo,actor,at)
-        prior=models.RootCircleBatch.objects.using(alias).filter(living_organism=lo).first()
-        if prior:
-            if prior.batch_uuid!=request_uuid:raise circles.CircleAccessRefused('The initial Circle inventory is already recorded.')
-            return prior
-        # BR, interim until C1-756. Never substitute ordinary Circles.
+_SPECIAL_SLOTS = {"INTEVIA Operations": "OPERATIONS", "INTEVIA Finance": "FINANCE"}
+
+
+def _receipt(alias, lo, actor, at, key):
+    _founder(alias, lo, actor, at)
+    prior = models.RootCircleBatch.objects.using(alias).filter(living_organism=lo).first()
+    if prior is not None:
+        if prior.enterer_id != actor.pk:
+            circles.unavailable()
+        if prior.batch_uuid != key:
+            raise circles.CircleAccessRefused("The initial Circle inventory is already recorded.")
+    return prior
+
+
+def _binding(organism_uuid, request_uuid):
+    try:
+        owner = models.LivingOrganism._meta.get_field("organism_id").to_python(organism_uuid)
+        if owner is None:
+            circles._circle_unavailable()
+        return owner, _canonical_uuid(request_uuid, "request_uuid")
+    except (ValidationError, ValueError, TypeError, AttributeError):
+        circles._circle_unavailable()
+
+
+@contextmanager
+def _inventory(alias, credential, organism_uuid, request_uuid):
+    owner, key = _binding(organism_uuid, request_uuid)
+    try:
+        with circles.command_context(alias, credential, owner, require_member=True) as (lo, actor, at):
+            prior = _receipt(alias, lo, actor, at, key)
+            yield lo, actor, at, key, prior
+    except (circles.BirthRefused, circles.S015EntitlementTechnicalFailure) as error:
+        circles._circle_unavailable(error)
+    except circles.CircleAccessRefused as error:
+        if str(error) == circles._UNAVAILABLE and not getattr(error, "code", None):
+            circles._circle_unavailable(error)
+        raise
+    except IntegrityError as error:
+        if circles._authority_lost(error, batch=True):
+            circles._circle_unavailable(error)
+        cause = error.__cause__
+        reason = getattr(getattr(cause, "diag", None), "message_primary", None)
+        if getattr(cause, "sqlstate", None) == "23514" and reason in {
+            "R_ROOT_CIRCLE_BATCH_INCOMPLETE", "R_ROOT_CIRCLE_BATCH_INVENTORY", "U4_LABEL_INVENTORY",
+        }:
+            logging.getLogger(__name__).error("U4I_BATCH_CONSTRUCTION (%s)", reason)
+        raise
+
+
+def inventory_receipt(*, credential, organism_uuid, request_uuid: UUID, alias="default"):
+    with _inventory(alias, credential, organism_uuid, request_uuid) as (_, _, _, _, prior):
+        return prior
+
+
+def _rehearsal(alias):
+    # BR remains held, including on the kept Alpha. Do not take a caller's
+    # flag as permission. Match the test backend and the actual connection.
+    db = connections[alias]
+    name = db.settings_dict.get("NAME")
+    if db.settings_dict.get("S015_TEST_ROUTE") != "LIVING_ORGANISM_TEST_LIFECYCLE":
+        return False
+    if type(name) is not str or not re.fullmatch(r"test_intevia_living_organism_[a-z0-9_]+", name):
+        return False
+    with db.cursor() as cur:
+        cur.execute("SELECT current_database()")
+        return cur.fetchone() == (name,)
+
+
+def _preflight(alias, lo, at):
+    if not _rehearsal(alias):
         message = (
             "INTEVIA's own Circles can't be set up yet. "
             "Two of them, Finance and Operations, need the special Circle route, "
@@ -143,3 +208,52 @@ def birth_inventory(*,credential,organism_uuid,request_uuid:UUID,alias='default'
         if address:
             message += f" If you need help, contact INTEVIA Support at {address}."
         raise circles.CircleAccessRefused(message)
+    if not models.LivingOrganismEvent.objects.using(alias).filter(
+        living_organism=lo, action="BIRTHING", effective_at__lte=at, recorded_at__lte=at,
+    ).exists():
+        circles.unavailable()
+    if check_allowance(lo.organism_id, "circles", 10, at, database_alias=alias).status != "within":
+        circles.unavailable()
+    with connections[alias].cursor() as cur:
+        cur.execute("SELECT public.u4i_unvoted(%s,%s,%s)", [lo.pk, at, at])
+        if cur.fetchone() != (True,):
+            circles.unavailable()
+
+
+def _open_inventory(alias, lo, actor, key):
+    entries = []
+    for name, purpose in INVENTORY:
+        if name in _SPECIAL_SLOTS:
+            circle = circles._form_locked(
+                alias, actor.credential, lo, actor, circles.database_now(alias),
+                uuid5(lo.organism_id, "R:initial:" + name), _SPECIAL_SLOTS[name], purpose,
+                uuid5(key, name), None, None, False, root_batch=key,
+            )
+        else:
+            circle = circles._root_ordinary(alias, lo, actor, key, name)
+        entries.append({"name": name, "circle_uuid": str(circle.circle_uuid)})
+    return entries
+
+
+def _record_inventory(alias, lo, actor, key, entries):
+    receipt = models.RootCircleBatch.objects.using(alias).create(
+        batch_uuid=key, living_organism=lo, enterer=actor, circles=entries, effective_at=circles.database_now(alias),
+    )
+    # Both special openings require this receipt. Flush only after its two
+    # checks have passed. This command owns the outer transaction.
+    with connections[alias].cursor() as cur:
+        cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    receipt.refresh_from_db(using=alias)
+    return receipt
+
+
+def birth_inventory(*, credential, organism_uuid, request_uuid: UUID, alias="default"):
+    db = connections[alias]
+    if db.in_atomic_block or not db.get_autocommit():
+        raise circles.CircleAccessRefused("Call birth_inventory outside an existing transaction so it can commit the batch.")
+    with _inventory(alias, credential, organism_uuid, request_uuid) as (lo, actor, at, key, prior):
+        if prior is not None:
+            return prior
+        _preflight(alias, lo, at)
+        entries = _open_inventory(alias, lo, actor, key)
+        return _record_inventory(alias, lo, actor, key, entries)

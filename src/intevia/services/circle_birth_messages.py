@@ -138,6 +138,23 @@ _SAME = {"R47": "R46", "R48": "R45", "R54": "R53", "R56": "R53", "R57": "R53"}
 
 
 class BirthRefused(CircleAccessRefused):
+    """A Circle birth refusal with a five-part notice.
+
+    Keep the original code and suggestion. Use _SAME to
+    find shared notice text. An unknown code raises KeyError.
+    Format the five parts with the short label, full name
+    and suggestion where needed. For R60 only, a non-empty
+    allowance_reason replaces the second part.
+
+    Store the tuple in parts and join it with spaces for
+    the exception message. Leave extra_sentence as None
+    for a possible later subscription sentence (C1-750).
+
+    A subclass of CircleAccessRefused. label, full,
+    suggestion and allowance_reason are keyword-only and
+    default to None; a notice that needs one prints "None"
+    if it is not given.
+    """
     def __init__(self, code, *, label=None, full=None, suggestion=None, allowance_reason=None):
         self.code = code
         self.suggestion = suggestion

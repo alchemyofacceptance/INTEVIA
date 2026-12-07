@@ -67,6 +67,7 @@ def c500_migration_overlays():
             "0140_late_payment_restart",
             "0142_release_c500_settlement",
             "0143_bound_committee_refresh",  # Restore 0102's drain before reversing the clock.
+            "0146_special_circle_opening",  # Restore 0108, 0101 and the 0083 request before descent.
         )
     ]
     return c500_state, overlays

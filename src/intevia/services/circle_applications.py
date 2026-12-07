@@ -15,6 +15,15 @@ _CONSENT = "circle-application:"
 
 @dataclass(frozen=True)
 class _Scope:
+    """One person's standing in one ordinary Circle at a cut.
+
+    Fields, in the order _scope selects them: the Circle and
+    membership row ids, the membership UUID, the person's c1b
+    membership period, whether the Circle is ACTIVE, whether
+    the person is eligible for a place, whether they already
+    hold one, the Circle Coordinator office they hold (None
+    if none), and whether anyone else holds that office.
+    """
     circle: int
     member: int
     membership_uuid: object
@@ -27,6 +36,24 @@ class _Scope:
 
 
 def _scope(actor, owner, at, circle):
+    """Read one person's standing in an ordinary Circle.
+
+    Return a _Scope only if exactly one row matches the
+    organisation, Circle UUID and person. The organisation
+    and membership must be ACTIVE at the given time. The
+    Circle must be GENERIC with no committee mandate on
+    record for it in this organisation. The result says
+    whether the Circle itself is ACTIVE.
+
+    Return None for no match or more than one match.
+    _panel then returns None. In submit, a missing scope
+    raises NavigationUnavailable.
+
+    This takes no locks. Callers hold the actor and
+    organisation locks and pass the cut read after them.
+    owner is the organisation's row id, circle a UUID and
+    actor an object with pk. Database errors propagate.
+    """
     with connection.cursor() as cursor:
         cursor.execute(
             """
@@ -53,6 +80,16 @@ def _scope(actor, owner, at, circle):
 
 
 def _requests(scope):
+    """Return the Circle's member-initiated join requests.
+
+    Each request is annotated with its admission decision, if
+    any: answer (ACCEPT, DECLINE or WITHDRAWN) and answered_at
+    (the decision's recorded time). No cut is applied here;
+    callers filter by time where they need to.
+
+    Returns an unordered QuerySet for callers to refine.
+    answer and answered_at are None while a request is open.
+    """
     decisions = models.CircleAdmissionDecision.objects.filter(request_id=OuterRef("pk"))
     return models.CircleJoinRequest.objects.filter(
         circle_id=scope.circle, initiated_by="CIRCLE_MEMBER",
@@ -63,6 +100,17 @@ def _requests(scope):
 
 
 def _panel(actor, owner, at, circle):
+    """Get the applications panel for the selected Circle.
+
+    member_navigation calls this with the actor and
+    organisation locked. Read the scope first. Return None
+    if it is missing. Errors in that lookup propagate.
+
+    Return the result of _records in a nested transaction.
+    If that step raises DatabaseError or InterfaceError,
+    return a dictionary with failed set to True and
+    has_other taken from the scope.
+    """
     # Only called by the admitted, locked Circle read. Never put applications on the directory.
     scope = _scope(actor, owner, at, circle)
     if scope is None:
@@ -75,6 +123,29 @@ def _panel(actor, owner, at, circle):
 
 
 def _records(scope, at):
+    """Build the applicant and Coordinator lists.
+
+    Include requests effective, received and recorded by
+    the given time. Omit withdrawals. Read decisions and
+    names without applying that time limit to them.
+
+    List the member's own requests newest first. Put open
+    requests in pending and accepted or declined requests
+    in history. Only a Circle Coordinator gets the whole
+    Circle's waiting and answered lists, oldest first.
+    Look up applicant names together. Use the current name
+    from core_identityresolution, or "Member" if the link
+    is severed or the name is missing or blank.
+
+    Return these lists with the period as text, office,
+    active, has_other and can_ask. The member can ask if
+    the Circle is active, they are eligible and they have
+    neither a place nor a pending request here.
+
+    Every list is ordered by the request's recorded time,
+    not the decision's. Other members get empty waiting and
+    answered lists.
+    """
     requests = _requests(scope).filter(effective_at__lte=at, recorded_at__lte=at, received_at__lte=at)
     own = []
     waiting = []
@@ -115,6 +186,25 @@ def _records(scope, at):
 
 
 def _ask(scope, args, message, reason_valid):
+    """Handle a member's request to join this Circle.
+
+    Look for the request UUID among this Circle's member
+    requests. If found, return "replay" when membership,
+    consent reference and message all match, even after
+    an answer. Otherwise return "invalid" for that UUID.
+
+    For a new request, return the first matching result.
+    "closed" if the Circle is inactive, "ineligible" if
+    the member is ineligible, "joined" if already seated,
+    "waiting" if this membership has an open request, or
+    "reason" if the caller marked the reason invalid.
+
+    Call circle_commands.request_place and return "sent"
+    if it succeeds. A refusal from the command propagates.
+
+    The consent reference is built here as
+    "circle-application:" followed by the request UUID.
+    """
     prior = _requests(scope).filter(request_uuid=args["request_uuid"]).first()
     consent = _CONSENT + str(args["request_uuid"])
     if prior is not None:
@@ -136,6 +226,33 @@ def _ask(scope, args, message, reason_valid):
 
 
 def _answer(scope, args, actor, action, office, at):
+    """Accept, decline or withdraw a request.
+
+    For ACCEPT or DECLINE, return "lost" unless the actor
+    holds the office on the form. WITHDRAWN needs no
+    office. Return "invalid" for any other action.
+
+    Raise NavigationUnavailable if the request is missing
+    or the actor tries to withdraw another member's request.
+    For an existing answer, return "replay" for the same
+    action by the same person. Otherwise return
+    "withdraw_late" for WITHDRAWN or "answered" for the
+    other two actions.
+
+    On an open request, an inactive Circle gives "closed"
+    for ACCEPT or DECLINE. For ACCEPT, return "cannot_admit"
+    unless the applicant is eligible, has no place and the
+    membership period still matches the one at the request.
+
+    Call admit for ACCEPT and answer_application for
+    DECLINE or WITHDRAWN. Return the action on success.
+    Refusals from those commands propagate.
+
+    office is compared as text with the actor's Circle
+    Coordinator office. The office check comes before the
+    replay check, so a Coordinator who has lost office gets
+    "lost" even for a repeat of their own decision.
+    """
     if action in ("ACCEPT", "DECLINE"):
         if not scope.office or str(scope.office) != office:
             return "lost"
@@ -169,6 +286,28 @@ def _answer(scope, args, actor, action, office, at):
 
 
 def submit(*, credential, org, circle, action, anchor, period, office, message, reason_valid=True):
+    """Handle one Circle application action in a transaction.
+
+    Check admission under the actor and organisation locks.
+    Failed admission or probation raises NavigationUnavailable.
+    For SUSPENDED or RESTRICTED, return "lost" for ACCEPT
+    or DECLINE and "ineligible" for anything else.
+
+    For ACTIVE, raise NavigationUnavailable if _scope finds
+    no unique match. Return "invalid" if the supplied period
+    differs from the membership period as text.
+
+    Use the anchor as the request UUID. Return the result
+    of _ask for ASK or _answer for any other action.
+    committee_refresh.atomic turns a recognised refresh
+    failure into CircleAccessRefused(BUSY) only after the
+    outer transaction has rolled back. Other errors pass
+    through to the caller.
+
+    Call it outside any enclosing atomic block (the page uses
+    non_atomic_requests). Inside one, a refresh failure is
+    not translated and the OperationalError propagates.
+    """
     # Serialize both the waiting check and the ordinary writer. A decision reuses its request anchor.
     with committee_refresh.atomic(CircleAccessRefused):
         actor, owner, at, state = navigation._admitted_scope(credential, org)
