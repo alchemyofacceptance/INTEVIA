@@ -151,17 +151,36 @@ class RunChecks(unittest.TestCase):
             "test_c2_recovery.TimedWorkerTests"]}, "Reference policy differs from FQ")
 
     def test_reference_ruling(self):
-        """Reference classes must carry the FQ ruling."""
+        """Every reference set must name its ruling."""
         policy = _policy()
-        policy["reference_set"]["ruling"] = "FN"
-        with self.assertRaisesRegex(BudgetError, "Invalid FQ"):
-            read_policy(json.dumps(policy))
+        for label in ("", "  ", None, 1):
+            policy["reference_set"]["ruling"] = label
+            with self.subTest(label=label), self.assertRaisesRegex(BudgetError, "Invalid reference"):
+                read_policy(json.dumps(policy))
+
+    def test_reference_revision(self):
+        """A later named ruling can replace the set without changing the reader."""
+        policy = _policy()
+        policy["reference_set"] = {"ruling": "NEXT", "classes": REFS[:1]}
+        try:
+            actual = read_policy(json.dumps(policy))
+        except BudgetError:
+            self.fail("A valid successor ruling and one class must be accepted")
+        self.assertEqual(actual, policy, "The reader must follow the issued set")
+
+    def test_reference_shape(self):
+        """A reference set must contain at least one well-formed class."""
+        policy = _policy()
+        for names in ([], ["bad"], ["test_a.123"], [REFS[0], 1]):
+            policy["reference_set"]["classes"] = names
+            with self.subTest(names=names), self.assertRaisesRegex(BudgetError, "Invalid reference"):
+                read_policy(json.dumps(policy))
 
     def test_distinct_controls(self):
         """Duplicating a reference class cannot reduce the required set."""
         policy = _policy()
         policy["reference_set"]["classes"][2] = REFS[0]
-        with self.assertRaisesRegex(BudgetError, "Invalid FQ"):
+        with self.assertRaisesRegex(BudgetError, "Invalid reference"):
             read_policy(json.dumps(policy))
 
     def test_reference_presence(self):

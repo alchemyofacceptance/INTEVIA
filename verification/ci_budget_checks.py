@@ -1,8 +1,10 @@
 """Exercise TAR-8 admission arithmetic using in-memory fixtures only."""
+import hashlib
 import json
 import unittest
 
 from verification.ci_budget import BudgetError, _ratio, calculate
+from verification.ci_budget_decision import decide_ci
 
 A = "test_alpha.Case.test_a"
 B = "test_alpha.Case.test_b"
@@ -180,3 +182,144 @@ class BudgetChecks(unittest.TestCase):
         """Tied contributors sort by ID independently of input order."""
         self.assertEqual(_price(45000, [B, A])["largest_ids"][1], [A, B],
                          "The largest IDs must have a stable order")
+
+
+_BASE = "b" * 40
+_POLICY = "verification/ci_budget_policy.json"
+_TIMINGS = "verification/ci_timings.json"
+
+
+def _reader(seed, policy=None):
+    files = {_POLICY: json.dumps(_policy() if policy is None else policy).encode(),
+             _TIMINGS: json.dumps(seed).encode()}
+
+    def read(base, path):
+        return _BASE, path, files[path]
+
+    return read
+
+
+def _ci(prices, extra=()):
+    names = [f"test_m{k}.Case.test_one" for k in range(1, len(prices) + 1)]
+    seed = dict(_seed(1), parts=len(prices), tests={
+        name: dict(part=k, charge_ms=price)
+        for k, (name, price) in enumerate(zip(names, prices), 1)
+    })
+    placements = {name.split(".")[0]: k for k, name in enumerate(names, 1)}
+    return decide_ci(_BASE, _reader(seed), names + list(extra), placements, len(prices))
+
+
+class CIDecisionChecks(unittest.TestCase):
+    def test_ci_target(self):
+        """Only a priced target excess warns and that warning alone cannot fail CI."""
+        for price, warning in ((810000, []), (810001, [1])):
+            with self.subTest(price=price):
+                result = _ci([price])
+                self.assertEqual((result["priced"]["target_exceeded"], result["verdict"]),
+                                 (warning, "PASS"), "The target is advisory in CI")
+
+    def test_ci_hard(self):
+        """One priced part over hard fails CI independently of spare capacity."""
+        for price, flags, verdict in ((950000, [], "PASS"), (950001, [1], "FAIL")):
+            with self.subTest(price=price):
+                result = _ci([price, 1])
+                self.assertEqual((result["priced"]["hard_exceeded"], result["verdict"]),
+                                 (flags, verdict), "Hard equality fits but one further millisecond fails")
+
+    def test_ci_capacity(self):
+        """The priced suite has an inclusive capacity even with no part above hard."""
+        for excess in (0, 1):
+            with self.subTest(excess=excess):
+                result = _ci([810000] * 11 + [810000 + excess])
+                priced = result["priced"]
+                self.assertEqual((priced["suite_ms"], priced["hard_exceeded"], priced["capacity_exceeded"],
+                                  result["verdict"]), (9720000 + excess, [], bool(excess), "FAIL" if excess else "PASS"),
+                                 "The suite must decide the one-millisecond excess independently")
+
+    def test_ci_projection(self):
+        """Fallback alone can breach all three projected limits without a CI failure."""
+        extra = [f"test_m1.Case.test_new{k}" for k in range(4)]
+        result = _ci([810000] * 12, extra)
+        billed, estimate, gap = result["priced"], result["projected"], result["fallback"]
+        self.assertEqual((billed["suite_ms"], billed["target_exceeded"], billed["hard_exceeded"],
+                          billed["capacity_exceeded"], result["verdict"]), (9720000, [], [], False, "PASS"),
+                         "Fallback may not change priced flags or the verdict")
+        self.assertEqual((estimate["target_exceeded"], estimate["hard_exceeded"], estimate["capacity_exceeded"],
+                          estimate["suite_ms"]), ([1], [1], True, 9900000), "Report every projected breach")
+        self.assertEqual((gap["ids_by_part"][1], gap["count_by_part"][1], gap["totals_ms"][1],
+                          gap["count"], gap["suite_ms"]), (extra, 4, 180000, 4, 180000),
+                         "Account for every unmeasured method exactly once")
+
+    def test_ci_origin(self):
+        """A genuine 45,000 price can cause a hard failure even beside an equal fallback."""
+        seed = _seed(905001)
+        seed["tests"][B] = dict(part=1, charge_ms=45000)
+        new = "test_alpha.Case.test_new"
+        result = decide_ci(_BASE, _reader(seed), [A, B, new], {"test_alpha": 1}, 1)
+        self.assertEqual((result["priced"]["suite_ms"], result["fallback"]["ids_by_part"],
+                          result["projected"]["suite_ms"], result["verdict"]),
+                         (950001, {1: [new]}, 995001, "FAIL"), "Origin must decide which 45,000 counts")
+
+    def test_ci_replacement(self):
+        """Rename and deletion leave the old prices behind and keep an all-fallback part."""
+        seed = _seed(950001)
+        seed["tests"][C] = dict(part=1, charge_ms=1)
+        result = decide_ci(_BASE, _reader(seed), [B], {"test_alpha": 1}, 1)
+        self.assertEqual((result["projected"]["removed_ids"], result["priced"]["totals_ms"],
+                          result["priced"]["largest_ids"], result["fallback"]["ids_by_part"],
+                          result["projected"]["totals_ms"], result["parts"], result["verdict"]),
+                         ([A, C], {1: 0}, {1: []}, {1: [B]}, {1: 45000}, 1, "PASS"),
+                         "Preserve the part, drop both old IDs and report the replacement")
+
+    def test_ci_base(self):
+        """Both blobs must resolve at the exact event base."""
+        read = _reader(_seed(52), dict(_policy(), target_ms=50, hard_ms=51))
+        result = decide_ci(_BASE, read, [A], {"test_alpha": 1}, 1)
+        self.assertEqual((result["base"], result["policy_sha256"], result["timings_sha256"], result["verdict"]),
+                         (_BASE, hashlib.sha256(read(_BASE, _POLICY)[2]).hexdigest(),
+                          hashlib.sha256(read(_BASE, _TIMINGS)[2]).hexdigest(), "FAIL"),
+                         "Use the identified base prices and limits, even for a different historical source")
+        for wrong in (_POLICY, _TIMINGS):
+            for field in (0, 1):
+                def mixed(base, path):
+                    record = list(read(base, path))
+                    if path == wrong:
+                        record[field] = "c" * 40 if field == 0 else "other"
+                    return tuple(record)
+
+                with self.subTest(wrong=wrong, field=field), self.assertRaisesRegex(BudgetError, "Wrong budget base"):
+                    decide_ci(_BASE, mixed, [A], {"test_alpha": 1}, 1)
+        for invalid in ("0" * 40, "b" * 39):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(BudgetError, "Invalid budget base"):
+                decide_ci(invalid, read, [A], {"test_alpha": 1}, 1)
+
+    def test_ci_evidence(self):
+        """Malformed or absent evidence may never convert a suite to fallback."""
+        for path in (_POLICY, _TIMINGS):
+            for bad, reason in (("absent", "Cannot read"), (b"{", "Unreadable"),
+                                ("record", "Malformed base"), (b"", "Expected raw")):
+                def broken(base, name):
+                    if name != path:
+                        return _reader(_seed(1))(base, name)
+                    if bad == "absent":
+                        raise FileNotFoundError(name)
+                    return None if bad == "record" else (base, name, bad)
+
+                with self.subTest(path=path, reason=reason), self.assertRaisesRegex(BudgetError, reason):
+                    decide_ci(_BASE, broken, [A], {"test_alpha": 1}, 1)
+
+    def test_ci_roster(self):
+        """The digest binds raw spellings and discovery order just as each part records them."""
+        raw = ["tests." + B, A]
+        result = decide_ci(_BASE, _reader(_seed(1)), raw, {"test_alpha": 1}, 1)
+        digest = hashlib.sha256(("tests." + B + "\n" + A).encode()).hexdigest()
+        self.assertEqual(result["roster"], {"kept_count": 2, "kept_digest": digest},
+                         "Sorting, stripping prefixes or adding a final newline changes the part record")
+
+    def test_ci_removed_weight(self):
+        """Report lost weight at the old placement even after a rename and consolidation."""
+        seed = dict(_seed(950001), parts=2)
+        seed["tests"][C] = dict(part=2, charge_ms=17)
+        result = decide_ci(_BASE, _reader(seed), [B], {"test_alpha": 1}, 1)
+        self.assertEqual((result["removed_ms_by_base_part"], result["verdict"]), ({1: 950001, 2: 17}, "PASS"),
+                         "Do not charge the old prices or move them to the new split")

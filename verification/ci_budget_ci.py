@@ -1,0 +1,360 @@
+"""Price the candidate with main's code and bind the result to every S015 part."""
+import ast
+from contextlib import redirect_stderr
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import traceback
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from verification.ci_budget import BudgetError, _read
+from verification.ci_budget_decision import decide_ci
+from verification.push_kit.commit_push_unit import error_tail
+
+MODULES = ("verification.ci_budget_checks", "verification.ci_budget_gate_checks",
+           "verification.ci_budget_run_checks", "verification.ci_budget_ci_checks",
+           "verification.push_kit.KIT_CHECKS")
+RETRY = "re-run all jobs, not only the failed ones"
+FLOW = ".github/workflows/s015-verification.yml"
+
+
+class Incomplete(Exception):
+    pass
+
+
+def require(ok, reason):
+    if not ok:
+        raise Incomplete(reason)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def packed(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode()
+
+
+def wire(value):
+    return json.loads(packed(value))
+
+
+def git(root, *args):
+    try:
+        return subprocess.run(["git", "--no-replace-objects", "-C", str(root), *args], check=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError) as error:
+        raise OSError("Git object read failed") from error
+
+
+def blob(root, commit, path, *, optional=False):
+    entry = git(root, "ls-tree", "-z", commit, "--", path)
+    if optional and not entry:
+        return None
+    match = re.fullmatch(rb"100(?:644|755) blob ([a-f0-9]{40})\t" + re.escape(path.encode()) + rb"\x00", entry)
+    if not match:
+        raise OSError("Expected one regular Git blob")
+    return git(root, "cat-file", "blob", match[1].decode())
+
+
+def oid(value):
+    return type(value) is str and re.fullmatch("[0-9a-f]{40}", value) and value != "0" * 40
+
+
+def identity(env, event, base, head, tree, on_main):
+    kind = env["GITHUB_EVENT_NAME"]
+    repo = env["GITHUB_REPOSITORY"]
+    require(event["repository"]["full_name"] == repo, "Different event repository")
+    require(all(oid(v) for v in (base, head, tree, env["GITHUB_SHA"])), "Missing or malformed commit or tree")
+    require(on_main, "Budget base is outside main history")
+    if kind == "pull_request":
+        pr = event["pull_request"]
+        require(pr["base"]["repo"]["full_name"] == repo and pr["base"]["sha"] == base
+                and pr["head"]["sha"] == head, "Pull request base or head mismatch")
+    elif kind == "push":
+        require(event["ref"] == "refs/heads/main" and event["before"] == base
+                and event["after"] == head == env["GITHUB_SHA"], "Main predecessor or head mismatch")
+    elif kind == "workflow_dispatch":
+        require(head == env["GITHUB_SHA"], "Dispatch head mismatch")
+    else:
+        raise Incomplete("Unsupported event")
+    for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
+        require(re.fullmatch("[1-9][0-9]*", env[key]), "Invalid run or attempt")
+    return dict(repository=repo, event=kind, base=base, head=head, tree=tree,
+                run=env["GITHUB_RUN_ID"], attempt=env["GITHUB_RUN_ATTEMPT"],
+                workflow=env["GITHUB_WORKFLOW"], event_sha=env["GITHUB_SHA"])
+
+
+def expected_tests(read):
+    names, present = [], []
+    for module in MODULES:
+        data = read(module.replace(".", "/") + ".py")
+        if data is None:
+            continue
+        present.append(module)
+        tree = ast.parse(data)
+        found = [f"{module}.{cls.name}.{fn.name}" for cls in tree.body if isinstance(cls, ast.ClassDef)
+                 for fn in cls.body if isinstance(fn, ast.FunctionDef) and fn.name.startswith("test_")]
+        names.extend(found)
+    require(len(names) == len(set(names)), "Duplicate fixture definition")
+    return sorted(names), present
+
+
+def report_retired(required, tests):
+    for name in sorted(set(required) - set(tests)):
+        publish("warning: reviewed fixture removed or renamed `" + name + "`")
+
+
+def assignments(scope, raw, kept):
+    normal, retained = scope["assign"], scope.get("assign_retained", {})
+    require(not normal.keys() & retained.keys(), "Overlapping placement maps")
+    names = [n.removeprefix("tests.") for n in raw]
+    require(len(names) == len(set(names)), "Duplicate discovery ID")
+    exceptions = set(scope["retained"])
+    require(exceptions <= set(names) and {n.split(".")[0] for n in exceptions} == retained.keys(),
+            "Missing retained method or placement")
+    expected = [n for n, name in zip(raw, names) if name.split(".")[0] not in scope["excluded"] or name in exceptions]
+    require(expected == kept, "Kept roster differs from candidate scope")
+    return normal | retained
+
+
+def make_record(ident, read, scope, raw, kept, fixtures):
+    placements = assignments(scope, raw, kept)
+    try:
+        decision = decide_ci(ident["base"], read, kept, placements, scope["parts"])
+    except BudgetError as exc:
+        raise Incomplete("Invalid base prices, policy or candidate placement") from exc
+    projections = {}
+    for part in range(1, scope["parts"] + 1):
+        ids = [n for n in kept if placements[n.removeprefix("tests.").split(".")[0]] == part]
+        projections[str(part)] = {"count": len(ids), "digest": digest("\n".join(ids).encode())}
+    reasons = []
+    if decision["priced"]["hard_exceeded"]:
+        reasons.append("Priced part above hard limit")
+    if decision["priced"]["capacity_exceeded"]:
+        reasons.append("Priced suite above capacity")
+    if ident["event"] == "workflow_dispatch":
+        reasons.append("Manual dispatch is diagnostic only")
+    return wire({"schema": "tar8.run/1", "identity": ident, "fixtures": fixtures,
+                 "projections": projections, "decision": decision, "reasons": reasons})
+
+
+def check_jobs(budget, parts):
+    require(budget == "success" and parts == "success", "A required job did not pass")
+
+
+def read_artifact(path):
+    require(path.is_file() and not path.is_symlink(), "Budget artifact absent")
+    with path.open("rb") as stream:
+        return _read(stream.read())
+
+
+def combine(record, ident, read, scope, fixtures, collections):
+    require(record["identity"] == ident, "Budget identity or attempt mismatch. " + RETRY)
+    decision = record["decision"]
+    require(decision["verdict"] == "PASS", "Budget verdict did not pass")
+    total = scope["parts"]
+    require(len(collections) == total and total > 0, "Missing part evidence")
+    for number, collection in enumerate(collections, 1):
+        evidence = collection["ci_scope"]
+        kept = evidence["kept_ids"]
+        fingerprint = digest("\n".join(kept).encode())
+        require(evidence["part"] == f"{number}/{total}" and evidence["kept_count"] == len(kept)
+                and fingerprint == evidence["kept_digest"] == decision["roster"]["kept_digest"]
+                and len(kept) == decision["roster"]["kept_count"], "Part roster differs from budget")
+        placements = assignments(scope, evidence["discovered_ids"], kept)
+        selected = [n for n in kept if placements[n.removeprefix("tests.").split(".")[0]] == number]
+        require(collection["ids"] == selected and evidence["selected_count"] == len(selected)
+                and evidence["selected_digest"] == digest("\n".join(selected).encode()), "Wrong part projection")
+    actual = make_record(ident, read, scope, evidence["discovered_ids"], kept, fixtures)
+    require(packed(record) == packed(actual), "Budget decision differs from recomputed evidence")
+
+
+def summary(decision):
+    priced = decision["priced"]
+    lines = ["### CI budget " + decision["verdict"],
+             "Fallback count " + str(decision["fallback"]["count"]),
+             "Removed ms by base part " + json.dumps(decision["removed_ms_by_base_part"]),
+             f"Priced {priced['suite_ms']} ms of {priced['capacity_ms']} ms",
+             f"Projected {decision['projected']['suite_ms']} ms including fallback",
+             "Priced hard excess " + str(priced["hard_exceeded"]),
+             "Priced suite excess " + str(priced["capacity_exceeded"])]
+    if decision["verdict"] == "PASS" and decision["projected"]["target_exceeded"]:
+        lines.append("warning: re-split owed " + str(decision["projected"]["target_exceeded"]))
+    return "\n\n".join(lines)
+
+
+def publish(message, failure=False):
+    print(message, file=sys.stderr if failure else sys.stdout)
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
+        print(message, file=stream)
+
+
+def copy_requirements(temp, base, commit):
+    """Mirror the local include graph using only regular files from the event base."""
+    done, active = set(), set()
+
+    def copy(path):
+        if path in done:
+            return
+        require(path not in active, "Recursive requirements include " + path)
+        active.add(path)
+        try:
+            data = blob(base, commit, path)
+        except OSError as exc:
+            raise Incomplete("Cannot read base requirements file " + path) from exc
+        target = temp / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        for line in data.decode("utf-8-sig").splitlines():
+            line = re.split(r"\s+#", line.strip(), maxsplit=1)[0].strip()
+            if not line.startswith(("-r", "--requirement")):
+                continue
+            match = re.fullmatch(r"(?:-r\s*|--requirement(?:\s+|=))([\w./-]+)", line)
+            require(match, "Invalid local requirements include in " + path)
+            name = Path(match[1])
+            require(not name.is_absolute() and ".." not in name.parts and name.parts,
+                    "Unsafe requirements include in " + path)
+            copy((Path(path).parent / name).as_posix())
+        active.remove(path)
+        done.add(path)
+
+    root = "requirements-verification.txt"
+    copy(root)
+    return temp / root
+
+
+def diagnostic(raw):
+    """Use the kit filter before printing child text as inert console lines."""
+    with redirect_stderr(io.StringIO()) as safe:
+        error_tail(raw, os.environ)
+    for line in safe.getvalue().splitlines():
+        print("budget | " + "".join(c for c in line if c.isprintable()).replace("##[", "# ["),
+              file=sys.stderr)
+
+
+def driver_failure():
+    diagnostic(traceback.format_exc(limit=-6).encode("utf-8", "replace"))
+
+
+def child_status(result):
+    if result.returncode:
+        diagnostic(result.stdout or b"")
+        require(result.returncode != 2, "Offline fixture import, roster or assertion failure")
+        raise Incomplete("Candidate discovery, matrix or selector failed")
+
+
+def probe(head, base, commit, modules):
+    env = {k: os.environ[k] for k in ("PATH", "LANG", "LD_LIBRARY_PATH", "HOME") if k in os.environ}
+    with tempfile.TemporaryDirectory() as folder:
+        temp = Path(folder)
+        requirements = copy_requirements(temp, base, commit)
+        subprocess.run([sys.executable, "-I", "-m", "pip", "install", "--disable-pip-version-check",
+                        "--no-cache-dir", "--require-hashes", "-r", str(requirements)],
+                       cwd=temp, env=env, check=True, timeout=360)
+        path = temp / "observations.json"
+        child = Path(__file__).with_name("ci_budget_probe.py")
+        try:
+            result = subprocess.run([sys.executable, "-I", "-B", str(child), str(path), *modules],
+                                    cwd=head, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, timeout=240)
+        except subprocess.TimeoutExpired as exc:
+            diagnostic(exc.output or b"")
+            raise
+        child_status(result)
+        return read_artifact(path)
+
+
+def main(mode):
+    env = os.environ
+    temp = Path(env["RUNNER_TEMP"])
+    base, head = Path("trusted").resolve(), Path("head").resolve()
+    base_sha = git(base, "rev-parse", "HEAD").decode().strip()
+    candidate = git(head, "rev-parse", "HEAD").decode().strip()
+    tree = git(head, "rev-parse", "HEAD^{tree}").decode().strip()
+    try:
+        git(base, "merge-base", "--is-ancestor", base_sha, "refs/remotes/origin/main")
+        on_main = True
+    except OSError:
+        on_main = False
+    event = _read(Path(env["GITHUB_EVENT_PATH"]).read_bytes())
+    ident = identity(env, event, base_sha, candidate, tree, on_main)
+    if ident["event"] == "push":
+        git(base, "merge-base", "--is-ancestor", base_sha, candidate)
+        git(base, "merge-base", "--is-ancestor", candidate, "refs/remotes/origin/main")
+    if ident["event"] == "workflow_dispatch":
+        parents = git(base, "rev-list", "--parents", "-n", "1", candidate).decode().split()
+        require(parents == [candidate, base_sha], "Dispatch needs a single verified parent")
+    ident["workflow_sha256"] = digest(blob(head, candidate, FLOW))
+    scope_raw = blob(head, candidate, "verification/ci_scope.json")
+    ident["scope_sha256"] = digest(scope_raw)
+    scope = _read(scope_raw)
+
+    inputs = {path: blob(base, base_sha, path) for path in
+              ("verification/ci_budget_policy.json", "verification/ci_timings.json")}
+    ident["code_sha256"] = {name: digest((Path(__file__).parent / name).read_bytes()) for name in
+                            ("ci_budget.py", "ci_budget_decision.py", "ci_budget_ci.py", "ci_budget_probe.py",
+                             "push_kit/commit_push_unit.py")}
+
+    def read(commit, path):
+        require(commit == base_sha, "Wrong requested base")
+        return base_sha, path, inputs[path]
+
+    required, _ = expected_tests(lambda path: blob(base, base_sha, path, optional=True))
+    tests, modules = expected_tests(lambda path: blob(head, candidate, path, optional=True))
+    report_retired(required, tests)
+    fixtures = {"count": len(tests), "sha256": digest(packed(tests))}
+    if mode == "decide":
+        observed = probe(head, base, base_sha, modules)
+        require(observed["fixtures"] == tests, "Fixture execution roster differs from the reviewed modules")
+        record = make_record(ident, read, scope, observed["raw"], observed["kept"], fixtures)
+        with (temp / "CI_BUDGET.json").open("xb") as stream:
+            stream.write(packed(record))
+        publish(summary(record["decision"]) + "\n\nHistorical inventory " +
+                json.dumps(record["decision"]["projected"]["source"], sort_keys=True) +
+                "\n\nOffline checks " + str(len(tests)))
+        require(ident["event"] != "workflow_dispatch", "Manual dispatch is diagnostic only")
+        require(record["decision"]["verdict"] == "PASS", ", ".join(record["reasons"]) or "Budget failed")
+    else:
+        require(mode == "combine", "Unknown budget mode")
+        require(ident["event"] != "workflow_dispatch", "Manual dispatch cannot qualify")
+        check_jobs(env.get("BUDGET_JOB"), env.get("PARTS_JOB"))
+        proof = temp / "budget-proof" / "CI_BUDGET.json"
+        require(proof.is_file(), "No budget artifact for this attempt. " + RETRY)
+        record = read_artifact(proof)
+        prefix = f"s015-verification-evidence-{candidate}-{ident['attempt']}-part"
+        root = temp / "parts"
+        names = [prefix + str(i) for i in range(1, scope["parts"] + 1)]
+        require(root.is_dir() and {p.name for p in root.iterdir()} == set(names),
+                "Part names or attempt differ. " + RETRY)
+        collections = [read_artifact(root / name / "evidence/S015_collection.json") for name in names]
+        combine(record, ident, read, scope, fixtures, collections)
+        publish("CI budget PASS. Every part matches the decision.")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1])
+    except Exception as exc:
+        if not isinstance(exc, Incomplete):
+            driver_failure()
+        reason = str(exc) if isinstance(exc, Incomplete) else {
+            OSError: "Base or candidate Git object unavailable",
+            subprocess.TimeoutExpired: "Budget preparation or discovery timed out",
+            subprocess.CalledProcessError: "Verification dependency installation failed",
+        }.get(type(exc), "Invalid or incomplete budget evidence (" + type(exc).__name__ + ")")
+        publish("Budget refusal: " + reason, True)
+        if sys.argv[1:] == ["decide"]:
+            failure = Path(os.environ["RUNNER_TEMP"]) / "CI_BUDGET.json"
+            if not failure.exists():
+                with failure.open("xb") as stream:
+                    stream.write(packed({"schema": "tar8.incomplete/1", "reason": reason}))
+        sys.exit(1)

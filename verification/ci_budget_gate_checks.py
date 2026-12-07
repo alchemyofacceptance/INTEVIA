@@ -1,11 +1,14 @@
 """Witness S015 placement and pre-push decisions with offline fixtures."""
 import contextlib
 import io
+import json
 import unittest
 from unittest.mock import patch
 
 from verification import ci_budget_gate as gate
-from verification.ci_budget import BudgetError
+from verification.ci_budget import BudgetError, calculate
+from verification.ci_budget_checks import _policy, _seed
+from verification.push_kit import commit_push_unit as issuer
 
 A = "tests.test_a.C.test_one"
 B = "tests.test_b.C.test_two"
@@ -91,3 +94,53 @@ class GateChecks(unittest.TestCase):
             gate.report_zeros(2)
         self.assertIn("2 printed zero(s) raised to 1000 microseconds", log.getvalue(),
                       "The correction must be visible")
+
+    def test_inner_timeout(self):
+        """Discovery has its own ceiling and leaves cleanup time under the outer one."""
+        for outer, deadline in ((400, 220), (150, 140)):
+            with self.subTest(outer=outer):
+                fault = gate.subprocess.TimeoutExpired("discover", 1, stderr=b"blocked")
+                with (patch.object(gate.time, "monotonic", return_value=100),
+                      patch.object(gate, "run_child", side_effect=fault) as child,
+                      contextlib.redirect_stderr(io.StringIO()) as log,
+                      self.assertRaisesRegex(BudgetError, "Discovery deadline")):
+                    gate._collect([], {}, outer)
+                self.assertEqual((child.call_count, child.call_args.args[1], log.getvalue()),
+                                 (1, deadline, "blocked\n"), "Refuse once at the earlier deadline with diagnostics")
+
+    def test_admission_wire(self):
+        """The measured gate record must survive JSON and the issuer's own identity checks."""
+        config = _policy()
+        names = [n + ".test_one" for n in config["reference_set"]["classes"]]
+        seed = _seed(900)
+        seed["tests"] = {n: {"part": 1, "charge_ms": 900} for n in names}
+        seed["tests"]["test_old.Case.test_gone"] = dict(part=1, charge_ms=1200)
+        policy, inventory, scope = json.dumps(config).encode(), json.dumps(seed).encode(), b'{"parts":1}'
+        new, extra = "test_alpha.Case.test_new", "test_alpha.Case.test_unknown"
+        kept = names + [new, extra]
+        times = {n: 1000 for n in names + [new]}
+        result = calculate(policy, inventory, kept, {n.split(".")[0]: 1 for n in names}, 1, measured_us=times)
+        args = ["c" * 40, "times", "d" * 64, "summary", "e" * 64]
+        identity = {"tree": args[0], "attempt": "f" * 32}
+        raw = ["tests." + n for n in kept]
+        record = gate._admission(identity, result, policy, inventory, scope, raw, 1,
+                                 config["reference_set"]["classes"], args, 1, times, 2.5)
+        data = json.loads(json.dumps(record))
+        self.assertEqual((data["evidence"], data["references"], data["raised_zeros"], data["fallback_ids"],
+                          data["overlap"]["ci_ms"], data["overlap"]["local_us"], data["roster"]["kept_digest"]),
+                         ({"timings": args[2], "summary": args[4]}, config["reference_set"]["classes"],
+                          1, [extra], 2700, 3000, gate.selector.digest(raw)),
+                         "Bind both hashes, references, calibration, correction count, fallback and raw roster")
+        self.assertEqual((data["measured_ms"], data["discovery_seconds"], data["overlap"]),
+                         ({new: 900}, 2.5, {"count": 3, "ci_ms": 2700, "local_us": 3000}),
+                         "Keep the measured price and compact calibration")
+        inputs = dict(kit=gate.Path(issuer.__file__).read_bytes(), policy=policy, inventory=inventory, scope=scope, gate=gate.Path(gate.__file__).read_bytes())
+        self.assertEqual((data["removed_ids"], data["removed_ms_by_base_part"]),
+                         (["test_old.Case.test_gone"], {"1": 1200}), "Preserve every lost price at its old part")
+        issuer._check(data, identity, inputs, issuer._pair(args[1:]))
+
+        known = calculate(policy, inventory, names, {n.split(".")[0]: 1 for n in names}, 1,
+                          measured_us={n: 1000 for n in names})
+        unchanged = gate._admission(identity, known, policy, inventory, scope, names, 1,
+                                    config["reference_set"]["classes"], args, 0, {n: 1000 for n in names}, 1.5)
+        self.assertEqual(unchanged["overlap"], data["overlap"], "Keep sums even when no new ID needs conversion")

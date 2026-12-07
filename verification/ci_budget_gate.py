@@ -1,14 +1,19 @@
 """Collect the real S015 roster and enforce the pre-push budget."""
+import hashlib
+import json
 import os
 import re
 import secrets
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 from pathlib import Path
 
 from verification import ci_scope as selector
+from verification.push_kit import commit_push_unit as kit
+from verification.push_kit.commit_push_unit import CLEANUP_SECONDS, DISCOVERY_SECONDS, error_tail, run_child
 from verification.ci_budget import BudgetError, _policy, _read, _require, calculate
 from verification.ci_budget_run import measured
 
@@ -16,18 +21,18 @@ ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / "verification"
 
 
-def error_tail(raw, env):
-    text = raw.decode("utf-8", "replace")
-    for key, value in env.items():
-        if len(value) >= 8 and re.search(r"PASS|TOKEN|SECRET|CREDENTIAL|KEY|AUTH|COOKIE|DATABASE_URL", key, re.I):
-            text = text.replace(value, "[redacted]")
-    for line in text.splitlines()[-40:]:
-        if re.search(r"(?i)(?:password|passwd|secret|token|api[_-]?key|authorization)\s*=", line):
-            line = "[sensitive diagnostic withheld]"
-        print(line[:500], file=sys.stderr)
+def _collect(command, env, outer_deadline):
+    deadline = time.monotonic() + DISCOVERY_SECONDS
+    if outer_deadline is not None:
+        deadline = min(deadline, outer_deadline - CLEANUP_SECONDS)
+    try:
+        return run_child(command, deadline, nested=outer_deadline is not None, cwd=ROOT, env=env)
+    except subprocess.TimeoutExpired as exc:
+        error_tail(exc.stderr or b"", env)
+        raise BudgetError("Discovery deadline expired. Nothing pushed. Check the environment and retry.") from None
 
 
-def discover():
+def discover(outer_deadline=None, scratch=None):
     from verification import route
 
     nonce = secrets.token_hex(12)
@@ -46,13 +51,13 @@ def discover():
         VERIFICATION_RUN_NONCE=nonce,
         INTEVIA_CI_SCOPE="1",
     )
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=scratch) as tmp:
         output = Path(tmp) / "collection.json"
-        child = subprocess.run(
+        child = _collect(
             [sys.executable, "-I", "-B", "-c",
              "import sys, os; sys.path.insert(0, os.path.abspath('tests'))\n" + route.COLLECT,
              "discover", str(output), route.S015_PATTERN],
-            check=False, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+            env, outer_deadline,
         )
         if child.returncode:
             error_tail(child.stderr, env)
@@ -119,26 +124,77 @@ def report_zeros(count):
     print(f"Calibration: {count} printed zero(s) raised to 1000 microseconds")
 
 
+def _admission(identity, result, policy, inventory, scope_raw, collected, parts, references, args, raised, times, discovery_seconds):
+    overlap = result["ratio"]
+    if times is not None and overlap is None:
+        # No measured addition needed conversion. Still retain the observed overlap.
+        rows = _read(inventory)["tests"]
+        controls = sorted(rows.keys() & times.keys())
+        overlap = {"controls": controls, "ci_ms": sum(rows[n]["charge_ms"] for n in controls),
+                   "local_us": sum(times[n] for n in controls)}
+    source = _read(inventory)
+    removed = {p: 0 for p in range(1, source["parts"] + 1)}
+    for name in result["removed_ids"]:
+        row = source["tests"][name]
+        removed[row["part"]] += row["charge_ms"]
+    if overlap is not None:
+        overlap = {"count": len(overlap["controls"]), "ci_ms": overlap["ci_ms"], "local_us": overlap["local_us"]}
+    return {
+        "discovery_seconds": discovery_seconds,
+        "removed_ids": result["removed_ids"], "removed_ms_by_base_part": removed,
+        "measured_ms": {n: c["charge_ms"] for n, c in result["charges"].items() if c["origin"] == "same_run_ratio"},
+        "schema": "tar8.push/1", "identity": identity,
+        "files": {name: hashlib.sha256(data).hexdigest() for name, data in (
+            ("policy", policy), ("inventory", inventory), ("scope", scope_raw),
+            ("gate", Path(__file__).read_bytes()), ("kit", Path(kit.__file__).read_bytes()))},
+        "source": result["source"], "parts": parts,
+        "roster": {"kept_count": len(collected), "kept_digest": selector.digest(collected)},
+        "references": references if args else [],
+        "overlap": overlap, "raised_zeros": raised,
+        "evidence": {"timings": args[2], "summary": args[4]} if args else None,
+        "fallback_ids": [n for n, c in result["charges"].items() if c["origin"] == "unmeasured"],
+        "totals_ms": result["totals_ms"], "suite_ms": result["suite_ms"],
+        "capacity_ms": result["capacity_ms"], "target_exceeded": result["target_exceeded"],
+        "hard_exceeded": result["hard_exceeded"], "capacity_exceeded": result["capacity_exceeded"],
+        "result": "REFUSED" if result["needs_resplit"] or result["capacity_exceeded"] else "PASS",
+    }
+
+
 def main():
+    args = sys.argv[1:]
+    context = None
+    if args[:1] == ["--admission"]:
+        context = _read(args[1])
+        deadline = time.monotonic() + context["remaining_seconds"]
+        args = args[2:]
     scope = selector.load_scope()
-    _require(_read(Path(selector.SCOPE_FILE).read_bytes()) == scope, "Scope changed")
+    scope_raw = Path(selector.SCOPE_FILE).read_bytes()
+    _require(_read(scope_raw) == scope, "Scope changed")
     matrix((ROOT / ".github/workflows/s015-verification.yml").read_text(encoding="utf-8"),
            scope["parts"])
-    raw, collected = discover()
+    started = time.monotonic()
+    raw, collected = discover(deadline, str(Path(context["output"]).parent)) if context else discover()
+    discovery_seconds = time.monotonic() - started
     kept, placements, parts = roster(raw, collected, scope)
     policy = (HERE / "ci_budget_policy.json").read_bytes()
     config = _policy(policy)
-    times, raised = measured(sys.argv[1:], {selector.canonical(n) for n in raw},
+    times, raised = measured(args, {selector.canonical(n) for n in raw},
                              config["reference_set"]["classes"])
     if times is not None:
         report_zeros(raised)
-    result = calculate(policy, (HERE / "ci_timings.json").read_bytes(), kept, placements, parts,
+    inventory = (HERE / "ci_timings.json").read_bytes()
+    result = calculate(policy, inventory, kept, placements, parts,
                        measured_us=times)
     if result["ratio"]:
         ratio = result["ratio"]
         print("Calibration:", ratio["ci_ms"], "CI ms over", ratio["local_us"], "local us",
               "controls", len(ratio["controls"]))
     print("Unmeasured:", sum(c["origin"] == "unmeasured" for c in result["charges"].values()), "at", config["unmeasured_ms"], "ms each. Removed IDs:", result["removed_ids"])
+    if context:
+        decision = _admission(context["identity"], result, policy, inventory, scope_raw, collected,
+                              parts, config["reference_set"]["classes"], args, raised, times, discovery_seconds)
+        with Path(context["output"]).open("x", encoding="ascii") as stream:
+            json.dump(decision, stream, sort_keys=True)
     report(result)
     print("TAR8_BUDGET_PASS")
 
@@ -146,6 +202,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    # stderr is the sole human-readable budget refusal channel.
     except (BudgetError, selector.ScopeError) as error:
         error_tail(("Budget refusal: " + str(error)).encode(), os.environ)
         sys.exit(1)

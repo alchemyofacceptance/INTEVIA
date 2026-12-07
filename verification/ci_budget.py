@@ -55,9 +55,10 @@ def _policy(raw):
     refs = p["reference_set"]
     _shape(refs, "ruling classes", "reference set")
     names = refs["classes"]
-    _require(refs["ruling"] == "FQ" and isinstance(names, list) and len(names) == 3
-             and all(isinstance(n, str) and re.fullmatch(r"test_[a-z0-9_]+\.\w+", n) for n in names)
-             and len(set(names)) == 3, "Invalid FQ reference set")
+    _require(isinstance(refs["ruling"], str) and refs["ruling"].strip()
+             and isinstance(names, list) and names
+             and all(isinstance(n, str) and re.fullmatch(r"test_[a-z0-9_]+\.[^\W\d]\w*", n) for n in names)
+             and len(set(names)) == len(names), "Invalid reference set")
     return p
 
 
