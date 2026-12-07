@@ -45,8 +45,8 @@ def load_scope(path=SCOPE_FILE):
     if set(scope) != required:
         raise ScopeError("ci_scope.json does not have the declared keys for version %d." % scope["version"])
     parts = scope["parts"]
-    if not isinstance(parts, int) or isinstance(parts, bool) or not 1 <= parts <= 8:
-        raise ScopeError("ci_scope.json parts must be a whole number from 1 to 8")
+    if not isinstance(parts, int) or isinstance(parts, bool) or not 1 <= parts <= 12:
+        raise ScopeError("ci_scope.json parts must be a whole number from 1 to 12")
     groups = scope["groups"]
     if not isinstance(groups, dict) or not groups:
         raise ScopeError("ci_scope.json groups must name each exclusion group")
