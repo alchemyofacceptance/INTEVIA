@@ -164,3 +164,212 @@ class GateChecks(unittest.TestCase):
         unchanged = gate._admission(identity, known, policy, inventory, scope, names, 1,
                                     config["reference_set"]["classes"], args, 0, {n: 1000 for n in names}, 1.5)
         self.assertEqual(unchanged["overlap"], data["overlap"], "Keep sums even when no new ID needs conversion")
+
+
+class LocalImportChecks(unittest.TestCase):
+    def setUp(self):
+        temp = gate.tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = gate.Path(temp.name).resolve()
+        (root / "tests").mkdir()
+        self.path = root / "tests/test_alpha.py"
+        self.path.write_bytes(b"same\n")
+        self.identity = {"base": "a" * 40, "commit": "b" * 40}
+        self.marker = "unittest.loader._FailedTest.test_alpha"
+        self.ids = ["test_alpha.Case.test_a", "test_alpha.Case.test_b"]
+        self.other = "test_alpha_code.Case.test_c"
+        self.scope = dict(parts=2, assign={"test_alpha": 2, "test_alpha_code": 1},
+                          assign_retained={}, excluded={}, retained=[])
+        self.seed = _seed(17)
+        self.seed["tests"][self.ids[1]] = dict(part=1, charge_ms=23)
+        self.seed["tests"][self.other] = dict(part=1, charge_ms=29)
+        self.candidate = b"same\n"
+        self.raw = [self.other, self.marker]
+        self.facts = dict(modules_without_tests=["test_alpha"], alias_name_overflow=[])
+        self.record = dict(ids=self.raw, failed_loads=[self.marker], facts=self.facts,
+                           digest=gate.selector.digest(self.raw), ci_scope=None)
+        self.proof = {}
+        self.log = io.StringIO()
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.object(gate, "ROOT", root))
+        stack.enter_context(patch.object(gate.selector, "load_scope", return_value=self.scope))
+        stack.enter_context(contextlib.redirect_stdout(self.log))
+        self.blobs = stack.enter_context(patch.object(issuer, "_committed_blob", side_effect=self.blob))
+
+    def blob(self, revision, path):
+        if path == "verification/ci_timings.json":
+            self.assertEqual(revision, self.identity["base"])
+            return json.dumps(self.seed).encode()
+        if path != "tests/test_alpha.py":
+            raise issuer.Refusal(path + " missing, renamed or not a regular file")
+        return b"same\n" if revision == self.identity["base"] else self.candidate
+
+    def collect(self):
+        return gate._local_collection(self.record, self.identity, self.proof)
+
+    def test_local_only(self):
+        """Neither direct probes nor hosted admissions may recover imports."""
+        self.assertFalse(gate._local_push(None, {}))
+        self.assertFalse(gate._local_push(self.identity, {"GITHUB_ACTIONS": "true"}))
+        self.assertTrue(gate._local_push(self.identity, {}))
+
+    def test_local_ids(self):
+        """Each exact module contributes every ID once and prints one attributable notice."""
+        raw, kept = self.collect()
+        self.assertEqual(raw, [self.other, *self.ids])
+        self.assertEqual(raw, kept)
+        self.assertEqual(self.log.getvalue().splitlines(), [
+            "Local discovery: test_alpha unloadable here, unchanged from base " + "a" * 40 + ", 2 IDs"])
+        self.assertEqual(self.proof["modules"], ["test_alpha"])
+
+    def test_pair(self):
+        """Two failed modules with a shared prefix retain distinct inventories."""
+        (self.path.parent / "test_alpha_code.py").write_bytes(b"same\n")
+        markers = [self.marker, self.marker + "_code"]
+        self.record.update(ids=markers, failed_loads=markers, digest=gate.selector.digest(markers))
+        self.facts["modules_without_tests"].append("test_alpha_code")
+        self.blobs.side_effect = lambda rev, path: self.blob(rev, path) if path.endswith(".json") else b"same\n"
+        self.assertEqual(self.collect()[1], [*self.ids, self.other])
+        self.assertEqual(self.proof["modules"], ["test_alpha", "test_alpha_code"])
+        self.assertEqual(len(self.log.getvalue().splitlines()), 2)
+
+    def test_changed_import(self):
+        """A changed candidate blob fails even when working bytes match the base."""
+        self.candidate = b"changed\n"
+        with self.assertRaisesRegex(BudgetError, "test_alpha changed from base"):
+            self.collect()
+
+    def test_local_bytes(self):
+        """Local line-ending conversion cannot count as byte identity."""
+        self.path.write_bytes(b"same\r\n")
+        with self.assertRaisesRegex(BudgetError, "working file differs"):
+            self.collect()
+
+    def test_new_path(self):
+        """An absent original path cannot use an equal blob elsewhere."""
+        self.blobs.side_effect = issuer.Refusal("tests/test_alpha.py missing, renamed or not a regular file")
+        with self.assertRaisesRegex(BudgetError, "Failed test imports: test_alpha: .*missing, renamed"):
+            self.collect()
+
+    def test_no_rows(self):
+        """A similarly named neighbour cannot stand in for an unpriced module."""
+        for name in self.ids:
+            del self.seed["tests"][name]
+        with self.assertRaisesRegex(BudgetError, "test_alpha unloadable and not in the base inventory"):
+            self.collect()
+
+    def test_empty_inventory(self):
+        """An empty price list must name the module and the missing inventory cause."""
+        self.seed["tests"] = {}
+        with self.assertRaisesRegex(BudgetError, "test_alpha unloadable and not in the base inventory"):
+            self.collect()
+
+    def test_bad_markers(self):
+        """Only unique, complete top-level loader failures can be replaced."""
+        for suffix in ("", ".Case", "/other"):
+            marker = self.marker + suffix
+            with self.subTest(marker=marker), self.assertRaisesRegex(BudgetError, "Failed test imports"):
+                gate._restore(dict(ids=[marker, marker], failed_loads=[marker, marker]), self.identity, {})
+        with self.assertRaisesRegex(BudgetError, "partially loaded"):
+            gate._restore(dict(ids=[self.marker, self.ids[0]], failed_loads=[self.marker]), self.identity, {})
+        with self.assertRaisesRegex(BudgetError, "inconsistent discovery"):
+            gate._restore(dict(ids=[self.marker], failed_loads=[]), self.identity, {})
+
+    def test_other_guards(self):
+        """An unrelated missing module or alias overflow still vetoes discovery."""
+        for key, cause in (("modules_without_tests", "G2"), ("alias_name_overflow", "G4")):
+            with self.subTest(key=key), patch.dict(self.facts, {key: ["test_missing"]}):
+                with self.assertRaisesRegex(BudgetError, cause):
+                    self.collect()
+
+    def test_recheck_files(self):
+        """A missing module omitted from the first facts must still stop recovery."""
+        (self.path.parent / "test_unseen.py").write_bytes(b"")
+        with self.assertRaisesRegex(BudgetError, "G2"):
+            self.collect()
+
+    def test_retention(self):
+        """A recovered excluded module still supplies only its retained methods."""
+        del self.scope["assign"]["test_alpha"]
+        self.scope.update(excluded={"test_alpha": "A"}, retained=self.ids[:1], assign_retained={"test_alpha": 2})
+        raw, kept = self.collect()
+        self.assertEqual(kept, [self.other, self.ids[0]])
+        self.assertEqual(gate.roster(raw, kept, self.scope)[0], kept)
+
+    def test_price_binding(self):
+        """The issuer verifies the base charges, candidate placement and independent checkout pin."""
+        raw, kept = self.collect()
+        ids, placement, parts = gate.roster(raw, kept, self.scope)
+        source = _seed(1)
+        source["tests"][self.other] = dict(part=1, charge_ms=37)
+        checkout = json.dumps(source).encode()
+        inventory = gate._prices(checkout, self.identity, self.proof)
+        self.assertEqual(json.loads(inventory)["tests"][self.ids[1]], dict(part=1, charge_ms=23))
+        policy, scope = json.dumps(_policy()).encode(), json.dumps(self.scope).encode()
+        result = calculate(policy, inventory, ids, placement, parts)
+        self.assertEqual(result["totals_ms"], {1: 37, 2: 40})
+        data = gate._admission(self.identity, result, policy, inventory, scope, kept, parts, [], [], 0, None, 1,
+                               restored=self.proof, checkout=checkout)
+        self.assertEqual(data.get("restored"), self.proof)
+        self.assertEqual(data["files"]["inventory"], issuer.sha(checkout))
+        inputs = dict(policy=policy, inventory=checkout, scope=scope,
+                      kit=gate.Path(issuer.__file__).read_bytes(), gate=gate.Path(gate.__file__).read_bytes())
+        saved = json.loads(json.dumps(data))
+        try:
+            issuer._check(saved, self.identity, inputs, None)
+        except issuer.Refusal as exc:
+            self.fail(str(exc))
+        saved["restored"]["inventory_sha256"] = "0" * 64
+        with self.assertRaisesRegex(issuer.Refusal, "restored inventory digest mismatch"):
+            issuer._check(saved, self.identity, inputs, None)
+
+    def test_notice_forwarded(self):
+        """An accepted discovery line reaches the person running the issued script."""
+        line = "Local discovery: test_alpha unloadable here, unchanged from base " + "a" * 40 + ", 2 IDs"
+        issuer._report(gate.subprocess.CompletedProcess([], 0, (line + "\nTAR8_BUDGET_PASS\n").encode(), b""))
+        self.assertEqual(self.log.getvalue().splitlines(), [line])
+
+    def test_discovery_boundary(self):
+        """Only the push recovers a loader marker before applying the retained list."""
+        def child(command, env, deadline):
+            report = dict(self.record, run_nonce=env["VERIFICATION_RUN_NONCE"], mode="discover",
+                          args=[command[-1]], count=len(self.raw))
+            gate.Path(command[-2]).write_text(json.dumps(report), encoding="ascii")
+            scopes.append(env.get(gate.selector.SCOPE_ENV))
+            return gate.subprocess.CompletedProcess(command, 0, b"", b"")
+        scopes = []
+        with (patch.object(gate, "_collect", side_effect=child),
+              patch.dict(gate.os.environ, {gate.selector.SCOPE_ENV: "1"})):
+            gate.os.environ.pop("GITHUB_ACTIONS", None)
+            with self.assertRaisesRegex(BudgetError, "Failed test imports"):
+                gate.discover()
+            try:
+                raw, kept = gate.discover(identity=self.identity, restored=self.proof)
+            except BudgetError as exc:
+                self.fail(str(exc))
+            self.assertEqual((raw, kept), ([self.other, *self.ids], [self.other, *self.ids]))
+            gate.os.environ["GITHUB_ACTIONS"] = "true"
+            with self.assertRaisesRegex(BudgetError, "Failed test imports"):
+                gate.discover(identity=self.identity, restored={})
+        self.assertEqual(scopes, ["1", None, "1"])
+
+
+class BlobChecks(unittest.TestCase):
+    def test_tree_entry(self):
+        """Blob reads require a regular file with the exact requested path at a pinned commit."""
+        oid, rev, path = "c" * 40, "a" * 40, "tests/test_a.py"
+        def result(data):
+            return issuer.subprocess.CompletedProcess([], 0, data, b"")
+        for mode, name in (("120000", path), ("100644", "tests/test_b.py"), ("100644", path)):
+            row = f"{mode} blob {oid}\t{name}\0".encode()
+            with self.subTest(mode=mode, name=name), patch.object(issuer.subprocess, "run",
+                    side_effect=[result(row), result(b"source\r\n")]) as call:
+                if mode == "100644" and name == path:
+                    self.assertEqual(issuer._committed_blob(rev, path), b"source\r\n")
+                    self.assertEqual(call.call_args_list[0].args[0],
+                                     ["git", "--no-replace-objects", "ls-tree", "-z", rev, "--", path])
+                    self.assertEqual(call.call_args.args[0][-3:], ["cat-file", "blob", oid])
+                else:
+                    with self.assertRaisesRegex(issuer.Refusal, "not a regular file"):
+                        issuer._committed_blob(rev, path)

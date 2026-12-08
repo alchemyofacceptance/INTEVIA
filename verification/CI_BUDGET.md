@@ -99,7 +99,7 @@ The generator reads the local inventory. On a move it writes timing_source from 
 
 SPLIT.json uses post_breach_aim_ms for the post-breach packing aim and target_gap_ms for actual target minus peak. A retained placement can have less than the aim or negative target margin. Search tries smaller part counts first. A qualifying full repack at the current count can therefore move more modules than a larger matrix would. Compare disruption and queueing cost before approving it.
 
-After acceptance, retain the eleven-part WATCH and LAND rehearsal evidence with their issue record. After the unit refresh and Windows push rehearsal, issue only the reviewed v1.7 script that matches the checkout byte for byte. Rebase in-flight units before use. A check-only or commit-only result does not price a push. For a new push, inspect the warning and suite lines, admission digest, verified remote head and final record. After interruption, retry the identical unit with its retained evidence. If the remote has the exact commit, recovery requires its pre-push admission. Never reconstruct approval after the fact.
+After acceptance, retain the eleven-part WATCH and LAND rehearsal evidence with their issue record. The Human Governor held this unit’s refresh under HC. After the reviewed Windows fix lands and the Windows push rehearsal passes, issue only the reviewed v1.7 script that matches the checkout byte for byte. Rebase in-flight units before use. A check-only or commit-only result does not price a push. For a new push, inspect the warning and suite lines, admission digest, verified remote head and final record. After interruption, retry the identical unit with its retained evidence. If the remote has the exact commit, recovery requires its pre-push admission. Never reconstruct approval after the fact.
 
 ## Pricing a proposed placement before its first run
 
@@ -153,3 +153,9 @@ On the capability route, GU and HA keep the map until an eligible observed Cpk f
 | Part 5 +20% | Keep | 11 | 5 |
 
 These are VC-confirmed replay expectations from the earlier generator, with the breach supplied separately in the new fixture. Round each scaled module once to integer milliseconds. The 147-move case merits explicit comparison with one additional job. No stress factor is itself a capability observation. The historical replay supplies a synthetic breach for reproducibility. Its pack_reasons field describes the replay input, not a claim about the original landing.
+
+## Local push discovery on Windows
+
+HD permits the push kit to recover a failed import only for the same regular test file at the same path. Its base blob, candidate blob and local bytes must agree exactly, including line endings. Each Local discovery line gives the module, full unit base and ID count. A new, renamed or edited module must import. If the module has no base prices, stop and resolve the import. Do not install build tools to work around this rehearsal.
+
+The admission records the restored modules and SHA-256 of the base timing inventory. For those modules, all IDs, source parts and charges come from that inventory. The checkout inventory stays pinned separately and supplies all other prices. Scope and explicit placement still determine the candidate part. Collection guards, calibration and both refusal limits still apply. Direct probes and hosted CI refuse failed imports. A local price does not prove that a test ran.

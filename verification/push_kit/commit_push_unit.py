@@ -1,6 +1,6 @@
 """Verify and push one INTEVIA unit with TAR-8 admission before any new push.
 
-Issue v1.7 after the completed unit, its reviewed refresh and Windows rehearsal. Keep v1.6 until issue.
+Issue v1.7 after the reviewed Windows fix lands and its rehearsal passes (HC, HD). Keep v1.6 until issue.
 Rebase every unit in flight onto that main before using v1.7.
 
 Run by the Making Engine from the repository root with the repo venv's Python. Never amends, never forces, never merges,
@@ -368,10 +368,40 @@ def _pair(evidence):
     return {"timings": evidence[1], "summary": evidence[3]} if evidence else None
 
 
+def _committed_blob(commit, path):
+    require(isinstance(commit, str) and HEX40.fullmatch(commit), "invalid budget commit")
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
+
+    def read(*args):
+        try:
+            result = subprocess.run(["git", "--no-replace-objects", *args], env=env,
+                                    capture_output=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            raise Refusal(f"cannot read {path} at {commit} within the local Git deadline") from None
+        require(result.returncode == 0, f"cannot read {path} at {commit} from local Git")
+        return result.stdout
+
+    entry = read("ls-tree", "-z", commit, "--", path)
+    match = re.fullmatch(rb"100(?:644|755) blob ([a-f0-9]{40})\t" + re.escape(path.encode()) + rb"\x00", entry)
+    require(match, f"{path} missing, renamed or not a regular file at {commit}")
+    return read("cat-file", "blob", match[1].decode("ascii"))
+
+
+def _local_prices(candidate, base, modules):
+    require(isinstance(modules, list) and modules and all(
+        isinstance(m, str) and re.fullmatch(r"test_[a-z0-9_]+", m) for m in modules)
+        and modules == sorted(set(modules)), "invalid restored module list")
+    wanted = set(modules)
+    rows = {n: v for n, v in base.items() if n.partition(".")[0] in wanted}
+    missing = wanted - {n.partition(".")[0] for n in rows}
+    require(not missing, ", ".join(sorted(missing)) + " unloadable and not in the base inventory")
+    return {n: v for n, v in candidate.items() if n.partition(".")[0] not in wanted} | rows
+
+
 def _check(data, identity, inputs, pair):
     require(isinstance(data, dict) and data.get("schema") == "tar8.push/1"
             and data.get("result") == "PASS", "missing or refused admission")
-    require(set(data) == set("schema identity result files source parts roster references overlap raised_zeros "
+    require(set(data) - {"restored"} == set("schema identity result files source parts roster references overlap raised_zeros "
                              "evidence fallback_ids totals_ms suite_ms capacity_ms target_exceeded hard_exceeded "
                              "capacity_exceeded removed_ids removed_ms_by_base_part measured_ms discovery_seconds".split()), "unexpected admission fields")
     require(data["identity"] == identity, "admission identity mismatch")
@@ -379,6 +409,13 @@ def _check(data, identity, inputs, pair):
     policy = _read(inputs["policy"])
     source = _read(inputs["inventory"])
     rows = source.pop("tests")
+    if "restored" in data:
+        proof = data["restored"]
+        require(isinstance(proof, dict) and set(proof) == {"modules", "inventory_sha256"},
+                "invalid local discovery evidence")
+        base = _committed_blob(identity["base"], "verification/ci_timings.json")
+        require(sha(base) == proof["inventory_sha256"], "restored inventory digest mismatch")
+        rows = _local_prices(rows, _read(base)["tests"], proof["modules"])
     require(data["source"] == source, "timing source mismatch")
     require(data["evidence"] == pair and (pair is None or all(HEX64.fullmatch(x) for x in pair.values())),
             "box evidence mismatch")
@@ -474,7 +511,7 @@ def _report(outcome):
         error_tail(outcome.stderr, os.environ)
     lines = outcome.stdout.decode("utf-8", "replace").splitlines()
     for line in lines:
-        if line.startswith(("Part ", "Suite ", "Unmeasured:", "Calibration:", "WARNING target exceeded")):
+        if line.startswith(("Part ", "Suite ", "Unmeasured:", "Calibration:", "Local discovery:", "WARNING target exceeded")):
             print(line)
     require(not outcome.returncode and lines and lines[-1] == "TAR8_BUDGET_PASS",
             "candidate budget failed or was incomplete. Nothing pushed. Resolve the cause before retry.")

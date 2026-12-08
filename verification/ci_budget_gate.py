@@ -14,7 +14,7 @@ from pathlib import Path
 from verification import ci_scope as selector
 from verification.push_kit import commit_push_unit as kit
 from verification.push_kit.commit_push_unit import CLEANUP_SECONDS, DISCOVERY_SECONDS, error_tail, run_child
-from verification.ci_budget import BudgetError, _policy, _read, _require, calculate
+from verification.ci_budget import BudgetError, _inventory, _policy, _read, _require, calculate
 from verification.ci_budget_run import measured
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +32,92 @@ def _collect(command, env, outer_deadline):
         raise BudgetError("Discovery deadline expired. Nothing pushed. Check the environment and retry.") from None
 
 
-def discover(outer_deadline=None, scratch=None):
+def _local_push(identity, env):
+    return identity is not None and "GITHUB_ACTIONS" not in env
+
+
+def _unchanged(module, identity):
+    path = f"tests/{module}.py"
+    local = ROOT / path
+    try:
+        base = kit._committed_blob(identity["base"], path)
+        candidate = kit._committed_blob(identity["commit"], path)
+        _require(base == candidate, f"Failed test imports: {module} changed from base")
+        _require(local.is_file() and local.resolve() == local and local.read_bytes() == base,
+                 f"Failed test imports: {module} working file differs from base or is linked")
+    except (OSError, kit.Refusal) as exc:
+        raise BudgetError(f"Failed test imports: {module}: {exc}") from None
+
+
+def _restore(record, identity, restored):
+    raw = record["ids"]
+    failed = record["failed_loads"]
+    _require(failed == [n for n in raw if "loader._FailedTest" in n],
+             "Failed test imports: inconsistent discovery markers")
+    if not failed:
+        return raw
+    loaded = {selector.module_of(n) for n in raw}
+    replacements = {}
+    for marker in failed:
+        match = re.fullmatch(r"unittest\.loader\._FailedTest\.(test_[a-z0-9_]+)", marker)
+        _require(match, "Failed test imports: expected one top-level test module per failure")
+        module = match[1]
+        _require(module not in loaded and module not in replacements,
+                 f"Failed test imports: duplicate or partially loaded {module}")
+        _unchanged(module, identity)
+        replacements[module] = []
+    try:
+        inventory = kit._committed_blob(identity["base"], "verification/ci_timings.json")
+        rows = _inventory(inventory)["tests"]
+    except (kit.Refusal, BudgetError) as exc:
+        modules = ", ".join(sorted(replacements))
+        if str(exc) == "Empty timing inventory":
+            raise BudgetError(f"Failed test imports: {modules} unloadable and not in the base inventory") from None
+        raise BudgetError(f"Failed test imports: {modules} cannot use base inventory: {exc}") from None
+    for name in sorted(rows):
+        module = selector.module_of(name)
+        if module in replacements:
+            replacements[module].append(name)
+    for module, names in replacements.items():
+        _require(names, f"Failed test imports: {module} unloadable and not in the base inventory")
+    restored.update(modules=sorted(replacements), inventory_sha256=kit.sha(inventory))
+    for module, names in replacements.items():
+        print(f"Local discovery: {module} unloadable here, unchanged from base {identity['base']}, {len(names)} IDs")
+    return [name for item in raw for name in (
+        replacements[item.rsplit(".", 1)[1]] if item in failed else [item])]
+
+
+def _local_collection(record, identity, restored):
+    from verification import route
+
+    _require(record["ci_scope"] is None and record["digest"] == selector.digest(record["ids"]),
+             "Incomplete unscoped discovery")
+    raw = _restore(record, identity, restored)
+    facts = record["facts"]
+    if restored:
+        # G2 counted failed loaders under unittest. Remove only proven modules,
+        # retain every other original finding and check the filesystem again.
+        absent = facts.get("modules_without_tests")
+        _require(isinstance(absent, list), "Missing G2 collection facts")
+        remaining = [m for m in absent if m not in restored["modules"]]
+        fresh = route.collection_facts(ROOT / "tests", raw, {})
+        facts = dict(facts, modules_without_tests=remaining + fresh["modules_without_tests"])
+    for key, value in route.blocking_collection_facts(facts).items():
+        _require(value == [], "Collection guard failed: " + key)
+    kept, _ = selector.select(raw, {selector.SCOPE_ENV: "1"})
+    _require(kept, "Incomplete discovery after scope selection")
+    return raw, kept
+
+
+def _prices(candidate, identity, restored):
+    source = _inventory(candidate)
+    base = kit._committed_blob(identity["base"], "verification/ci_timings.json")
+    _require(kit.sha(base) == restored["inventory_sha256"], "Base inventory changed during discovery")
+    source["tests"] = kit._local_prices(source["tests"], _inventory(base)["tests"], restored["modules"])
+    return json.dumps(source, sort_keys=True).encode()
+
+
+def discover(outer_deadline=None, scratch=None, *, identity=None, restored=None):
     from verification import route
 
     nonce = secrets.token_hex(12)
@@ -51,6 +136,11 @@ def discover(outer_deadline=None, scratch=None):
         VERIFICATION_RUN_NONCE=nonce,
         INTEVIA_CI_SCOPE="1",
     )
+    local = _local_push(identity, env)
+    if local:
+        _require(isinstance(restored, dict) and not restored, "Expected empty local discovery evidence")
+        # Apply scope after replacing the failed loaders, including retained methods.
+        env.pop(selector.SCOPE_ENV, None)
     with tempfile.TemporaryDirectory(dir=scratch) as tmp:
         output = Path(tmp) / "collection.json"
         child = _collect(
@@ -65,6 +155,9 @@ def discover(outer_deadline=None, scratch=None):
         record = _read(output.read_bytes())
     _require(record["run_nonce"] == nonce and record["mode"] == "discover"
              and record["args"] == [route.S015_PATTERN], "Wrong collection identity")
+    if local:
+        _require(record["count"] == len(record["ids"]) and record["count"] > 0, "Incomplete discovery")
+        return _local_collection(record, identity, restored)
     if record["failed_loads"]:
         error_tail(child.stderr, env)
         raise BudgetError("Failed test imports: " + ", ".join(record["failed_loads"][:10]))
@@ -127,7 +220,7 @@ def report_zeros(count):
     print(f"Calibration: {count} printed zero(s) raised to 1000 microseconds")
 
 
-def _admission(identity, result, policy, inventory, scope_raw, collected, parts, references, args, raised, times, discovery_seconds):
+def _admission(identity, result, policy, inventory, scope_raw, collected, parts, references, args, raised, times, discovery_seconds, *, restored=None, checkout=None):
     overlap = result["ratio"]
     if times is not None and overlap is None:
         # No measured addition needed conversion. Still retain the observed overlap.
@@ -143,12 +236,13 @@ def _admission(identity, result, policy, inventory, scope_raw, collected, parts,
     if overlap is not None:
         overlap = {"count": len(overlap["controls"]), "ci_ms": overlap["ci_ms"], "local_us": overlap["local_us"]}
     return {
+        **({"restored": restored} if restored else {}),
         "discovery_seconds": discovery_seconds,
         "removed_ids": result["removed_ids"], "removed_ms_by_base_part": removed,
         "measured_ms": {n: c["charge_ms"] for n, c in result["charges"].items() if c["origin"] == "same_run_ratio"},
         "schema": "tar8.push/1", "identity": identity,
         "files": {name: hashlib.sha256(data).hexdigest() for name, data in (
-            ("policy", policy), ("inventory", inventory), ("scope", scope_raw),
+            ("policy", policy), ("inventory", checkout if restored else inventory), ("scope", scope_raw),
             ("gate", Path(__file__).read_bytes()), ("kit", Path(kit.__file__).read_bytes()))},
         "source": result["source"], "parts": parts,
         "roster": {"kept_count": len(collected), "kept_digest": selector.digest(collected)},
@@ -176,7 +270,9 @@ def main():
     matrix((ROOT / ".github/workflows/s015-verification.yml").read_text(encoding="utf-8"),
            scope["parts"])
     started = time.monotonic()
-    raw, collected = discover(deadline, str(Path(context["output"]).parent)) if context else discover()
+    restored = {}
+    raw, collected = discover(deadline, str(Path(context["output"]).parent),
+                              identity=context["identity"], restored=restored) if context else discover()
     discovery_seconds = time.monotonic() - started
     kept, placements, parts = roster(raw, collected, scope)
     policy = (HERE / "ci_budget_policy.json").read_bytes()
@@ -185,7 +281,8 @@ def main():
                              config["reference_set"]["classes"])
     if times is not None:
         report_zeros(raised)
-    inventory = (HERE / "ci_timings.json").read_bytes()
+    checkout = (HERE / "ci_timings.json").read_bytes()
+    inventory = _prices(checkout, context["identity"], restored) if restored else checkout
     result = calculate(policy, inventory, kept, placements, parts,
                        measured_us=times)
     if result["ratio"]:
@@ -195,7 +292,8 @@ def main():
     print("Unmeasured:", sum(c["origin"] == "unmeasured" for c in result["charges"].values()), "at", config["unmeasured_ms"], "ms each. Removed IDs:", result["removed_ids"])
     if context:
         decision = _admission(context["identity"], result, policy, inventory, scope_raw, collected,
-                              parts, config["reference_set"]["classes"], args, raised, times, discovery_seconds)
+                              parts, config["reference_set"]["classes"], args, raised, times, discovery_seconds,
+                              restored=restored, checkout=checkout)
         with Path(context["output"]).open("x", encoding="ascii") as stream:
             json.dump(decision, stream, sort_keys=True)
     report(result)
@@ -206,7 +304,7 @@ if __name__ == "__main__":
     try:
         main()
     # stderr is the sole human-readable budget refusal channel.
-    except (BudgetError, selector.ScopeError) as error:
+    except (BudgetError, selector.ScopeError, kit.Refusal) as error:
         error_tail(("Budget refusal: " + str(error)).encode(), os.environ)
         sys.exit(1)
     except Exception:
