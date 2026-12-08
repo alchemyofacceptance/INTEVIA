@@ -296,18 +296,21 @@ def refresh_state(base, head, ident, current, candidate):
     if ident["event"] == "workflow_dispatch":
         return None
     source = _inventory(current)
+    if candidate == current:
+        # GS permits ordinary landings between unit refreshes.
+        print(f"Unchanged timing inventory. Pricing from main base {before} "
+              f"using measurements from commit {source['source_commit']} "
+              f"run {source['source_run']} attempt {source['attempt']}.")
+        return None
     parent_line = git(base, "rev-list", "--parents", "-n", "1", before).decode().split()
     accepted = (parent_line == [before, source["source_commit"]]
                 and only_inventory(base, source["source_commit"], base, before)
                 and blob(base, source["source_commit"], TIMINGS) != current)
-    if candidate != current:
-        require(not accepted, f"Refresh already landed at {before}. Do not refresh a refresh.")
-        proposal = _inventory(candidate)
-        require(proposal["source_commit"] == before and only_inventory(base, before, head, after),
-                f"Refresh pending for {before}. Submit its inventory alone as a direct child, then rebase.")
-        return proposal
-    require(accepted, f"Refresh pending for {before}. Land verification/ci_timings.json for this main, then rebase.")
-    return None
+    require(not accepted, f"Refresh already landed at {before}. Do not refresh a refresh.")
+    proposal = _inventory(candidate)
+    require(proposal["source_commit"] == before and only_inventory(base, before, head, after),
+            f"Invalid refresh for {before}. Submit its inventory alone as a direct child of that source.")
+    return proposal
 
 
 def verify_refresh(record, proposal):
