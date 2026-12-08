@@ -319,7 +319,9 @@ class MigrationReversibilityTests(TransactionTestCase):
         state it had, at offset zero, and production's startup refuses it at head, at each of the two stops and
         when restored. At 0112 the personal colour column must exist, disappear at its
         own inverse and return on reapply. The 0111 CARE protections must survive that edge.
-        AC11 observes the account, severance recorder and CARE catalogue on the 0113 round trip."""
+        AC11 observes the account, severance recorder and CARE catalogue on the 0113 round trip.
+        U4C-D101: the reversible package catalogue binds the two EO limits to their rule evidence.
+        U4C-E03: both prospective insert guards leave and return with the catalogue."""
         executor = MigrationExecutor(connection)
         graph = executor.loader.graph
         received = tuple(graph.leaf_nodes())
@@ -465,7 +467,79 @@ class MigrationReversibilityTests(TransactionTestCase):
         circle_parent = []  # Observe the 0106 -> 0105 edge on the same descent.
         records = import_module("core.migrations.0106_circle_vacancy_records")
 
+        quota_key = ("core", "0147_application_reason_quota")
+        quota_parent = []
+        quota_signature = "public.se_package_limits(uuid,integer,text,text,jsonb)"
+
+        def reason_guards():
+            with connection.cursor() as cursor:
+                cursor.execute("""
+                    SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+                                    WHERE attrelid = 'public.core_loapplicationsettingsversion'::regclass
+                                      AND attname = 'directory_listed' AND attnotnull AND atthasdef AND NOT attisdropped),
+                           to_regprocedure('public.s3_guard_application_reason()') IS NOT NULL,
+                           to_regprocedure('public.s3fu_guard_written_question()') IS NOT NULL,
+                           (SELECT count(*) FROM pg_catalog.pg_trigger t
+                             WHERE NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgtype = 7
+                               AND ((t.tgrelid = 'public.core_application'::regclass
+                                     AND t.tgname = 's3_10_application_reason'
+                                     AND t.tgfoid = to_regprocedure('public.s3_guard_application_reason()'))
+                                 OR (t.tgrelid = 'public.core_livingorganismevent'::regclass
+                                     AND t.tgname = 's3fu_11_written_question'
+                                     AND t.tgfoid = to_regprocedure('public.s3fu_guard_written_question()'))))
+                """)
+                return cursor.fetchone()
+
+        def quota_observation():
+            with connection.cursor() as cursor:
+                cursor.execute("""
+                    SELECT r.code, public.se_entitlement_limits_valid(r.body->'limits'),
+                           public.se_entitlement_limits_valid(q.limits),
+                           (q.limits - 'application_reason_length') = (r.body->'limits'),
+                           (q.limits->'application_reason_length')::text,
+                           public.se_entitlement_limits_valid(q.limits ||
+                               '{"application_reason_length":{"kind":"LIMIT","value":998}}'::jsonb),
+                           public.se_entitlement_limits_valid(q.limits || '{"unknown":{"kind":"NOT_SET"}}'::jsonb),
+                           public.se_package_limits(r.rule_uuid, r.version + 1, r.code,
+                               r.authority_reference, r.body) IS NULL,
+                           public.se_package_limits(r.rule_uuid, r.version, r.code,
+                               r.authority_reference, r.body - 'limits') IS NULL
+                      FROM public.core_governedrule r
+                      CROSS JOIN LATERAL (SELECT public.se_package_limits(
+                          r.rule_uuid, r.version, r.code, r.authority_reference, r.body) AS limits) q
+                     WHERE r.code IN ('BETA_COMPLIMENTARY_ACCESS','FREE_TIER')
+                     ORDER BY r.code
+                """)
+                return cursor.fetchall()
+
+        if quota_key in ledger_before:
+            import json
+
+            quota = import_module("core.migrations.0147_application_reason_quota")
+            original_se = import_module("core.migrations.0046_se_entitlement_foundation")
+            quota_before = quota_observation()
+            self.assertEqual(reason_guards(), (True, True, True, 2), "Require the listing column and both enabled insert guards at head.")
+            with connection.cursor() as cursor:
+                cursor.execute("""SELECT rule_uuid::text, version, code, authority_reference, body::text
+                                  FROM public.core_governedrule WHERE code IN ('FREE_TIER','BETA_COMPLIMENTARY_ACCESS')
+                                  ORDER BY rule_uuid""")
+                evidence = [(u, v, c, a, json.loads(b)) for u, v, c, a, b in cursor.fetchall()]
+            for partial in (evidence[:1], evidence[1:]):
+                with self.assertRaisesRegex(RuntimeError, "requires both exact platform packages",
+                                            msg="A missing package must stop installation before any change."):
+                    quota._require_packages(partial)
+
         def observe_clock(undone_so_far):
+            if (not quota_parent and quota_key in undone_so_far
+                    and ("core", "0146_special_circle_opening") not in undone_so_far):
+                with connection.cursor() as cursor:
+                    cursor.execute("""SELECT to_regprocedure(%s) IS NULL, p.prosrc,
+                                      (SELECT prosrc FROM pg_catalog.pg_proc
+                                       WHERE oid='public.s015_entitlement_limit(uuid,text,timestamptz)'::regprocedure)
+                                      FROM pg_catalog.pg_proc p
+                                      WHERE p.oid='public.se_entitlement_limits_valid(jsonb)'::regprocedure""",
+                                   [quota_signature])
+                    quota_parent.append((*cursor.fetchone(), reason_guards()))
             if not account_parent and account_key in undone_so_far and appearance_key not in undone_so_far:
                 inventory = care_edge(care)
                 account_parent.append((inventory, account_edge(care, inventory)))
@@ -526,6 +600,25 @@ class MigrationReversibilityTests(TransactionTestCase):
         if not not_undone and MOVING_PART in undone and CLOCK in undone:
             clock_stops["below"] = clock_observation()   # CLK-08's second stop: below the clock, no face at all
         failed_again = restore_failure(not_undone, restore())
+
+        if quota_key in undone:
+            with self.subTest(claim="U4C-D101", point="0146"):
+                self.assertEqual(quota_parent, [(True, original_se._LIMITS_VALID_BODY, quota.limit_before,
+                                                (False, False, False, 0))],
+                                 "0146 must have its original quota validator and no reason catalogue.")
+            if not failed_again:
+                with self.subTest(claim="U4C-D101", point="0147"):
+                    self.assertEqual(reason_guards(), (True, True, True, 2), "Restore the listing column and both insert guards at head.")
+                    restored_quota = quota_observation()
+                    self.assertEqual(restored_quota, quota_before, "Reapplying must restore the same package evidence.")
+                    actual = [(code, prior, valid, same, json.loads(limit) if limit else None, *rest)
+                              for code, prior, valid, same, limit, *rest in restored_quota]
+                    self.assertEqual(actual, [
+                        ("BETA_COMPLIMENTARY_ACCESS", True, True, True, {"kind": "LIMIT", "value": 9999},
+                         False, False, True, True),
+                        ("FREE_TIER", True, True, True, {"kind": "LIMIT", "value": 999},
+                         False, False, True, True),
+                    ], "Only the two evidenced packages may supply their exact reason limits.")
 
         # Judge the inverse before reporting any dependent reapply failure.
         if account_key in undone:

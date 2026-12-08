@@ -178,6 +178,183 @@ class CQSettingsAuthorityTests(TransactionTestCase):
             [v["act_uuid"] for v in cq.settings_history(**scope)], [original, accepted]
         )
 
+    def test_application_switch_versions(self):
+        """U4C-F01. Only current choices take effect once and shared links require their own key and audience."""
+        from core.organism_contract import OrganismAction
+        from src.intevia.services import organism_application_service as gateway
+        from src.intevia.services.organism_authority import S015AuthorityDenied
+
+        defaults = gateway._settings_fields({}, None, None)
+        self.assertEqual((defaults["applications_open"], defaults["directory_listed"]), (False, False),
+                         "Before a conscious choice both switches must be off.")
+        lo, owner = fixtures.ordinary_birth(offering_choice="FREE")
+        member = fixtures.add_member(lo)
+        service = gateway.OrganismApplicationService(authority=boards.authority(), clock=support.database_now)
+        action = OrganismAction.EFFECT_APPLICATION_SETTINGS
+        versions = models.LOApplicationSettingsVersion.objects.filter(living_organism=lo, entitlement_choice=None)
+
+        def current():
+            return gateway._effective_gateway_version(connection.alias, lo, action, support.database_now())
+
+        def args(actor):
+            at = support.database_now()
+            return dict(credential=actor.credential, living_organism_id=lo.organism_id, action=action,
+                        occurred_at=at, effective_at=at, request_reference=uuid4().hex, idempotency_key=uuid4().hex)
+
+        def proposed(base, opened, listed, actor=owner):
+            return gateway.GatewayDraftCommand(**args(actor), fields=dict(
+                applications_open=opened, directory_listed=listed, expected_settings_uuid=str(base.version_uuid)))
+
+        def confirm(version, opened, listed):
+            return gateway.EffectGatewayVersionCommand(**args(owner), version_uuid=version.version_uuid,
+                                                       settings_choices=(opened, listed))
+
+        from src.intevia.services.organism_application_reads import OrganismApplicationReader
+
+        reader = OrganismApplicationReader(authority=boards.authority(), clock=support.database_now)
+        visitor = support.register_test_learner(username="visitor-" + uuid4().hex)
+        link = reader.application_link(lo.organism_id, owner)
+        self.assertTrue(link, "An open unlisted organisation must have a shareable link.")
+        from django.conf import settings
+        from django.core.signing import Signer
+
+        link_key = settings.APPLICATION_LINK_SIGNING_KEY
+        expected = Signer(key=link_key, fallback_keys=(), salt="intevia.application.shared." + str(lo.organism_id))
+        self.assertTrue(link == expected.sign(str(lo.organism_id)),
+                        "Only the Apply key with this organisation's shared-link salt may sign the link.")
+        with self.settings(SECRET_KEY="test-site-rotation", SECRET_KEY_FALLBACKS=[]):
+            self.assertIsNotNone(reader.read_apply_target(link, visitor),
+                                 "Site key rotation must leave shared Apply links intact.")
+        with self.settings(APPLICATION_LINK_SIGNING_KEY="test-apply-rotation", SECRET_KEY_FALLBACKS=[link_key]):
+            self.assertIsNone(reader.read_apply_target(link, visitor),
+                              "A retired Apply key cannot regain authority through the site fallback list.")
+        with self.settings(APPLICATION_LINK_SIGNING_KEY=""):
+            with self.assertLogs(reader.__module__, level="WARNING") as missing:
+                with self.assertRaisesRegex(gateway.S015ApplicationRefused, "APPLICATION_LINK_SIGNING_KEY",
+                                            msg="Missing Apply configuration must refuse issuance with its cause."):
+                    reader.application_link(lo.organism_id, owner)
+                self.assertIsNone(reader.read_apply_target(link, visitor),
+                                  "An unconfigured link must reveal nothing to the applicant.")
+            self.assertEqual([record.getMessage() for record in missing.records],
+                             ["Apply link refused. APPLICATION_LINK_SIGNING_KEY is not configured."] * 2,
+                             "Both missing-key refusals must identify the setting without disclosing a value.")
+        with self.assertRaises(gateway.S015ApplicationRefused, msg="A visitor cannot read private route causes."):
+            reader.read_application_availability(lo.organism_id, visitor)
+        self.assertEqual(reader.read_application_availability(lo.organism_id, owner), "READY",
+                         "An open manual route with a usable sole Coordinator can accept applications.")
+        with self.assertRaises(gateway.S015ApplicationRefused, msg="A visitor cannot issue the link."):
+            reader.application_link(lo.organism_id, visitor)
+        self.assertIsNone(reader.read_apply_target(link + "x", visitor), "A changed link must disclose nothing.")
+        own = reader.read_apply_target(link, owner)
+        self.assertIsNotNone(own, "An open unlisted route must honour its shared link.")
+        self.assertEqual(own.state, "MEMBER",
+                         "The link must not offer a second membership.")
+        name = gateway.FormationLONameSource().name_for(lo)
+
+        def visible():
+            return [item for item in reader.read_application_directory(visitor).items if item.name == name]
+
+        self.assertEqual(visible(), [], "An unlisted opening cannot disclose a name in the directory.")
+        first = current()
+        self.assertEqual((first.applications_open, first.directory_listed), (True, False),
+                         "Explicit opening at founding must never infer listing.")
+        with self.assertRaises(S015AuthorityDenied, msg="Membership alone cannot draft a directory change."):
+            service.save_gateway_draft(proposed(first, True, True, member))
+        with self.assertLogs(gateway.__name__, level="WARNING") as warnings:
+            with self.assertRaisesRegex(gateway.S015ApplicationRefused, "both choices",
+                                        msg="A truthy string must never publish an organisation."):
+                service.save_gateway_draft(proposed(first, True, "False"))
+        self.assertEqual([(r.levelname, r.getMessage()) for r in warnings.records],
+                         [("WARNING", "Application settings refused. " + gateway._SETTINGS_INVALID)],
+                         "Log exactly the fixed cause without the submitted choice or identifiers.")
+        request = proposed(first, False, True)
+        draft = service.save_gateway_draft(request)
+        with self.assertRaises(IntegrityError, msg="An incomplete version cannot carry listing consent.") as invalid:
+            with transaction.atomic():
+                versions.filter(pk=draft.pk).update(applications_open=None)
+        self.assertEqual(invalid.exception.__cause__.diag.constraint_name, "application_listing_requires_open_or_closed_choice_ck",
+                         "The settings partition must reject the raw write.")
+        count = versions.count()
+        retry = service.save_gateway_draft(request)
+        self.assertTrue(getattr(retry, "located", False), "Return the earlier draft location on retry.")
+        self.assertEqual(versions.count(), count,
+                         "Retry must locate the same draft without saving a second version.")
+        self.assertEqual(current().pk, first.pk, "A saved draft must not change either effective choice.")
+        with self.assertRaisesRegex(gateway.S015ApplicationRefused, "choices have changed",
+                                    msg="An effect must match the reviewed pair."):
+            service.effect_gateway_version(confirm(draft, True, True))
+        with self.assertRaisesRegex(gateway.S015ApplicationRefused, "choices have changed",
+                                    msg="An older caller cannot confirm publication without a review."):
+            service.effect_gateway_version(gateway.EffectGatewayVersionCommand(
+                **args(owner), version_uuid=draft.version_uuid))
+        other = service.save_gateway_draft(proposed(first, True, True))
+        effect = confirm(draft, False, True)
+        saved = service.effect_gateway_version(effect)
+        again = service.effect_gateway_version(effect)
+        with self.assertRaisesRegex(gateway.S015CommandReplayMismatch, "different request",
+                                    msg="The receipt key cannot be reused for different choices."):
+            service.effect_gateway_version(replace(effect, settings_choices=(False, False)))
+        closed = current()
+        self.assertEqual((closed.pk, closed.supersedes_id, closed.applications_open, closed.directory_listed),
+                         (draft.pk, first.pk, False, True), "Closing must preserve an independent listing choice.")
+        self.assertEqual((saved.version_uuid, again.version_uuid, models.LivingOrganismEvent.objects.filter(
+            living_organism=lo, action=action.value, evidence_reference="application-settings-version:" +
+            str(draft.version_uuid)).count()), (draft.version_uuid, draft.version_uuid, 1),
+            "An effect retry must serve one receipt and append no second event.")
+        with self.assertRaisesRegex(gateway.S015ApplicationRefused, "version or choices",
+                                    msg="A stale settings page cannot silently overwrite a newer version."):
+            service.save_gateway_draft(proposed(first, False, False))
+        with self.assertRaisesRegex(gateway.S015ApplicationRefused, "version or choices",
+                                    msg="A competing draft cannot supersede the wrong version."):
+            try:
+                service.effect_gateway_version(confirm(other, True, True))
+            except IntegrityError:
+                self.fail("Explain the stale predecessor before the database rejects the effect.")
+        self.assertIsNone(reader.read_apply_target(link, visitor), "An old link cannot open a closed route.")
+        self.assertIsNone(reader.application_link(lo.organism_id, owner), "Do not issue new links while closed.")
+        self.assertEqual(reader.read_application_availability(lo.organism_id, owner), "CLOSED",
+                         "A deliberate closure must be distinguishable from a lack of decision capacity.")
+        self.assertEqual(visible(), [], "Retained listing consent cannot override closure.")
+        for opened, listed in ((True, True), (True, False), (False, False)):
+            previous = current()
+            version = service.save_gateway_draft(proposed(previous, opened, listed))
+            service.effect_gateway_version(confirm(version, opened, listed))
+            active = current()
+            self.assertEqual((active.supersedes_id, active.applications_open, active.directory_listed),
+                             (previous.pk, opened, listed), "Record each pair on its own successor.")
+            if opened and listed:
+                entries = visible()
+                self.assertEqual(len(entries), 1, "One effective opening must give exactly one name.")
+                selection = entries[0].selection
+                with transaction.atomic():
+                    user = owner.credential
+                    type(user).objects.filter(pk=user.pk).update(is_active=False)
+                    self.assertEqual(visible(), [], "A listed choice must not expose an unavailable organisation.")
+                    transaction.set_rollback(True)
+                self.assertEqual(set(entries[0].__slots__), {"name", "selection"},
+                                 "A directory entry may offer only the name and its action.")
+                direct = reader.read_apply_target(link, visitor)
+                self.assertIsNotNone(direct, "Reopening must restore the same shared link.")
+                self.assertEqual((direct.name, direct.state, direct.organism_id), (name, "READY", lo.organism_id),
+                                 "The signed link must resolve only its own open organisation.")
+                self.assertEqual((direct.question_version_uuid, direct.question, direct.maximum),
+                                 (models.LOApplicationQuestionVersion.objects.get(living_organism=lo).version_uuid,
+                                  "Why join?", 999),
+                                 "Use this organisation's effective question and Free allowance.")
+                self.assertEqual(reader.read_apply_target(selection, visitor), direct,
+                                 "Both permitted entrances must resolve the same question.")
+                self.assertIsNone(reader.read_apply_target(selection, owner),
+                                  "An account-bound selection cannot be passed on as a shared link.")
+            elif opened:
+                self.assertEqual(visible(), [], "Delisting must immediately remove the name.")
+                self.assertIsNone(reader.read_apply_target(selection, visitor),
+                                  "A saved directory selection must not survive delisting.")
+                self.assertEqual(reader.read_apply_target(link, visitor), direct,
+                                 "Delisting alone must preserve the shared Apply route.")
+        closed.refresh_from_db()
+        self.assertEqual((closed.applications_open, closed.directory_listed), (False, True),
+                         "Later choices must preserve the historical version.")
+
     def test_03_office_route_obeys_voting_state(self):
         """DISC4-03. Bootstrap, below three, third member, voted switch-off, restart, outsider and the exact below-three motion."""
         from core.organism_contract import OrganismAction
@@ -233,11 +410,33 @@ class CQSettingsAuthorityTests(TransactionTestCase):
         relaxed_question = governed | {"require_cq_to_change_application_question": False}
         downgrade = draft(config, relaxed_question)
         carried_false = draft(config, governed)
+        settings = OrganismAction.EFFECT_APPLICATION_SETTINGS
+        previous = gateway._effective_gateway_version(connection.alias, lo, settings, support.database_now())
+        switches = dict(applications_open=False, directory_listed=True,
+                        expected_settings_uuid=str(previous.version_uuid))
+        pending = draft(settings, switches)
         first = self.configure(scope, {"enabled": True})
         boundary(first, True)
+        from src.intevia.services.organism_application_reads import OrganismApplicationReader
+
+        reader = OrganismApplicationReader(authority=authority, clock=support.database_now)
+        link = reader.application_link(lo.organism_id, owner)
+        self.assertIsNotNone(reader.read_apply_target(link, owner),
+                             "Voting with a sole qualified officer must preserve the application route.")
         check_refusal("C_CHANGE_SELF_AUTHORISING", effect, config, downgrade)
         check_refusal("C_ROUTE_IS_CQ", effect, config, carried_false)
         check_refusal("C_ROUTE_IS_CQ", draft, question, prompt)
+        for operation, command in (
+            (service.save_gateway_draft, gateway.GatewayDraftCommand(**gateway_args(settings), fields=switches)),
+            (service.effect_gateway_version, gateway.EffectGatewayVersionCommand(
+                **gateway_args(settings), version_uuid=pending.version_uuid, settings_choices=(False, True))),
+        ):
+            with self.assertRaises(S015AuthorityDenied, msg="A settings vote cannot be bypassed.") as blocked:
+                operation(command)
+            self.assertEqual(blocked.exception.refusal_code.value, "C_ROUTE_IS_CQ",
+                             "The current approval rule must govern drafts and effects.")
+        self.assertEqual(gateway._effective_gateway_version(connection.alias, lo, settings, support.database_now()).pk,
+                         previous.pk, "A refused office change must preserve both settings.")
         policy = models.OrganismEntitlementPolicyText.objects.latest("policy_version")
         se = entitlements.OrganismEntitlementService(authority=authority, clock=support.database_now)
         check_refusal("SE_OPT_IN_NEEDS_CQ", se.activate_beta, entitlements.EntitlementElectionCommand(

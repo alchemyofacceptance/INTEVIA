@@ -425,7 +425,11 @@ def admit_member(owner, founder, applicant):
     service = gateway.OrganismApplicationService(
         authority=S015Authority(provider=ProductionApplicationAuthorityProvider()), clock=database_now)
     result = service.submit_application(gateway.SubmitApplicationCommand(
-        **command_fields(applicant), living_organism_id=owner.organism_id, answer="I would like to join."))
+        **command_fields(applicant), living_organism_id=owner.organism_id, question_version_uuid=(
+            models.LOApplicationQuestionVersion.objects.get(living_organism=owner).version_uuid),
+        answer=("I would like to help the organisation welcome new members, organise meetings and "
+                    "keep an accurate record of our decisions. I can also help the team plan activities "
+                    "and check that volunteers have the support they need.")))
     service.claim_application(gateway.ClaimApplicationCommand(
         **command_fields(founder), application_uuid=result.application_uuid))
     service.decide_application(gateway.DecideApplicationCommand(

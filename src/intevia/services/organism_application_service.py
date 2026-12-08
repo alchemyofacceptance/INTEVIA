@@ -26,13 +26,15 @@ discussion welcome collaborator interfaces.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass, field, replace
+from unicodedata import normalize
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Callable, Protocol
 from uuid import UUID, uuid4
 
 from django.contrib.auth.models import User
-from django.db import IntegrityError, connections
+from django.db import DatabaseError, IntegrityError, InterfaceError, OperationalError, connections
 
 from core.models import (
     Application, ApplicationDecision, ApplicationDecisionEffect, ApplicationEngagement,
@@ -341,6 +343,7 @@ class SubmitApplicationCommand:
     received_at: datetime | None = field(default=None, kw_only=True)
     predecessor_reference: UUID | None = None
     answer: str = ""
+    question_version_uuid: UUID | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -406,6 +409,7 @@ class EffectGatewayVersionCommand:
     occurred_at: datetime
     effective_at: datetime
     received_at: datetime | None = field(default=None, kw_only=True)
+    settings_choices: tuple[bool, bool] | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -664,6 +668,58 @@ def applicant_eligible(
     return latest is not None and latest.resulting_state == Identity.AccessState.ACTIVE
 
 
+_SETTINGS_CHANGED = (
+    "We could not change these application settings. The version or choices have changed. "
+    "This request made no change. Review the latest settings with an Organisation Coordinator and try again."
+)
+_SETTINGS_INVALID = (
+    "We could not save these application settings. We need both choices for a manual application route. "
+    "This request made no change. Ask an Organisation Coordinator to check both choices and try again."
+)
+
+
+def _settings_refusal(reason):
+    logging.getLogger(__name__).warning("Application settings refused. %s", reason)
+    return S015ApplicationRefused(reason)
+
+
+def _settings_fields(fields, current, draft):
+    values = dict(fields)
+    if "directory_listed" in values or "expected_settings_uuid" in values:
+        if (draft is not None or set(values) != {"applications_open", "directory_listed", "expected_settings_uuid"}
+                or type(values["applications_open"]) is not bool or type(values["directory_listed"]) is not bool):
+            raise _settings_refusal(_SETTINGS_INVALID)
+        expected = values.pop("expected_settings_uuid")
+        if expected != (str(current.version_uuid) if current else None):
+            raise _settings_refusal(_SETTINGS_CHANGED)
+        if current and (current.automatic_acceptance is not False or current.processing_responsibility != "LO"):
+            raise _settings_refusal(_SETTINGS_INVALID)
+        return dict(values, automatic_acceptance=False, processing_responsibility="LO")
+    # Older founding and fixture commands make no directory election.
+    if "applications_open" in values and type(values["applications_open"]) is not bool:
+        raise _settings_refusal(_SETTINGS_INVALID)
+    if draft is not None:
+        if draft.supersedes_id != (current.pk if current else None) or draft.directory_listed:
+            raise _settings_refusal(_SETTINGS_CHANGED)
+    else:
+        values.setdefault("applications_open", current.applications_open if current else False)
+        values["directory_listed"] = current.directory_listed if current else False
+    return values
+
+
+def _confirm_settings(version, current, choices):
+    if version.supersedes_id != (current.pk if current else None):
+        raise _settings_refusal(_SETTINGS_CHANGED)
+    if choices is None:
+        if version.directory_listed or (current and current.directory_listed):
+            raise _settings_refusal(_SETTINGS_CHANGED)
+        return
+    if (choices != (version.applications_open, version.directory_listed)
+            or version.automatic_acceptance is not False or version.processing_responsibility != "LO"
+            or (current and (current.automatic_acceptance is not False or current.processing_responsibility != "LO"))):
+        raise _settings_refusal(_SETTINGS_CHANGED)
+
+
 _VERSION_KINDS = {
     OrganismAction.EFFECT_APPLICATION_SETTINGS: (LOApplicationSettingsVersion, "application-settings-version:"),
     OrganismAction.EFFECT_APPLICATION_QUESTION: (LOApplicationQuestionVersion, "application-question-version:"),
@@ -746,39 +802,89 @@ def _engagement_settings_basis(
     )
 
 
-def _validate_gateway_answer(question: LOApplicationQuestionVersion, answer: str) -> None:
-    """Check an applicant's answer against the effective question's format.
+# SQL counterparts in 0147_application_reason_quota: REASON_MINIMUM and REASON_CEILING.
+_REASON_MINIMUM = 180
+_REASON_CEILING = 9999
+_REASON_UNAVAILABLE = (
+    "We could not check the organisation’s limit for your reason. No application was sent. "
+    "Try again later. If this continues, ask an Organisation Coordinator for help."
+)
+_QUESTION_CHANGED = (
+    "We could not send your application because the question could not be confirmed. "
+    "No application was sent. Open the application again and check the question. "
+    "If this continues, ask an Organisation Coordinator for help."
+)
 
-    SHORT_ANSWER and LONG_ANSWER need text that is not blank, at most 255
-    and 4096 characters once stripped; YES_NO needs YES or NO; MULTIPLE_CHOICE
-    needs one of the question's options. SCALE_COMPLEX needs an integer
-    written plainly (as str(int) would write it) within the bounds of the
-    question's options, which must be at least two values that convert to
-    integers. Any other format fails. Raises S015ApplicationRefused for an
-    answer that is not a string or does not meet its format.
+
+def _reason_command(command):
+    if type(command) is not SubmitApplicationCommand:
+        raise TypeError("application entry requires SubmitApplicationCommand")
+    text = command.answer
+    if type(text) is not str or "\x00" in text or any(0xD800 <= ord(c) <= 0xDFFF for c in text):
+        raise S015ApplicationRefused(
+            "We could not send your application because the reason contains invalid text. "
+            "No application was sent. Enter your reason again. If this continues, "
+            "ask an Organisation Coordinator for help."
+        )
+    if command.question_version_uuid is None:
+        # Only for a request staged before P1d-2. No current caller uses this path.
+        # Preserve the original bytes for receipt replay. A fresh act requires the pin.
+        return command
+    if type(command.question_version_uuid) is not UUID:
+        raise S015ApplicationRefused(_QUESTION_CHANGED)
+    return replace(command, answer=normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n")).strip())
+
+
+def _reason_maximum(alias, organism_uuid, at):
+    try:
+        with connections[alias].cursor() as cursor:
+            cursor.execute(
+                "SELECT kind, value FROM public.s015_entitlement_limit(%s, 'application_reason_length', %s)",
+                [organism_uuid, at],
+            )
+            rows = cursor.fetchall()
+    except (DatabaseError, InterfaceError) as exc:
+        if isinstance(exc, OperationalError) and getattr(exc.__cause__, "sqlstate", None) in {
+            "40P01", "40001", "55P03",
+        }:
+            raise
+        raise S015ApplicationRefused(_REASON_UNAVAILABLE) from None
+    if len(rows) != 1:
+        raise S015ApplicationRefused(_REASON_UNAVAILABLE)
+    kind, maximum = rows[0]
+    if kind != "LIMIT" or type(maximum) is not int or not _REASON_MINIMUM <= maximum <= _REASON_CEILING:
+        raise S015ApplicationRefused(_REASON_UNAVAILABLE)
+    return maximum
+
+
+def _validate_gateway_answer(question, command, organism, alias, at):
+    """Require the current organisation question and a canonical written reason.
+
+    On a fresh act the pin must match a non-blank long-answer question
+    without options. Count Unicode code points after _reason_command has
+    folded line endings to LF, normalised to NFC and trimmed both ends.
+    Apply the inclusive minimum and this organisation's limit at the
+    gateway time. Refuse an unconfirmed question, unavailable package or
+    wrong length. Retryable database conflicts propagate.
     """
-    if type(answer) is not str:
-        raise S015ApplicationRefused("application answer is invalid")
-    kind = question.answer_format
-    if kind == "SHORT_ANSWER":
-        valid = 0 < len(answer.strip()) <= 255
-    elif kind == "LONG_ANSWER":
-        valid = 0 < len(answer.strip()) <= 4096
-    elif kind == "YES_NO":
-        valid = answer in ("YES", "NO")
-    elif kind == "MULTIPLE_CHOICE":
-        valid = isinstance(question.options, list) and answer in question.options
-    elif kind == "SCALE_COMPLEX":
-        try:
-            scale = int(answer)
-            bounds = [int(option) for option in question.options]
-            valid = str(scale) == answer and len(bounds) >= 2 and min(bounds) <= scale <= max(bounds)
-        except (ValueError, TypeError):
-            valid = False
+    if (command.question_version_uuid is None or question.version_uuid != command.question_version_uuid
+            or question.living_organism_id != organism.pk or question.answer_format != "LONG_ANSWER"
+            or not question.question_text.strip() or question.options not in (None, [])):
+        raise S015ApplicationRefused(_QUESTION_CHANGED)
+    maximum = _reason_maximum(alias, organism.organism_id, at)
+    length = len(command.answer)
+    if length < _REASON_MINIMUM:
+        missing = _REASON_MINIMUM - length
+        correction = f"Add {missing} more character{'s' if missing != 1 else ''} to reach {_REASON_MINIMUM}."
+    elif length > maximum:
+        correction = f"Shorten your reason to {maximum:,} characters or fewer."
     else:
-        valid = False
-    if not valid:
-        raise S015ApplicationRefused("application answer is invalid for the effective question")
+        return
+    raise S015ApplicationRefused(
+        f"We could not send your application because of the length of your reason. "
+        f"No application was sent. {correction} Then send it again. "
+        "If you need help, ask an Organisation Coordinator."
+    )
 
 
 def gateway_version_status(database_alias: str, version, at: datetime) -> str:
@@ -819,9 +925,8 @@ def _gateway_version_complete(version) -> bool:
 
     Settings: not an entitlement election, applications_open and
     automatic_acceptance chosen, and processing_responsibility LO or
-    APPLICATION_CIRCLE. Question: non-blank question_text, a known
-    answer_format, and two to seven options for MULTIPLE_CHOICE or
-    SCALE_COMPLEX, none otherwise; option values are not checked here.
+    APPLICATION_CIRCLE. A question needs non-blank text, LONG_ANSWER
+    and no options. Drafts can still be edited before activation.
     Governance configuration: the four CQ choices made. The GOVERNANCE
     choice is checked separately when the version is put into effect.
     """
@@ -830,11 +935,8 @@ def _gateway_version_complete(version) -> bool:
                 and version.applications_open is not None and version.automatic_acceptance is not None
                 and version.processing_responsibility in ("LO", "APPLICATION_CIRCLE"))
     if isinstance(version, LOApplicationQuestionVersion):
-        options = version.options
-        return (bool(version.question_text.strip()) and
-                version.answer_format in ("SHORT_ANSWER", "LONG_ANSWER", "YES_NO", "MULTIPLE_CHOICE", "SCALE_COMPLEX")
-                and (isinstance(options, list) and 2 <= len(options) <= 7
-                     if version.answer_format in ("MULTIPLE_CHOICE", "SCALE_COMPLEX") else options in (None, [])))
+        return (bool(version.question_text.strip()) and version.answer_format == "LONG_ANSWER"
+                and version.options in (None, []))
     return all(getattr(version, field) is not None for field in (
         "cq_active", "inherit_portal_cq_settings", "require_cq_to_change_lo_settings",
         "require_cq_to_change_application_question",
@@ -1455,7 +1557,8 @@ class OrganismApplicationService:
                 request_reference=request_reference, idempotency_key=idempotency_key,
                 occurred_at=occurred_at, target=target,
                 command={"effective_at": effective_at, "received_at": received_at,
-                         "fields": getattr(command, "fields", None)},
+                         "fields": ({"settings_choices": list(command.settings_choices)}
+                                    if command.settings_choices is not None else None)},
             )
             replay = self._receipt_or_none(
                 actor=actor,
@@ -1557,15 +1660,23 @@ class OrganismApplicationService:
                 command={"effective_at": effective_at, "received_at": received_at,
                          "fields": getattr(command, "fields", None)},
             )
-        decision = self._authority.qualify(_authority_request(
-            database_alias=self._alias, actor=actor, actor_membership=membership,
-            actor_role_head_refs=role_refs, action=action, request_reference=request_reference,
-            idempotency_key=idempotency_key, received_at=received_at,
-            target_fingerprint=authority_target_fingerprint(authority_target),
-            effective_at=effective_at, target=authority_target,
-            living_organism_id=organism_uuid, version_uuid=command.version_uuid,
-            version_kind="DRAFT" if create_head else "EFFECT",
-        ))
+        try:
+            decision = self._authority.qualify(_authority_request(
+                database_alias=self._alias, actor=actor, actor_membership=membership,
+                actor_role_head_refs=role_refs, action=action, request_reference=request_reference,
+                idempotency_key=idempotency_key, received_at=received_at,
+                target_fingerprint=authority_target_fingerprint(authority_target),
+                effective_at=effective_at, target=authority_target,
+                living_organism_id=organism_uuid, version_uuid=command.version_uuid,
+                version_kind="DRAFT" if create_head else "EFFECT",
+            ))
+        except S015AuthorityDenied as exc:
+            if action is OrganismAction.EFFECT_APPLICATION_SETTINGS:
+                code = exc.disclosed_refusal_code or exc.refusal_code
+                logging.getLogger(__name__).warning(
+                    "Application settings authority refused. %s",
+                    code.value if isinstance(code, S015AuthorityRefusalCode) else "Authority denied")
+            raise
         if create_head and gateway is None:
             LOApplicationGateway.objects.using(self._alias).get_or_create(living_organism=organism)
             gateway = LOApplicationGateway.objects.using(self._alias).select_for_update().filter(
@@ -1636,8 +1747,9 @@ class OrganismApplicationService:
         GatewayDraftResult for a completed request. command.fields must be
         a dict whose keys are allowed for the version's kind, or
         S015ApplicationRefused "invalid gateway draft fields". Settings:
-        applications_open, automatic_acceptance and
-        processing_responsibility. Question: question_text, answer_format
+        legacy applications_open, automatic_acceptance and
+        processing_responsibility, or the fresh pair with its expected
+        settings UUID. The first omitted choices are closed and unlisted. Question: question_text, answer_format
         and options. Governance configuration: the four CQ choices,
         governance_enabled, coordinator_nomination_policy,
         role_suspension_enabled and suspension_tolls_term.
@@ -1672,7 +1784,8 @@ class OrganismApplicationService:
              gateway_at) = start
             model, _ = _VERSION_KINDS[command.action]
             allowed = {
-                LOApplicationSettingsVersion: {"applications_open", "automatic_acceptance", "processing_responsibility"},
+                LOApplicationSettingsVersion: {"applications_open", "automatic_acceptance", "processing_responsibility",
+                                               "directory_listed", "expected_settings_uuid"},
                 LOApplicationQuestionVersion: {"question_text", "answer_format", "options"},
                 LOGovernanceConfigurationVersion: {"cq_active", "inherit_portal_cq_settings",
                                                    "require_cq_to_change_lo_settings", "require_cq_to_change_application_question",
@@ -1688,6 +1801,9 @@ class OrganismApplicationService:
                 if gateway_version_status(self._alias, version, gateway_at) != "DRAFT":
                     raise S015ApplicationRefused("governed gateway version cannot be edited")
                 fields = dict(command.fields)
+                if model is LOApplicationSettingsVersion:
+                    current = _effective_gateway_version(self._alias, organism, command.action, gateway_at)
+                    fields = _settings_fields(fields, current, version)
                 if (
                     model is LOGovernanceConfigurationVersion
                     and "governance_enabled" not in fields
@@ -1707,6 +1823,8 @@ class OrganismApplicationService:
             else:
                 predecessor = _effective_gateway_version(self._alias, organism, command.action, gateway_at)
                 fields = dict(command.fields)
+                if model is LOApplicationSettingsVersion:
+                    fields = _settings_fields(fields, predecessor, None)
                 if model is LOApplicationQuestionVersion and (
                     "question_text" not in fields or "answer_format" not in fields
                 ):
@@ -1860,8 +1978,8 @@ class OrganismApplicationService:
         one raises the model's DoesNotExist). It is refused
         (S015ApplicationRefused) unless, at gateway_at, it is DRAFT
         ("gateway version already effective") and complete
-        (_gateway_version_complete; "S3FU gateway effect: version
-        incomplete"), and, for a governance
+        (_gateway_version_complete, with correction guidance for a
+        question), and, for a governance
         configuration, its governance_enabled is set. Not yet implemented:
         a governance configuration with cq_active true (S3-IL-CQ) and
         settings with processing_responsibility APPLICATION_CIRCLE
@@ -1906,7 +2024,19 @@ class OrganismApplicationService:
             )
             if gateway_version_status(self._alias, version, gateway_at) != "DRAFT":
                 raise S015ApplicationRefused("gateway version already effective")
+            if model is LOApplicationSettingsVersion:
+                current = _effective_gateway_version(self._alias, organism, command.action, gateway_at)
+                _confirm_settings(version, current, command.settings_choices)
             if not _gateway_version_complete(version):
+                if isinstance(version, LOApplicationQuestionVersion):
+                    logging.getLogger(__name__).warning(
+                        "Question effect refused. A written question and long answer without options are required.")
+                    raise S015ApplicationRefused(
+                        "We could not put this question into effect. Applications need one written "
+                        "reason without options. The draft is saved and nothing has changed for "
+                        "applicants. Enter the question, choose "
+                        "a long answer, remove all options and try again."
+                    )
                 raise S015ApplicationRefused("S3FU gateway effect: version incomplete")
             if isinstance(version, LOGovernanceConfigurationVersion) and version.governance_enabled is None:
                 raise S015ApplicationRefused(
@@ -2254,6 +2384,7 @@ class OrganismApplicationService:
         _require_admission_state(self._alias, entry)
         if entry not in ACTIVE_ENTRIES:
             raise IntakeAdmissionTechnicalFailure("SUBMIT_APPLICATION is not active")
+        command = _reason_command(command)
         shape = self._validate_shape(entry, command)
         actor_ref = _resolve_actor(self._alias, command.credential)
         bound = admit_request(self._alias, entry, actor_ref, shape)
@@ -2272,8 +2403,9 @@ class OrganismApplicationService:
         unknown LO raises S015ApplicationNotFound "living organism not
         found". The fingerprint (schema "s015-application-v1") covers
         the action, LO and applicant, effective_at, received_at, the
-        predecessor and the answer. A matching receipt returns its
-        replay.
+        predecessor, canonical answer and confirmed question UUID.
+        Only a pre-P1d-2 request can replay with its original answer
+        and no question key. A matching receipt returns its replay.
 
         A fresh request goes on in this order. A supplied CARE
         executor's Identity is locked and must be active and not the
@@ -2289,8 +2421,9 @@ class OrganismApplicationService:
         question in effect at gateway_at must exist, with
         applications_open true, and the LO's folded state at
         effective_at, known at gateway_at, must be ACTIVE, or "S3FU
-        gateway closed". The answer must fit the question
-        (_validate_gateway_answer). Automatic acceptance without a CARE
+        gateway closed". The pinned question must accept a written reason
+        without options. Its canonical code point count must fit the
+        minimum and the current package limit (_validate_gateway_answer). Automatic acceptance without a CARE
         executor raises not-yet-implemented S3-IL-CARE-EXEC. An open
         application (no decision, no withdrawal) by this applicant to
         this LO is refused, and a predecessor must be this applicant's
@@ -2343,7 +2476,9 @@ class OrganismApplicationService:
                 actor_identity_id=actor.identity_id, actor_access_epoch=actor.access_epoch,
                 request_reference=request_reference, idempotency_key=idempotency_key, occurred_at=occurred_at,
                 target=target, command={"effective_at": effective_at, "received_at": received_at,
-                                        "predecessor": predecessor_uuid, "answer": command.answer},
+                                        "predecessor": predecessor_uuid, "answer": command.answer,
+                                        **({} if command.question_version_uuid is None else
+                                           {"question_version_uuid": command.question_version_uuid})},
             )
             replay = self._receipt_or_none(
                 actor=actor, action=OrganismAction.SUBMIT_APPLICATION, request_reference=request_reference,
@@ -2406,7 +2541,7 @@ class OrganismApplicationService:
                 )
                 if cursor.fetchone()[0] != "ACTIVE":
                     raise S015ApplicationRefused("S3FU gateway closed")
-            _validate_gateway_answer(question, command.answer)
+            _validate_gateway_answer(question, command, organism, self._alias, gateway_at)
             if settings.automatic_acceptance is True and care is None:
                 raise S015OperationNotYetImplemented("automatic_acceptance", "S3-IL-CARE-EXEC", "CARE")
             open_application = Application.objects.using(self._alias).filter(
@@ -2421,13 +2556,21 @@ class OrganismApplicationService:
                 ).first()
                 if predecessor is None:
                     raise S015ApplicationRefused("predecessor is not an eligible withdrawn application")
-            application = Application.objects.using(self._alias).create(
-                applicant=actor, living_organism=organism, predecessor_reference=predecessor,
-                settings_version=settings, question_version=question, answer=command.answer,
-                actor=actor, enterer=actor, occurred_at=occurred_at, effective_at=effective_at,
-                received_at=received_at, authority_decision_reference=decision.authority_decision_reference,
-                authority_reference=decision.authority_reference, actor_access_epoch=actor.access_epoch,
-            )
+            try:
+                application = Application.objects.using(self._alias).create(
+                    applicant=actor, living_organism=organism, predecessor_reference=predecessor,
+                    settings_version=settings, question_version=question, answer=command.answer,
+                    actor=actor, enterer=actor, occurred_at=occurred_at, effective_at=effective_at,
+                    received_at=received_at, authority_decision_reference=decision.authority_decision_reference,
+                    authority_reference=decision.authority_reference, actor_access_epoch=actor.access_epoch,
+                )
+            except IntegrityError as exc:
+                guard = getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None)
+                if guard == "application_question_current":
+                    raise S015ApplicationRefused(_QUESTION_CHANGED) from None
+                if guard in ("application_reason_package_limit", "application_reason_canonical_length"):
+                    raise S015ApplicationRefused(_REASON_UNAVAILABLE) from None
+                raise
             application.refresh_from_db(using=self._alias)
             if predecessor is not None and not ApplicationWithdrawal.objects.using(self._alias).filter(
                 application=predecessor, effective_at__lte=effective_at,

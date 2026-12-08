@@ -30,7 +30,7 @@ class LifecycleTests(TransactionTestCase):
         self.service = commands.OrganismApplicationService(authority=self.fx.authority, clock=fixtures.database_now)
         self.setting = dict(applications_open=True, automatic_acceptance=False, processing_responsibility="LO")
         self.effect(OrganismAction.EFFECT_APPLICATION_SETTINGS, self.setting)
-        self.effect(OrganismAction.EFFECT_APPLICATION_QUESTION, dict(question_text="Why join?", answer_format="LONG_ANSWER"))
+        self.question_uuid = self.effect(OrganismAction.EFFECT_APPLICATION_QUESTION, dict(question_text="Why join?", answer_format="LONG_ANSWER"))
         self.issuer = self.identity()
         self.verifier = self.identity()
         self.until = fixtures.database_now() + timedelta(days=1)
@@ -51,6 +51,48 @@ class LifecycleTests(TransactionTestCase):
         self.service.effect_gateway_version(commands.EffectGatewayVersionCommand(
             **self.keys(self.holder), living_organism_id=self.lo.organism_id, action=action, version_uuid=draft.version_uuid))
 
+        return draft.version_uuid
+
+    def test_written_question_only(self):
+        """U4C-E01: only a written reason without options can take effect."""
+        from unittest.mock import patch
+        from django.db import IntegrityError
+
+        action = OrganismAction.EFFECT_APPLICATION_QUESTION
+        for kind, options in (("YES_NO", None), ("SHORT_ANSWER", None),
+                              ("MULTIPLE_CHOICE", ["A", "B"]), ("SCALE_COMPLEX", ["A", "B"]),
+                              ("LONG_ANSWER", ["A", "B"])):
+            with self.subTest(kind=kind):
+                draft = self.service.save_gateway_draft(commands.GatewayDraftCommand(
+                    **self.keys(self.holder), living_organism_id=self.lo.organism_id, action=action,
+                    fields=dict(question_text="Why join?", answer_format=kind, options=options)))
+                request = commands.EffectGatewayVersionCommand(
+                    **self.keys(self.holder), living_organism_id=self.lo.organism_id,
+                    action=action, version_uuid=draft.version_uuid)
+                with self.assertRaises(commands.S015ApplicationRefused,
+                                       msg="Explain how to correct the draft.") as refusal:
+                    try:
+                        self.service.effect_gateway_version(request)
+                    except IntegrityError:
+                        self.fail("The service must explain the correction before attempting to store the effect.")
+                self.assertEqual(
+                    str(refusal.exception),
+                    "We could not put this question into effect. Applications need one written "
+                    "reason without options. The draft is saved and nothing has changed for "
+                    "applicants. Enter the question, choose a long answer, remove all options and try again.",
+                    "Address the person correcting the question and explain what is unchanged.")
+                if kind == "YES_NO":
+                    with patch.object(commands, "_gateway_version_complete", return_value=True):
+                        with self.assertRaises(IntegrityError, msg="Storage must refuse a bypass.") as caught:
+                            self.service.effect_gateway_version(request)
+                    self.assertEqual(caught.exception.__cause__.diag.constraint_name, "application_question_written",
+                                     "The written-question guard must be the reason for refusal.")
+                self.assertEqual(commands.gateway_version_status(connection.alias, draft, fixtures.database_now()),
+                                 "DRAFT", "A refused question must stay a draft.")
+        current = models.LOApplicationQuestionVersion.objects.get(version_uuid=self.question_uuid)
+        self.assertEqual(commands.gateway_version_status(connection.alias, current, fixtures.database_now()),
+                         "EFFECTIVE", "The original written question must remain in effect.")
+
     def new_claim(self, *, expected_basis=None):
         applicant = fixtures.register_test_learner(username="c3-applicant-" + uuid4().hex)
         # Front-door BIRTHING eligibility is outside this unit. Only SUBMIT uses
@@ -58,7 +100,10 @@ class LifecycleTests(TransactionTestCase):
         submit = commands.OrganismApplicationService(authority=S015Authority(provider=_O24AuthorityProvider()),
                                                       clock=fixtures.database_now)
         app = submit.submit_application(commands.SubmitApplicationCommand(
-            **self.keys(applicant), living_organism_id=self.lo.organism_id, answer="Participate"))
+            **self.keys(applicant), living_organism_id=self.lo.organism_id, question_version_uuid=self.question_uuid,
+            answer=("I would like to help the organisation welcome new members, organise meetings and "
+                    "keep an accurate record of our decisions. I can also help the team plan activities "
+                    "and check that volunteers have the support they need.")))
         command = commands.ClaimApplicationCommand(**self.keys(self.holder), application_uuid=app.application_uuid)
         self.service.claim_application(command)
         if expected_basis is not None:
@@ -234,6 +279,44 @@ class LifecycleTests(TransactionTestCase):
         self.assertEqual((last.settings_basis, replacement.lifecycle_finding_id, decision.assignment_reference_id,
                           decision.responsible_coordinator_id), (original.settings_basis, finding.pk, replacement.pk, person.pk),
                          "The successor must decide on their own qualification under the original pair of governing versions.")
+
+    def test_applicant_sees_hold(self):
+        """U4C-C111: a governed hold replaces apparent progress for both audiences."""
+        from src.intevia.services.organism_application_reads import OrganismApplicationReader
+
+        reader = OrganismApplicationReader(authority=self.fx.authority, clock=fixtures.database_now)
+        app = self.claim.application
+        prior, = reader.read_my_applications(app.applicant).attempts
+        self.assertEqual(prior.status, "CLAIMED", "The claim must be actionable before the holder steps aside.")
+        self.aside()
+        row, = reader.read_my_applications(app.applicant).attempts
+        self.assertEqual((row.application_uuid, row.status, row.due_at), (app.application_uuid, "HELD", None),
+                         "An unavailable holder must not look like an actionable claim.")
+
+        queued, = reader.read_application_queue(self.lo.organism_id, self.holder).items
+        self.assertEqual((queued.application_uuid, queued.status, queued.held_by_me, queued.due_at),
+                         (app.application_uuid, "HELD", True, self.claim.completion_due_at),
+                         "The held case must preserve its holder and recorded deadline without appearing actionable.")
+
+    def test_queue_own_case(self):
+        """U4C-C202: a Coordinator's own pending case is neither work nor a processing cursor."""
+        from unittest.mock import patch
+        from src.intevia.services.organism_application_reads import OrganismApplicationReader
+
+        mine = self.claim.application
+        other = self.new_claim().application
+        # Reuse the registered applicant for the existing guarded TEST_ONLY_ADMISSION
+        # fixture. No decision is made on either application.
+        with patch.object(fixtures, "register_test_learner", return_value=mine.applicant):
+            member = self.fx._member()
+        self.fx._appoint(self.original_office.role_definition, member)
+        reader = OrganismApplicationReader(authority=self.fx.authority, clock=fixtures.database_now)
+        page = reader.read_application_queue(self.lo.organism_id, member.identity, limit=1)
+        self.assertEqual([(r.application_uuid, r.held_by_me) for r in page.items],
+                         [(other.application_uuid, False)], "Only the other person's case may occupy this page.")
+        self.assertIsNone(page.next_after, "An own case must not create a further page.")
+        with self.assertRaises(commands.S015ApplicationNotFound, msg="An own case cannot be a queue boundary."):
+            reader.read_application_queue(self.lo.organism_id, member.identity, after=mine.application_uuid)
 
     def test_no_replacement_preserves_work_and_routes_hold(self):
         self.aside()

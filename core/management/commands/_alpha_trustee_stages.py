@@ -312,7 +312,10 @@ class Journey:
             self.before_voting()
         submitted = self.command("apply-" + label, self.gateway.submit_application, gateway.SubmitApplicationCommand,
                                  label=label, living_organism_id=self.uuid,
-                                 answer="I would like to take part in the community trust.")
+                                 question_version_uuid=UUID(self.need("effect-question", "formation")["version_uuid"]),
+                                 answer=("I would like to take part in the community trust. I can help local families "
+                                         "find out about our activities, make the meeting room ready and work with "
+                                         "other volunteers to follow up on the decisions we make together."))
         application = UUID(submitted["application_uuid"])
         self.command("claim-" + label, self.gateway.claim_application, gateway.ClaimApplicationCommand,
                      application_uuid=application)
