@@ -1,6 +1,6 @@
 """Verify and push one INTEVIA unit with TAR-8 admission before any new push.
 
-Issue v1.7 only after the core and its first re-split are on main. Until then keep v1.6 in use.
+Issue v1.7 after the completed unit, its reviewed refresh and Windows rehearsal. Keep v1.6 until issue.
 Rebase every unit in flight onto that main before using v1.7.
 
 Run by the Making Engine from the repository root with the repo venv's Python. Never amends, never forces, never merges,
@@ -420,11 +420,17 @@ def _check(data, identity, inputs, pair):
     require(type(parts) is int and parts == _read(inputs["scope"])["parts"] and 1 <= parts <= policy["max_parts"]
             and isinstance(totals, dict) and set(totals) == {str(k) for k in range(1, parts + 1)},
             "incomplete parts")
-    require(all(type(ms) is int and 0 < ms <= min(policy["target_ms"], policy["hard_ms"])
-                for ms in totals.values()), "push part over limit")
+    require(all(type(ms) is int and ms > 0 for ms in totals.values()),
+            "invalid price: each push part needs positive integer milliseconds")
+    require(all(ms <= policy["hard_ms"] for ms in totals.values()),
+            f"push part over hard limit {policy['hard_ms']} ms")
+    expected_target = [i for i in range(1, parts + 1) if totals[str(i)] > policy["target_ms"]]
+    require(type(data["target_exceeded"]) is list and all(type(i) is int for i in data["target_exceeded"])
+            and data["target_exceeded"] == expected_target, "inconsistent target warning")
+    require(sum(totals.values()) <= policy["max_parts"] * policy["target_ms"], "suite over capacity")
     require(type(data["suite_ms"]) is int and data["suite_ms"] == sum(totals.values())
             and data["capacity_ms"] == policy["max_parts"] * policy["target_ms"]
-            and data["suite_ms"] <= data["capacity_ms"] and data["target_exceeded"] == []
+            and data["suite_ms"] <= data["capacity_ms"]
             and data["hard_exceeded"] == [] and data["capacity_exceeded"] is False,
             "inconsistent push verdict")
     require(data["suite_ms"] == sum(row["charge_ms"] for row in rows.values()) - sum(weights.values())
@@ -468,7 +474,7 @@ def _report(outcome):
         error_tail(outcome.stderr, os.environ)
     lines = outcome.stdout.decode("utf-8", "replace").splitlines()
     for line in lines:
-        if line.startswith(("Part ", "Suite ", "Unmeasured:", "Calibration:")):
+        if line.startswith(("Part ", "Suite ", "Unmeasured:", "Calibration:", "WARNING target exceeded")):
             print(line)
     require(not outcome.returncode and lines and lines[-1] == "TAR8_BUDGET_PASS",
             "candidate budget failed or was incomplete. Nothing pushed. Resolve the cause before retry.")

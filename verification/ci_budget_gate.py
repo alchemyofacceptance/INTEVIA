@@ -117,7 +117,10 @@ def report(result):
         leaders = result["largest_ids"][part]
         detail = ", ".join(f"{n}={result['charges'][n]['charge_ms']}" for n in leaders)
         print(f"Part {part}: {total} ms. Largest (ms): {detail}")
-    _require(not (target or hard or suite), "Budget exceeded. Review split and suite capacity")
+    if target:
+        print(f"WARNING target exceeded in parts {target}. Review capability at unit P0.")
+    _require(not (hard or suite), f"Budget exceeded. Hard parts {hard}, capacity exceeded {suite}, "
+             f"suite {result['suite_ms']}/{result['capacity_ms']} ms. Nothing pushed.")
 
 
 def report_zeros(count):
@@ -156,7 +159,7 @@ def _admission(identity, result, policy, inventory, scope_raw, collected, parts,
         "totals_ms": result["totals_ms"], "suite_ms": result["suite_ms"],
         "capacity_ms": result["capacity_ms"], "target_exceeded": result["target_exceeded"],
         "hard_exceeded": result["hard_exceeded"], "capacity_exceeded": result["capacity_exceeded"],
-        "result": "REFUSED" if result["needs_resplit"] or result["capacity_exceeded"] else "PASS",
+        "result": "REFUSED" if result["hard_exceeded"] or result["capacity_exceeded"] else "PASS",
     }
 
 

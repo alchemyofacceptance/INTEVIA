@@ -359,6 +359,7 @@ jobs:
     timeout-minutes: 15
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      TAR8_REPAIR: ${{ vars.TAR8_REPAIR }}
       EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
     steps:
       - name: Check out the candidate commit
@@ -440,6 +441,7 @@ jobs:
     timeout-minutes: 10
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      TAR8_REPAIR: ${{ vars.TAR8_REPAIR }}
       EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
     steps:
       - name: Check out the candidate commit

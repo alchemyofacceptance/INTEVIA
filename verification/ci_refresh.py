@@ -151,7 +151,7 @@ def refresh(stage, head, run, attempt, output, expected_receipt):
     (output / "REFRESH.json").write_bytes(encode(report))
     print("PROPOSAL ONLY", report["inventory_sha256"], "part totals ms", report["totals_ms"])
     if report["needs_resplit"]:
-        print("RE-SPLIT REQUIRED at next unit, parts", report["target_exceeded"], "largest", report["largest_ids"])
+        print("PRICE WARNING above target, review capability at P0, parts", report["target_exceeded"], "largest", report["largest_ids"])
     if report["hard_exceeded"] or report["capacity_exceeded"]:
         print("HOLD for hard or suite excess", report["hard_exceeded"], report["suite_ms"], report["capacity_ms"])
 

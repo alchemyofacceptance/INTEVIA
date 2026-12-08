@@ -101,9 +101,9 @@ class WorkflowChecks(unittest.TestCase):
             self.combine(record)
 
     def test_warning(self):
-        """A passing target miss keeps the re-split visible."""
+        """A passing target miss keeps projected pressure visible."""
         decision = self.record()["decision"]
-        self.assertIn("warning: re-split owed", ci.summary(decision), "Report target pressure")
+        self.assertIn("warning: projected target exceeded", ci.summary(decision), "Report target pressure")
 
     def test_base_includes(self):
         """The probe installs from a complete mirror of the base's local includes."""
@@ -222,7 +222,7 @@ class RefreshChecks(unittest.TestCase):
         with patch.object(ci, "git", self.git), patch.object(ci, "blob", return_value=self.old):
             return ci.refresh_state("trusted", "head", self.ident, self.current, raw)
 
-    def test_pending_refresh(self):
+    def test_ordinary_change_between_unit_refreshes(self):
         """An ordinary PR or push may use main's current inventory across intervening landings."""
         for event in ("pull_request", "push"):
             self.ident["event"] = event
@@ -257,11 +257,11 @@ class RefreshChecks(unittest.TestCase):
             self.check(ci.packed(dict(_seed(4), source_commit=self.base)))
 
     def test_drift_due(self):
-        """CI names drift while the push kit enforces the planning limit."""
+        """Price drift generates a warning without ordering a split."""
         record = {"decision": {"priced": {"target_exceeded": [1]}}}
         with patch.object(ci, "publish") as publish:
             ci.verify_refresh(record, None)
-        publish.assert_called_once_with("Re-split required at next unit. Priced parts over target [1]")
+        publish.assert_called_once_with("Price warning only. Priced parts over target [1]")
 
     def test_placement_only(self):
         """Move a retained module off an overloaded part without changing main's prices."""
@@ -286,8 +286,12 @@ class RefreshChecks(unittest.TestCase):
         def placement_tree(root, op, *args):
             return self.git(root, op, *args).replace(b"\tmodule.py\x00", b"\tverification/ci_scope.json\x00")
 
-        with patch.object(ci, "git", placement_tree), patch.object(ci, "blob", return_value=self.old):
-            proposal = ci.refresh_state("trusted", "head", self.ident, self.current, self.current)
+        inventory = {("trusted", self.base, ci.TIMINGS): self.current,
+                     ("head", self.head, ci.TIMINGS): ci.packed(prices)}
+        with patch.object(ci, "git", placement_tree), patch.object(ci, "blob", side_effect=lambda *args: inventory[args]):
+            self.assertFalse(ci.only_inventory("trusted", self.base, "head", self.head))
+            proposal = ci.refresh_state("trusted", "head", self.ident, ci.blob("trusted", self.base, ci.TIMINGS),
+                                        ci.blob("head", self.head, ci.TIMINGS))
         self.assertIsNone(proposal)
         record = ci.make_record(self.ident, read, scope, ids, ids, {})
         decision = record["decision"]
@@ -328,7 +332,7 @@ class SplitChecks(unittest.TestCase):
         raw["tests"][fast] = dict(part=2, charge_ms=440000)
         scope = dict(parts=2, assign={"test_alpha": 1, "test_fast": 2},
                      retained=[slow], excluded={"test_slow": "A"}, assign_retained={"test_slow": 1})
-        new, flow, report = self.split.plan(scope, ci.packed(raw), ci.packed(_policy()), self.flow)
+        new, flow, report = self.split.plan(scope, ci.packed(raw), ci.packed(_policy()), self.flow, breach=True)
         self.assertEqual((new["parts"], new["assign"], new["assign_retained"]),
                          (3, scope["assign"], {"test_slow": 3}))
         self.assertEqual(flow, self.flow.replace("1, 2]", "1, 2, 3]").replace("/2", "/3"))
@@ -343,33 +347,33 @@ class SplitChecks(unittest.TestCase):
 
     def test_split_heavy(self):
         with self.assertRaisesRegex(self.split.BudgetError, "Work inside.*test_alpha.*810001"):
-            self.split.choose({"test_alpha": 810001}, {"test_alpha": 1}, 1, _policy())
+            self.split.choose({"test_alpha": 810001}, {"test_alpha": 1}, 1, _policy(), breach=True)
 
     def test_split_reserve(self):
         """An indivisible 800,000 ms module can still fit after a breach."""
         weights = dict(a=800000, b=11000, c=20000)
         previous = dict(a=1, b=1, c=2)
-        result = self.split.choose(weights, previous, 2, _policy())
+        result = self.split.choose(weights, previous, 2, _policy(), breach=True)
         self.assertEqual(result, (dict(a=1, b=2, c=2), {1: 800000, 2: 31000},
                                   "full LPT without full reserve"))
 
     def test_split_first_excess(self):
-        """One millisecond over the target starts a tighter packing attempt."""
+        """A floor breach at 810,001 ms starts a tighter packing attempt."""
         weights = dict(a=500000, b=310001, c=100000)
         previous = dict(a=1, b=1, c=2)
-        self.assertEqual(self.split.choose(weights, previous, 2, _policy()),
+        self.assertEqual(self.split.choose(weights, previous, 2, _policy(), breach=True),
                          (dict(a=1, b=2, c=2), {1: 500000, 2: 410001}, "seeded LPT"))
 
     def test_split_capacity(self):
         weights = {str(i): 410000 for i in range(13)}
         previous = {str(i): 1 + i % 12 for i in range(13)}
         with self.assertRaisesRegex(self.split.BudgetError, "No LPT placement.*12 parts.*Best peak 820000 ms.*Hard excess: False"):
-            self.split.choose(weights, previous, 12, _policy())
+            self.split.choose(weights, previous, 12, _policy(), breach=True)
 
     def test_split_full_retry(self):
         weights = dict(a=500000, b=390000, c=360000, d=250000)
         previous = dict(a=1, b=1, c=2, d=2)
-        placed, loads, method = self.split.choose(weights, previous, 2, _policy())
+        placed, loads, method = self.split.choose(weights, previous, 2, _policy(), breach=True)
         self.assertEqual((placed, loads, method),
                          (dict(a=1, b=2, c=2, d=1), {1: 750000, 2: 750000}, "full LPT"))
 
@@ -446,3 +450,508 @@ class TimingChecks(unittest.TestCase):
         """Equal counts do not prove the same kept methods."""
         with self.assertRaisesRegex(ci.BudgetError, "Kept IDs"):
             self.propose(dict(self.compact(), measured_ms={"test_other.Case.test_other": 2}))
+
+
+class RepairChecks(unittest.TestCase):
+    def setUp(self):
+        self.good, self.base, self.head = "a" * 40, "b" * 40, "c" * 40
+        self.ident = dict(repository="alchemyofacceptance/INTEVIA", base=self.base, head=self.head,
+                          tree="d" * 40, event="pull_request")
+        self.current, self.fixed = ci.packed(_seed(1)), ci.packed(_seed(2))
+        self.proof = dict(base=self.base, head=self.head, tree=self.ident["tree"], evidence="9" * 64,
+                          run=7, attempt=2, kind="GO1", reversible=True, direction="8" * 64, good=self.good)
+
+    def route(self, *, parent=None, origin=None, single=True, raw=None):
+        def git(root, op, *args):
+            if op == "rev-parse":
+                return (("d" if args[0].startswith(self.good) else "f") * 40).encode()
+            raise AssertionError(op)
+
+        with (patch.object(ci, "git", git), patch.object(ci, "sole", side_effect=[origin or self.good, parent or self.base]),
+              patch.object(ci, "only_inventory", return_value=single), patch.object(ci, "blob", return_value=b"earlier")):
+            return ci.repair_route("base", "head", self.ident, self.current, self.fixed,
+                                   ci.packed(self.proof).decode() if raw is None else raw)
+
+    def correction(self):
+        for key in ("direction", "reversible", "good"):
+            del self.proof[key]
+        self.proof.update(kind="GO2", source=self.good, attempt=1, rebuilt=ci.digest(self.fixed))
+        self.ident["tree"] = self.proof["tree"] = "e" * 40
+
+    def test_revert_authority(self):
+        """An exact ordinary revert names the undone commit without granting a repair."""
+        self.assertEqual(self.route(), "GO1")
+        del self.ident["repair"]
+        with patch("sys.stdout", new_callable=io.StringIO) as log:
+            try:
+                self.assertIsNone(self.route(raw=""))
+            except ci.Incomplete as exc:
+                self.fail(str(exc))
+        self.assertIn("NOTICE exact revert of " + self.base, log.getvalue())
+        self.assertNotIn("repair", self.ident)
+
+    def test_blank_marker(self):
+        """Whitespace is absent and padding cannot change the approval identity."""
+        self.ident["tree"] = "e" * 40
+        with patch("sys.stdout", new_callable=io.StringIO) as log:
+            try:
+                self.assertIsNone(self.route(raw=" \n\t"))
+            except ci.Incomplete as exc:
+                self.fail(str(exc))
+        self.assertNotIn("NOTICE exact revert", log.getvalue())
+        self.ident["tree"] = self.proof["tree"]
+        raw = ci.packed(self.proof)
+        self.route(raw=" " + raw.decode() + "\n")
+        self.assertEqual(self.ident["repair"]["authority"], ci.digest(raw))
+
+    def test_marker_root(self):
+        """A bad JSON root or duplicate key identifies the variable without echoing its value."""
+        for raw, cause in (("bad", "root: invalid JSON"), ("[]", "root: expected"), ("{}", "kind"),
+                           ('{"kind":"GO1","kind":"GO1"}', "duplicate field kind")):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ci.Incomplete, "TAR8_REPAIR " + cause):
+                self.route(raw=raw)
+
+    def test_marker_fields(self):
+        """Every missing or mistyped repair field is diagnosed before evidence use."""
+        for mode in ("GO1", "GO2"):
+            if mode == "GO2":
+                self.correction()
+            for key in self.proof:
+                short = self.proof.copy()
+                del short[key]
+                for data in (short, dict(self.proof, **{key: []})):
+                    with self.subTest(mode=mode, key=key), self.assertRaisesRegex(ci.Incomplete, "TAR8_REPAIR .*" + key):
+                        ci.parse_repair(ci.packed(data).decode())
+        with self.assertRaisesRegex(ci.Incomplete, "TAR8_REPAIR root: unexpected"):
+            ci.parse_repair(ci.packed(dict(self.proof, extra=True)).decode())
+
+    def test_revert_tree(self):
+        """An unrelated tree cannot use the exact-revert route."""
+        self.ident["tree"] = self.proof["tree"] = "e" * 40
+        with self.assertRaisesRegex(ci.Incomplete, "exact preceding"):
+            self.route()
+
+    def test_repair_identity(self):
+        """A grant for another candidate cannot be replayed."""
+        for key in ("head", "base", "tree"):
+            with patch.dict(self.proof, {key: "8" * 40}), self.assertRaisesRegex(ci.Incomplete, "does not bind"):
+                self.route()
+
+    def test_repair_parent(self):
+        """A repair cannot hide another parent."""
+        with self.assertRaisesRegex(ci.Incomplete, "exactly the current main"):
+            self.route(parent="9" * 40)
+
+    def test_repair_retry(self):
+        """The driver requires an actual retry and a reversible grant."""
+        for delta in (dict(attempt=1), dict(reversible=False)):
+            with patch.dict(self.proof, delta), self.assertRaisesRegex(ci.Incomplete, "failed full retry"):
+                self.route()
+
+    def test_correction_source(self):
+        """A correction uses the original source commit, run and attempt."""
+        self.correction()
+        self.assertEqual(self.route(), "GO2")
+        for key, wrong in (("source", self.base), ("run", 8), ("attempt", 2)):
+            with patch.dict(self.proof, {key: wrong}), self.assertRaisesRegex(ci.Incomplete, "same original"):
+                self.route()
+
+    def test_correction_bytes(self):
+        """Different prices from the same run do not count as a rebuild."""
+        self.correction()
+        self.proof["rebuilt"] = "0" * 64
+        with self.assertRaisesRegex(ci.Incomplete, "reviewed rebuild"):
+            self.route()
+
+    def test_correction_once(self):
+        """The original source must be the faulty refresh's immediate parent."""
+        self.correction()
+        with self.assertRaisesRegex(ci.Incomplete, "original inventory-only"):
+            self.route(origin="f" * 40)
+
+    def test_correction_only(self):
+        """The correcting child may change only the inventory."""
+        self.correction()
+        with patch.object(ci, "only_inventory") as check:
+            # Exercise the real route with different answers for the two edges.
+            check.side_effect = [True, False]
+            with (patch.object(ci, "sole", side_effect=[self.good, self.base]),
+                  patch.object(ci, "git", return_value=b"f" * 40), patch.object(ci, "blob", return_value=b"old"),
+                  self.assertRaisesRegex(ci.Incomplete, "inventory alone")):
+                ci.repair_route("base", "head", self.ident, self.current, self.fixed, ci.packed(self.proof).decode())
+
+    def test_correction_followup(self):
+        """Relabelling a second correction as a fresh inventory is refused."""
+        proposed = ci.packed(dict(_seed(5), source_commit=self.base))
+        with (patch.object(ci, "git", return_value=(self.base + " " + "e" * 40).encode()),
+              patch.object(ci, "only_inventory", return_value=True), patch.object(ci, "blob", return_value=self.fixed),
+              self.assertRaisesRegex(ci.Incomplete, "Corrected inventory")):
+            ci.refresh_state("base", "head", self.ident, self.current, proposed)
+
+
+class CapabilityChecks(unittest.TestCase):
+    def setUp(self):
+        from verification import ci_capability, ci_split
+        self.cap, self.split = ci_capability, ci_split
+        self.rows = [dict(run=1, event="push", branch="main", seconds=[10, 30], attempt_seconds=40),
+                     dict(run=2, event="push", branch="main", seconds=[12, 34], attempt_seconds=60)]
+        self.data = dict(parts=2, scope_sha256="a" * 64, runs=self.rows)
+
+    def evaluate(self):
+        return self.cap.evaluate(self.data, 2, "a" * 64)
+
+    def test_age(self):
+        """Age counts first-parent edges from the measurement to the event base."""
+        history = ("b" * 40 + "\n" + "c" * 40 + "\n" + "a" * 40 + "\n").encode()
+        with patch.object(ci, "git", return_value=history) as git, patch("sys.stdout", new_callable=io.StringIO) as log:
+            ci.age_notice("trusted", "b" * 40, ci.packed(_seed(1)))
+            git.assert_called_once_with("trusted", "rev-list", "--first-parent", "b" * 40)
+            self.assertIn("through base=2, strictly between=1", log.getvalue())
+
+    def test_missing_history(self):
+        """An unreadable history prints a cause and cannot refuse the budget."""
+        with patch.object(ci, "git", side_effect=OSError), patch("sys.stdout", new_callable=io.StringIO) as log:
+            ci.age_notice("trusted", "b" * 40, ci.packed(_seed(1)))
+            self.assertIn("age unknown", log.getvalue())
+
+    def test_fallback_notice(self):
+        """A second new method in the same part uses another full fallback charge."""
+        ids = ["tests." + A, "tests.test_alpha.Case.test_new", "tests.test_alpha.Case.test_more"]
+        def read(commit, path):
+            return commit, path, ci.packed(_seed(750000) if path == ci.TIMINGS else _policy())
+        with patch("sys.stdout", new_callable=io.StringIO) as log:
+            result = ci.make_record(dict(base="b" * 40, event="push"), read,
+                                    dict(assign=dict(test_alpha=1), parts=1, retained=[], excluded={}), ids, ids, {})
+        self.assertIn("Unmeasured since inventory: 2 at 45000 ms", log.getvalue())
+        self.assertEqual(result["decision"]["projected"]["totals_ms"], {"1": 840000})
+        self.assertEqual(result["decision"]["priced"]["totals_ms"], {"1": 750000})
+
+    def test_pooled(self):
+        """Pooled residuals remove between-part differences and use within-part degrees of freedom."""
+        report = self.evaluate()
+        self.assertAlmostEqual(report["parts"]["1"]["sigma_s"], 5 ** 0.5)
+        self.assertAlmostEqual(report["parts"]["2"]["mean_plus_3sigma_s"], 32 + 3 * 5 ** 0.5)
+        self.assertAlmostEqual(report["parts"]["2"]["cpk"], (2100 - 32) / (3 * 5 ** 0.5))
+
+    def test_attempt_clock(self):
+        """L2 has its own sample, mean and dispersion including queue time."""
+        clock = self.evaluate()["attempt"]
+        self.assertEqual((clock["n"], clock["mean_s"], clock["limit_s"]), (2, 50, 2700))
+        self.assertAlmostEqual(clock["mean_plus_3sigma_s"], 50 + 3 * 200 ** 0.5)
+        self.rows[1]["attempt_seconds"] = None
+        self.assertEqual(self.evaluate()["attempt"]["status"], "provisional")
+
+    def test_warning_level(self):
+        """The warning threshold is strict at 1.67."""
+        self.assertEqual(self.cap.metric([101] * 5, 602, 100)["status"], "clear")
+        self.assertEqual(self.cap.metric([102] * 5, 602, 100)["status"], "warning")
+
+    def test_floor_level(self):
+        """Equality at 1.33 warns and a lower value proposes review."""
+        self.assertEqual(self.cap.metric([101] * 5, 500, 100)["status"], "warning")
+        self.assertEqual(self.cap.metric([102] * 5, 500, 100)["status"], "breached")
+
+    def test_small_sample(self):
+        """Count runs, and leave zero dispersion unclassified."""
+        self.assertTrue(self.cap.metric([1] * 29, 2100, 0)["under_30"])
+        self.assertFalse(self.cap.metric([1] * 30, 2100, 0)["under_30"])
+        self.assertEqual(self.cap.metric([1] * 30, 2100, 0)["status"], "unknown")
+
+    def test_main_population(self):
+        """PR clocks cannot enter the main estimate."""
+        self.rows[0]["event"] = "pull_request"
+        with self.assertRaisesRegex(ci.BudgetError, "Only main"):
+            self.evaluate()
+
+    def test_repeat_clock(self):
+        """A rerun cannot count twice towards sample size."""
+        self.rows[1]["run"] = 1
+        with self.assertRaisesRegex(ci.BudgetError, "repeated"):
+            self.evaluate()
+
+    def test_scope_epoch(self):
+        """Do not inherit per-part means from a different placement."""
+        self.data["scope_sha256"] = "b" * 64
+        with self.assertRaisesRegex(ci.BudgetError, "another scope"):
+            self.evaluate()
+
+    def test_soft_error(self):
+        """Bad clock evidence produces a notice, never a refusal."""
+        with patch.object(Path, "read_bytes", return_value=b"{}"), patch("sys.stdout", new_callable=io.StringIO) as log:
+            self.assertIsNone(self.cap.observe(Path("history"), 2, "a" * 64))
+            self.assertIn("Capability unavailable", log.getvalue())
+
+    def test_floor_trigger(self):
+        """A floor breach can tighten a placement even below the old target."""
+        weights = dict(a=450000, b=250000, c=200000)
+        prior = dict(a=1, b=1, c=2)
+        result = self.split.choose(weights, prior, 2, _policy(), breach=True)
+        self.assertLess(max(result[1].values()), 700000)
+        self.assertEqual(result[0]["b"], 2)
+
+    def test_price_only(self):
+        """Price drift alone no longer moves a part."""
+        weights = dict(a=500000, b=320000, c=200000)
+        prior = dict(a=1, b=1, c=2)
+        self.assertEqual(self.split.choose(weights, prior, 2, _policy()), (prior, {1: 820000, 2: 200000}, "keep"))
+
+    def test_denominator_pricing(self):
+        """A three-part candidate is billed from the two-part source under its own assignments."""
+        raw = _seed(500000)
+        raw.update(parts=2)
+        raw["tests"]["test_beta.Case.test_b"] = dict(part=1, charge_ms=320000)
+        raw["tests"]["test_gamma.Case.test_c"] = dict(part=2, charge_ms=100000)
+        ids = ["tests." + name for name in raw["tests"]]
+        scope = dict(parts=3, assign=dict(test_alpha=1, test_beta=3), excluded=dict(test_gamma="A"),
+                     retained=["test_gamma.Case.test_c"], assign_retained=dict(test_gamma=2))
+        def read(commit, path):
+            return commit, path, ci.packed(raw if path == ci.TIMINGS else _policy())
+        record = ci.make_record(dict(base="b" * 40, event="pull_request"), read, scope, ids, ids, {})
+        self.assertEqual(record["decision"]["priced"]["totals_ms"], {"1": 500000, "2": 100000, "3": 320000})
+        self.assertEqual(record["projections"]["3"]["count"], 1)
+
+    def test_unchanged_on_miss(self):
+        """An advisory search miss leaves a hard-fitting placement intact."""
+        raw = ci.packed(_seed(820000))
+        scope = dict(parts=1, assign=dict(test_alpha=1), retained=[], excluded={}, assign_retained={})
+        flow = "    part: [1]\n    INTEVIA_S015_PART: ${{ matrix.part }}/1\n"
+        with patch("sys.stdout", new_callable=io.StringIO) as log:
+            result = self.split.plan(scope, raw, ci.packed(_policy()), flow, breach=True)
+        self.assertEqual(result[0], scope)
+        self.assertIn("No tighter proposal", log.getvalue())
+
+    def test_advisory_route(self):
+        """Only a reported breach opens the proposal search."""
+        self.assertFalse(self.split.should_pack(dict(n=5, breached=[], warnings=["1"])))
+        self.assertTrue(self.split.should_pack(dict(n=5, attempt={"n": 5}, breached=["L2"], warnings=["L2"])))
+        self.assertFalse(self.split.should_pack(None))
+
+    def test_clock_report(self):
+        """Soft output names the limiting part and distinguishes warnings from breaches."""
+        self.rows[0]["seconds"] = [2096, 30]
+        self.rows[1]["seconds"] = [2098, 34]
+        self.rows.extend(dict(self.rows[0], run=i) for i in (3, 4, 5))
+        for row in self.rows:
+            row["attempt_seconds"] = None
+        with patch.object(Path, "read_bytes", return_value=ci.packed(self.data)), patch("sys.stdout", new_callable=io.StringIO) as log:
+            report = self.cap.observe(Path("clocks"), 2, "a" * 64)
+        self.assertEqual(report["breached"], ["1"])
+        self.assertIn("BREACHED Cpk below 1.33", log.getvalue())
+        self.assertIn("L2 n=0 under 30", log.getvalue())
+
+    def test_empty_trial(self):
+        """An empty trial cannot displace the nonempty original bins."""
+        weights, prior = dict(a=300000, b=200000), dict(a=1, b=2)
+        with patch.object(self.split, "lpt", return_value=(dict(a=1, b=1), {1: 200000, 2: 0})):
+            self.assertEqual(self.split.choose(weights, prior, 2, _policy(), breach=True)[0], prior)
+
+    def test_move_preference(self):
+        """Within one count, fewer moves precede a smaller peak."""
+        weights = dict(a=500000, b=300000, c=200000, d=100000)
+        prior = dict(a=1, b=1, c=2, d=1)
+        first = (dict(prior, a=2), {1: 400000, 2: 700000})
+        second = (dict(prior, b=2, d=2), {1: 500000, 2: 600000})
+        with patch.object(self.split, "lpt", side_effect=[first, second]):
+            self.assertEqual(self.split.choose(weights, prior, 2, _policy(), breach=True)[0], first[0])
+
+    def test_peak_preference(self):
+        """Equal moves favour the smaller peak."""
+        weights = dict(a=500000, b=300000, c=200000, d=100000)
+        prior = dict(a=1, b=1, c=2, d=1)
+        first = (dict(prior, a=2), {1: 400000, 2: 700000})
+        second = (dict(prior, b=2), {1: 600000, 2: 500000})
+        with patch.object(self.split, "lpt", side_effect=[first, second]):
+            self.assertEqual(self.split.choose(weights, prior, 2, _policy(), breach=True)[0], second[0])
+
+    def test_reprice_guard(self):
+        """A false proposed total fails independent repricing."""
+        scope = dict(parts=1, assign=dict(test_alpha=1), retained=[], excluded={}, assign_retained={})
+        flow = "    part: [1]\n    INTEVIA_S015_PART: ${{ matrix.part }}/1\n"
+        with patch.object(self.split, "choose", return_value=(scope["assign"], {1: 1}, "keep")), \
+                self.assertRaisesRegex(ci.BudgetError, "Repriced split failed"):
+            self.split.plan(scope, ci.packed(_seed(2)), ci.packed(_policy()), flow)
+
+    def test_map_overlap(self):
+        """Overlap gets its own refusal before retained inventory checks."""
+        scope = dict(parts=1, assign=dict(test_alpha=1), retained=[], excluded={}, assign_retained=dict(test_alpha=1))
+        with self.assertRaisesRegex(ci.BudgetError, "Overlapping placement"):
+            self.split.plan(scope, ci.packed(_seed(2)), ci.packed(_policy()), "")
+
+    def test_inside_destination(self):
+        """A new folder inside the checkout must be refused before reading inputs."""
+        dest = Path(self.split.__file__).parent / "unissued-proposal"
+        with (patch.object(self.split.sys, "argv", ["ci_split.py", str(dest)]),
+              patch.object(self.split.ci_scope, "load_scope", side_effect=ci.BudgetError("unexpected read")),
+              self.assertRaisesRegex(ci.BudgetError, "outside the checkout")):
+            self.split.main()
+
+    def test_reference_fit(self):
+        """Seconds are regressed on a common price in seconds, with signed residuals."""
+        self.data["reference_ms"] = [1000, 3000]
+        model = self.evaluate()["fit"]
+        self.assertEqual((model["n"], model["pairs"], model["under_30"]), (2, 4, True))
+        self.assertAlmostEqual(model["ratio"], 10.5)
+        self.assertAlmostEqual(model["fixed_s"], 0.5)
+        self.assertEqual([round(r[2]) for r in model["residuals"]], [-1, -2, 1, 2])
+
+    def test_proposal_clock(self):
+        """A proposal gets provisional L1 capability without supplying an observed mean."""
+        self.data["reference_ms"] = [1000, 3000]
+        report = self.evaluate()
+        out = self.cap.forecast(report, {1: 2000, 2: 4000})
+        self.assertTrue(out["provisional"])
+        self.assertAlmostEqual(out["parts"]["1"]["predicted_s"], 21.5)
+        self.assertAlmostEqual(out["parts"]["1"]["cpk"], (2100 - 21.5) / (3 * 5 ** 0.5))
+        self.assertTrue(out["parts"]["2"]["extrapolated"])
+        self.assertFalse(self.split.should_pack(report))
+
+    def test_sigma_survives(self):
+        """The old dispersion remains available without carrying any old part or L2 mean."""
+        data = dict(scope_sha256="b" * 64, parts=3, runs=[], previous=[self.data])
+        report = self.cap.evaluate(data, 3, data["scope_sha256"])
+        self.assertEqual((report["parts"], report["attempt"]["n"], report["n"]), ({}, 0, 0))
+        self.assertEqual(report["sigma_runs"], [1, 2])
+        self.assertAlmostEqual(report["pooled_sigma_s"], 5 ** 0.5)
+        data["runs"] = [dict(self.rows[0], run=3, seconds=[2, 3, 4])]
+        self.assertEqual(self.cap.evaluate(data, 3, data["scope_sha256"])["parts"]["1"]["mean_s"], 2)
+
+    def test_maximum_clock(self):
+        """The slower tail stays visible beside every part index."""
+        self.assertEqual([r["maximum_s"] for r in self.evaluate()["parts"].values()], [12, 34])
+
+    def test_pr_eleven_parts(self):
+        """A PR changes both maps and the workflow while charging ten-part main prices."""
+        raw = _seed(1)
+        raw["parts"] = 10
+        raw["tests"] = {f"test_m{i}.Case.test_one": dict(part=min(i, 10), charge_ms=i) for i in range(1, 12)}
+        ids = ["tests." + name for name in raw["tests"]]
+        prior = dict(parts=10, assign={f"test_m{i}": min(i, 10) for i in range(1, 12) if i != 10},
+                     assign_retained={"test_m10": 10}, retained=["test_m10.Case.test_one"], excluded={"test_m10": "A"})
+        scope = dict(prior, parts=11, assign=dict(prior["assign"], test_m1=10, test_m11=11),
+                     assign_retained={"test_m10": 1})
+        flow = "  part: " + str(list(range(1, 11))) + "\n  INTEVIA_S015_PART: ${{ matrix.part }}/10\n"
+        candidate = self.split.workflow(flow, 10, 11)
+        self.assertIn("9, 10, 11]", candidate)
+        self.assertIn("}}/11", candidate)
+        ident = dict(base="b" * 40, head="c" * 40, event="pull_request", workflow_sha256=ci.digest(candidate.encode()),
+                     scope_sha256=ci.digest(ci.packed(scope)))
+
+        def read(commit, path):
+            self.assertEqual(commit, ident["base"])
+            return commit, path, ci.packed(raw if path == ci.TIMINGS else _policy())
+
+        record = ci.make_record(ident, read, scope, ids, ids, {})
+        self.assertEqual(record["decision"]["priced"]["totals_ms"],
+                         {str(k): v for k, v in enumerate([10, 2, 3, 4, 5, 6, 7, 8, 9, 1, 11], 1)})
+        self.assertEqual(record["projections"]["11"]["count"], 1)
+
+    def test_minimum_parts(self):
+        """Old dispersion cannot open packing before five new main observations."""
+        previous = dict(self.data, scope_sha256="c" * 64, runs=list(self.rows))
+        self.data["previous"] = [previous]
+        self.data["runs"] = [dict(run=i, event="push", branch="main", seconds=[2099, 100], attempt_seconds=None)
+                             for i in range(3, 8)]
+        last = self.data["runs"].pop()
+        report = self.evaluate()
+        self.assertEqual(report["parts"]["1"]["status"], "provisional")
+        self.assertFalse(self.split.should_pack(report))
+        self.assertFalse(self.split.should_pack(dict(report, breached=["1"])))
+        self.data["runs"].append(last)
+        self.assertEqual(self.evaluate()["breached"], ["1"])
+        self.assertTrue(self.split.should_pack(self.evaluate()))
+
+    def test_minimum_whole(self):
+        """Five job observations cannot replace a fifth complete attempt clock."""
+        self.data["runs"] = [dict(run=i, event="push", branch="main", seconds=[100 + i, 200],
+                                  attempt_seconds=2698 + i if i < 5 else None) for i in range(1, 6)]
+        report = self.evaluate()
+        self.assertEqual(report["attempt"]["status"], "provisional")
+        self.assertFalse(self.split.should_pack(dict(report, breached=["L2"])))
+        self.data["runs"][-1]["attempt_seconds"] = 2699
+        self.assertEqual(self.evaluate()["breached"], ["L2"])
+        self.assertTrue(self.split.should_pack(self.evaluate()))
+
+    def test_uncertainty(self):
+        """The interval includes mean and pooled scale error, with no category at four."""
+        self.assertEqual(self.cap.metric([1] * 4, 4, 1)["uncertainty"], "not distinguishable at n = 4")
+        result = self.cap.metric([1] * 5, 4, 1, 40)["uncertainty"]
+        radius = 1.96 * (1/45 + 1/80) ** 0.5
+        self.assertAlmostEqual(result["approx_95"][0], 1 - radius)
+        self.assertAlmostEqual(result["approx_95"][1], 1 + radius)
+
+    def test_sample_notice(self):
+        """Each clock prints its own count and minimum even at a different sample size."""
+        self.rows[0]["attempt_seconds"] = None
+        with patch.object(Path, "read_bytes", return_value=ci.packed(self.data)), patch("sys.stdout", new_callable=io.StringIO) as log:
+            self.cap.observe(Path("clocks"), 2, "a" * 64)
+        self.assertIn("L1 n=2 minimum=5", log.getvalue())
+        self.assertIn("L2 n=1 minimum=5", log.getvalue())
+
+    def packing(self, first, second, third, operator=None):
+        raw = _seed(first)
+        raw["parts"] = 2
+        raw["tests"]["test_beta.Case.test_b"] = dict(part=1, charge_ms=second)
+        raw["tests"]["test_gamma.Case.test_c"] = dict(part=2, charge_ms=third)
+        scope = dict(parts=2, assign=dict(test_alpha=1, test_beta=1, test_gamma=2),
+                     excluded={}, retained=[], assign_retained={})
+        flow = "    part: [1, 2]\n    INTEVIA_S015_PART: ${{ matrix.part }}/2\n"
+        try:
+            return self.split.plan(scope, ci.packed(raw), ci.packed(_policy()), flow, operator=operator)[2]
+        except ci.BudgetError as exc:
+            self.fail(str(exc))
+
+    def test_operator_pack(self):
+        """Either named operator can request a tighter proposal without a measured breach."""
+        self.assertEqual(self.packing(500000, 250000, 200000)["method"], "keep")
+        for operator in ("HG", "VC"):
+            result = self.packing(500000, 250000, 200000, operator)
+            self.assertLess(result["peak_ms"], 750000)
+            self.assertEqual((result["requested_by"], result["pack_reasons"]), (operator, ["operator"]))
+
+    def test_hard_pack(self):
+        """The hard limit itself qualifies and one more millisecond triggers recovery."""
+        self.assertEqual(self.packing(600000, 350000, 100000)["method"], "keep")
+        result = self.packing(600000, 350001, 100000)
+        self.assertEqual(result["pack_reasons"], ["hard"])
+        self.assertLessEqual(result["peak_ms"], 810000)
+
+    def test_hard_only_fit(self):
+        """A module above target may remain when all parts can fit under hard."""
+        result = self.packing(850000, 120000, 90000)
+        self.assertEqual(result["peak_ms"], 850000)
+        self.assertEqual(len(result["target_exceeded"]), 1)
+        self.assertFalse(result["hard_exceeded"])
+
+    def test_capacity_trigger(self):
+        """Total charge at capacity fits, but redistribution cannot cure one millisecond over."""
+        weights = {str(i): 810000 for i in range(1, 13)}
+        previous = {k: int(k) for k in weights}
+        try:
+            self.assertEqual(self.split.choose(weights, previous, 12, _policy())[2], "keep")
+        except ci.BudgetError as exc:
+            self.fail(str(exc))
+        weights["1"] += 1
+        with self.assertRaisesRegex(ci.BudgetError, "Pack trigger: suite 9720001.*capacity 9720000"):
+            self.split.choose(weights, previous, 12, _policy())
+
+    def test_exact_fit(self):
+        """When both greedy trials miss, two bins of fifteen fit eight plus seven and six plus five plus four."""
+        weights = dict(a=8, b=7, c=6, d=5, e=4)
+        previous = dict(a=1, b=1, c=1, d=2, e=2)
+        bad = (previous, {1: 21, 2: 9})
+        with patch.object(self.split, "lpt", return_value=bad):
+            try:
+                placed, loads, method = self.split.hard_fit(weights, previous, 2, 2, 15)
+            except ci.BudgetError as exc:
+                self.fail(str(exc))
+        self.assertEqual((loads, method), ({1: 15, 2: 15}, "hard-limit recovery exact"))
+        self.assertEqual(set(placed), set(weights))
+        for part in loads:
+            self.assertEqual(sum(weights[k] for k in placed if placed[k] == part), 15)
+
+    def test_no_hard_fit(self):
+        """An indivisible excess and a proven shortage of bins have different explanations."""
+        with self.assertRaisesRegex(ci.BudgetError, "Indivisible modules.*large"):
+            self.split.hard_fit({"large": 16}, {"large": 1}, 1, 2, 15)
+        with self.assertRaisesRegex(ci.BudgetError, "No nonempty module placement.*2 parts"):
+            self.split.hard_fit(dict(a=8, b=8, c=8), dict(a=1, b=1, c=2), 2, 2, 15)

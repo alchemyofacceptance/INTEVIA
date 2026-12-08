@@ -71,7 +71,6 @@ class ArgumentChecks(unittest.TestCase):
     def test_job_limit(self):
         """Set kill-on-close before assigning the blocked child."""
         import ctypes
-        from ctypes import wintypes
 
         api = Mock()
         api.CreateJobObjectW.return_value = 9
@@ -130,16 +129,16 @@ class RecordChecks(unittest.TestCase):
         """Keep only numeric budget evidence from a rejected child decision."""
         def failed(command, deadline):
             output = Path(json.loads(command[-1])["output"])
-            output.write_text(json.dumps({"totals_ms": {"1": 810001}, "target_exceeded": [1],
+            output.write_text(json.dumps({"totals_ms": {"1": 950001}, "target_exceeded": [1],
                                           "capacity_exceeded": False, "message": "private detail"}))
-            return kit.subprocess.CompletedProcess([], 1, b"", b"over target")
+            return kit.subprocess.CompletedProcess([], 1, b"", b"over hard")
 
         with (patch.object(kit, "run_child", side_effect=failed), patch.object(sys, "stderr", io.StringIO()),
               self.assertRaises(kit.Refusal)):
             kit._admit(self.record, self.commit, None, [])
         path, = self.record.parent.glob("*.refused.json")
         saved = json.loads(path.read_bytes())
-        self.assertEqual(saved.get("numbers"), {"totals_ms": {"1": 810001}, "target_exceeded": [1],
+        self.assertEqual(saved.get("numbers"), {"totals_ms": {"1": 950001}, "target_exceeded": [1],
                                                 "capacity_exceeded": 0}, "Keep numeric flags and totals")
         self.assertNotIn("private detail", path.read_text(), "No raw child error text belongs in the record")
 
@@ -205,11 +204,57 @@ class RecordChecks(unittest.TestCase):
         with self.assertRaisesRegex(kit.Refusal, "digest mismatch"):
             kit._admit(self.record, self.commit, self.commit, [])
 
+    def test_price_causes(self):
+        """Invalid prices and hard excess expose distinct causes."""
+        identity = kit._identity(self.commit, "f" * 32)
+        for value in (False, 0, -1, "1", 950001):
+            data = self.decision(identity, [])
+            data["totals_ms"] = {"1": value}
+            with self.subTest(value=value), self.assertRaises(kit.Refusal) as error:
+                kit._check(data, identity, self.inputs, None)
+            reason = str(error.exception)
+            self.assertEqual("invalid price" in reason, value != 950001)
+            self.assertEqual("over hard limit" in reason, value == 950001)
+
+    def test_target_round_trip(self):
+        """Twenty fallback charges warn above target and still qualify at 900,000 ms."""
+        identity = kit._identity(self.commit, "f" * 32)
+        data = self.decision(identity, [])
+        data.update(totals_ms={"1": 900000}, suite_ms=900000, target_exceeded=[1],
+                    fallback_ids=[f"test_a.C.test_{i:02}" for i in range(20)])
+        data["roster"]["kept_count"] = 20
+        try:
+            kit._check(data, identity, self.inputs, None)
+        except kit.Refusal as exc:
+            self.fail(str(exc))
+        for invalid in ([], [True], [1, 1]):
+            with self.assertRaisesRegex(kit.Refusal, "inconsistent target"):
+                kit._check(dict(data, target_exceeded=invalid), identity, self.inputs, None)
+
+    def test_suite_guard(self):
+        """Every part can fit under hard while their sum exceeds capacity."""
+        identity = kit._identity(self.commit, "f" * 32)
+        self.inputs["scope"] = b'{"parts":12}'
+        data = self.decision(identity, [])
+        data.update(parts=12, totals_ms={str(i): 855000 for i in range(1, 13)}, suite_ms=10260000,
+                    target_exceeded=list(range(1, 13)),
+                    fallback_ids=[f"test_a.C.test_{i:03}" for i in range(228)])
+        data["roster"]["kept_count"] = 228
+        with self.assertRaisesRegex(kit.Refusal, "suite over capacity"):
+            kit._check(data, identity, self.inputs, None)
+
+    def test_warning_console(self):
+        """A successful child must not swallow the warning."""
+        result = kit.subprocess.CompletedProcess([], 0, b"WARNING target exceeded in parts [1]\nTAR8_BUDGET_PASS\n", b"")
+        with patch.object(sys, "stdout", io.StringIO()) as log:
+            kit._report(result)
+        self.assertIn("WARNING target exceeded", log.getvalue())
+
     def test_inconsistent_admission(self):
         """A contradictory result cannot authorise a push or leave a pending PASS."""
         for change, reason in (({"result": "REFUSED"}, "refused"), ({"identity": {}}, "identity mismatch"),
                                ({"files": {}}, "file identity"), ({"target_exceeded": [1]}, "inconsistent"),
-                               ({"totals_ms": {"1": 810001}, "suite_ms": 810001}, "part over"),
+                               ({"totals_ms": {"1": 950001}, "suite_ms": 950001}, "part over"),
                                ({"evidence": {}}, "evidence mismatch")):
             with self.subTest(reason=reason):
                 def altered(identity, evidence):

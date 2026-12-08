@@ -143,6 +143,8 @@ def make_record(ident, read, scope, raw, kept, fixtures):
         reasons.append("Priced suite above capacity")
     if ident["event"] == "workflow_dispatch":
         reasons.append("Manual dispatch is diagnostic only")
+    print("Unmeasured since inventory:", decision["fallback"]["count"], "at",
+          decision["limits"]["unmeasured_ms"], "ms each. By part", decision["fallback"]["count_by_part"])
     return wire({"schema": "tar8.run/1", "identity": ident, "fixtures": fixtures,
                  "projections": projections, "decision": decision, "reasons": reasons})
 
@@ -188,7 +190,7 @@ def summary(decision):
              "Priced hard excess " + str(priced["hard_exceeded"]),
              "Priced suite excess " + str(priced["capacity_exceeded"])]
     if decision["verdict"] == "PASS" and decision["projected"]["target_exceeded"]:
-        lines.append("warning: re-split owed " + str(decision["projected"]["target_exceeded"]))
+        lines.append("warning: projected target exceeded " + str(decision["projected"]["target_exceeded"]))
     return "\n\n".join(lines)
 
 
@@ -290,6 +292,89 @@ def only_inventory(parent_root, parent, root, commit):
     return other_files(parent_root, parent) == other_files(root, commit)
 
 
+def sole(root, commit):
+    header = git(root, "cat-file", "commit", commit).partition(b"\n\n")[0]
+    parents = [line[7:].decode() for line in header.splitlines() if line.startswith(b"parent ")]
+    return parents[0] if len(parents) == 1 else None
+
+
+def parse_repair(marker):
+    common = {"kind", "base", "head", "tree", "evidence", "run", "attempt"}
+    extra = {"GO1": {"good", "reversible", "direction"}, "GO2": {"source", "rebuilt"}}
+
+    def unique(items):
+        result = {}
+        for key, value in items:
+            label = key if key in common | extra["GO1"] | extra["GO2"] else "unknown field"
+            require(key not in result, "TAR8_REPAIR duplicate field " + label)
+            result[key] = value
+        return result
+
+    try:
+        proof = json.loads(marker, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise Incomplete("TAR8_REPAIR root: invalid JSON") from None
+    require(type(proof) is dict, "TAR8_REPAIR root: expected a JSON object")
+    require(proof.get("kind") in ("GO1", "GO2"), "TAR8_REPAIR kind: expected GO1 or GO2")
+    fields = common | extra[proof["kind"]]
+    for key in sorted(fields):
+        require(key in proof, "TAR8_REPAIR missing field " + key)
+        value = proof[key]
+        if key in ("base", "head", "tree", "good", "source"):
+            require(oid(value), f"TAR8_REPAIR {key}: expected a nonzero lowercase commit or tree ID")
+        elif key in ("evidence", "direction", "rebuilt"):
+            require(type(value) is str and re.fullmatch("[0-9a-f]{64}", value),
+                    f"TAR8_REPAIR {key}: expected a SHA-256 digest")
+        elif key in ("run", "attempt"):
+            require(type(value) is int and value > 0, f"TAR8_REPAIR {key}: expected a positive integer")
+        elif key == "reversible":
+            require(type(value) is bool, "TAR8_REPAIR reversible: expected a boolean")
+    require(set(proof) == fields, "TAR8_REPAIR root: unexpected field for this kind")
+    return proof
+
+
+def repair_route(base, head, ident, current, candidate, marker):
+    marker = marker.strip()
+    proof = parse_repair(marker) if marker else None
+    before, after = ident["base"], ident["head"]
+    prior = sole(base, before)
+    previous_tree = git(base, "rev-parse", prior + "^{tree}").decode().strip() if prior else None
+    exact = previous_tree == ident["tree"] and git(base, "rev-parse", before + "^{tree}").decode().strip() != previous_tree
+    if not marker:
+        if exact:
+            print(f"NOTICE exact revert of {before} to the tree of {prior}. Ordinary review applies. No GO1 authority.")
+        return None
+    require(ident["event"] in ("push", "pull_request") and ident["repository"] == "alchemyofacceptance/INTEVIA",
+            "Repair needs the INTEVIA PR or main push")
+    require(proof["base"] == before and proof["head"] == after and proof["tree"] == ident["tree"],
+            "TAR8_REPAIR base/head/tree: Repair authority does not bind this base, candidate and tree")
+    require(sole(head, after) == before, "Repair must have exactly the current main as parent")
+    require(re.fullmatch("[0-9a-f]{64}", proof["evidence"]), "Missing repair evidence digest")
+    require(all(type(proof[k]) is int and proof[k] > 0 for k in ("run", "attempt")), "Invalid repair run or attempt")
+    if proof["kind"] == "GO1":
+        require(exact and proof["good"] == prior, "TAR8_REPAIR good/tree: GO1 requires the exact preceding good tree")
+        require(proof["attempt"] >= 2 and proof["reversible"] is True, "TAR8_REPAIR attempt/reversible: GO1 needs a failed full retry and reversible change")
+        require(re.fullmatch("[0-9a-f]{64}", proof["direction"]), "Missing Human direction digest")
+    else:
+        require(proof["kind"] == "GO2", "Unknown repair authority")
+        source, fixed = _inventory(current), _inventory(candidate)
+        origin = source["source_commit"]
+        require(prior == origin and only_inventory(base, origin, base, before),
+                "GO2 requires an original inventory-only refresh, never a correction")
+        require(blob(base, origin, TIMINGS) != current, "GO2 parent did not change prices")
+        require(candidate != current and only_inventory(base, before, head, after),
+                "GO2 must change the inventory alone")
+        require((origin, source["source_run"], source["attempt"]) ==
+                (proof["source"], proof["run"], proof["attempt"]) ==
+                (fixed["source_commit"], fixed["source_run"], fixed["attempt"]),
+                "TAR8_REPAIR source/run/attempt: GO2 requires the same original commit, run and attempt")
+        require(digest(candidate) == proof["rebuilt"], "TAR8_REPAIR rebuilt: GO2 differs from the reviewed rebuild")
+    ident["repair"] = dict(kind=proof["kind"], evidence=proof["evidence"], authority=digest(marker.encode()))
+    print(f"{proof['kind']} evidence {proof['evidence']} run {proof['run']} attempt {proof['attempt']} "
+          f"bound to {before} -> {after}. Normal checks and acceptance still required.")
+    return proof["kind"]
+
+
 def refresh_state(base, head, ident, current, candidate):
     """Main accepts prices by landing a reviewed inventory-only child of their source."""
     before, after = ident["base"], ident["head"]
@@ -306,6 +391,12 @@ def refresh_state(base, head, ident, current, candidate):
     accepted = (parent_line == [before, source["source_commit"]]
                 and only_inventory(base, source["source_commit"], base, before)
                 and blob(base, source["source_commit"], TIMINGS) != current)
+    if not accepted and _inventory(candidate)["source_commit"] == before and len(parent_line) == 2:
+        parent = parent_line[1]
+        if parent and parent != source["source_commit"] and only_inventory(base, parent, base, before):
+            earlier = _inventory(blob(base, parent, TIMINGS))
+            require(earlier["source_commit"] != source["source_commit"],
+                    "Corrected inventory cannot be refreshed again")
     require(not accepted, f"Refresh already landed at {before}. Do not refresh a refresh.")
     proposal = _inventory(candidate)
     require(proposal["source_commit"] == before and only_inventory(base, before, head, after),
@@ -320,13 +411,27 @@ def verify_refresh(record, proposal):
         require(proposal["parts"] == decision["parts"] and
                 {k: v["part"] for k, v in proposal["tests"].items()} == {k: v["part"] for k, v in rows.items()},
                 "Refresh inventory differs from the kept roster or placement")
-        publish("Inventory-only proposal for " + proposal["source_commit"] + " run " +
+        label = "Corrective inventory proposal for " if record.get("identity", {}).get("repair", {}).get("kind") == "GO2" else "Inventory-only proposal for "
+        publish(label + proposal["source_commit"] + " run " +
                 str(proposal["source_run"]) + " attempt " + str(proposal["attempt"]) +
                 ". Before acceptance compare its digest with the independent main evidence rebuild.")
         return
     excess = decision["priced"]["target_exceeded"]
     if excess:
-        publish("Re-split required at next unit. Priced parts over target " + str(excess))
+        publish("Price warning only. Priced parts over target " + str(excess))
+
+
+def age_notice(base, commit, inventory):
+    source = _inventory(inventory)
+    measured = source["source_commit"]
+    try:
+        history = git(base, "rev-list", "--first-parent", commit).decode().splitlines()
+        distance = history.index(measured)
+        age = f"landings since measurement through base={distance}, strictly between={max(0, distance - 1)}"
+    except (OSError, ValueError):
+        age = "age unknown: measurement missing from readable first-parent history"
+    print(f"Price source commit {measured} run {source['source_run']} attempt {source['attempt']} "
+          f"event base {commit}, {age}. VC reviews prices at unit P0.")
 
 
 def main(mode):
@@ -364,10 +469,17 @@ def main(mode):
         require(commit == base_sha, "Wrong requested base")
         return base_sha, path, inputs[path]
 
+    age_notice(base, base_sha, inputs[TIMINGS])
     next_raw = blob(head, candidate, TIMINGS, optional=True)
     require(next_raw is not None, "Candidate is missing verification/ci_timings.json")
     try:
-        proposal = refresh_state(base, head, ident, inputs[TIMINGS], next_raw)
+        repair = repair_route(base, head, ident, inputs[TIMINGS], next_raw, env.get("TAR8_REPAIR", ""))
+        if repair == "GO1":
+            proposal = None
+        elif repair == "GO2":
+            proposal = _inventory(next_raw)
+        else:
+            proposal = refresh_state(base, head, ident, inputs[TIMINGS], next_raw)
     except BudgetError as exc:
         raise Incomplete("Malformed timing inventory for base " + base_sha + ". Check timing fields and prices.") from exc
     ident["refresh"] = {"inventory_sha256": digest(next_raw),

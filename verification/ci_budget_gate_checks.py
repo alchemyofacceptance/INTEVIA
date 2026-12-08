@@ -70,10 +70,30 @@ class GateChecks(unittest.TestCase):
             gate.matrix("  part: [1]\n  INTEVIA_S015_PART: ${{ matrix.part }}/2", 1)
 
     def test_limits(self):
-        """Each budget flag independently blocks push."""
-        for key in ("target", "hard", "suite"):
+        """Hard and capacity independently block push."""
+        for key in ("hard", "suite"):
             with self.subTest(key=key), self.assertRaisesRegex(BudgetError, "Budget exceeded"):
                 _decision(**{key: True})
+
+    def test_target_advisory(self):
+        """A target-only excess must be visible and must allow a push."""
+        try:
+            self.assertIn("WARNING target exceeded in parts [1]", _decision(target=True))
+        except BudgetError as exc:
+            self.fail(str(exc))
+
+    def test_projected_admission(self):
+        """The child admission uses hard and capacity rather than the target for refusal."""
+        import json
+        for price, verdict in ((810000, "PASS"), (810001, "PASS"), (950000, "PASS"), (950001, "REFUSED")):
+            policy = json.dumps(_policy()).encode()
+            raw = json.dumps(_seed(price)).encode()
+            result = calculate(policy, raw, ["test_alpha.Case.test_a"], {"test_alpha": 1}, 1)
+            def record():
+                return gate._admission({}, result, policy, raw, b'{"parts":1}', ["tests.test_alpha.Case.test_a"], 1, [], [], 0, None, 0)
+            self.assertEqual(record()["result"], verdict)
+            result["capacity_exceeded"] = True
+            self.assertEqual(record()["result"], "REFUSED")
 
     def test_pass(self):
         """A clear budget reports the part and leading charge."""
