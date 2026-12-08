@@ -33,6 +33,9 @@ DEBUG = True
 
 ALLOWED_HOSTS = []
 
+# Shared Apply links have an independent lifetime from site sessions.
+APPLICATION_LINK_SIGNING_KEY = os.environ.get("INTEVIA_APPLICATION_LINK_SIGNING_KEY", "")
+
 
 # Application definition
 

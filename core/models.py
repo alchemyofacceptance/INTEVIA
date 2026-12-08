@@ -5089,6 +5089,7 @@ class _LOGatewayVersion(models.Model):
 class LOApplicationSettingsVersion(_LOGatewayVersion):
     supersedes = models.ForeignKey("self", on_delete=models.PROTECT, related_name="+", null=True, blank=True)
     applications_open = models.BooleanField(null=True, blank=True)
+    directory_listed = models.BooleanField(default=False, db_default=False)
     automatic_acceptance = models.BooleanField(null=True, blank=True)
     processing_responsibility = models.CharField(max_length=18, null=True, blank=True)
     entitlement_choice = models.CharField(max_length=24, null=True, blank=True)
@@ -5120,6 +5121,12 @@ class LOApplicationSettingsVersion(_LOGatewayVersion):
                     )
                 ),
                 name="se_entitlement_election_shape_ck",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(directory_listed=False) | models.Q(
+                    entitlement_choice__isnull=True, entitlement_election_route__isnull=True,
+                    applications_open__isnull=False)),
+                name="application_listing_requires_open_or_closed_choice_ck",
             ),
         ]
 

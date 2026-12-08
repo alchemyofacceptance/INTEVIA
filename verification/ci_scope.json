@@ -8,7 +8,8 @@
   "ASTRA_CI_REDUCTION_PLAN_CHECK_v0_1 (as pasted d545debf81f6bd707483063512ef123730e15c62b0301d3a42d5ead97d199198): retained methods",
   "HG_RULING_C1_817_SEPARATE_BEFORE_DESIGN_UNIT_EX_20261207 094e55a120ee169c5c57b5834f0da39a93bcc5f288fd982738f163ea084b0eaa",
   "HG_RULING_CI_CAPS_45_OVERALL_35_PER_PART_FB_20261207 cc85925b0793573aa88659374d031755175ee605a2328d62ba10eec6318d09b1",
-  "HG_RULING_CI_CAPS_HARD_MECHANICAL_FB2_20261207 b4daf976545c3815b3498f550eadadebded219284de6f656c820a61c88a7b2aa"
+  "HG_RULING_CI_CAPS_HARD_MECHANICAL_FB2_20261207 b4daf976545c3815b3498f550eadadebded219284de6f656c820a61c88a7b2aa",
+  "HG_RULING_DEC_U4C_CI1_RETIRE_PRE_RELEASE_SETTINGS_VOTE_TEST_B_HL_20261208 2972e6c8fc607b890a4cc786b5e1b1ef19595886504196139c1acd8faaef202e"
  ],
  "groups": {
   "A": "front-end pages and journeys, covered by the Human Governor's use-case testing in Alpha",
@@ -202,7 +203,6 @@
   "test_c500_release_boundaries.ReleaseBoundaryTests.test_pre_release_personal_payment_keeps_its_own_voted_wording",
   "test_c500_release_boundaries.ReleaseBoundaryTests.test_read_due_then_press_records_the_result_and_delivers_the_exact_update_once",
   "test_c500_release_boundaries.ReleaseBoundaryTests.test_saved_pre_release_draft_receipt_resolves_only_its_exact_request",
-  "test_c500_release_boundaries.ReleaseBoundaryTests.test_settings_vote_open_before_release_keeps_its_instrument",
   "test_c500_release_boundaries.ReleaseBoundaryTests.test_unspent_pre_release_form_cannot_mint_a_draft",
   "test_c500_released_restart.ReleasedRestartTests.test_downgrade_preserves_both_the_late_restart_and_the_incident",
   "test_c500_released_result_words.ReleasedResultWordsTests.test_adopted_words_require_the_exact_law_grant",

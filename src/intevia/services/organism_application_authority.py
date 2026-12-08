@@ -357,6 +357,58 @@ def _fold_state(
     return None if row is None else row[0]
 
 
+# Same LIVING_ORGANISM electorate as the first claim. Do not shrink the voting
+# denominator to those who can sign in. At least one seat must also be usable.
+_APPLICATION_CAPACITY = """
+    SELECT CASE WHEN vote.enabled IS TRUE THEN seats.total = 1 AND seats.usable
+                WHEN vote.enabled IS FALSE THEN seats.usable
+                ELSE FALSE END AS ready,
+           vote.enabled AS voting, seats.total, seats.usable
+    FROM (SELECT (public.cq_settings_values_at(lo.id, cut.moment, cut.known)
+                  ->>'enabled')::boolean AS enabled) vote
+    CROSS JOIN LATERAL (
+        SELECT count(*) AS total,
+               coalesce(bool_or(i.access_state = 'active' AND u.is_active AND
+                   (SELECT t.resulting_state FROM public.core_identitytransition t
+                    WHERE t.identity_id = i.id AND t.occurred_at <= cut.moment
+                    ORDER BY t.occurred_at DESC, t.id DESC LIMIT 1) = 'active'), false) AS usable
+        FROM public.c2_occupants(lo.id, cut.moment, cut.known) seat
+        JOIN public.core_organismmembership m ON m.id = seat.membership_id
+        JOIN public.core_identity i ON i.id = m.identity_id
+        JOIN public.auth_user u ON u.id = i.credential_id
+        WHERE seat.role_scope = 'LIVING_ORGANISM' AND seat.role_code = 'COORDINATOR'
+    ) seats
+"""
+
+
+def _manual_applications_ready(alias, organism, effective, known):
+    return _manual_application_status(alias, organism, effective, known) == "READY"
+
+
+def _manual_application_status(alias, organism, effective, known):
+    with connections[alias].cursor() as cursor:
+        cursor.execute("""
+            SELECT capacity.ready, capacity.voting, capacity.total, capacity.usable
+            FROM public.core_livingorganism lo
+            CROSS JOIN (VALUES (%s::timestamptz, %s::timestamptz)) cut(moment, known)
+            CROSS JOIN LATERAL (""" + _APPLICATION_CAPACITY + """) capacity
+            WHERE lo.id = %s
+        """, [effective, known, organism.pk])
+        row = cursor.fetchone()
+    if row is None:
+        return "CLOSED"
+    ready, voting, total, usable = row
+    if ready is True:
+        return "READY"
+    if voting is None:
+        return "VOTING_UNKNOWN"
+    if total == 0:
+        return "NO_COORDINATOR"
+    if not usable:
+        return "NO_COORDINATOR_SIGN_IN"
+    return "VOTE_REQUIRED"
+
+
 def _effective_version(
     database_alias: str,
     organism: LivingOrganism,
@@ -2105,7 +2157,10 @@ class ProductionApplicationAuthorityProvider:
         - the actor has no open application to this LO, one with neither a
           decision nor a withdrawal, else C_APPLICATION_OPEN;
         - a predecessor_reference, when given, names the actor's own
-          application to this LO that has been withdrawn, else DENIED.
+          application to this LO that has been withdrawn, else DENIED;
+        - manual organisation processing needs an available Coordinator
+          and, while voting is enabled, exactly one qualifying seat at
+          both cuts, else C_GATEWAY_NOT_OPEN.
 
         Applications, decisions and withdrawals are cut on effective_at and
         recorded_at, not received_at, so a decision or withdrawal effective
@@ -2217,6 +2272,17 @@ class ProductionApplicationAuthorityProvider:
             ).exists()
             if not eligible:
                 return self._refuse(request, S015AuthorityRefusalCode.DENIED)
+        # Recheck the manual route on a fresh command. A saved link or an
+        # earlier successful read cannot qualify a new applicant.
+        if settings.automatic_acceptance is False and settings.processing_responsibility == "LO":
+            if not _manual_applications_ready(self.database_alias, organism, effective_at, evaluated_at) or (
+                effective_at != evaluated_at and not _manual_applications_ready(
+                    self.database_alias, organism, evaluated_at, evaluated_at)
+            ):
+                import logging
+
+                logging.getLogger(__name__).warning("Application refused. No available manual decision route.")
+                return self._refuse(request, S015AuthorityRefusalCode.C_GATEWAY_NOT_OPEN)
         facts = {
             "b": birthing_reference,
             "c": str(configuration.version_uuid),

@@ -388,16 +388,21 @@ class School:
         self.operation = "check admission for " + label
         if not self.receipt("accept-" + label):
             self.before_voting()
-        answer = f"I would like to join the school to {PLACES[label]}."
+        previous = self.receipt("apply-" + label, label)
+        original = f"I would like to join the school to {PLACES[label]}."
+        answer = (original + " I would like to work with the school community, listen to the people "
+                  "who use the school and help the team keep a clear record of what we decide and "
+                  "the support we have agreed to provide.")
+        question = UUID(self.need("effect-question")["version_uuid"])
         submitted = self.command("apply-" + label, self.gateway.submit_application,
                                  gateway.SubmitApplicationCommand, label=label,
-                                 living_organism_id=self.uuid, answer=answer)
+                                 living_organism_id=self.uuid, answer=answer, question_version_uuid=question)
         person, founder = self.person(label), self.person(FOUNDER)
         application = models.Application.objects.get(
             application_uuid=submitted["application_uuid"], living_organism=self.lo,
-            applicant=person, actor=person, answer=answer,
+            applicant=person, actor=person, answer__in=(original, answer) if previous is not None else (answer,),
             settings_version__version_uuid=self.need("effect-applications")["version_uuid"],
-            question_version__version_uuid=self.need("effect-question")["version_uuid"])
+            question_version__version_uuid=question)
         claim = self.command("claim-" + label, self.gateway.claim_application, gateway.ClaimApplicationCommand,
                              application_uuid=application.application_uuid)
         assignment = models.CSAAssignment.objects.get(

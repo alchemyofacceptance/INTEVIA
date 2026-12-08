@@ -15,6 +15,7 @@ from django.db import close_old_connections, connection, transaction
 from django.test import TransactionTestCase
 
 from core.models import (
+    LOApplicationQuestionVersion,
     Application, ApplicationDecision, ApplicationDecisionEffect, ContextualRoleAssignment, Identity,
     IdentityTransition, LivingOrganism, MembershipCondition, OrganismMembership,
     OrganismMembershipTransition, OrganismRoleDefinition,
@@ -105,7 +106,11 @@ class RejoinTests(TransactionTestCase):
         now = database_now()
         return SubmitApplicationCommand(
             credential=self.applicant.credential, living_organism_id=self.lo.organism_id,
-            occurred_at=now, effective_at=effective_at or now, answer="C1 fixture application",
+            occurred_at=now, effective_at=effective_at or now, question_version_uuid=(
+                LOApplicationQuestionVersion.objects.get(living_organism=self.lo).version_uuid),
+            answer=("I would like to help the organisation welcome new members, organise meetings and "
+                    "keep an accurate record of our decisions. I can also help the team plan activities "
+                    "and check that volunteers have the support they need."),
             **self._keys(),
         )
 

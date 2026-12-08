@@ -1026,8 +1026,10 @@ def _submit_application_shape(command: object) -> IntakeShape:
     Check keys and times via _application_keys_and_times. Require exact
     UUIDs for living_organism_id and any predecessor_reference, else
     TypeError. Target: the living organism UUID. Command: UTC occurred_at
-    and effective_at, predecessor_reference or None, and answer as given.
-    The answer's content is not checked here.
+    and effective_at, predecessor_reference or None, the answer supplied
+    by the service (already canonical for pinned entries) and the exact
+    question UUID. Omit that key for legacy unpinned replay. This
+    projection does not validate the reason or select the question.
     """
     from src.intevia.services.organism_application_service import SubmitApplicationCommand
 
@@ -1055,6 +1057,8 @@ def _submit_application_shape(command: object) -> IntakeShape:
             "effective_at": effective_at,
             "predecessor_reference": predecessor_uuid,
             "answer": command.answer,
+            **({} if command.question_version_uuid is None else
+               {"question_version_uuid": _canonical_uuid(command.question_version_uuid, "question_version_uuid")}),
         },
         omitted=(),
         target_organism_id=None,
@@ -1240,6 +1244,8 @@ def _gateway_draft_shape(command: object) -> IntakeShape:
     allowed_fields = {
         _VERSION_KINDS[OrganismAction.EFFECT_APPLICATION_SETTINGS][0]: {
             "applications_open",
+            "directory_listed",
+            "expected_settings_uuid",
             "automatic_acceptance",
             "processing_responsibility",
         },
@@ -1304,7 +1310,7 @@ def _effect_gateway_version_shape(command: object) -> IntakeShape:
     _application_keys_and_times. Require exact living_organism_id and
     version_uuid UUIDs, else TypeError.
     Target: organism UUID and version_uuid. Command: UTC occurred_at and
-    effective_at. The shape's action is the gateway effect action.
+    effective_at and any explicit settings choices. The shape's action is the gateway effect action.
     No version is looked up or made effective here.
     """
     from src.intevia.services.organism_application_service import (
@@ -1325,11 +1331,20 @@ def _effect_gateway_version_shape(command: object) -> IntakeShape:
     )
     organism_uuid = _canonical_uuid(command.living_organism_id, "living_organism_id")
     version_uuid = _canonical_uuid(command.version_uuid, "version_uuid")
+    payload = {"occurred_at": occurred_at, "effective_at": effective_at}
+    choices = command.settings_choices
+    if choices is not None:
+        if (command.action is not OrganismAction.EFFECT_APPLICATION_SETTINGS
+                or type(choices) is not tuple or len(choices) != 2 or any(type(v) is not bool for v in choices)):
+            from src.intevia.services.organism_application_service import _SETTINGS_INVALID, _settings_refusal
+
+            raise _settings_refusal(_SETTINGS_INVALID)
+        payload["settings_choices"] = list(choices)
     return IntakeShape(
         idempotency_key=idempotency_key,
         request_reference=request_reference,
         target={"living_organism_id": organism_uuid, "version_uuid": version_uuid},
-        command={"occurred_at": occurred_at, "effective_at": effective_at},
+        command=payload,
         omitted=(),
         target_organism_id=None,
         action=_action_for(IntakeEntry.EFFECT_GATEWAY_VERSION, command.action.value),

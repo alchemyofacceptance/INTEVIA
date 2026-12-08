@@ -10,11 +10,9 @@ from core.discussion_forms import FORM_SALT, issue_form
 from core.models import LibraryResourceVersion
 from intevia.test_postgresql_backend import clock
 from src.intevia.services import cq, cq_reads, discussion, independent_suggestions, library_policy, policy_proposals
-from tests import cq_settings_support as motions, test_c500_independent as divided, test_cq_settings_authority as settings_tests
-from tests.s015_0021_support import migrate_to_target_with_restore
+from tests import cq_settings_support as motions, test_c500_independent as divided
 from tests.test_c500_care_guidance import footprint
 from tests.test_c500_followups import case_at_result, receipts
-from tests.test_c500_joint_settlement import approvals
 from tests.test_c500_mandates import read_mandate
 from tests.test_c500_policy_settlement import settle
 from tests.test_c500_signature import board_before_release
@@ -65,25 +63,6 @@ class ReleaseBoundaryTests(TransactionTestCase):
         self.assertRedirects(client.post(endpoint, post), url + "#vote", status_code=303, fetch_redirect_response=False)
         self.assertEqual(client.get(url).status_code, 200)
         self.assertEqual(footprint(), once, "Replaying the signed press and reading the settled Topic should leave counts unchanged.")
-
-    def test_settings_vote_open_before_release_keeps_its_instrument(self):
-        migrate_to_target_with_restore(self, ("core", "0141_vote_result_incident"))
-        fixture = settings_tests.CQSettingsAuthorityTests()
-        _, scope, people, original = fixture.setup_board(3)
-        journey, wording = motions.propose(fixture, scope, {"clarity_days": 10}, original)
-        ballot = motions.open_motion(journey, wording, people)
-        before_versions = LibraryResourceVersion.objects.count()
-        self.restore_received_migrations()
-        result = motions.settle(journey, ballot, people)
-        decision = result["post_uuid"]
-        _, after = cq.settings_history(**scope)
-        effect = cq_reads.implementation_record(**journey, result_uuid=decision)["effect"]
-        actual = (result["disposition"], effect["domain"], effect.get("settings_version"), after["decision"],
-                  after["facts"]["predecessor"], after["facts"]["settings"]["clarity_days"])
-        self.assertEqual(actual, ("APPLIED", "SETTINGS", after["act_uuid"], decision, str(original), 10),
-                         f"Settling the pre-release settings ballot should change its own settings on its original authority. Got {actual}.")
-        self.assertEqual((approvals(journey), LibraryResourceVersion.objects.count()), ([], before_versions),
-                         "A settings decision must leave the payment approvals and Library versions unchanged.")
 
     def test_historic_publication_receipt_reopens_on_its_original_result(self):
         prepared = board_before_release(self)

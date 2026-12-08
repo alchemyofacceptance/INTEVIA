@@ -68,6 +68,7 @@ def c500_migration_overlays():
             "0142_release_c500_settlement",
             "0143_bound_committee_refresh",  # Restore 0102's drain before reversing the clock.
             "0146_special_circle_opening",  # Restore 0108, 0101 and the 0083 request before descent.
+            "0147_application_reason_quota",  # Remove both insert guards and restore SE before descent.
         )
     ]
     return c500_state, overlays
@@ -990,7 +991,7 @@ class CQDecisionTests(TransactionTestCase):
         test_guards_rollback_request_scope_and_populated_reversal (0073) and
         test_access_refusal_rollback_and_populated_reversal (0074) join 0075.
         """
-        _, scope, people, settings_version = self.setup_board(3)
+        lo, scope, people, settings_version = self.setup_board(3)
         journey, category_id = self.confirmed(scope, people)
         ballot = cq_reads.vote_status(**journey)["ballot"]
         for member in people[:2]:
@@ -1095,6 +1096,51 @@ class CQDecisionTests(TransactionTestCase):
                 """)
                 return cursor.fetchone()
 
+            earlier_settings = list(models.LOApplicationSettingsVersion.objects.filter(
+                living_organism=lo, entitlement_choice=None).order_by("pk").values_list("pk", "applications_open"))
+            self.assertTrue(any(opened for _, opened in earlier_settings), "Start with an explicitly open version.")
+            # Exercise the actual reverse inside a savepoint, then discard only our listed fixture.
+            from django.db import DatabaseError
+
+            def listing_state():
+                cursor.execute("""
+                    SELECT (SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id)
+                              FROM public.core_loapplicationsettingsversion s),
+                           (SELECT array_agg(ARRAY[pg_get_triggerdef(t.oid), t.tgenabled::text,
+                                                   pg_get_functiondef(t.tgfoid)] ORDER BY t.tgname)
+                              FROM pg_trigger t WHERE
+                              (t.tgrelid, t.tgname) IN (
+                                ('public.core_application'::regclass, 's3_10_application_reason'),
+                                ('public.core_livingorganismevent'::regclass, 's3fu_11_written_question'))),
+                           pg_get_functiondef('public.se_package_limits(uuid,integer,text,text,jsonb)'::regprocedure),
+                           pg_get_functiondef('public.se_entitlement_limits_valid(jsonb)'::regprocedure),
+                           pg_get_functiondef('public.s015_entitlement_limit(uuid,text,timestamptz)'::regprocedure),
+                           (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                              WHERE conrelid = 'public.core_loapplicationsettingsversion'::regclass
+                                AND conname = 'application_listing_requires_open_or_closed_choice_ck')
+                """)
+                return cursor.fetchone()
+
+            with transaction.atomic():
+                listed = models.LOApplicationSettingsVersion.objects.get(pk=next(
+                    pk for pk, opened in earlier_settings if opened))
+                listed.pk = None
+                listed.version_uuid = uuid4()
+                listed.directory_listed = True
+                listed.recorded_at = None
+                listed.save(force_insert=True)
+                snapshot = listing_state()
+                self.assertEqual(len(snapshot[1]), 2, "Both prospective guards must exist before reversal.")
+                with self.assertRaises(DatabaseError, msg="Protect even a listed draft on reversal.") as stopped:
+                    with transaction.atomic():
+                        overlays[-1].unapply(c500_state, editor)
+                self.assertEqual(stopped.exception.__cause__.diag.message_primary,
+                                 "Cannot remove directory choices while a listed settings version exists. "
+                                 "Remove listed versions in a deliberate data step first.",
+                                 "Explain the deliberate data step needed before reversing.")
+                self.assertEqual(listing_state(), snapshot,
+                                 "A refused reverse must preserve settings, both guards and the package catalogue.")
+                transaction.set_rollback(True)
             at_head = vote_definitions()
             for migration in reversed(overlays):
                 migration.unapply(c500_state, editor)
@@ -1169,8 +1215,60 @@ class CQDecisionTests(TransactionTestCase):
             clarity_open.install(None, editor)
             chair_commands.install(None, editor)
             author_clarity.install(None, editor)
-            for migration in overlays:
+            # Restore through the settings column. The real intake needs autocommit
+            # while the earlier answer is created, before the prospective guards.
+            from copy import copy
+            for migration in overlays[:-1]:
                 c500_state = migration.apply(c500_state, editor)
+            quota = copy(overlays[-1])
+            self.assertEqual(quota.name, "0147_application_reason_quota",
+                             "Locate the prospective guard at its own migration.")
+            column, guards = quota.operations
+            quota.operations = [column]
+            try:
+                with transaction.atomic():
+                    c500_state = quota.apply(c500_state, editor)
+            except IntegrityError as exc:
+                if exc.__cause__.diag.constraint_name != "application_listing_requires_open_or_closed_choice_ck":
+                    raise
+                self.fail("Keep every earlier open choice and infer no permission to list.")
+
+        from unittest.mock import patch
+        from src.intevia.services import organism_application_service as submission
+
+        try:
+            restored = list(models.LOApplicationSettingsVersion.objects.filter(
+                living_organism=lo, entitlement_choice=None).order_by("pk").values_list(
+                    "pk", "applications_open", "directory_listed"))
+            self.assertEqual(restored, [(pk, opened, False) for pk, opened in earlier_settings],
+                             "Keep every earlier open choice and infer no permission to list.")
+            person = support.register_test_learner(username="prior-" + uuid4().hex)
+            question = models.LOApplicationQuestionVersion.objects.get(living_organism=lo)
+            service = submission.OrganismApplicationService(
+                authority=S015Authority(provider=ProductionApplicationAuthorityProvider()), clock=support.database_now)
+            now = support.database_now()
+            key = uuid4().hex
+            with patch.object(submission, "_validate_gateway_answer", return_value=None):
+                prior = service.submit_application(submission.SubmitApplicationCommand(
+                    credential=person.credential, living_organism_id=lo.organism_id,
+                    request_reference="prior:" + key, idempotency_key=key, occurred_at=now, effective_at=now,
+                    question_version_uuid=question.version_uuid, answer="An earlier reason."))
+            row = models.Application.objects.get(application_uuid=prior.application_uuid)
+            before = (row.pk, row.question_version_id, row.recorded_at, row.answer.encode())
+            self.assertEqual(before[-1], b"An earlier reason.", "Start with a stored short answer.")
+        finally:
+            quota.operations = [guards]
+            try:
+                with connection.schema_editor(atomic=True) as editor:
+                    quota.apply(c500_state, editor)
+            except IntegrityError as exc:
+                if exc.__cause__.diag.constraint_name != "application_reason_canonical_length":
+                    raise
+                self.fail("Earlier short answers must not prevent installation.")
+        row.refresh_from_db()
+        self.assertEqual((row.pk, row.question_version_id, row.recorded_at, row.answer.encode()), before,
+                         "Installation must neither replace nor rewrite an earlier answer.")
+        with connection.cursor() as cursor:
             self.assertEqual(vote_definitions(), at_head, "Restore the C1-500 vote functions and phase view at head.")
             self.assertEqual(records.trigger(cursor, "zz_te_origin"), records.ORIGIN_TRIGGER)
             cursor.execute("SELECT to_regprocedure(%s)", ["public.circle_episode(bigint,timestamptz,timestamptz)"])

@@ -64,7 +64,7 @@ class ApplicationView:
     question_version_uuid: UUID
     question_text: str
     answer_format: str
-    answer: str
+    answer: str | None
     effective_at: datetime
     recorded_at: datetime
 
@@ -97,6 +97,12 @@ class HistoryRow:
     recorded_at: datetime
 
 
+def _identity_states(alias, identity_pk, at):
+    return (IdentityTransition.objects.using(alias)
+            .filter(identity_id=identity_pk, occurred_at__lte=at)
+            .order_by("-occurred_at", "-pk").values_list("resulting_state", flat=True))
+
+
 def _present_application_audiences(
     *, application: Application | None, reader: Identity, organism_pk: int,
     at: datetime, database_alias: str,
@@ -125,13 +131,7 @@ def _present_application_audiences(
     and term-evaluation errors propagate. Used by _authorise_read and
     the command support module's _viewer_has_audience.
     """
-    latest_state = (
-        IdentityTransition.objects.using(database_alias)
-        .filter(identity_id=reader.pk, occurred_at__lte=at)
-        .order_by("-occurred_at", "-pk")
-        .values_list("resulting_state", flat=True)
-        .first()
-    )
+    latest_state = _identity_states(database_alias, reader.pk, at).first()
     if latest_state != Identity.AccessState.ACTIVE:
         return False, False, False
     if application is not None:
@@ -203,19 +203,50 @@ class OrganismApplicationReader:
             )
         question = application.question_version
         settings = application.settings_version
+        applicant = self._actor_ref(application.applicant_id)
+        self._require_current_snapshot()
+        self._authorise_read(application, reader, self._database_time())
+        # Keep this read last so a withdrawal during preparation hides the reason.
+        answer = self._visible_answer(application, reader)
         return ApplicationView(
             application_uuid=application.application_uuid,
             living_organism_id=application.living_organism_id,
-            applicant=self._actor_ref(application.applicant_id),
+            applicant=applicant,
             predecessor_application_uuid=predecessor_uuid,
             settings_version_uuid=settings.version_uuid,
             question_version_uuid=question.version_uuid,
             question_text=question.question_text,
             answer_format=question.answer_format,
-            answer=application.answer,
+            answer=answer,
             effective_at=application.effective_at,
             recorded_at=application.recorded_at,
         )
+
+    def _require_current_snapshot(self) -> None:
+        with connections[self._alias].cursor() as cursor:
+            cursor.execute("SHOW transaction_isolation")
+            level = cursor.fetchone()[0]
+        if level not in ("read committed", "read uncommitted"):
+            raise S015ApplicationRefused("This read needs current records. Run it outside a fixed-snapshot transaction.")
+
+    def _visible_answer(self, application: Application, reader: Identity) -> str | None:
+        with connections[self._alias].cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT CASE WHEN EXISTS (
+                    SELECT 1 FROM public.core_applicationwithdrawal w
+                    WHERE w.application_id = a.id
+                ) THEN NULL ELSE a.answer END
+                FROM public.core_application a
+                JOIN public.core_identity person ON person.id = %s AND person.identity_id = %s
+                WHERE a.id = %s
+                """,
+                [reader.pk, reader.identity_id, application.pk],
+            )
+            row = cursor.fetchone()
+        if row is None:
+            raise S015ApplicationRefused("S3FU read refused: current access could not be established")
+        return row[0]
 
     def read_authority_hold(self, application_uuid: UUID, reader: Identity):
         """Read the current case hold at the ordinary application audience. Never disclose conflict evidence."""
@@ -331,6 +362,7 @@ class OrganismApplicationReader:
         """
         application = (
             Application.objects.using(self._alias)
+            .defer("answer")
             .filter(application_uuid=application_uuid)
             .first()
         )
@@ -379,3 +411,521 @@ class OrganismApplicationReader:
         if resolution is None:
             return ActorRef(identity_id, "NO_RESOLUTION", None)
         return ActorRef(identity_id, "RESOLVED", resolution[0])
+
+    def _require_applicant(self, reader: Identity) -> None:
+        from django.db.models import Subquery
+
+        if not isinstance(reader, Identity) or reader.pk is None:
+            raise S015ApplicationRefused("An active applicant account is required.")
+        latest = _identity_states(self._alias, reader.pk, self._database_time())[:1]
+        current = Identity.objects.using(self._alias).filter(
+            pk=reader.pk, identity_id=reader.identity_id,
+            credential_id=reader.credential_id, credential__is_active=True,
+            access_state=Identity.AccessState.ACTIVE, access_epoch=reader.access_epoch,
+        ).annotate(last_state=Subquery(latest))
+        if not current.filter(last_state=Identity.AccessState.ACTIVE).exists():
+            raise S015ApplicationRefused("Your account must still be active to read your applications.")
+
+    def _discovery_account(self, reader):
+        from src.intevia.services.organism_application_authority import ProductionGovernedRegistrationFactSource
+
+        self._require_current_snapshot()
+        self._require_applicant(reader)
+        now = self._database_time()
+        source = ProductionGovernedRegistrationFactSource(database_alias=self._alias)
+        if not source.reference_at(reader.identity_id, now, now):
+            import logging
+
+            logging.getLogger(__name__).warning("Directory refused. No current registration.")
+            raise S015ApplicationRefused("A current registration is required to find an organisation.")
+
+    def _coordinator_settings(self, organism_id, reader):
+        from core.models import LivingOrganism
+        from core.organism_contract import OrganismAction
+        from src.intevia.services.organism_application_authority import _effective_version
+
+        self._discovery_account(reader)
+        lo = LivingOrganism.objects.using(self._alias).filter(organism_id=organism_id).first()
+        at = self._database_time()
+        self._require_queue(lo.pk if lo else None, reader, at)
+        settings = _effective_version(self._alias, lo, OrganismAction.EFFECT_APPLICATION_SETTINGS, at, at)
+        return lo, settings, at
+
+    def read_application_availability(self, organism_id: UUID, reader: Identity) -> str:
+        from src.intevia.services.organism_application_authority import _manual_application_status
+
+        lo, settings, at = self._coordinator_settings(organism_id, reader)
+        if getattr(settings, "applications_open", None) is not True:
+            status = "CLOSED"
+        elif settings.automatic_acceptance is not False or settings.processing_responsibility != "LO":
+            status = "NOT_MANUAL"
+        else:
+            status = _manual_application_status(self._alias, lo, at, at)
+        self._discovery_account(reader)
+        self._require_queue(lo.pk, reader, self._database_time())
+        return status
+
+    def application_link(self, organism_id: UUID, reader: Identity) -> str | None:
+        import logging
+
+        lo, settings, _ = self._coordinator_settings(organism_id, reader)
+        if settings is None or settings.applications_open is not True:
+            logging.getLogger(__name__).warning("Apply link refused. CLOSED")
+            return None
+        self._discovery_account(reader)
+        self._require_queue(lo.pk, reader, self._database_time())
+        signer = _shared_link_signer(lo.organism_id)
+        if signer is None:
+            raise S015ApplicationRefused("APPLICATION_LINK_SIGNING_KEY is not configured.")
+        return signer.sign(str(lo.organism_id))
+
+    def read_application_directory(self, reader: Identity, *, after: str | None = None,
+                                   limit: int = 10) -> ApplicationDirectory:
+        _require_page_size(limit)
+        self._discovery_account(reader)
+        page = _apply_signer("page", reader)
+        boundary = None if after is None else _decode_organisation(page, after)
+        if after is not None and boundary is None:
+            import logging
+
+            logging.getLogger(__name__).warning("Directory refused. Invalid continuation.")
+            raise S015ApplicationRefused("Invalid organisation directory continuation.")
+        rows = self._discover(reader, boundary, None, True, limit + 1)
+        select = _apply_signer("selection", reader)
+        items = tuple(DirectoryEntry(name, select.sign(str(key))) for key, name, *_ in rows[:limit])
+        more = page.sign(str(rows[limit - 1][0])) if len(rows) > limit else None
+        self._discovery_account(reader)
+        return ApplicationDirectory(items, more)
+
+    def read_apply_target(self, token: str, reader: Identity) -> ApplyTarget | None:
+        self._discovery_account(reader)
+        key = _decode_organisation(_apply_signer("selection", reader), token)
+        listed = key is not None
+        if not listed:
+            key = _decode_shared_link(token)
+        if key is None:
+            return None
+        rows = self._discover(reader, None, key, listed, 1)
+        self._discovery_account(reader)
+        if not rows:
+            return None
+        owner, name, version, question, maximum, state = rows[0]
+        if state != "READY":
+            return ApplyTarget(name, state, None, None, None, None)
+        return ApplyTarget(name, state, owner, version, question, maximum)
+
+    def _discover(self, reader, boundary, target, listed, take):
+        from src.intevia.services.organism_application_authority import _APPLICATION_CAPACITY
+        from src.intevia.services.organism_application_service import _REASON_MINIMUM, _REASON_CEILING
+
+        # Filter before limiting. Each latest event wins even if its evidence is
+        # malformed. Never fall back to a superseded, more permissive version.
+        with connections[self._alias].cursor() as cursor:
+            cursor.execute("""
+                WITH instant AS MATERIALIZED (SELECT public.intevia_clock_instant() AS t),
+                cut AS (SELECT t AS moment, t AS known FROM instant)
+                SELECT lo.organism_id, label.name, q.version_uuid, q.question_text, price.maximum,
+                       CASE WHEN EXISTS (
+                          SELECT FROM public.core_application a
+                          WHERE a.living_organism_id = lo.id AND a.applicant_id = %s
+                            AND NOT EXISTS (SELECT FROM public.core_applicationdecision d WHERE d.application_id = a.id)
+                            AND NOT EXISTS (SELECT FROM public.core_applicationwithdrawal withdrawn WHERE withdrawn.application_id = a.id)
+                       ) THEN 'APPLIED'
+                       WHEN public.disc_member_state(lo.id, %s, cut.moment)
+                            IN ('ACTIVE', 'PROBATIONARY', 'SUSPENDED', 'RESTRICTED') THEN 'MEMBER'
+                       ELSE 'READY' END
+                FROM public.core_livingorganism lo
+                CROSS JOIN cut
+                JOIN public.core_loapplicationgateway g ON g.living_organism_id = lo.id
+                JOIN public.core_lofoundingcontentversion label
+                  ON label.living_organism_id = lo.id AND label.version = 1
+                CROSS JOIN LATERAL (
+                    SELECT jsonb_object_agg(latest.action, latest.evidence_reference) AS refs
+                    FROM (
+                        SELECT DISTINCT ON (e.action) e.action, e.evidence_reference
+                        FROM public.core_livingorganismevent e
+                        WHERE e.living_organism_id = lo.id AND e.effective_at <= cut.moment
+                          AND e.received_at <= cut.known AND e.recorded_at <= cut.known
+                          AND e.action IN ('BIRTHING', 'EFFECT_APPLICATION_SETTINGS',
+                                           'EFFECT_APPLICATION_QUESTION', 'EFFECT_GOVERNANCE_CONFIGURATION')
+                        ORDER BY e.action, e.effective_at DESC, e.occurred_at DESC, e.received_at DESC,
+                                 e.recorded_at DESC, e.sequence DESC, e.event_uuid DESC
+                    ) latest
+                ) events
+                JOIN public.core_loapplicationsettingsversion s ON s.living_organism_id = lo.id
+                  AND events.refs->>'EFFECT_APPLICATION_SETTINGS' = 'application-settings-version:' || s.version_uuid::text
+                JOIN public.core_loapplicationquestionversion q ON q.living_organism_id = lo.id
+                  AND events.refs->>'EFFECT_APPLICATION_QUESTION' = 'application-question-version:' || q.version_uuid::text
+                JOIN public.core_logovernanceconfigurationversion c ON c.living_organism_id = lo.id
+                  AND events.refs->>'EFFECT_GOVERNANCE_CONFIGURATION' = 'governance-configuration-version:' || c.version_uuid::text
+                CROSS JOIN LATERAL (""" + _APPLICATION_CAPACITY + """) capacity
+                CROSS JOIN LATERAL (
+                    SELECT min(lim.value) AS maximum
+                    FROM public.s015_entitlement_limit(lo.organism_id, 'application_reason_length', cut.moment) lim
+                    HAVING count(*) = 1 AND min(lim.kind) = 'LIMIT'
+                ) price
+                WHERE (%s::uuid IS NULL OR lo.organism_id > %s::uuid)
+                  AND (%s::uuid IS NULL OR lo.organism_id = %s::uuid)
+                  AND events.refs ? 'BIRTHING'
+                  AND public.s015_fold_effective_state('core_livingorganism', lo.id, cut.moment, cut.known) = 'ACTIVE'
+                  AND btrim(label.name, %s) <> ''
+                  AND s.entitlement_choice IS NULL AND s.entitlement_election_route IS NULL
+                  AND s.applications_open IS TRUE AND (NOT %s OR s.directory_listed IS TRUE)
+                  AND s.automatic_acceptance IS FALSE AND s.processing_responsibility = 'LO'
+                  AND c.cq_active IS NOT NULL AND c.inherit_portal_cq_settings IS NOT NULL
+                  AND c.require_cq_to_change_lo_settings IS NOT NULL
+                  AND c.require_cq_to_change_application_question IS NOT NULL
+                  AND btrim(q.question_text, %s) <> '' AND q.answer_format = 'LONG_ANSWER'
+                  AND (q.options IS NULL OR q.options = '[]'::jsonb)
+                  AND price.maximum BETWEEN %s AND %s AND capacity.ready IS TRUE
+                ORDER BY lo.organism_id LIMIT %s
+            """, [reader.pk, reader.pk, boundary, boundary, target, target, _BLANKS, listed, _BLANKS,
+                  _REASON_MINIMUM, _REASON_CEILING, take])
+            return cursor.fetchall()
+
+    def _own_attempt(self, reader: Identity, key: UUID, at: datetime) -> tuple[datetime, int]:
+        anchor = None
+        if isinstance(key, UUID):
+            anchor = Application.objects.using(self._alias).filter(
+                applicant_id=reader.pk, application_uuid=key,
+                effective_at__lte=at, recorded_at__lte=at,
+            ).values_list("recorded_at", "pk").first()
+        if anchor is None:
+            raise S015ApplicationNotFound("application not found")
+        return anchor
+
+    def read_my_application(self, application_uuid: UUID, reader: Identity) -> ApplicationView:
+        self._require_applicant(reader)
+        self._own_attempt(reader, application_uuid, self._database_time())
+        # Let the common reader make the final withdrawal-sensitive read.
+        return self.read_application(application_uuid, reader)
+
+    def read_my_applications(
+        self, reader: Identity, *, before: UUID | None = None, limit: int = 10,
+    ) -> MyApplicationsPage:
+        _require_page_size(limit)
+        self._require_applicant(reader)
+        at = self._database_time()
+        boundary = self._own_attempt(reader, before, at) if before is not None else (None, None)
+        with connections[self._alias].cursor() as cursor:
+            cursor.execute(
+                """
+                WITH cut AS (SELECT %s::timestamptz AS moment),
+                page AS (
+                    SELECT a.id, a.application_uuid, a.applicant_id, a.living_organism_id,
+                           a.recorded_at, cut.moment
+                    FROM public.core_application a CROSS JOIN cut
+                    WHERE a.applicant_id = %s
+                      AND a.effective_at <= cut.moment AND a.recorded_at <= cut.moment
+                      AND (%s::timestamptz IS NULL OR
+                           (a.recorded_at, a.id) < (%s::timestamptz, %s::bigint))
+                    ORDER BY a.recorded_at DESC, a.id DESC
+                    LIMIT %s
+                )
+                SELECT p.application_uuid, lo.organism_id, label.name, p.recorded_at,
+                       CASE
+                         WHEN d.id IS NOT NULL AND w.id IS NOT NULL THEN 'INVALID'
+                         WHEN w.effective_at <= p.moment AND w.recorded_at <= p.moment THEN 'WITHDRAWN'
+                         WHEN d.effective_at <= p.moment AND d.recorded_at <= p.moment THEN d.outcome
+                         WHEN e.route IS NULL THEN 'WAITING'
+                         WHEN e.route = 'LO_AUTOMATIC' THEN 'PENDING'
+                         WHEN e.route <> 'LO_CSA' THEN 'UNAVAILABLE'
+                         WHEN c.id IS NULL OR ending.id IS NOT NULL
+                           OR public.s015_fold_effective_state(
+                               'core_livingorganism', lo.id, p.moment, p.moment) = 'CLOSED'
+                           OR public.c3_pin_valid(p.id, e.settings_basis, e.deciding_party_id) IS NOT TRUE
+                           OR public.c3_act_problem(c, p.moment, p.moment) IS NOT NULL THEN 'HELD'
+                         ELSE 'CLAIMED'
+                       END,
+                       c.completion_due_at,
+                       CASE WHEN d.outcome = 'ACCEPT' AND d.effective_at <= p.moment
+                                  AND d.recorded_at <= p.moment THEN EXISTS (
+                           SELECT 1 FROM public.core_applicationdecisioneffect effect
+                           JOIN public.core_organismmembershiptransition tr ON tr.id = effect.transition_id
+                           JOIN public.core_organismmembership m ON m.id = tr.membership_id
+                           WHERE effect.decision_id = d.id AND effect.recorded_at <= p.moment
+                             AND effect.effective_at <= p.moment AND tr.resulting_state = 'ACTIVE'
+                             AND m.identity_id = p.applicant_id AND m.living_organism_id = lo.id
+                             AND public.disc_member_state(lo.id, p.applicant_id, p.moment)
+                                 IN ('ACTIVE', 'PROBATIONARY', 'SUSPENDED', 'RESTRICTED')
+                       ) ELSE FALSE END
+                FROM page p
+                JOIN public.core_livingorganism lo ON lo.id = p.living_organism_id
+                LEFT JOIN public.core_lofoundingcontentversion label
+                    ON label.living_organism_id = lo.id AND label.version = 1
+                LEFT JOIN public.core_applicationdecision d ON d.application_id = p.id
+                LEFT JOIN public.core_applicationwithdrawal w ON w.application_id = p.id
+                LEFT JOIN LATERAL (
+                    SELECT eng.route, eng.engagement_reference, eng.settings_basis, eng.deciding_party_id
+                    FROM public.core_applicationengagement eng
+                    WHERE eng.application_id = p.id AND eng.effective_at <= p.moment
+                      AND eng.recorded_at <= p.moment
+                    ORDER BY eng.engagement_ordinal DESC LIMIT 1
+                ) e ON TRUE
+                LEFT JOIN public.core_csaassignment c
+                    ON c.application_id = p.id AND c.assignment_uuid::text = e.engagement_reference
+                   AND c.effective_at <= p.moment AND c.recorded_at <= p.moment
+                LEFT JOIN public.core_csaassignmentend ending
+                    ON ending.assignment_id = c.id AND ending.effective_at <= p.moment
+                   AND ending.recorded_at <= p.moment
+                ORDER BY p.recorded_at DESC, p.id DESC
+                """,
+                [at, reader.pk, boundary[0], *boundary, limit + 1],
+            )
+            records = cursor.fetchall()
+        rows = []
+        for key, owner, name, submitted, status, due, access in records[:limit]:
+            if status == "INVALID":
+                raise S015ApplicationRefused("application terminal integrity failure")
+            deadline = due if status == "CLAIMED" else None
+            rows.append(MyApplication(
+                application_uuid=key, organisation_uuid=owner, organisation_name=name,
+                submitted_at=submitted, status=status, due_at=deadline,
+                overdue=deadline is not None and deadline <= at, can_open_organisation=access,
+            ))
+        self._require_applicant(reader)
+        return MyApplicationsPage(tuple(rows), rows[-1].application_uuid if len(records) > limit else None)
+
+    def _require_queue(self, owner, reader, at):
+        if owner is not None and isinstance(reader, Identity) and reader.pk is not None:
+            _, _, processing = _present_application_audiences(
+                application=None, reader=reader, organism_pk=owner,
+                at=at, database_alias=self._alias,
+            )
+            if processing:
+                return
+        import logging
+
+        logging.getLogger(__name__).warning("Application processing refused. Processing access is required.")
+        raise S015ApplicationRefused("Access to this organisation's application processing is required.")
+
+    def read_application_queue(
+        self, organisation_uuid: UUID, reader: Identity, *, after: UUID | None = None, limit: int = 10,
+    ) -> ApplicationQueuePage:
+        from core.models import LivingOrganism
+
+        _require_page_size(limit)
+        owner = None
+        if isinstance(organisation_uuid, UUID):
+            owner = LivingOrganism.objects.using(self._alias).filter(
+                organism_id=organisation_uuid,
+            ).values_list("pk", flat=True).first()
+        at = self._database_time()
+        self._require_queue(owner, reader, at)
+        boundary = (None, None)
+        if after is not None:
+            # The last item may have closed since the previous page.
+            anchor = None
+            if isinstance(after, UUID):
+                anchor = Application.objects.using(self._alias).filter(
+                    living_organism_id=owner, application_uuid=after,
+                    settings_version__processing_responsibility="LO", settings_version__automatic_acceptance=False,
+                    effective_at__lte=at, recorded_at__lte=at,
+                ).exclude(applicant__identity_id=reader.identity_id).values_list("recorded_at", "pk").first()
+            if anchor is None:
+                raise S015ApplicationNotFound("application not found")
+            boundary = anchor
+        records = self._queue_records(owner, reader.identity_id, at, boundary, limit + 1)
+        rows = []
+        for key, submitted, status, removed, name, assigned, mine, severed, holder_name, due in records[:limit]:
+            holder = _queue_name(severed, holder_name) if assigned else None
+            rows.append(QueuedApplication(
+                application_uuid=key, submitted_at=submitted, status=status,
+                applicant=_queue_name(removed, name), holder=holder, held_by_me=bool(mine),
+                due_at=due, overdue=due is not None and due <= at,
+            ))
+        self._require_queue(owner, reader, self._database_time())
+        return ApplicationQueuePage(tuple(rows), rows[-1].application_uuid if len(records) > limit else None)
+
+    def _queue_records(self, owner, viewer, at, boundary, take):
+        # Resolve names and severance in the same statement as the work.
+        # A live assignment can be held. Its evidence is never permission to act.
+        with connections[self._alias].cursor() as cursor:
+            cursor.execute(
+                """
+                WITH queue_cut AS (
+                    SELECT %s::timestamptz AS moment, %s::uuid AS viewer
+                ), work AS (
+                    SELECT a.id, a.application_uuid, a.applicant_id, a.living_organism_id,
+                           a.recorded_at, q.moment, q.viewer, head.route, head.engagement_reference
+                    FROM public.core_application a CROSS JOIN queue_cut q
+                    JOIN public.core_loapplicationsettingsversion basis ON basis.id = a.settings_version_id
+                        AND basis.processing_responsibility = 'LO' AND basis.automatic_acceptance IS FALSE
+                    JOIN public.core_identity who_applied ON who_applied.id = a.applicant_id
+                    LEFT JOIN LATERAL (
+                        SELECT eng.route, eng.engagement_reference
+                        FROM public.core_applicationengagement eng
+                        WHERE eng.application_id = a.id AND eng.effective_at <= q.moment
+                          AND eng.recorded_at <= q.moment
+                        ORDER BY eng.engagement_ordinal DESC LIMIT 1
+                    ) head ON TRUE
+                    WHERE a.living_organism_id = %s
+                      AND who_applied.identity_id <> q.viewer
+                      AND a.effective_at <= q.moment AND a.recorded_at <= q.moment
+                      AND (head.route IS NULL OR head.route = 'LO_CSA')
+                      AND NOT EXISTS (SELECT 1 FROM public.core_applicationdecision done WHERE done.application_id = a.id)
+                      AND NOT EXISTS (SELECT 1 FROM public.core_applicationwithdrawal gone WHERE gone.application_id = a.id)
+                      AND (%s::timestamptz IS NULL OR
+                           (a.recorded_at, a.id) > (%s::timestamptz, %s::bigint))
+                    ORDER BY a.recorded_at, a.id LIMIT %s
+                )
+                SELECT w.application_uuid, w.recorded_at,
+                       CASE WHEN w.route IS NULL THEN 'WAITING'
+                            WHEN claim.id IS NULL OR pin.id IS NULL
+                              OR public.s015_fold_effective_state(
+                                  'core_livingorganism', w.living_organism_id, w.moment, w.moment) = 'CLOSED'
+                              OR public.c3_pin_valid(w.id, pin.settings_basis, pin.deciding_party_id) IS NOT TRUE
+                              OR public.c3_act_problem(claim, w.moment, w.moment) IS NOT NULL THEN 'HELD'
+                            ELSE 'CLAIMED' END,
+                       ax.identity_id IS NOT NULL,
+                       CASE WHEN ax.identity_id IS NULL THEN applicant_name.display_name END,
+                       claim.id IS NOT NULL, officer.identity_id = w.viewer,
+                       hx.identity_id IS NOT NULL,
+                       CASE WHEN hx.identity_id IS NULL THEN officer_name.display_name END,
+                       claim.completion_due_at
+                FROM work w
+                LEFT JOIN public.core_applicationengagement pin
+                    ON pin.application_id = w.id AND pin.engagement_ordinal = 1
+                LEFT JOIN public.core_csaassignment claim
+                    ON claim.application_id = w.id AND claim.assignment_uuid::text = w.engagement_reference
+                   AND claim.effective_at <= w.moment AND claim.recorded_at <= w.moment
+                   AND NOT EXISTS (
+                       SELECT 1 FROM public.core_csaassignmentend ceased
+                       WHERE ceased.assignment_id = claim.id AND ceased.effective_at <= w.moment
+                         AND ceased.recorded_at <= w.moment)
+                LEFT JOIN public.core_organismmembership seated ON seated.id = claim.assignee_membership_id
+                LEFT JOIN public.core_identity officer ON officer.id = seated.identity_id
+                LEFT JOIN public.core_identityresolutionsevered ax ON ax.identity_id = w.applicant_id
+                LEFT JOIN public.core_identityresolution applicant_name ON applicant_name.identity_id = w.applicant_id
+                LEFT JOIN public.core_identityresolutionsevered hx ON hx.identity_id = officer.id
+                LEFT JOIN public.core_identityresolution officer_name ON officer_name.identity_id = officer.id
+                ORDER BY w.recorded_at, w.id
+                """,
+                [at, viewer, owner, boundary[0], *boundary, take],
+            )
+            return cursor.fetchall()
+
+
+@dataclass(frozen=True)
+class MyApplication:
+    application_uuid: UUID
+    organisation_uuid: UUID
+    organisation_name: str | None
+    submitted_at: datetime
+    status: str
+    due_at: datetime | None
+    overdue: bool
+    can_open_organisation: bool
+
+
+@dataclass(frozen=True)
+class MyApplicationsPage:
+    attempts: tuple[MyApplication, ...]
+    next_before: UUID | None
+
+
+@dataclass(frozen=True)
+class QueueName:
+    resolution: str
+    display_name: str | None
+
+
+def _queue_name(severed, name):
+    if severed:
+        return QueueName("SEVERED", None)
+    return QueueName("RESOLVED" if name is not None else "NO_RESOLUTION", name)
+
+
+@dataclass(frozen=True)
+class QueuedApplication:
+    application_uuid: UUID
+    submitted_at: datetime
+    status: str
+    applicant: QueueName
+    holder: QueueName | None
+    held_by_me: bool
+    due_at: datetime | None
+    overdue: bool
+
+
+@dataclass(frozen=True)
+class ApplicationQueuePage:
+    items: tuple[QueuedApplication, ...]
+    next_after: UUID | None
+
+
+def _require_page_size(limit):
+    if type(limit) is not int or not 1 <= limit <= 20:
+        raise S015ApplicationRefused("Choose a page size from 1 to 20.")
+
+
+@dataclass(frozen=True, slots=True)
+class DirectoryEntry:
+    name: str
+    selection: str
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationDirectory:
+    items: tuple[DirectoryEntry, ...]
+    next_page: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ApplyTarget:
+    name: str
+    state: str
+    organism_id: UUID | None
+    question_version_uuid: UUID | None
+    question: str | None
+    maximum: int | None
+
+
+def _shared_link_signer(organisation):
+    import logging
+
+    from django.conf import settings
+    from django.core.signing import Signer
+
+    key = getattr(settings, "APPLICATION_LINK_SIGNING_KEY", None)
+    if not isinstance(key, str) or not key.strip():
+        logging.getLogger(__name__).warning("Apply link refused. APPLICATION_LINK_SIGNING_KEY is not configured.")
+        return None
+    return Signer(key=key, fallback_keys=(), salt="intevia.application.shared." + str(organisation))
+
+
+def _decode_shared_link(token):
+    if type(token) is not str or len(token) > 256 or not token.isascii():
+        return None
+    # An unverified prefix chooses the salt only. No lookup precedes verification.
+    try:
+        organisation = UUID(token.partition(":")[0])
+    except ValueError:
+        return None
+    signer = _shared_link_signer(organisation)
+    return None if signer is None else _decode_organisation(signer, token)
+
+
+def _apply_signer(purpose, reader=None):
+    from django.core.signing import Signer
+
+    scope = "" if reader is None else f".{reader.identity_id}.{reader.access_epoch}"
+    return Signer(salt="intevia.application." + purpose + scope)
+
+
+def _decode_organisation(signer, token):
+    from django.core.signing import BadSignature
+
+    if type(token) is not str or len(token) > 256 or not token.isascii():
+        return None
+    try:
+        return UUID(signer.unsign(token))
+    except (BadSignature, ValueError):
+        return None
+
+
+# Match Python strip and the prospective written-question guard in 0147.
+_BLANKS = "".join(chr(point) for point in (
+    *range(9, 14), *range(28, 33), 133, 160, 5760, *range(8192, 8203),
+    8232, 8233, 8239, 8287, 12288,
+))
