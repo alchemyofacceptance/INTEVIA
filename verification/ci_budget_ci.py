@@ -15,7 +15,7 @@ import traceback
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from verification.ci_budget import BudgetError, _read
+from verification.ci_budget import BudgetError, _inventory, _read
 from verification.ci_budget_decision import decide_ci
 from verification.push_kit.commit_push_unit import error_tail
 
@@ -273,6 +273,59 @@ def probe(head, base, commit, modules):
         return read_artifact(path)
 
 
+TIMINGS = "verification/ci_timings.json"
+
+
+def only_inventory(parent_root, parent, root, commit):
+    """Compare raw trees even when the head checkout is shallow."""
+    header = git(root, "cat-file", "commit", commit).split(b"\n\n", 1)[0]
+    parents = [line[7:] for line in header.splitlines() if line.startswith(b"parent ")]
+    if parents != [parent.encode()]:
+        return False
+
+    def other_files(folder, sha):
+        entries = git(folder, "ls-tree", "-r", "-z", sha).split(b"\0")
+        return [row for row in entries if row and row.partition(b"\t")[2] != TIMINGS.encode()]
+
+    return other_files(parent_root, parent) == other_files(root, commit)
+
+
+def refresh_state(base, head, ident, current, candidate):
+    """Main accepts prices by landing a reviewed inventory-only child of their source."""
+    before, after = ident["base"], ident["head"]
+    if ident["event"] == "workflow_dispatch":
+        return None
+    source = _inventory(current)
+    parent_line = git(base, "rev-list", "--parents", "-n", "1", before).decode().split()
+    accepted = (parent_line == [before, source["source_commit"]]
+                and only_inventory(base, source["source_commit"], base, before)
+                and blob(base, source["source_commit"], TIMINGS) != current)
+    if candidate != current:
+        require(not accepted, f"Refresh already landed at {before}. Do not refresh a refresh.")
+        proposal = _inventory(candidate)
+        require(proposal["source_commit"] == before and only_inventory(base, before, head, after),
+                f"Refresh pending for {before}. Submit its inventory alone as a direct child, then rebase.")
+        return proposal
+    require(accepted, f"Refresh pending for {before}. Land verification/ci_timings.json for this main, then rebase.")
+    return None
+
+
+def verify_refresh(record, proposal):
+    decision = record["decision"]
+    if proposal is not None:
+        rows = decision["projected"]["charges"]
+        require(proposal["parts"] == decision["parts"] and
+                {k: v["part"] for k, v in proposal["tests"].items()} == {k: v["part"] for k, v in rows.items()},
+                "Refresh inventory differs from the kept roster or placement")
+        publish("Inventory-only proposal for " + proposal["source_commit"] + " run " +
+                str(proposal["source_run"]) + " attempt " + str(proposal["attempt"]) +
+                ". Before acceptance compare its digest with the independent main evidence rebuild.")
+        return
+    excess = decision["priced"]["target_exceeded"]
+    if excess:
+        publish("Re-split required at next unit. Priced parts over target " + str(excess))
+
+
 def main(mode):
     env = os.environ
     temp = Path(env["RUNNER_TEMP"])
@@ -308,6 +361,15 @@ def main(mode):
         require(commit == base_sha, "Wrong requested base")
         return base_sha, path, inputs[path]
 
+    next_raw = blob(head, candidate, TIMINGS, optional=True)
+    require(next_raw is not None, "Candidate is missing verification/ci_timings.json")
+    try:
+        proposal = refresh_state(base, head, ident, inputs[TIMINGS], next_raw)
+    except BudgetError as exc:
+        raise Incomplete("Malformed timing inventory for base " + base_sha + ". Check timing fields and prices.") from exc
+    ident["refresh"] = {"inventory_sha256": digest(next_raw),
+                        "state": "proposal" if proposal is not None else "diagnostic" if
+                        ident["event"] == "workflow_dispatch" else "landed"}
     required, _ = expected_tests(lambda path: blob(base, base_sha, path, optional=True))
     tests, modules = expected_tests(lambda path: blob(head, candidate, path, optional=True))
     report_retired(required, tests)
@@ -323,6 +385,7 @@ def main(mode):
                 "\n\nOffline checks " + str(len(tests)))
         require(ident["event"] != "workflow_dispatch", "Manual dispatch is diagnostic only")
         require(record["decision"]["verdict"] == "PASS", ", ".join(record["reasons"]) or "Budget failed")
+        verify_refresh(record, proposal)
     else:
         require(mode == "combine", "Unknown budget mode")
         require(ident["event"] != "workflow_dispatch", "Manual dispatch cannot qualify")
@@ -337,6 +400,7 @@ def main(mode):
                 "Part names or attempt differ. " + RETRY)
         collections = [read_artifact(root / name / "evidence/S015_collection.json") for name in names]
         combine(record, ident, read, scope, fixtures, collections)
+        verify_refresh(record, proposal)
         publish("CI budget PASS. Every part matches the decision.")
 
 
