@@ -1,3 +1,4 @@
+# TAR-8 adds a parallel budget check to the required s015 decision.
 # S015 verification route in CI (workflow v0.12, Change C design v0.5).
 #
 # Author : Vision Chamber (Claude Opus 5), UFUND-5, 18 September 2026. Human Governor: Carmian Owen.
@@ -335,25 +336,115 @@ jobs:
           fi
           echo "PASS: the route exited 0 and the qualification decision holds."
 
-  s015:
-    # The required check. It passes only if every part passed and the parts together ran exactly the kept suite.
-    needs: s015-part
-    if: always()
+  ci-budget:
+    name: ci-budget
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
     steps:
       - name: Check out the candidate commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
+          persist-credentials: false
+          path: head
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+
+      - name: Fetch the event base and main history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.EVENT_BASE }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: trusted
+
+      - name: Discover, check fixtures and price with main's code
+        shell: bash
+        run: |
+          set -euo pipefail
+          refuse() {
+            echo "Budget refusal: $1" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          }
+          [[ "$EVENT_BASE" =~ ^[0-9a-f]{40}$ ]] || refuse "Malformed event base SHA."
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || refuse "Malformed candidate SHA."
+          [[ "$(git -C head rev-parse HEAD)" == "$CANDIDATE_SHA" ]] || refuse "Candidate checkout differs from event head."
+          [[ "$(git -C trusted rev-parse HEAD)" == "$EVENT_BASE" ]] || refuse "Trusted checkout differs from event base."
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            read -ra parents <<< "$(git -C trusted rev-list --parents -n 1 HEAD)"
+            [[ "${#parents[@]}" == 2 ]] || refuse "Dispatch needs exactly one parent."
+            EVENT_BASE="${parents[1]}"
+            git -C trusted checkout --detach "$EVENT_BASE"
+          fi
+          git -C trusted --no-replace-objects merge-base --is-ancestor "$EVENT_BASE" refs/remotes/origin/main || {
+            echo "Budget refusal: cannot establish the event base on main." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          }
+          dest="$RUNNER_TEMP/tar8/verification"
+          mkdir -m 700 "$RUNNER_TEMP/tar8" "$dest" "$dest/push_kit"
+          for file in ci_budget.py ci_budget_decision.py ci_budget_ci.py ci_budget_probe.py push_kit/commit_push_unit.py; do
+            entry="$(git -C trusted --no-replace-objects ls-tree "$EVENT_BASE" -- "verification/$file")"
+            [[ "$entry" =~ ^100(644|755)[[:space:]]blob[[:space:]]([0-9a-f]{40})[[:space:]] ]] || {
+              echo "Budget refusal: required regular base blob missing for $file. Please rebase onto the new main." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+              exit 1
+            }
+            git -C trusted --no-replace-objects cat-file blob "${BASH_REMATCH[2]}" > "$dest/$file" || refuse "Cannot read base blob $file. Please rebase onto the new main."
+          done
+          python -I -B -S "$dest/ci_budget_ci.py" decide
+
+      - name: Record incomplete budget evidence
+        if: failure()
+        run: |
+          echo "Budget refusal: check event history, required base blobs, fixtures and artifacts." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+          if [[ ! -e "$RUNNER_TEMP/CI_BUDGET.json" ]]; then
+            echo '{"schema":"tar8.incomplete/1","reason":"Budget preparation failed"}' > "$RUNNER_TEMP/CI_BUDGET.json"
+          fi
+
+      - name: Retain the budget decision
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tar8-budget-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/CI_BUDGET.json
+          if-no-files-found: error
+          retention-days: 90
+
+  s015:
+    needs: [s015-part, ci-budget]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+    steps:
+      - name: Check out the candidate commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          path: head
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Fetch the event base and main history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.EVENT_BASE }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: trusted
 
       - name: Download every part's run root
         if: always()
@@ -362,8 +453,60 @@ jobs:
           pattern: s015-verification-evidence-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}-part*
           path: ${{ runner.temp }}/parts
 
+      - name: Download this attempt's budget decision
+        if: always()
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: tar8-budget-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/budget-proof
+
+      - name: Recompute the decision against every part
+        id: budget
+        if: always()
+        env:
+          BUDGET_JOB: ${{ needs.ci-budget.result }}
+          PARTS_JOB: ${{ needs.s015-part.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          refuse() {
+            echo "Budget refusal: $1" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          }
+          [[ "$EVENT_BASE" =~ ^[0-9a-f]{40}$ ]] || refuse "Malformed event base SHA."
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || refuse "Malformed candidate SHA."
+          [[ "$(git -C head rev-parse HEAD)" == "$CANDIDATE_SHA" ]] || refuse "Candidate checkout differs from event head."
+          [[ "$(git -C trusted rev-parse HEAD)" == "$EVENT_BASE" ]] || refuse "Trusted checkout differs from event base."
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            read -ra parents <<< "$(git -C trusted rev-list --parents -n 1 HEAD)"
+            [[ "${#parents[@]}" == 2 ]] || refuse "Dispatch needs exactly one parent."
+            EVENT_BASE="${parents[1]}"
+            git -C trusted checkout --detach "$EVENT_BASE"
+          fi
+          git -C trusted --no-replace-objects merge-base --is-ancestor "$EVENT_BASE" refs/remotes/origin/main || {
+            echo "Budget refusal: cannot establish the event base on main." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          }
+          dest="$RUNNER_TEMP/tar8/verification"
+          mkdir -m 700 "$RUNNER_TEMP/tar8" "$dest" "$dest/push_kit"
+          for file in ci_budget.py ci_budget_decision.py ci_budget_ci.py ci_budget_probe.py push_kit/commit_push_unit.py; do
+            entry="$(git -C trusted --no-replace-objects ls-tree "$EVENT_BASE" -- "verification/$file")"
+            [[ "$entry" =~ ^100(644|755)[[:space:]]blob[[:space:]]([0-9a-f]{40})[[:space:]] ]] || {
+              echo "Budget refusal: required regular base blob missing for $file. Please rebase onto the new main." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+              exit 1
+            }
+            git -C trusted --no-replace-objects cat-file blob "${BASH_REMATCH[2]}" > "$dest/$file" || refuse "Cannot read base blob $file. Please rebase onto the new main."
+          done
+          python -I -B -S "$dest/ci_budget_ci.py" combine
+
+      - name: Record incomplete budget evidence
+        if: failure()
+        run: |
+          echo "Budget refusal: check event history, required base blobs, fixtures and artifacts." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+
       - name: Combine the parts
         id: parts
+        working-directory: head
         if: always()
         run: |
           set +e
@@ -381,14 +524,30 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
-      - name: Fail the check unless every part passed AND the parts make the whole kept suite
+      - name: Require both checks and complete evidence
         if: always()
+        env:
+          BUDGET_JOB: ${{ needs.ci-budget.result }}
+          PARTS_JOB: ${{ needs.s015-part.result }}
+          PARTS_GATE: ${{ steps.parts.outputs.gate }}
+          BUDGET_GATE: ${{ steps.budget.outcome }}
         run: |
-          echo "parts job result: ${{ needs.s015-part.result }}"
-          echo "parts gate exit : ${{ steps.parts.outputs.gate }}"
-          if [ "${{ needs.s015-part.result }}" != "success" ]; then echo "FAIL: at least one part did not pass."; exit 1; fi
-          if [ "${{ steps.parts.outputs.gate }}" != "0" ]; then echo "NOT QUALIFYING: the parts do not make exactly the kept suite."; exit 1; fi
-          echo "PASS: every part passed and together they ran exactly the kept suite."
+          failed=0
+          check_result() {
+            printf '%s=%q\n' "$1" "$2"
+            if [[ "$2" != "$3" ]]; then
+              echo "S015 refusal: $1 failed (expected $3)." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+              failed=1
+            fi
+          }
+          check_result BUDGET_JOB "$BUDGET_JOB" success
+          check_result PARTS_JOB "$PARTS_JOB" success
+          check_result PARTS_GATE "$PARTS_GATE" 0
+          check_result BUDGET_GATE "$BUDGET_GATE" success
+          if (( failed )); then
+            echo "If evidence is from another attempt, re-run all jobs, not only the failed ones." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
 
   f0-styles:
     name: F0 stylesheet rebuild
