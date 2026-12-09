@@ -11,8 +11,8 @@ The Vision Chamber (VC) owns one refresh per completed unit at the next unit's P
 | Overall ceiling | One hour, practice 322 | The stricter L1 and L2 checks still apply. A workflow timeout is not evidence of compliance. |
 | Planning price | 810,000 ms per part | Strictly greater triggers a warning under GX. The price is a sum of test charges. |
 | Hard price | 950,000 ms per part | A greater projected price stops v1.7 before a new push. |
-| Suite capacity | 12 × 810,000 = 9,720,000 ms | A greater projected total stops v1.7 even when no individual part is over hard. |
-| Placement | 1 through 12 nonempty parts | Both maps, workflow matrix and selector denominator must agree. Review both kit bounds if policy changes. |
+| Suite capacity | 17 × 810,000 = 13,770,000 ms | A greater projected total stops v1.7 even when no individual part is over hard. |
+| Placement | 1 through 17 nonempty parts | Both maps, workflow matrix and selector denominator must agree. Review both kit bounds if policy changes. |
 
 GitHub's [Actions limits](https://docs.github.com/en/actions/reference/limits) allow six hours per hosted job and 256 jobs from a matrix per workflow run. Standard hosted concurrency is 20 jobs for Free, 40 for Pro and 60 for Team. These are account limits, not a reservation for this workflow. Ten parts plus budget, combine and styles give 13 jobs, not all concurrent. Twelve parts give 15. Other runs can consume slots. [GitHub billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) makes standard hosted runner compute free for public repositories. Larger runners and storage have separate rules. External limits checked 8 December 2026. They do not relax our operating clocks.
 
@@ -95,7 +95,7 @@ An ordinary exact revert names the undone commit on the console and follows ordi
 
 ## Reviewing proposals and issuing kits
 
-The generator reads the local inventory. On a move it writes timing_source from that input. On a keep it preserves the earlier placement annotation. The pricing source of record is the independently checked inventory. Compare the workflow proposal to the Git blob in LF form. A working copy with CRLF may differ byte for byte. Keep the policy maximum, selector, WATCH and LAND bounds at twelve together. Raising that maximum requires a coordinated review of capacity, the matrix, clocks, kits and fixtures.
+The generator reads the local inventory. On a move it writes timing_source from that input. On a keep it preserves the earlier placement annotation. The pricing source of record is the independently checked inventory. Compare the workflow proposal to the Git blob in LF form. A working copy with CRLF may differ byte for byte. Keep the policy maximum, selector, refresh, history, push-kit, WATCH and LAND bounds at seventeen together (ruling IV, 9 December 2026). Changing that maximum requires a coordinated review of capacity, the matrix, clocks, kits and fixtures.
 
 SPLIT.json uses post_breach_aim_ms for the post-breach packing aim and target_gap_ms for actual target minus peak. A retained placement can have less than the aim or negative target margin. Search tries smaller part counts first. A qualifying full repack at the current count can therefore move more modules than a larger matrix would. Compare disruption and queueing cost before approving it.
 

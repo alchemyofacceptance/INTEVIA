@@ -525,10 +525,10 @@ def _numbers(data):
         if type(data.get(key)) is int:
             safe[key] = data[key]
     totals = data.get("totals_ms")
-    if isinstance(totals, dict) and all(re.fullmatch(r"[1-9]|1[0-2]", k) and type(v) is int for k, v in totals.items()):
+    if isinstance(totals, dict) and all(re.fullmatch(r"[1-9]|1[0-7]", k) and type(v) is int for k, v in totals.items()):
         safe["totals_ms"] = totals
     for key in ("target_exceeded", "hard_exceeded"):
-        if isinstance(data.get(key), list) and all(type(n) is int and 1 <= n <= 12 for n in data[key]):
+        if isinstance(data.get(key), list) and all(type(n) is int and 1 <= n <= 17 for n in data[key]):
             safe[key] = data[key]
     if type(data.get("capacity_exceeded")) is bool:
         safe["capacity_exceeded"] = int(data["capacity_exceeded"])

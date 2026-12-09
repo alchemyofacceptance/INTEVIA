@@ -51,7 +51,7 @@ def _policy(raw):
     for field in ("hard_ms", "target_ms", "max_parts", "unmeasured_ms"):
         _positive(p[field], field)
     _require(p["target_ms"] <= p["hard_ms"], "Target exceeds the hard budget")
-    _require(p["max_parts"] <= 12, "Policy exceeds the twelve-part limit")
+    _require(p["max_parts"] <= 17, "Policy exceeds the seventeen-part limit")
     refs = p["reference_set"]
     _shape(refs, "ruling classes", "reference set")
     names = refs["classes"]
@@ -72,7 +72,7 @@ def _inventory(raw):
              and commit != "0" * 40, "Missing or malformed source commit")
     for key in ("source_run", "attempt", "parts"):
         _positive(data[key], key)
-    _require(data["parts"] <= 12, "Invalid timing denominator")
+    _require(data["parts"] <= 17, "Invalid timing denominator")
     rows = data["tests"]
     _require(type(rows) is dict and rows, "Empty timing inventory")
     modules = {}

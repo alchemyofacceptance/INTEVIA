@@ -39,7 +39,7 @@ def metric(values, limit, sigma, df=None):
 
 def epoch(data, count, scope_hash):
     _require(data["scope_sha256"] == scope_hash and data["parts"] == count and type(count) is int
-             and 1 <= count <= 12, "History belongs to another scope or part count")
+             and 1 <= count <= 17, "History belongs to another scope or part count")
     seen, rows, whole = set(), [], []
     for row in data["runs"]:
         _require(row["event"] == "push" and row["branch"] == "main", "Only main push runs are comparable")

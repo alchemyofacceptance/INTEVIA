@@ -2,7 +2,7 @@
  "schema": "tar8.policy/1",
  "hard_ms": 950000,
  "target_ms": 810000,
- "max_parts": 12,
+ "max_parts": 17,
  "new_test_rule": "same_run_ratio",
  "unmeasured_ms": 45000,
  "basis": "legacy_weight",

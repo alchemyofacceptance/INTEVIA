@@ -43,7 +43,7 @@ def compact(root, head, run, attempt, part, parts):
     _require(re.fullmatch("[0-9a-f]{40}", head) and head != "0" * 40, "Invalid timing head")
     for item in (run, attempt, part, parts):
         _positive(item, "Timing identity")
-    _require(part <= parts <= 12, "Timing part out of range")
+    _require(part <= parts <= 17, "Timing part out of range")
     evidence = root / "evidence"
     summary = _read((evidence / "summary.json").read_bytes())
     collection = _read((evidence / "S015_collection.json").read_bytes())
@@ -114,7 +114,7 @@ def refresh(stage, head, run, attempt, output, expected_receipt):
     receipt_bytes = (stage / "RECEIPT.json").read_bytes()
     _require(sha(receipt_bytes) == expected_receipt, "Refresh receipt differs from LAND")
     receipt = _read(receipt_bytes)
-    _require(_positive(receipt["parts"], "Receipt denominator") <= 12, "Invalid receipt denominator")
+    _require(_positive(receipt["parts"], "Receipt denominator") <= 17, "Invalid receipt denominator")
     _require((receipt["head"], receipt["run"], receipt["attempt"]) == (head, run, attempt),
              "Stale staging receipt for requested main")
     names = {"RUN.json", "JOBS.json", "CI_BUDGET.json"} | {
