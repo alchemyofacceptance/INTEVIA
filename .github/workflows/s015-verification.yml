@@ -80,13 +80,13 @@ jobs:
   s015-part:
     name: s015 part ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    # 50 minutes for a part plus 10 for the s015 job keeps the whole run within the Human Governor's hour.
+    # A hung part stops at 60 minutes. The final check has 10 more, so together they can take 70 minutes.
     # A re-run must use "Re-run all jobs": artifacts carry the run attempt, so a partial re-run cannot combine.
-    timeout-minutes: 50
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     services:
       postgres:
         image: postgres:17
@@ -112,7 +112,7 @@ jobs:
       # manual dispatch there is no PR, so it is the pushed commit and they are the same thing.
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
-      INTEVIA_S015_PART: ${{ matrix.part }}/10
+      INTEVIA_S015_PART: ${{ matrix.part }}/17
     steps:
       - name: Check out the candidate commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

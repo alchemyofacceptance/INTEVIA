@@ -955,3 +955,167 @@ class CapabilityChecks(unittest.TestCase):
             self.split.hard_fit({"large": 16}, {"large": 1}, 1, 2, 15)
         with self.assertRaisesRegex(ci.BudgetError, "No nonempty module placement.*2 parts"):
             self.split.hard_fit(dict(a=8, b=8, c=8), dict(a=1, b=1, c=2), 2, 2, 15)
+
+
+class ExactCountChecks(unittest.TestCase):
+    def setUp(self):
+        from verification import ci_split
+        self.split = ci_split
+        self.flow = "    part: [1]\n    INTEVIA_S015_PART: ${{ matrix.part }}/1\n"
+        self.scope = dict(parts=1, assign={"test_alpha": 1}, assign_retained={}, excluded={}, retained=[])
+        self.policy = _policy()
+        self.policy["reference_set"]["classes"] = ["test_alpha.Case"]
+        self.raw = _seed(101)
+        self.extra = "test_alpha.Case.test_extra"
+
+    def proposal(self, count=1, ids=(A,), box=None):
+        return self.split.exact_plan(self.scope, ci.packed(self.raw), ci.packed(self.policy),
+                                     self.flow, count, list(ids), set(ids), box)
+
+    def box(self, folder, include=True):
+        from verification.ci_budget_run import KIT
+        t, s = Path(folder) / "times", Path(folder) / "summary"
+        times = {"tests." + A: 3}
+        if include:
+            times["tests." + self.extra] = 2
+        t.write_bytes(ci.packed(times))
+        digest = ci.digest(t.read_bytes())
+        s.write_bytes(ci.packed(dict(verdict="PASS", kit=KIT, candidate_tree="b" * 40,
+                                     timings_sha256=digest, tests=dict(listed=len(times), ran=len(times)))))
+        return ["b" * 40, t, digest, s, ci.digest(s.read_bytes())]
+
+    def test_exact_seventeen(self):
+        """A request for seventeen fills all seventeen parts."""
+        self.policy["max_parts"] = 17
+        for i in range(16):
+            module = f"test_m{i}"
+            self.scope["assign"][module] = 1
+            self.raw["tests"][module + ".Case.test_a"] = dict(part=1, charge_ms=100)
+        new, _, report = self.proposal(17, self.raw["tests"])
+        self.assertEqual(set(new["assign"].values()), set(range(1, 18)))
+        self.assertEqual((report["parts"], report["peak_ms"]), (17, 101))
+
+    def test_exact_policy(self):
+        """A smaller policy maximum and the absolute maximum both bind."""
+        for limit in (12, 17):
+            self.policy["max_parts"] = limit
+            with self.assertRaisesRegex(ci.BudgetError, f"max_parts {limit}"):
+                self.proposal(limit + 1)
+
+    def test_exact_zero(self):
+        """Zero cannot request the automatic path."""
+        with self.assertRaisesRegex(ci.BudgetError, "--parts 0"):
+            self.proposal(0)
+
+    def test_exact_overload(self):
+        """A refusal reports every load in the best trial."""
+        self.raw = _seed(950001)
+        with self.assertRaisesRegex(ci.BudgetError, r"Best trial.*1: 950001"):
+            self.proposal()
+
+    def test_exact_empty(self):
+        """A missing module cannot silently create an empty part."""
+        with self.assertRaisesRegex(ci.BudgetError, "Best trial.*2: 0"):
+            self.proposal(2)
+
+    def test_exact_flow(self):
+        """The matrix and denominator grow and shrink together."""
+        self.scope["assign"]["test_beta"] = 1
+        b = "test_beta.Case.test_b"
+        self.raw["tests"][b] = dict(part=1, charge_ms=200)
+        new, flow, _ = self.proposal(2, (A, b))
+        self.assertEqual(flow, self.flow.replace("[1]", "[1, 2]").replace("/1", "/2"))
+        self.scope, self.flow = new, flow
+        single, text, _ = self.proposal(1, (A, b))
+        self.assertEqual(set(single["assign"].values()), {1})
+        self.assertEqual(text, flow.replace("[1, 2]", "[1]").replace("/2", "/1"))
+
+    def test_exact_automatic(self):
+        """Without a request the existing plan keeps a sound placement."""
+        with patch.object(self.split, "fixed_count", side_effect=AssertionError("unexpected exact mode")):
+            new, text, report = self.split.plan(self.scope, ci.packed(self.raw), ci.packed(self.policy), self.flow)
+        self.assertEqual((new, text, report["method"]), (self.scope, self.flow, "keep"))
+
+    def test_exact_ratio(self):
+        """The shared calculator rounds the new charge up and preserves the old price."""
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                self.split, "calculate", wraps=self.split.calculate) as shared:
+            _, _, report = self.proposal(ids=(A, self.extra), box=self.box(folder))
+        self.assertEqual(shared.call_args.kwargs["measured_us"][self.extra], 2000000)
+        self.assertEqual((report["measured_ms"], report["suite_ms"]), ({self.extra: 68}, 169))
+
+    def test_exact_without_box(self):
+        """A new method in an existing module needs box evidence."""
+        with self.assertRaisesRegex(ci.BudgetError, "Unpriced.*--timings-out.*test_extra"):
+            self.proposal(ids=(A, self.extra))
+
+    def test_exact_partial_box(self):
+        """Timing the reference alone cannot cover a new method."""
+        with tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(ci.BudgetError, "missing.*test_extra"):
+            self.proposal(ids=(A, self.extra), box=self.box(folder, False))
+
+    def test_exact_retirement(self):
+        """A former retained method contributes no charge after retirement."""
+        retired = "test_old.Case.test_was"
+        self.raw["tests"][retired] = dict(part=1, charge_ms=930000)
+        self.scope["excluded"]["test_old"] = "A"
+        _, _, report = self.proposal()
+        self.assertEqual((report["removed_ids"], report["suite_ms"]), ([retired], 101))
+
+    def test_exact_warning(self):
+        """A load at hard and above target survives with a warning."""
+        self.raw = _seed(950000)
+        _, _, report = self.proposal()
+        self.assertEqual((report["target_exceeded"], report["hard_exceeded"]), ([1], []))
+
+    def test_exact_order(self):
+        """A lower peak wins at the current count and equal peaks favour fewer moves."""
+        weights = dict(a=8, b=7, c=6, d=5)
+        old = dict(a=1, b=1, c=2, d=2)
+        placed, loads, _ = self.split.fixed_count(weights, old, 2, self.policy)
+        self.assertEqual(max(loads.values()), 13)
+        self.assertNotEqual(placed, old)
+        prior = dict(a=1, b=1, c=2, d=2)
+        placed, _, _ = self.split.fixed_count(dict(a=1, b=1, c=1, d=1), prior, 2, self.policy)
+        self.assertEqual(placed, prior)
+
+    def test_exact_record(self):
+        """Hosted evidence binds scope and tree and rejects altered bytes."""
+        proof = dict(identity=dict(tree="c" * 40, scope_sha256="d" * 64),
+                     decision=dict(parts=1, verdict="PASS", roster=dict(kept_count=1),
+                                   projected=dict(charges={A: dict(part=1)})))
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder) / "record"
+            p.write_bytes(ci.packed(proof))
+            args = (self.scope, "d" * 64, [p, ci.digest(p.read_bytes())])
+            self.assertEqual(self.split.exact_roster(*args, "c" * 40), ([A], {A}))
+            with self.assertRaisesRegex(ci.BudgetError, "source-tree"):
+                self.split.exact_roster(*args, "e" * 40)
+            p.write_bytes(b"{}")
+            with self.assertRaisesRegex(ci.BudgetError, "digest mismatch"):
+                self.split.exact_roster(*args, "c" * 40)
+
+    def test_exact_cli(self):
+        """The CLI dispatches an exact count and keeps legacy invocation independent."""
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            here = root / "checkout" / "verification"
+            here.mkdir(parents=True)
+            flow = here.parent / self.split.FLOW
+            flow.parent.mkdir(parents=True)
+            flow.write_text(self.flow, encoding="utf-8")
+            scope = dict(self.scope, version=2, groups={"A": "example"}, rulings=[], timing_source="example")
+            (here / "ci_scope.json").write_bytes(ci.packed(scope))
+            (here / "ci_timings.json").write_bytes(ci.packed(self.raw))
+            (here / "ci_budget_policy.json").write_bytes(ci.packed(self.policy))
+            for name, options in (("old", []), ("chosen", ["--parts", "1"])):
+                dest = root / name
+                with (patch.object(self.split, "__file__", str(here / "ci_split.py")),
+                      patch.object(self.split.sys, "argv", ["ci_split.py", str(dest), *options]),
+                      patch.object(self.split, "exact_roster", return_value=([A], {A})) as roster):
+                    self.split.main()
+                report = json.loads((dest / "SPLIT.json").read_bytes())
+                self.assertEqual(roster.call_count, int(bool(options)))
+                self.assertEqual(report["pack_reasons"], ["parts"] if options else [])
+                self.assertEqual((dest / self.split.FLOW).read_bytes(), self.flow.encode())

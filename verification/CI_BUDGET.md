@@ -93,6 +93,21 @@ When a kept part exceeds 950,000 ms, try normal packing first. If the target can
 
 An ordinary exact revert names the undone commit on the console and follows ordinary review. It receives no repair privilege. For GO1 and GO2 use the reviewed repair preflight outside the candidate. GO1 requires every touched migration path in the direction, a reversible exact rollback, a full failed retry, no successful attempt and one-use Human direction. GO2 requires the original successful main attempt and one inventory-only correction. Stop if the evidence chain is unavailable. No pilot statistic overrides these conditions.
 
+### Choose the exact count (IV)
+
+The default layout is 17 populated parts. To step down, use a fresh output folder and change 17 to the required count, for example 16. The range is 1 to 17 and never above policy max_parts. The current count requests a rebalance too. Without --parts the automatic path above is unchanged. Use the reviewed source tree matching the current tests and scope. Run the updated generator with the current workflow before switching its matrix.
+
+```text
+python -I -B -S verification/ci_split.py FRESH_OUTPUT --parts 17 --roster CI_BUDGET.json ROSTER_SHA256 --source-tree TREE --timings-out TIMINGS_OUT.json --timings-sha256 TIMINGS_SHA256 --box-summary SUMMARY.json --summary-sha256 SUMMARY_SHA256
+python -I -B -S verification/ci_split.py ANOTHER_FRESH_OUTPUT --parts 16
+```
+
+Use the first form for the capacity landing. Supply the reviewed hosted budget record for the source, its independently verified digest and the matching Git tree. It supplies kept IDs and placements, never prices. Use it where local discovery cannot import every module. Check that no test or membership change intervened. Without --roster the gate discovers the suite locally. When every kept ID is priced, the box arguments are unnecessary. A roster still needs --source-tree.
+
+Every missing price requires a matching box observation and the push kit’s positive FQ controls in that same run. The box summary and both digests bind the run. Previously priced IDs outside the kept roster contribute nothing. Compare SPLIT.json with the local admission, including measured_ms, ratio and removed_ids. The exact path ranks nonempty seeded and full LPT trials by peak then moves, with exact hard-limit recovery at that count if necessary. Target excess warns. Hard or suite capacity excess refuses.
+
+**Split first, refresh after, alone.** Apply the proposed scope and workflow together, preserving the 60-minute part guard. Keep ci_timings.json byte-identical for this landing. Following verified main success, rebuild from that main attempt and submit ci_timings.json alone as its direct child at the same count and placement. Check the new prices with the push kit before submitting.
+
 ## Reviewing proposals and issuing kits
 
 The generator reads the local inventory. On a move it writes timing_source from that input. On a keep it preserves the earlier placement annotation. The pricing source of record is the independently checked inventory. Compare the workflow proposal to the Git blob in LF form. A working copy with CRLF may differ byte for byte. Keep the policy maximum, selector, refresh, history, push-kit, WATCH and LAND bounds at seventeen together (ruling IV, 9 December 2026). Changing that maximum requires a coordinated review of capacity, the matrix, clocks, kits and fixtures.

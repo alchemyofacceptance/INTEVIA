@@ -38,7 +38,7 @@ def lpt(weights, previous, count, ceiling, stable):
     pending = []
     for name in sorted(weights, key=lambda key: (-weights[key], key)):
         old = previous[name]
-        if stable and loads[old] + weights[name] <= ceiling:
+        if stable and old in loads and loads[old] + weights[name] <= ceiling:
             placed[name] = old
             loads[old] += weights[name]
         else:
@@ -213,6 +213,115 @@ def plan(scope, raw_prices, raw_policy, text, *, breach=False, operator=None):
     return new, workflow(text, current, count), report
 
 
+def check_count(count, policy):
+    _require(type(count) is int and 1 <= count <= policy["max_parts"],
+             f"--parts {count} must be from 1 to max_parts {policy['max_parts']}")
+
+
+def fixed_count(weights, previous, count, policy):
+    check_count(count, policy)
+    hard = policy["hard_ms"]
+    ceiling = max(0, policy["target_ms"] - POST_BREACH_AIM_MS)
+    trials = []
+    for stable in (True, False):
+        placed, loads = lpt(weights, previous, count, ceiling, stable)
+        moves = sum(previous[k] != placed[k] for k in placed)
+        score = (not min(loads.values()), max(loads.values()), moves, sorted(placed.items()))
+        trials.append((score, placed, loads, "seeded LPT" if stable else "full LPT"))
+    _, placed, loads, method = min(trials, key=lambda trial: trial[0])
+    failure = (f"Need {count} nonempty parts within hard limit {hard} ms. "
+               f"Best trial {method}, parts and loads ms: {loads}")
+    _require(min(loads.values()) > 0, failure)
+    if max(loads.values()) > hard:
+        _require(sum(weights.values()) <= count * hard, failure)
+        try:
+            return hard_fit(weights, previous, count, count, hard)
+        except BudgetError as exc:
+            raise BudgetError(f"{failure}. {exc}") from exc
+    return placed, loads, method
+
+
+def exact_roster(scope, scope_hash, record, tree):
+    if not record:
+        from verification import ci_budget_gate as gate
+        raw, collected = gate.discover()
+        ids, _, _ = gate.roster(raw, collected, scope)
+        return ids, {ci_scope.canonical(name) for name in raw}
+    path, digest = record
+    data = Path(path).read_bytes()
+    _require(hashlib.sha256(data).hexdigest() == digest, "Hosted roster digest mismatch")
+    proof = _read(data)
+    who, decision = proof["identity"], proof["decision"]
+    _require(tree and re.fullmatch("[a-f0-9]{40}", tree) and tree != "0" * 40
+             and who["tree"] == tree and who["scope_sha256"] == scope_hash,
+             "Hosted roster needs the matching --source-tree and scope")
+    rows = decision["projected"]["charges"]
+    _require(decision["verdict"] == "PASS" and decision["parts"] == scope["parts"]
+             and len(rows) == decision["roster"]["kept_count"], "Incomplete hosted roster")
+    mapping = scope["assign"] | scope["assign_retained"]
+    _require(all(mapping.get(ci_scope.module_of(k)) == row["part"] for k, row in rows.items()),
+             "Hosted roster placement differs from scope")
+    return sorted(rows), set(rows)
+
+
+def exact_plan(scope, raw_prices, raw_policy, text, count, ids, discovered, box,
+               *, breach=False, operator=None):
+    from verification.ci_budget_run import measured
+
+    policy = _policy(raw_policy)
+    check_count(count, policy)
+    normal, retained = scope["assign"], scope["assign_retained"]
+    _require(not normal.keys() & retained.keys(), "Overlapping placement maps")
+    previous = normal | retained
+    current = scope["parts"]
+    _require(set(ids) <= discovered and
+             {k for k in ids if ci_scope.module_of(k) in scope["excluded"]} == set(scope["retained"])
+             and set(retained) == {ci_scope.module_of(k) for k in scope["retained"]},
+             "Kept roster differs from discovery or retained scope")
+    missing = sorted(set(ids) - _inventory(raw_prices)["tests"].keys())
+    _require(not missing or box, f"Unpriced tests need --timings-out and box evidence: {missing}")
+    times, raised = measured(box, discovered, policy["reference_set"]["classes"])
+    absent = sorted(set(missing) - (times or {}).keys())
+    _require(not absent, f"Unpriced tests missing from box timings: {absent}")
+    initial = calculate(raw_policy, raw_prices, ids, previous, current, measured_us=times)
+    weights = Counter()
+    for name, row in initial["charges"].items():
+        _require(row["origin"] != "unmeasured", f"Unpriced test: {name}")
+        weights[ci_scope.module_of(name)] += row["charge_ms"]
+    placed, loads, method = fixed_count(weights, previous, count, policy)
+    actual = calculate(raw_policy, raw_prices, ids, placed, count, measured_us=times)
+    _require(actual["totals_ms"] == loads and not actual["hard_exceeded"],
+             f"Repriced placement failed for {count} parts: {loads}")
+    _require(not actual["capacity_exceeded"],
+             f"Suite {actual['suite_ms']} exceeds capacity {actual['capacity_ms']} ms. "
+             f"Best trial for {count} parts: {loads}")
+    reasons = ["parts"]
+    if breach:
+        reasons.append("capability")
+    if operator:
+        reasons.append("operator")
+    if initial["hard_exceeded"]:
+        reasons.append("hard")
+    source = actual["source"]
+    new = dict(scope, parts=count, assign={k: placed[k] for k in normal},
+               assign_retained={k: placed[k] for k in retained})
+    moves = {k: [previous[k], placed[k]] for k in sorted(placed) if previous[k] != placed[k]}
+    if moves or count != current:
+        detail = f", box {box[2]}" if missing else ""
+        new["timing_source"] = (f"main {source['source_commit']} run {source['source_run']} attempt "
+                                f"{source['attempt']}{detail}, legacy_weight ms, {method}, {count} parts")
+    report = dict(source=source, pack_reasons=reasons, requested_by=operator, method=method,
+                  tests=len(ids), modules=len(placed), parts=count, moved=moves, totals_ms=loads,
+                  suite_ms=actual["suite_ms"], peak_ms=max(loads.values()),
+                  post_breach_aim_ms=POST_BREACH_AIM_MS, target_gap_ms=policy["target_ms"] - max(loads.values()),
+                  hard_exceeded=actual["hard_exceeded"], target_exceeded=actual["target_exceeded"],
+                  removed_ids=actual["removed_ids"], ratio=actual["ratio"], zeros_raised=raised,
+                  measured_ms={k: actual["charges"][k]["charge_ms"] for k in missing})
+    if box:
+        report.update(source_tree=box[0], timings_sha256=box[2], summary_sha256=box[4])
+    return new, workflow(text, current, count), report
+
+
 def encoded(data):
     return (json.dumps(data, indent=1, ensure_ascii=False) + "\n").encode()
 
@@ -222,6 +331,13 @@ def main():
     parser.add_argument("output", type=Path, help="new proposal folder outside the checkout")
     parser.add_argument("--history", type=Path, help="reviewed main clock series for this scope")
     parser.add_argument("--repack", choices=("VC", "HG"), help="explicitly request a tighter placement")
+    parser.add_argument("--parts", type=int, help="rebalance into exactly N nonempty parts")
+    parser.add_argument("--roster", nargs=2, metavar=("CI_BUDGET", "SHA256"))
+    parser.add_argument("--source-tree", help="verified tree of roster and box evidence")
+    parser.add_argument("--timings-out", type=Path)
+    parser.add_argument("--timings-sha256")
+    parser.add_argument("--box-summary", type=Path)
+    parser.add_argument("--summary-sha256")
     args = parser.parse_args()
     dest = args.output.resolve()
     here = Path(__file__).resolve().parent
@@ -232,9 +348,25 @@ def main():
     scope_hash = hashlib.sha256(scope_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     evidence = ci_capability.observe(args.history, scope["parts"], scope_hash)
     breach = should_pack(evidence)
-    candidate, text, report = plan(scope, (here / "ci_timings.json").read_bytes(),
-                                   (here / "ci_budget_policy.json").read_bytes(),
-                                   (here.parent / FLOW).read_text(encoding="utf-8"), breach=breach, operator=args.repack)
+    box_fields = [args.timings_out, args.timings_sha256, args.box_summary, args.summary_sha256]
+    if args.parts is None:
+        _require(not (args.roster or args.source_tree or any(box_fields)), "Box and roster options need --parts")
+        candidate, text, report = plan(scope, (here / "ci_timings.json").read_bytes(),
+                                       (here / "ci_budget_policy.json").read_bytes(),
+                                       (here.parent / FLOW).read_text(encoding="utf-8"), breach=breach, operator=args.repack)
+    else:
+        raw_policy = (here / "ci_budget_policy.json").read_bytes()
+        check_count(args.parts, _policy(raw_policy))
+        box = [args.source_tree, *box_fields] if any(box_fields) else None
+        _require(not box or all(box), "Supply --source-tree, both box files and both digests")
+        ids, discovered = exact_roster(scope, scope_hash, args.roster, args.source_tree)
+        candidate, text, report = exact_plan(
+            scope, (here / "ci_timings.json").read_bytes(), raw_policy,
+            (here.parent / FLOW).read_text(encoding="utf-8"), args.parts, ids, discovered, box,
+            breach=breach, operator=args.repack)
+        if args.roster:
+            report.update(roster_sha256=args.roster[1], source_tree=args.source_tree)
+        print("Same-run prices ms", report["measured_ms"], "removed IDs", report["removed_ids"])
     if evidence:
         prediction = ci_capability.forecast(evidence, report["totals_ms"])
         report["forecast"] = prediction
