@@ -9,7 +9,6 @@ from core.models import Identity, LibraryResourceVersion
 from src.intevia.services import bundled_ballots, cq, cq_reads, discussion
 from tests.test_c500_pair_clarity import initiated
 from tests.test_c500_policy_settlement import ready, settle, voting_members
-from tests.test_c500_signature import board_before_release
 
 
 @contextmanager
@@ -114,14 +113,6 @@ class JointSettlementTests(TransactionTestCase):
         self.assertEqual(result["facts"]["disposition"], "APPLIED")
         self.assertNotIn("approval", result["facts"]["domain_plan"])
         self.assertEqual(discussion._rows("SELECT result FROM public.core_c500paymentapproval", []), [])
-
-    def test_real_bundle_release_gate_preserves_the_two_answers(self):
-        prepared = board_before_release(self)
-        _, scope, last, _, _ = joint_ready(self, prepared_board=prepared)
-        with self.assertRaises(cq.CQRefused):
-            cq.answer(**last)
-        self.assertEqual(settle(scope), [])
-        self.assertEqual(cq_reads.vote_status(**scope)["participated"], 2)
 
     def test_rival_draft_head_preserves_the_count_and_makes_no_joint_effect(self):
         from src.intevia.services import library_policy

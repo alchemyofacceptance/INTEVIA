@@ -157,6 +157,17 @@ def ui_frame(context):
         "shell": "home", "f0-explore": "explore", "f0-history": "history",
         "f0-you": "you", "glossary": "you", "login": "you", "restricted": "you",
         "f0-organisation": "organisation", "office_page": "organisation",
+        "organisation_directory": "organisation", "my_applications": "organisation",
+        "organisation_apply": "organisation",
+        "application_link": "organisation",
+        "application_settings": "organisation",
+        "decline_application": "organisation",
+        "accept_application": "organisation",
+        "claim_application": "organisation",
+        "office_application": "organisation",
+        "application_queue": "organisation",
+        "withdraw_application": "organisation",
+        "my_application": "organisation",
         "office_adoption_act": "organisation", "ilc_office_entry": "organisation", "organisation_home": "organisation",
         "organisation_settings": "organisation", "organisation_assistance_change": "organisation",
         "organisation_laws": "organisation", "organisation_law_version": "organisation",
@@ -164,7 +175,7 @@ def ui_frame(context):
         "circle_page": "organisation", "circle_birth": "organisation",
     }.get(current, "")
     restricted_page = current == "restricted"
-    memberships = _frame_memberships(identity) if not restricted else []
+    memberships = [] if restricted or context.get("hide_membership_navigation") else _frame_memberships(identity)
     tabs = [
         {"id":"home", "label":"Home", "icon":"home", "url":reverse("shell")},
         {"id":"explore", "label":"Explore", "icon":"explore", "url":reverse("f0-explore")},
@@ -185,6 +196,16 @@ def ui_frame(context):
     elif in_events or in_discussion:
         active = "organisation"
     show_domains = in_discussion or in_events or current in {
+        "application_link",
+        "application_settings",
+        "decline_application",
+        "accept_application",
+        "claim_application",
+        "office_application",
+        "application_queue",
+        "withdraw_application",
+        "my_application",
+        "f0-explore", "organisation_directory", "my_applications", "organisation_apply",
         "f0-organisation", "f0-you", "glossary", "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
         "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
     } or (current == "circle_birth" and context.get("library_org") is not None) or context.get("catalogue_domains", False)

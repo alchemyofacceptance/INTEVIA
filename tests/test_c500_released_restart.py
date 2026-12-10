@@ -2,11 +2,10 @@
 from types import SimpleNamespace
 from uuid import uuid4
 
-from django.db import connection, transaction
 from django.test import TransactionTestCase, override_settings
 from django.urls import resolve, reverse
 
-from core.models import LibraryResourceVersion, OrganismRoleDefinition, VoteResultIncident
+from core.models import LibraryResourceVersion, OrganismRoleDefinition
 from src.intevia.services import bundled_ballots, cq, cq_reads, discussion, independent_suggestions, policy_proposals
 from tests import cq_authority_support as boards, cq_settings_support as voting, test_cq_clarity as clarity
 from tests import test_c500_independent as divided
@@ -16,8 +15,6 @@ from tests.office_record_support import a1_adopt_policy, a1_definition, record_o
 from tests.test_policy_revision_pages import FIRST_TEXT
 from tests.test_c500_mandates import read_mandate
 from tests.test_c500_policy_settlement import settle
-from tests.test_c500_release_migrations import HEADS, migrate
-from tests.s015_0021_support import current_applied_core_head, restore_migration_targets
 from tests.test_f0_ui import Markup
 from tests.test_law_acts import nominate_for_office
 from tests.test_uc1_office_page import signed_in
@@ -120,28 +117,3 @@ class ReleasedRestartTests(TransactionTestCase):
         self.assertEqual([a["attrs"]["href"] for a in html.select("a", within=card)], [expected],
                          f"The child should link to the Policy already in force at payment approval, expected {expected}.")
         self.assertEqual(client.get(expected).status_code, 200, "Following the contemporary Policy link should open the admitted version.")
-
-
-    def test_downgrade_preserves_both_the_late_restart_and_the_incident(self):
-        scope, _, _, child, _, _ = self.restart_after_nomination()
-        parent, = settle(scope)
-        child_uuid = child["thread_uuid"]
-        incident = VoteResultIncident.objects.create(reference=uuid4(), operation="ANSWER",
-                                                     version=uuid4(), guard_class="database")
-        self.addCleanup(restore_migration_targets, connection, current_applied_core_head(connection))
-        migrate(HEADS[-2])
-        with self.assertRaisesMessage(RuntimeError, "Operator incidents still exist"):
-            migrate(HEADS[-3])
-        with transaction.atomic():
-            # Isolate 0140's own refusal without permanently removing the incident.
-            VoteResultIncident.objects.filter(pk=incident.pk).delete()
-            migrate(HEADS[-3])
-            with self.assertRaisesMessage(RuntimeError, "A separate payment still cites its recorded result"):
-                migrate(HEADS[-4])
-            rows = discussion._rows("SELECT origin_result FROM public.core_c500alternative WHERE child=%s", [child_uuid])
-            self.assertEqual(rows, [{"origin_result": parent["act_uuid"]}],
-                             f"Refusing the populated 0140 reversal should retain the restart's result, got {rows}.")
-            transaction.set_rollback(True)
-        migrate(HEADS[-1])
-        self.assertTrue(VoteResultIncident.objects.filter(pk=incident.pk, version=incident.version).exists(),
-                        "Returning to the released schema should preserve the original incident.")

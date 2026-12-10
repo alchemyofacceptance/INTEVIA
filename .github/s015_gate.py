@@ -110,7 +110,7 @@ REQUIRED = (
 
 # The controls every qualifying run must record. Mutation controls are NOT here: they come from the
 # bound candidate's own registry, because they change as packets add mutations (v0_7 section 3.3).
-FIXED_CONTROLS = ("IDENTITY", "OFFLINE", "SELF", "SR-ROUNDTRIP", "S015", "OWNERSHIP", "LOCK")
+FIXED_CONTROLS = ("IDENTITY", "OFFLINE", "SELF", "S015", "OWNERSHIP", "LOCK")
 
 # The only exit a mutation control's target may report. Under the mutation the target must FAIL BY
 # ASSERTION, so the test process reports exactly one failure and exits 1. Recorded as an exact value

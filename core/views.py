@@ -73,8 +73,11 @@ def _registration_missing_at_signin(identity: Identity) -> bool:
 	return True
 
 
+@personal_response
 @require_http_methods(["GET", "POST"])
 def product_login(request: HttpRequest) -> HttpResponse:
+	from core import application_entry
+
 	if request.user.is_authenticated:
 		try:
 			identity = Identity.objects.get(credential=request.user)
@@ -84,7 +87,7 @@ def product_login(request: HttpRequest) -> HttpResponse:
 			if identity.access_state == Identity.AccessState.RESTRICTED:
 				return redirect(reverse("restricted"))
 			if identity.access_state == Identity.AccessState.ACTIVE:
-				return redirect(reverse("shell"))
+				return application_entry.login_destination(request)
 
 	form = ProductAuthenticationForm(request=request, data=request.POST or None)
 	if request.method == "POST" and form.is_valid():
@@ -100,13 +103,15 @@ def product_login(request: HttpRequest) -> HttpResponse:
 			}:
 				form.add_error(None, SIGNIN_UNAVAILABLE)
 			elif _registration_missing_at_signin(identity):
+				if application_entry.has_return(request):
+					return application_entry.access_card(request)
 				form.add_error(None, SIGNIN_UNAVAILABLE)
 			else:
 				login(request, credential)
 				bind_identity_session(request, identity)
 				if identity.access_state == Identity.AccessState.RESTRICTED:
 					return redirect(reverse("restricted"))
-				return redirect(reverse("shell"))
+				return application_entry.login_destination(request)
 	return render(request, "core/login.html", {"form": form})
 
 

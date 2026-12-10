@@ -1,0 +1,32 @@
+{% extends "core/base.html" %}
+{% block title %}{{ heading }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/application_path.html" %}
+{% if state == "DECLINE" %}
+{% include "core/components/notice.html" with message=status kind="warning" only %}
+{% elif state == "ACCEPT" %}
+{% include "core/components/notice.html" with message=status effect=effect kind="success" only %}
+{% else %}
+{% include "core/components/notice.html" with message=status effect=effect kind="info" only %}
+{% endif %}
+<section class="card">
+  <p class="description-text"><strong>Applied</strong> {{ submitted }}</p>
+  {% if withdrawn %}<p class="description-text"><strong>Withdrawn</strong> {{ withdrawn }}</p>{% endif %}
+  {% if answer != None %}
+  <p class="description-text"><strong>Question</strong> {{ question }}</p>
+  <p class="description-text"><strong>Your reason</strong> {{ answer }}</p>
+  {% endif %}
+</section>
+<div class="button-row">
+{% if home %}
+  {% url "organisation_home" home as home_url %}
+  {% include "core/components/button.html" with href=home_url label="Open organisation" only %}
+{% elif state == "WITHDRAWN" or state == "DECLINE" %}
+  {% url "organisation_directory" as directory %}
+  {% include "core/components/button.html" with href=directory label="Find an organisation" variant="secondary" only %}
+{% elif can_withdraw %}
+  {% url "withdraw_application" case as withdraw %}
+  {% if withdraw %}{% include "core/components/button.html" with href=withdraw label="Withdraw application" variant="secondary" only %}{% endif %}
+{% endif %}
+</div>
+{% endblock %}

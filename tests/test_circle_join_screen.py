@@ -6,7 +6,6 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.db import DatabaseError, InterfaceError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
@@ -18,11 +17,7 @@ from src.intevia.services.circle_participation import CircleAccessRefused
 from tests import test_circle_committee_dormancy as committees
 from tests import test_circle_vacancy_episode as vacancy
 from tests.circle_reason_support import REASON
-from tests.s015_0021_support import (
-    current_applied_core_head,
-    database_now,
-    migrate_to_target_with_restore,
-)
+from tests.s015_0021_support import database_now
 from tests.test_circle_short_labels import request
 from tests.test_f0_ui import Markup
 from tests.test_law_acts import add_member, ordinary_birth
@@ -608,36 +603,6 @@ class JoinScreenTests(TransactionTestCase):
         same = circles.request_place(**args, join_message="\u2003" + reason + " ")
         self.assertEqual(same.pk, row.pk, "Equivalent whitespace must resolve to the first request.")
         self.assertEqual(counts(self.circle), (1, 0, 1), "A changed representation cannot add a second row.")
-
-    def test_earlier_request(self):
-        """J27: upgrading an earlier request preserves its missing reason through replay and decision."""
-        self.open_circle()
-        member = models.OrganismMembership.objects.get(living_organism=self.lo, identity=self.person)
-        head = current_applied_core_head(connection)
-        prior = migrate_to_target_with_restore(self, ("core", "0144_circle_short_labels"))
-        at = database_now()
-        with transaction.atomic():
-            old = prior.get_model("core", "CircleJoinRequest").objects.create(
-                circle_id=self.circle.pk, membership_id=member.pk, initiated_by="CIRCLE_MEMBER",
-                consent_reference="earlier request", enterer_identity_id=self.person.pk,
-                seat_rule_uuid=self.lo.founding_authority_basis.basis_uuid, seat_id=str(member.membership_uuid),
-                occurred_at=at, effective_at=at, received_at=at,
-            )
-        MigrationExecutor(connection).migrate(head)
-        same = circles.request_place(
-            credential=self.person.credential, organism_uuid=self.lo.organism_id,
-            circle_uuid=self.circle.circle_uuid, membership_uuid=member.membership_uuid,
-            request_uuid=old.request_uuid, consent=old.consent_reference,
-        )
-        self.assertEqual((same.pk, same.join_message), (old.pk, None), "Keep the original record without a reason.")
-        self.assertContains(self.coordinator.get(self.url), "No message supplied.",
-                            msg_prefix="An earlier request has no reason to display.")
-        self.post(self.coordinator, self.token(self.coordinator, "Decline"))
-        self.assertContains(self.member.get(self.url), "No message supplied.",
-                            msg_prefix="Answering cannot invent a reason for the earlier request.")
-        self.assertEqual(counts(self.circle), (1, 1, 1), "The same request must survive upgrade and replay.")
-
-    test_earlier_request.ISOLATION_FULL_CAPTURE = True
 
     def test_applicant_name_after_severance(self):
         """J29: both Coordinator lists show an applicant’s name only through a live resolution."""

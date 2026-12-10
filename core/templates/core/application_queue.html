@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% block title %}Applications to join | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/application_path.html" %}
+{% include "core/components/application_notices.html" %}
+{% if cases %}
+<ul class="circle-list">
+  {% for key, name, status in cases %}
+  {% url "office_application" org key as case_url %}
+  <li><a href="{{ case_url }}"><span><strong>{{ name }}</strong><small>{{ status }}</small></span><span aria-hidden="true">›</span></a></li>
+  {% endfor %}
+</ul>
+{% if more %}<div class="button-row"><a class="button secondary" href="?after={{ more }}">More applications</a></div>{% endif %}
+{% else %}<p>There are no applications waiting for you.</p>{% endif %}
+{% endblock %}

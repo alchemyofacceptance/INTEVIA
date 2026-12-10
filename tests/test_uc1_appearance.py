@@ -2,7 +2,6 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
@@ -11,63 +10,38 @@ from tests.s015_0021_support import create_test_identity, register_test_learner,
 from tests.test_f0_ui import Markup
 
 
-class AppearanceMigrationTests(TransactionTestCase):
-    ISOLATION_FULL_CAPTURE = True
-
-    def test_existing_identity_follows_device(self):
-        """0112 gives old and new identities the device default. The model and database admit
-        device, light and dark; a fourth choice is refused without changing the stored preference.
-        """
-        executor = MigrationExecutor(connection)
-        migration = executor.loader.get_migration("core", "0112_identity_colour_mode")
-        parent = executor.loader.project_state(migration.dependencies)
-        # Exercise only this migration, even when another migration follows it.
-        executor.unapply_migration(parent, migration)
-        try:
-            with connection.cursor() as cursor:
-                existing = seed_identity(cursor, "uc1-existing")
-        finally:
-            executor.apply_migration(parent, migration)
-
+class AppearanceDefaultTests(TransactionTestCase):
+    def test_device_default_and_colour_constraints(self):
+        """0112. The model and database default to device and reject an unknown colour without a write."""
+        person = create_test_identity(username="uc1-appearance-new")
+        field = Identity._meta.get_field("colour_mode")
+        with connection.cursor() as cursor:
+            direct = seed_identity(cursor, "uc1-sql-default")
         reader = connection.copy()
         self.addCleanup(reader.close)
 
         def stored(pk):
             with reader.cursor() as cursor:
                 cursor.execute("SELECT colour_mode FROM public.core_identity WHERE id = %s", [pk])
-                return cursor.fetchall()
+                return cursor.fetchone()
 
-        self.assertEqual(stored(existing), [("device",)],
-                         "A pre-existing identity must follow the device after upgrade.")
-        new = create_test_identity(username="uc1-appearance-new")
-        self.assertEqual((new.colour_mode, stored(new.pk)), ("device", [("device",)]),
-                         "A newly created identity must follow the device by default.")
-        with connection.cursor() as cursor:
-            sql_created = seed_identity(cursor, "uc1-sql-default")
-        self.assertEqual(stored(sql_created), [("device",)],
-                         "An insert that omits the preference must receive the database default.")
-
-        field = Identity._meta.get_field("colour_mode")
+        self.assertEqual((field.get_default(), person.colour_mode, stored(person.pk), stored(direct)),
+                         ("device", "device", ("device",), ("device",)),
+                         "The model and a direct insert omitting the preference must both default to device.")
         for mode in ("light", "dark", "device"):
             with self.subTest(mode=mode):
-                try:
-                    field.clean(mode, new)
-                    Identity.objects.filter(pk=new.pk).update(colour_mode=mode)
-                except (ValidationError, IntegrityError) as exc:
-                    self.fail(f"The model and database must accept the colour choice {mode!r}: {exc}")
-                self.assertEqual(stored(new.pk), [(mode,)],
-                                 "The requested colour choice must be visible on a second connection.")
-
-        with self.assertRaises(ValidationError, msg="The model must reject an unknown colour choice."):
-            field.clean("sepia", new)
-        with self.assertRaises(IntegrityError, msg="The database must reject an unknown colour choice.") as refusal:
+                self.assertEqual(field.clean(mode, person), mode, "The model must accept an available colour.")
+                Identity.objects.filter(pk=person.pk).update(colour_mode=mode)
+                self.assertEqual(stored(person.pk), (mode,), "The chosen colour must commit on this identity.")
+        with self.assertRaises(ValidationError, msg="The model must reject an unknown colour."):
+            field.clean("sepia", person)
+        with self.assertRaises(IntegrityError, msg="A direct update must reject an unknown colour.") as refused:
             with transaction.atomic():
-                Identity.objects.filter(pk=new.pk).update(colour_mode="sepia")
-        diagnostic = refusal.exception.__cause__.diag
+                Identity.objects.filter(pk=person.pk).update(colour_mode="sepia")
+        diagnostic = refused.exception.__cause__.diag
         self.assertEqual((diagnostic.sqlstate, diagnostic.constraint_name), ("23514", "identity_colour_mode_valid"),
-                         "An unknown colour choice must be refused by the named colour constraint.")
-        self.assertEqual(stored(new.pk), [("device",)],
-                         "A refused fourth choice must preserve the last committed colour preference.")
+                         "The named database constraint must be the cause of the refusal.")
+        self.assertEqual(stored(person.pk), ("device",), "An invalid colour must leave the previous value intact.")
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"],

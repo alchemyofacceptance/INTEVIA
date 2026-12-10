@@ -1,0 +1,17 @@
+{% extends "core/base.html" %}
+{% block title %}My applications | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/application_path.html" %}
+{% url "my_applications" as mine %}
+{% for text in notices %}{% include "core/components/notice.html" with message=text kind="warning" next_url=mine next_label="My applications" only %}{% endfor %}
+{% if rows %}
+<ul class="circle-list">
+{% for item in rows %}<li><a href="{% url 'my_application' item.key %}"><span><strong>{{ item.name }}</strong><small>Applied {{ item.at }} · {{ item.status }}</small></span><span aria-hidden="true">›</span></a></li>{% endfor %}
+</ul>
+{% if older %}<div class="button-row"><a class="button secondary" href="?before={{ older }}">Older applications</a></div>{% endif %}
+{% else %}
+<p>You haven’t applied to join an organisation yet.</p>
+{% url "organisation_directory" as directory %}
+{% include "core/components/button.html" with href=directory label="Find an organisation" only %}
+{% endif %}
+{% endblock %}

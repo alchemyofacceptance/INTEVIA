@@ -1,0 +1,27 @@
+{% extends "core/base.html" %}
+{% block title %}Find an organisation | INTEVIA{% endblock %}
+{% block content %}
+{% url "f0-organisation" as organisation_url %}
+{% include "core/components/record_breadcrumb.html" with ancestors=ancestors current="Find an organisation" parent="Organisation" parent_url=organisation_url only %}
+<h1>Find an organisation</h1>
+{% if failed %}
+  {% include "core/components/notice.html" with kind="refusal" message="We could not show the directory. We could not check which organisations are open to applications. Nothing was changed. Try again. If this continues, ask the organisation for its Apply link." next_url=first next_label="Try again" only %}
+{% elif entries %}
+  <p>These organisations are open to applications. Choose one to apply to join.</p>
+  <ul class="circle-list">
+    {% for item in entries %}
+    <li><a href="{% url 'organisation_apply' token=item.selection %}"><span><strong>{{ item.name }}</strong><small>Apply to join</small></span><span aria-hidden="true">›</span></a></li>
+    {% endfor %}
+  </ul>
+  {% if duplicate %}<p class="help">If you’re unsure which organisation to choose, ask it for its Apply link.</p>{% endif %}
+  {% if more or continued %}
+  <div class="button-row">
+    {% if more %}{% include "core/components/button.html" with href=more label="More organisations" variant="secondary" only %}{% endif %}
+    {% if continued %}{% include "core/components/button.html" with href=first label="Back to the first page" variant="secondary" only %}{% endif %}
+  </div>
+  {% endif %}
+{% else %}
+  <p>There are no organisations in the public directory at the moment.</p>
+{% endif %}
+<p class="link-row"><a href="{% url 'my_applications' %}">My applications</a></p>
+{% endblock %}

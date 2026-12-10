@@ -1,0 +1,17 @@
+{% extends "core/base.html" %}
+{% block title %}Organisation | INTEVIA{% endblock %}
+{% block content %}
+<h1>Organisation</h1>
+{% if entry_denied %}
+  {% include "core/components/application_access.html" only %}
+{% elif reopen %}
+  <section class="card"><p>Open the Apply link again now that you’re signed in.</p></section>
+{% elif continue_url %}
+  <section class="card">{% include "core/components/button.html" with href=continue_url label="Continue to application" only %}</section>
+{% else %}
+  <section class="card">
+    <p>Sign in to see the organisations and events available to you.</p>
+    {% include "core/components/button.html" with href=application_login_url label="Sign in" only %}
+  </section>
+{% endif %}
+{% endblock %}

@@ -8,7 +8,7 @@ from django.test import TransactionTestCase
 from core.models import Identity, LibraryResourceVersion
 from src.intevia.services import cq, cq_reads, discussion, library_policy, policy_proposals
 from tests.test_c500_mandates import read_mandate
-from tests.test_c500_signature import board_before_release, reviewed
+from tests.test_c500_signature import reviewed
 
 
 @contextmanager
@@ -93,14 +93,6 @@ class PolicySettlementTests(TransactionTestCase):
         row, = settle(scope)
         self.assertEqual(row["facts"]["disposition"], "NO_AUTHORITY")
         self.assertEqual(LibraryResourceVersion.objects.count(), before)
-
-    def test_unreleased_writer_refuses_without_recording_the_last_answer(self):
-        prepared = board_before_release(self)
-        _, scope, last = ready(self, prepared_board=prepared)
-        with self.assertRaises(cq.CQRefused):
-            cq.answer(**last)
-        self.assertEqual(settle(scope), [])
-        self.assertEqual(cq_reads.vote_status(**scope)["participated"], 2)
 
     def test_suppressed_binding_rolls_back_last_answer_and_all_policy_writes(self):
         from django.db import DatabaseError

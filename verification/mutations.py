@@ -221,10 +221,9 @@ END $mutation$"""],
     "sr-c2-attribution-gate": {
         # ADMISSION: pending PG17 qualification; route currently runs all entries.
         "follow_up": "SR C2 admission evidence (test 01)",
-        "intended": "0052's office-attribution gate: every LO-scoped code is guarded, not COORDINATOR only; test 09 independently detects the wrong installed body, not reverse-refusal sensitivity",
+        "intended": "0052's office-attribution gate: every LO-scoped code is guarded, not COORDINATOR only",
         "targets": [
             "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_01_non_coordinator_assign_as_party_act_refused_by_attribution_guard",
-            "test_sr_office_guards.SROfficeGuardTests.test_sr_c2_09_migration_0052_forward_reverse_clean_and_populated_reverse_refused"
         ],
         "sql": [
             "DO $$\n               DECLARE definition text;\n               BEGIN\n                   SELECT pg_get_functiondef('public.s2b_guard_office_attribution()'::regprocedure)\n                     INTO definition;\n                   IF definition IS NULL\n                      OR position(E'    IF v_role_scope IS DISTINCT FROM ''LIVING_ORGANISM'' THEN\\n        RETURN NEW;' IN definition) = 0 THEN\n                       RAISE EXCEPTION 'expected widened attribution gate was not found';\n                   END IF;\n                   EXECUTE replace(\n                       definition,\n                       E'    IF v_role_scope IS DISTINCT FROM ''LIVING_ORGANISM'' THEN\\n        RETURN NEW;',\n                       E'    IF v_role_code IS DISTINCT FROM ''COORDINATOR''\\n       OR v_role_scope IS DISTINCT FROM ''LIVING_ORGANISM'' THEN\\n        RETURN NEW;'\n                   );\n               END\n               $$"

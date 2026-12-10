@@ -1,0 +1,3 @@
+{% for text in work.notices %}
+{% include "core/components/notice.html" with kind="warning" message=text next_url=work.queue next_label="View applications" only %}
+{% endfor %}

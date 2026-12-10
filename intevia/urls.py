@@ -17,7 +17,12 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path
 
-from core import glossary, ilc_pages, policy_pages, policy_suggestions, bundle_pages, independent_pages
+from core import application_personal
+from core import application_office
+from core import application_case
+from core import application_decision
+from core import application_settings
+from core import application_entry, glossary, ilc_pages, policy_pages, policy_suggestions, bundle_pages, independent_pages
 from core import circle_birth, circle_join, discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, organisation_assistance, organisation_pages, views, ui_views
 
 urlpatterns = [
@@ -41,6 +46,18 @@ urlpatterns = [
     path('glossary/', glossary.glossary_page, name='glossary'),
     path('explore/', ui_views.placeholder, {"section": "explore"}, name='f0-explore'),
     path('intevia/', organisation_pages.entry, name='f0-organisation'),
+    path('intevia/find/', application_entry.destination, name='organisation_directory'),
+    path('intevia/applications/', application_entry.destination, name='my_applications'),
+    path('intevia/apply/<str:token>/', application_entry.apply, name='organisation_apply'),
+    path('intevia/applications/<uuid:case>/', application_personal.detail, name='my_application'),
+    path('intevia/applications/<uuid:case>/withdraw/', application_personal.withdraw, name='withdraw_application'),
+    path('intevia/<uuid:org>/applications/', application_office.queue, name='application_queue'),
+    path('intevia/<uuid:org>/applications/<uuid:case>/', application_case.detail, name='office_application'),
+    path('intevia/<uuid:org>/applications/<uuid:case>/claim/', application_case.claim, name='claim_application'),
+    path('intevia/<uuid:org>/applications/<uuid:case>/accept/', application_decision.accept, name='accept_application'),
+    path('intevia/<uuid:org>/applications/<uuid:case>/decline/', application_decision.decline, name='decline_application'),
+    path('intevia/<uuid:org>/settings/applications/', application_settings.settings, name='application_settings'),
+    path('intevia/<uuid:org>/settings/applications/link/', application_settings.link, name='application_link'),
     path('intevia/<uuid:org>/', organisation_pages.home, name='organisation_home'),
     path('intevia/<uuid:org>/settings/', organisation_pages.organisation_settings, name='organisation_settings'),
     path('intevia/<uuid:org>/settings/assistance/', organisation_assistance.change_assistance, name='organisation_assistance_change'),

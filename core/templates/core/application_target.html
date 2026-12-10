@@ -1,0 +1,29 @@
+{% extends "core/base.html" %}
+{% block title %}{{ heading|default:"Organisation" }} | INTEVIA{% endblock %}
+{% block content %}
+{% url "organisation_directory" as directory_url %}
+{% url "my_applications" as mine_url %}
+{% if unavailable %}
+<h1>Organisation</h1>
+<section class="card">
+  <p>There’s no application to open here.</p>
+  <div class="button-row">
+    {% include "core/components/button.html" with href=directory_url label="Find an organisation" only %}
+    {% include "core/components/button.html" with href=mine_url label="My applications" variant="secondary" only %}
+  </div>
+</section>
+{% else %}
+{% include "core/components/record_breadcrumb.html" with ancestors=ancestors current=heading parent="Find an organisation" parent_url=directory_url only %}
+<h1>{{ heading }}</h1>
+<section class="card">
+  {% if state == "APPLIED" %}
+  <p>You’ve already applied to join {{ name }}.</p>
+  {% include "core/components/button.html" with href=mine_url label="My applications" only %}
+  {% elif state == "MEMBER" %}
+  <p>You’re already a member of {{ name }}.</p>
+  {% url "f0-organisation" as organisation_url %}
+  {% include "core/components/button.html" with href=organisation_url label="Organisation" only %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

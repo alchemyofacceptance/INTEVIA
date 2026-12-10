@@ -321,7 +321,8 @@ class MigrationReversibilityTests(TransactionTestCase):
         own inverse and return on reapply. The 0111 CARE protections must survive that edge.
         AC11 observes the account, severance recorder and CARE catalogue on the 0113 round trip.
         U4C-D101: the reversible package catalogue binds the two EO limits to their rule evidence.
-        U4C-E03: both prospective insert guards leave and return with the catalogue."""
+        U4C-E03: both prospective insert guards leave and return with the catalogue.
+        U4C-G104: both period guards and both entitlement bodies follow the migration boundary."""
         executor = MigrationExecutor(connection)
         graph = executor.loader.graph
         received = tuple(graph.leaf_nodes())
@@ -467,6 +468,28 @@ class MigrationReversibilityTests(TransactionTestCase):
         circle_parent = []  # Observe the 0106 -> 0105 edge on the same descent.
         records = import_module("core.migrations.0106_circle_vacancy_records")
 
+        period_key = ("core", "0148_application_claim_period")
+        period_parent = []
+        period = import_module("core.migrations.0148_application_claim_period")
+
+        def period_state():
+            with connection.cursor() as cursor:
+                cursor.execute("""
+                    SELECT count(*), to_regprocedure('public.application_claim_period_guard()') IS NOT NULL,
+                           (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O'
+                            AND tgfoid IN (to_regprocedure('public.application_claim_period_guard()'),
+                                           to_regprocedure('public.application_claim_deadline_guard()'))),
+                           (SELECT count(*) FROM pg_attribute
+                            WHERE attrelid='public.core_csaassignment'::regclass AND NOT attisdropped
+                              AND attname IN ('claim_period_days','claim_period_at','claim_period_settings_uuid',
+                                              'completion_due_source','claim_period_entitled')),
+                           to_regprocedure('public.application_claim_period_at(bigint,timestamptz)') IS NOT NULL
+                      FROM pg_attribute WHERE attrelid='public.core_loapplicationsettingsversion'::regclass
+                        AND attname IN ('claim_period_days','claim_period_decision') AND NOT attisdropped
+                """)
+                return cursor.fetchone(), tuple(period.committee.hard.installed(cursor, period.committee.sig(old))
+                                                 for old, _ in period.definitions())
+
         quota_key = ("core", "0147_application_reason_quota")
         quota_parent = []
         quota_signature = "public.se_package_limits(uuid,integer,text,text,jsonb)"
@@ -530,6 +553,8 @@ class MigrationReversibilityTests(TransactionTestCase):
                     quota._require_packages(partial)
 
         def observe_clock(undone_so_far):
+            if period_key in undone_so_far and quota_key not in undone_so_far and not period_parent:
+                period_parent.append(period_state())
             if (not quota_parent and quota_key in undone_so_far
                     and ("core", "0146_special_circle_opening") not in undone_so_far):
                 with connection.cursor() as cursor:
@@ -601,6 +626,15 @@ class MigrationReversibilityTests(TransactionTestCase):
             clock_stops["below"] = clock_observation()   # CLK-08's second stop: below the clock, no face at all
         failed_again = restore_failure(not_undone, restore())
 
+        if period_key in undone:
+            with self.subTest(claim="U4C-G104", point="0147"):
+                parent = tuple(period.committee.hard.body(old) for old, _ in period.definitions())
+                self.assertEqual(period_parent, [((0, False, 0, 0, False), parent)],
+                                 "Reversal must restore both prior bodies and clear the period columns and guards.")
+            if not failed_again:
+                successor = tuple(period.committee.hard.body(new) for _, new in period.definitions())
+                self.assertEqual(period_state(), ((2, True, 3, 5, True), successor),
+                                 "Reapplication must recover all seven columns, three guards, the reader and subscriber bodies.")
         if quota_key in undone:
             with self.subTest(claim="U4C-D101", point="0146"):
                 self.assertEqual(quota_parent, [(True, original_se._LIMITS_VALID_BODY, quota.limit_before,

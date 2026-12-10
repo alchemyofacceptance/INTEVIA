@@ -1,0 +1,13 @@
+{% extends "core/base.html" %}
+{% block title %}{{ heading }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/application_path.html" %}
+<form method="post" class="card">
+  {% csrf_token %}<input type="hidden" name="intent" value="{{ intent }}">
+  <p>{{ explanation }}</p>
+  <div class="button-row">
+    {% include "core/components/button.html" with label=submit type="submit" only %}
+    {% include "core/components/button.html" with href=cancel label="Cancel" variant="secondary" only %}
+  </div>
+</form>
+{% endblock %}

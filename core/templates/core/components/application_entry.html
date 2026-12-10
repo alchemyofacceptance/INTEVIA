@@ -1,0 +1,11 @@
+{% if application_entry_status == 200 %}
+<section class="record-section" aria-labelledby="join-organisation-heading">
+  <h2 class="record-heading" id="join-organisation-heading">Join an organisation</h2>
+  <ul class="circle-list">
+    <li><a href="{% url 'organisation_directory' %}"><span><strong>Find an organisation</strong><small>Organisations open to applications</small></span><span aria-hidden="true">›</span></a></li>
+    <li><a href="{% url 'my_applications' %}"><span><strong>My applications</strong><small>See where your applications stand</small></span><span aria-hidden="true">›</span></a></li>
+  </ul>
+</section>
+{% elif application_entry_status %}
+{% include "core/components/application_access.html" only %}
+{% endif %}

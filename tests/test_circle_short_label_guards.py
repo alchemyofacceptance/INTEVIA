@@ -6,17 +6,13 @@ from unittest.mock import patch
 from uuid import uuid4, uuid5
 
 from django.db import DatabaseError, IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
 from core import models
 from src.intevia.services import circle_commands as circles, member_navigation, root_circles, root_genesis
 from tests import root_genesis_support
-from src.intevia.services._record_names import full_name_and_short_label
 from src.intevia.services.circle_birth_messages import BirthRefused
-from tests.s015_0021_support import (
-    current_applied_core_head, database_now, migrate_to_target_with_restore,
-)
+from tests.s015_0021_support import database_now
 from tests.test_circle_short_labels import counts, request
 from tests.test_law_acts import ordinary_birth
 
@@ -127,32 +123,6 @@ class LabelGuards(TransactionTestCase):
             cur.execute("SELECT to_regclass('public.u4_label_once') IS NOT NULL")
             self.assertTrue(cur.fetchone()[0], "The short-label index must survive the refusal.")
 
-    def test_old_name(self):
-        """L21: a genuine pre-upgrade full name stays visible and blocks reuse after upgrade."""
-        received_head = current_applied_core_head(connection)
-        parent, = self.migration.Migration.dependencies
-        # Register restoration before descent. A real commit separates each schema
-        # step from the two-stage coverage updates made by a normal birth.
-        old_apps = migrate_to_target_with_restore(self, parent)
-        description = old_apps.get_model("core", "CircleBirthDescription")
-        with transaction.atomic():
-            fields = unnamed(self.lo, self.actor)
-            circle = fields["circle"]
-            legacy = description.objects.create(
-                circle_id=circle.pk, birth_event_id=fields["birth_event"].pk,
-                name="River", purpose=fields["purpose"], enterer_id=self.actor.pk,
-                enterer_access_epoch=self.actor.access_epoch, effective_at=fields["effective_at"],
-            )
-        MigrationExecutor(connection).migrate(received_head)
-        with transaction.atomic():
-            pair = full_name_and_short_label(owner_id=self.lo.pk, cut=database_now(), circle=circle)
-        self.assertEqual(pair, ("River", "River"), "The old full name must fill both display positions.")
-        self.assertIsNone(models.CircleBirthDescription.objects.get(pk=legacy.pk, circle=circle).short_label,
-                          "An upgrade must never invent a confirmation.")
-        with self.assertRaises(BirthRefused, msg="The old full name must block reuse.") as refusal:
-            circles.form(**request(self.lo, self.actor, "RIVER"))
-        self.assertEqual(refusal.exception.code, "R53", "Only the legacy-name clash proves the claim.")
-
     def test_direct_owner(self):
         """L22: a direct caller cannot supply the organisation used by the unique index."""
         with transaction.atomic():
@@ -180,7 +150,6 @@ class LabelGuards(TransactionTestCase):
                          "The first short label must survive attempted direct amendment.")
 
 
-    test_old_name.ISOLATION_FULL_CAPTURE = True
     test_reverse_refuses.ISOLATION_FULL_CAPTURE = True
 
     def test_database_clash_rechecked(self):

@@ -461,6 +461,8 @@ class OrganismApplicationReader:
             status = "NOT_MANUAL"
         else:
             status = _manual_application_status(self._alias, lo, at, at)
+            if status == "READY" and not self._discover(reader, None, organism_id, False, 1, at=at):
+                status = "INCOMPLETE"
         self._discovery_account(reader)
         self._require_queue(lo.pk, reader, self._database_time())
         return status
@@ -469,11 +471,11 @@ class OrganismApplicationReader:
         import logging
 
         lo, settings, _ = self._coordinator_settings(organism_id, reader)
+        self._discovery_account(reader)
+        self._require_queue(lo.pk, reader, self._database_time())
         if settings is None or settings.applications_open is not True:
             logging.getLogger(__name__).warning("Apply link refused. CLOSED")
             return None
-        self._discovery_account(reader)
-        self._require_queue(lo.pk, reader, self._database_time())
         signer = _shared_link_signer(lo.organism_id)
         if signer is None:
             raise S015ApplicationRefused("APPLICATION_LINK_SIGNING_KEY is not configured.")
@@ -514,7 +516,7 @@ class OrganismApplicationReader:
             return ApplyTarget(name, state, None, None, None, None)
         return ApplyTarget(name, state, owner, version, question, maximum)
 
-    def _discover(self, reader, boundary, target, listed, take):
+    def _discover(self, reader, boundary, target, listed, take, *, at=None):
         from src.intevia.services.organism_application_authority import _APPLICATION_CAPACITY
         from src.intevia.services.organism_application_service import _REASON_MINIMUM, _REASON_CEILING
 
@@ -522,7 +524,7 @@ class OrganismApplicationReader:
         # malformed. Never fall back to a superseded, more permissive version.
         with connections[self._alias].cursor() as cursor:
             cursor.execute("""
-                WITH instant AS MATERIALIZED (SELECT public.intevia_clock_instant() AS t),
+                WITH instant AS MATERIALIZED (SELECT coalesce(%s::timestamptz, public.intevia_clock_instant()) AS t),
                 cut AS (SELECT t AS moment, t AS known FROM instant)
                 SELECT lo.organism_id, label.name, q.version_uuid, q.question_text, price.maximum,
                        CASE WHEN EXISTS (
@@ -579,7 +581,7 @@ class OrganismApplicationReader:
                   AND (q.options IS NULL OR q.options = '[]'::jsonb)
                   AND price.maximum BETWEEN %s AND %s AND capacity.ready IS TRUE
                 ORDER BY lo.organism_id LIMIT %s
-            """, [reader.pk, reader.pk, boundary, boundary, target, target, _BLANKS, listed, _BLANKS,
+            """, [at, reader.pk, reader.pk, boundary, boundary, target, target, _BLANKS, listed, _BLANKS,
                   _REASON_MINIMUM, _REASON_CEILING, take])
             return cursor.fetchall()
 

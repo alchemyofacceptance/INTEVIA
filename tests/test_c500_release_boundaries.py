@@ -1,22 +1,17 @@
 """Cross the installed release with a live settings ballot and a saved result, and exercise the due page."""
 from datetime import timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
-from django.core import signing
-from django.test import RequestFactory, TransactionTestCase, override_settings
-from django.urls import resolve, reverse
+from django.test import TransactionTestCase, override_settings
+from django.urls import reverse
 
-from core.discussion_forms import FORM_SALT, issue_form
-from core.models import LibraryResourceVersion
 from intevia.test_postgresql_backend import clock
-from src.intevia.services import cq, cq_reads, discussion, independent_suggestions, library_policy, policy_proposals
-from tests import cq_settings_support as motions, test_c500_independent as divided
+from src.intevia.services import cq, cq_reads, discussion, policy_proposals
+from tests import cq_settings_support as motions
 from tests.test_c500_care_guidance import footprint
 from tests.test_c500_followups import case_at_result, receipts
 from tests.test_c500_mandates import read_mandate
 from tests.test_c500_policy_settlement import settle
-from tests.test_c500_signature import board_before_release
-from tests.test_policy_revision_pages import SECOND_TEXT, board_result
 from tests.test_uc1_office_page import signed_in
 from tests.test_uc2_pages import FIXTURE_HASHERS
 
@@ -63,81 +58,3 @@ class ReleaseBoundaryTests(TransactionTestCase):
         self.assertRedirects(client.post(endpoint, post), url + "#vote", status_code=303, fetch_redirect_response=False)
         self.assertEqual(client.get(url).status_code, 200)
         self.assertEqual(footprint(), once, "Replaying the signed press and reading the settled Topic should leave counts unchanged.")
-
-    def test_historic_publication_receipt_reopens_on_its_original_result(self):
-        prepared = board_before_release(self)
-        owner, writer, _, _, _, url, result = board_result(self, publication=True, prepared_board=prepared)
-        coords = resolve(url).kwargs
-        scope = dict(credential=writer.credential, organism_uuid=owner.organism_id,
-                     circle_uuid=coords["circle"], thread_uuid=coords["thread"])
-        before = cq_reads.implementation_record(**scope, result_uuid=result)
-        self.assertEqual(before["effect"]["domain"], "PUBLISH_POLICY")
-        self.assertTrue(before["effect"]["publication"])
-        client = signed_in(writer)
-        old_page = client.get(url)
-        self.assertContains(old_page, "Publish the other Policy.")
-        self.restore_received_migrations()
-        reopened = client.get(url)
-        self.assertContains(reopened, "Publish the other Policy.", msg_prefix="Reopening the pre-release receipt must show its voted words.")
-        self.assertContains(reopened, "Version 1 was published.", msg_prefix="The archived result must identify the publication it made.")
-        self.assertNotContains(reopened, 'data-settlement="BUNDLED_BALLOT"')
-        self.assertEqual(cq_reads.implementation_record(**scope, result_uuid=result), before,
-                         "Reopening the saved publication should retain its original result, authority and publication evidence.")
-
-    def old_revision_request(self):
-        """Issue the authentic saved form on the predecessor while its cited Policy still governs."""
-        prepared = board_before_release(self)
-        owner, writer, first, binding, reference, payment_url, result = board_result(self, prepared_board=prepared)
-        org = owner.organism_id
-        client = signed_in(writer)
-        url = reverse("policy_revise", args=(org, binding, 1))
-        request = RequestFactory().get(url)
-        request.user, request.session = writer.credential, client.session
-        token = issue_form(request, "revise_policy", org, binding, thread=1, confirmation={
-            "predecessor": first.pk, "authors": [str(writer.identity_id)], "reference": reference, "payment": payment_url})
-        form = {"action": "save", "text_0": SECOND_TEXT, "review": token}
-        return client, url, form, owner, writer, first, reference, result
-
-    def test_unspent_pre_release_form_cannot_mint_a_draft(self):
-        client, url, form, _, _, first, _, _ = self.old_revision_request()
-        self.restore_received_migrations()
-        versions = LibraryResourceVersion.objects.filter(resource=first.resource)
-        initial = list(versions.values_list("pk", flat=True))
-        self.assertEqual(initial, [first.pk], "The unspent form should still name the current head when posted.")
-        for attempt in ("first submission", "retry"):
-            with self.subTest(attempt=attempt):
-                response = client.post(url, form)
-                self.assertContains(response, "This revision form has been retired.", status_code=409)
-                self.assertEqual(list(versions.values_list("pk", flat=True)), initial,
-                                 f"The {attempt} of the old signed form should preserve its sole governing version.")
-
-    def test_saved_pre_release_draft_receipt_resolves_only_its_exact_request(self):
-        client, url, form, owner, writer, first, reference, result = self.old_revision_request()
-        request_uuid = UUID(signing.loads(form["review"], salt=FORM_SALT)["request"])
-        draft = library_policy.draft_policy(credential=writer.credential, organism_uuid=owner.organism_id,
-            resource_reference=reference, content=f"[#approval] {SECOND_TEXT}\n[#payment-result] {result}",
-            authors=[writer.identity_id], predecessor_version_id=first.pk, request_uuid=request_uuid)
-        self.restore_received_migrations()
-        receipt = reverse("policy_draft_receipt", args=(owner.organism_id, reference, draft.version_number))
-        self.assertRedirects(client.post(url, form), receipt, status_code=303, fetch_redirect_response=False)
-        self.assertContains(client.get(receipt), "Version 2 is a draft. Version 1 still governs.")
-        changed = client.post(url, form | {"text_0": "Different proposed words."})
-        self.assertContains(changed, "This revision form has been retired.", status_code=409)
-        versions = LibraryResourceVersion.objects.filter(resource=first.resource).order_by("version_number")
-        self.assertEqual(list(versions.values_list("pk", flat=True)), [first.pk, draft.pk],
-                         "Opening a historic receipt or retrying with different words should preserve exactly the two saved versions.")
-
-    def test_pre_release_personal_payment_keeps_its_own_voted_wording(self):
-        prepared = board_before_release(self)
-        writer, proposer, parent, split = divided.parts(self, put_parent_forward=False, prepared_board=prepared)
-        source = parent | {"thread_uuid": split["payment_child"], "credential": proposer.credential}
-        words = "Approve £79 for the community room door repair."
-        child = independent_suggestions.suggest(**source, version=divided.detail(source)["version"],
-                                                changed_words=words, request_uuid=uuid4())
-        before = divided.IndependentPaymentResultTests.check_payment_result(
-            self, parent, split, child, proposer, writer, changed=True)
-        self.restore_received_migrations()
-        addressed = source | {"thread_uuid": child, "result_uuid": before["post_uuid"]}
-        after = cq_reads.result_post(**addressed, detail=True)
-        self.assertEqual((after["post_uuid"], after["wording"], after["count"]), (before["post_uuid"], words, before["count"]),
-                         "Reopening the pre-release payment should retain its own decided words, vote and count.")

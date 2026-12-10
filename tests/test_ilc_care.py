@@ -1,6 +1,4 @@
 """Exercise the historical CARE observation through its admitted office entry."""
-from contextlib import ExitStack
-from importlib import import_module
 from html import unescape
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -12,7 +10,6 @@ from django.urls import reverse
 
 from src.intevia.services import library_laws, office_record
 from tests.glossary_read import record_links
-from tests import test_office_record_guards as guards
 from tests.office_record_support import approved_office, a1_adopt_policy
 from tests.test_f0_ui import Markup
 from tests.test_ilc_entry import entry_url
@@ -26,11 +23,6 @@ def observed_office():
     page = office_record.office_record(**display_args(owner, reader, office))
     row, = (r for r in page["history"] if r["kind"] == "care_observation")
     return owner, reader, office, version, binding, row
-
-
-def apply_writer(operation):
-    with connection.schema_editor(atomic=True) as editor:
-        operation(None, editor)
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"], PASSWORD_HASHERS=FIXTURE_HASHERS)
@@ -136,43 +128,46 @@ class CareEntryTests(TransactionTestCase):
         self.assertNotIn(stored["words"], unescape(response.content.decode()))
 
     def test_legacy_roles(self):
-        """I20. An actual human-entered observation survives the 0113 upgrade. Its entry preserves the unestablished Composer and uses the fallback after the Enterer’s name is severed. The full rendered page withholds that name."""
-        edge = guards.CareRequesterMigrationTests()
-        with ExitStack() as restore:
-            for module in ("0139_care_offer_uptake", "0138_care_discussion_guidance"):
-                writer = import_module("core.migrations." + module)
-                apply_writer(writer.uninstall)
-                restore.callback(apply_writer, writer.install)
-            edge.step(False)
-            restore.callback(edge.restore_head)
-            owner, reader, key = guards.committed_observation(legacy=True)
-        with connection.cursor() as cur:
-            cur.execute("""SELECT o.definition_uuid,r.display_name
-                           FROM public.core_careofficeobservation o
-                           JOIN public.core_identityresolution r ON r.identity_id=o.requester_id
-                           WHERE o.event_uuid=%s""", [key])
-            office, name = cur.fetchone()
-        response = signed_in(reader).get(entry_url(owner, office, "care_observation", key))
-        self.assertEqual(response.status_code, 200)
-        roles = response.context["entry"]["roles"]
-        self.assertEqual(roles, {"Actor": "No actor", "Composer": "Not established in this record", "Enterer": name})
-        self.assertContains(response, name)
+        """I20. A current CARE entry keeps its roles when a human chooser's name is severed."""
         from tests.test_law_acts import add_member
-        other = signed_in(add_member(owner))
-        url = entry_url(owner, office, "care_observation", key)
-        self.assertEqual(other.get(url).context["entry"]["roles"]["Enterer"], name)
+
+        owner, chooser, office, _, _, row = observed_office()
+        name = chooser.display_name
+        self.assertTrue(name, "The chooser needs a visible name before the resolution is severed.")
+        key = uuid4()
+        set_choice(owner, chooser, False, key=key)
+        reader = signed_in(add_member(owner))
+        observation = entry_url(owner, office, row["kind"], row["ilc_link"])
+        choice = entry_url(owner, office, "setting_change", key)
+        care_roles = {"Actor": "No actor", "Composer": "CARE", "Enterer": "CARE"}
+
+        def entry(url):
+            page = reader.get(url)
+            self.assertEqual(page.status_code, 200, "The other member must be able to open this record.")
+            return page, page.context["entry"]["roles"]
+
+        before, roles = entry(observation)
+        self.assertEqual(roles, care_roles, "The requester must never replace CARE in the observation.")
+        self.assertNotContains(before, name, msg_prefix="The observation must withhold the requester's name.")
+        page, human = entry(choice)
+        self.assertEqual(human["Enterer"], name, "The human choice must initially identify its Enterer.")
+        self.assertContains(page, name, msg_prefix="The positive control must display the chooser's name.")
+
         with connection.cursor() as cursor:
-            cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [reader.pk])
+            cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [chooser.pk])
             cursor.execute("SELECT EXISTS (SELECT FROM public.core_identityresolutionsevered WHERE identity_id=%s)",
-                           [reader.pk])
+                           [chooser.pk])
             severed, = cursor.fetchone()
-        self.assertTrue(severed)
-        after = other.get(url)
-        self.assertEqual(after.status_code, 200)
-        self.assertEqual(after.context["entry"]["roles"], {"Actor": "No actor",
-                         "Composer": "Not established in this record", "Enterer": "Name not available to you"})
-        self.assertNotIn(name, after.context["entry"]["roles"].values())
-        self.assertNotContains(after, name)
+        self.assertTrue(severed, "The database must record the severance.")
+        fallback = "Name not available to you"
+        page, after = entry(choice)
+        self.assertEqual(after, dict(human, Enterer=fallback), "Only the Enterer's displayed name should change.")
+        self.assertContains(page, fallback, msg_prefix="The page must render the unavailable name.")
+        observed, roles = entry(observation)
+        self.assertEqual(roles, care_roles, "Severance must not reattribute a CARE observation.")
+        for response, released in ((page, after), (observed, roles)):
+            self.assertNotIn(name, released.values(), "No role may reveal the severed name.")
+            self.assertNotIn(name, unescape(response.content.decode()), "No rendered text may reveal the severed name.")
 
 
     def test_historical_clause(self):

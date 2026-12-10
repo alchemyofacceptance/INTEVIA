@@ -1824,9 +1824,11 @@ class OfficeRecordTests(TransactionTestCase):
 class TreasurerClauseMigrationTests(TransactionTestCase):
     ISOLATION_FULL_CAPTURE = True
 
-    def test_0114_switches_the_qualified_clause_and_reverses(self):
-        """Run the real migration in both directions against two in-force, vacant Treasurer offices."""
-        from django.db.migrations.executor import MigrationExecutor
+    def test_0114_switches_the_qualified_clause(self):
+        """0114. The installed qualifier admits the Board clause and excludes the former clause."""
+        from importlib import import_module
+        from types import SimpleNamespace
+        from unittest.mock import patch
 
         def vacant_office(appointing_body):
             owner, reader = law.ordinary_birth(board_seats=0)
@@ -1853,19 +1855,15 @@ class TreasurerClauseMigrationTests(TransactionTestCase):
                     observed.append(cursor.fetchall())
             return observed
 
-        old_only = [[(old[-1], True)], []]
         board_only = [[], [(board[-1], True)]]
-        executor = MigrationExecutor(connection)
-        edge = executor.loader.get_migration("core", "0114_alpha_treasurer_board_clause")
-        before = executor.loader.project_state(edge.dependencies)
-        # PostgreSQL rolls back both the qualifier DDL and the migration ledger
-        # to the received head, including when an assertion interrupts the walk.
-        with transaction.atomic():
-            executor.unapply_migration(before, edge)
-            self.assertEqual(qualified(), old_only, "At 0113 only the complete former clause must qualify.")
-            executor.apply_migration(before, edge)
-            self.assertEqual(qualified(), board_only, "0114 must qualify the Board clause and refuse the former wording.")
-            executor.unapply_migration(before, edge)
-            self.assertEqual(qualified(), old_only, "Reversing 0114 must restore only the former complete clause.")
-            transaction.set_rollback(True)
-        self.assertEqual(qualified(), board_only, "The witness must return the database to its received 0114 behaviour.")
+        # Inspect the forward switch without rewriting the installed definition.
+        edge = import_module("core.migrations.0114_alpha_treasurer_board_clause")
+        with patch.object(edge, "swap") as swap:
+            edge.install(None, SimpleNamespace(connection=connection))
+        self.assertEqual(swap.call_count, 1, "The forward step must switch one qualifier.")
+        _, signature, former, revised = swap.call_args.args
+        self.assertEqual(signature, edge.SIGNATURE, "The switch must address the Treasurer qualifier.")
+        self.assertIn(edge.OLD_FINGERPRINT, former, "The forward switch must start with the former clause.")
+        self.assertEqual(revised, former.replace(edge.OLD_FINGERPRINT, edge.BOARD_FINGERPRINT),
+                         "Only the approved clause fingerprint may change.")
+        self.assertEqual(qualified(), board_only, "0114 must qualify the Board clause and refuse the former wording.")

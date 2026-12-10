@@ -5,7 +5,7 @@ from importlib import import_module
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, connection, migrations, transaction
 from django.db.migrations.loader import MigrationLoader
 from django.test import TransactionTestCase
 
@@ -69,6 +69,7 @@ def c500_migration_overlays():
             "0143_bound_committee_refresh",  # Restore 0102's drain before reversing the clock.
             "0146_special_circle_opening",  # Restore 0108, 0101 and the 0083 request before descent.
             "0147_application_reason_quota",  # Remove both insert guards and restore SE before descent.
+            "0148_application_claim_period",  # Restore both 0084 entitlement definitions before descent.
         )
     ]
     return c500_state, overlays
@@ -1087,6 +1088,10 @@ class CQDecisionTests(TransactionTestCase):
             chair_commands = import_module("core.migrations.0117_board_chair_commands")
             author_clarity = import_module("core.migrations.0118_author_clarity_and_conflict")
             c500_state, overlays = c500_migration_overlays()
+            *earlier, quota_base, period_base = overlays
+            self.assertEqual((quota_base.name, period_base.name),
+                             ("0147_application_reason_quota", "0148_application_claim_period"),
+                             "Keep the listing and period guards at their own migration boundaries.")
             def vote_definitions():
                 cursor.execute("""
                     SELECT pg_get_functiondef('public.cq_source(bigint,uuid,uuid,text,bigint,timestamptz)'::regprocedure),
@@ -1121,9 +1126,33 @@ class CQDecisionTests(TransactionTestCase):
                 """)
                 return cursor.fetchone()
 
+            open_pk = next(pk for pk, opened in earlier_settings if opened)
+            stale = models.LOApplicationSettingsVersion.objects.get(pk=open_pk)
+            stale.pk = None
+            stale.version_uuid = uuid4()
+            stale.supersedes_id = None
+            stale.directory_listed = True
+            stale.recorded_at = None
+            with self.assertRaises(IntegrityError, msg="A copy without the current predecessor must fail.") as bad:
+                with transaction.atomic():
+                    stale.save(force_insert=True)
+            self.assertEqual(bad.exception.__cause__.diag.message_primary,
+                             "APPLICATION_SETTINGS_PREDECESSOR_MISMATCH",
+                             "Report the wrong predecessor independently of the period.")
+            # Test the 0147 listing veto at 0147 with its historical row type.
+            parent_state = MigrationLoader(None).project_state([("core", quota_base.name)])
+            from copy import copy
+            period_base = copy(period_base)
+            evidence = import_module("core.migrations.0148_application_claim_period").CLAIM_EVIDENCE
+            # Keep the assignment columns and their reverse veto together at head.
+            # This rehearsal unwinds the overlapping definitions, never claim evidence.
+            period_base.operations = [step for step in period_base.operations if step not in evidence]
+            self.assertEqual(len(period_base.operations), len(overlays[-1].operations) - len(evidence),
+                             "Keep all assignment evidence operations outside the forum overlay walk.")
+            period_base.unapply(parent_state, editor)
+            historical = parent_state.apps.get_model("core", "LOApplicationSettingsVersion")
             with transaction.atomic():
-                listed = models.LOApplicationSettingsVersion.objects.get(pk=next(
-                    pk for pk, opened in earlier_settings if opened))
+                listed = historical.objects.using(connection.alias).get(pk=open_pk)
                 listed.pk = None
                 listed.version_uuid = uuid4()
                 listed.directory_listed = True
@@ -1133,7 +1162,7 @@ class CQDecisionTests(TransactionTestCase):
                 self.assertEqual(len(snapshot[1]), 2, "Both prospective guards must exist before reversal.")
                 with self.assertRaises(DatabaseError, msg="Protect even a listed draft on reversal.") as stopped:
                     with transaction.atomic():
-                        overlays[-1].unapply(c500_state, editor)
+                        quota_base.unapply(c500_state, editor)
                 self.assertEqual(stopped.exception.__cause__.diag.message_primary,
                                  "Cannot remove directory choices while a listed settings version exists. "
                                  "Remove listed versions in a deliberate data step first.",
@@ -1142,7 +1171,7 @@ class CQDecisionTests(TransactionTestCase):
                                  "A refused reverse must preserve settings, both guards and the package catalogue.")
                 transaction.set_rollback(True)
             at_head = vote_definitions()
-            for migration in reversed(overlays):
+            for migration in reversed(overlays[:-1]):
                 migration.unapply(c500_state, editor)
             author_clarity.uninstall(None, editor)
             chair_commands.uninstall(None, editor)
@@ -1217,17 +1246,21 @@ class CQDecisionTests(TransactionTestCase):
             author_clarity.install(None, editor)
             # Restore through the settings column. The real intake needs autocommit
             # while the earlier answer is created, before the prospective guards.
-            from copy import copy
-            for migration in overlays[:-1]:
+            for migration in earlier:
                 c500_state = migration.apply(c500_state, editor)
-            quota = copy(overlays[-1])
-            self.assertEqual(quota.name, "0147_application_reason_quota",
-                             "Locate the prospective guard at its own migration.")
+            quota = copy(quota_base)
+            period = copy(period_base)
+            schema_steps = [op for op in period_base.operations if isinstance(op, migrations.AddField)]
+            remaining_steps = [op for op in period_base.operations if not isinstance(op, migrations.AddField)]
             column, guards = quota.operations
             quota.operations = [column]
             try:
                 with transaction.atomic():
                     c500_state = quota.apply(c500_state, editor)
+                    # The live submission reads the settings row before 0147's prospective guards.
+                    # Supply its two nullable fields here. Restore the function overlays in order.
+                    period.operations = schema_steps
+                    c500_state = period.apply(c500_state, editor)
             except IntegrityError as exc:
                 if exc.__cause__.diag.constraint_name != "application_listing_requires_open_or_closed_choice_ck":
                     raise
@@ -1260,11 +1293,18 @@ class CQDecisionTests(TransactionTestCase):
             quota.operations = [guards]
             try:
                 with connection.schema_editor(atomic=True) as editor:
-                    quota.apply(c500_state, editor)
+                    c500_state = quota.apply(c500_state, editor)
+                    period.operations = remaining_steps
+                    period.apply(c500_state, editor)
             except IntegrityError as exc:
                 if exc.__cause__.diag.constraint_name != "application_reason_canonical_length":
                     raise
                 self.fail("Earlier short answers must not prevent installation.")
+        self.assertEqual(list(models.LOApplicationSettingsVersion.objects.filter(
+            living_organism=lo, entitlement_choice=None).order_by("pk").values_list(
+                "pk", "claim_period_days", "claim_period_decision")),
+            [(pk, None, None) for pk, _ in earlier_settings],
+            "A round trip must not turn an implicit default into an election.")
         row.refresh_from_db()
         self.assertEqual((row.pk, row.question_version_id, row.recorded_at, row.answer.encode()), before,
                          "Installation must neither replace nor rewrite an earlier answer.")

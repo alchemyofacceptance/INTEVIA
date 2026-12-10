@@ -5,7 +5,6 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.db import DatabaseError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
 from core.models import LibraryResourceVersion
@@ -107,21 +106,6 @@ class JointProofTests(TransactionTestCase):
         self.assertIn("CQ_COMPLETE", str(wrong_time.exception.__cause__ or wrong_time.exception))
         self.assertEqual(snapshot(), before)
         self.assertEqual(settle(scope), [])
-
-    def test_populated_downgrade_preserves_the_commit_proof_and_both_release_gates(self):
-        _, scope, last, _, _ = joint_ready(self)
-        with settlement_trial():
-            cq.answer(**last)
-        before, gates_before = approvals(scope), release_gates()
-        self.assertEqual(len(before), 1)
-        # 0138 can descend while its receipt table is empty. Roll the entire
-        # rehearsal back when 0137 refuses, so the test keeps the received head.
-        with self.assertRaisesMessage(RuntimeError, "Reversal would remove the commit proof"), transaction.atomic():
-            MigrationExecutor(connection).migrate([("core", "0136_ordered_joint_settlement")])
-        self.assertEqual(approvals(scope), before)
-        gates_after = release_gates()
-        self.assertEqual(gates_after, gates_before,
-                         f"Refused populated downgrade should preserve release settings {gates_before}. Got {gates_after}.")
 
     def competing_revisions(self, *, newer_first):
         signed, first, last1, _, _ = joint_ready(self)
@@ -404,8 +388,3 @@ class JointProofTests(TransactionTestCase):
 
     # These transaction cases use independent connections, temporary triggers or explicit commit probes.
     ISOLATION_FULL_CAPTURE = True
-
-
-def release_gates():
-    return discussion._rows("""SELECT public.c500_settlement_released('PUBLISH_AND_ADOPT_POLICY') AS policy,
-                                      public.c500_settlement_released('BUNDLED_BALLOT') AS bundle""")

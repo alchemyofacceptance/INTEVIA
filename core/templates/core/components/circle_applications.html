@@ -56,7 +56,7 @@
 <section class="record-section" aria-labelledby="join-requests">
   <h2 class="record-heading" id="join-requests">Requests to join</h2>
   {% if receipt == 'ACCEPT' %}<p class="notice" role="status">You accepted the request.</p>
-  {% elif receipt == 'DECLINE' %}<p class="notice" role="status">You declined the request.</p>{% endif %}
+  {% elif receipt == 'DECLINE' %}<p class="notice warning" role="status">You declined the request.</p>{% endif %}
   {% for row in applications.waiting %}
   <article class="card" aria-labelledby="applicant-{{ forloop.counter }}">
     <p class="description-text" id="applicant-{{ forloop.counter }}"><strong>{{ row.name }}</strong> · asked {% include 'core/components/office_time.html' with stamp=row.recorded_at only %}</p>

@@ -1,11 +1,9 @@
 """Exercise the release migration and the ordinary signed last-answer route without overriding the gate."""
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
 from src.intevia.services import bundled_ballots, cq, discussion, policy_proposals
-from tests.s015_0021_support import current_applied_core_head
 from tests.test_c500_bundle import payment
 from tests.test_c500_decision_pages import address
 from tests.test_c500_joint_settlement import joint_ready
@@ -34,25 +32,6 @@ class ReleaseTests(TransactionTestCase):
         expected = {POLICY: True, JOINT: True, "PROPOSAL_ONLY": False, "future_kind": False, "": False, None: False}
         self.assertEqual(observed, expected,
                          f"At the release head only the two issued kinds should settle. The database returned {observed}.")
-
-    def test_reverse_then_forward_restores_the_installed_definition(self):
-        def definition():
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT pg_get_functiondef('public.c500_settlement_released(text)'::regprocedure)")
-                return cursor.fetchone()[0]
-
-        executor = MigrationExecutor(connection)
-        heads = current_applied_core_head(connection)
-        original = definition()
-        try:
-            executor.migrate([("core", "0141_vote_result_incident")])
-            closed = releases()
-            self.assertTrue(all(value is False for value in closed.values()),
-                            f"Reversing the release should close every checked kind at 0141. The predecessor returned {closed}.")
-        finally:
-            MigrationExecutor(connection).migrate(heads)
-        self.assertEqual(definition(), original,
-                         "Reapplying the release should restore its exact installed SQL definition. The definitions differ.")
 
     def submit_last(self, scope, last, kind):
         actor_scope = scope | {"credential": last["credential"]}

@@ -1,0 +1,59 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Applications to join | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/application_path.html" %}
+{% if banner %}
+  {% if banner.2 %}
+    {% include "core/components/notice.html" with kind=banner.0 message=banner.1 next_url=review next_label=banner.2 only %}
+  {% else %}
+    {% include "core/components/notice.html" with kind=banner.0 message=banner.1 only %}
+  {% endif %}
+{% endif %}
+{% if rule %}
+  {% include "core/components/notice.html" with kind="info" message=rule only %}
+{% endif %}
+{% if not rule or opened %}
+  {% include "core/components/notice.html" with kind="info" message=availability only %}
+{% endif %}
+{% if not rule %}<form method="post">{% csrf_token %}<input type="hidden" name="intent" value="{{ intent }}">{% endif %}
+<fieldset class="card field-stack">
+  <legend>Applications to join</legend>
+  <div class="field">
+    {% if not rule %}<input type="hidden" name="opened_off" value="0">{% endif %}
+    <label><input type="checkbox" name="opened" value="1"{% if opened %} checked{% endif %}{% if rule %} disabled{% endif %}> Accept applications</label>
+  </div>
+  <div class="field">
+    {% if not rule %}<input type="hidden" name="listed_off" value="0">{% endif %}
+    <label><input type="checkbox" name="listed" value="1"{% if listed %} checked{% endif %}{% if rule %} disabled{% endif %}> Display in the directory</label>
+    <p class="help">People can apply with your Apply link even if you don’t appear in the directory.</p>
+  </div>
+  <details class="field-guidance">
+    <summary><span class="read-more">Read more</span><span class="read-less">Read less</span></summary>
+    <p class="help">When applications are closed, people can’t apply from the directory or with a link. You can still review applications you already have.</p>
+    <p class="help">Closing and reopening applications can make an earlier link work again.</p>
+  </details>
+  {% if not rule %}
+    <div class="button-row">
+      {% include "core/components/button.html" with type="submit" label="Save changes" only %}
+      {% include "core/components/button.html" with href=cancel label="Cancel" variant="secondary" only %}
+    </div>
+  {% endif %}
+</fieldset>
+{% if not rule %}</form>{% endif %}
+{% if copy_intent %}
+<section class="record-section" aria-labelledby="apply-link-heading">
+  <h2 class="record-heading" id="apply-link-heading">Apply link</h2>
+  {% if listed %}<p>Share this link with people you want to invite to apply.</p>{% endif %}
+  <form method="post" id="application-link" action="{% url 'application_link' org %}" data-review="{{ review }}">
+    {% csrf_token %}<input type="hidden" name="intent" value="{{ copy_intent }}">
+    <div id="link-result" role="status" aria-live="polite"></div>
+    <div class="button-row">
+      {% include "core/components/button.html" with type="submit" variant="secondary" label="Copy Apply link" only %}
+      <button type="button" id="share-apply" class="button secondary" hidden>Share Apply link</button>
+    </div>
+  </form>
+</section>
+<script src="{% static 'core/application_link.js' %}" defer></script>
+{% endif %}
+{% endblock %}

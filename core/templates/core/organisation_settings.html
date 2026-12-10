@@ -5,6 +5,12 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "Organisation settings" organisation.short_label home %}
 <h1 class="record-heading page-title">Organisation settings</h1>
+{% if application_settings_offered %}
+<section class="record-section" aria-labelledby="applications-heading">
+  <h2 class="record-heading" id="applications-heading">Applications</h2>
+  <ul class="circle-list"><li><a href="{% url 'application_settings' organisation.organism_uuid %}"><span><strong>Applications to join</strong><small>Applications, directory and the Apply link</small></span><span aria-hidden="true">›</span></a></li></ul>
+</section>
+{% endif %}
 <section class="notice care" aria-labelledby="settings-assistance">
   <h2 id="settings-assistance">{% glossary_term "CARE" %} assistance</h2>
   <p class="meta">Circular Automated Response Engine</p>

@@ -1246,6 +1246,7 @@ def _gateway_draft_shape(command: object) -> IntakeShape:
             "applications_open",
             "directory_listed",
             "expected_settings_uuid",
+            "claim_period_days",
             "automatic_acceptance",
             "processing_responsibility",
         },
@@ -1267,6 +1268,10 @@ def _gateway_draft_shape(command: object) -> IntakeShape:
     }[_VERSION_KINDS[command.action][0]]
     if not isinstance(command.fields, dict) or not command.fields.keys() <= allowed_fields:
         raise S015ApplicationRefused("invalid gateway draft fields")
+    if "claim_period_days" in command.fields:
+        from src.intevia.services.organism_application_service import _period_value
+
+        _period_value(command.fields["claim_period_days"])
     if command.version_uuid is not None and not isinstance(command.version_uuid, UUID):
         raise TypeError("version_uuid must be a UUID")
     version_uuid = (
@@ -1335,10 +1340,14 @@ def _effect_gateway_version_shape(command: object) -> IntakeShape:
     choices = command.settings_choices
     if choices is not None:
         if (command.action is not OrganismAction.EFFECT_APPLICATION_SETTINGS
-                or type(choices) is not tuple or len(choices) != 2 or any(type(v) is not bool for v in choices)):
+                or type(choices) is not tuple or len(choices) not in (2, 3) or any(type(v) is not bool for v in choices[:2])):
             from src.intevia.services.organism_application_service import _SETTINGS_INVALID, _settings_refusal
 
             raise _settings_refusal(_SETTINGS_INVALID)
+        if len(choices) == 3:
+            from src.intevia.services.organism_application_service import _period_value
+
+            _period_value(choices[2])
         payload["settings_choices"] = list(choices)
     return IntakeShape(
         idempotency_key=idempotency_key,

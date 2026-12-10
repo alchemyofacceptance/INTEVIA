@@ -30,12 +30,20 @@ def placeholder(request, section):
 
 
 def landing_page(request, section):
+    from core import application_entry
+
     title, heading, message = PAGES[section]
     discovery = section in ("organisation", "explore")
-    if discovery and not request.user.is_authenticated:
+    status = None
+    if discovery and request.user.is_authenticated:
+        status = application_entry.access_status(request)
+        if section == "explore":
+            heading = title
+    elif discovery:
         message = "Sign in to see the organisations and events available to you."
     return render(request, "core/ui_placeholder.html", {
         "title": title, "heading": heading, "message": message, "section": section, "discovery": discovery,
+        "application_entry_status": status,
     })
 
 def is_prefetch(request):

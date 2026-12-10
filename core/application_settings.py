@@ -1,0 +1,228 @@
+"""Edit the two governed application choices and issue a currently authorised Apply link."""
+
+from urllib.parse import urlencode
+from uuid import UUID
+
+from core import application_actions as actions
+from core import application_entry as entry
+from core import application_office as office
+from core.cache import personal_response
+from core.organism_contract import OrganismAction
+from django.db import DatabaseError, InterfaceError
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.urls import reverse
+from django.views.decorators.http import require_http_methods, require_POST
+from src.intevia.services import organism_application_service as service
+from src.intevia.services.cq_voting_state import voting_enabled
+from src.intevia.services.organism_application_authority import _effective_version
+
+_ACTION = OrganismAction.EFFECT_APPLICATION_SETTINGS
+_REVIEW = "Review latest settings"
+_UNKNOWN = ("We couldn’t confirm whether your choices took effect. "
+            "Check the latest settings before saving again.")
+_DRAFT = "Your choices were saved as a draft. They haven’t changed how people apply."
+_VOTE = ("Your organisation changes these settings by vote. That vote isn’t available yet. "
+         "You can’t open or close applications or change the directory choice here.")
+_INHERITED = "These settings follow rules you can’t change here."
+_VOTING_UNKNOWN = "We could not check whether voting is on."
+_LINK_FAILED = ("We could not create the Apply link. The link service is unavailable. Your settings have not "
+                "changed. Try again later. If this continues, ask for help with INTEVIA.")
+_STATUS = {
+    "CLOSED": "Applications are closed.",
+    "NOT_MANUAL": "These applications aren’t set up for an Organisation Coordinator to decide here.",
+    "VOTING_UNKNOWN": _VOTING_UNKNOWN,
+    "NO_COORDINATOR": "The organisation has no Organisation Coordinator.",
+    "NO_COORDINATOR_SIGN_IN": "No Organisation Coordinator can sign in at the moment.",
+    "VOTE_REQUIRED": "A vote is needed to decide applications. That vote isn’t available yet.",
+    "INCOMPLETE": "Applications are open, but we could not confirm everything people need to apply.",
+}
+
+
+def _rule(lo, at):
+    config = _effective_version("default", lo, OrganismAction.EFFECT_GOVERNANCE_CONFIGURATION, at, at)
+    if config is None or config.inherit_portal_cq_settings is None or config.require_cq_to_change_lo_settings is None:
+        return _VOTING_UNKNOWN
+    if config.inherit_portal_cq_settings:
+        return _INHERITED
+    enabled = voting_enabled("default", lo.pk, at, at)
+    if type(enabled) is not bool:
+        return _VOTING_UNKNOWN
+    return _VOTE if enabled and config.require_cq_to_change_lo_settings else ""
+
+
+def _basis(version):
+    return (version.version_uuid, version.applications_open, version.directory_listed) if version else (None, False, False)
+
+
+def _snapshot(source, person, org):
+    lo, current, at = source._coordinator_settings(org, person)
+    rule = _rule(lo, at)
+    if current and (current.automatic_acceptance is not False or current.processing_responsibility != "LO"):
+        rule = rule or _STATUS["NOT_MANUAL"]
+    status = source.read_application_availability(org, person)
+    name = office.org_name(org)
+    _, latest, _ = source._coordinator_settings(org, person)
+    if _basis(current) != _basis(latest):
+        raise DatabaseError("Settings changed during read")
+    return _basis(current), status, rule, name
+
+
+def _save(request, org, basis):
+    data = request.POST
+    switches = ("opened", "listed")
+    if any(data.getlist(k + "_off") != ["0"] or data.getlist(k) not in ([], ["1"]) for k in switches):
+        actions.log.warning("Application settings refused. Missing or malformed choices.")
+        return ("refusal", service._SETTINGS_INVALID, "Check both choices"), None
+    fields = ("opened_off", "listed_off", *(k for k in switches if k in data))
+    key = actions.confirmed(request, "settings", org, *basis, fields=fields)
+    if not key:
+        return ("refusal", service._SETTINGS_CHANGED, _REVIEW), None
+    choices = tuple(k in data for k in switches)
+    gateway = actions.gateway()
+    draft = None
+    try:
+        command = service.GatewayDraftCommand(
+            **actions.command_fields(request, key), living_organism_id=org, action=_ACTION,
+            fields={"applications_open": choices[0], "directory_listed": choices[1],
+                    "expected_settings_uuid": str(basis[0]) if basis[0] else None})
+        draft = gateway.save_gateway_draft(command)
+        if not isinstance(draft.version_uuid, UUID):
+            actions.log.warning("Application settings draft could not be located.")
+            return ("warning", _UNKNOWN, _REVIEW), None
+        gateway.effect_gateway_version(service.EffectGatewayVersionCommand(
+            **actions.command_fields(request, key + "-effect"), living_organism_id=org, action=_ACTION,
+            version_uuid=draft.version_uuid, settings_choices=choices))
+        return None, (draft.version_uuid, *choices)
+    except actions.REFUSALS as exc:
+        actions.log.warning("Application settings refused. %s", type(exc).__name__)
+        if draft is not None:
+            return ("warning", _DRAFT, _REVIEW), None
+        if str(exc) == service._SETTINGS_INVALID:
+            return ("refusal", service._SETTINGS_INVALID, "Check both choices"), None
+        if "version" in str(exc).lower():
+            return ("refusal", service._SETTINGS_CHANGED, _REVIEW), None
+        return ("refusal", "We could not save these application settings. We could not confirm permission. "
+                "This request made no change. Check the latest settings. If this continues, ask another "
+                "Organisation Coordinator.", _REVIEW), None
+    except Exception as exc:
+        actions.log.warning("Application settings result unknown. %s", type(exc).__name__)
+        return ("warning", _UNKNOWN, _REVIEW), None
+
+
+def _availability(status, opened, listed):
+    if status == "READY":
+        return ("People can apply from the directory or with your Apply link." if listed else
+                "People can apply with your Apply link. The organisation isn’t shown in the directory.")
+    text = _STATUS[status]
+    if status == "CLOSED" and listed:
+        text += " Your directory choice is saved. The organisation won’t appear while applications are closed."
+    if opened:
+        text += " People can’t apply with this link at the moment."
+    return text
+
+
+def _parents(org, name):
+    return [(name, reverse("organisation_home", args=[org])),
+            ("Organisation settings", reverse("organisation_settings", args=[org]))]
+
+
+def offered(request, org):
+    if entry.access_status(request) != 200:
+        return False
+    try:
+        office.reader()._coordinator_settings(org, request.intevia_identity)
+        return True
+    except (service.S015ApplicationRefused, DatabaseError, InterfaceError) as exc:
+        actions.log.warning("Application settings entry withheld. %s", type(exc).__name__)
+        return False
+
+
+@personal_response
+@require_http_methods(["GET", "HEAD", "POST"])
+def settings(request, org):
+    status = entry.access_status(request)
+    if status != 200:
+        return entry.access_card(request, status)
+    person = request.intevia_identity
+    source = office.reader()
+    banner = expected = None
+    attempted = False
+    try:
+        basis, state, rule, name = _snapshot(source, person, org)
+        if request.method == "POST":
+            if rule:
+                actions.log.warning("Application settings refused. Read-only route. %s", rule)
+                banner = ("refusal", rule, _REVIEW)
+            else:
+                attempted = True
+                banner, expected = _save(request, org, basis)
+                basis, state, rule, name = _snapshot(source, person, org)
+                if expected:
+                    if basis == expected:
+                        banner = ("success", "Application settings saved.", None)
+                    else:
+                        actions.log.warning("Application settings effect no longer current.")
+                        banner = ("warning", _UNKNOWN, _REVIEW)
+    except service.S015ApplicationRefused:
+        return office.denied(request)
+    except (DatabaseError, InterfaceError, RuntimeError, ValueError) as exc:
+        actions.log.warning("Application settings unavailable. %s", type(exc).__name__)
+        text = (_UNKNOWN if attempted else "We could not show the application settings. We could not check the records. "
+                "Nothing was changed. Try again. If this continues, ask another Organisation Coordinator for help.")
+        return actions.message(request, "Applications to join", _parents(org, "Organisation"), text,
+                               _REVIEW if attempted else "Try again", request.path,
+                               kind="warning" if attempted else "refusal", status=503)
+    _, opened, listed = basis
+    if rule == _VOTING_UNKNOWN:
+        actions.log.warning("Application settings withheld. Voting status unavailable.")
+    context = {
+        "heading": "Applications to join", "ancestors": _parents(org, name),
+        "org": org, "opened": opened, "listed": listed, "rule": rule, "banner": banner,
+        "availability": _availability(state, opened, listed), "review": request.path,
+        "cancel": reverse("organisation_settings", args=[org]),
+        "intent": actions.intent(request, "settings", org, *basis) if not rule else None,
+        "copy_intent": actions.intent(request, "link", org, *basis) if opened else None,
+    }
+    return render(request, "core/application_settings.html", context,
+                  status=409 if banner and banner[0] == "refusal" else 200)
+
+
+@personal_response
+@require_POST
+def link(request, org):
+    status = entry.access_status(request)
+    if status != 200:
+        return entry.access_card(request, status)
+    source = office.reader()
+    person = request.intevia_identity
+    back = reverse("application_settings", args=[org])
+    ajax = request.headers.get("Accept") == "application/json"
+    try:
+        _, current, _ = source._coordinator_settings(org, person)
+        token = source.application_link(org, person)
+        _, latest, _ = source._coordinator_settings(org, person)
+        if not latest or not latest.applications_open:
+            reason = "Applications are now closed. No link was copied."
+        elif not token or _basis(current) != _basis(latest) or not actions.confirmed(
+                request, "link", org, *_basis(latest)):
+            reason = service._SETTINGS_CHANGED
+        else:
+            url = request.build_absolute_uri(reverse("organisation_apply", kwargs={"token": token}))
+            if ajax:
+                return JsonResponse({"link": url})
+            return actions.message(request, "Apply link", _parents(org, "Organisation"),
+                                   "Share this link with people you want to invite to apply.",
+                                   "Share Apply link", "mailto:?" + urlencode({"body": url}), kind="info", status=200)
+    except service.S015ApplicationRefused as exc:
+        if str(exc) != "APPLICATION_LINK_SIGNING_KEY is not configured.":
+            return office.denied(request)
+        reason = _LINK_FAILED
+    except (DatabaseError, InterfaceError) as exc:
+        actions.log.warning("Apply link read failed. %s", type(exc).__name__)
+        reason = _LINK_FAILED
+    actions.log.warning("Apply link refused. %s", reason)
+    if ajax:
+        return JsonResponse({"message": reason, "review": back}, status=409)
+    return actions.message(request, "Apply link", _parents(org, "Organisation"), reason,
+                           "Try again" if reason == _LINK_FAILED else _REVIEW, back)

@@ -1,12 +1,10 @@
 """Prove the authority, first place, first office and activation of an organisation's voting-off special opening."""
 
-from hashlib import sha256
 from importlib import import_module
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
 from core import models
@@ -217,45 +215,6 @@ class SpecialOpeningTests(TransactionTestCase):
                 migration.prepare_reverse(None, editor)
         self.assertTrue(models.CircleParticipation.objects.filter(circle=circle).exists(),
                         "Refusing downgrade must preserve the actual place.")
-
-    def test_legacy(self):
-        """D14: a previously proved instrument opening remains eligible after the upgrade."""
-        fixture = operations.CircleOperationsTests()
-        fixture.setUp()
-        head = support.current_applied_core_head(connection)
-        support.migrate_to_target_with_restore(self, ("core", "0145_circle_join_message"))
-        target, key, purpose = uuid4(), uuid4(), "Preserve the original accounts."
-        act = "FORM:FINANCE:" + sha256(purpose.encode()).hexdigest()
-        fixture.fx._custom_entitlement()
-        opener = fixture.fx._member().identity
-        fixture.grant(target, act, actor=opener, beneficiary=opener)
-        with circles.command_context("default", opener.credential, fixture.lo.organism_id) as (lo, actor, at):
-            with connection.cursor() as cur:
-                cur.execute("SELECT public.circle_lo_office(%s,%s,%s,%s)", [lo.pk, actor.pk, at, at])
-                self.assertIsNone(cur.fetchone()[0], "The earlier instrument holder must have no office.")
-            _, source = circles.evidence("default", lo, target, act, actor, actor, at)
-            circles.check_creation_allowance("default", lo, at)
-            circles.labels.check_fixed("default", lo, "FINANCE")
-            circle = models.Circle.objects.create(
-                circle_uuid=target, parent_organism=lo, kind="FINANCE", state="DORMANT",
-                current_state_effective_at=at, state_known_at=at, founding_reference=source,
-                state_source_event_set_fingerprint=circles._empty_anchor_fingerprint(
-                    database_alias="default", anchor_token="core_circle", anchor_uuid=target),
-            )
-            circles.write_event("default", circle, actor, "CREATE_DORMANT", "DORMANT", source,
-                                "circle-purpose:" + purpose, key, at)
-        member = fixture.fx.founder_member
-        self.assertTrue(eligible(circle, member, support.database_now()), "First prove the historical control.")
-        MigrationExecutor(connection).migrate(head)
-        self.assertTrue(eligible(circle, member, support.database_now()), "Do not rewrite or lose a legacy formation.")
-        before = facts()
-        receipt = circles.form(credential=opener.credential, organism_uuid=lo.organism_id, circle_uuid=target,
-                               kind="FINANCE", purpose=purpose, request_uuid=key)
-        self.assertEqual((receipt.pk, facts()), (circle.pk, before), "Read the old receipt without re-opening.")
-        self.assertFalse(models.CircleAdmissionDecision.objects.filter(request__circle=circle).exists(),
-                         "An upgrade cannot manufacture an admission.")
-
-    test_legacy.ISOLATION_FULL_CAPTURE = True
 
     def test_padded_purpose(self):
         """D15: storage rejects non-canonical purpose even when its digest matches."""

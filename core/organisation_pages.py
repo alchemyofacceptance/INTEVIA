@@ -6,7 +6,7 @@ from django.db import DatabaseError, InterfaceError, transaction
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
-from core import circle_join
+from core import application_entry, circle_join
 from core.cache import personal_response
 from core.organisation_assistance import failed_settings_read, settings_read_method_refusal
 from core.ui_views import landing_page
@@ -36,15 +36,26 @@ def _chips(credential, memberships, selected=None):
 @personal_response
 @require_http_methods(["GET", "HEAD"])
 def entry(request):
-    memberships = _memberships(request) if request.user.is_authenticated else []
-    if len(memberships) == 1:
-        return redirect("organisation_home", org=memberships[0])
-    chips = _chips(request.user, memberships)
+    if "resume_application" in request.GET:
+        return application_entry.resume(request)
+    if not request.user.is_authenticated:
+        return landing_page(request, "organisation")
+    try:
+        memberships = _memberships(request)
+        if not memberships:
+            return landing_page(request, "organisation")
+        if len(memberships) == 1:
+            return redirect("organisation_home", org=memberships[0])
+        chips = _chips(request.user, memberships)
+    except (DatabaseError, InterfaceError) as exc:
+        return application_entry.failed_memberships(request, exc)
     if len(chips) == 1:
         return redirect("organisation_home", org=chips[0]["organism_uuid"])
-    if chips:
-        return render(request, "core/organisation_chooser.html", {"organisation_chips": chips})
-    return landing_page(request, "organisation")
+    if not chips:
+        return application_entry.failed_memberships(request, navigation.NavigationUnavailable())
+    return render(request, "core/organisation_chooser.html", {
+        "organisation_chips": chips, "application_entry_status": application_entry.access_status(request),
+    })
 
 
 def _status(credential, org, circle):
@@ -95,8 +106,13 @@ def _member_page(request, org, circle=None):
     owner = page["organisation"]
     context = {"organisation": owner, "library_org": org, "organisation_chips": _chips(request.user, memberships, owner)}
     if circle is None:
-        context.update(circles=page["circles"], show_settings=page.get("show_settings", False),
+        context.update(application_entry_status=application_entry.access_status(request),
+                       circles=page["circles"], show_settings=page.get("show_settings", False),
                        show_circle_birth=page.get("show_circle_birth", False))
+        if context["application_entry_status"] == 200:
+            from core import application_office
+
+            context["work"] = application_office.home(request, org, owner["full_name"])
         return render(request, "core/organisation_home.html", context)
     if selected["kind"] == "GOVERNANCE":
         context["board_offices"] = page["board_offices"]
@@ -114,7 +130,10 @@ def _member_page(request, org, circle=None):
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD"])
 def home(request, org):
-    return _member_page(request, org)
+    try:
+        return _member_page(request, org)
+    except (DatabaseError, InterfaceError) as exc:
+        return application_entry.failed_memberships(request, exc)
 
 
 @personal_response
@@ -133,7 +152,10 @@ def organisation_settings(request, org):
         return render(request, "core/organisation_unavailable.html", status=404)
     except DatabaseError:
         return failed_settings_read(request)
-    context = {"organisation": owner, "setting": setting}
+    from core import application_settings
+
+    context = {"organisation": owner, "setting": setting,
+               "application_settings_offered": application_settings.offered(request, org)}
     if setting["can_change"]:
         context["request_uuid"] = uuid4()
     return render(request, "core/organisation_settings.html", dict(context, library_org=org))

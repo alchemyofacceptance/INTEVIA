@@ -9,18 +9,9 @@ from core.models import Circle, LibraryResourceVersion
 from src.intevia.services import discussion, policy_proposals
 from tests import cq_authority_support as seats
 from tests.office_record_support import a1_adopt_policy
-from tests.s015_0021_support import migrate_to_target_with_restore
 from tests.test_board_discussion_audience import topic_at
 from tests.test_policy_revision_pages import board_result
 from tests.test_uc2_pages import activate_trustees
-
-
-def board_before_release(case):
-    # Only formation and seating need today's schema. Adopt the Policy,
-    # activate the Board and make every decision on the real predecessor.
-    prepared = seats.ordinary(3, board=True)
-    migrate_to_target_with_restore(case, ("core", "0141_vote_result_incident"))
-    return prepared
 
 
 def reviewed(case, *, prepared_board=None):

@@ -20,8 +20,8 @@ retry of a completed draft request returns a GatewayDraftResult, located
 or unresolved, found through its authority decision.
 
 Also defines command and result carriers, receipt decoders, gateway and
-Coordinator helpers, exceptions, and the LO name, CARE executor and
-discussion welcome collaborator interfaces.
+Coordinator helpers, exceptions, the LO name and CARE executor
+interfaces and the legacy welcome argument type.
 """
 from __future__ import annotations
 
@@ -46,6 +46,7 @@ from core.models import (
     OrganismMembership, OrganismMembershipTransition,
 )
 from core.organism_contract import OrganismAction
+from src.intevia.services import application_notices
 from src.intevia.services.cq_voting_state import voting_enabled
 from src.intevia.services.organism_authority import (
     QualifiedS015AuthorityDecision, S015Authority, S015AuthorityDenied,
@@ -96,13 +97,15 @@ _AUTOMATIC_ACCEPTANCE_CARE_REFUSAL = (
     "sent again unchanged, it is answered as of that time. You can still choose manual processing "
     "by the LO's Coordinators."
 )
-_AUTOMATIC_ACCEPTANCE_WELCOME_REFUSAL = (
-    "These settings were not put into effect: automatic acceptance needs the welcome for new "
-    "members, which is not yet available (S3-IL-NOTICE). Existing settings are unchanged and no "
-    "governed record was written. INTEVIA kept a record that this request was received at "
-    "{received_at}; sent again unchanged, it is answered as of that time. You can still choose "
-    "manual processing by the LO's Coordinators."
+_NOTICE_FAILURE = (
+    "We could not record the application notice. The action did not complete. "
+    "Nothing changed. Try again. If this continues, ask an Organisation Coordinator for help."
 )
+
+
+def _notice_refusal(cause):
+    logging.getLogger(__name__).warning("Application notice refused. %s", cause)
+    return S015ApplicationRefused(_NOTICE_FAILURE)
 
 
 def _governance_enabling_refusal_message(
@@ -263,37 +266,11 @@ class CareExecutor(Protocol):
 
 
 class DiscussionWelcome(Protocol):
-    """Protocol for the welcome following an automatic acceptance.
+    """Legacy constructor type. A lineage event now records the welcome."""
 
-    Submission calls send_for synchronously inside its authority_atomic
-    context, after automatic admission and the submission and acceptance
-    lineage events, and before its final command receipt. This call is not
-    deferred until commit. Exceptions pass through authority_atomic's
-    handling; external delivery is not made rollback-safe by the database
-    transaction, and the intake record that the request was received,
-    committed before that transaction, stands whatever the transaction does.
-    """
     def send_for(self, application: Application, decision: ApplicationDecision) -> None:
-        """Send the welcome for application's accepted decision."""
+        """Retained for typing existing callers. The service never sends inline."""
         ...
-
-
-class UnavailableDiscussionWelcome:
-    """Default welcome collaborator that reports the welcome is not yet built.
-
-    If a fresh submission reaches the automatic-welcome call with this
-    default, its implementation-limit exception aborts the submission and
-    rolls back that submission's writes in the service's database
-    transaction; the intake record of the request, committed before that
-    transaction, is not rolled back. Completing automatic acceptance
-    requires a supplied welcome collaborator as well as the CARE executor
-    and all earlier submission checks.
-    """
-    def send_for(self, application: Application, decision: ApplicationDecision) -> None:
-        """Raise S015OperationNotYetImplemented for automatic_welcome with
-        limit S3-IL-NOTICE.
-        """
-        raise S015OperationNotYetImplemented("automatic_welcome", "S3-IL-NOTICE", "DISCUSSION")
 
 
 def default_application_question(living_organism: LivingOrganism, name_source: LONameSource | None = None) -> dict[str, str]:
@@ -409,7 +386,7 @@ class EffectGatewayVersionCommand:
     occurred_at: datetime
     effective_at: datetime
     received_at: datetime | None = field(default=None, kw_only=True)
-    settings_choices: tuple[bool, bool] | None = field(default=None, kw_only=True)
+    settings_choices: tuple[bool, bool] | tuple[bool, bool, int] | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -499,6 +476,7 @@ class ApplicationCommandResult:
     record_uuid: UUID | None | WithheldField = None
     completion_due_at: datetime | None = None
     completion_due_source: str | None = None
+    claim_period_days: int | None = None
 
     def receipt_payload(self) -> dict[str, object]:
         """Return the result as a dict for its command receipt: one key per
@@ -515,6 +493,8 @@ class ApplicationCommandResult:
             "record_uuid": None if self.record_uuid is None else str(self.record_uuid),
             "completion_due_at": None if self.completion_due_at is None else canonical_timestamp(self.completion_due_at),
             "completion_due_source": self.completion_due_source,
+            **({"claim_period_days": self.claim_period_days}
+               if self.claim_period_days is not None and self.completion_due_source != _DUE_SOURCE else {}),
         }
 
     @classmethod
@@ -683,23 +663,173 @@ def _settings_refusal(reason):
     return S015ApplicationRefused(reason)
 
 
+_PERIOD_INVALID = (
+    "We could not save the claim period. It must be a whole number from 1 to 27 days. "
+    "Nothing changed. Ask an Organisation Coordinator to check the number and try again."
+)
+_PERIOD_DENIED = (
+    "We could not change the claim period. Choosing a period requires an active subscription "
+    "or qualifying access. Nothing changed. Ask an Organisation Coordinator to check access and try again."
+)
+_PERIOD_AUTHORITY = (
+    "We could not verify authority for this claim period. Nothing changed. "
+    "Ask a current Organisation Coordinator to review the settings and try again."
+)
+
+
+_PREDECESSOR_CODE = "APPLICATION_SETTINGS_PREDECESSOR_MISMATCH"
+
+
+def _predecessor_refusal():
+    """Log a stale version and return the settings refusal."""
+    message = (
+        "We could not change these application settings. The version or choices you reviewed "
+        "belong to an earlier settings version. Nothing changed. "
+        "Ask an Organisation Coordinator to review the current settings and try again."
+    )
+    logging.getLogger(__name__).warning("Application settings refused. %s. %s", _PREDECESSOR_CODE, message)
+    return S015ApplicationRefused(message)
+
+
+def _period_error(exc):
+    """Translate known settings errors and log their codes."""
+    cause = getattr(getattr(exc.__cause__, "diag", None), "message_primary", None)
+    reason = {"APPLICATION_PERIOD_RANGE": _PERIOD_INVALID, "APPLICATION_PERIOD_ACCESS": _PERIOD_DENIED,
+              "APPLICATION_PERIOD_AUTHORITY": _PERIOD_AUTHORITY, "APPLICATION_PERIOD_CHANGED": _SETTINGS_CHANGED}
+    if cause == _PREDECESSOR_CODE:
+        raise _predecessor_refusal() from None
+    reason.update({
+        "APPLICATION_SETTINGS_VERSION_MISSING": _SETTINGS_CHANGED,
+        "APPLICATION_SETTINGS_IDENTITY_CHANGED": _SETTINGS_CHANGED,
+        "APPLICATION_SETTINGS_REVIEW_CHANGED": _SETTINGS_CHANGED,
+        "APPLICATION_SETTINGS_ROUTE_CHANGED": _SETTINGS_CHANGED,
+        "APPLICATION_PERIOD_ON_ELECTION": _PERIOD_AUTHORITY,
+        "APPLICATION_PERIOD_INCOMPLETE": _PERIOD_INVALID,
+        "APPLICATION_PERIOD_ACTOR_MISMATCH": _PERIOD_AUTHORITY,
+        "APPLICATION_PERIOD_COORDINATOR_REQUIRED": _PERIOD_AUTHORITY,
+    })
+    if cause in reason:
+        logging.getLogger(__name__).warning("Application settings refused. %s. %s", cause, reason[cause])
+        raise S015ApplicationRefused(reason[cause]) from None
+
+
+def _period_value(value):
+    """Require a whole number of days from 1 to 27."""
+    if type(value) is not int or not 1 <= value <= 27:
+        raise _settings_refusal(_PERIOD_INVALID)
+    return value
+
+
+def _stored_period(version):
+    """Read the stored choice or use nine before access checks."""
+    if version is None or version.claim_period_days is None:
+        return 9
+    return _period_value(version.claim_period_days)
+
+
+def _period_access(alias, organism, at):
+    """Check the claim period entitlement at the given instant."""
+    from src.intevia.services.organism_entitlement_service import entitlement_effective
+
+    return entitlement_effective(organism.organism_id, "APPLICATION_CLAIM_PERIOD", at=at, database_alias=alias)
+
+
+def _claim_refusal(code):
+    """Log the cause and return the deadline refusal."""
+    logging.getLogger(__name__).warning("Application claim refused. %s", code)
+    return S015ApplicationRefused(
+        "We could not confirm the claim deadline. Nothing changed. "
+        "Ask an Organisation Coordinator to check the application settings and try again."
+    )
+
+
+def _claim_database_failure(exc):
+    """Translate known claim errors and log other failures."""
+    diagnostic = getattr(exc.__cause__, "diag", None)
+    cause = getattr(diagnostic, "message_primary", None)
+    if cause in {
+        "APPLICATION_CLAIM_TIME_MISSING", "APPLICATION_CLAIM_OWNER_MISSING",
+        "APPLICATION_CLAIM_GATEWAY_MISSING", "APPLICATION_SETTINGS_VERSION_MISSING",
+        "APPLICATION_CLAIM_NO_EFFECTIVE_SETTINGS", "APPLICATION_CLAIM_PREDECESSOR_MISSING",
+        "APPLICATION_CLAIM_DAYS_OUT_OF_RANGE", "APPLICATION_CLAIM_ENTITLEMENT_UNKNOWN",
+        "APPLICATION_CLAIM_SOURCE_INVALID", "APPLICATION_CLAIM_PIN_SUPPLIED",
+    }:
+        raise _claim_refusal(cause) from None
+    state = getattr(diagnostic, "sqlstate", None)
+    logging.getLogger(__name__).warning("Application claim database failure. %s", state or type(exc).__name__)
+
+
+def application_claim_period_days(alias, organism, at):
+    """Read the days in force at the supplied instant."""
+    try:
+        with connections[alias].cursor() as cursor:
+            cursor.execute("SELECT days FROM public.application_claim_period_at(%s,%s)", [organism.pk, at])
+            row = cursor.fetchone()
+    except DatabaseError as exc:
+        _claim_database_failure(exc)
+        raise
+    if not row:
+        raise _claim_refusal("APPLICATION_CLAIM_NO_EFFECTIVE_SETTINGS")
+    if type(row[0]) is not int or not 1 <= row[0] <= 27:
+        raise _claim_refusal("APPLICATION_CLAIM_DAYS_OUT_OF_RANGE")
+    return row[0]
+
+
+def _record_assignment(alias, **fields):
+    """Insert the claim and check its database deadline."""
+    try:
+        claim = CSAAssignment.objects.using(alias).create(**fields)
+        claim.refresh_from_db(using=alias)
+    except DatabaseError as exc:
+        _claim_database_failure(exc)
+        raise
+    if claim.claim_period_settings_uuid is None:
+        raise _claim_refusal("APPLICATION_CLAIM_NO_EFFECTIVE_SETTINGS")
+    if claim.claim_period_at is None:
+        raise _claim_refusal("APPLICATION_CLAIM_TIME_MISSING")
+    if type(claim.claim_period_entitled) is not bool:
+        raise _claim_refusal("APPLICATION_CLAIM_ENTITLEMENT_UNKNOWN")
+    if type(claim.claim_period_days) is not int or not 1 <= claim.claim_period_days <= 27:
+        raise _claim_refusal("APPLICATION_CLAIM_DAYS_OUT_OF_RANGE")
+    if claim.completion_due_source not in ("DEFAULT", "ORGANISATION_SETTING"):
+        raise _claim_refusal("APPLICATION_CLAIM_SOURCE_INVALID")
+    if claim.completion_due_source == "ORGANISATION_SETTING" and not claim.claim_period_entitled:
+        raise _claim_refusal("APPLICATION_CLAIM_SETTING_WITHOUT_ENTITLEMENT")
+    if claim.completion_due_source == "DEFAULT" and claim.claim_period_days != 9:
+        raise _claim_refusal("APPLICATION_CLAIM_DEFAULT_MISMATCH")
+    if claim.completion_due_at != claim.claim_period_at + timedelta(days=claim.claim_period_days):
+        raise _claim_refusal("APPLICATION_CLAIM_DEADLINE_MISMATCH")
+    return claim
+
+
 def _settings_fields(fields, current, draft):
     values = dict(fields)
+    if "claim_period_days" in values:
+        _period_value(values["claim_period_days"])
+        if draft is not None or "expected_settings_uuid" not in values:
+            raise _settings_refusal(_SETTINGS_CHANGED)
+    if draft is None:
+        # A default is not a recorded election. Carry an actual choice, including nine, exactly.
+        inherited = None if current is None or current.claim_period_days is None else _stored_period(current)
+        values.setdefault("claim_period_days", inherited)
+    elif draft.supersedes_id != (current.pk if current else None):
+        raise _predecessor_refusal()
+    elif draft.claim_period_decision is not None or _stored_period(draft) != _stored_period(current):
+        raise _settings_refusal(_SETTINGS_CHANGED)
     if "directory_listed" in values or "expected_settings_uuid" in values:
-        if (draft is not None or set(values) != {"applications_open", "directory_listed", "expected_settings_uuid"}
+        if (draft is not None or set(values) != {"applications_open", "directory_listed", "expected_settings_uuid", "claim_period_days"}
                 or type(values["applications_open"]) is not bool or type(values["directory_listed"]) is not bool):
             raise _settings_refusal(_SETTINGS_INVALID)
         expected = values.pop("expected_settings_uuid")
         if expected != (str(current.version_uuid) if current else None):
-            raise _settings_refusal(_SETTINGS_CHANGED)
-        if current and (current.automatic_acceptance is not False or current.processing_responsibility != "LO"):
-            raise _settings_refusal(_SETTINGS_INVALID)
-        return dict(values, automatic_acceptance=False, processing_responsibility="LO")
+            raise _predecessor_refusal()
+        return dict(values, automatic_acceptance=current.automatic_acceptance if current else False,
+                    processing_responsibility=current.processing_responsibility if current else "LO")
     # Older founding and fixture commands make no directory election.
     if "applications_open" in values and type(values["applications_open"]) is not bool:
         raise _settings_refusal(_SETTINGS_INVALID)
     if draft is not None:
-        if draft.supersedes_id != (current.pk if current else None) or draft.directory_listed:
+        if draft.directory_listed:
             raise _settings_refusal(_SETTINGS_CHANGED)
     else:
         values.setdefault("applications_open", current.applications_open if current else False)
@@ -709,14 +839,20 @@ def _settings_fields(fields, current, draft):
 
 def _confirm_settings(version, current, choices):
     if version.supersedes_id != (current.pk if current else None):
+        raise _predecessor_refusal()
+    if choices is not None and len(choices) == 3:
+        if version.claim_period_decision is None or _period_value(choices[2]) != _stored_period(version):
+            raise _settings_refusal(_SETTINGS_CHANGED)
+        choices = choices[:2]
+    elif version.claim_period_decision is not None or _stored_period(version) != _stored_period(current):
         raise _settings_refusal(_SETTINGS_CHANGED)
     if choices is None:
         if version.directory_listed or (current and current.directory_listed):
             raise _settings_refusal(_SETTINGS_CHANGED)
         return
     if (choices != (version.applications_open, version.directory_listed)
-            or version.automatic_acceptance is not False or version.processing_responsibility != "LO"
-            or (current and (current.automatic_acceptance is not False or current.processing_responsibility != "LO"))):
+            or version.automatic_acceptance is not (current.automatic_acceptance if current else False)
+            or version.processing_responsibility != (current.processing_responsibility if current else "LO")):
         raise _settings_refusal(_SETTINGS_CHANGED)
 
 
@@ -954,6 +1090,16 @@ def _result_from_receipt(payload: object) -> ApplicationCommandResult:
     """
     if not isinstance(payload, dict):
         raise S015ApplicationError("application receipt payload is malformed")
+    days = payload.get("claim_period_days")
+    source = payload.get("completion_due_source")
+    is_claim = payload.get("action") in (OrganismAction.CLAIM_APPLICATION.value,
+                                        OrganismAction.REASSIGN_APPLICATION.value)
+    if is_claim and source == _DUE_SOURCE and payload.get("completion_due_at") is not None and days is None:
+        days = 27
+    elif is_claim or source in ("DEFAULT", "ORGANISATION_SETTING") or days is not None:
+        if (not is_claim or type(days) is not int or not 1 <= days <= 27 or payload.get("completion_due_at") is None
+                or source not in ("DEFAULT", "ORGANISATION_SETTING") or (source == "DEFAULT" and days != 9)):
+            raise _claim_refusal("APPLICATION_CLAIM_RECEIPT_INVALID")
     return ApplicationCommandResult(
         application_uuid=UUID(payload["application_uuid"]),
         action=OrganismAction(payload["action"]),
@@ -966,6 +1112,7 @@ def _result_from_receipt(payload: object) -> ApplicationCommandResult:
             payload["completion_due_at"].replace("Z", "+00:00")
         ),
         completion_due_source=payload.get("completion_due_source"),
+        claim_period_days=days,
     )
 
 
@@ -1088,7 +1235,9 @@ def _append_application_event(
     authority basis. lineage_reference, parts_commitment, temporal
     basis, actor state and entry mode are formed as in
     _insert_admission_transition, with the application UUID in place
-    of the membership UUID. actor_access_epoch is written as given.
+    of the membership UUID. actor_access_epoch is written as given. The event trigger
+    records notice candidates in the same transaction. A decision
+    or withdrawal requires its applicant rows before completion.
     Returns None.
     """
     lineage = ApplicationLineage.objects.using(database_alias).select_for_update().get(application=application)
@@ -1147,11 +1296,42 @@ def _append_application_event(
             occurred_at, effective_at, received_at,
             None if predecessor is None else predecessor.resulting_state, resulting_state,
         )
-        cursor.execute(
-            f"INSERT INTO public.core_applicationlineageevent ({', '.join(columns)}) "
-            f"VALUES ({', '.join(['%s'] * len(columns))})",
-            values,
-        )
+        try:
+            cursor.execute(
+                f"INSERT INTO public.core_applicationlineageevent ({', '.join(columns)}) "
+                f"VALUES ({', '.join(['%s'] * len(columns))})",
+                values,
+            )
+        except DatabaseError as exc:
+            diagnostic = getattr(exc.__cause__, "diag", None)
+            cause = getattr(diagnostic, "message_primary", None)
+            if cause in {
+                "APPLICATION_NOTICE_CASE_MISSING", "APPLICATION_NOTICE_ADMISSION_MISSING",
+                "APPLICATION_NOTICE_EVENT_REQUIRED", "APPLICATION_NOTICE_DELIVERY_SUPPLIED",
+                "APPLICATION_NOTICE_IMMUTABLE", "APPLICATION_NOTICE_XID_SUPPLIED",
+            }:
+                raise _notice_refusal(cause) from None
+            logging.getLogger(__name__).warning("Application event failed. %s",
+                                                getattr(diagnostic, "sqlstate", None) or type(exc).__name__)
+            raise
+    if action in (OrganismAction.DECIDE_APPLICATION, OrganismAction.WITHDRAW_APPLICATION):
+        from core.models import ApplicationNoticeRecipient
+
+        required = {"WITHDRAWAL"} if action is OrganismAction.WITHDRAW_APPLICATION else {"OUTCOME"}
+        if resulting_state == "ACCEPTED":
+            required.add("WELCOME")
+        try:
+            pending = set(ApplicationNoticeRecipient.objects.using(database_alias).filter(
+                event__event_uuid=event_uuid, identity_id=application.applicant_id, delivered_at__isnull=True,
+            ).values_list("kind", flat=True))
+        except DatabaseError as exc:
+            diagnostic = getattr(exc.__cause__, "diag", None)
+            logging.getLogger(__name__).warning("Application notice check failed. %s",
+                                                getattr(diagnostic, "sqlstate", None) or type(exc).__name__)
+            raise
+        if pending != required:
+            raise _notice_refusal("APPLICATION_NOTICE_APPLICANT_SET_MISMATCH")
+    application_notices.after_commit(application.application_uuid, using=database_alias)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1218,8 +1398,8 @@ class OrganismApplicationService:
 
     Holds the S015 authority, the clock (used for the replay
     viewer's time and passed to OrganismRoleService), the database
-    alias, and the optional LO name source, CARE executor and
-    discussion welcome. See the module docstring for the intake and
+    alias, and the optional LO name source and CARE executor.
+    See the module docstring for the intake and
     replay contract.
     """
     def __init__(
@@ -1234,8 +1414,9 @@ class OrganismApplicationService:
         authority must be an S015Authority on the same database_alias, or
         TypeError "matching S015 authority is required". clock must be
         callable, or TypeError "clock is required"; it is not called here.
-        name_source and care_executor are kept as given (None allowed);
-        welcome, when None or falsy, becomes UnavailableDiscussionWelcome.
+        name_source and care_executor are kept as given (None allowed).
+        The legacy welcome argument is accepted for compatibility.
+        No collaborator receives an application before commit.
         """
         if authority is None:
             from src.intevia.services.organism_application_authority import ProductionApplicationAuthorityProvider
@@ -1253,7 +1434,6 @@ class OrganismApplicationService:
         self._alias = database_alias
         self._name_source = name_source
         self._care_executor = care_executor
-        self._welcome = welcome or UnavailableDiscussionWelcome()
 
     def _receipt_or_none(
         self, *, actor: Identity, action: OrganismAction, request_reference: str,
@@ -1283,6 +1463,8 @@ class OrganismApplicationService:
             if result_class is GatewayEffectCommandResult
             else _result_from_receipt(receipt.result_payload)
         )
+        if isinstance(result, ApplicationCommandResult):
+            application_notices.after_commit(result.application_uuid, using=self._alias)
         return serve_replay(
             result,
             viewer=viewer,
@@ -1338,7 +1520,7 @@ class OrganismApplicationService:
         idempotency_key: str, fingerprint: str, application: Application, recorded_at: datetime,
         authority_reference: str, authority_decision_reference: str,
         record_uuid: UUID | None = None, completion_due_at: datetime | None = None,
-        completion_due_source: str | None = None,
+        completion_due_source: str | None = None, claim_period_days: int | None = None,
     ) -> ApplicationCommandResult:
         """Write an application command's receipt and serve its result.
 
@@ -1366,7 +1548,7 @@ class OrganismApplicationService:
             authority_reference=authority_reference,
             authority_decision_reference=authority_decision_reference,
             record_uuid=record_uuid, completion_due_at=completion_due_at,
-            completion_due_source=completion_due_source,
+            completion_due_source=completion_due_source, claim_period_days=claim_period_days,
         )
         OrganismCommandReceipt.objects.using(self._alias).create(
             actor=actor, action=action.value, idempotency_key=idempotency_key,
@@ -1550,6 +1732,15 @@ class OrganismApplicationService:
             "organism_uuid": organism_uuid,
             "version_uuid": command.version_uuid,
         }
+        if action is OrganismAction.EFFECT_APPLICATION_SETTINGS:
+            if create_head and "claim_period_days" in command.fields:
+                authority_target["claim_period_days"] = _period_value(command.fields["claim_period_days"])
+                authority_target["period_basis"] = command.fields.get("expected_settings_uuid")
+                authority_target["period_open"] = command.fields.get("applications_open")
+                authority_target["period_listed"] = command.fields.get("directory_listed")
+            if not create_head and command.settings_choices is not None and len(command.settings_choices) == 3:
+                authority_target["claim_period_days"] = _period_value(command.settings_choices[2])
+                authority_target["period_open"], authority_target["period_listed"] = command.settings_choices[:2]
         if not create_head:
             fingerprint = _command_payload(
                 domain=_COMMAND_DOMAIN, schema="s015-gateway-v1", action=action,
@@ -1736,8 +1927,17 @@ class OrganismApplicationService:
             raise IntakeAdmissionTechnicalFailure("SAVE_GATEWAY_DRAFT is not active")
         shape = self._validate_shape(entry, command)
         actor_ref = _resolve_actor(self._alias, command.credential)
-        bound = admit_request(self._alias, entry, actor_ref, shape)
-        return self._execute_save_gateway_draft(command, bound)
+        try:
+            bound = admit_request(self._alias, entry, actor_ref, shape)
+        except S015CommandReplayMismatch:
+            if command.action is OrganismAction.EFFECT_APPLICATION_SETTINGS:
+                logging.getLogger(__name__).warning("Application settings refused. The request key belongs to a different request.")
+            raise
+        try:
+            return self._execute_save_gateway_draft(command, bound)
+        except IntegrityError as exc:
+            _period_error(exc)
+            raise
 
     def _execute_save_gateway_draft(self, command: GatewayDraftCommand, bound: BoundRequest):
         """Execute an admitted SAVE_GATEWAY_DRAFT request.
@@ -1780,12 +1980,12 @@ class OrganismApplicationService:
             )
             if isinstance(start, GatewayDraftResult):
                 return start
-            (actor, organism, _, _, _, _, occurred_at, effective_at, received_at,
+            (actor, organism, decision, _, _, _, occurred_at, effective_at, received_at,
              gateway_at) = start
             model, _ = _VERSION_KINDS[command.action]
             allowed = {
                 LOApplicationSettingsVersion: {"applications_open", "automatic_acceptance", "processing_responsibility",
-                                               "directory_listed", "expected_settings_uuid"},
+                                               "directory_listed", "expected_settings_uuid", "claim_period_days"},
                 LOApplicationQuestionVersion: {"question_text", "answer_format", "options"},
                 LOGovernanceConfigurationVersion: {"cq_active", "inherit_portal_cq_settings",
                                                    "require_cq_to_change_lo_settings", "require_cq_to_change_application_question",
@@ -1825,6 +2025,10 @@ class OrganismApplicationService:
                 fields = dict(command.fields)
                 if model is LOApplicationSettingsVersion:
                     fields = _settings_fields(fields, predecessor, None)
+                    if "claim_period_days" in command.fields:
+                        if not all(_period_access(self._alias, organism, instant) for instant in (effective_at, gateway_at)):
+                            raise _settings_refusal(_PERIOD_DENIED)
+                        fields["claim_period_decision"] = decision.authority_decision_reference
                 if model is LOApplicationQuestionVersion and (
                     "question_text" not in fields or "answer_format" not in fields
                 ):
@@ -1870,7 +2074,12 @@ class OrganismApplicationService:
             raise IntakeAdmissionTechnicalFailure("EFFECT_GATEWAY_VERSION is not active")
         shape = self._validate_shape(entry, command)
         actor_ref = _resolve_actor(self._alias, command.credential)
-        bound = admit_request(self._alias, entry, actor_ref, shape)
+        try:
+            bound = admit_request(self._alias, entry, actor_ref, shape)
+        except S015CommandReplayMismatch:
+            if command.action is OrganismAction.EFFECT_APPLICATION_SETTINGS:
+                logging.getLogger(__name__).warning("Application settings refused. The request key belongs to a different request.")
+            raise
         return self._execute_effect_gateway_version(command, bound)
 
     def _execute_effect_gateway_version(self, command: EffectGatewayVersionCommand, bound: BoundRequest):
@@ -1925,6 +2134,7 @@ class OrganismApplicationService:
                 refusal_code=exc.refusal_code,
             ) from exc
         except IntegrityError as exc:
+            _period_error(exc)
             if command.action is not OrganismAction.EFFECT_GOVERNANCE_CONFIGURATION:
                 raise
             message_primary = getattr(
@@ -1984,8 +2194,8 @@ class OrganismApplicationService:
         a governance configuration with cq_active true (S3-IL-CQ) and
         settings with processing_responsibility APPLICATION_CIRCLE
         (S3-IL-CIRCLE). Settings with automatic_acceptance true are
-        refused when the service has no CARE executor, or only the default
-        welcome; both messages cite bound.received_at.
+        refused when the service has no CARE executor. The refusal
+        cites bound.received_at.
 
         Takes the organism lock again and locks the LO row. The LO's head
         event must exist and be effective no later than effective_at, or
@@ -2027,6 +2237,9 @@ class OrganismApplicationService:
             if model is LOApplicationSettingsVersion:
                 current = _effective_gateway_version(self._alias, organism, command.action, gateway_at)
                 _confirm_settings(version, current, command.settings_choices)
+                if version.claim_period_decision is not None and not all(
+                        _period_access(self._alias, organism, instant) for instant in (effective_at, gateway_at)):
+                    raise _settings_refusal(_PERIOD_DENIED)
             if not _gateway_version_complete(version):
                 if isinstance(version, LOApplicationQuestionVersion):
                     logging.getLogger(__name__).warning(
@@ -2044,18 +2257,23 @@ class OrganismApplicationService:
                 )
             if isinstance(version, LOGovernanceConfigurationVersion) and version.cq_active is True:
                 raise S015OperationNotYetImplemented("cq_configuration", "S3-IL-CQ", "DISCUSSION")
-            if isinstance(version, LOApplicationSettingsVersion) and version.processing_responsibility == "APPLICATION_CIRCLE":
+            period_only = (
+                isinstance(version, LOApplicationSettingsVersion) and version.claim_period_decision is not None
+                and current is not None and version.supersedes_id == current.pk
+                and (version.applications_open, version.directory_listed, version.automatic_acceptance,
+                     version.processing_responsibility) ==
+                    (current.applications_open, current.directory_listed, current.automatic_acceptance,
+                     current.processing_responsibility)
+            )
+            if (isinstance(version, LOApplicationSettingsVersion) and not period_only
+                    and version.processing_responsibility == "APPLICATION_CIRCLE"):
                 raise S015OperationNotYetImplemented("circle_application_processing", "S3-IL-CIRCLE", "DISCUSSION")
-            if isinstance(version, LOApplicationSettingsVersion) and version.automatic_acceptance is True:
+            if (isinstance(version, LOApplicationSettingsVersion) and not period_only
+                    and version.automatic_acceptance is True):
                 if self._care_executor is None:
+                    logging.getLogger(__name__).warning("Automatic settings refused. S3-IL-CARE-EXEC")
                     raise S015ApplicationRefused(
                         _AUTOMATIC_ACCEPTANCE_CARE_REFUSAL.format(
-                            received_at=canonical_timestamp(bound.received_at),
-                        )
-                    )
-                if isinstance(self._welcome, UnavailableDiscussionWelcome):
-                    raise S015ApplicationRefused(
-                        _AUTOMATIC_ACCEPTANCE_WELCOME_REFUSAL.format(
                             received_at=canonical_timestamp(bound.received_at),
                         )
                     )
@@ -2341,24 +2559,30 @@ class OrganismApplicationService:
 
     def _finish_coordinator(
         self, context: _CoordinatorContext, action: OrganismAction, record_uuid: UUID,
-        recorded_at: datetime, *, completion_due_at: datetime | None = None,
+        recorded_at: datetime, *, assignment: CSAAssignment | None = None,
     ) -> ApplicationCommandResult:
         """Finish a Coordinator command through _finish.
 
         Passes the context's actor, keys, fingerprint and application, its
         qualified decision's authority references, record_uuid and
-        recorded_at. With completion_due_at, the due source is "DEFAULT
-        (no settings store)"; without it, both are None.
+        recorded_at. An assignment supplies the saved deadline,
+        source and days. Without it all three are None.
         """
-        return self._finish(
-            actor=context.actor, action=action, request_reference=context.request_reference,
-            idempotency_key=context.idempotency_key, fingerprint=context.fingerprint,
-            application=context.application, recorded_at=recorded_at,
-            authority_reference=context.decision.authority_reference,
-            authority_decision_reference=context.decision.authority_decision_reference,
-            record_uuid=record_uuid, completion_due_at=completion_due_at,
-            completion_due_source=_DUE_SOURCE if completion_due_at is not None else None,
-        )
+        try:
+            return self._finish(
+                actor=context.actor, action=action, request_reference=context.request_reference,
+                idempotency_key=context.idempotency_key, fingerprint=context.fingerprint,
+                application=context.application, recorded_at=recorded_at,
+                authority_reference=context.decision.authority_reference,
+                authority_decision_reference=context.decision.authority_decision_reference,
+                record_uuid=record_uuid, completion_due_at=assignment.completion_due_at if assignment else None,
+                completion_due_source=assignment.completion_due_source if assignment else None,
+                claim_period_days=assignment.claim_period_days if assignment else None,
+            )
+        except DatabaseError as exc:
+            if assignment is not None:
+                _claim_database_failure(exc)
+            raise
 
     def submit_application(self, command: SubmitApplicationCommand) -> ApplicationCommandResult:
         """Submit an application to join a living organism.
@@ -2437,11 +2661,9 @@ class OrganismApplicationService:
         the command is refused. Creates the lineage; under automatic
         acceptance, accepts (_automatic_accept). Appends the SUBMITTED
         event; under automatic acceptance, then the ACCEPTED event (no
-        actor; CARE as enterer; the rule as composing rule) and the
-        welcome. The welcome runs synchronously inside this transaction,
-        before the command receipt; it is not deferred until commit.
-        Exceptions follow authority_atomic's handling, and the database
-        transaction does not make external delivery rollback-safe.
+        actor, CARE as enterer and the rule as composing rule).
+        The acceptance records the welcome candidate in this
+        transaction. Delivery is separate.
         Finishes with _finish at the application's recorded_at.
         """
         from src.intevia.services.command_intake import IntakeEntry
@@ -2492,6 +2714,8 @@ class OrganismApplicationService:
                 candidate = self._care_executor.identity_for(organism)
                 care = Identity.objects.using(self._alias).select_for_update(no_key=True).get(pk=candidate.pk)
                 if care.pk == actor.pk or care.access_state != Identity.AccessState.ACTIVE:
+                    logging.getLogger(__name__).warning(
+                        "Application refused. %s", "CARE_IS_APPLICANT" if care.pk == actor.pk else "CARE_INACTIVE")
                     raise S015ApplicationAuthorityUnavailable("distinct active CARE executor identity required")
             _lock_owning_organism(self._alias, organism.organism_id)
             self._pair_lock(actor, organism)
@@ -2543,6 +2767,7 @@ class OrganismApplicationService:
                     raise S015ApplicationRefused("S3FU gateway closed")
             _validate_gateway_answer(question, command, organism, self._alias, gateway_at)
             if settings.automatic_acceptance is True and care is None:
+                logging.getLogger(__name__).warning("Automatic application refused. S3-IL-CARE-EXEC")
                 raise S015OperationNotYetImplemented("automatic_acceptance", "S3-IL-CARE-EXEC", "CARE")
             open_application = Application.objects.using(self._alias).filter(
                 applicant=actor, living_organism=organism, decision__isnull=True, withdrawal__isnull=True,
@@ -2605,7 +2830,6 @@ class OrganismApplicationService:
                     effective_at=application.effective_at, received_at=application.received_at,
                     composing_rule_reference=rule,
                 )
-                self._welcome.send_for(application, accepted)
             return self._finish(
                 actor=actor, action=OrganismAction.SUBMIT_APPLICATION, request_reference=request_reference,
                 idempotency_key=idempotency_key, fingerprint=fingerprint, application=application,
@@ -2794,8 +3018,9 @@ class OrganismApplicationService:
         Coordinator office is required".
 
         Creates a CSAAssignment of the actor's membership and office,
-        due 27 days after effective_at, and reloads it for its
-        recorded_at. Creates engagement 1 on route LO_CSA, with the LO
+        then reloads its recorded time and deadline. The database
+        counts the days in force from its clock at insertion.
+        Creates engagement 1 on route LO_CSA, with the LO
         as deciding party, the claim's UUID as reference and the
         settings basis from _engagement_settings_basis, and appends the
         IN_REVIEW event. Finishes with the claim's UUID, its recorded_at
@@ -2815,16 +3040,14 @@ class OrganismApplicationService:
                 return context
             self._open_for_coordinator(context)
             if CSAAssignment.objects.using(self._alias).filter(application=context.application).exists():
+                logging.getLogger(__name__).warning("Application claim refused. APPLICATION_ALREADY_CLAIMED")
                 raise S015ApplicationRefused("application already has a claim")
             office = self._coordinator_office(context)
-            due_at = context.effective_at + timedelta(days=27)
-            claim = CSAAssignment.objects.using(self._alias).create(
-                application=context.application, assignee_membership=context.membership,
+            claim = _record_assignment(
+                self._alias, application=context.application, assignee_membership=context.membership,
                 assignee_office=office, actor=context.actor, enterer=context.actor,
-                completion_due_at=due_at, occurred_at=context.occurred_at,
-                effective_at=context.effective_at, received_at=context.received_at,
+                occurred_at=context.occurred_at, effective_at=context.effective_at, received_at=context.received_at,
             )
-            claim.refresh_from_db(using=self._alias)
             settings_basis = _engagement_settings_basis(
                 self._alias, context.application.living_organism, context.effective_at,
             )
@@ -2847,7 +3070,7 @@ class OrganismApplicationService:
             )
             return self._finish_coordinator(
                 context, OrganismAction.CLAIM_APPLICATION, claim.assignment_uuid, claim.recorded_at,
-                completion_due_at=due_at,
+                assignment=claim,
             )
 
     def reassign_application(self, command: ReassignApplicationCommand) -> ApplicationCommandResult:
@@ -2902,9 +3125,11 @@ class OrganismApplicationService:
 
         Reads the first engagement’s settings basis, ends the
         current claim (CSAAssignmentEnd), and creates a replacement
-        claim of the actor's membership and office that replaces it, due
-        27 days after effective_at; both are reloaded for their
-        recorded_at. Creates the next engagement (ordinal plus one) on
+        claim for the actor's membership and office. Both rows are
+        reloaded for their recorded times. The replacement takes
+        the days in force when the database inserts it, counted
+        from that instant, even if the prior deadline has passed.
+        Creates the next engagement (ordinal plus one) on
         LO_CSA with the replacement's UUID as reference and the ending's
         UUID as basis_reference, and appends an IN_REVIEW event.
         Finishes with the replacement's UUID, its recorded_at and the
@@ -2913,7 +3138,7 @@ class OrganismApplicationService:
         CSA-REASSIGN-1 (Human Governor, 23 October) forbids self-reassignment.
         C3 requires a different, currently qualified assignee under independent
         case evidence. The replacement retains the first engagement's settings
-        and configuration. The existing completion interval still applies.
+        and configuration. Its deadline uses the new claim's period.
         """
         from src.intevia.services.authority_lifecycle import governed_write
         from src.intevia.services.command_intake import IntakeEntry
@@ -2950,15 +3175,12 @@ class OrganismApplicationService:
                 received_at=context.received_at,
             )
             ending.refresh_from_db(using=self._alias)
-            due_at = context.effective_at + timedelta(days=27)
-            replacement = CSAAssignment.objects.using(self._alias).create(
-                application=context.application, replaces=previous, lifecycle_finding_id=finding_id,
+            replacement = _record_assignment(
+                self._alias, application=context.application, replaces=previous, lifecycle_finding_id=finding_id,
                 assignee_membership=context.membership, assignee_office=office,
-                actor=context.actor, enterer=context.actor, completion_due_at=due_at,
-                occurred_at=context.occurred_at, effective_at=context.effective_at,
-                received_at=context.received_at,
+                actor=context.actor, enterer=context.actor, occurred_at=context.occurred_at,
+                effective_at=context.effective_at, received_at=context.received_at,
             )
-            replacement.refresh_from_db(using=self._alias)
             ApplicationEngagement.objects.using(self._alias).create(
                 application=context.application, engagement_ordinal=engagement.engagement_ordinal + 1,
                 route="LO_CSA", deciding_party_id=context.application.living_organism_id,
@@ -2979,7 +3201,7 @@ class OrganismApplicationService:
             )
             return self._finish_coordinator(
                 context, OrganismAction.REASSIGN_APPLICATION, replacement.assignment_uuid,
-                replacement.recorded_at, completion_due_at=due_at,
+                replacement.recorded_at, assignment=replacement,
             )
 
     def decide_application(self, command: DecideApplicationCommand) -> ApplicationCommandResult:

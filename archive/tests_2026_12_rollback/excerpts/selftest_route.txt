@@ -1,0 +1,19 @@
+    def test_sr_roundtrip_requires_the_bound_plan_and_full_capture(self):
+        """A light checkpoint, stale plan digest or incomplete execution disqualifies the SR control."""
+        r = self.route()
+        target = route_mod.SR_ROUNDTRIP_TEST
+        digest = hashlib.sha256(target.encode()).hexdigest()
+        def records():
+            rows = self._good(r, [target])
+            rows[1]["capture"] = "full"
+            rows[-1].update(plan_sha256=digest, tests_executed=1, executed_matches_plan="FULL")
+            return rows
+        def read(rows):
+            return r.read_isolation(self._iso(r, rows), [target], expected_plan=digest)
+        self.assertEqual(read(records())["verdict"], "PASS")
+        for location, field, value in ((1, "capture", "light"), (-1, "plan_sha256", "stale"),
+                                       (-1, "executed_matches_plan", "PREFIX"), (-1, "tests_executed", 0)):
+            with self.subTest(field=field):
+                rows = records()
+                rows[location][field] = value
+                self.assertEqual(read(rows)["verdict"], "NOT ESTABLISHED")

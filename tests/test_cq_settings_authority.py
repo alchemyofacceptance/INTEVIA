@@ -179,7 +179,7 @@ class CQSettingsAuthorityTests(TransactionTestCase):
         )
 
     def test_application_switch_versions(self):
-        """U4C-F01. Only current choices take effect once and shared links require their own key and audience."""
+        """U4C-F01/G103. Current choices take effect once, free access fixes nine days and links bind key and audience."""
         from core.organism_contract import OrganismAction
         from src.intevia.services import organism_application_service as gateway
         from src.intevia.services.organism_authority import S015AuthorityDenied
@@ -256,6 +256,34 @@ class CQSettingsAuthorityTests(TransactionTestCase):
 
         self.assertEqual(visible(), [], "An unlisted opening cannot disclose a name in the directory.")
         first = current()
+        # U4C-G103. The existing free settings route cannot elect a subscriber period.
+        from unittest.mock import patch
+
+        free = proposed(first, True, False)
+        custom = replace(free, fields=free.fields | {"claim_period_days": 12})
+        self.assertEqual(gateway.application_claim_period_days(connection.alias, lo, support.database_now()), 9,
+                         "A free organisation must always get nine days.")
+        with self.assertRaisesRegex(gateway.S015ApplicationRefused, "active subscription",
+                                    msg="The service must explain why free access cannot select a period."):
+            service.save_gateway_draft(custom)
+        with patch.object(gateway, "_period_access", return_value=True):
+            with self.assertRaisesRegex(gateway.S015ApplicationRefused, "active subscription",
+                                        msg="A false service answer cannot grant database access."):
+                service.save_gateway_draft(replace(custom, **args(owner)))
+        # SmallIntegerField can coerce these inputs before insert. None has a qualified decision.
+        for value, cause in ((0, "RANGE"), (28, "RANGE"), (12, "AUTHORITY"),
+                             (True, "AUTHORITY"), (1.5, "AUTHORITY"), ("9", "AUTHORITY")):
+            at = support.database_now()
+            with self.assertRaises(IntegrityError, msg="The database must reject this raw choice.") as bad:
+                with transaction.atomic():
+                    models.LOApplicationSettingsVersion.objects.create(
+                        living_organism=lo, actor=owner, enterer=owner, supersedes=first,
+                        applications_open=True, directory_listed=False, automatic_acceptance=False,
+                        processing_responsibility="LO", occurred_at=at, effective_at=at,
+                        received_at=at, claim_period_days=value)
+            self.assertEqual(bad.exception.__cause__.diag.message_primary, "APPLICATION_PERIOD_" + cause,
+                             "A direct write must fail at the intended period guard.")
+        self.assertEqual(current().pk, first.pk, "Refused period choices must not change the active version.")
         self.assertEqual((first.applications_open, first.directory_listed), (True, False),
                          "Explicit opening at founding must never infer listing.")
         with self.assertRaises(S015AuthorityDenied, msg="Membership alone cannot draft a directory change."):

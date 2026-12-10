@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.contrib.auth import logout
 from django.shortcuts import redirect
 from django.urls import reverse
@@ -38,7 +39,12 @@ class IdentityAccessMiddleware:
         if request.user.is_authenticated:
             identity = self._valid_identity(request)
             if identity is None:
+                from core.application_entry import expired_entry
+
                 logout(request)
+                refused = expired_entry(request)
+                if refused is not None:
+                    return refused
                 return redirect(reverse("login"))
             request.intevia_identity = identity
             restricted_path = reverse("restricted")
@@ -48,6 +54,15 @@ class IdentityAccessMiddleware:
                     return redirect(restricted_path)
             elif request.path_info == restricted_path:
                 return redirect(reverse("shell"))
+        elif settings.SESSION_COOKIE_NAME in request.COOKIES and (
+            request.session.session_key is None or SESSION_IDENTITY_KEY in request.session
+        ):
+            from core.application_entry import expired_entry
+
+            refused = expired_entry(request)
+            if refused is not None:
+                request.session.flush()
+                return refused
         return self.get_response(request)
 
     @staticmethod

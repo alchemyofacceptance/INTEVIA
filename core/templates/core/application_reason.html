@@ -1,0 +1,26 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}{{ heading }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/application_path.html" %}
+{% if error %}{% include "core/components/notice.html" with kind="refusal" message=error next_url="#r" next_label="Check your reason" only %}{% endif %}
+<form method="post" class="card field-stack" novalidate>
+  {% csrf_token %}<input type="hidden" name="intent" value="{{ intent }}">
+  <p class="description-text"><strong>{{ question }}</strong></p>
+  <div class="field">
+    <label for="r">Your reason</label>
+    <p class="help" id="r_help">Write at least 180 characters and no more than {{ maximum_label }}.</p>
+    <textarea id="r" name="reason" rows="7" aria-describedby="r_help" data-limit="{{ maximum }}"{% if error %} aria-invalid="true"{% endif %}>
+{{ answer }}</textarea>
+    <p class="help" id="reason-count" role="status">{{ count }}</p>
+    <details class="field-guidance"><summary><span class="read-more">Read more</span><span class="read-less">Read less</span></summary><p class="help">On a phone, tap in the box, tap the microphone on your keyboard and speak your reason. Check the words before sending. If you withdraw, your reason stays in the record but no one is shown it.</p></details>
+  </div>
+  <p class="help">Only you and the organisation’s current Organisation Coordinators can read your reason. That includes people who take up the role later.</p>
+  {% url 'organisation_directory' as cancel %}
+  <div class="button-row">
+    {% include "core/components/button.html" with type="submit" label="Send application" only %}
+    {% include "core/components/button.html" with href=cancel label="Cancel" variant="secondary" only %}
+  </div>
+</form>
+<script src="{% static 'core/application_reason.js' %}" defer></script>
+{% endblock %}

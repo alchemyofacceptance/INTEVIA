@@ -1,0 +1,28 @@
+{% extends "core/base.html" %}
+{% block title %}Application to join | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/application_path.html" %}
+{% if due %}
+<aside class="notice success" role="status"><p>You claimed this application. Decision due {{ due }}.</p>{% if overdue %}<p>The decision is overdue.</p>{% endif %}</aside>
+{% endif %}
+<section class="card">
+  <p class="description-text"><strong>Applicant</strong> {{ applicant }}</p>
+  <p class="description-text"><strong>Applied</strong> {{ submitted }}</p>
+  <p class="description-text"><strong>Question</strong> {{ question }}</p>
+  <p class="description-text"><strong>Reason</strong> {{ answer }}</p>
+</section>
+<div class="button-row">
+  {% if due %}
+    {% url "accept_application" org case as accept %}
+    {% url "decline_application" org case as decline %}
+    {% if accept and decline %}
+      {% include "core/components/button.html" with href=accept label="Accept" only %}
+      {% include "core/components/button.html" with href=decline label="Decline" variant="secondary" only %}
+    {% endif %}
+  {% else %}
+    {% url "claim_application" org case as claim %}
+    {% include "core/components/button.html" with href=claim label="Claim application" only %}
+    {% include "core/components/button.html" with href=queue label="Back to applications" variant="secondary" only %}
+  {% endif %}
+</div>
+{% endblock %}

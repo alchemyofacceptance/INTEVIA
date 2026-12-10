@@ -5090,6 +5090,8 @@ class LOApplicationSettingsVersion(_LOGatewayVersion):
     supersedes = models.ForeignKey("self", on_delete=models.PROTECT, related_name="+", null=True, blank=True)
     applications_open = models.BooleanField(null=True, blank=True)
     directory_listed = models.BooleanField(default=False, db_default=False)
+    claim_period_days = models.SmallIntegerField(null=True, blank=True)
+    claim_period_decision = models.CharField(max_length=71, null=True, blank=True, unique=True, editable=False)
     automatic_acceptance = models.BooleanField(null=True, blank=True)
     processing_responsibility = models.CharField(max_length=18, null=True, blank=True)
     entitlement_choice = models.CharField(max_length=24, null=True, blank=True)
@@ -5127,6 +5129,10 @@ class LOApplicationSettingsVersion(_LOGatewayVersion):
                     entitlement_choice__isnull=True, entitlement_election_route__isnull=True,
                     applications_open__isnull=False)),
                 name="application_listing_requires_open_or_closed_choice_ck",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(claim_period_days__isnull=True) | models.Q(claim_period_days__range=(1, 27)),
+                name="application_claim_period_days_ck",
             ),
         ]
 
@@ -5202,10 +5208,37 @@ class CSAAssignment(_S015AppendOnly):
     actor = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="claimed_csa_assignments")
     enterer = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="entered_csa_assignments")
     completion_due_at = models.DateTimeField()
+    claim_period_entitled = models.BooleanField(null=True, editable=False)
+    claim_period_at = models.DateTimeField(null=True, editable=False)
+    claim_period_settings_uuid = models.UUIDField(null=True, editable=False)
+    claim_period_days = models.SmallIntegerField(null=True, editable=False)
+    completion_due_source = models.CharField(max_length=32, null=True, editable=False)
     occurred_at = models.DateTimeField()
     effective_at = models.DateTimeField()
     received_at = models.DateTimeField()
     recorded_at = models.DateTimeField(null=True, editable=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(claim_period_days__isnull=True, claim_period_settings_uuid__isnull=True,
+                             claim_period_at__isnull=True, claim_period_entitled__isnull=True, completion_due_source__isnull=True)
+                    | (models.Q(claim_period_days__isnull=False, claim_period_days__range=(1, 27),
+                                claim_period_settings_uuid__isnull=False, claim_period_at__isnull=False,
+                                claim_period_entitled__isnull=False, completion_due_source__isnull=False)
+                       & (models.Q(completion_due_source="ORGANISATION_SETTING", claim_period_entitled=True)
+                          | models.Q(completion_due_source="DEFAULT", claim_period_days=9)))
+                ),
+                name="application_claim_pin_ck",
+            ),
+        ]
+
+    def clean_fields(self, exclude=None):
+        # The insert trigger alone supplies the deadline. Keep the column NOT NULL.
+        if self._state.adding and self.pk is None and self.completion_due_at is None:
+            exclude = set(exclude or ()) | {"completion_due_at"}
+        return super().clean_fields(exclude=exclude)
 
 
 class CSAAssignmentEnd(_S015AppendOnly):
@@ -5696,6 +5729,29 @@ class ApplicationLineageEvent(_S015ChainEvent):
 
     class Meta:
         constraints = _s015_event_constraints("applicationlineageevent", "application_lineage")
+
+
+class ApplicationNoticeRecipient(_S015AppendOnly):
+    event = models.ForeignKey(ApplicationLineageEvent, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=16)
+    identity = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    delivered_at = models.DateTimeField(null=True, editable=False)
+    recording_xid = models.BigIntegerField(null=True, editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("event", "kind", "identity"), name="application_notice_recipient_uniq"),
+            models.CheckConstraint(
+                condition=models.Q(kind__in=("NEW_APPLICATION", "OUTCOME", "WITHDRAWAL", "WELCOME")),
+                name="application_notice_kind_ck"),
+        ]
+
+
+class ApplicationNoticeDispatch(_S015AppendOnly):
+    recipient = models.OneToOneField(ApplicationNoticeRecipient, on_delete=models.PROTECT,
+                                     primary_key=True, related_name="dispatch")
+    disposition = models.CharField(max_length=9, editable=False)
+    recorded_at = models.DateTimeField(editable=False)
 
 
 class PlatformTermsVersion(_S015AppendOnly):
@@ -6219,6 +6275,7 @@ SE_ENTITLEMENT_CAPABILITY_CODES = (
     "SEALED_EXPORT",
     "COMMITTEE_CHAIR_RULE",
     "COMMITTEE_PARENT_FORMATION",
+    "APPLICATION_CLAIM_PERIOD",
 )
 SE_ENTITLEMENT_DIMENSIONS = (
     "circles",

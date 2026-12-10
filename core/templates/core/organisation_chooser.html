@@ -4,4 +4,5 @@
 {% block content %}
 <h1>Choose an organisation</h1>
 {% include "core/components/organisation_chips.html" %}
+{% include "core/components/application_entry.html" with application_entry_status=application_entry_status only %}
 {% endblock %}
