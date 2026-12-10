@@ -94,15 +94,18 @@ class ApplicationScreenTests(TransactionTestCase):
     def test_personal_notice_audience(self):
         """U4C-S04. A delivered office withdrawal cannot appear as the Coordinator's personal withdrawal."""
         from core import application_personal as personal
-        from src.intevia.services.application_notices import ApplicationNotice
+        from src.intevia.services.application_notices import PresentedNotice
 
         client = signed_in(self._person())
-        office = ApplicationNotice(uuid4(), uuid4(), uuid4(), "WITHDRAWAL", "WITHDRAWN", actions.database_now())
-        with (patch.object(personal.application_notices, "read_notices", return_value=[office]),
+        office = PresentedNotice(uuid4(), uuid4(), "WITHDRAWN", actions.database_now(), "Hidden organisation")
+        with (patch.object(personal.application_notices, "reserve_notice", return_value=office) as reserve,
               patch.object(personal, "withdrawn_at", return_value=actions.database_now()) as lookup):
             response = client.get(reverse("my_applications"))
+        self.assertEqual(reserve.call_count, 1, "The first personal page must check for a decision.")
+        self.assertNotIn("office", reserve.call_args.kwargs, "Personal history must not take an office notice.")
         self.assertFalse(lookup.called, "An office event cannot authorise an applicant receipt lookup.")
-        self.assertEqual(response.context["notices"], [], "No foreign notice can enter personal history.")
+        self.assertIsNone(response.context["notice"], "No foreign notice can enter personal history.")
+        self.assertNotIn("Hidden organisation", response.content.decode(), "Keep office labels off the personal page.")
 
     def test_withdrawal_boundary(self):
         """U4C-S05. Withdrawal follows the confirmed attempt only and never repeats a terminal write."""
@@ -117,7 +120,18 @@ class ApplicationScreenTests(TransactionTestCase):
         with (patch.object(personal, "attempt", return_value=item) as latest,
               patch.object(actions, "gateway") as gateway,
               patch.object(personal, "withdrawn_at", return_value=actions.database_now())):
-            data = {"intent": client.get(url).context["intent"]}
+            confirmation = client.get(url)
+            html = confirmation.content.decode()
+            self.assertIn('<h1 class="record-heading page-title">Withdraw your application to Group?</h1>', html,
+                          "The withdrawal title must use the teal page heading.")
+            self.assertIn('<form method="post" class="notice refusal">', html,
+                          "The withdrawal confirmation must use the red card.")
+            self.assertIn('<button class="button danger" type="submit">Withdraw application</button>', html,
+                          "The withdrawal action must be red.")
+            cancel = reverse("my_application", args=[case])
+            self.assertIn(f'<a class="button secondary" href="{cancel}">Cancel</a>', html,
+                          "Cancel must remain secondary and return to the application.")
+            data = {"intent": confirmation.context["intent"]}
             client.post(reverse("withdraw_application", args=[uuid4()]), data)
             latest.return_value = replace(item, status="DECLINE")
             client.post(url, data)
@@ -159,7 +173,7 @@ class ApplicationScreenTests(TransactionTestCase):
         client = signed_in(self._person())
         org = uuid4()
         with (patch.object(office, "reader") as factory, patch.object(office, "org_name", return_value="Hidden org"),
-              patch.object(office, "_notices", return_value=["PRIVATE-EVENT"])):
+              patch.object(office, "_notices", return_value={"kind": "warning", "message": "PRIVATE-EVENT"})):
             source = factory.return_value
             source.read_application_queue.return_value = entry.reads.ApplicationQueuePage((), None)
             source._coordinator_settings.side_effect = [None, entry.reads.S015ApplicationRefused("lost")]
@@ -192,6 +206,12 @@ class ApplicationScreenTests(TransactionTestCase):
                              "A withdrawn case must look like a case outside the queue.")
             self.assertNotIn("PRIVATE-REASON", raced.content.decode(), "Drop the reason after concurrent withdrawal.")
 
+    def _ordinary_confirmation(self, response):
+        html = response.content.decode()
+        self.assertIn('<form method="post" class="card">', html, "Keep the ordinary confirmation card.")
+        self.assertIn('<button class="button command primary" type="submit">', html,
+                      "Claim and decision actions must keep the primary button.")
+
     def test_claim_binding(self):
         """U4C-S09. Replacing a case or losing the race invalidates a waiting claim form."""
         from types import SimpleNamespace
@@ -204,7 +224,9 @@ class ApplicationScreenTests(TransactionTestCase):
         item = SimpleNamespace(status="WAITING", held_by_me=False)
         with (patch.object(review.office, "reader"), patch.object(review.office, "org_name", return_value="Group"),
               patch.object(review, "live", return_value=item), patch.object(actions, "gateway") as gateway):
-            data = {"intent": client.get(url).context["intent"]}
+            confirmation = client.get(url)
+            self._ordinary_confirmation(confirmation)
+            data = {"intent": confirmation.context["intent"]}
             client.post(reverse("claim_application", args=[org, uuid4()]), data)
             item.status = "CLAIMED"
             client.post(url, data)
@@ -229,7 +251,10 @@ class ApplicationScreenTests(TransactionTestCase):
         with (patch.object(decision.office, "reader"), patch.object(decision.office, "org_name", return_value="Group"),
               patch.object(decision.review, "live", return_value=row), patch.object(decision, "_pin", return_value=pin) as live,
               patch.object(decision, "_recorded", return_value=False), patch.object(actions, "gateway") as gateway):
-            data = {"intent": client.get(accept).context["intent"]}
+            confirmation = client.get(accept)
+            self._ordinary_confirmation(confirmation)
+            self._ordinary_confirmation(client.get(decline))
+            data = {"intent": confirmation.context["intent"]}
             client.post(decline, data)
             row.held_by_me = False
             client.post(accept, data)
@@ -314,3 +339,111 @@ class ApplicationScreenTests(TransactionTestCase):
             facts.return_value = (basis, "READY", rule, "Group")
             client.post(url, data)
             self.assertFalse(gateway.called, "Neither an incomplete pair nor a read-only vote can start a draft.")
+
+    @override_settings(APPLICATION_LINK_SIGNING_KEY="fixture-apply-only")
+    def test_copy_apply_link(self):
+        """U4CF-F1-01. The live copy form serves both response formats and stops issuing links on closure."""
+        import re
+        from html import unescape
+        from urllib.parse import urlencode
+
+        from tests.test_law_acts import ordinary_birth
+
+        lo, owner = ordinary_birth(offering_choice="FREE")
+        org = lo.organism_id
+        client = signed_in(owner)
+        settings = reverse("application_settings", args=[org])
+        link = reverse("application_link", args=[org])
+        share = "Share this link with people you want to invite to apply."
+        expected = entry.reads.OrganismApplicationReader(authority=None, clock=None).application_link(org, owner)
+        self.assertTrue(expected, "The open organisation must have a link to share.")
+
+        def copy_form():
+            page = client.get(settings)
+            self.assertEqual(page.status_code, 200, "The Coordinator must reach the live settings page.")
+            html = page.content.decode()
+            self.assertIn('<legend class="sr-only">Applications to join</legend>', html,
+                          "The legend must remain available to screen readers.")
+            self.assertIn(share, html, "Every open organisation must have the invitation sentence.")
+            form = re.search(r'<form [^>]*id="application-link"[^>]*action="([^"]+)"[^>]*>(.*?)</form>', html, re.S)
+            self.assertIsNotNone(form, "The settings page must contain the copy form and its destination.")
+            action = unescape(form[1])
+            self.assertEqual(action, link, "Post the copy form to this organisation’s link address.")
+            fields = {name: unescape(value) for name, value in re.findall(r'name="([^"]+)" value="([^"]*)"', form[2])}
+            self.assertEqual(set(fields), {"intent", "csrfmiddlewaretoken"}, "Use the two rendered hidden fields.")
+            return page, action, fields
+
+        page, action, fields = copy_form()
+        self.assertFalse(page.context["listed"], "The first opening must be unlisted.")
+        url = page.wsgi_request.build_absolute_uri(reverse("organisation_apply", args=[expected]))
+        response = client.post(action, fields, HTTP_ACCEPT="application/json")
+        self.assertEqual(response.status_code, 200, "The script must receive the current invitation.")
+        self.assertTrue(response.json().get("link") == url, "Copy the exact Apply address for this organisation.")
+        self.assertEqual(response.json().get("message"), "Apply link copied.", "Supply the copy success message.")
+        switches = {"opened_off": "0", "listed_off": "0", "listed": "1"}
+        wrong = client.post(settings, dict(switches, opened="1", **fields))
+        self.assertEqual(wrong.status_code, 409, "A link intent cannot save a valid settings pair.")
+        self.assertEqual(wrong.context["banner"][1], actions.service._SETTINGS_CHANGED,
+                         "Reject the wrong intent even when the choices are valid.")
+        wrong = client.post(action, dict(fields, intent=page.context["intent"]), HTTP_ACCEPT="application/json")
+        self.assertEqual(wrong.status_code, 409, "A settings intent cannot issue an Apply link.")
+        self.assertEqual(wrong.json().get("message"), actions.service._SETTINGS_CHANGED,
+                         "Refuse the settings intent while the Apply link is open.")
+        self.assertNotIn("link", wrong.json(), "A refusal must not include an invitation.")
+        saved = client.post(settings, dict(switches, opened="1", intent=page.context["intent"]))
+        self.assertEqual(saved.status_code, 200, "Listing the opening must succeed.")
+        page, action, fields = copy_form()
+        self.assertTrue(page.context["listed"], "The second opening must be listed.")
+        plain = client.post(action, fields)
+        self.assertEqual(plain.status_code, 200, "A plain form must reach the share action.")
+        html = plain.content.decode()
+        self.assertNotIn("Apply link copied.", html, "The browser has not copied anything.")
+        self.assertIn('<aside class="notice success"', html, "Use the green success card.")
+        ready = "<p>Your Apply link is ready. Use “Share Apply link” to send it by email.</p>"
+        retry = "<p>To copy the link instead, turn on scripts in your browser and try again.</p>"
+        self.assertIn(ready, html, "Explain what is ready and how to send it.")
+        self.assertIn(retry, html, "Give the copying instruction in its own paragraph.")
+        self.assertIn(">Share Apply link</a>", html, "Offer the email action.")
+        self.assertLess(html.index(ready), html.index(retry), "Explain sharing before copying.")
+        self.assertLess(html.index(retry), html.index(">Share Apply link</a>"), "Place the button after the guidance.")
+        self.assertTrue(plain.context["url"] == "mailto:?" + urlencode({"body": url}),
+                        "The plain share action must carry the same invitation.")
+        closed = client.post(settings, dict(switches, intent=page.context["intent"]))
+        self.assertFalse(closed.context["opened"], "Applications must now be closed.")
+        self.assertNotIn(share, closed.content.decode(), "Closed applications cannot invite sharing.")
+        for accept in ("application/json", "text/html"):
+            refused = client.post(action, fields, HTTP_ACCEPT=accept)
+            self.assertEqual(refused.status_code, 409, "A previously rendered form cannot copy after closure.")
+            self.assertIn("Applications are now closed.", refused.content.decode(), "Explain why copying stopped.")
+
+    def test_waiting_card_across_pages(self):
+        """U4CF-F2-01. A single waiting case beyond the displayed page uses the queue name fallback."""
+        from core import application_office as office
+        from src.intevia.services.application_notices import ApplicationNotice
+
+        person = self._person()
+        client = signed_in(person)
+        org, held, waiting = uuid4(), uuid4(), uuid4()
+        at = actions.database_now()
+        hidden = entry.reads.QueueName("SEVERED", "Hidden applicant")
+        first = entry.reads.QueuedApplication(held, at, "HELD", hidden, None, False, None, False)
+        last = entry.reads.QueuedApplication(waiting, at, "WAITING", hidden, None, False, None, False)
+        event = ApplicationNotice(uuid4(), org, waiting, "NEW_APPLICATION", "SUBMITTED", at)
+        queue = reverse("application_queue", args=[org])
+        with (patch.object(office, "reader") as factory, patch.object(office, "org_name", return_value="Group"),
+              patch.object(office.application_notices, "read_notices", return_value=(event,)),
+              patch.object(office.application_notices, "reserve_notice", return_value=None) as reserve):
+            factory.return_value.read_application_queue.side_effect = [
+                entry.reads.ApplicationQueuePage((first,), held), entry.reads.ApplicationQueuePage((last,), None),
+                entry.reads.ApplicationQueuePage((last,), None),
+            ]
+            response = client.get(queue)
+            more = client.get(queue, {"after": str(held)})
+        html = response.content.decode()
+        self.assertIn("There’s a new application to join Group: Name unavailable.", html,
+                      "Follow the queue's name rule even for a case on another page.")
+        self.assertNotIn("Hidden applicant", html, "A severed name must stay hidden.")
+        link = reverse("office_application", args=[org, waiting])
+        self.assertIn(f'href="{link}">Open application</a>', html, "Open the waiting case, never the held one.")
+        self.assertIsNone(more.context["notice"], "A continuation page must not repeat a card.")
+        self.assertEqual(reserve.call_count, 1, "Only the first page can take a withdrawal.")

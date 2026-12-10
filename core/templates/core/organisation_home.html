@@ -4,7 +4,7 @@
 {% block content %}
 <h1 class="record-heading page-title">{{ organisation.full_name }}</h1>
 {% if work %}
-{% include "core/components/application_notices.html" %}
+{% include "core/components/application_notices.html" with notice=work.notice only %}
 <section class="record-section" aria-labelledby="application-work-heading">
   <h2 class="record-heading" id="application-work-heading">Your work</h2>
   <ul class="circle-list">

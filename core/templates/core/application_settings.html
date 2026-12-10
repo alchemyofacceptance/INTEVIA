@@ -18,7 +18,7 @@
 {% endif %}
 {% if not rule %}<form method="post">{% csrf_token %}<input type="hidden" name="intent" value="{{ intent }}">{% endif %}
 <fieldset class="card field-stack">
-  <legend>Applications to join</legend>
+  <legend class="sr-only">Applications to join</legend>
   <div class="field">
     {% if not rule %}<input type="hidden" name="opened_off" value="0">{% endif %}
     <label><input type="checkbox" name="opened" value="1"{% if opened %} checked{% endif %}{% if rule %} disabled{% endif %}> Accept applications</label>
@@ -44,7 +44,7 @@
 {% if copy_intent %}
 <section class="record-section" aria-labelledby="apply-link-heading">
   <h2 class="record-heading" id="apply-link-heading">Apply link</h2>
-  {% if listed %}<p>Share this link with people you want to invite to apply.</p>{% endif %}
+  <p>Share this link with people you want to invite to apply.</p>
   <form method="post" id="application-link" action="{% url 'application_link' org %}" data-review="{{ review }}">
     {% csrf_token %}<input type="hidden" name="intent" value="{{ copy_intent }}">
     <div id="link-result" role="status" aria-live="polite"></div>

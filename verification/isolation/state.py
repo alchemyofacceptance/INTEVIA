@@ -269,6 +269,8 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0149_application_notice_recipients"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0148_application_claim_period"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0150_application_notice_delivery"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0149_application_notice_recipients"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0151_application_notice_presentation"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0150_application_notice_delivery"])
 LEDGER_TABLES = ("django_migrations",)
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -363,6 +365,7 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           # 0139 +3: validate the offer, append its edit, verify the pair at commit.
                           "0139_care_offer_uptake": 788,
                           "0142_release_c500_settlement": 788,  # Function body only.
+                          "0151_application_notice_presentation": 802,  # One presentation receipt guard.
                           "0150_application_notice_delivery": 801,  # Dispatch guard and delivery marker.
                           "0149_application_notice_recipients": 799,  # Event producer and recipient write guard.
                           "0148_application_claim_period": 797,  # 794 + settings version, effect and assignment deadline.

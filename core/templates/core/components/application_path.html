@@ -1,4 +1,4 @@
 {% with parent=ancestors|last %}
 {% include "core/components/record_breadcrumb.html" with ancestors=ancestors current=crumb|default:heading parent=parent.0 parent_url=parent.1 only %}
 {% endwith %}
-<h1>{{ heading }}</h1>
+<h1 class="record-heading page-title">{{ heading }}</h1>

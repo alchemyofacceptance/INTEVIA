@@ -11,13 +11,14 @@ from core.organism_contract import OrganismAction
 from django.db import DatabaseError, InterfaceError
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.urls import reverse
+from django.urls import get_script_prefix, reverse
 from django.views.decorators.http import require_http_methods, require_POST
 from src.intevia.services import organism_application_service as service
 from src.intevia.services.cq_voting_state import voting_enabled
 from src.intevia.services.organism_application_authority import _effective_version
 
 _ACTION = OrganismAction.EFFECT_APPLICATION_SETTINGS
+_COPIED = "Apply link copied."
 _REVIEW = "Review latest settings"
 _UNKNOWN = ("We couldn’t confirm whether your choices took effect. "
             "Check the latest settings before saving again.")
@@ -174,6 +175,10 @@ def settings(request, org):
                                _REVIEW if attempted else "Try again", request.path,
                                kind="warning" if attempted else "refusal", status=503)
     _, opened, listed = basis
+    copy_intent = None
+    if opened:
+        path = reverse("application_link", args=[org]).removeprefix(get_script_prefix()[:-1])
+        copy_intent = actions.intent(request, "link", org, *basis, path_info=path)
     if rule == _VOTING_UNKNOWN:
         actions.log.warning("Application settings withheld. Voting status unavailable.")
     context = {
@@ -182,7 +187,7 @@ def settings(request, org):
         "availability": _availability(state, opened, listed), "review": request.path,
         "cancel": reverse("organisation_settings", args=[org]),
         "intent": actions.intent(request, "settings", org, *basis) if not rule else None,
-        "copy_intent": actions.intent(request, "link", org, *basis) if opened else None,
+        "copy_intent": copy_intent,
     }
     return render(request, "core/application_settings.html", context,
                   status=409 if banner and banner[0] == "refusal" else 200)
@@ -210,10 +215,13 @@ def link(request, org):
         else:
             url = request.build_absolute_uri(reverse("organisation_apply", kwargs={"token": token}))
             if ajax:
-                return JsonResponse({"link": url})
-            return actions.message(request, "Apply link", _parents(org, "Organisation"),
-                                   "Share this link with people you want to invite to apply.",
-                                   "Share Apply link", "mailto:?" + urlencode({"body": url}), kind="info", status=200)
+                return JsonResponse({"link": url, "message": _COPIED})
+            return actions.message(
+                request, "Apply link", _parents(org, "Organisation"),
+                "Your Apply link is ready. Use “Share Apply link” to send it by email.",
+                "Share Apply link", "mailto:?" + urlencode({"body": url}), kind="success", status=200,
+                effect="To copy the link instead, turn on scripts in your browser and try again.",
+            )
     except service.S015ApplicationRefused as exc:
         if str(exc) != "APPLICATION_LINK_SIGNING_KEY is not configured.":
             return office.denied(request)

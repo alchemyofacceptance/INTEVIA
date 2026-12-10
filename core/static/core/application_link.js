@@ -42,7 +42,7 @@
         return;
       }
       await navigator.clipboard.writeText(data.link);
-      show("success", "Apply link copied.");
+      show("success", data.message || "Apply link copied.");
     } catch (error) {
       if (sharing && error.name === "AbortError") return;
       console.warn("Apply link could not be retrieved, copied or shared.", error.name);

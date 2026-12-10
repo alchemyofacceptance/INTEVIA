@@ -2,7 +2,7 @@
 {% block title %}Applications to join | INTEVIA{% endblock %}
 {% block content %}
 {% include "core/components/application_path.html" %}
-{% include "core/components/application_notices.html" %}
+{% include "core/components/application_notices.html" with notice=notice only %}
 {% if cases %}
 <ul class="circle-list">
   {% for key, name, status in cases %}

@@ -2,5 +2,5 @@
 {% block title %}{{ heading }} | INTEVIA{% endblock %}
 {% block content %}
 {% include "core/components/application_path.html" %}
-{% include "core/components/notice.html" with kind=kind message=message next_url=url next_label=label only %}
+{% include "core/components/notice.html" with kind=kind message=message effect=effect next_url=url next_label=label only %}
 {% endblock %}

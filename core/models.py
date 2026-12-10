@@ -5754,6 +5754,12 @@ class ApplicationNoticeDispatch(_S015AppendOnly):
     recorded_at = models.DateTimeField(editable=False)
 
 
+class ApplicationNoticePresentation(_S015AppendOnly):
+    recipient = models.OneToOneField(ApplicationNoticeRecipient, on_delete=models.PROTECT,
+                                     primary_key=True, related_name="presentation")
+    shown_at = models.DateTimeField(editable=False)
+
+
 class PlatformTermsVersion(_S015AppendOnly):
     terms_version_uuid = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
     version_label = models.CharField(max_length=32)

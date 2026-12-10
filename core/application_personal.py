@@ -5,8 +5,8 @@ from uuid import UUID
 from core import application_actions as actions
 from core import application_entry as entry
 from core.cache import personal_response
-from core.models import Application, ApplicationWithdrawal, LOFoundingContentVersion
-from django.db import DatabaseError, InterfaceError
+from core.models import ApplicationWithdrawal
+from django.db import DatabaseError, InterfaceError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_safe
@@ -42,29 +42,18 @@ def withdrawn_at(person, key):
 
 
 def _personal_notices(request):
-    person = request.intevia_identity
-    notices = application_notices.read_notices(request.user)
-    keys = [n.application_uuid for n in notices if n.kind in {"WITHDRAWAL", "WELCOME", "OUTCOME"}]
-    own = dict(Application.objects.filter(applicant=person, application_uuid__in=keys)
-               .values_list("application_uuid", "living_organism__organism_id"))
-    names = dict(LOFoundingContentVersion.objects.filter(living_organism__organism_id__in=own.values(), version=1)
-                 .values_list("living_organism__organism_id", "name"))
-    messages = []
-    seen = set()
-    for n in notices:
-        if own.get(n.application_uuid) != n.organism_id or (n.event_uuid, n.kind) in seen:
-            continue
-        seen.add((n.event_uuid, n.kind))
-        name = names.get(n.organism_id) or _FALLBACK
-        if n.kind == "WELCOME":
-            messages.append(f"Welcome to {name}.")
-        elif n.kind == "OUTCOME" and n.resulting_state in {"ACCEPTED", "DECLINED"}:
-            messages.append(f"Your application to join {name} was {n.resulting_state.lower()}.")
-        elif n.kind == "WITHDRAWAL":
-            at = withdrawn_at(person, n.application_uuid)
-            if at:
-                messages.append(f"You withdrew your application to {name} on {actions.stamp(at)}.")
-    return messages
+    if not actions.notice_visit(request):
+        return None
+    item = application_notices.reserve_notice(request.user, request.intevia_identity)
+    if not item or item.resulting_state not in {"ACCEPTED", "DECLINED"}:
+        return None
+    name = item.organisation_name or _FALLBACK
+    when = actions.stamp(item.submitted_at)
+    if item.resulting_state == "ACCEPTED":
+        return {"kind": "success", "message": f"Welcome to {name}. Your application of {when} was accepted.",
+                "label": "Open organisation", "url": reverse("organisation_home", args=[item.organism_id])}
+    return {"kind": "warning", "message": f"Your application of {when} to join {name} was declined.",
+            "label": "Open application", "url": reverse("my_application", args=[item.application_uuid])}
 
 
 def failure(request, exc):
@@ -92,19 +81,20 @@ def listing(request):
         if len(values) > 1:
             raise ValueError
         before = UUID(values[0]) if values else None
-        page = reader().read_my_applications(request.intevia_identity, before=before)
-        notices = _personal_notices(request) if before is None else ()
+        with transaction.atomic():
+            page = reader().read_my_applications(request.intevia_identity, before=before)
+            notice = _personal_notices(request) if before is None else None
+            rows = [{"key": a.application_uuid, "name": a.organisation_name or _FALLBACK,
+                     "at": actions.stamp(a.submitted_at), "status": _status(a)} for a in page.attempts]
+            return render(request, "core/my_applications.html", {
+                "heading": "My applications", "ancestors": parents()[:1], "rows": rows,
+                "notice": notice, "older": page.next_before,
+            })
     except (ValueError, reads.S015ApplicationNotFound):
         actions.log.warning("Personal list restarted. Invalid or unavailable page.")
         return redirect("my_applications")
     except (DatabaseError, InterfaceError, reads.S015ApplicationRefused) as exc:
         return failure(request, exc)
-    rows = [{"key": a.application_uuid, "name": a.organisation_name or _FALLBACK,
-             "at": actions.stamp(a.submitted_at), "status": _status(a)} for a in page.attempts]
-    return render(request, "core/my_applications.html", {
-        "heading": "My applications", "ancestors": parents()[:1], "rows": rows,
-        "notices": notices, "older": page.next_before,
-    })
 
 
 def attempt(source, person, key):
@@ -194,7 +184,7 @@ def withdraw(request, case):
                 "intent": actions.intent(request, "withdraw", case),
                 "explanation": "If you withdraw, your reason stays in the record but no one is shown it. "
                                "This ends this application.",
-                "submit": "Withdraw application", "cancel": reverse("my_application", args=[case]),
+                "withdrawal": True, "submit": "Withdraw application", "cancel": reverse("my_application", args=[case]),
             })
         key = actions.confirmed(request, "withdraw", case)
         if not key:
