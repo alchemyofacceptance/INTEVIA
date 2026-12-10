@@ -15,14 +15,15 @@ INVALID = ("We could not use this form. We could not check its details. This req
            "Open a fresh form. If this continues, check that you’re signed in with the right account.")
 
 
-def _salt(request, action):
+def _salt(request, action, path_info=None):
     person = request.intevia_identity
     session = salted_hmac("application.session", request.session.session_key or "").hexdigest()
-    return f"applications.{action}.{person.identity_id}.{person.access_epoch}.{session}.{request.path_info}"
+    path = request.path_info if path_info is None else path_info
+    return f"applications.{action}.{person.identity_id}.{person.access_epoch}.{session}.{path}"
 
 
-def intent(request, action, *evidence):
-    return signing.dumps([uuid4().hex, *map(str, evidence)], salt=_salt(request, action))
+def intent(request, action, *evidence, path_info=None):
+    return signing.dumps([uuid4().hex, *map(str, evidence)], salt=_salt(request, action, path_info))
 
 
 def confirmed(request, action, *evidence, fields=()):
@@ -53,12 +54,12 @@ def gateway():
     return service.OrganismApplicationService(clock=database_now)
 
 
-def message(request, heading, ancestors, text, label, url, *, kind="refusal", status=409):
+def message(request, heading, ancestors, text, label, url, *, kind="refusal", status=409, effect=None):
     if kind == "refusal":
         log.warning("Application action refused. %s", text)
     return render(request, "core/application_message.html", {
         "heading": heading, "ancestors": ancestors, "message": text, "label": label,
-        "url": url, "kind": kind,
+        "url": url, "kind": kind, "effect": effect,
     }, status=status)
 
 
@@ -69,3 +70,9 @@ def stamp(value):
         return ""
     utc = value.astimezone(timezone.utc)
     return f"{utc.day} {utc:%B %Y, %H:%M} UTC"
+
+
+def notice_visit(request):
+    from core.ui_views import is_prefetch
+
+    return request.method == "GET" and not is_prefetch(request)

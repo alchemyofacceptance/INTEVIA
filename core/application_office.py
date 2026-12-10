@@ -5,8 +5,8 @@ from uuid import UUID
 from core import application_actions as actions
 from core import application_entry as entry
 from core.cache import personal_response
-from core.models import Application, LOFoundingContentVersion
-from django.db import DatabaseError, InterfaceError
+from core.models import LOFoundingContentVersion
+from django.db import DatabaseError, InterfaceError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_safe
@@ -31,45 +31,61 @@ def parents(org, name):
     return [(name, reverse("organisation_home", args=[org])), ("Applications to join", queue_url(org))]
 
 
-def _notices(request, org, name):
-    events = [n for n in application_notices.read_notices(request.user)
-              if n.organism_id == org and n.kind in {"NEW_APPLICATION", "WITHDRAWAL"}]
-    others = set(Application.objects.filter(living_organism__organism_id=org,
-                 application_uuid__in=[n.application_uuid for n in events]).exclude(
-                     applicant=request.intevia_identity).values_list("application_uuid", flat=True))
-    texts = {}
-    for event in events:
-        if event.application_uuid in others:
-            texts[event.event_uuid] = (f"There’s a new application to join {name}." if event.kind == "NEW_APPLICATION"
-                                       else f"An application to join {name} was withdrawn.")
-    return list(texts.values())
+def _work(source, person, org, page):
+    waiting = {}
+    mine = 0
+    while True:
+        for item in page.items:
+            if item.status == "WAITING":
+                waiting[item.application_uuid] = item.applicant
+            elif item.status == "CLAIMED" and item.held_by_me:
+                mine += 1
+        if not page.next_after:
+            return waiting, mine
+        page = source.read_application_queue(org, person, after=page.next_after, limit=20)
+
+
+def _notices(request, org, name, waiting, *, on_queue):
+    if not actions.notice_visit(request):
+        return None
+    withdrawal = application_notices.reserve_notice(request.user, request.intevia_identity, office=org)
+    if withdrawal:
+        return {"kind": "warning", "message": f"An application to join {name} was withdrawn."}
+    if not waiting:
+        return None
+    keys = {n.application_uuid for n in application_notices.read_notices(request.user)
+            if n.organism_id == org and n.kind == "NEW_APPLICATION" and n.application_uuid in waiting}
+    if not keys:
+        return None
+    if len(keys) == 1:
+        key = next(iter(keys))
+        return {"kind": "success", "message": f"There’s a new application to join {name}: {display(waiting[key])}.",
+                "url": reverse("office_application", args=[org, key]), "label": "Open application"}
+    card = {"kind": "success", "message": f"There are {len(keys)} new applications to join {name}."}
+    if not on_queue:
+        card.update(url=queue_url(org), label="View applications")
+    return card
 
 
 def home(request, org, name):
     source = reader()
     person = request.intevia_identity
     try:
-        status = source.read_application_availability(org, person)
-        waiting = mine = 0
-        cursor = None
-        while True:
-            page = source.read_application_queue(org, person, after=cursor, limit=20)
-            waiting += sum(row.status == "WAITING" for row in page.items)
-            mine += sum(row.status == "CLAIMED" and row.held_by_me for row in page.items)
-            cursor = page.next_after
-            if not cursor:
-                break
-        notices = _notices(request, org, name)
-        source._coordinator_settings(org, person)
+        with transaction.atomic():
+            status = source.read_application_availability(org, person)
+            page = source.read_application_queue(org, person, limit=20)
+            waiting, mine = _work(source, person, org, page)
+            notice = _notices(request, org, name, waiting, on_queue=False)
+            source._coordinator_settings(org, person)
     except reads.S015ApplicationRefused:
         actions.log.warning("Application work withheld. Current office not established.")
         return None
     except (DatabaseError, InterfaceError) as exc:
         actions.log.warning("Office work unavailable. %s", type(exc).__name__)
         return None
-    return {"summary": (f"{waiting} waiting · {mine} claimed by you" if status == "READY"
+    return {"summary": (f"{len(waiting)} waiting · {mine} claimed by you" if status == "READY"
                         else "Not accepting applications"), "closed": status == "CLOSED",
-            "queue": queue_url(org), "notices": notices}
+            "queue": queue_url(org), "notice": notice}
 
 
 def display(person):
@@ -114,13 +130,22 @@ def queue(request, org):
     person = request.intevia_identity
     values = request.GET.getlist("after")
     try:
-        source._coordinator_settings(org, person)
-        if len(values) > 1:
-            raise ValueError
-        page = source.read_application_queue(org, person, after=UUID(values[0]) if values else None)
-        name = org_name(org)
-        notices = _notices(request, org, name) if not values else ()
-        source._coordinator_settings(org, person)
+        with transaction.atomic():
+            source._coordinator_settings(org, person)
+            if len(values) > 1:
+                raise ValueError
+            page = source.read_application_queue(org, person, after=UUID(values[0]) if values else None)
+            name = org_name(org)
+            notice = None
+            if not values:
+                waiting, _ = _work(source, person, org, page)
+                notice = _notices(request, org, name, waiting, on_queue=True)
+            source._coordinator_settings(org, person)
+            return render(request, "core/application_queue.html", {
+                "heading": "Applications to join", "ancestors": parents(org, name)[:1], "org": org,
+                "notice": notice, "more": page.next_after,
+                "cases": [(row.application_uuid, display(row.applicant), summary(row)) for row in page.items],
+            })
     except (ValueError, reads.S015ApplicationNotFound):
         actions.log.warning("Application queue restarted. Invalid or missing boundary.")
         return redirect(queue_url(org))
@@ -128,8 +153,3 @@ def queue(request, org):
         return denied(request)
     except (DatabaseError, InterfaceError) as exc:
         return failure(request, org, exc)
-    return render(request, "core/application_queue.html", {
-        "heading": "Applications to join", "ancestors": parents(org, name)[:1], "org": org,
-        "work": {"notices": notices, "queue": queue_url(org)}, "more": page.next_after,
-        "cases": [(row.application_uuid, display(row.applicant), summary(row)) for row in page.items],
-    })

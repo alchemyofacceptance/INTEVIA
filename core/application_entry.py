@@ -141,7 +141,12 @@ def _restart():
 
 def _duplicate_hint(reader, person, page, boundary):
     # Compare only with other public selections. Retain at most ten displayed names.
-    shown = {item.name: item.selection for item in page.items}
+    signer = reads._apply_signer("selection", person)
+
+    def organisation(item):
+        return item.home or reads._decode_organisation(signer, item.selection)
+
+    shown = {item.name: item for item in page.items}
     duplicate = len(shown) != len(page.items)
     if boundary is None:
         cursor = page.next_page
@@ -150,16 +155,15 @@ def _duplicate_hint(reader, person, page, boundary):
     else:
         cursor = None
     found = boundary is None
-    signer = reads._apply_signer("selection", person)
     while True:
         other = reader.read_application_directory(person, after=cursor, limit=20)
         for item in other.items:
             if not found:
-                key = reads._decode_organisation(signer, item.selection)
+                key = organisation(item)
                 if key is None or key > boundary:
                     return None
                 found = key == boundary
-            if item.name in shown and item.selection != shown[item.name]:
+            if item.name in shown and organisation(item) != organisation(shown[item.name]):
                 duplicate = True
             if found and duplicate:
                 return True

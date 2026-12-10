@@ -4,7 +4,7 @@
 {% url "organisation_directory" as directory_url %}
 {% url "my_applications" as mine_url %}
 {% if unavailable %}
-<h1>Organisation</h1>
+<h1 class="record-heading page-title">Organisation</h1>
 <section class="card">
   <p>There’s no application to open here.</p>
   <div class="button-row">
@@ -14,7 +14,7 @@
 </section>
 {% else %}
 {% include "core/components/record_breadcrumb.html" with ancestors=ancestors current=heading parent="Find an organisation" parent_url=directory_url only %}
-<h1>{{ heading }}</h1>
+<h1 class="record-heading page-title">{{ heading }}</h1>
 <section class="card">
   {% if state == "APPLIED" %}
   <p>You’ve already applied to join {{ name }}.</p>

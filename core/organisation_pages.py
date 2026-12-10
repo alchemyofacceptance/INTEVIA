@@ -112,7 +112,9 @@ def _member_page(request, org, circle=None):
         if context["application_entry_status"] == 200:
             from core import application_office
 
-            context["work"] = application_office.home(request, org, owner["full_name"])
+            with transaction.atomic():
+                context["work"] = application_office.home(request, org, owner["full_name"])
+                return render(request, "core/organisation_home.html", context)
         return render(request, "core/organisation_home.html", context)
     if selected["kind"] == "GOVERNANCE":
         context["board_offices"] = page["board_offices"]

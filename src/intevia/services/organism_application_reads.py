@@ -45,16 +45,18 @@ class ActorRef:
 
 @dataclass(frozen=True)
 class ApplicationView:
-    """The application as submitted.
+    """An application as it can be shown at the time of reading.
 
-    Carries the application's UUID, its LO's primary key, the applicant
-    (ActorRef), the predecessor's UUID if it names one, the settings and
-    question versions it was answered against, the question's text and
-    answer format, the answer, and its effective and recorded times.
-    The application's own values do not change once recorded
-    (Application is append-only); the applicant's name is the present
-    one (_actor_ref). It carries no status; read_application_history
-    returns the lineage events.
+    Includes the application UUID, the organisation's primary key,
+    the predecessor UUID if present, the settings and question
+    version UUIDs, the question text and answer format, and the
+    effective and recorded times.
+
+    The applicant's ActorRef reflects current name resolution,
+    including severance. The answer is None if the final query sees
+    any withdrawal for this application. Otherwise it is the stored
+    answer. The view carries no status. Use read_application_history
+    for lineage events.
     """
     application_uuid: UUID
     living_organism_id: int
@@ -157,13 +159,37 @@ def _present_application_audiences(
 
 
 class OrganismApplicationReader:
-    """Serve an application and its history to a reader in its
-    audience.
+    """Read applications and routes for an established identity.
 
-    Each read finds the application by UUID, takes the database's
-    present time (public.intevia_clock_instant()) and authorises the reader at that
-    time (_authorise_read) before reading anything further. Reads use
-    the database alias given at construction and write nothing.
+    The caller supplies the reader's identity. This class does not
+    authenticate the caller. It reads on the configured database
+    alias, uses the database clock and writes nothing to the
+    database.
+
+    Application detail, history and the individual authority hold
+    check the ordinary audience after finding the application.
+    Detail repeats that check before reading the answer. The
+    personal reads check the account and restrict the search to the
+    reader's own applications. The account check matches the
+    identity key and UUID, credential and access epoch. It requires
+    an active credential, active access state and an active latest
+    identity transition.
+
+    The queue checks processing access before and after reading.
+    Directory and target reads check the account and registration.
+    Availability and link issuance also require processing access.
+    The checks repeated before return depend on the method and
+    whether it returns early.
+
+    read_my_application checks the account once, then hands over
+    to read_application for the audience checks, the isolation
+    check and the final answer read.
+
+    read_application and the reads that start with
+    _discovery_account (directory, apply target, availability and
+    link issuance) require read committed or read uncommitted
+    isolation. read_my_applications and the queue do not check
+    the isolation level.
     """
     def __init__(self, *, authority, clock, database_alias: str = "default"):
         """Keep the authority, the clock and the database alias.
@@ -177,17 +203,24 @@ class OrganismApplicationReader:
         self._alias = database_alias
 
     def read_application(self, application_uuid: UUID, reader: Identity) -> ApplicationView:
-        """Return the ApplicationView of the application for reader.
+        """Return the application with its answer read last.
 
-        Finds the application (_application; S015ApplicationNotFound
-        "application not found" for an unknown UUID, before any audience
-        check), takes the database time and authorises the reader
-        (_authorise_read; S015ApplicationRefused). Then reads the
-        predecessor's UUID, if the application names one, and the settings
-        and question versions, and resolves the applicant (_actor_ref).
+        Look up the UUID without the answer. An unknown application
+        raises S015ApplicationNotFound before the audience check. At the
+        database time the reader must be active and either the applicant
+        or a current Organisation Coordinator there.
 
-        The predecessor is given by UUID only; neither its content nor its
-        own audience is read. Nothing is written.
+        Read only the predecessor's UUID, without checking its audience.
+        Read the settings and question versions and resolve the
+        applicant. Require read committed or read uncommitted isolation.
+        Check the audience again at a fresh database time.
+
+        The last query matches the application and the reader's identity
+        primary key and UUID. It returns None for the answer if it sees
+        any withdrawal, regardless of effective time. Otherwise it
+        returns the stored answer. It does not check office or account
+        state again. Failed audience or isolation checks and a missing
+        final row raise S015ApplicationRefused.
         """
         application = self._application(application_uuid)
         at = self._database_time()
@@ -452,6 +485,30 @@ class OrganismApplicationReader:
         return lo, settings, at
 
     def read_application_availability(self, organism_id: UUID, reader: Identity) -> str:
+        """Report the manual route's status to a Coordinator.
+
+        Require read committed or read uncommitted isolation, an active
+        account, current registration and processing access for this
+        organisation. An unknown organisation fails the access check.
+        Repeat these checks before returning. A failed check raises
+        S015ApplicationRefused.
+
+        Return CLOSED for missing or unopened settings, then NOT_MANUAL
+        for automatic acceptance or processing outside the
+        organisation's own manual route. A missing organisation row in
+        the capacity query also gives CLOSED.
+
+        READY requires a usable Coordinator seat and known voting
+        settings. With voting on, exactly one qualifying seat may exist.
+        Otherwise report the first applicable cause in order:
+        VOTING_UNKNOWN, NO_COORDINATOR, NO_COORDINATOR_SIGN_IN or
+        VOTE_REQUIRED. The count includes seats whose holders cannot
+        sign in. If the route is READY but the directory's eligibility
+        check, run without the listing requirement, finds the
+        organisation ineligible, report INCOMPLETE instead. READY does
+        not establish directory listing or any one applicant's
+        eligibility.
+        """
         from src.intevia.services.organism_application_authority import _manual_application_status
 
         lo, settings, at = self._coordinator_settings(organism_id, reader)
@@ -468,6 +525,24 @@ class OrganismApplicationReader:
         return status
 
     def application_link(self, organism_id: UUID, reader: Identity) -> str | None:
+        """Issue a shared Apply token for an open organisation.
+
+        Use the same initial account, registration, isolation and
+        Coordinator checks as read_application_availability, and repeat
+        them. Failed checks raise S015ApplicationRefused. Then, if
+        settings are missing or applications are not open, log a
+        warning and return None.
+
+        Sign the organisation UUID using APPLICATION_LINK_SIGNING_KEY
+        with no fallback keys. The salt is intevia.application.shared.
+        followed by that UUID. A missing, blank or non-string key logs a
+        warning and raises S015ApplicationRefused.
+
+        The token has no timestamp or reader binding. Issuance does not
+        check listing, route type or decision capacity. At use,
+        read_apply_target waives only the listing requirement for a
+        verified shared token.
+        """
         import logging
 
         lo, settings, _ = self._coordinator_settings(organism_id, reader)
@@ -483,6 +558,40 @@ class OrganismApplicationReader:
 
     def read_application_directory(self, reader: Identity, *, after: str | None = None,
                                    limit: int = 10) -> ApplicationDirectory:
+        """List eligible organisations in ascending UUID order.
+
+        Require an integer limit from 1 to 20. Require read committed or
+        read uncommitted isolation, an active account and current
+        registration before the query and again before returning. A
+        failed check or invalid continuation raises
+        S015ApplicationRefused.
+
+        Use the verified after token as an exclusive UUID boundary.
+        Django's default signer signs organisation UUIDs for page and
+        selection tokens. Their salts start with intevia.application.
+        followed by page or selection, the reader's identity UUID and
+        access epoch, separated by dots. If more rows exist, next_page
+        signs the UUID of the last entry returned. Otherwise it is None.
+
+        At one database time require an active organisation, a gateway,
+        a birthing event, a nonblank version-one name and matching
+        settings, question and governance versions from the latest
+        eligible events. No older version substitutes for a broken
+        reference.
+
+        Require open, listed, manual LO settings with neither election
+        field set, all four required governance flags present, a
+        nonblank LONG_ANSWER question with null or empty options, one
+        LIMIT for reason length within the allowed bounds and ready
+        manual capacity. Filter before limiting.
+
+        Read the reader's membership at the same database time. For an
+        active or probationary member, selection carries the
+        organisation's UUID instead of a token, and DirectoryEntry.home
+        returns it. Every other reader, applicants included, gets the
+        founding name and selection token; only read_apply_target
+        returns their state.
+        """
         _require_page_size(limit)
         self._discovery_account(reader)
         page = _apply_signer("page", reader)
@@ -494,12 +603,38 @@ class OrganismApplicationReader:
             raise S015ApplicationRefused("Invalid organisation directory continuation.")
         rows = self._discover(reader, boundary, None, True, limit + 1)
         select = _apply_signer("selection", reader)
-        items = tuple(DirectoryEntry(name, select.sign(str(key))) for key, name, *_ in rows[:limit])
+        items = tuple(
+            DirectoryEntry(name, key if state in ("ACTIVE", "PROBATIONARY") else select.sign(str(key)))
+            for key, name, _, _, _, state in rows[:limit]
+        )
         more = page.sign(str(rows[limit - 1][0])) if len(rows) > limit else None
         self._discovery_account(reader)
         return ApplicationDirectory(items, more)
 
     def read_apply_target(self, token: str, reader: Identity) -> ApplyTarget | None:
+        """Resolve a directory selection or a shared Apply token.
+
+        First require read committed or read uncommitted isolation, an
+        active account and current registration. Try the reader's
+        selection signature, then the shared signature for the
+        organisation UUID. If neither verifies, return None without a
+        second account check.
+
+        Look up the verified UUID using the directory's eligibility
+        rules. Only a shared token can bypass listing. Repeat the
+        initial checks even if the query found nothing. Failed checks
+        raise S015ApplicationRefused. No match returns None.
+
+        APPLIED takes priority if any application by the reader there
+        has neither a decision nor a withdrawal row. This test has no
+        time filter. Otherwise ACTIVE, PROBATIONARY, SUSPENDED or
+        RESTRICTED membership gives MEMBER. Both states return just the
+        founding name and state.
+
+        Otherwise return READY with the name, organisation UUID,
+        question version UUID, question text and reason length limit.
+        This read grants no permission to submit.
+        """
         self._discovery_account(reader)
         key = _decode_organisation(_apply_signer("selection", reader), token)
         listed = key is not None
@@ -527,7 +662,8 @@ class OrganismApplicationReader:
                 WITH instant AS MATERIALIZED (SELECT coalesce(%s::timestamptz, public.intevia_clock_instant()) AS t),
                 cut AS (SELECT t AS moment, t AS known FROM instant)
                 SELECT lo.organism_id, label.name, q.version_uuid, q.question_text, price.maximum,
-                       CASE WHEN EXISTS (
+                       CASE WHEN %s THEN public.disc_member_state(lo.id, %s, cut.moment)
+                       WHEN EXISTS (
                           SELECT FROM public.core_application a
                           WHERE a.living_organism_id = lo.id AND a.applicant_id = %s
                             AND NOT EXISTS (SELECT FROM public.core_applicationdecision d WHERE d.application_id = a.id)
@@ -581,8 +717,8 @@ class OrganismApplicationReader:
                   AND (q.options IS NULL OR q.options = '[]'::jsonb)
                   AND price.maximum BETWEEN %s AND %s AND capacity.ready IS TRUE
                 ORDER BY lo.organism_id LIMIT %s
-            """, [at, reader.pk, reader.pk, boundary, boundary, target, target, _BLANKS, listed, _BLANKS,
-                  _REASON_MINIMUM, _REASON_CEILING, take])
+            """, [at, target is None, reader.pk, reader.pk, reader.pk, boundary, boundary, target, target,
+                  _BLANKS, listed, _BLANKS, _REASON_MINIMUM, _REASON_CEILING, take])
             return cursor.fetchall()
 
     def _own_attempt(self, reader: Identity, key: UUID, at: datetime) -> tuple[datetime, int]:
@@ -597,6 +733,18 @@ class OrganismApplicationReader:
         return anchor
 
     def read_my_application(self, application_uuid: UUID, reader: Identity) -> ApplicationView:
+        """Read one application belonging to the current account.
+
+        First check the active account, including the credential and
+        access epoch. Failure raises S015ApplicationRefused. Require a
+        UUID for the reader's own application, effective and recorded by
+        the database time. An invalid, absent, foreign or later attempt
+        raises S015ApplicationNotFound.
+
+        Delegate to read_application for the audience checks, isolation
+        check and final answer read. These checks do not repeat the full
+        account check.
+        """
         self._require_applicant(reader)
         self._own_attempt(reader, application_uuid, self._database_time())
         # Let the common reader make the final withdrawal-sensitive read.
@@ -605,6 +753,37 @@ class OrganismApplicationReader:
     def read_my_applications(
         self, reader: Identity, *, before: UUID | None = None, limit: int = 10,
     ) -> MyApplicationsPage:
+        """List the reader's applications, newest recorded first.
+
+        Require an integer limit from 1 to 20. Check the active account
+        before reading and before returning. Use applications effective
+        and recorded by the database time. Order by recorded time then
+        primary key, both descending. A supplied before must be the UUID
+        of such an attempt by this reader or raise
+        S015ApplicationNotFound. Exclude the boundary.
+
+        For each displayed row, a decision and a withdrawal together are
+        invalid regardless of their dates. This, a bad limit or a failed
+        account check raises S015ApplicationRefused.
+
+        First use WITHDRAWN or the decision outcome if effective and
+        recorded by the cut. If neither applies, use the highest
+        engagement ordinal effective and recorded by then. A missing
+        route gives WAITING, LO_AUTOMATIC gives PENDING and any other
+        route except LO_CSA gives UNAVAILABLE.
+
+        For LO_CSA return HELD if the assignment is missing or ended,
+        the organisation is closed, the latest engagement's pin is not
+        valid or the claim has a problem acting. Otherwise return
+        CLAIMED. Only CLAIMED exposes due_at. overdue is true only for a
+        deadline at or before the cut.
+
+        can_open_organisation requires ACCEPT and its effect by the cut,
+        an ACTIVE transition for this applicant and organisation, and
+        current ACTIVE, PROBATIONARY, SUSPENDED or RESTRICTED
+        membership. Return the last displayed UUID as next_before only
+        if more rows remain.
+        """
         _require_page_size(limit)
         self._require_applicant(reader)
         at = self._database_time()
@@ -704,6 +883,36 @@ class OrganismApplicationReader:
     def read_application_queue(
         self, organisation_uuid: UUID, reader: Identity, *, after: UUID | None = None, limit: int = 10,
     ) -> ApplicationQueuePage:
+        """List other people's open manual applications, oldest first.
+
+        Require an integer limit from 1 to 20. At the database time and
+        again before returning, require an active identity, ACTIVE
+        membership and an effective Organisation Coordinator assignment
+        there. Bad size, unknown organisation or failed access raises
+        S015ApplicationRefused. This does not check credential, access
+        epoch or registration.
+
+        Use applications effective and recorded by the cut under manual
+        LO settings, excluding the reader's own. A supplied after must
+        be the UUID of such an application, even if now closed, or raise
+        S015ApplicationNotFound. Return rows strictly after it by
+        recorded time then primary key.
+
+        Exclude any decision or withdrawal regardless of dates. Use the
+        latest engagement by ordinal effective and recorded by the cut.
+        A missing route gives WAITING. Exclude all other routes except
+        LO_CSA.
+
+        For LO_CSA use the latest engagement's assignment but the first
+        engagement's pin. Return HELD for a missing or ended assignment,
+        missing first engagement, closed organisation, invalid pin or
+        problem acting. Otherwise return CLAIMED.
+
+        Resolve names with the queue rows. Severance hides the name. A
+        live assignment can still supply the holder and deadline on a
+        HELD row. overdue includes equality with the cut. Return the
+        last displayed UUID as next_after only if more rows remain.
+        """
         from core.models import LivingOrganism
 
         _require_page_size(limit)
@@ -810,6 +1019,16 @@ class OrganismApplicationReader:
 
 @dataclass(frozen=True)
 class MyApplication:
+    """One application in the reader's personal list.
+
+    Carries the application and organisation UUIDs, the founding
+    name if available, the recorded submission time, the status and
+    can_open_organisation from read_my_applications.
+
+    Only CLAIMED can have a due_at value. overdue is always a
+    Boolean. It is false without a deadline and true when the
+    deadline has been reached or passed.
+    """
     application_uuid: UUID
     organisation_uuid: UUID
     organisation_name: str | None
@@ -822,12 +1041,24 @@ class MyApplication:
 
 @dataclass(frozen=True)
 class MyApplicationsPage:
+    """A page of the reader's own applications.
+
+    attempts holds up to limit MyApplications, newest first.
+    next_before is the last item's UUID when more remain, for
+    the next call's before; otherwise None.
+    """
     attempts: tuple[MyApplication, ...]
     next_before: UUID | None
 
 
 @dataclass(frozen=True)
 class QueueName:
+    """How a person is named in the application queue.
+
+    resolution is RESOLVED (display_name is the present
+    resolved name), SEVERED or NO_RESOLUTION (both with no
+    name).
+    """
     resolution: str
     display_name: str | None
 
@@ -840,6 +1071,17 @@ def _queue_name(severed, name):
 
 @dataclass(frozen=True)
 class QueuedApplication:
+    """One open application in an organisation's queue.
+
+    Carries the application UUID, recorded submission time,
+    applicant's QueueName and status WAITING, HELD or CLAIMED.
+
+    A live assignment supplies the holder's QueueName and any
+    deadline even when the status is HELD. held_by_me says whether
+    the assignee is the reader. Without a live assignment, holder
+    and due_at are None and held_by_me is false. overdue is true
+    only when a deadline exists and has been reached or passed.
+    """
     application_uuid: UUID
     submitted_at: datetime
     status: str
@@ -852,6 +1094,12 @@ class QueuedApplication:
 
 @dataclass(frozen=True)
 class ApplicationQueuePage:
+    """A page of an organisation's application queue.
+
+    items holds up to limit QueuedApplications, oldest first.
+    next_after is the last item's UUID when more remain, for
+    the next call's after; otherwise None.
+    """
     items: tuple[QueuedApplication, ...]
     next_after: UUID | None
 
@@ -863,18 +1111,44 @@ def _require_page_size(limit):
 
 @dataclass(frozen=True, slots=True)
 class DirectoryEntry:
+    """An organisation listed on one directory page.
+
+    name is the founding name. selection signs the organisation UUID
+    for the reader's identity and access epoch. Passing it to
+    read_apply_target checks listing and eligibility again and can
+    return an ApplyTarget or None. For an active or probationary
+    member, selection is the organisation UUID instead, and home
+    returns it; for everyone else home is None.
+    """
     name: str
-    selection: str
+    selection: str | UUID
+
+    @property
+    def home(self):
+        return self.selection if isinstance(self.selection, UUID) else None
 
 
 @dataclass(frozen=True, slots=True)
 class ApplicationDirectory:
+    """A page of the applicant directory.
+
+    items holds up to limit DirectoryEntry values in
+    organisation UUID order. next_page is a signed token for
+    the next call's after when more remain; otherwise None.
+    """
     items: tuple[DirectoryEntry, ...]
     next_page: str | None
 
 
 @dataclass(frozen=True, slots=True)
 class ApplyTarget:
+    """The organisation an apply token names, for one reader.
+
+    state is READY, APPLIED or MEMBER. For READY it carries the
+    organisation UUID, the question version's UUID, the
+    question text and the maximum reason length. Otherwise
+    only name and state are set; the rest are None.
+    """
     name: str
     state: str
     organism_id: UUID | None

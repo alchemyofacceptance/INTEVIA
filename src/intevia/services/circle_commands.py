@@ -64,6 +64,12 @@ def unavailable():
 
 
 def _circle_unavailable(cause=None):
+    """Raise CircleAccessRefused with code CIRCLE_UNAVAILABLE.
+
+    Use the same message as unavailable(). Chain the supplied
+    cause, or suppress implicit exception context if none is
+    given. This helper never returns.
+    """
     refusal = CircleAccessRefused(_UNAVAILABLE)
     refusal.code = "CIRCLE_UNAVAILABLE"
     raise refusal from cause
@@ -242,6 +248,17 @@ def _birth_text(value, field, limit, missing, long):
 
 
 def _authority_lost(error, *, batch=False):
+    """Recognise the checks treated as loss of authority.
+
+    Return true for SQLSTATE 23514 on the direct cause with
+    primary message U4E_FIRST_STANDING,
+    U4F_ACTIVATION_AUTHORITY, U4F_OFFICE_LAPSED or
+    U4D_OPENING_AUTHORITY.
+
+    With batch=True also count R_ROOT_CIRCLE_BATCH_SOURCE,
+    U4I_BATCH_LAPSE and U4D_CIRCLE_CAPACITY. Otherwise return
+    false. The caller decides how to handle the error.
+    """
     cause = error.__cause__
     reason = getattr(getattr(cause, "diag", None), "message_primary", None)
     return getattr(cause, "sqlstate", None) == "23514" and (
@@ -322,6 +339,30 @@ def form(
 
 
 def _special_source(alias, lo, actor, circle_uuid, kind, request_uuid, purpose, at):
+    """Return the authority row for a special opening.
+
+    Use at for both effective time and knowledge time. The
+    organisation must be active with its founding basis in
+    force. The opener needs ACTIVE membership, a membership
+    period and a qualified Organisation Coordinator office with
+    a matching ASSIGN event.
+
+    Voting must be off and no Board may be active. A GOVERNANCE
+    Circle with an event visible at these times must have a
+    readable state. No such event is required.
+
+    Allow APPLICATION, FINANCE or OPERATIONS. At the platform
+    root allow only FINANCE or OPERATIONS, only by its founder,
+    and the root must qualify. For each of form, admit,
+    nominate, appoint and activate, the latest matching
+    eligibility finding, if any, must be QUALIFIED and
+    uncontested.
+
+    Require exactly one row from u4d_source or raise
+    CIRCLE_UNAVAILABLE. Return member_key, member_uuid,
+    rule_key, basis_text, opening_ref and admission_ref in that
+    order.
+    """
     with connections[alias].cursor() as cur:
         cur.execute(
             """SELECT member_key, member_uuid, rule_key, basis_text, opening_ref, admission_ref
@@ -335,6 +376,23 @@ def _special_source(alias, lo, actor, circle_uuid, kind, request_uuid, purpose, 
 
 
 def _take_first_special_office(alias, lo, circle, actor, place, key):
+    """Seat the first Coordinator, then activate the Circle.
+
+    At a fresh database time, u4e_first checks the opening
+    against its original authority, the linked request and
+    accepted self-admission, and a valid place in the same
+    membership period.
+
+    Raise CIRCLE_UNAVAILABLE unless exactly one row names the
+    actor and the supplied place's membership, the place belongs
+    to this Circle and the assignment key is unused.
+
+    Create the PROPOSED Coordinator assignment under the opening
+    key. Record PROPOSE with the place as evidence. Refresh the
+    assignment and record ASSIGN to ACTIVE at a fresh time with
+    the standing evidence. Use the derived event keys and call
+    _activate_special. Errors pass through.
+    """
     from src.intevia.services.organism_role_service import _circle_coordinator_definition
 
     at = database_now(alias)
@@ -367,6 +425,18 @@ def _take_first_special_office(alias, lo, circle, actor, place, key):
 
 
 def _activate_special(alias, circle, actor):
+    """Activate the Circle under the opener's authority.
+
+    Refresh the Circle and read u4f_activation at a fresh
+    database time. The actor must have entered the opening and
+    its authority must still give the same reference. The first
+    Coordinator must have the matching proposal and appointment,
+    consent, an active assignment and qualified standing.
+
+    Raise CIRCLE_UNAVAILABLE unless exactly one row matches. Use
+    its key, decision and evidence to record ACTIVATE to ACTIVE.
+    Refresh the Circle again. Write errors pass through.
+    """
     circle.refresh_from_db(using=alias)
     at = database_now(alias)
     with connections[alias].cursor() as cur:
@@ -381,6 +451,17 @@ def _activate_special(alias, circle, actor):
 
 
 def _verified_activation(alias, circle, actor, key=None):
+    """Return a special Circle's checked activation key.
+
+    Finds the Circle's sequence-2 ACTIVATE event to ACTIVE
+    entered by the actor, and accepts it only if its key,
+    decision and evidence equal what public.u4f_activation
+    rebuilds at that event's own cuts. With key given, the
+    event's key must also equal it. Otherwise raises
+    CIRCLE_UNAVAILABLE. Read only: activate calls it for
+    special kinds, which it never writes, and so does
+    _special_receipt on replay.
+    """
     with connections[alias].cursor() as cur:
         cur.execute("""SELECT live.event_uuid FROM public.core_circlestateevent live
                        CROSS JOIN LATERAL public.u4f_activation(live.circle_id,live.enterer_identity_id,
@@ -398,6 +479,19 @@ def _verified_activation(alias, circle, actor, key=None):
 
 
 def _special_place(alias, lo, circle, actor, at, key, proof):
+    """Give the opener a place in the new special Circle.
+
+    proof is _special_source's row. Writes, at one cut and
+    all keyed by the opening's UUID: a CircleJoinRequest
+    initiated by the APPLICANT, consent reference
+    "u4d1:<key>", no message; a CircleAdmissionDecision on
+    route SPECIAL_TAKE_UP and constitutional route
+    ORG_COORD_NO_VOTE, decided by the actor for themselves
+    (office:LO_COORDINATOR, self_decision) with outcome
+    ACCEPT and proof's basis and admission reference; and
+    the CircleParticipation. Then _take_first_special_office.
+    Storage guards re-check every row.
+    """
     member_id, member_uuid, rule_key, basis, _, admission = proof
     facts = dict(seat_rule_uuid=rule_key, seat_id=str(member_uuid), enterer_identity=actor,
                  occurred_at=at, effective_at=at, received_at=at)
@@ -419,6 +513,21 @@ def _special_place(alias, lo, circle, actor, at, key, proof):
 
 
 def _legacy_receipt(alias, lo, actor, circle_uuid, kind, key, ref):
+    """Return the actor's own instrument-backed opening receipt.
+
+    Match the organisation, Circle UUID, kind and first
+    CREATE_DORMANT event by enterer, key and evidence. At the
+    event's effective and recorded times, use the kind and
+    purpose hash to find the latest qualifying evidence for
+    formation. The latest matching eligibility finding must
+    qualify and pass its checks. The mandate must be qualified,
+    uncontested and unexpired.
+
+    The rebuilt decision must match both the event and the
+    Circle's founding reference. Raise CIRCLE_UNAVAILABLE unless
+    exactly one row matches. Fetch and return that Circle
+    without granting any new authority.
+    """
     # A non-holder can only read their own instrument receipt. Never look up
     # an unscoped key for that caller or use a legacy proof for a fresh act.
     with connections[alias].cursor() as cur:
@@ -443,6 +552,20 @@ def _legacy_receipt(alias, lo, actor, circle_uuid, kind, key, ref):
 
 
 def _special_receipt(alias, lo, actor, opening):
+    """Return the Circle for a replayed special opening.
+
+    Look for the actor's place in this Circle with the opening
+    key on the place, decision and request. Require
+    SPECIAL_TAKE_UP under ORG_COORD_NO_VOTE, the actor as
+    decider and a request for this Circle with matching u4d1
+    consent. Only if this lookup finds no match, return the
+    result of _legacy_receipt.
+
+    Otherwise require u4e_seated at the effective and recorded
+    times of the first assignment's sequence-two ASSIGN. Then
+    verify activation at its own event times. Either failed
+    check raises CIRCLE_UNAVAILABLE.
+    """
     key = opening.event_uuid
     if models.CircleParticipation.objects.using(alias).filter(
         circle_id=opening.circle_id, participation_uuid=key, membership__identity=actor,
@@ -467,6 +590,12 @@ def _special_receipt(alias, lo, actor, opening):
 
 
 def _replay_refused(kind):
+    """Refuse a request key reused for a different opening.
+
+    Raise BirthRefused with R62 for GENERIC. For any other kind
+    raise CircleAccessRefused with CIRCLE_UNAVAILABLE. Never
+    return.
+    """
     if kind == "GENERIC":
         raise BirthRefused("R62")
     _circle_unavailable()
@@ -518,6 +647,20 @@ def _root_reservation(alias, lo, at, circle_uuid, request_uuid, name, label, pur
 
 @contextmanager
 def _activation_target(alias, credential, organism_uuid, circle_uuid):
+    """Check the office before looking up the Circle.
+
+    Within command_context, require ACTIVE membership and the
+    organisation lock. Require a qualified Organisation
+    Coordinator office, then find the Circle in that
+    organisation. Yield lo, actor, at, circle and office.
+
+    Handle CircleAccessRefused on entry, in the caller's block
+    and on exit. Always pass through the BUSY message and the
+    CIRCLE_UNAVAILABLE code. Convert all other such refusals
+    before the yield to CIRCLE_UNAVAILABLE. From the yield
+    onwards convert only the uniform unavailable message and
+    pass other refusals through.
+    """
     authorised = False
     try:
         with command_context(alias, credential, organism_uuid, require_member=True) as (lo, actor, at):
@@ -541,6 +684,35 @@ def _activation_target(alias, credential, organism_uuid, circle_uuid):
 
 def _form_locked(alias, credential, lo, actor, at, circle_uuid, kind,
                  purpose, request_uuid, name, short_label, named, *, root_batch=None):
+    """Return a replayed or newly opened Circle under lock.
+
+    For GENERIC, check birth authority first. For a named birth
+    check the short label type, then validate the name and
+    purpose. For an unnamed GENERIC birth check the purpose
+    alone. For a special kind without a qualified Organisation
+    Coordinator office, go straight to _legacy_receipt before
+    looking up the request key.
+
+    For a used key require the same organisation, Circle UUID,
+    kind, CREATE_DORMANT action, purpose evidence and enterer.
+    Match the name and short label for a named birth, or require
+    no description. On mismatch call _replay_refused. Return the
+    ordinary Circle or check _special_receipt for a special one.
+
+    For a fresh special opening check _special_source, require a
+    batch key at the root, then reject a used Circle UUID. For a
+    fresh GENERIC birth at the root call _root_reservation.
+    Check the creation allowance, then the labels if named. For
+    a special kind refuse an existing Circle of that kind before
+    checking the fixed label.
+
+    Create the dormant Circle and record CREATE_DORMANT. For a
+    special Circle call _special_place to admit, seat and
+    activate. Otherwise seat the founder, activate and refresh
+    the Circle, then store the description if a name was
+    supplied. Return the Circle. Refusals and storage errors
+    pass to the caller.
+    """
     if kind == "GENERIC":
         source = _birth_authority(alias, lo, actor, at, circle_uuid, purpose)
     if named:

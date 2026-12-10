@@ -7,13 +7,15 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.db import IntegrityError, connection, connections, transaction
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, override_settings
+from django.urls import reverse
 
-from core import models
+from core import application_actions, application_office, models
 from core.organism_contract import OrganismAction
 from src.intevia.services import application_notices as notices
 from src.intevia.services import organism_application_service as gateway
 from tests import cq_authority_support as boards
+from tests.test_uc1_office_page import assert_private, signed_in
 from tests import s015_0021_support as support
 from tests import test_law_acts as fixtures
 from tests import test_seed_o24_application_terminal_finality as cases
@@ -218,6 +220,8 @@ class ApplicationNoticeTests(TransactionTestCase):
                              "Each eligible officer must receive one committed application.")
         self.assertEqual(self._kinds(key, self.person), [], "An applicant cannot see a Coordinator's work.")
         self._claim(key)
+        for officer in (peer, self.founder):
+            self.assertEqual(self._kinds(key, officer), [], "Claimed work must clear for the holder and their peer.")
         self._withdraw(key)
         for viewer in (self.person, self.founder, peer):
             self.assertEqual(self._kinds(key, viewer), ["WITHDRAWAL"],
@@ -460,3 +464,246 @@ class ApplicationNoticeTests(TransactionTestCase):
         case.service.decide_application(case.accept_command)
         self.assertEqual(list(welcomes.order_by("recipient_id").values_list("recipient__event_id", "recorded_at")),
                          before, "Replaying the second admission cannot change either delivery.")
+
+    def _card(self, response, kind, message, label=None, destination=None):
+        self.assertEqual(response.status_code, 200, "The requested page must open.")
+        assert_private(self, response)
+        html = response.content.decode()
+        self.assertEqual(html.count('<aside class="notice '), 1, "Show exactly one notice.")
+        self.assertIn(f'<aside class="notice {kind}"', html, "Use the agreed notice colour.")
+        card = html.split(f'<aside class="notice {kind}"', 1)[1].split("</aside>", 1)[0]
+        self.assertIn(f"<p>{message}</p>", card, "Check the full notice text.")
+        if label:
+            self.assertIn(f'href="{destination}">{label}</a>', card, "Open the named destination.")
+            self.assertEqual(card.count("<a "), 1, "The notice needs one action.")
+        else:
+            self.assertNotIn("<a ", card, "This notice must have no navigation button.")
+
+    @override_settings(ALLOWED_HOSTS=["testserver"])
+    def test_office_cards(self):
+        """U4CF-F2-02. Waiting work yields to one withdrawal across home and queue and returns until claimed."""
+        from django.utils.html import escape
+        from src.intevia.services.organism_application_reads import OrganismApplicationReader
+
+        self._start(pause=False)
+        org = self.owner.organism_id
+        name = escape(application_office.org_name(org))
+        home = reverse("organisation_home", args=[org])
+        queue = reverse("application_queue", args=[org])
+        client = signed_in(self.founder)
+        key = self.service.submit_application(self._submission(self.person)).application_uuid
+        source = OrganismApplicationReader(authority=None, clock=None)
+        applicant = source.read_application_queue(org, self.founder).items[0].applicant
+        single = f"There’s a new application to join {name}: {escape(application_office.display(applicant))}."
+        self._card(client.get(home), "success", single, "Open application",
+                   reverse("office_application", args=[org, key]))
+        other = self.service.submit_application(self._submission(self._new_person())).application_uuid
+        multiple = f"There are 2 new applications to join {name}."
+        self._card(client.get(home), "success", multiple, "View applications", queue)
+        self._card(client.get(queue), "success", multiple)
+        self._withdraw(key)
+        personal = client.get(reverse("my_applications"))
+        self.assertIsNone(personal.context["notice"], "Personal history must leave the office receipt available.")
+        self._card(client.get(queue), "warning", f"An application to join {name} was withdrawn.")
+        applicant = source.read_application_queue(org, self.founder).items[0].applicant
+        single = f"There’s a new application to join {name}: {escape(application_office.display(applicant))}."
+        self._card(signed_in(self.founder).get(home), "success", single, "Open application",
+                   reverse("office_application", args=[org, other]))
+        self._claim(other)
+        self.assertIsNone(client.get(queue).context["notice"], "Claiming the last case must clear the green card.")
+        self.assertEqual(models.ApplicationNoticePresentation.objects.count(), 1,
+                         "Waiting work must never consume a receipt.")
+
+    @override_settings(ALLOWED_HOSTS=["testserver"])
+    def test_withdrawal_per_reader(self):
+        """U4CF-F2-03. Each addressed Coordinator has one independent withdrawal across both office pages."""
+        from django.utils.html import escape
+
+        self._start(pause=False)
+        peer, _, _ = self._appoint_another()
+        key = self.service.submit_application(self._submission(self.person)).application_uuid
+        self._withdraw(key)
+        org = self.owner.organism_id
+        home = reverse("organisation_home", args=[org])
+        queue = reverse("application_queue", args=[org])
+        text = f"An application to join {escape(application_office.org_name(org))} was withdrawn."
+        first = signed_in(self.founder)
+        second = signed_in(peer)
+        first.head(home)
+        first.get(queue, HTTP_SEC_PURPOSE="prefetch")
+        self.assertFalse(models.ApplicationNoticePresentation.objects.exists(), "Speculation cannot take a receipt.")
+        with patch("core.organisation_pages.render", side_effect=_StopBeforeCommit):
+            with self.assertRaises(_StopBeforeCommit, msg="Fail the outer home render after reading work."):
+                first.get(home)
+        self.assertFalse(models.ApplicationNoticePresentation.objects.exists(), "Keep the failed home card available.")
+        self._card(first.get(home), "warning", text)
+        self.assertIsNone(first.get(queue).context["notice"], "The same person must not see it again on the queue.")
+        self._card(second.get(queue), "warning", text)
+        self.assertIsNone(second.get(home).context["work"]["notice"], "The queue and home share one receipt.")
+        self.assertCountEqual(models.ApplicationNoticePresentation.objects.values_list("recipient__identity_id", flat=True),
+                              [self.founder.pk, peer.pk], "Keep one receipt for each addressed Coordinator.")
+
+    @override_settings(ALLOWED_HOSTS=["testserver"])
+    def test_decline_first_render(self):
+        """U4CF-F2-04. A decline survives speculative and failed requests and opens the dated application once."""
+        from core import application_personal
+        from django.utils.html import escape
+
+        self._start(pause=False)
+        key = self.service.submit_application(self._submission(self.person)).application_uuid
+        self._claim(key)
+        self._decide(key, "DECLINE")
+        client = signed_in(self.person)
+        mine = reverse("my_applications")
+        client.head(mine)
+        client.get(mine, HTTP_PURPOSE="prefetch")
+        client.get(mine, {"before": str(key)})
+        with patch.object(application_personal, "render", side_effect=_StopBeforeCommit):
+            with self.assertRaises(_StopBeforeCommit, msg="Reach rendering before the presentation commits."):
+                client.get(mine)
+        self.assertFalse(models.ApplicationNoticePresentation.objects.exists(), "A failed render must roll back.")
+        row = models.Application.objects.get(application_uuid=key)
+        when = application_actions.stamp(row.recorded_at)
+        name = escape(application_office.org_name(self.owner.organism_id))
+        self._card(client.get(mine), "warning", f"Your application of {when} to join {name} was declined.",
+                   "Open application", reverse("my_application", args=[key]))
+        again = signed_in(self.person).get(mine)
+        self.assertIsNone(again.context["notice"], "A new session must not revive the decision.")
+        self.assertIn("Your application was declined.", again.content.decode(), "The status belongs on the row.")
+        self.assertEqual(self._kinds(key, self.person), [], "The shown decision must clear from live notices.")
+
+    @override_settings(ALLOWED_HOSTS=["testserver"])
+    def test_latest_event_and_merged_welcome(self):
+        """U4CF-F2-05. A later attempt supersedes an unseen decline and its acceptance carries one welcome."""
+        from django.utils.html import escape
+
+        self._start(pause=False)
+        first = self.service.submit_application(self._submission(self.person)).application_uuid
+        self._claim(first)
+        self._decide(first, "DECLINE")
+        last = self.service.submit_application(self._submission(self.person)).application_uuid
+        client = signed_in(self.person)
+        mine = reverse("my_applications")
+        self.assertIsNone(client.get(mine).context["notice"], "An earlier decline cannot label a newer attempt.")
+        self._claim(last)
+        self._decide(last, "ACCEPT")
+        org = self.owner.organism_id
+        name = escape(application_office.org_name(org))
+        when = application_actions.stamp(models.Application.objects.get(application_uuid=last).recorded_at)
+        self._card(client.get(mine), "success", f"Welcome to {name}. Your application of {when} was accepted.",
+                   "Open organisation", reverse("organisation_home", args=[org]))
+        again = client.get(mine)
+        self.assertIsNone(again.context["notice"], "Neither the welcome nor an older decision may return.")
+        for state in ("accepted", "declined"):
+            self.assertIn(f"Your application was {state}.", again.content.decode(), "Keep both row outcomes.")
+        self.assertEqual(self._kinds(last, self.person), [], "One presentation must cover both addressed records.")
+        seen = models.ApplicationNoticePresentation.objects.get()
+        self.assertEqual(seen.recipient.kind, "OUTCOME", "Use the decision as the single receipt.")
+
+    def test_presentation_competition(self):
+        """U4CF-F2-06. A competing reader cannot reserve an outcome already won by a concurrent transaction."""
+        self._start(pause=False)
+        key = self.service.submit_application(self._submission(self.person)).application_uuid
+        self._claim(key)
+        self._decide(key, "DECLINE")
+        ready = Queue()
+        user = self.person.credential
+
+        def compete():
+            try:
+                with transaction.atomic(), connection.cursor() as cursor:
+                    cursor.execute("SET LOCAL lock_timeout = '15s'")
+                    cursor.execute("SELECT pg_backend_pid()")
+                    ready.put(cursor.fetchone()[0])
+                    return notices.reserve_notice(user, self.person)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                won = notices.reserve_notice(user, self.person)
+                self.assertIsNotNone(won, "The first reader must reserve the decline.")
+                job = pool.submit(compete)
+                self._blocked(ready, 1)
+            self.assertIsNone(job.result(timeout=10), "The second reader must receive no duplicate card.")
+        self.assertEqual(models.ApplicationNoticePresentation.objects.count(), 1, "Keep one durable receipt.")
+
+    def test_presentation_guard(self):
+        """U4CF-F2-07. The database stamps a live presentation once and protects the addressed evidence."""
+        self._start(pause=False)
+        key = self.service.submit_application(self._submission(self.person)).application_uuid
+        task = self._receipts(key).get()
+        insert = "INSERT INTO public.core_applicationnoticepresentation (recipient_id) VALUES (%s)"
+        with (self.assertRaisesRegex(IntegrityError, "APPLICATION_PRESENTATION_UNAVAILABLE",
+                                     msg="Waiting work cannot be marked as shown."),
+              transaction.atomic(), connection.cursor() as cursor):
+            cursor.execute(insert, [task.pk])
+        self._claim(key)
+        self._decide(key, "DECLINE")
+        outcome = self._receipts(key).get(recipient__kind="OUTCOME")
+        with (self.assertRaisesRegex(IntegrityError, "APPLICATION_PRESENTATION_TIME_SUPPLIED",
+                                     msg="The database supplies the presentation instant."),
+              transaction.atomic(), connection.cursor() as cursor):
+            cursor.execute("INSERT INTO public.core_applicationnoticepresentation (recipient_id, shown_at) "
+                           "VALUES (%s, %s)", [outcome.pk, outcome.recorded_at])
+        with transaction.atomic():
+            self.assertIsNone(notices.reserve_notice(self.founder.credential, self.person),
+                              "A different account cannot take this applicant’s receipt.")
+            card = notices.reserve_notice(self.person.credential, self.person)
+            self.assertIsNotNone(card, "The delivered outcome must be available to its applicant.")
+        seen = models.ApplicationNoticePresentation.objects.get(pk=outcome.pk)
+        self.assertGreaterEqual(seen.shown_at, outcome.recorded_at, "Delivery must precede presentation.")
+        for statement in ("UPDATE public.core_applicationnoticepresentation SET shown_at = NULL",
+                          "DELETE FROM public.core_applicationnoticepresentation"):
+            with (self.assertRaisesRegex(IntegrityError, "APPLICATION_PRESENTATION_IMMUTABLE",
+                                         msg="Presentation receipts are append-only."),
+                  transaction.atomic(), connection.cursor() as cursor):
+                cursor.execute(statement + " WHERE recipient_id = %s", [outcome.pk])
+
+    @override_settings(ALLOWED_HOSTS=["testserver"])
+    def test_probationary_directory_row(self):
+        """U4CF-F3-01. A member on probation sees their organisation’s home link in place of Apply."""
+        from django.utils.html import escape
+        from tests.test_office_record_services import fixture_membership_state
+
+        self._start(pause=False)
+        org = self.owner.organism_id
+        client = signed_in(self.founder)
+        settings = reverse("application_settings", args=[org])
+        page = client.get(settings)
+        saved = client.post(settings, {"intent": page.context["intent"], "opened_off": "0", "opened": "1",
+                                       "listed_off": "0", "listed": "1"})
+        self.assertTrue(saved.context["opened"] and saved.context["listed"], "List the open organisation.")
+        key = self.service.submit_application(self._submission(self.person)).application_uuid
+        self._claim(key)
+        self._decide(key, "ACCEPT")
+        fixture_membership_state(self.owner, self.founder, self.person, "PROBATIONARY")
+        member = models.OrganismMembership.objects.get(living_organism=self.owner, identity=self.person)
+        self.assertEqual(member.state, "PROBATIONARY", "The reader must be on probation for this check.")
+        response = signed_in(self.person).get(reverse("organisation_directory"))
+        self.assertEqual(response.status_code, 200, "A member on probation must reach the directory.")
+        assert_private(self, response)
+        home = reverse("organisation_home", args=[org])
+        name = escape(application_office.org_name(org))
+        html = response.content.decode()
+        self.assertIn(f'<li><a href="{home}"><span><strong>{name}</strong><small>You’re a member</small>', html,
+                      "Identify membership and open this organisation’s home during probation.")
+        self.assertNotIn(f'{name}</strong><small>Apply to join</small>', html, "Do not invite a member to reapply.")
+
+    @override_settings(ALLOWED_HOSTS=["testserver"])
+    def test_own_withdrawal_row_without_card(self):
+        """U4CF-F3-02. A delivered withdrawal stays on the applicant’s row without a My applications card."""
+        self._start(pause=False)
+        key = self.service.submit_application(self._submission(self.person)).application_uuid
+        self._withdraw(key)
+        self.assertEqual(self._kinds(key, self.person), ["WITHDRAWAL"], "Start with a delivered own withdrawal.")
+        response = signed_in(self.person).get(reverse("my_applications"))
+        self.assertEqual(response.status_code, 200, "The applicant must reach their history.")
+        assert_private(self, response)
+        self.assertIsNone(response.context["notice"], "An applicant’s own withdrawal needs no card.")
+        html = response.content.decode()
+        self.assertNotIn('<aside class="notice ', html, "Show no withdrawal card above the list.")
+        detail = reverse("my_application", args=[key])
+        self.assertIn(f'href="{detail}"', html, "Keep the withdrawn attempt accessible.")
+        self.assertIn("You withdrew this application. No one can see your reason.", html,
+                      "The row must still tell the applicant what happened.")

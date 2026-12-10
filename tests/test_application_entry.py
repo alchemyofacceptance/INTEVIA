@@ -31,6 +31,8 @@ class ApplicationEntryTests(TransactionTestCase):
     def _start(self, token):
         page = self.client.get(reverse("organisation_apply", args=[token]))
         self.assertEqual(page.status_code, 200, "A guest must reach the public invitation.")
+        self.assertIn('<h1 class="record-heading page-title">Organisation</h1>', page.content.decode(),
+                      "The invitation page must use the teal page title.")
         assert_private(self, page)
         login_url = page.context["application_login_url"]
         self.assertEqual(urlsplit(login_url).path, reverse("login"), "Only product sign-in may receive the return.")
@@ -163,6 +165,14 @@ class ApplicationEntryTests(TransactionTestCase):
             self.assertEqual(len(first.context["entries"]), 10, "The lookahead row must stay outside this page.")
             self.assertRedirects(client.get(directory, {"after": displayed[0].selection}), directory,
                                  fetch_redirect_response=False, msg_prefix="A selection cannot act as a cursor.")
+            rows[9] = (*rows[9][:-1], "ACTIVE")
+            boundary = client.get(directory)
+            home = reverse("organisation_home", args=[keys[9]])
+            self.assertIn(f'<li><a href="{home}">', boundary.content.decode(),
+                          "An active member at the page boundary must receive the home action.")
+            following = client.get(boundary.context["more"])
+            self.assertEqual(following.status_code, 200, "A member boundary must still admit the next page.")
+            self.assertTrue(following.context["duplicate"], "The repeated name must still be marked.")
             rows.pop(9)
             self.assertRedirects(client.get(first.context["more"]), directory, fetch_redirect_response=False,
                                  msg_prefix="Removal of the signed boundary must force a fresh first page.")
@@ -219,6 +229,8 @@ class ApplicationEntryTests(TransactionTestCase):
             closed, unavailable = client.get(url), client.get(url)
         for response in (forged, closed, unavailable):
             self.assertEqual(response.status_code, 404, "All unusable targets must share the same status.")
+            self.assertIn('<h1 class="record-heading page-title">Organisation</h1>', response.content.decode(),
+                          "An unavailable target must use the teal page title.")
             self.assertEqual(response.content, forged.content, "The response must not identify the kind of failure.")
             self.assertNotIn(str(owner), response.content.decode(), "An unusable target cannot identify the owner.")
             self.assertNotIn("fixture-target-detail", response.content.decode(), "Do not return diagnostics.")
@@ -240,7 +252,44 @@ class ApplicationEntryTests(TransactionTestCase):
             with patch.object(entry.reads.OrganismApplicationReader, "_discover", return_value=[row]):
                 response = self.client.get(url)
             self.assertEqual(response.context["state"], state, "Preserve the live outcome instead of permitting a retry.")
+            self.assertIn('<h1 class="record-heading page-title">Apply to join ', response.content.decode(),
+                          "A known target must use the teal page title.")
             self.assertNotIn("<West & East>", response.content.decode(), "Escape the name in the outcome and path.")
             self.assertNotIn("PRIVATE-QUESTION", response.content.decode(), "The outcome cannot expose the question.")
             self.assertNotIn(token, response.content.decode(), "The prior outcome must not offer a second Apply action.")
             assert_private(self, response)
+
+    def test_directory_member_home(self):
+        """U4CF-F1-02. An active member sees the organisation home where another reader sees Apply."""
+        from core.application_office import org_name
+        from django.utils.html import escape
+        from tests.test_law_acts import ordinary_birth
+
+        lo, owner = ordinary_birth(offering_choice="FREE")
+        member = signed_in(owner)
+        org = lo.organism_id
+        settings = reverse("application_settings", args=[org])
+        form = member.get(settings)
+        saved = member.post(settings, {"intent": form.context["intent"], "opened_off": "0", "opened": "1",
+                                       "listed_off": "0", "listed": "1"})
+        self.assertTrue(saved.context["opened"] and saved.context["listed"], "The organisation must be listed.")
+        directory = reverse("organisation_directory")
+        page = member.get(directory)
+        assert_private(self, page)
+        html = page.content.decode()
+        self.assertIn('<h1 class="record-heading page-title">Find an organisation</h1>', html,
+                      "The directory must use the teal page title.")
+        home = reverse("organisation_home", args=[org])
+        name = escape(org_name(org))
+        self.assertIn(f'<li><a href="{home}"><span><strong>{name}</strong><small>You’re a member</small>', html,
+                      "The active member’s row must identify membership and open this organisation.")
+        self.assertNotIn(f'{name}</strong><small>Apply to join</small>', html, "Do not invite a member to reapply.")
+        visitor = self._account()
+        other = signed_in(visitor).get(directory)
+        assert_private(self, other)
+        apply = entry.reads._apply_signer("selection", visitor).sign(str(org))
+        url = reverse("organisation_apply", args=[apply])
+        row = f'<li><a href="{url}"><span><strong>{name}</strong><small>Apply to join</small>'
+        self.assertTrue(row in other.content.decode(), "A visitor must still have their own Apply address and label.")
+        self.assertNotIn(f'{name}</strong><small>You’re a member</small>', other.content.decode(),
+                         "Keep membership personal.")
