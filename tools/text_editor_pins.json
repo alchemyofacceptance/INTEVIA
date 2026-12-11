@@ -1,0 +1,162 @@
+{
+  "set_id": "a7057feb7da8f2bc413baad5f9d408481026eca4cd4e2951e2d9c5dcbaeda986",
+  "css": "1234171efd99cd16d1a6754c0f6586d0d8b69573432aff2e671cb6a26c9eaa57",
+  "packages": {
+    "orderedmap": {
+      "version": "2.1.1",
+      "integrity": "sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==",
+      "entry": "dist/index.js",
+      "esm": "c7cbbd34481992a8cf81dfa8951567ad5a586ab3f69511c92bedbe2241fb8969",
+      "web": "c7cbbd34481992a8cf81dfa8951567ad5a586ab3f69511c92bedbe2241fb8969",
+      "MIT": "869c30f368eb08735e779027b9f4bc9fea2f39624351856aebe42741f0bc0884",
+      "imports": [],
+      "dependencies": {},
+      "archive_bytes": 3308
+    },
+    "prosemirror-commands": {
+      "version": "1.7.2",
+      "integrity": "sha512-q6Q6szxqdu9Xd6EcdKsqXghu5nQdZTpB4Q9yd04WRc7/jt763e/rT60Owh0L1GYY+T46o5rD+9lEN36dZS43tw==",
+      "entry": "dist/index.js",
+      "esm": "ca2ed0b9cf4a9223696f8164c75097170bfc6b4ea5d976a9118e23bf42ca9442",
+      "web": "49266540d8ceb72a0f83ac94785bbe6cc4f8f051467844bb98889e7e14472c32",
+      "MIT": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8",
+      "imports": [
+        "import { liftTarget, replaceStep, ReplaceStep, canJoin, joinPoint, canSplit, ReplaceAroundStep, findWrapping } from 'prosemirror-transform';",
+        "import { Slice, Fragment } from 'prosemirror-model';",
+        "import { NodeSelection, Selection, TextSelection, AllSelection, SelectionRange } from 'prosemirror-state';"
+      ],
+      "dependencies": {
+        "prosemirror-model": "^1.0.0",
+        "prosemirror-transform": "^1.10.2",
+        "prosemirror-state": "^1.0.0"
+      },
+      "archive_bytes": 30216
+    },
+    "prosemirror-history": {
+      "version": "1.5.3",
+      "integrity": "sha512-eVxyydMxDLDud1kfuLjv6TgNeu0gsjoSSZC88gRlZezUblmfhOjPPBI2Xe26619EwlO/0vdeeyio7DQTXj8GrA==",
+      "entry": "dist/index.js",
+      "esm": "4a7b3920b4391f28c2a73f116eaec59f3189102cef510d6b6ad0048124e907d1",
+      "web": "5c7aadbc870e25e70059557160766b4b023eee8f32e6c8fc406b536f5a073652",
+      "MIT": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8",
+      "imports": [
+        "import RopeSequence from 'rope-sequence';",
+        "import { Mapping, AddMarkStep, RemoveMarkStep } from 'prosemirror-transform';",
+        "import { PluginKey, Plugin, Selection } from 'prosemirror-state';"
+      ],
+      "dependencies": {
+        "prosemirror-state": "^1.2.2",
+        "prosemirror-transform": "^1.0.0",
+        "prosemirror-view": "^1.31.0",
+        "rope-sequence": "^1.3.0"
+      },
+      "archive_bytes": 18438
+    },
+    "prosemirror-keymap": {
+      "version": "1.2.3",
+      "integrity": "sha512-4HucRlpiLd1IPQQXNqeo81BGtkY8Ai5smHhKW9jjPKRc2wQIxksg7Hl1tTI2IfT2B/LgX6bfYvXxEpJl7aKYKw==",
+      "entry": "dist/index.js",
+      "esm": "1ee13745be8bedc70790226aaf0b97cb24db71770f42d9dca9bf3583fde9d031",
+      "web": "24b6b338e3509d0c418c3cc5d2eec896236b81dc46af4fea6365391da49f2cbd",
+      "MIT": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8",
+      "imports": [
+        "import { keyName, base } from 'w3c-keyname';",
+        "import { Plugin } from 'prosemirror-state';"
+      ],
+      "dependencies": {
+        "w3c-keyname": "^2.2.0",
+        "prosemirror-state": "^1.0.0"
+      },
+      "archive_bytes": 7470
+    },
+    "prosemirror-model": {
+      "version": "1.25.13",
+      "integrity": "sha512-MlDMWGjYXaYOeCiO17jcybntCOzPnN+97U0809ke2QsgPtxW3n5/sD6ZKyJONUgMw1iP93ohZTjeKjnRJ7L6kQ==",
+      "entry": "dist/index.js",
+      "esm": "ccf4899df18ecf346b1281d39fa8ed295470fa67bec9d87b909755d724094722",
+      "web": "d64cc6dbe6b464e5dcd30370934f107bb8e1653c92da5255c3f9058dd9d7274f",
+      "MIT": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8",
+      "imports": [
+        "import OrderedMap from 'orderedmap';"
+      ],
+      "dependencies": {
+        "orderedmap": "^2.0.0"
+      },
+      "archive_bytes": 130573
+    },
+    "prosemirror-state": {
+      "version": "1.4.4",
+      "integrity": "sha512-6jiYHH2CIGbCfnxdHbXZ12gySFY/fz/ulZE333G6bPqIZ4F+TXo9ifiR86nAHpWnfoNjOb3o5ESi7J8Uz1jXHw==",
+      "entry": "dist/index.js",
+      "esm": "d4bd4e98520abd0bb0150436d84a3832d856aa59636ea23a59409d35929730a3",
+      "web": "e652a26a43fb45dd69b73179b607e580245e599a465dee1fa22fe4dfb360e224",
+      "MIT": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8",
+      "imports": [
+        "import { Slice, Fragment, Mark, Node } from 'prosemirror-model';",
+        "import { ReplaceStep, ReplaceAroundStep, Transform } from 'prosemirror-transform';"
+      ],
+      "dependencies": {
+        "prosemirror-model": "^1.0.0",
+        "prosemirror-transform": "^1.0.0",
+        "prosemirror-view": "^1.27.0"
+      },
+      "archive_bytes": 43710
+    },
+    "prosemirror-transform": {
+      "version": "1.12.8",
+      "integrity": "sha512-OmqKxAqqZzJlkTqxV3VSd/6puAHDEpM3brVPGWDj5O4Ji+VTA+zFIN93nVfyzCY9aRppUj/ZI74pZqzSHa2XEg==",
+      "entry": "dist/index.js",
+      "esm": "de150e7a27efcab48bae1e240dba717255988db173bd24ff39d7ecc1da7adb6a",
+      "web": "c475c209ac234ff44dcb4fa38db386e13b4a6fa64610dcb648d82972478cf7b6",
+      "MIT": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8",
+      "imports": [
+        "import { ReplaceError, Slice, Mark, Fragment, MarkType } from 'prosemirror-model';"
+      ],
+      "dependencies": {
+        "prosemirror-model": "^1.21.0"
+      },
+      "archive_bytes": 78330
+    },
+    "prosemirror-view": {
+      "version": "1.44.1",
+      "integrity": "sha512-Nbt8y1j4RI1PR/iuarAWTQ9ja/jgy9QaxEUdRdAcitfMxV8I/f15/0IO4b2jwbSN/p10tiaNfvmSjHVn641s3A==",
+      "entry": "dist/index.js",
+      "esm": "f811cf4559906b91df5bcbc48e710ef372b5a0878da611fc7d3e01e2a36448ce",
+      "web": "21e5bc9bec542fbf7eaa0668cadf831884c60ad66b30d67800982767e2fd8287",
+      "MIT": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8",
+      "imports": [
+        "import { TextSelection, NodeSelection, AllSelection, Selection } from 'prosemirror-state';",
+        "import { DOMSerializer, Fragment, Mark, Slice, DOMParser } from 'prosemirror-model';",
+        "import { dropPoint } from 'prosemirror-transform';"
+      ],
+      "dependencies": {
+        "prosemirror-model": "^1.25.12",
+        "prosemirror-state": "^1.0.0",
+        "prosemirror-transform": "^1.1.0"
+      },
+      "archive_bytes": 232795
+    },
+    "rope-sequence": {
+      "version": "1.3.4",
+      "integrity": "sha512-UT5EDe2cu2E/6O4igUr5PSFs23nvvukicWHx6GnOPlHAiiYbzNuCRQCuiUdHJQcqKalLKlrYJnjY0ySGsXNQXQ==",
+      "entry": "dist/index.js",
+      "esm": "ffe69b2d14402b9048f5df072d1bc95515d4c7f0fdfc9b99749cf6734f2360a2",
+      "web": "ffe69b2d14402b9048f5df072d1bc95515d4c7f0fdfc9b99749cf6734f2360a2",
+      "MIT": "530424aebdd0e73f53238d1f89df250057bc8d8ce090cf5954197fadce5bf226",
+      "imports": [],
+      "dependencies": {},
+      "archive_bytes": 5305
+    },
+    "w3c-keyname": {
+      "version": "2.2.8",
+      "integrity": "sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ==",
+      "entry": "index.js",
+      "esm": "b649dec4f01c7c5eb05be4641b5b698c6938231ee50b38e17a2f0f822ca3df2e",
+      "web": "b649dec4f01c7c5eb05be4641b5b698c6938231ee50b38e17a2f0f822ca3df2e",
+      "MIT": "869c30f368eb08735e779027b9f4bc9fea2f39624351856aebe42741f0bc0884",
+      "imports": [],
+      "dependencies": {},
+      "archive_bytes": 2970
+    }
+  }
+}

@@ -1,0 +1,16 @@
+body { margin: 0; color: #18252a; background: #fff; font: 1rem/1.5 system-ui, sans-serif; }
+main { max-width: 76rem; margin: auto; padding: 1rem 2rem 3rem; }
+h1, h2, h3 { font-weight: 650; margin-block: 1rem .5rem; }
+h1 { font-size: 2rem; } h2 { font-size: 1.4rem; }
+fieldset, .panes section, details { padding: .65rem; margin-block: .75rem; border: 1px solid #bac9c9; }
+label, textarea { display: block; margin-block: .4rem; }
+select, textarea, button { border: 1px solid #728785; border-radius: .25rem; background: white; color: inherit; padding: .3rem .6rem; }
+button, summary { cursor: pointer; } button:disabled { opacity: .55; }
+:focus-visible { outline: 3px solid #007b78; outline-offset: 2px; }
+.controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; }
+.panes { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap: 1rem; }
+textarea, select { width: 100%; } .ProseMirror, #preview { min-height: 5rem; }
+.ProseMirror { border: 1px solid #728785; padding: .5rem; }
+pre, #editor, #preview { white-space: pre-wrap; overflow-wrap: anywhere; }
+pre, textarea { font-family: ui-monospace, monospace; } [hidden] { display:none; }
+.batch-editor { position: fixed; left: -200vw; top: 0; width: 40rem; }

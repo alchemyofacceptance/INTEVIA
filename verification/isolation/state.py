@@ -271,6 +271,12 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0150_application_notice_delivery"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0149_application_notice_recipients"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0151_application_notice_presentation"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0150_application_notice_delivery"])
+# 0152 adds three tables and no seed rows.
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0152_library_documents"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0151_application_notice_presentation"])
+# 0153 adds two unmodelled fact tables and no seed rows.
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0153_library_document_publication"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0152_library_documents"])
 LEDGER_TABLES = ("django_migrations",)
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -366,6 +372,27 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0139_care_offer_uptake": 788,
                           "0142_release_c500_settlement": 788,  # Function body only.
                           "0151_application_notice_presentation": 802,  # One presentation receipt guard.
+                          # library_document_home_guard
+                          # library_document_no_truncate
+                          # library_document_detail_guard
+                          # library_document_version_no_truncate
+                          # library_document_text_guard
+                          # library_document_home_complete
+                          # library_document_version_complete
+                          "0152_library_documents": 809,  # 802 + seven Library document triggers.
+                          # z_lib_document_policy_kind
+                          # z_lib_document_law_kind
+                          # lib_document_claim_input
+                          # lib_document_claim_immutable
+                          # s015_lib_document_claim_no_truncate
+                          # lib_document_claim_commit
+                          # lib_document_fact_input
+                          # lib_document_fact_immutable
+                          # s015_lib_document_fact_no_truncate
+                          # lib_document_fact_commit
+                          # lib_document_transition_input
+                          # lib_document_transition_commit
+                          "0153_library_document_publication": 821,  # 809 + 12 document triggers.
                           "0150_application_notice_delivery": 801,  # Dispatch guard and delivery marker.
                           "0149_application_notice_recipients": 799,  # Event producer and recipient write guard.
                           "0148_application_claim_period": 797,  # 794 + settings version, effect and assignment deadline.
@@ -881,6 +908,10 @@ def check_requirements(s, required_guardians):
             )
     present = {(t, n): e for t, n, e, _, _, _ in s["triggers"]}
     for table, name in required_guardians.items():
+        # 0153's new fact tables do not exist in earlier declared heads.
+        if (table in {"core_libdocumentauthorclaim", "core_libdocumentpublicationfact"}
+                and head in REQUIRED_TRIGGER_COUNT and head < "0153_library_document_publication"):
+            continue
         # These two raw tables first exist at 0111. The archived 0110 instrument still has 727 core triggers.
         if (table in {"core_careassistancesettingact", "core_careofficeobservation"}
                 and head in REQUIRED_TRIGGER_COUNT and head < "0111_care_office_record"):

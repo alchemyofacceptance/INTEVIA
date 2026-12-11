@@ -1,0 +1,1931 @@
+{
+  "extends": {
+    "writer": "WRITER_PAIRS_P2D5.json",
+    "reader": "SOURCE_PAIRS_P2D4.json"
+  },
+  "writerSetup": "Continue the P2D5 sequence at 93. Use its admitted mark reader, checked source and selection coordinates. appendParagraph inserts one new paragraph node at doc.content.size; deleteFinalLine deletes exactly the final block from doc.content.size - doc.lastChild.nodeSize through doc.content.size. retainedNodes lists [old child index, new child index] to compare by identity. Compare the source immediately after this transaction. preview also compares doc.toJSON() when expectedVisualTree is present. For W096 onward, enter(true) is Shift+Enter. backspace and deleteForward use the editor key handlers. type is exactly one text-input event per action. nativeDeleteSelection dispatches state.tr.deleteSelection(); nativeJoin dispatches state.tr.join() at the supplied boundary before a zero-based line. dragSelection drives dragstart on the current selection, dragover and drop at the supplied pre-drag visible coordinates and dragend. Use the same view and its plain transfer payload. Check one undo restores the original after a move. An inside-selection drop keeps the source and selection. All selections use the P2D5 coordinates.",
+  "readerSetup": "Continue the P2D4 sequence at 42. Compare readDocumentLines(version), including its source-backed line tree and exact endings. L045 keeps the backslash at this layer. The visual reader and server display a literal less-than sign.",
+  "writer": [
+    {
+      "id": "W093-Fable-S1-append-after-last",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "First\r\nLast"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            4
+          ],
+          "head": [
+            1,
+            4
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "appendParagraph",
+          "args": [
+            "New"
+          ],
+          "expectedSource": "First\r\nLast\nNew",
+          "retainedNodes": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W094-Fable-S1-delete-last",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "First\r\nMiddle\rLast"
+        },
+        "selection": {
+          "anchor": [
+            2,
+            4
+          ],
+          "head": [
+            2,
+            4
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "deleteFinalLine",
+          "args": [],
+          "expectedSource": "First\r\nMiddle",
+          "retainedNodes": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W095-Fable-S2-balanced-brackets",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Keep [and *that*] here"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            0
+          ],
+          "head": [
+            0,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "preview",
+          "args": [],
+          "expectedSource": "Keep [and *that*] here",
+          "expectedVisualTree": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Keep "
+                  },
+                  {
+                    "type": "literal_span",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "[and *that*]"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": " here"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W096-NK-soft-break",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "North bankSouth bank"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            10
+          ],
+          "head": [
+            0,
+            10
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "enter",
+          "args": [
+            true
+          ],
+          "expectedSource": "North bank\nSouth bank",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W097-S1-enter-CRLF",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "NorthSouth\r\nEnd"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            5
+          ],
+          "head": [
+            0,
+            5
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "enter",
+          "args": [],
+          "expectedSource": "North\r\n\r\nSouth\r\nEnd",
+          "selection": {
+            "anchor": [
+              2,
+              0
+            ],
+            "head": [
+              2,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W098-S1-paste-CRLF",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "AB\r\nEnd"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            1
+          ],
+          "head": [
+            0,
+            1
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "paste",
+          "args": [
+            {
+              "text/plain": "one\ntwo"
+            }
+          ],
+          "expectedSource": "Aone\r\ntwoB\r\nEnd",
+          "selection": {
+            "anchor": [
+              1,
+              3
+            ],
+            "head": [
+              1,
+              3
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W099-S2-type-bold-phrase",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": ""
+        },
+        "selection": {
+          "anchor": [
+            0,
+            0
+          ],
+          "head": [
+            0,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "style",
+          "args": [
+            "strong"
+          ],
+          "expectedSource": "",
+          "typingStyle": "strong"
+        },
+        {
+          "command": "type",
+          "args": [
+            "t"
+          ],
+          "expectedSource": "**t**",
+          "selection": {
+            "anchor": [
+              0,
+              1
+            ],
+            "head": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "command": "type",
+          "args": [
+            "w"
+          ],
+          "expectedSource": "**tw**",
+          "selection": {
+            "anchor": [
+              0,
+              2
+            ],
+            "head": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "command": "type",
+          "args": [
+            "o"
+          ],
+          "expectedSource": "**two**",
+          "selection": {
+            "anchor": [
+              0,
+              3
+            ],
+            "head": [
+              0,
+              3
+            ]
+          }
+        },
+        {
+          "command": "type",
+          "args": [
+            " "
+          ],
+          "expectedSource": "**two** ",
+          "selection": {
+            "anchor": [
+              0,
+              4
+            ],
+            "head": [
+              0,
+              4
+            ]
+          }
+        },
+        {
+          "command": "type",
+          "args": [
+            "w"
+          ],
+          "expectedSource": "**two w**",
+          "selection": {
+            "anchor": [
+              0,
+              5
+            ],
+            "head": [
+              0,
+              5
+            ]
+          }
+        },
+        {
+          "command": "type",
+          "args": [
+            "o"
+          ],
+          "expectedSource": "**two wo**",
+          "selection": {
+            "anchor": [
+              0,
+              6
+            ],
+            "head": [
+              0,
+              6
+            ]
+          }
+        },
+        {
+          "command": "type",
+          "args": [
+            "r"
+          ],
+          "expectedSource": "**two wor**",
+          "selection": {
+            "anchor": [
+              0,
+              7
+            ],
+            "head": [
+              0,
+              7
+            ]
+          }
+        },
+        {
+          "command": "type",
+          "args": [
+            "d"
+          ],
+          "expectedSource": "**two word**",
+          "selection": {
+            "anchor": [
+              0,
+              8
+            ],
+            "head": [
+              0,
+              8
+            ]
+          }
+        },
+        {
+          "command": "type",
+          "args": [
+            "s"
+          ],
+          "expectedSource": "**two words**",
+          "selection": {
+            "anchor": [
+              0,
+              9
+            ],
+            "head": [
+              0,
+              9
+            ]
+          }
+        },
+        {
+          "command": "select",
+          "args": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              9
+            ]
+          ],
+          "expectedSource": "**two words**"
+        },
+        {
+          "command": "style",
+          "args": [
+            "strong"
+          ],
+          "expectedSource": "two words"
+        }
+      ]
+    },
+    {
+      "id": "W100-S2-select-bold-phrase",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "two words"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            0
+          ],
+          "head": [
+            0,
+            9
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "style",
+          "args": [
+            "strong"
+          ],
+          "expectedSource": "**two words**"
+        }
+      ]
+    },
+    {
+      "id": "W101-S3-backspace-bullet",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Up\r\n- Down\rEnd"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            0
+          ],
+          "head": [
+            1,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "Up\r\nDown\rEnd",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "paragraph"
+          }
+        },
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "UpDown\rEnd",
+          "selection": {
+            "anchor": [
+              0,
+              2
+            ],
+            "head": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "command": "undo",
+          "args": [],
+          "expectedSource": "Up\r\nDown\rEnd",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W102-S3-backspace-number",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Up\r\n007. Down\rEnd"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            0
+          ],
+          "head": [
+            1,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "Up\r\nDown\rEnd",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "paragraph"
+          }
+        },
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "UpDown\rEnd",
+          "selection": {
+            "anchor": [
+              0,
+              2
+            ],
+            "head": [
+              0,
+              2
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W103-S3-backspace-quote",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Up\r\n> Down\rEnd"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            0
+          ],
+          "head": [
+            1,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "Up\r\nDown\rEnd",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "paragraph"
+          }
+        },
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "UpDown\rEnd",
+          "selection": {
+            "anchor": [
+              0,
+              2
+            ],
+            "head": [
+              0,
+              2
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W104-S3-delete-forward",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Up\r\n> Down\rEnd"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            2
+          ],
+          "head": [
+            0,
+            2
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "deleteForward",
+          "args": [],
+          "expectedSource": "UpDown\rEnd",
+          "selection": {
+            "anchor": [
+              0,
+              2
+            ],
+            "head": [
+              0,
+              2
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W105-N3-marker-across-runs",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "X#"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            2
+          ],
+          "head": [
+            0,
+            2
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "style",
+          "args": [
+            "strong"
+          ],
+          "expectedSource": "X#",
+          "typingStyle": "strong"
+        },
+        {
+          "command": "type",
+          "args": [
+            " word"
+          ],
+          "expectedSource": "X# **word**"
+        },
+        {
+          "command": "select",
+          "args": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              1
+            ]
+          ],
+          "expectedSource": "X# **word**"
+        },
+        {
+          "command": "nativeDeleteSelection",
+          "args": [],
+          "expectedSource": "\\# **word**",
+          "selection": {
+            "anchor": [
+              0,
+              0
+            ],
+            "head": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W106-N4-move-right",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "red blue green"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            0
+          ],
+          "head": [
+            0,
+            4
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "dragSelection",
+          "args": [
+            [
+              0,
+              9
+            ]
+          ],
+          "expectedSource": "blue red green",
+          "selection": {
+            "anchor": [
+              0,
+              9
+            ],
+            "head": [
+              0,
+              9
+            ]
+          }
+        },
+        {
+          "command": "undo",
+          "args": [],
+          "expectedSource": "red blue green",
+          "selection": {
+            "anchor": [
+              0,
+              0
+            ],
+            "head": [
+              0,
+              4
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W107-N4-move-left-across-lines",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "AB\r\ncd\r\nef\r\nZ"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            1
+          ],
+          "head": [
+            2,
+            1
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "dragSelection",
+          "args": [
+            [
+              0,
+              1
+            ]
+          ],
+          "expectedSource": "Ad\r\neB\r\ncf\r\nZ",
+          "selection": {
+            "anchor": [
+              1,
+              1
+            ],
+            "head": [
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W108-N4-inside-selection",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "red blue green"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            4
+          ],
+          "head": [
+            0,
+            8
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "dragSelection",
+          "args": [
+            [
+              0,
+              6
+            ]
+          ],
+          "expectedSource": "red blue green",
+          "selection": {
+            "anchor": [
+              0,
+              4
+            ],
+            "head": [
+              0,
+              8
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W109-S3-native-join-ending",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Up\r\nDown\rEnd"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            0
+          ],
+          "head": [
+            1,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "nativeJoin",
+          "args": [
+            1
+          ],
+          "expectedSource": "UpDown\rEnd"
+        }
+      ]
+    },
+    {
+      "id": "W110-NK-final-line-fallback",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "First\r\nLast"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            4
+          ],
+          "head": [
+            1,
+            4
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "enter",
+          "args": [],
+          "expectedSource": "First\r\nLast\r\n\r\n",
+          "selection": {
+            "anchor": [
+              3,
+              0
+            ],
+            "head": [
+              3,
+              0
+            ]
+          }
+        },
+        {
+          "command": "type",
+          "args": [
+            "New"
+          ],
+          "expectedSource": "First\r\nLast\r\n\r\nNew",
+          "selection": {
+            "anchor": [
+              3,
+              3
+            ],
+            "head": [
+              3,
+              3
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W111-N4-bookmark-beside-move",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "red blue green"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            4
+          ],
+          "head": [
+            0,
+            8
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "remember",
+          "args": [],
+          "expectedSource": "red blue green"
+        },
+        {
+          "command": "select",
+          "args": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "expectedSource": "red blue green"
+        },
+        {
+          "command": "dragSelection",
+          "args": [
+            [
+              0,
+              9
+            ]
+          ],
+          "expectedSource": "blue red green",
+          "selection": {
+            "anchor": [
+              0,
+              9
+            ],
+            "head": [
+              0,
+              9
+            ]
+          }
+        },
+        {
+          "command": "restore",
+          "args": [],
+          "expectedSource": "blue red green",
+          "restored": true,
+          "selection": {
+            "anchor": [
+              0,
+              0
+            ],
+            "head": [
+              0,
+              4
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W112-F1-final-enter-CRLF",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "A\r\nNorthSouth"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            5
+          ],
+          "head": [
+            1,
+            5
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "enter",
+          "args": [],
+          "expectedSource": "A\r\nNorth\r\n\r\nSouth",
+          "selection": {
+            "anchor": [
+              3,
+              0
+            ],
+            "head": [
+              3,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W113-F1-final-paste-CRLF",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "A\r\nxy"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            1
+          ],
+          "head": [
+            1,
+            1
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "paste",
+          "args": [
+            {
+              "text/plain": "one\ntwo\rthree"
+            }
+          ],
+          "expectedSource": "A\r\nxone\r\ntwo\r\nthreey",
+          "selection": {
+            "anchor": [
+              3,
+              5
+            ],
+            "head": [
+              3,
+              5
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W114-F2-backspace-heading",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Above\r\n\r## **Keep**\\!\nAfter"
+        },
+        "selection": {
+          "anchor": [
+            2,
+            0
+          ],
+          "head": [
+            2,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "Above\r\n## **Keep**\\!\nAfter",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "heading",
+            "level": 2
+          },
+          "retainedNodes": [
+            [
+              2,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W115-F2-backspace-bullet",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Above\r\n\r- **Keep**\\!\nAfter"
+        },
+        "selection": {
+          "anchor": [
+            2,
+            0
+          ],
+          "head": [
+            2,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "Above\r\n- **Keep**\\!\nAfter",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "bullet_line"
+          },
+          "retainedNodes": [
+            [
+              2,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W116-F2-backspace-number",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Above\r\n\r007. **Keep**\\!\nAfter"
+        },
+        "selection": {
+          "anchor": [
+            2,
+            0
+          ],
+          "head": [
+            2,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "Above\r\n007. **Keep**\\!\nAfter",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "number_line",
+            "digits": "007"
+          },
+          "retainedNodes": [
+            [
+              2,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W117-F2-backspace-quote",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Above\r\n\r> **Keep**\\!\nAfter"
+        },
+        "selection": {
+          "anchor": [
+            2,
+            0
+          ],
+          "head": [
+            2,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "Above\r\n> **Keep**\\!\nAfter",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "quote_line"
+          },
+          "retainedNodes": [
+            [
+              2,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W118-F2-delete-heading",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Above\r\n\r## **Keep**\\!\nAfter"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            0
+          ],
+          "head": [
+            1,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "deleteForward",
+          "args": [],
+          "expectedSource": "Above\r\n## **Keep**\\!\nAfter",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "heading",
+            "level": 2
+          },
+          "retainedNodes": [
+            [
+              2,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W119-F2-delete-bullet",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Above\r\n\r- **Keep**\\!\nAfter"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            0
+          ],
+          "head": [
+            1,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "deleteForward",
+          "args": [],
+          "expectedSource": "Above\r\n- **Keep**\\!\nAfter",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "bullet_line"
+          },
+          "retainedNodes": [
+            [
+              2,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W120-F2-delete-number",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Above\r\n\r007. **Keep**\\!\nAfter"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            0
+          ],
+          "head": [
+            1,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "deleteForward",
+          "args": [],
+          "expectedSource": "Above\r\n007. **Keep**\\!\nAfter",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "number_line",
+            "digits": "007"
+          },
+          "retainedNodes": [
+            [
+              2,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W121-F2-delete-quote",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "Above\r\n\r> **Keep**\\!\nAfter"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            0
+          ],
+          "head": [
+            1,
+            0
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "deleteForward",
+          "args": [],
+          "expectedSource": "Above\r\n> **Keep**\\!\nAfter",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          },
+          "caretBlock": {
+            "type": "quote_line"
+          },
+          "retainedNodes": [
+            [
+              2,
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W122-F4-immediate-backspace",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "First\r\nNorth\\!South"
+        },
+        "selection": {
+          "anchor": [
+            1,
+            6
+          ],
+          "head": [
+            1,
+            6
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "enter",
+          "args": [],
+          "expectedSource": "First\r\nNorth!\r\n\r\nSouth",
+          "selection": {
+            "anchor": [
+              3,
+              0
+            ],
+            "head": [
+              3,
+              0
+            ]
+          }
+        },
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "First\r\nNorth\\!South",
+          "selection": {
+            "anchor": [
+              1,
+              6
+            ],
+            "head": [
+              1,
+              6
+            ]
+          }
+        },
+        {
+          "command": "undo",
+          "args": [],
+          "expectedSource": "First\r\nNorth!\r\n\r\nSouth",
+          "selection": {
+            "anchor": [
+              3,
+              0
+            ],
+            "head": [
+              3,
+              0
+            ]
+          }
+        },
+        {
+          "command": "redo",
+          "args": [],
+          "expectedSource": "First\r\nNorth\\!South",
+          "selection": {
+            "anchor": [
+              1,
+              6
+            ],
+            "head": [
+              1,
+              6
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W123-F4-moved-caret",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "NorthSouth"
+        },
+        "selection": {
+          "anchor": [
+            0,
+            5
+          ],
+          "head": [
+            0,
+            5
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "enter",
+          "args": [],
+          "expectedSource": "North\n\nSouth",
+          "selection": {
+            "anchor": [
+              2,
+              0
+            ],
+            "head": [
+              2,
+              0
+            ]
+          }
+        },
+        {
+          "command": "select",
+          "args": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "expectedSource": "North\n\nSouth",
+          "selection": {
+            "anchor": [
+              0,
+              0
+            ],
+            "head": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "command": "select",
+          "args": [
+            [
+              2,
+              0
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "expectedSource": "North\n\nSouth",
+          "selection": {
+            "anchor": [
+              2,
+              0
+            ],
+            "head": [
+              2,
+              0
+            ]
+          }
+        },
+        {
+          "command": "backspace",
+          "args": [],
+          "expectedSource": "North\nSouth",
+          "selection": {
+            "anchor": [
+              1,
+              0
+            ],
+            "head": [
+              1,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "W124-F1-mixed-final-break",
+      "state": {
+        "version": {
+          "grammar": "simple Markdown 1",
+          "content": "First\nMiddle\rLast"
+        },
+        "selection": {
+          "anchor": [
+            2,
+            4
+          ],
+          "head": [
+            2,
+            4
+          ]
+        },
+        "decisions": []
+      },
+      "actions": [
+        {
+          "command": "paste",
+          "args": [
+            {
+              "text/plain": "A\nB"
+            }
+          ],
+          "expectedSource": "First\nMiddle\rLastA\rB",
+          "selection": {
+            "anchor": [
+              3,
+              1
+            ],
+            "head": [
+              3,
+              1
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "reader": [
+    {
+      "id": "L042-Fable-S3-unclosed-address",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "[Map](https://example.org"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "literal_span",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "[Map](https://example.org"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "[Map](https://example.org",
+      "expectedLineSlices": [
+        {
+          "source": "[Map](https://example.org",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "L043-Fable-S3-footnote-in-heading",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "# Title[^1]"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 1
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Title"
+              },
+              {
+                "type": "literal_span",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "[^1]"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "# Title[^1]",
+      "expectedLineSlices": [
+        {
+          "source": "# Title[^1]",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "L044-Fable-S3-interior-bars",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "a | b | c\na | b"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "literal_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "a | b | c"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "a | b"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "a | b | c\na | b",
+      "expectedLineSlices": [
+        {
+          "source": "a | b | c",
+          "ending": "\n"
+        },
+        {
+          "source": "a | b",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "L045-Fable-S3-escaped-tag",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "\\<b>"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "\\<b>"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "\\<b>",
+      "expectedLineSlices": [
+        {
+          "source": "\\<b>",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "L046-Fable-S3-final-CR",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "Last\r"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Last"
+              }
+            ]
+          },
+          {
+            "type": "empty_line"
+          }
+        ]
+      },
+      "expectedSource": "Last\r",
+      "expectedLineSlices": [
+        {
+          "source": "Last",
+          "ending": "\r"
+        },
+        {
+          "source": "",
+          "ending": ""
+        }
+      ]
+    }
+  ]
+}

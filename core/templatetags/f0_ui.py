@@ -26,6 +26,15 @@ def care_reply_needs_intro(context):
     return "CARE" not in context.render_context.dicts[1].get(_GLOSSARY_SEEN, ())
 
 
+@register.simple_tag
+def pop_out_icon():
+    return format_html(
+        '<svg class="pop-out-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        '<path d="{}"/></svg>',
+        "M10 5H4v15h15v-6M14 3h7v7M21 3 11 13",
+    )
+
+
 class GlossaryTermNode(template.Node):
     def __init__(self, entry):
         self.entry = entry
@@ -42,11 +51,10 @@ class GlossaryTermNode(template.Node):
             '<span class="glossary-use">'
             '<a class="glossary-link" href="{}#{}" target="_blank" rel="noopener" '
             'aria-label="{} — {}. Opens the INTEVIA Glossary in a new tab.">'
-            '{}<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
-            '<path d="M10 5H4v15h15v-6M14 3h7v7M21 3 11 13"/></svg></a>'
+            '{}{}</a>'
             '<span class="glossary-tip" aria-hidden="true" hidden>{}</span></span>',
             reverse("glossary"), entry.anchor, entry.term, entry.expansion,
-            entry.term, entry.expansion,
+            entry.term, pop_out_icon(), entry.expansion,
         )
 
 

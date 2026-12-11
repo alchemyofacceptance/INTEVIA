@@ -1,0 +1,1671 @@
+{
+  "format": "P2D4 line reader / P2D6 unchanged-source pairs v1",
+  "pairs": [
+    {
+      "id": "E01",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "# Before you begin"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 1
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Before you begin"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "# Before you begin",
+      "expectedLineSlices": [
+        {
+          "source": "# Before you begin",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E02",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "## Gather the evidence"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 2
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Gather the evidence"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "## Gather the evidence",
+      "expectedLineSlices": [
+        {
+          "source": "## Gather the evidence",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E03",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "### Observations"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 3
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Observations"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "### Observations",
+      "expectedLineSlices": [
+        {
+          "source": "### Observations",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E04",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "#### Water"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 4
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Water"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "#### Water",
+      "expectedLineSlices": [
+        {
+          "source": "#### Water",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E05",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "##### Depth"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 5
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Depth"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "##### Depth",
+      "expectedLineSlices": [
+        {
+          "source": "##### Depth",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E06",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "###### Morning readings"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 6
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Morning readings"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "###### Morning readings",
+      "expectedLineSlices": [
+        {
+          "source": "###### Morning readings",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E07",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "####### Still text\n#Still text"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "####### Still text"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "#Still text"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "####### Still text\n#Still text",
+      "expectedLineSlices": [
+        {
+          "source": "####### Still text",
+          "ending": "\n"
+        },
+        {
+          "source": "#Still text",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E12",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "3. Look\n4. Record"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "number_line",
+            "attrs": {
+              "digits": "3"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Look"
+              }
+            ]
+          },
+          {
+            "type": "number_line",
+            "attrs": {
+              "digits": "4"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Record"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "3. Look\n4. Record",
+      "expectedLineSlices": [
+        {
+          "source": "3. Look",
+          "ending": "\n"
+        },
+        {
+          "source": "4. Record",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E13",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "007. Walk\n12. Stop\n12. Check"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "number_line",
+            "attrs": {
+              "digits": "007"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Walk"
+              }
+            ]
+          },
+          {
+            "type": "number_line",
+            "attrs": {
+              "digits": "12"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Stop"
+              }
+            ]
+          },
+          {
+            "type": "number_line",
+            "attrs": {
+              "digits": "12"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Check"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "007. Walk\n12. Stop\n12. Check",
+      "expectedLineSlices": [
+        {
+          "source": "007. Walk",
+          "ending": "\n"
+        },
+        {
+          "source": "12. Stop",
+          "ending": "\n"
+        },
+        {
+          "source": "12. Check",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E14",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "- Map\n- **Compass**"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "bullet_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "Map"
+              }
+            ]
+          },
+          {
+            "type": "bullet_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "**Compass**"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "- Map\n- **Compass**",
+      "expectedLineSlices": [
+        {
+          "source": "- Map",
+          "ending": "\n"
+        },
+        {
+          "source": "- **Compass**",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E15",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "- Read\n3. Discuss\n> What changed?"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "bullet_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "Read"
+              }
+            ]
+          },
+          {
+            "type": "number_line",
+            "attrs": {
+              "digits": "3"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Discuss"
+              }
+            ]
+          },
+          {
+            "type": "quote_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "What changed?"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "- Read\n3. Discuss\n> What changed?",
+      "expectedLineSlices": [
+        {
+          "source": "- Read",
+          "ending": "\n"
+        },
+        {
+          "source": "3. Discuss",
+          "ending": "\n"
+        },
+        {
+          "source": "> What changed?",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E16",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "> Listen.\n> Then **ask**."
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "quote_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "Listen."
+              }
+            ]
+          },
+          {
+            "type": "quote_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "Then **ask**."
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "> Listen.\n> Then **ask**.",
+      "expectedLineSlices": [
+        {
+          "source": "> Listen.",
+          "ending": "\n"
+        },
+        {
+          "source": "> Then **ask**.",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E17",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "North bank\nSouth bank"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "North bank"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "South bank"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "North bank\nSouth bank",
+      "expectedLineSlices": [
+        {
+          "source": "North bank",
+          "ending": "\n"
+        },
+        {
+          "source": "South bank",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E18",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "A\r\nB\r\n\r\nC\rD"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "A"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "B"
+              }
+            ]
+          },
+          {
+            "type": "empty_line"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "C"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "D"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "A\r\nB\r\n\r\nC\rD",
+      "expectedLineSlices": [
+        {
+          "source": "A",
+          "ending": "\r\n"
+        },
+        {
+          "source": "B",
+          "ending": "\r\n"
+        },
+        {
+          "source": "",
+          "ending": "\r\n"
+        },
+        {
+          "source": "C",
+          "ending": "\r"
+        },
+        {
+          "source": "D",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E19",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "Keep  two\tspaces\n"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Keep  two\tspaces"
+              }
+            ]
+          },
+          {
+            "type": "empty_line"
+          }
+        ]
+      },
+      "expectedSource": "Keep  two\tspaces\n",
+      "expectedLineSlices": [
+        {
+          "source": "Keep  two\tspaces",
+          "ending": "\n"
+        },
+        {
+          "source": "",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E20",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "A note[^3] stays here."
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "A note"
+              },
+              {
+                "type": "literal_span",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "[^3]"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " stays here."
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "A note[^3] stays here.",
+      "expectedLineSlices": [
+        {
+          "source": "A note[^3] stays here.",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E21",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "| **Day** | [Map](https://example.org/) |"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "literal_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "| **Day** | [Map](https://example.org/) |"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "| **Day** | [Map](https://example.org/) |",
+      "expectedLineSlices": [
+        {
+          "source": "| **Day** | [Map](https://example.org/) |",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E22",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "See ![Map](https://example.org/map.png) here."
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "See "
+              },
+              {
+                "type": "literal_span",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "![Map](https://example.org/map.png)"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " here."
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "See ![Map](https://example.org/map.png) here.",
+      "expectedLineSlices": [
+        {
+          "source": "See ![Map](https://example.org/map.png) here.",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E23",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "\\# A heading\n\\*word*\n\\[Map](https://example.org/)\n# \\[draft\\] **Title**\n- \\* **Check**"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "\\# A heading"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "\\*word*"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "\\[Map](https://example.org/)"
+              }
+            ]
+          },
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 1
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "\\[draft\\] **Title**"
+              }
+            ]
+          },
+          {
+            "type": "bullet_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "\\* **Check**"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "\\# A heading\n\\*word*\n\\[Map](https://example.org/)\n# \\[draft\\] **Title**\n- \\* **Check**",
+      "expectedLineSlices": [
+        {
+          "source": "\\# A heading",
+          "ending": "\n"
+        },
+        {
+          "source": "\\*word*",
+          "ending": "\n"
+        },
+        {
+          "source": "\\[Map](https://example.org/)",
+          "ending": "\n"
+        },
+        {
+          "source": "# \\[draft\\] **Title**",
+          "ending": "\n"
+        },
+        {
+          "source": "- \\* **Check**",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E24",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "<script>alert(\"X\")</script>"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "literal_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "<script>alert(\"X\")</script>"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "<script>alert(\"X\")</script>",
+      "expectedLineSlices": [
+        {
+          "source": "<script>alert(\"X\")</script>",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E44",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "[^3](https://example.org/)"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "literal_span",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "[^3](https://example.org/)"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "[^3](https://example.org/)",
+      "expectedLineSlices": [
+        {
+          "source": "[^3](https://example.org/)",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E46",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "<b>[Visit](https://example.org/)</b>"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "literal_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "<b>[Visit](https://example.org/)</b>"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "<b>[Visit](https://example.org/)</b>",
+      "expectedLineSlices": [
+        {
+          "source": "<b>[Visit](https://example.org/)</b>",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E51",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "﻿# Start"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 1
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Start"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "﻿# Start",
+      "expectedLineSlices": [
+        {
+          "source": "﻿# Start",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E52",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "Keep **this** [and *that*"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Keep **this** "
+              },
+              {
+                "type": "literal_span",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "[and *that*"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "Keep **this** [and *that*",
+      "expectedLineSlices": [
+        {
+          "source": "Keep **this** [and *that*",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E57",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "![A [map](https://example.org/)](https://example.org/file)"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "literal_span",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "![A [map](https://example.org/)](https://example.org/file)"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "![A [map](https://example.org/)](https://example.org/file)",
+      "expectedLineSlices": [
+        {
+          "source": "![A [map](https://example.org/)](https://example.org/file)",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "E58",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "One\n\n\nTwo"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "One"
+              }
+            ]
+          },
+          {
+            "type": "empty_line"
+          },
+          {
+            "type": "empty_line"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Two"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "One\n\n\nTwo",
+      "expectedLineSlices": [
+        {
+          "source": "One",
+          "ending": "\n"
+        },
+        {
+          "source": "",
+          "ending": "\n"
+        },
+        {
+          "source": "",
+          "ending": "\n"
+        },
+        {
+          "source": "Two",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "empty-source",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": ""
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "empty_line"
+          }
+        ]
+      },
+      "expectedSource": "",
+      "expectedLineSlices": [
+        {
+          "source": "",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "BOM-only",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "﻿"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "empty_line"
+          }
+        ]
+      },
+      "expectedSource": "﻿",
+      "expectedLineSlices": [
+        {
+          "source": "﻿",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "BOM-inside",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "first\n﻿# second"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "first"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "﻿# second"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "first\n﻿# second",
+      "expectedLineSlices": [
+        {
+          "source": "first",
+          "ending": "\n"
+        },
+        {
+          "source": "﻿# second",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "BOM-twice",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "﻿﻿# literal"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "﻿# literal"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "﻿﻿# literal",
+      "expectedLineSlices": [
+        {
+          "source": "﻿﻿# literal",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "edge-and-extra-breaks",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "\r\n\rline\n\n"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "empty_line"
+          },
+          {
+            "type": "empty_line"
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "line"
+              }
+            ]
+          },
+          {
+            "type": "empty_line"
+          },
+          {
+            "type": "empty_line"
+          }
+        ]
+      },
+      "expectedSource": "\r\n\rline\n\n",
+      "expectedLineSlices": [
+        {
+          "source": "",
+          "ending": "\r\n"
+        },
+        {
+          "source": "",
+          "ending": "\r"
+        },
+        {
+          "source": "line",
+          "ending": "\n"
+        },
+        {
+          "source": "",
+          "ending": "\n"
+        },
+        {
+          "source": "",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "breaks-only",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "\n\r\n"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "empty_line"
+          },
+          {
+            "type": "empty_line"
+          },
+          {
+            "type": "empty_line"
+          }
+        ]
+      },
+      "expectedSource": "\n\r\n",
+      "expectedLineSlices": [
+        {
+          "source": "",
+          "ending": "\n"
+        },
+        {
+          "source": "",
+          "ending": "\r\n"
+        },
+        {
+          "source": "",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "space-only-and-tab-only",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": " \t \r\t\n  end  "
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": " \t "
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "\t"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "  end  "
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": " \t \r\t\n  end  ",
+      "expectedLineSlices": [
+        {
+          "source": " \t ",
+          "ending": "\r"
+        },
+        {
+          "source": "\t",
+          "ending": "\n"
+        },
+        {
+          "source": "  end  ",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "marker-without-words",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "# \n-  \n> \t\r000.  "
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "# "
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "-  "
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "> \t"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "000.  "
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "# \n-  \n> \t\r000.  ",
+      "expectedLineSlices": [
+        {
+          "source": "# ",
+          "ending": "\n"
+        },
+        {
+          "source": "-  ",
+          "ending": "\n"
+        },
+        {
+          "source": "> \t",
+          "ending": "\r"
+        },
+        {
+          "source": "000.  ",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "ASCII-numbers",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "000900719925474099312345. exact\r１. wide digit\n2\\. plain"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "number_line",
+            "attrs": {
+              "digits": "000900719925474099312345"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "exact"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "１. wide digit"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "2\\. plain"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "000900719925474099312345. exact\r１. wide digit\n2\\. plain",
+      "expectedLineSlices": [
+        {
+          "source": "000900719925474099312345. exact",
+          "ending": "\r"
+        },
+        {
+          "source": "１. wide digit",
+          "ending": "\n"
+        },
+        {
+          "source": "2\\. plain",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "Unicode-and-internal-break-characters",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "café ☀️ 🦉 x y"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "café ☀️ 🦉 x y"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "café ☀️ 🦉 x y",
+      "expectedLineSlices": [
+        {
+          "source": "café ☀️ 🦉 x y",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "only-one-marker-space",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "#  \tH\n00.   N\n>   Q\n- \tB"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 1
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": " \tH"
+              }
+            ]
+          },
+          {
+            "type": "number_line",
+            "attrs": {
+              "digits": "00"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "  N"
+              }
+            ]
+          },
+          {
+            "type": "quote_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "  Q"
+              }
+            ]
+          },
+          {
+            "type": "bullet_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "\tB"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "#  \tH\n00.   N\n>   Q\n- \tB",
+      "expectedLineSlices": [
+        {
+          "source": "#  \tH",
+          "ending": "\n"
+        },
+        {
+          "source": "00.   N",
+          "ending": "\n"
+        },
+        {
+          "source": ">   Q",
+          "ending": "\n"
+        },
+        {
+          "source": "- \tB",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "pipe-before-heading",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "# | col |"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "literal_line",
+            "content": [
+              {
+                "type": "text",
+                "text": "# | col |"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "# | col |",
+      "expectedLineSlices": [
+        {
+          "source": "# | col |",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "escaped-pipes-in-heading",
+      "version": {
+        "grammar": "simple Markdown 1",
+        "content": "# \\| col \\|"
+      },
+      "expectedMode": "visual",
+      "expectedTree": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "level": 1
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "\\| col \\|"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedSource": "# \\| col \\|",
+      "expectedLineSlices": [
+        {
+          "source": "# \\| col \\|",
+          "ending": ""
+        }
+      ]
+    },
+    {
+      "id": "unsupported-stored-grammar",
+      "version": {
+        "grammar": "other grammar",
+        "content": "﻿#  Same\r\n\t"
+      },
+      "expectedMode": "plain",
+      "expectedTree": null,
+      "expectedSource": "﻿#  Same\r\n\t"
+    },
+    {
+      "id": "missing-stored-grammar",
+      "version": {
+        "grammar": null,
+        "content": "007. literal"
+      },
+      "expectedMode": "plain",
+      "expectedTree": null,
+      "expectedSource": "007. literal"
+    }
+  ]
+}

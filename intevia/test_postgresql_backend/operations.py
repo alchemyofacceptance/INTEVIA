@@ -69,6 +69,10 @@ S015_TRUNCATE_GUARDIANS = {
     "core_libauthorclaim": "s015_lib_no_truncate",
     "core_libreleasepermission": "s015_lib_no_truncate",
     "core_libpublicationfact": "s015_lib_no_truncate",
+    "core_librarydocument": "library_document_no_truncate",
+    "core_librarydocumentversion": "library_document_version_no_truncate",
+    "core_libdocumentauthorclaim": "s015_lib_document_claim_no_truncate",
+    "core_libdocumentpublicationfact": "s015_lib_document_fact_no_truncate",
     "core_organismlawbinding": "s015_l_no_truncate",
     "core_organismlawending": "s015_l_no_truncate",
     "core_lawact": "s015_l_no_truncate",
@@ -129,6 +133,8 @@ S015_TRUNCATE_GUARDIANS = {
 # Django's flush lists only model tables; these must be reset with them.
 # 0021: s015_transaction_register. 0022: part, content, resolution and severance ledger.
 S015_UNMODELLED_RESET_TABLES = (
+    "core_libdocumentauthorclaim",
+    "core_libdocumentpublicationfact",
     "core_c500guidance",
     "core_c500bundle",
     "core_c500edition",

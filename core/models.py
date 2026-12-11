@@ -1568,6 +1568,97 @@ class LibraryResourceVersion(models.Model):
         return f"{self.resource.resource_id}:v{self.version_number}"
 
 
+class _LibraryDocumentRecord(models.Model):
+    class Meta:
+        abstract = True
+
+    def save(self, *, force_insert=False, force_update=False, using=None, update_fields=None):
+        # A one-to-one primary key is populated even on the first insert.
+        if not self._state.adding or force_update or update_fields is not None:
+            raise ValidationError("This Library record cannot be changed.")
+        self.full_clean()
+        return super().save(force_insert=True, using=using)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("This Library record cannot be deleted.")
+
+
+class LibraryDocument(_LibraryDocumentRecord):
+    document_key = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
+    resource = models.OneToOneField(
+        LibraryResource, primary_key=True, on_delete=models.PROTECT, related_name="document",
+    )
+    organisation = models.ForeignKey(
+        "LivingOrganism", on_delete=models.PROTECT, related_name="library_documents",
+    )
+    owning_circle = models.ForeignKey(
+        "Circle", on_delete=models.PROTECT, related_name="library_documents", null=True, blank=True,
+    )
+
+    def clean(self):
+        if self.owning_circle_id is not None and self.organisation_id is not None:
+            if not Circle.objects.filter(pk=self.owning_circle_id, parent_organism_id=self.organisation_id).exists():
+                raise ValidationError({"owning_circle": "Choose a Circle in this organisation."})
+
+
+class LibraryDocumentVersion(_LibraryDocumentRecord):
+    version = models.OneToOneField(
+        LibraryResourceVersion, primary_key=True, on_delete=models.PROTECT, related_name="document_detail",
+    )
+    document = models.ForeignKey(
+        LibraryDocument, on_delete=models.PROTECT, related_name="details",
+    )
+    title = models.TextField()
+    grammar = models.CharField(max_length=64, default="simple Markdown 1", db_default="simple Markdown 1", editable=False)
+    author_credit = models.TextField()
+    source = models.TextField()
+    source_version = models.ForeignKey(
+        LibraryResourceVersion, on_delete=models.PROTECT, related_name="+", null=True, blank=True,
+    )
+    digest = models.CharField(max_length=64, editable=False, blank=True)
+
+    def compute_digest(self):
+        # PostgreSQL text cannot contain NUL. Empty optional keys cannot be integer keys.
+        version = self.version
+        home = self.document
+        parts = (
+            "library-document-v1", str(home.pk), str(home.organisation_id),
+            "" if home.owning_circle_id is None else str(home.owning_circle_id),
+            str(version.pk), str(version.version_number), str(version.created_by_id),
+            self.title, self.author_credit, self.source,
+            "" if self.source_version_id is None else str(self.source_version_id),
+            self.grammar, version.content,
+        )
+        return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
+
+    def clean(self):
+        missing = {
+            name: "Enter a value." for name in ("title", "author_credit", "source")
+            if not (getattr(self, name) or "").strip()
+        }
+        if missing:
+            raise ValidationError(missing)
+        if self.version_id is None or self.document_id is None:
+            return
+        try:
+            version, home = self.version, self.document
+        except (LibraryResourceVersion.DoesNotExist, LibraryDocument.DoesNotExist):
+            raise ValidationError("Choose a recorded document and version.") from None
+        if version.resource_id != home.resource_id:
+            raise ValidationError({"version": "Choose a version of this document."})
+        computed = self.compute_digest()
+        if self.digest and self.digest != computed:
+            raise ValidationError("The document or its details have changed.")
+        self.digest = computed
+
+
+class LibraryDocumentViewCount(models.Model):
+    document = models.OneToOneField(
+        LibraryDocument, primary_key=True, on_delete=models.PROTECT, related_name="view_count",
+    )
+    views = models.PositiveBigIntegerField(default=0, db_default=0)
+
+
 class LibraryResourceTransition(models.Model):
     resource = models.ForeignKey(
         LibraryResource,

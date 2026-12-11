@@ -581,7 +581,7 @@ details[open] + .office-adoption { margin-block-start:0; }
   color: var(--color-primary);
   text-decoration-line: underline;
 }
-.glossary-link > svg {
+svg.pop-out-icon {
   display: inline-block;
   width: 1em;
   height: 1em;
@@ -657,3 +657,14 @@ details[open] + .office-adoption { margin-block-start:0; }
 .record-crumb .phone-path > span:not(.sr-only) { display:inline-block }
 .short-label { display:inline-block; vertical-align:bottom }
 .circle-list > li > a > span:has(> .short-label) { min-inline-size:0 }
+
+.document-text { white-space:pre-wrap; overflow-wrap:anywhere }
+.document-text :is(h4,h5,h6) { color:var(--color-heading); font-weight:var(--weight); line-height:var(--heading-leading); margin-block:var(--space-md) var(--space-sm) }
+.document-text h4 { font-family:var(--font-heading); font-size:var(--text-lg) }
+.document-text h5 { font-family:var(--font-heading); font-size:var(--text-base) }
+.document-text h6 { font-family:var(--font-sans); font-size:var(--text-base) }
+.document-text h6.heading-six { color:var(--color-accent); font-size:var(--text-sm) }
+.document-text .stack { gap:var(--space-xs); margin-block:var(--space-sm) }
+.document-text .stack>li { text-indent:-1.5em; padding-inline-start:1.5em; min-inline-size:0 }
+.document-text blockquote { border-inline-start:var(--stripe) solid var(--color-line); margin-block:var(--space-md); padding-inline-start:var(--space-md) }
+.document-text a { unicode-bidi:isolate }

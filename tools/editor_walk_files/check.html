@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library editor walk</title><link rel="stylesheet" href="./engine/f0.css">
+<link rel="stylesheet" href="./engine/vendor/prosemirror/a7057feb7da8f2bc413baad5f9d408481026eca4cd4e2951e2d9c5dcbaeda986/prosemirror.css">
+<link rel="stylesheet" href="./walk.css"></head>
+<body><main>
+<h1>Library editor walk</h1>
+<p id="summary" role="status">Loading the local editor and fixtures…</p>
+<div class="controls"><button id="run" type="button" disabled>Run all</button>
+<button id="copy" type="button" disabled>Copy full result</button></div>
+<textarea id="copyText" aria-label="Full result for manual copying" hidden readonly></textarea>
+<details><summary>Results by case</summary><ol id="results"></ol></details>
+<h2>Walk one case</h2>
+<fieldset id="manual" disabled><legend>Case and source</legend>
+<label>Case <select id="cases"></select></label>
+<label>Stored source (JSON string)<textarea id="stored" rows="3" spellcheck="false"></textarea></label>
+<div class="controls"><button id="open" type="button">Open stored text</button>
+<button id="step" type="button">Run next action</button>
+<button id="bold" type="button">Bold</button></div>
+<p id="action" role="status"></p>
+<div class="panes"><section><h3>Editor</h3><div id="editor"></div></section>
+<section><h3>Published display</h3><div id="preview" inert></div></section></div>
+<label>Compare with <select id="expected"></select></label>
+<button id="capture" type="button">Capture export and render</button>
+<p id="compare" role="status"></p>
+<details open><summary>Captured and expected bytes</summary><pre id="export"></pre></details>
+<details><summary>Server HTML comparison</summary><pre id="html"></pre></details></fieldset>
+<p id="error" role="alert"></p><input type="hidden" id="csrf" value="{{csrf}}">
+<script type="module" src="./run.js"></script></main></body></html>
