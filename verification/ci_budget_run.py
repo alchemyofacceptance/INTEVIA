@@ -7,7 +7,7 @@ from pathlib import Path
 
 from verification.ci_budget import BudgetError, _require, _unique
 
-KIT = "VC_ME_BOX_TEST_KIT_v1_6"
+KIT = "VC_ME_BOX_TEST_KIT_v1_7"
 
 
 def _file(path, expected):

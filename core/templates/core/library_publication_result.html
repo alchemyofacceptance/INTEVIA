@@ -1,0 +1,35 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ heading }} | Library | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' library_org as home %}
+{% url 'organisation_library' library_org as library %}
+{% record_breadcrumb heading organisation_short_label home "Library" library %}
+<h1 class="record-heading page-title">{{ heading }}</h1>
+{% if preview %}
+<div class="notice success">
+  <p><strong>Document published.</strong></p>
+  <p>{% if preview.audience == "Public" %}Anyone can now read it.{% else %}Members of {{ organisation_name }} can now read it.{% endif %}</p>
+</div>
+{% else %}
+<div class="notice refusal" role="alert">
+  <p><strong>We couldn't publish this document.</strong></p>
+  {% if stale %}
+    <p>The version changed while you were reviewing it.</p>
+    <p>Your approval was not applied.</p>
+    <p>Read the current version before deciding.</p>
+  {% else %}
+    <p>{{ refusal.cause }}</p>
+    <p>{{ refusal.next_step }}</p>
+  {% endif %}
+</div>
+{% endif %}
+<div class="button-row library-actions">
+  {% if preview %}
+    <a class="button primary" href="{% url 'library_document_version' preview.document_key publication_number %}">Open the document</a>
+  {% else %}
+    <a class="button primary" href="{{ review_url }}">Review document</a>
+  {% endif %}
+  <a class="button secondary" href="{{ library }}">Back to Library</a>
+</div>
+{% endblock %}

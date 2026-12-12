@@ -1,19 +1,24 @@
-"""Witness exact Library document publication, sole authorship and permanent homes."""
+"""Witness exact Library document publication, publisher declarations and permanent homes."""
 
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from django.db import DatabaseError, connection, transaction
-from django.test import TransactionTestCase
+from django.test import Client, TransactionTestCase, override_settings
+from django.urls import reverse
 
 from core import models
 from src.intevia.services import library_documents as docs
-from src.intevia.services import library_policy, root_genesis, root_publication
+from src.intevia.services import library_document_reads as reads
+from src.intevia.services import library_policy, root_continuity, root_genesis, root_publication
 from src.intevia.services.contribution_authority import ContributionAuthority
 from src.intevia.services.library_service import LibraryService
+from tests.test_f0_ui import Markup
+from tests.test_uc1_office_page import signed_in
 from tests import root_genesis_support, test_law_acts as laws, test_law_records as records
 
 
@@ -34,6 +39,11 @@ def _args(lo, actor):
 def _draft():
     return docs.Draft("Meeting notes", "The author", "Original notes",
                       "\ufeff  First line.\r\nSecond line.  \n", docs.AUTHOR_DECLARATION)
+
+
+def _shared_draft(*, root=False):
+    return replace(_draft(), author_credit="Jo Henley", source="The handbook, 2024",
+                   declaration_kind="SHARED", declaration=docs.sharing_declaration(root))
 
 
 def _add(args, prior=None):
@@ -90,16 +100,18 @@ def _fact(lo, actor, preview, instant, operation, step=None, *, digest=None, dec
           declaration, step, instant])
 
 
-def _raw_successor(home, actor, prior, number):
+def _raw_successor(home, actor, prior, number, *, credit="Writer", source="Original"):
     key = _sql("""
         INSERT INTO public.core_libraryresourceversion
           (resource_id,version_number,predecessor_id,created_by_id,content,created_at)
         VALUES (%s,%s,%s,%s,%s,public.intevia_clock_statement()) RETURNING id
     """, [home.pk, number, prior, actor.pk, "Correction"])[0][0]
     models.LibraryResource.objects.filter(pk=home.pk).update(current_version_id=key, state="draft")
-    return models.LibraryDocumentVersion.objects.create(
-        version_id=key, document=home, title="Correction", author_credit="Writer", source="Original",
-    )
+    detail = models.LibraryDocumentVersion(version_id=key, document=home, title="Correction",
+                                           author_credit=credit, source=source)
+    detail.digest = detail.compute_digest()
+    models.LibraryDocumentVersion.objects.bulk_create([detail])
+    return detail
 
 
 class DocumentPublicationTests(TransactionTestCase):
@@ -124,6 +136,26 @@ class DocumentPublicationTests(TransactionTestCase):
             yield
         self.assertEqual(caught.exception.code, code, "The refusal must identify the actual cause.")
         self.assertNotIn("CONTEXT:", str(caught.exception), "Database diagnostics must stay private.")
+
+    def _assert_crossed_sharing_words_refused(self, args):
+        valid = _shared_draft(root=args["root"])
+        wrong = docs.SHARING_DECLARATION if args["root"] else docs.PUBLIC_SHARING_DECLARATION
+        with self._refused("LIBRARY_DOCUMENT_AUTHOR_DECLARATION_REQUIRED"):
+            docs.document(**args, action="add", draft=replace(valid, declaration=wrong))
+
+        reached = []
+        def change_words(execute, sql, params, many, context):
+            if "INSERT INTO public.core_libdocumentauthorclaim" in sql:
+                reached.append(params[5])
+                params = list(params)
+                params[5] = wrong
+            return execute(sql, params, many, context)
+
+        before = models.LibraryDocument.objects.count()
+        with connection.execute_wrapper(change_words), self._refused("LIBRARY_DOCUMENT_AUTHOR_DECLARATION_REQUIRED"):
+            docs.document(**args, action="add", draft=valid)
+        self.assertEqual(reached, [valid.declaration], "The wrong words must reach PostgreSQL on the admitted route.")
+        self.assertEqual(models.LibraryDocument.objects.count(), before, "Refusing the claim must roll back the draft.")
 
     def _committed(self, lo, actor, preview, declaration=None):
         args = _args(lo, actor)
@@ -182,7 +214,8 @@ class DocumentPublicationTests(TransactionTestCase):
         args = _args(lo, actor)
         saved = _add(args)
         preview = docs.document(**args, action="preview", document_key=saved.document_key, version_id=saved.version_id)
-        self.assertEqual((preview, preview.draft, preview.audience), (saved, _draft(), "Members only"),
+        expected = replace(_draft(), author_credit=actor.display_name, source="My own work")
+        self.assertEqual((preview, preview.draft, preview.audience), (saved, expected, "Members only"),
                          "The persisted preview must keep the signature, whitespace and audience.")
         self._committed(lo, actor, preview)
 
@@ -196,6 +229,12 @@ class DocumentPublicationTests(TransactionTestCase):
         saved = _add(args)
         with self._refused("LIBRARY_DOCUMENT_ROOT_DECLARATION_REQUIRED"):
             _confirm(args, saved, uuid4())
+        self._assert_crossed_sharing_words_refused(args)
+        shared = docs.document(**args, action="add", draft=_shared_draft(root=True))
+        self.assertEqual(_sql("SELECT declaration FROM public.core_libdocumentauthorclaim WHERE version_id=%s",
+                              [shared.version_id]), [("I confirm I may share this exact version publicly.",)])
+        with self._refused("LIBRARY_DOCUMENT_ROOT_DECLARATION_REQUIRED"):
+            _confirm(args, shared, uuid4())
         declaration = root_publication.declare(
             credential=actor.credential, organism_uuid=root.organism_id, request_uuid=uuid4(),
             accept_declaration=True, access_posture="PRIVATE_DECLARING_ACTOR",
@@ -205,6 +244,25 @@ class DocumentPublicationTests(TransactionTestCase):
         with self._reject("LIBRARY_DOCUMENT_ROOT_DECLARATION_REQUIRED"):
             _fact(root, actor, preview, _now(), uuid4(), declaration=declaration.pk + 1)
         self._committed(root, actor, preview, declaration.pk)
+        public = docs.document(**args, action="preview", document_key=shared.document_key, version_id=shared.version_id)
+        self._committed(root, actor, public, declaration.pk)
+        visitor = reads.read_document(document_key=public.document_key, for_page=True)
+        self.assertEqual((visitor["audience"], visitor["shared_work"], visitor["added_by"]),
+                         ("Public", True, actor.display_name),
+                         "A visitor can read the Founder Steward's shared publication under the standing declaration.")
+        genesis = models.RootGenesis.objects.get(organism_uuid=root.organism_id)
+        confirmation = root_genesis_support.root_confirmation(root, genesis, "DEATH", root_genesis_support.continuity_person())
+        grant = root_genesis_support.external_continuity_inputs(root, confirmation, "LIBRARY", "Library publication only", None)
+        activation = root_continuity.activate(**grant)
+        moment = _now()
+        capacities = _sql("""
+            SELECT public.r_publication_capacity(%s,%s,'LIBRARY',%s,%s),
+                   public.lib_document_source(%s,%s,%s,%s)
+        """, [root.pk, genesis.nominee_id, moment, moment] * 2)
+        self.assertEqual(capacities, [("ACTIVATION:" + str(activation.request_uuid), None)],
+                         "A live succession grant cannot confer the Founder Steward's document exception.")
+        with self._refused("AUTHORITY"):
+            docs.document(**_args(root, genesis.nominee), action="add", draft=_shared_draft(root=True))
 
     def test_pair_at_commit(self):
         """U5-PUB-03. A lone step, either lone fact, split operations and early checks cannot commit."""
@@ -321,12 +379,12 @@ class DocumentPublicationTests(TransactionTestCase):
                 self.assertEqual(snapshot(), before, "A failed declaration must roll back every version change.")
 
     def test_author_only(self):
-        """U5-PUB-08. A second effective Coordinator may start a document but cannot correct another author's work."""
+        """U5-PUB-08. A second Coordinator can add a document but cannot correct one shared by the first."""
         from tests import test_c500_recovery as recovery
 
         board, successor = recovery.RecoveryBallotTests.board_and_coordinator(self)
         lo = board[0]
-        first = _add(_args(lo, lo.founder_identity))
+        first = docs.document(**_args(lo, lo.founder_identity), action="add", draft=_shared_draft())
         self._committed(lo, lo.founder_identity, first)
         other = _args(lo, successor)
         own = _add(other)
@@ -335,16 +393,16 @@ class DocumentPublicationTests(TransactionTestCase):
             detail = _raw_successor(home, successor, first.version_id, first.version_number + 1)
             _sql("""
                 INSERT INTO public.core_libdocumentauthorclaim
-                  (claim_uuid,version_id,author_id,actor_epoch,digest,declaration,authority_source,received_at)
-                VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,public.intevia_clock_statement())
+                  (claim_uuid,version_id,author_id,actor_epoch,digest,declaration,declaration_kind,authority_source,received_at)
+                VALUES (%s,%s,%s,%s,%s,%s,'SHARED',%s::jsonb,public.intevia_clock_statement())
             """, [uuid4(), detail.pk, successor.pk, successor.access_epoch, detail.digest,
-                  docs.AUTHOR_DECLARATION, own.authority])
+                  docs.SHARING_DECLARATION, own.authority])
             self.fail("A second office holder cannot claim the previous author's document by direct write.")
         self.assertNotEqual(own.actor_uuid, first.actor_uuid, "The control must use another authorised Coordinator.")
         with self.assertRaises(docs.DocumentRefused, msg="An office change cannot transfer authorship.") as caught:
             _add(other, first)
         self.assertEqual(caught.exception.code, "AUTHOR_ONLY", "The refusal must be about authorship, not office.")
-        self.assertIn("Only the author can publish a correction.", str(caught.exception),
+        self.assertIn("Only the member who added this document can publish a correction.", str(caught.exception),
                       "Explain who can publish a correction.")
         self.assertIn("You can publish a new document instead.", str(caught.exception),
                       "The new Coordinator needs the available alternative.")
@@ -368,10 +426,10 @@ class DocumentPublicationTests(TransactionTestCase):
                 detail = _raw_successor(home, actor, prior, number)
                 _sql("""
                     INSERT INTO public.core_libdocumentauthorclaim
-                      (claim_uuid,version_id,author_id,actor_epoch,digest,declaration,authority_source,received_at)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,public.intevia_clock_statement())
+                      (claim_uuid,version_id,author_id,actor_epoch,digest,declaration,declaration_kind,authority_source,received_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,'SHARED',%s::jsonb,public.intevia_clock_statement())
                 """, [uuid4(), detail.pk, actor.pk, actor.access_epoch, detail.digest,
-                      docs.AUTHOR_DECLARATION, first.authority])
+                      docs.SHARING_DECLARATION, first.authority])
                 self.fail("The database must reject the predecessor at the claim itself.")
         self.assertEqual(_add(args, first).version_number, first.version_number + 1,
                          "The original author must still be able to save the true next version.")
@@ -598,3 +656,222 @@ class DocumentPublicationTests(TransactionTestCase):
         self.assertEqual(unclaimed.exception.code, "MISSING_CLAIM", "Identify the missing declaration specifically.")
         self.assertIn("The saved version has no author declaration.", str(unclaimed.exception),
                       "The author must see why this version cannot be previewed.")
+
+    def test_declaration_and_shared_credit_guards(self):
+        """U5-PUB-18. Each exact declaration belongs to its recorded route and shared work needs credit and source."""
+        lo, actor = laws.ordinary_birth()
+        args = _args(lo, actor)
+        self._assert_crossed_sharing_words_refused(args)
+        first = docs.document(**args, action="add", draft=_shared_draft())
+        home = models.LibraryDocument.objects.get(document_key=first.document_key)
+        self.assertEqual(first.draft, _shared_draft(), "The preview must keep the typed credit and source.")
+        for kind, words in (("OWN", docs.SHARING_DECLARATION), ("SHARED", docs.AUTHOR_DECLARATION),
+                            ("SHARED", None), (None, docs.AUTHOR_DECLARATION), ("OTHER", docs.SHARING_DECLARATION)):
+            with self.subTest(kind=kind, words=words):
+                with self._refused("LIBRARY_DOCUMENT_AUTHOR_DECLARATION_REQUIRED"):
+                    docs.document(**args, action="add", draft=replace(first.draft, declaration_kind=kind,
+                                                                      declaration=words))
+                with self._reject("LIBRARY_DOCUMENT_AUTHOR_DECLARATION_REQUIRED"):
+                    detail = _raw_successor(home, actor, first.version_id, 2,
+                                            credit=actor.display_name, source="My own work")
+                    _sql("""
+                        INSERT INTO public.core_libdocumentauthorclaim
+                            (claim_uuid, version_id, author_id, actor_epoch, digest, declaration_kind,
+                             declaration, authority_source, received_at)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,public.intevia_clock_statement())
+                    """, [uuid4(), detail.pk, actor.pk, actor.access_epoch, detail.digest, kind, words, first.authority])
+        for field, reason in (("author_credit", "CREDIT_REQUIRED"), ("source", "SOURCE_REQUIRED")):
+            missing = replace(first.draft, **{field: "  "})
+            with self.subTest(field=field):
+                with self._refused("LIBRARY_DOCUMENT_" + reason):
+                    docs.document(**args, action="add", draft=missing)
+                with self._reject("LIBRARY_DOCUMENT_" + reason):
+                    _raw_successor(home, actor, first.version_id, 2, credit=missing.author_credit, source=missing.source)
+        self._committed(lo, actor, first)
+        recorded = _sql("""
+            SELECT claim.declaration_kind, claim.declaration, pub.added_by_name
+              FROM public.core_libdocumentauthorclaim claim
+              JOIN public.core_libdocumentpublicationfact pub USING (version_id)
+             WHERE claim.version_id=%s AND pub.kind='PUBLICATION'
+        """, [first.version_id])
+        self.assertEqual(recorded, [("SHARED", docs.SHARING_DECLARATION, actor.display_name)],
+                         "The immutable records must identify the declaration and the adding member's name.")
+        correction = _add(args, first)
+        self._committed(lo, actor, correction)
+        self.assertEqual((correction.document_key, correction.version_number, correction.draft.declaration_kind),
+                         (first.document_key, 2, "SHARED"), "The adding Coordinator can correct shared work.")
+
+    @override_settings(ROOT_URLCONF="intevia.urls", ALLOWED_HOSTS=["testserver"])
+    @patch("src.intevia.services._record_names.full_name_and_short_label",
+           return_value=("Alder Beck Community Trust", "Alder Beck"))
+    def test_edit_preview_and_publish(self, _names):
+        """U5-PUB-19. Two previews keep one draft and only the reviewed current version can be published."""
+        lo, actor = laws.ordinary_birth()
+        client = signed_in(actor)
+        library = reverse("organisation_library", args=[lo.organism_id])
+        add = reverse("library_document_add", args=[lo.organism_id])
+        documents = models.LibraryDocument.objects.filter(organisation=lo)
+        before = documents.count()
+        first = client.post(add, {"action": "add", "title": "First title", "content": "First text",
+                                  "own_work": "on", "source": "Discarded source"}, follow=True)
+        page = Markup(first.content.decode())
+        form, = page.select("form", classes=("button-row", "library-actions"))
+        controls = [node for node in page.nodes if node["tag"] in ("a", "button")
+                    and any(parent is form for parent in node["parents"])]
+        self.assertEqual([(n["text"], n["attrs"]["class"]) for n in controls],
+                         [("Accept and publish", "button primary"), ("Edit", "button secondary"), ("Cancel", "button secondary")])
+        self.assertEqual(controls[2]["attrs"]["href"], library)
+        aside, = page.select("aside", classes=("notice", "warning"))
+        self.assertEqual(aside["text"], 'You ticked "I wrote this document.", so the author and source you typed were not kept. '
+                                       'To credit someone else, choose Edit and untick the box.')
+        details, = page.select("details", classes=("field-guidance",), open=None)
+        grid, = page.select("div", classes=("document-reading", "library-review"))
+        self.assertEqual([node["tag"] for node in page.nodes if node["parents"] and node["parents"][-1] is grid],
+                         ["aside", "details", "div"], "The note, open details and preview card share the reading grid.")
+        self.assertLess(page.nodes.index(aside), page.nodes.index(details), "The note precedes the open facts.")
+        self.assertNotContains(first, "Discarded source")
+
+        key = first.context["preview"].document_key
+        review = form["attrs"]["action"]
+        self.assertEqual(review, reverse("library_document_review", args=[lo.organism_id, key]))
+        token, = page.select("input", name="review_state", within=form)
+        old_accept = {"action": "publish", "review_state": token["attrs"]["value"]}
+        edit = controls[1]["attrs"]["href"]
+        opened = client.get(edit)
+        edit_heading, = Markup(opened.content.decode()).select("h1")
+        self.assertEqual(edit_heading["text"], "Edit document")
+        bound = opened.context_data["form"]
+        self.assertEqual([bound[k].value() for k in ("title", "content", "own_work", "author_credit", "source")],
+                         ["First title", "First text", True, "", ""])
+        # Follow the native Edit form, including its original-text binding.
+        second = client.post(edit, {"action": "add", "title": "Second title", "content": "**Second text**",
+                                    "authoring_state": opened.context_data["authoring_state"],
+                                    "may_share": "on", "author_credit": "Jo Henley", "source": "Handbook"}, follow=True)
+        self.assertEqual(second.status_code, 200)
+        latest = second.context["preview"]
+        self.assertEqual(latest.document_key, key)
+        self.assertEqual(documents.count(), before + 1, "The second Preview must update the first document.")
+        resource = documents.get(document_key=key).resource
+        self.assertEqual((resource.state, resource.current_version_id), ("draft", latest.version_id))
+        self.assertNotEqual(first.context["preview"].version_id, latest.version_id)
+        second_page = Markup(second.content.decode())
+        self.assertFalse(second_page.select("aside", classes=("warning",)))
+        self.assertContains(second, "<strong>Second text</strong>", html=True)
+        second_form, = second_page.select("form", classes=("library-actions",))
+        second_edit, cancel = second_page.select("a", within=second_form)
+        reopened = client.get(second_edit["attrs"]["href"]).context_data["form"]
+        self.assertEqual([reopened[k].value() for k in ("title", "content", "own_work", "may_share", "author_credit", "source")],
+                         ["Second title", "**Second text**", False, True, "Jo Henley", "Handbook"])
+        self.assertEqual(client.get(cancel["attrs"]["href"]).status_code, 200)
+
+        stale = client.post(review, old_accept)
+        self.assertEqual(stale.status_code, 409)
+        refusal = Markup(stale.content.decode())
+        card, = refusal.select("div", classes=("notice", "refusal"))
+        self.assertEqual([n["text"] for n in refusal.select("p", within=card)], [
+            "We couldn't publish this document.", "The version changed while you were reviewing it.",
+            "Your approval was not applied.", "Read the current version before deciding."])
+        retry, back = refusal.select("a", within=refusal.select("div", classes=("library-actions",))[0])
+        self.assertEqual((retry["text"], back["attrs"]["href"]), ("Review document", library))
+        fresh = client.get(retry["attrs"]["href"])
+        self.assertEqual(fresh.context["preview"], latest)
+        self.assertEqual(client.post(edit, {"action": "add", "title": "Stale edit", "content": "Old tab",
+                                            "own_work": "on"}).status_code, 409)
+        self.assertEqual(_sql("SELECT count(*) FROM public.core_libdocumentpublicationfact WHERE version_id IN (%s,%s)",
+                              [latest.version_id, first.context["preview"].version_id]), [(0,)])
+        accept = {"action": "publish", "review_state": fresh.context["review_state"]}
+        self.assertEqual(client.post(review, dict(accept, review_state=accept["review_state"] + "x")).status_code, 404)
+        self.assertEqual(client.post(review, dict(accept, title="Unexpected")).status_code, 404)
+        self.assertEqual(self.client.post(review, accept).status_code, 404, "The review does not confer writer authority.")
+        success = client.post(review, accept)
+        self.assertEqual(success.status_code, 200)
+        published = Markup(success.content.decode())
+        card, = published.select("div", classes=("notice", "success"))
+        self.assertEqual([n["text"] for n in published.select("p", within=card)], [
+            "Document published.", "Members of " + opened.context_data["organisation_name"] + " can now read it."])
+        open_link, back = published.select("a", within=published.select("div", classes=("library-actions",))[0])
+        self.assertEqual((open_link["text"], open_link["attrs"]["href"], back["text"], back["attrs"]["href"]),
+                         ("Open the document", reverse("library_document_version", args=[key, 1]),
+                          "Back to Library", library))
+        reader = client.get(open_link["attrs"]["href"])
+        self.assertContains(reader, "Jo Henley")
+        self.assertContains(reader, "<strong>Second text</strong>", html=True)
+        self.assertEqual(client.post(review, accept).status_code, 200, "The original exact receipt must be replayable.")
+        self.assertEqual(_sql("SELECT kind FROM public.core_libdocumentpublicationfact WHERE version_id=%s ORDER BY kind",
+                              [latest.version_id]), [("ACCEPTANCE",), ("PUBLICATION",)])
+        self.assertEqual(client.post(second_edit["attrs"]["href"], {"action": "add", "title": "Late",
+                                                                  "content": "Old tab", "own_work": "on"}).status_code, 409)
+        resource.refresh_from_db()
+        self.assertEqual((resource.state, resource.current_version_id), ("published", latest.version_id))
+
+        self.assertContains(success, "Members of Alder Beck Community Trust can now read it.")
+        for screen in (client.get(add), opened, first, stale, success, reader):
+            markup = Markup(screen.content.decode())
+            trail, = markup.select("nav", **{"aria-label": "Breadcrumb"})
+            wide, = markup.select("span", within=trail, classes=("wide-path",))
+            self.assertEqual([(n["text"], n["attrs"]["href"]) for n in markup.select("a", within=wide)], [
+                ("Alder Beck", reverse("organisation_home", args=[lo.organism_id])), ("Library", library)])
+
+    @override_settings(ROOT_URLCONF="intevia.urls", ALLOWED_HOSTS=["testserver"])
+    def test_accept_and_publish_requires_csrf(self):
+        """U5-PUB-20. An authenticated writer with a valid review needs its CSRF token to publish."""
+        lo, actor = laws.ordinary_birth()
+        saved = _add(_args(lo, actor))
+        client = Client(enforce_csrf_checks=True)
+        client.cookies.update(signed_in(actor).cookies)
+        address = reverse("library_document_review", args=[lo.organism_id, saved.document_key])
+        page = Markup(client.get(address).content.decode())
+        form, = page.select("form", classes=("library-actions",))
+        review, = page.select("input", within=form, name="review_state")
+        csrf, = page.select("input", within=form, name="csrfmiddlewaretoken")
+        post = {"action": "publish", "review_state": review["attrs"]["value"]}
+        self.assertEqual(client.post(form["attrs"]["action"], post).status_code, 403)
+        self.assertEqual(_sql("SELECT count(*) FROM public.core_libdocumentpublicationfact WHERE version_id=%s", [saved.version_id]), [(0,)])
+        accepted = client.post(form["attrs"]["action"], dict(post, csrfmiddlewaretoken=csrf["attrs"]["value"]))
+        self.assertContains(accepted, "Document published.")
+
+    @override_settings(ROOT_URLCONF="intevia.urls", ALLOWED_HOSTS=["testserver"])
+    def test_reader_versions_count_publications(self):
+        """U5-PUB-21. Three previews yield reader Version 1 and the next publication gets Version 2."""
+        lo, actor = laws.ordinary_birth()
+        args = _args(lo, actor)
+        client = signed_in(actor)
+        action = reverse("library_document_add", args=[lo.organism_id])
+        for n in (1, 2, 3):
+            response = client.post(action, {"action": "add", "title": "Reading notes", "content": f"Draft {n}.",
+                                            "own_work": "on"}, follow=True)
+            self.assertEqual(response.status_code, 200)
+            preview = response.context["preview"]
+            self.assertEqual(preview.version_number, n)
+            markup = Markup(response.content.decode())
+            form, = markup.select("form", classes=("library-actions",))
+            edit, = [link for link in markup.select("a", within=form) if link["text"] == "Edit"]
+            action = edit["attrs"]["href"]
+        key = preview.document_key
+        resource = models.LibraryDocument.objects.get(document_key=key).resource
+        self.assertEqual(list(resource.versions.order_by("version_number").values_list("content", flat=True)),
+                         ["Draft 1.", "Draft 2.", "Draft 3."], "All three saved texts remain in the lineage.")
+        accept = {"action": "publish", "review_state": response.context["review_state"]}
+        success = client.post(form["attrs"]["action"], accept)
+        first_address = reverse("library_document_version", args=[key, 1])
+        self.assertEqual(first_address, f"/documents/{key}/v/1/")
+        page = Markup(success.content.decode())
+        row, = page.select("div", classes=("library-actions",))
+        self.assertEqual([link["attrs"]["href"] for link in page.select("a", within=row, classes=("primary",))], [first_address])
+        reader = client.get(first_address)
+        self.assertContains(reader, "Draft 3.")
+        facts = Markup(reader.content.decode())
+        details, = facts.select("dl", classes=("record-facts",))
+        labels = [n["text"] for n in facts.select("dt", within=details)]
+        values = [n["text"] for n in facts.select("dd", within=details)]
+        self.assertEqual(dict(zip(labels, values, strict=True))["Version"], "1")
+        second_address = reverse("library_document_version", args=[key, 2])
+        self.assertEqual(client.get(second_address).status_code, 404)
+        next_version = _add(args, preview)
+        _confirm(args, next_version, uuid4())
+        self.assertEqual(next_version.version_number, 4)
+        self.assertContains(client.get(second_address), "Correction.")
+        self.assertNotContains(client.get(first_address), "Correction.")
+        self.assertEqual(client.get(reverse("library_document_version", args=[key, 3])).status_code, 404)
+        self.assertEqual(reads.admitted_document_links([(key, 1), (key, 2), (key, 3)], credential=actor.credential),
+                         {(key, 1), (key, 2)}, "Links and the reading page must resolve the same published editions.")

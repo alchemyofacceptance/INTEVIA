@@ -66,7 +66,7 @@ class FilmFormTests(SimpleTestCase):
                 self.assertIn(expected, html, f"Rendering {len(keys)} Policy fields should give {key} its labelled textarea. Expected {expected!r} was absent.")
 
     def test_contributor_layout(self):
-        """Both Policy forms keep the Contributors heading and list 8px apart within the shared 32px stack."""
+        """Both Policy forms keep the Contributors heading and list 8px apart within the shared 24px stack."""
         for template, data in (("bundle_edit", {"policy": True}), ("policy_suggestion", {"selected": True})):
             page = Markup(self.form(template, dict(data, authors=[{"name":"Mira Alder"}])))
             form, = page.select("form", classes=["discussion-form", "field-stack", "contributors-form"])
@@ -80,14 +80,14 @@ class FilmFormTests(SimpleTestCase):
             self.assertEqual(order, [("h2","Contributors"),("ul","Mira Alder")], f"Opening {template} should show the heading then the contributor list. Got {order}.")
         css = (Path(settings.BASE_DIR) / "core/static/core/f0.css").read_text(encoding="utf-8")
         for selector, name, size in (
-            (".field-stack", "gap", "32px"),
+            (".field-stack", "gap", "var(--space-lg)"),
             (".field-stack>.field", "gap", "8px"),
             (".field-stack>.field", "margin", "0"),
             (".field-stack>.field>*", "margin", "0"),
             (".field-stack>fieldset>.field-stack", "padding-block-start", "8px"),
         ):
             actual = declarations(css, selector).get(name)
-            self.assertEqual(actual, size, f"Reading {selector} should give {name} {size}. Got {actual!r}.")
+            self.assertEqual(actual, size, f"Under OA1, {selector} should give {name} {size}. Got {actual!r}.")
 
     def test_inline_declaration(self):
         """Both declaration labels remain clickable over a full touch target around the inline checkbox."""
@@ -182,7 +182,7 @@ class FilmFormTests(SimpleTestCase):
                 self.assertEqual(link["attrs"]["href"], "/from/", f"Go back should keep the original destination. Got {link['attrs']!r}.")
 
     def test_payment_editor_uses_the_form_gap(self):
-        """Reply, opening and payment editors use the discussion form with a 32px grid and zero field and command margins."""
+        """Reply, opening and payment editors use the discussion form with a 24px grid and zero field and command margins."""
         page = Markup(self.form("bundle_edit", {"back": "/", "policy": False}))
         forms = page.select("form", classes=["discussion-form", "field-stack"])
         self.assertEqual(len(forms), 1, f"Opening the payment editor should select its measured layout. Got {len(forms)} forms.")
@@ -190,16 +190,16 @@ class FilmFormTests(SimpleTestCase):
         for template, context in (("discussion_edit", {"edit": {"save_url": "/save/", "cancel_url": "/"}}),
                                   ("components/reply_form", {"board_org": org, "board_circle": circle, "topic": {"thread_uuid": thread}})):
             form, = Markup(self.form(template, context)).select("form", classes=["discussion-form", "field-stack"])
-            self.assertNotIn("contributors-form", form["attrs"]["class"].split(), f"Opening {template} should use the ordinary 32px discussion grid. Got {form['attrs']}.")
+            self.assertNotIn("contributors-form", form["attrs"]["class"].split(), f"Opening {template} should use the ordinary 24px discussion grid. Got {form['attrs']}.")
         css = (Path(settings.BASE_DIR) / "core/static/core/f0.css").read_text(encoding="utf-8")
         for selector, prop, expected in (
-            (".field-stack", "gap", "32px"),
+            (".field-stack", "gap", "var(--space-lg)"),
             (".field-stack>.field", "margin", "0"),
             (".field-stack>.field>*", "margin", "0"),
             (".field-stack>.discussion-actions", "margin-block", "0"),
         ):
             self.assertEqual(declarations(css, selector).get(prop), expected,
-                             f"The payment editor needs {prop} of {expected} on {selector}.")
+                             f"Under OA1, the payment editor needs {prop} of {expected} on {selector}.")
 
     def test_discard_confirmation_keeps_only_the_two_wording_choices(self):
         """Both proposal variants group Keep editing and Discard changes in one shared button row, omit Go back there and retain it in the chooser."""

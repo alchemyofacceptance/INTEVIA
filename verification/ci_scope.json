@@ -422,6 +422,7 @@
   "test_intevia_clock_readers": 7,
   "test_law_acts": 3,
   "test_law_records": 17,
+  "test_library_document_picker": 1,
   "test_library_document_publication": 6,
   "test_library_document_reads": 1,
   "test_library_laws": 11,

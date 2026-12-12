@@ -99,7 +99,7 @@ class HistoryPagingTests(SimpleTestCase):
                 self.assertEqual(len(pager), int(count < 47))
 
     def test_pager_endpoints_and_page_bounds(self):
-        """R4. Office links keep the size, omit unavailable arrows and reset malformed or out-of-range addresses."""
+        """R4. Office links keep the size, disable unavailable arrows and reset malformed or out-of-range addresses."""
         entries = history(47)
         for requested, size, current in (
             ("1", 20, 1), ("0", 10, 1), ("-2", 10, 1), ("bad", 10, 1),
@@ -118,11 +118,15 @@ class HistoryPagingTests(SimpleTestCase):
                                  f"Showing entries {newest} to {oldest} of 47, newest first")
                 nav, = page.select("nav", **{"aria-label": "Office history pages"})
                 self.assertEqual([n["text"] for n in page.select("span", within=nav)], [f"Page {current} of {pages}"])
-                targets = [(a["text"], urlsplit(a["attrs"]["href"])) for a in page.select("a", within=nav)]
-                expected = [(label, dest) for label, dest in (("‹ Newer", current - 1), ("Older ›", current + 1))
-                            if 1 <= dest <= pages]
-                self.assertEqual([label for label, _ in targets], [label for label, _ in expected])
-                for (_, url), (_, dest) in zip(targets, expected, strict=True):
+                targets = [(a["text"], a["attrs"]["aria-label"], urlsplit(a["attrs"]["href"]))
+                           for a in page.select("a", within=nav)]
+                expected = [(glyph, name, dest) for glyph, name, dest in (
+                    ("‹", "Newer Office history", current - 1), ("›", "Older Office history", current + 1)
+                ) if 1 <= dest <= pages]
+                self.assertEqual([(glyph, name) for glyph, name, _ in targets],
+                                 [(glyph, name) for glyph, name, _ in expected],
+                                 "OH gives each available Office history chevron its direction and list name.")
+                for (_, _, url), (_, _, dest) in zip(targets, expected, strict=True):
                     self.assertEqual((url.netloc, url.path, parse_qs(url.query), url.fragment),
                                      ("", "", {"show": [str(size)], "page": [str(dest)]}, "office-history"))
 

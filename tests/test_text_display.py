@@ -535,10 +535,13 @@ class EditorWalkIsolationTests(SimpleTestCase):
     @override_settings(INTEVIA_EDITOR_WALK=False, DEBUG=False)
     def test_walk_page_and_fixtures_are_unreachable(self):
         """U5-TEXT-18. The live resolver has no editor walk and the disabled walk serves no fixture bytes."""
+        from django.core.management import get_commands
         from tools import editor_walk_urls as walk
 
         prefix = "/__walk__/editor/"
-        paths = ("", "line.json", "writer.json", "additional.json", "display.json", "run.js", "cases.js", "render/")
+        self.assertNotIn("run_editor_walk", get_commands(), "The product must not expose the local walk starter.")
+        paths = ("", "line.json", "writer.json", "additional.json", "display.json", "run.js", "cases.js", "render/",
+                 "identity.json", "engine/text_editor_dialogs.js")
         for suffix in paths:
             with self.subTest(live=suffix), self.assertRaises(Resolver404, msg="The live site must have no walk route."):
                 resolve(prefix + suffix)
@@ -547,6 +550,11 @@ class EditorWalkIsolationTests(SimpleTestCase):
             active = tuple(walk.walk_patterns())
             with override_settings(ROOT_URLCONF=active, MIDDLEWARE=[], ALLOWED_HOSTS=["testserver"]):
                 self.assertContains(self.client.get(prefix), "Library editor walk")
+                rendered = self.client.post(prefix + "render/",
+                                            {"source": "[Term](https://intevia.test/glossary/)", "grammar": "simple Markdown 1"},
+                                            content_type="application/json")
+                self.assertEqual(rendered.json()["html"], '<div class="document-text"><p><a href="/glossary/">Term</a></p></div>',
+                                 "The walk must treat the display contract's own website as an internal link.")
                 self.assertIn("pairs", self.client.get(prefix + "writer.json").json(),
                               "The positive walk control must serve the actual case data.")
         with override_settings(ROOT_URLCONF=active, MIDDLEWARE=[], ALLOWED_HOSTS=["testserver"]):

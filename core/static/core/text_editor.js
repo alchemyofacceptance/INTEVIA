@@ -12,7 +12,7 @@ const originalLines = new WeakMap();
 const line = {group: "line", content: "inline*", whitespace: "pre"};
 
 function prefixedLine(prefix) {
-    return ["div", ["span", {contenteditable: "false"}, prefix], ["span", 0]];
+    return ["div", {class: "text-editor-prefixed"}, ["span", {contenteditable: "false"}, prefix], ["span", 0]];
 }
 
 export const editorSchema = new Schema({
@@ -21,7 +21,7 @@ export const editorSchema = new Schema({
         em: {excludes: "_", toDOM: () => ["em", 0]},
         link: {
             attrs: {kind: {validate: "string"}, address: {validate: "string"}},
-            excludes: "_", inclusive: false, toDOM: () => ["span", 0],
+            excludes: "_", inclusive: false, toDOM: () => ["span", {class: "text-editor-link"}, 0],
         },
     },
     nodes: {
@@ -168,18 +168,28 @@ const protectedSource = new WeakMap();
 const noLinks = new Map();
 const touchingStyles = "Put a space between these two styles, or use one style.";
 const styleLimit = "Keep the formatted text within 4,096 source characters.";
-function conversionMessage(from, to) {
+export const editorRefusalCodes = Object.freeze({
+    replaceFormatting: "replace-formatting",
+    targetLimit: "target-limit",
+});
+function refuseConversion(from, to) {
     const names = {em: "italic", strong: "bold", link: "a link"};
-    return "This change replaces " + names[from] + " with " + names[to] + ". Confirm to continue.";
+    refuse("This change replaces " + names[from] + " with " + names[to] + ". Confirm to continue.",
+        editorRefusalCodes.replaceFormatting);
 }
 const unrepresentable = "These words and formatting cannot be represented together in simple Markdown 1.";
 const punctuationEscape = /\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/g;
 const labelControls = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
 
-class EditorRefusal extends Error {}
+class EditorRefusal extends Error {
+    constructor(message, code) {
+        super(message);
+        this.code = code;
+    }
+}
 
-function refuse(message) {
-    throw new EditorRefusal(message);
+function refuse(message, code = null) {
+    throw new EditorRefusal(message, code);
 }
 
 function lengthOf(text) {
@@ -622,7 +632,7 @@ function countInternal(doc) {
 function checkDocument(doc, links, maxLength) {
     const source = writeEditorDocument(doc, links);
     if (Number.isFinite(maxLength) && lengthOf(source) > maxLength) {
-        refuse("The document is longer than the allowed length.");
+        refuse("The text is longer than the allowed length.");
     }
 }
 
@@ -640,7 +650,7 @@ export function editorActions({links = noLinks, announce = () => {}, maxLength =
                 return true;
             } catch (error) {
                 if (!(error instanceof EditorRefusal)) throw error;
-                if (dispatch) announce(error.message);
+                if (dispatch) announce(error.message, error.code);
                 return false;
             }
         };
@@ -653,7 +663,7 @@ export function editorActions({links = noLinks, announce = () => {}, maxLength =
             const range = rangeOf(state);
             if (state.selection.empty) {
                 const existing = (state.storedMarks || state.selection.$from.marks())[0];
-                if (existing && existing.type !== type && !confirmed) refuse(conversionMessage(existing.type.name, name));
+                if (existing && existing.type !== type && !confirmed) refuseConversion(existing.type.name, name);
                 return state.tr.setStoredMarks(existing?.type === type ? [] : [type.create()])
                     .setMeta(typingStyleKey, "change");
             }
@@ -666,7 +676,7 @@ export function editorActions({links = noLinks, announce = () => {}, maxLength =
             if (!selected.length) refuse("Select some words to format.");
             const remove = selected.every(child => child.marks[0]?.type === type);
             const replaced = selected.find(child => child.marks[0] && child.marks[0].type !== type);
-            if (replaced && !confirmed) refuse(conversionMessage(replaced.marks[0].type.name, name));
+            if (replaced && !confirmed) refuseConversion(replaced.marks[0].type.name, name);
             const nodes = pieces.map(({node}, i) => {
                 const {from, to} = selections[i];
                 if (from >= to) return node;
@@ -734,7 +744,7 @@ export function editorActions({links = noLinks, announce = () => {}, maxLength =
                 const target = links.has(destination) ? links.get(destination) : links.get(encodedAddress(destination));
                 if (!target) refuse("Choose a checked link destination.");
                 const replaced = selected.find(c => c.marks[0] && c.marks[0].type !== editorSchema.marks.link);
-                if (replaced && !confirmed) refuse(conversionMessage(replaced.marks[0].type.name, "link"));
+                if (replaced && !confirmed) refuseConversion(replaced.marks[0].type.name, "link");
                 mark = editorSchema.marks.link.create(target);
             } else if (!selected.some(c => c.marks[0]?.type === editorSchema.marks.link)) {
                 refuse("Choose a link to remove.");
@@ -749,7 +759,7 @@ export function editorActions({links = noLinks, announce = () => {}, maxLength =
             children.push(...inlineSlice(node, to));
             const end = {index: range.a.index, offset: from + (mark ? words.length : to - from)};
             const tr = replaceLines(state.tr, range.a.index, range.a.index, [rebuilt(node, children)], range.a, end, range.backwards);
-            if (mark && countInternal(tr.doc) > 100 && countInternal(tr.doc) > countInternal(state.doc)) refuse("Choose an existing target or replace a link.");
+            if (mark && countInternal(tr.doc) > 100 && countInternal(tr.doc) > countInternal(state.doc)) refuse("Choose an existing target or replace a link.", editorRefusalCodes.targetLimit);
             return tr;
         });
     }
@@ -936,7 +946,9 @@ export function rememberEditorSelection(view) {
 export function restoreEditorSelection(view) {
     const saved = bookmarkKey.getState(view.state);
     if (!saved) return false;
-    const tr = view.state.tr.setSelection(saved.resolve(view.state.doc));
+    const selection = saved.resolve(view.state.doc);
+    const tr = view.state.tr;
+    if (!selection.eq(view.state.selection)) tr.setSelection(selection);
     view.dispatch(tr.setMeta(bookmarkKey, "clear"));
     return true;
 }
@@ -1005,6 +1017,7 @@ function outsideAddresses(doc) {
         widgets.push(Decoration.widget(pos + node.nodeSize, view => {
             const label = view.dom.ownerDocument.createElement("bdi");
             label.contentEditable = "false";
+            label.className = "text-editor-address";
             label.textContent = " (" + address + ")";
             return label;
         }, {key: address, side: -1, marks: [], ignoreSelection: true}));
@@ -1070,7 +1083,7 @@ export function editorPlugins({links = noLinks, announce = () => {}, maxLength =
                     return true;
                 } catch (error) {
                     if (!(error instanceof EditorRefusal)) throw error;
-                    announce(error.message);
+                    announce(error.message, error.code);
                     return false;
                 }
             },

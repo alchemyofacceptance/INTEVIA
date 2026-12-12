@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Document unavailable | INTEVIA{% endblock %}
+{% block content %}
+{% url 'library_entry' as library %}
+{% record_breadcrumb "Document unavailable" "Library" library %}
+<h1 class="record-heading page-title">Document unavailable</h1>
+<aside class="notice refusal" role="alert">
+  <p><strong>This document is unavailable.</strong></p>
+  <p>This address cannot show a document you can read.</p>
+  <p>No document was opened.</p>
+  <p>Check the link with the person who shared it.</p>
+</aside>
+<div class="button-row">{% include "core/components/button.html" with href=library label="Back to Library" variant="secondary" only %}</div>
+{% endblock %}

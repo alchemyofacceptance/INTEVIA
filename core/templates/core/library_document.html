@@ -1,0 +1,30 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}{{ document.title }} | Library | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_library' library_org as library %}
+{% if document.member %}{% url 'organisation_home' library_org as home %}{% endif %}
+{% record_breadcrumb document.title document.organisation_short_label home "Library" library %}
+<h1 class="record-heading page-title">{{ document.title }}</h1>
+<div class="document-reading">
+  <div class="card field">{{ body }}</div>
+  <details class="field-guidance">
+    <summary><span class="read-more">Show details</span><span class="read-less">Hide details</span></summary>
+    <dl class="record-facts">
+      <dt>By</dt><dd>{{ document.author_credit }}</dd>
+      {% if document.shared_work %}
+        <dt>Source</dt><dd>{% if document.source_address %}<a href="{{ document.source_address }}">{{ document.source }}</a>{% else %}{{ document.source }}{% endif %}</dd>
+        <dt>Added by</dt><dd>{{ document.added_by }}</dd>
+      {% endif %}
+      <dt>Published</dt><dd>{{ document.published_at|utc|date:"j M Y" }}</dd>
+      <dt>Version</dt><dd>{{ document.version_number }}</dd>
+      <dt>Who can read</dt><dd><span class="audience-label">{{ document.audience }}</span></dd>
+      {% if document.circle_label %}
+        <dt>Circle</dt><dd>{% if document.circle_uuid %}<a href="{% url 'circle_page' library_org document.circle_uuid %}">{{ document.circle_label }}</a>{% else %}{{ document.circle_label }}{% endif %}</dd>
+      {% endif %}
+    </dl>
+  </details>
+  {% if document.views != None %}<p class="meta">Views · {{ document.views }}</p>{% endif %}
+  <div class="button-row">{% include "core/components/button.html" with href=library label="Back to Library" variant="secondary" only %}</div>
+</div>
+{% endblock %}

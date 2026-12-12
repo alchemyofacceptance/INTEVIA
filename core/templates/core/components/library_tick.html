@@ -1,0 +1,5 @@
+{% load f0_ui %}
+<div class="field">
+  <label for="{{ field.id_for_label }}">{% field_control field %}<span>{{ field.label }}</span></label>
+  {% if field.errors %}<div class="errors" id="{{ field.auto_id }}_errors">{{ field.errors }}</div>{% endif %}
+</div>

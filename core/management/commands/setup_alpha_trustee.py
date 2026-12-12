@@ -12,6 +12,7 @@ from django.db import connection, transaction
 from django.db.models import Max
 
 from core import models, root_genesis_contract
+from src.intevia.services import library_documents, library_how_pages, root_publication
 from src.intevia.services import organism_formation_service as formation, root_genesis
 from src.intevia.services.clock import database_now
 from src.intevia.services.identity_service import (
@@ -108,6 +109,43 @@ def source_bytes(directory):
                          "Restore the exact issued file, preserving line endings.")
         values[field] = raw
     return values
+
+
+LIBRARY_DIRECTORY = Path(__file__).resolve().parents[3] / "docs/library"
+
+
+def library_pages(root):
+    # Verify all three sources before the first declaration or draft is written.
+    drafts = {}
+    for key, (title, filename, pin) in library_how_pages.PAGES.items():
+        try:
+            raw = (LIBRARY_DIRECTORY / filename).read_bytes()
+        except OSError:
+            raise refuse(f"The adopted page {filename} is unavailable.", "Restore the issued Library sources.") from None
+        if sha256(raw).hexdigest() != pin:
+            raise refuse(f"The adopted page {filename} differs from its issued bytes.", "Restore the issued Library sources.")
+        drafts[key] = library_documents.root_guide_draft(title, raw.decode("utf-8"))
+    credential = root.founder.credential
+    who = {"credential": credential, "organism_uuid": root.organism_uuid}
+    existing = models.RootPublicationDeclaration.objects.filter(living_organism__organism_id=root.organism_uuid).first()
+    if existing and existing.actor_id != root.founder_id:
+        raise refuse("The standing declaration belongs to another actor.", "Check the recorded Founder Steward.")
+    receipts = []
+    try:
+        if existing is None:
+            if not fixture_terms_permitted("default"):
+                raise refuse("The Founder Steward's standing declaration is required.", "Ask him to record his own declaration.")
+            root_publication.declare(**who, request_uuid=scenario_id("library-standing"), accept_declaration=True,
+                                     access_posture="PRIVATE_DECLARING_ACTOR")
+        # Publish the children before the index so its reading links already work.
+        for key in (library_how_pages.LIBRARY, library_how_pages.SCRIPTS, library_how_pages.INDEX):
+            preview = library_documents.document(**who, root=True, action="add", draft=drafts[key], seed_key=key)
+            receipt = library_documents.document(**who, root=True, action="publish", preview=preview, accept=True,
+                                                 operation_uuid=scenario_id("publish:" + str(key)))
+            receipts.append(f"{drafts[key].title}: {key} (publication {receipt.publication})")
+    except (library_documents.DocumentRefused, root_publication.PublicationRefused) as error:
+        raise refuse(str(error), "Check the root authority, declaration and adopted pages, then rerun the library stage.") from None
+    return receipts
 
 
 def inputs_from(path):
@@ -213,11 +251,12 @@ def registered_person(label, terms):
 
 
 class Command(BaseCommand):
-    help = "Stage the disposable trustee demonstration through A0."
+    help = ("Stage the disposable trustee demonstration. After the root stage, "
+            "the library stage publishes the three adopted help pages.")
 
     def add_arguments(self, parser):
         parser.add_argument("stage", choices=("texts", "root", "people", "found", "formation", "birth",
-                                             "policies", "treasurer", "trustees", "activate", "depart"))
+                                             "policies", "treasurer", "trustees", "activate", "depart", "library"))
         parser.add_argument("--owned-database", required=True, help="Exact name of the disposable database you own.")
         parser.add_argument("--records", type=Path, default=Path(__file__).resolve().parents[3] / "docs/governance/root_genesis")
         parser.add_argument("--inputs", type=Path, help="Local disposable inputs JSON. Keep it outside source control.")
@@ -245,6 +284,10 @@ class Command(BaseCommand):
                 return
             if root is None:
                 raise refuse("The issued root has not been founded.", "Run the root stage.")
+            if stage == "library":
+                for receipt in library_pages(root):
+                    self.stdout.write(receipt)
+                return
             if stage == "people":
                 self.register_people(terms, options.get("inputs"))
             elif stage == "found":

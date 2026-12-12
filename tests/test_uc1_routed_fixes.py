@@ -99,7 +99,8 @@ class RoutedFixTests(SimpleTestCase):
         self.assertTrue(desktop, "The desktop media block must be found before it is checked.")
         self.assertNotIn("font-size", declarations(desktop, "h1"),
                          "The unlayered desktop h1 rule must exclude governed record titles.")
-        self.assertEqual(declarations(sheet, ".page-title.record-heading").get("margin"), "22px 0 var(--space-sm)")
+        self.assertEqual(declarations(sheet, ".page-title.record-heading").get("margin"), "var(--space-lg) 0 var(--space-sm)",
+                         "OA2 puts 24px between the breadcrumb and the page title.")
         self.assertEqual(declarations(sheet, ".record-section").get("padding-block-start"), "22px")
 
     def test_shared_action_buttons_keep_their_roles_and_spacing(self):

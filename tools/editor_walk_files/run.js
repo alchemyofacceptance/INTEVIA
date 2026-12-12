@@ -2,7 +2,7 @@ let lineCase, observation, WriterCase;
 
 const el = id => document.getElementById(id);
 const cases = new Map(), displays = new Map();
-let active, nextAction = 0, report, generation = 0;
+let identity, active, nextAction = 0, report, generation = 0;
 const pad = (n, width) => String(n).padStart(width, "0");
 const stepId = (entry, i) => entry.id + "/" + pad(i + 1, 2) + "-" + entry.pair.actions[i].command;
 const json = value => JSON.stringify(value);
@@ -23,6 +23,13 @@ function addCase(id, kind, pair) {
 
 async function load() {
     ({lineCase, observation, WriterCase} = await import("./cases.js"));
+    const {pickerDestination} = await import("./engine/text_editor_dialogs.js");
+    const host = el("picker-host");
+    if (host.action !== host.elements.namedItem("action") ||
+        pickerDestination(host).href !== new URL("./render/?picker=1", window.location.href).href) {
+        throw new Error("A publication button named action changed the address of the picker request.");
+    }
+    identity = await getJSON("identity.json");
     const [line, writer, extra, display] = await Promise.all(
         ["line.json", "writer.json", "additional.json", "display.json"].map(name => getJSON(name)));
     for (const row of [...display.line, ...display.writer, ...display.walk]) {
@@ -39,8 +46,14 @@ async function load() {
     const covered = new Set();
     for (const entry of cases.values()) {
         const ids = entry.kind === "writer" ? entry.pair.actions.map((a, i) => stepId(entry, i)) : [entry.id];
-        for (const id of ids) {
+        for (const [i, id] of ids.entries()) {
             if (!displays.has(id) || covered.has(id)) throw new Error("Unmatched fixture ID " + id);
+            if (entry.kind !== "manual") {
+                const pair = entry.kind === "writer" ? entry.pair.actions[i] : entry.pair;
+                if (typeof pair.expectedSource !== "string" || pair.expectedSource !== displays.get(id).markdown) {
+                    throw new Error("The pair and display fixture disagree on the Markdown for " + id);
+                }
+            }
             covered.add(id);
         }
     }
@@ -110,7 +123,7 @@ async function runAll() {
     mount.className = "batch-editor";
     mount.setAttribute("aria-hidden", "true");
     document.body.append(mount);
-    report = {browser: navigator.userAgent, cases: []};
+    report = {browser: navigator.userAgent, inputs: identity, pickerActionButton: "SAME", cases: []};
     let same = 0;
     try {
         for (const entry of all) {

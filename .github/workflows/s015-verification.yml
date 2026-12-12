@@ -543,6 +543,59 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+      # Practice item 344 as ruled on 11 Dec 2026 (capture NU, owed row C1-961): the gate's conformance
+      # harness runs inside this job, on part 1's retained run root as downloaded above, only when the
+      # candidate changes a file it judges or the job that runs it. The large evidence never leaves
+      # GitHub; the result is a small artifact. A run that changes none of these files records "not run".
+      - name: Check gate conformance when the gate's own files change
+        id: conformance
+        if: always() && steps.parts.outputs.gate == '0'
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/conformance"
+          mkdir -m 700 "$out"
+          changed=()
+          for f in .github/gate_conformance.py .github/s015_gate.py .github/workflows/s015-verification.yml; do
+            new="$(git -C head rev-parse -q --verify "HEAD:$f" || echo absent)"
+            old="$(git -C trusted rev-parse -q --verify "$EVENT_BASE:$f" || echo absent)"
+            [[ "$new" == "$old" ]] || changed+=("$f")
+          done
+          if (( ${#changed[@]} == 0 )); then
+            printf '{"ran": false, "reason": "no gate file changed against %s", "exit_code": null}\n' "$EVENT_BASE" > "$out/CONFORMANCE_RESULT.json"
+            echo "conformance=not-run" >> "$GITHUB_OUTPUT"
+            echo "Gate conformance: not run (no gate file changed)." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          root="$RUNNER_TEMP/parts/s015-verification-evidence-$CANDIDATE_SHA-$GITHUB_RUN_ATTEMPT-part1"
+          [[ -f "$root/LAUNCH_ATTESTATION.json" ]] || { echo "Conformance refusal: part 1's run root is absent." | tee -a "$GITHUB_STEP_SUMMARY" >&2; echo "conformance=refused" >> "$GITHUB_OUTPUT"; exit 1; }
+          tree="$(git -C head rev-parse 'HEAD^{tree}')"
+          # The provenance record is built from sources independent of the run's own attestation:
+          # the workflow's run-id formula, the event's head SHA and the tree of this job's own checkout.
+          python -I -B -S -c 'import json,sys; json.dump(dict(source=sys.argv[1], run_id=sys.argv[2], commit=sys.argv[3], tree=sys.argv[4], basis=dict(run_id="the workflow formula gh + GITHUB_RUN_ID + GITHUB_RUN_ATTEMPT + p + part, part 1", commit="the event head SHA (CANDIDATE_SHA)", tree="git rev-parse HEAD^{tree} on the s015 job checkout")), open(sys.argv[5], "w"), indent=1, sort_keys=True)' \
+            "GitHub Actions run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT, artifact s015-verification-evidence-$CANDIDATE_SHA-$GITHUB_RUN_ATTEMPT-part1, downloaded inside the same run by the s015 job" \
+            "gh${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}p1" "$CANDIDATE_SHA" "$tree" "$out/PROVENANCE.json"
+          TMPDIR="$out/tmp" && mkdir "$TMPDIR" && export TMPDIR
+          python -X utf8 head/.github/gate_conformance.py "$root" --provenance "$out/PROVENANCE.json" > "$out/CONFORMANCE_OUTPUT.txt" 2>&1
+          code=$?
+          rm -rf "$TMPDIR"
+          tail -n 12 "$out/CONFORMANCE_OUTPUT.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          python -I -B -S -c 'import hashlib,json,sys; d=dict(ran=True, changed=sys.argv[2].split(), exit_code=int(sys.argv[3]), output_sha256=hashlib.sha256(open(sys.argv[4],"rb").read()).hexdigest()); json.dump(d, open(sys.argv[1], "w"), indent=1, sort_keys=True)' \
+            "$out/CONFORMANCE_RESULT.json" "${changed[*]}" "$code" "$out/CONFORMANCE_OUTPUT.txt"
+          echo "conformance=$code" >> "$GITHUB_OUTPUT"
+          echo "Gate conformance: ran for ${changed[*]}; exit $code (0 is CONFORMANCE COMPLETE)." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - name: Retain the conformance result
+        if: always() && steps.conformance.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: s015-gate-conformance-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/conformance
+          if-no-files-found: warn
+          retention-days: 90
+
       - name: Require both checks and complete evidence
         if: always()
         env:
@@ -550,6 +603,7 @@ jobs:
           PARTS_JOB: ${{ needs.s015-part.result }}
           PARTS_GATE: ${{ steps.parts.outputs.gate }}
           BUDGET_GATE: ${{ steps.budget.outcome }}
+          CONFORMANCE: ${{ steps.conformance.outputs.conformance }}
         run: |
           failed=0
           check_result() {
@@ -563,6 +617,9 @@ jobs:
           check_result PARTS_JOB "$PARTS_JOB" success
           check_result PARTS_GATE "$PARTS_GATE" 0
           check_result BUDGET_GATE "$BUDGET_GATE" success
+          if [[ "$PARTS_GATE" == 0 && "$CONFORMANCE" != not-run ]]; then
+            check_result CONFORMANCE "$CONFORMANCE" 0
+          fi
           if (( failed )); then
             echo "If evidence is from another attempt, re-run all jobs, not only the failed ones." | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1

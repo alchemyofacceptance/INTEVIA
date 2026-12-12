@@ -206,13 +206,13 @@ class LibraryBoundary(SimpleTestCase):
         first, selected, other = uuid4(), uuid4(), uuid4()
         mine = [first, selected]
         placeholder = reverse("f0-domain", args=["organisation", "library"])
-        laws = reverse("organisation_laws", args=[selected])
+        library = reverse("organisation_library", args=[selected])
         user = SimpleNamespace(is_authenticated=True)
         identity = SimpleNamespace(pk=uuid4(), display_name="Reader")
         cases = (
-            ("organisation_home", [selected], mine, selected, laws),
-            ("organisation_law_version", [selected, uuid4(), 1], mine, selected, laws),
-            ("ilc_office_entry", [selected, uuid4(), "law_adoption", uuid4()], mine, selected, laws),
+            ("organisation_home", [selected], mine, selected, library),
+            ("organisation_law_version", [selected, uuid4(), 1], mine, selected, library),
+            ("ilc_office_entry", [selected, uuid4(), "law_adoption", uuid4()], mine, selected, library),
             ("organisation_settings", [selected], mine, None, placeholder),
             ("discussion_reply", [selected, uuid4(), uuid4()], mine, None, placeholder),
             ("organisation_home", [selected], mine, first, placeholder),

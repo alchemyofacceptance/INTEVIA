@@ -1,0 +1,22 @@
+{% load static %}
+<div class="text-editor" data-text-editor>
+  {% include "django/forms/widgets/textarea.html" %}
+  {% if widget.received %}<details class="field-guidance" open><summary>Received text for recovery</summary><pre>{{ widget.received }}</pre></details>{% endif %}
+  <div class="text-editor-visual" data-visual hidden>
+    <div role="toolbar" aria-label="Formatting" class="text-editor-toolbar" data-toolbar>
+      {% include "core/components/text_editor_controls.html" %}
+    </div>
+    <span class="text-editor-tooltip" data-tooltip aria-hidden="true" hidden></span>
+    <div class="text-editor-surface" data-surface></div>
+    {% include "core/components/text_editor_dialogs.html" %}
+    {% if widget.editor_config.hint %}<p class="help" data-hint>{{ widget.editor_config.hint }}</p>{% endif %}
+  </div>
+  <p class="help" role="status" aria-live="polite" aria-atomic="true" data-status></p>
+  <div data-recovery hidden>
+    <p>Copy any words you need from the editor below. Your last checked text is in the plain field.</p>
+    <pre tabindex="0" aria-label="Words from the editor" data-words></pre>
+    <button type="button" data-review>I have checked the plain text</button>
+  </div>
+  {{ widget.editor_config|json_script }}
+  <script type="module" src="{% static 'core/text_editor_widget.js' %}"></script>
+</div>

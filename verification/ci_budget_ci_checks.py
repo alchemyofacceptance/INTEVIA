@@ -1,5 +1,5 @@
 """Offline witnesses for event selection, decision transport and combination."""
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import io
 from pathlib import Path
 import tempfile
@@ -450,6 +450,58 @@ class TimingChecks(unittest.TestCase):
         """Equal counts do not prove the same kept methods."""
         with self.assertRaisesRegex(ci.BudgetError, "Kept IDs"):
             self.propose(dict(self.compact(), measured_ms={"test_other.Case.test_other": 2}))
+
+    def stage(self, part):
+        """A LAND receipt and its staged small files only; no S015 evidence folder exists (C1-961)."""
+        policy = ci.packed(_policy())
+        stage = self.root / "refresh_91_attempt_2"
+        stage.mkdir()
+        ids = [10, 11, 12, 13]
+        proof = dict(identity=dict(repository=self.r.REPO, workflow="S015 verification", event="push",
+                                   head=self.head, run="91", attempt="2"),
+                     projections={"1": dict(count=1, digest=self.digest)},
+                     decision=dict(verdict="PASS", policy_sha256=ci.digest(policy), parts=1,
+                                   roster=dict(kept_count=1), fallback=dict(count=1),
+                                   projected=dict(charges={A: dict(part=1, charge_ms=45000, origin="unmeasured")},
+                                                  removed_ids=[])))
+        files = {"RUN.json": dict(databaseId=91, attempt=2, headSha=self.head, event="push", status="completed",
+                                  conclusion="success", jobs=[dict(databaseId=i) for i in ids]),
+                 "JOBS.json": dict(total_count=4, jobs=[dict(id=i, run_id=91, run_attempt=2, head_sha=self.head,
+                                                             conclusion="success") for i in ids]),
+                 "CI_BUDGET.json": proof, "part1.json": part}
+        digests = {}
+        for name, value in files.items():
+            raw = self.r.encode(value)
+            (stage / name).write_bytes(raw)
+            digests[name] = self.r.sha(raw)
+        receipt = self.r.encode(dict(head=self.head, run=91, attempt=2, parts=1, files=digests))
+        (stage / "RECEIPT.json").write_bytes(receipt)
+        real = self.r.propose
+        return stage, self.r.sha(receipt), patch.object(
+            self.r, "propose", lambda proof, files, _policy_bytes, *rest: real(proof, files, policy, *rest))
+
+    def test_refresh_small_files(self):
+        """Propose works from the staged receipt and small timings files alone."""
+        stage, receipt, policy = self.stage(self.compact())
+        out = self.root / "proposal"
+        with policy, redirect_stdout(io.StringIO()):
+            self.r.refresh(stage, self.head, 91, 2, out, receipt)
+        self.assertEqual(ci._read((out / "ci_timings.json").read_bytes())["tests"],
+                         {A: {"part": 1, "charge_ms": 810001}})
+        self.assertFalse(any(p.name.startswith("artifact_") for p in self.root.iterdir()))
+
+    def test_refresh_staged_bytes(self):
+        """A part file changed after LAND staged it is refused before any pricing."""
+        stage, receipt, policy = self.stage(self.compact())
+        (stage / "part1.json").write_bytes(self.r.encode(dict(self.compact(), measured_ms={A: 1})))
+        with policy, self.assertRaisesRegex(ci.BudgetError, "Staged bytes differ for part1.json"):
+            self.r.refresh(stage, self.head, 91, 2, self.root / "proposal", receipt)
+
+    def test_refresh_part_identity(self):
+        """A part file from another attempt, even with a matching receipt, is refused by its identity."""
+        stage, receipt, policy = self.stage(dict(self.compact(), attempt=1))
+        with policy, self.assertRaisesRegex(ci.BudgetError, "Timing identity"):
+            self.r.refresh(stage, self.head, 91, 2, self.root / "proposal", receipt)
 
 
 class RepairChecks(unittest.TestCase):

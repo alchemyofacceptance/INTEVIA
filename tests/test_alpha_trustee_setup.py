@@ -11,9 +11,13 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
+from django.urls import reverse
 
 from core import models
 from core.management.commands import setup_alpha_trustee as setup
+from core.library_picker_form import TURNING_SCRIPTS_ON_URL
+from src.intevia.services import library_document_reads, library_documents, library_how_pages
+from tests.test_f0_ui import Markup
 
 
 class AlphaDatabaseBoundaryTests(SimpleTestCase):
@@ -89,6 +93,64 @@ class AlphaTrusteeSetupTests(TransactionTestCase):
         self.assertEqual(models.PlatformTermsVersion.objects.filter(version_label=setup.TERMS_LABEL).count(), 1)
         offering = models.OrganismEntitlementPolicyText.objects.get(accepted_text=setup.OFFERING)
         self.assertEqual(offering.text_sha256, sha256(setup.OFFERING.encode()).hexdigest())
+
+    @override_settings(ROOT_URLCONF="intevia.urls", ALLOWED_HOSTS=["testserver"])
+    def test_adopted_library_pages_resume(self):
+        """U5-SEED-01. The Alpha seed publishes the three exact public pages once, including after an interrupted run."""
+        self.supply(setup.ROOT_USERS)
+        self.stage("texts")
+        self.stage("root")
+        root = models.RootGenesis.objects.get()
+        inputs = self.directory / "library"
+        inputs.mkdir()
+        for _, filename, _ in library_how_pages.PAGES.values():
+            (inputs / filename).write_bytes((setup.LIBRARY_DIRECTORY / filename).read_bytes())
+        last = inputs / library_how_pages.PAGES[library_how_pages.SCRIPTS][1]
+        last.write_bytes(last.read_bytes() + b" ")
+        with patch.object(setup, "LIBRARY_DIRECTORY", inputs), self.assertRaisesMessage(CommandError, "differs from its issued bytes"):
+            self.stage("library")
+        self.assertFalse(models.RootPublicationDeclaration.objects.exists())
+        self.assertFalse(models.LibraryDocument.objects.exists())
+
+        original = library_documents.document
+        def interrupt(**kwargs):
+            if kwargs["action"] == "publish" and kwargs["preview"].document_key == library_how_pages.SCRIPTS:
+                raise library_documents.DocumentRefused("INTERRUPTED", "Stopped after saving the scripts page.")
+            return original(**kwargs)
+        with patch.object(library_documents, "document", side_effect=interrupt), self.assertRaisesMessage(CommandError, "Stopped after saving"):
+            self.stage("library")
+        self.assertEqual(models.LibraryDocument.objects.count(), 2)
+        complete = self.stage("library")
+        self.assertEqual(self.stage("library"), complete, "A rerun returns the original three publication receipts.")
+        self.assertEqual(models.RootPublicationDeclaration.objects.get().actor_id, root.founder_id)
+        self.assertEqual(models.LibraryDocument.objects.count(), 3)
+        self.assertEqual(models.LibraryDocumentVersion.objects.count(), 3)
+        for key, (title, filename, pin) in library_how_pages.PAGES.items():
+            read = library_document_reads.read_document(document_key=key, version_number=1)
+            self.assertEqual((read["title"], read["author_credit"], read["audience"]), (title, "INTEVIA", "Public"))
+            self.assertEqual(sha256(read["content"].encode("utf-8")).hexdigest(), pin)
+            detail = models.LibraryDocumentVersion.objects.get(document__document_key=key)
+            self.assertEqual(detail.version.created_by_id, root.founder_id)
+            self.assertEqual(library_documents._claim(detail.pk)[2:],
+                             ("I confirm I may share this exact version publicly.", "SHARED"))
+            response = self.client.get(reverse("library_document_version", args=[key, 1]))
+            self.assertEqual(response.status_code, 200)
+            markup = Markup(response.content.decode())
+            details, = markup.select("dl", classes=("record-facts",))
+            facts = dict(zip((n["text"] for n in markup.select("dt", within=details)),
+                             (n["text"] for n in markup.select("dd", within=details)), strict=True))
+            self.assertEqual((facts["By"], facts["Source"], facts["Added by"]),
+                             ("INTEVIA", "INTEVIA platform guide", root.founder.display_name))
+        index = self.client.get(reverse("library_document", args=[library_how_pages.INDEX]))
+        self.assertEqual(index.status_code, 200)
+        page = Markup(index.content.decode())
+        body, = page.select("div", classes=("document-text",))
+        for child in (library_how_pages.LIBRARY, library_how_pages.SCRIPTS):
+            address = reverse("library_document", args=[child])
+            link, = page.select("a", within=body, href=address)
+            self.assertEqual(link["text"], library_how_pages.PAGES[child][0])
+            self.assertContains(self.client.get(address), library_how_pages.PAGES[child][0])
+        self.assertEqual(str(TURNING_SCRIPTS_ON_URL), reverse("library_document", args=[library_how_pages.SCRIPTS]))
 
     def test_interrupted_people_stage_resumes_and_founding_replays(self):
         """A1-FOUND: resume registrations and return the same LO/phase. Command integration; isolated PG database."""

@@ -1,0 +1,65 @@
+<dialog data-dialog aria-label="Formatting">
+  <h2 class="record-heading" data-dialog-title></h2>
+  <div data-panel="heading" hidden>
+    <div class="heading-options" role="radiogroup" aria-label="Heading level" data-heading-options>
+      <button type="button" role="radio" aria-checked="false" data-level="0">Normal text</button>
+      {% for digit in "123456" %}<button type="button" role="radio" aria-checked="false" tabindex="-1" data-level="{{ digit }}">Heading {{ digit }}</button>{% endfor %}
+    </div>
+  </div>
+  <div data-panel="number" hidden>
+    <label>Number <input type="text" inputmode="numeric" data-digits></label>
+  </div>
+  <div data-panel="link" hidden>
+    <div class="button-row" data-existing hidden>
+      <p><span data-current></span> <bdi dir="ltr" data-current-address></bdi></p>
+      <button type="button" class="button secondary" data-change>Change link</button>
+      <button type="button" class="button secondary" data-remove>Remove link</button>
+    </div>
+    <div data-chooser>
+      <div class="form-tabs" role="tablist" aria-label="Link destination">
+        <button type="button" class="form-tab" role="tab" aria-selected="true" data-internal>INTEVIA</button>
+        <button type="button" class="form-tab" role="tab" aria-selected="false" tabindex="-1" data-external>Website</button>
+      </div>
+      <div role="tabpanel" data-records>
+        <label>Library <select data-library><option value="">Choose a Library</option></select></label>
+        <label>Search by title <input type="text" data-query></label>
+        <button type="button" class="button secondary" data-search>Search</button>
+        <button type="button" class="button secondary" data-retry hidden>Try again</button>
+        <button type="button" class="button secondary" data-glossary hidden>Glossary</button>
+        <div>
+          <label>Library document <select size="4" data-results></select></label>
+          <nav class="list-pages" data-pages aria-label="Library document pages" hidden>
+            <button type="button" class="button secondary" data-prev aria-label="Previous page">‹</button>
+            <span data-page></span>
+            <button type="button" class="button secondary" data-next aria-label="Next page">›</button>
+          </nav>
+        </div>
+        <p data-latest hidden>Latest published version</p>
+      </div>
+      <div role="tabpanel" data-website hidden>
+        <label>Web address <input type="text" inputmode="url" autocomplete="off" data-address></label>
+        <button type="button" class="button secondary" data-check>Check address</button>
+        <p data-address-preview hidden>Website address: <bdi dir="ltr" data-canonical></bdi></p>
+      </div>
+      <div class="editor-link-label">
+        <label><span data-label-caption>Link text (optional)</span><input type="text" data-label></label>
+        <p class="help" data-label-help>Leave blank to use the document's title.</p>
+      </div>
+      <button type="button" class="button secondary" data-replace-target hidden>Choose a link to replace</button>
+      <div data-targets hidden>
+        <label>Existing link <select data-target></select></label>
+        <button type="button" class="button secondary" data-use-target>Change this link</button>
+      </div>
+    </div>
+  </div>
+  <div data-confirmation hidden><p data-reason></p></div>
+  <p role="status" aria-live="polite" aria-atomic="true" data-dialog-status></p>
+  <div class="button-row">
+    <button type="button" class="button primary" data-apply-heading hidden>Apply heading</button>
+    <button type="button" class="button primary" data-save-number hidden>Apply number</button>
+    <button type="button" class="button primary" data-insert hidden>Insert link</button>
+    <button type="button" class="button primary" data-confirm hidden>Replace formatting</button>
+    <button type="button" class="button secondary" data-dismiss>Cancel</button>
+  </div>
+</dialog>
+<button type="button" class="button secondary" data-edit-number hidden>Number</button>

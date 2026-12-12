@@ -1258,7 +1258,8 @@
           "args": [],
           "expectedSource": "1. item\n",
           "caretBlock": {
-            "type": "number_line"
+            "type": "number_line",
+            "digits": "2"
           }
         },
         {

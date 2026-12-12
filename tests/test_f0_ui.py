@@ -810,7 +810,7 @@ class CircleReasonPresentationTests(SimpleTestCase):
         ], "Count Unicode characters on each edit, including paste and removal.")
 
     def test_last_row_gap(self):
-        """JR04: the Ask row starts one 32 px gap below the field whether its guidance is folded or open."""
+        """JR04: the Ask row starts one 24 px gap below the field whether its guidance is folded or open."""
         gaps = self.measure("""
             const block = field.closest(".field");
             const row = block.nextElementSibling;
@@ -820,7 +820,7 @@ class CircleReasonPresentationTests(SimpleTestCase):
             });
         """)
         for gap in gaps:
-            self.assertAlmostEqual(gap, 32, delta=1, msg="The last card action must not add a second margin.")
+            self.assertAlmostEqual(gap, 24, delta=1, msg="OA1 keeps 24px between the guided field and the Ask row.")
 
 
 class CircleActivityPresentationTests(SimpleTestCase):

@@ -277,6 +277,12 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0152_library_documents"] = dict(
 # 0153 adds two unmodelled fact tables and no seed rows.
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0153_library_document_publication"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0152_library_documents"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0154_library_document_declarations"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0153_library_document_publication"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0155_library_document_public_sharing"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0154_library_document_declarations"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0156_library_publication_numbers"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0155_library_document_public_sharing"])
 LEDGER_TABLES = ("django_migrations",)
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -392,6 +398,9 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           # lib_document_fact_commit
                           # lib_document_transition_input
                           # lib_document_transition_commit
+                          "0156_library_publication_numbers": 822,  # Reuses the claim trigger.
+                          "0155_library_document_public_sharing": 822,  # Also check saved claims at publication.
+                          "0154_library_document_declarations": 821,  # Reuses the document guards.
                           "0153_library_document_publication": 821,  # 809 + 12 document triggers.
                           "0150_application_notice_delivery": 801,  # Dispatch guard and delivery marker.
                           "0149_application_notice_recipients": 799,  # Event producer and recipient write guard.

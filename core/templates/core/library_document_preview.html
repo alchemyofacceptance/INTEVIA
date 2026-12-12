@@ -1,0 +1,34 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Review and publish | Library | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' library_org as home %}
+{% url 'organisation_library' library_org as library %}
+{% record_breadcrumb "Review and publish" organisation_short_label home "Library" library %}
+<h1 class="record-heading page-title">Review and publish</h1>
+<p class="lede">Check the document as readers will see it, then publish it.</p>
+<div class="document-reading library-review">
+{% if public_root %}<aside class="notice warning">You are publishing at the INTEVIA root under the Founder Steward exception. Anyone can read this document, members or not.</aside>{% endif %}
+{% if set_aside %}<aside class="notice warning">You ticked "I wrote this document.", so the author and source you typed were not kept. To credit someone else, choose Edit and untick the box.</aside>{% endif %}
+<details class="field-guidance" open>
+  <summary><span class="read-more">Show details</span><span class="read-less">Hide details</span></summary>
+  <dl class="record-facts">
+    <dt>Title</dt><dd>{{ preview.draft.title }}</dd>
+    <dt>By</dt><dd>{{ preview.draft.author_credit }}{% if preview.draft.declaration_kind == "OWN" %} (you){% endif %}</dd>
+    {% if preview.draft.declaration_kind == "SHARED" %}
+      <dt>Source</dt><dd>{{ preview.draft.source }}</dd>
+      <dt>Added by</dt><dd>{{ publisher }} (you), {% if public_root %}who may share it publicly{% else %}who may share it with members{% endif %}</dd>
+    {% endif %}
+    <dt>Who will see it</dt><dd>{% if public_root %}Anyone{% else %}Members of {{ organisation_name }}{% endif %} <span class="audience-label">{{ preview.audience }}</span></dd>
+  </dl>
+</details>
+<div class="card field">{{ body }}</div>
+</div>
+<form method="post" action="{% url 'library_document_review' library_org preview.document_key %}" class="button-row library-actions">
+  {% csrf_token %}
+  <input type="hidden" name="review_state" value="{{ review_state }}">
+  <button type="submit" class="button primary" name="action" value="publish">Accept and publish</button>
+  <a class="button secondary" href="{% url 'library_document_edit' library_org preview.document_key preview.version_number %}">Edit</a>
+  <a class="button secondary" href="{{ library }}">Cancel</a>
+</form>
+{% endblock %}

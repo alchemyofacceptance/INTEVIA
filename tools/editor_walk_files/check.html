@@ -5,6 +5,9 @@
 <link rel="stylesheet" href="./walk.css"></head>
 <body><main>
 <h1>Library editor walk</h1>
+<form id="picker-host" action="./render/?picker=1#notice" hidden>
+  <button type="submit" name="action" value="preview">Preview</button>
+</form>
 <p id="summary" role="status">Loading the local editor and fixtures…</p>
 <div class="controls"><button id="run" type="button" disabled>Run all</button>
 <button id="copy" type="button" disabled>Copy full result</button></div>

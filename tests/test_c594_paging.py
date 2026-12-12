@@ -17,12 +17,26 @@ def view(count, query="", key="topics"):
 class PagingTests(SimpleTestCase):
     def test_threshold_and_page_edges(self):
         """R1. Zero through ten rows hide the pager; eleven rows page at ten and expose only reachable neighbours."""
-        for count, query, length, links in ((0, "", 0, []), (10, "", 10, []), (11, "", 10, ["Older ›"]),
-                                            (11, "topics-page=2", 1, ["‹ Newer"])):
+        for count, query, length, links in ((0, "", 0, []), (10, "", 10, []), (11, "", 10, ["›"]),
+                                            (11, "topics-page=2", 1, ["‹"])):
             with self.subTest(count=count, query=query):
                 page = view(count, query)
                 html = Markup(render_to_string("core/components/list_paging.html", {"paging": page, "part": "links"}))
-                self.assertEqual((len(page["rows"]), [a["text"] for a in html.select("a")]), (length, links))
+                self.assertEqual((len(page["rows"]), [a["text"] for a in html.select("a")]), (length, links),
+                                 "OH shows a chevron link for each reachable neighbour.")
+                if page["pages"] > 1:
+                    nav, = html.select("nav")
+                    controls = [n for n in html.nodes if n["parents"] and n["parents"][-1] is nav]
+                    self.assertEqual([n["text"] for n in controls], ["‹", f"Page {page['page']} of {page['pages']}", "›"],
+                                     "OH keeps both arrows on either side of the page count.")
+                    for node, name, target in ((controls[0], "Newer Topics", page.get("newer")),
+                                               (controls[2], "Older Topics", page.get("older"))):
+                        self.assertEqual(node["attrs"]["aria-label"], name, "OH names the direction and the list.")
+                        if target:
+                            self.assertEqual(node["attrs"].get("href"), target, "OH must keep the page address.")
+                        else:
+                            self.assertEqual(node["tag"], "button", "An unavailable direction has no link.")
+                            self.assertIn("disabled", node["attrs"], "The end-of-list control must be disabled.")
                 self.assertEqual(len(html.select("nav")), int(count > 10))
 
     def test_size_threshold_and_all(self):

@@ -1,4 +1,4 @@
-"""Write one compact S015 weight file, or propose an inventory outside Git."""
+"""Write one compact S015 weight file, or propose an inventory outside Git from the small staged files."""
 import argparse
 from decimal import Decimal, ROUND_HALF_EVEN
 import hashlib
@@ -137,12 +137,11 @@ def refresh(stage, head, run, attempt, output, expected_receipt):
              and {j["id"] for j in jobs["jobs"]} == {j["databaseId"] for j in view["jobs"]}
              and all((j["run_id"], j["run_attempt"], j["head_sha"], j["conclusion"]) ==
                      (run, attempt, head, "success") for j in jobs["jobs"]), "Wrong attempt jobs")
-    files = {}
-    for i in range(1, receipt["parts"] + 1):
-        root = stage.parent / f"artifact_{run}_attempt_{attempt}" / f"s015-verification-evidence-{head}-{attempt}-part{i}"
-        files[i] = data[f"part{i}.json"]
-        _require(encode(files[i]) == encode(compact(root, head, run, attempt, i, receipt["parts"])),
-                 f"Part {i} differs from full S015 evidence")
+    # Each partN.json is the small timings artifact CI wrote on that part from its own S015 evidence
+    # (`part` mode, inside the run). The receipt binds its bytes, and propose() checks its identity,
+    # selected digest and kept IDs against the budget proof. The large evidence stays on GitHub
+    # (owed row C1-961, practice item 347).
+    files = {i: data[f"part{i}.json"] for i in range(1, receipt["parts"] + 1)}
     policy = Path(__file__).with_name("ci_budget_policy.json").read_bytes().replace(b"\r\n", b"\n")
     raw, report = propose(data["CI_BUDGET.json"], files, policy, head, run, attempt)
     report["receipt_sha256"] = sha(receipt_bytes)

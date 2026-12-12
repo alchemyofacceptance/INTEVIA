@@ -1,0 +1,9 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ form_heading }} | Library | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' library_org as home %}
+{% record_breadcrumb form_heading organisation_short_label home "Library" cancel_url %}
+<h1 class="record-heading page-title">{{ form_heading }}</h1>
+{% include "core/components/library_picker_form.html" %}
+{% endblock %}

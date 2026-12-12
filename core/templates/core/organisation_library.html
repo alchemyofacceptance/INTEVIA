@@ -1,0 +1,31 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}Library | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% if member %}{% url 'organisation_home' library_org as home %}{% endif %}
+{% record_breadcrumb "Library" organisation.short_label home %}
+<h1 class="record-heading page-title">Library</h1>
+<p class="lede">{% if public_root %}Documents published by INTEVIA. Anyone can read them.{% else %}Documents published by {{ organisation.full_name }} for its members.{% endif %}</p>
+{% if may_add or member %}<div class="button-row library-actions">
+  {% if may_add %}{% include "core/components/button.html" with href=add_url label="Add a document" only %}{% endif %}
+  {% if member %}{% url 'organisation_laws' library_org as laws %}{% include "core/components/button.html" with href=laws variant="secondary" label="Organisation laws" only %}{% endif %}
+</div>{% endif %}
+<section class="record-section" aria-labelledby="documents">
+  <h2 id="documents" class="record-heading">Documents</h2>
+  {% if paging.total %}
+    <div class="office-history-bar">
+      <span>Showing documents {{ paging.start|add:1 }} to {{ paging.last }} of {{ paging.total }}, newest first</span>
+      {% include "core/components/list_paging.html" with paging=paging part="size" only %}
+    </div>
+    <ul class="circle-list">
+      {% for row in paging.rows %}
+        <li><a href="{{ row.address }}">
+          <span><strong>{{ row.title }}</strong><small>By {{ row.author_credit }} · Published {{ row.published_at|utc|date:"j M Y" }}{% if row.circle_label %} · {{ row.circle_label }}{% endif %}</small></span>
+          <span aria-hidden="true">›</span>
+        </a></li>
+      {% endfor %}
+    </ul>
+    {% include "core/components/list_paging.html" with paging=paging part="links" only %}
+  {% else %}<p>There are no published documents here yet.</p>{% endif %}
+</section>
+{% endblock %}

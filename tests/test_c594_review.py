@@ -111,7 +111,7 @@ class ReviewTests(SimpleTestCase):
         self.assertEqual(offenders, [], f"Reading stylesheets, templates or the F0 script in tests should explicitly decode UTF-8. Found {offenders}.")
 
     def test_browser_measures_clause_and_notice_gaps(self):
-        """Both real form templates separate errors and clauses by 32px and follow 32/8/32/32 at Contributors. Terminal CARE uses 20/20 and CARE before help keeps 21 above."""
+        """Both real form templates separate errors and clauses by 24px and follow 24/8/24/24 at Contributors. Terminal CARE uses 20/20 and CARE before help keeps 21 above."""
         browser = installed_browser()
         self.assertTrue(browser, "Measuring the Policy forms requires an installed Chrome, Chromium or Edge browser.")
         sheet = Path(finders.find("core/f0.css")).resolve().as_uri()
@@ -145,12 +145,12 @@ class ReviewTests(SimpleTestCase):
             output = subprocess.run([*args, page.as_uri()], capture_output=True, check=True, timeout=25).stdout
         values = json.loads(re.search(rb"<output>([^<]+)</output>", output)[1])
         for form, gaps in zip(("payment Policy edit", "Policy suggestion"), values["values"], strict=True):
-            self.assertEqual(gaps, [32,32,32,8,32,32,8,8], f"Measuring the {form} should separate errors, both clauses and Contributors by the specified pixels. Got {gaps}.")
+            self.assertEqual(gaps, [24,24,24,8,24,24,8,8], f"Under OA1, the {form} should separate errors, both clauses and Contributors by the specified pixels. Got {gaps}.")
         self.assertEqual(values["notice"][0], ["20px", "20px"], f"Measuring the final CARE command should give equal 20px above and below. Got {values['notice'][0]}.")
         self.assertEqual(values["notice"][1][0], "21px", f"Measuring CARE's command before help should retain 21px above. Got {values['notice'][1]}.")
 
     def test_phone_domain_labels_and_ordinary_editor_spacing(self):
-        """With Discussion, Events or no domain current at 360 and 375px, all five 12px labels fit one line inside their tabs, the phone bar drops 14px and the ordinary editor keeps 32px from field to commands."""
+        """With Discussion, Events or no domain current at 360 and 375px, all five 12px labels fit one line inside their tabs, the phone bar drops 14px and the ordinary editor keeps 24px from field to commands."""
         from django.template.loader import render_to_string
 
         browser = installed_browser()
@@ -203,4 +203,4 @@ class ReviewTests(SimpleTestCase):
         for (width, current), (labels, drop, gap) in zip(cases, json.loads(result[1]), strict=True):
             expected = [[name, 1, "12px", True] for name in names]
             self.assertEqual(labels, expected, f"Opening the domain bar with {current} current at {width}px should keep every full-size label on one line within its own tab. Got {labels}.")
-            self.assertEqual((drop,gap),(14,32),f"Measuring the frame and payment form at {width}px should give 14px of tab drop and 32px from field to commands. Got {drop}, {gap}.")
+            self.assertEqual((drop,gap),(14,24),f"Under OA1, measuring the frame and payment form at {width}px should give 14px of tab drop and 24px from field to commands. Got {drop}, {gap}.")

@@ -13,7 +13,7 @@ from verification.ci_budget_checks import A, B, _policy, _seed
 REFS = ["test_alpha.Case", "test_beta.Case", "test_gamma.Case"]
 TREE = "a" * 40
 HASH = "d" * 64
-SUMMARY = {"kit": "VC_ME_BOX_TEST_KIT_v1_6", "verdict": "PASS", "candidate_tree": TREE,
+SUMMARY = {"kit": "VC_ME_BOX_TEST_KIT_v1_7", "verdict": "PASS", "candidate_tree": TREE,
            "timings_sha256": HASH}
 COUNTS = {"ran": Decimal(1), "listed": Decimal(1)}
 DATA = {"tests." + A: Decimal("1.217")}

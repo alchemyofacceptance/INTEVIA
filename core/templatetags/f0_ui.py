@@ -119,11 +119,11 @@ def _frame_memberships(identity):
         return []
 
 
-def _discussion_url(request, memberships):
+def _discussion_url(request, memberships, *, library_org=None):
     if not memberships:
         return None
     coords = request.resolver_match.kwargs if request.resolver_match else {}
-    org, circle = coords.get("org"), coords.get("circle")
+    org, circle = library_org or coords.get("org"), coords.get("circle")
     try:
         rows = discussion_posts.visible_boards(credential=request.user, governance_only=True)
     except (discussion.DiscussionUnavailable, DatabaseError):
@@ -141,14 +141,17 @@ def _discussion_url(request, memberships):
 
 
 def _library_url(request, memberships, admitted_org):
-    # Interim until December unit 5 builds LIBRARY. Only successful renders
-    # supply library_org. A route, membership or Back link cannot grant it.
-    if admitted_org is None or admitted_org not in memberships or not request.resolver_match:
+    # Only an admitted page supplies library_org. The route alone cannot select a Library.
+    if admitted_org is None or not request.resolver_match:
         return None
+    if request.resolver_match.url_name in {"library_document", "library_document_version"}:
+        return reverse("organisation_library", args=[admitted_org])
     # ILC and adoption routes carry canonical strings, the other routes UUIDs.
     if str(request.resolver_match.kwargs.get("org")) != str(admitted_org):
         return None
-    return reverse("organisation_laws", args=[admitted_org])
+    if request.resolver_match.url_name != "organisation_library" and admitted_org not in memberships:
+        return None
+    return reverse("organisation_library", args=[admitted_org])
 
 
 @register.simple_tag(takes_context=True)
@@ -178,10 +181,13 @@ def ui_frame(context):
         "my_application": "organisation",
         "office_adoption_act": "organisation", "ilc_office_entry": "organisation", "organisation_home": "organisation",
         "organisation_settings": "organisation", "organisation_assistance_change": "organisation",
-        "organisation_laws": "organisation", "organisation_law_version": "organisation",
+        "library_document_edit": "organisation", "library_document_review": "organisation", "library_document_add": "organisation", "organisation_library": "organisation", "organisation_laws": "organisation", "organisation_law_version": "organisation",
         "policy_revise": "organisation", "policy_draft_receipt": "organisation",
         "circle_page": "organisation", "circle_birth": "organisation",
     }.get(current, "")
+    document_route = current in {"library_document", "library_document_version", "library_unavailable"}
+    if document_route:
+        active = "organisation"
     restricted_page = current == "restricted"
     memberships = [] if restricted or context.get("hide_membership_navigation") else _frame_memberships(identity)
     tabs = [
@@ -203,7 +209,7 @@ def ui_frame(context):
         active = "history"
     elif in_events or in_discussion:
         active = "organisation"
-    show_domains = in_discussion or in_events or current in {
+    show_domains = document_route or in_discussion or in_events or current in {
         "application_link",
         "application_settings",
         "decline_application",
@@ -215,19 +221,21 @@ def ui_frame(context):
         "my_application",
         "f0-explore", "organisation_directory", "my_applications", "organisation_apply",
         "f0-organisation", "f0-you", "glossary", "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
-        "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
+        "library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
     } or (current == "circle_birth" and context.get("library_org") is not None) or context.get("catalogue_domains", False)
     if current == "f0-domain":
         scope = request.resolver_match.kwargs.get("scope", "organisation")
         active = "you" if scope == "you" else "organisation"
-    discussion_url = _discussion_url(request, memberships) if show_domains and scope == "organisation" and not restricted else None
-    in_laws = current in {"organisation_laws", "organisation_law_version"}
+    discussion_url = None
+    if show_domains and scope == "organisation" and not restricted:
+        discussion_url = _discussion_url(request, memberships, library_org=context.get("library_org") if document_route else None)
+    in_library = document_route or current in {"library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_laws", "organisation_law_version"}
     domains=[]
     for slug,label in DOMAINS.items():
         if slug == "library" and scope == "organisation":
-            laws_url = _library_url(request, memberships, context.get("library_org")) if show_domains else None
-            domains.append({"slug": slug, "label": label, "enabled": bool(laws_url),
-                            "current": in_laws, "url": laws_url or reverse("f0-domain", args=[scope, slug])})
+            library_url = _library_url(request, memberships, context.get("library_org")) if show_domains else None
+            domains.append({"slug": slug, "label": label, "enabled": bool(library_url),
+                            "current": in_library, "url": library_url or reverse("f0-domain", args=[scope, slug])})
             continue
         if slug == "discussion" and scope == "organisation":
             domains.append({"slug": slug, "label": label, "enabled": bool(discussion_url),

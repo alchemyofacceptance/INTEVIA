@@ -12,6 +12,7 @@ from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 from django.utils.safestring import mark_safe
 
 from src.intevia.services.library_document_reads import admitted_document_links
+from src.intevia.services.library_how_pages import index_links
 
 SIMPLE_MARKDOWN_1 = "simple Markdown 1"
 MAX_INTERNAL_TARGETS = 100
@@ -136,7 +137,11 @@ def _internal(path):
 
 
 class _Links:
-    def __init__(self, site_origins, *, public):
+    def __init__(self, site_origins=None, *, public, decisions=None):
+        self.decisions = decisions
+        if site_origins is None:
+            site_origins = settings.LIBRARY_SITE_ORIGINS
+        self.unbounded_hosts = "*" in settings.ALLOWED_HOSTS and not site_origins
         self.public = public
         self.origins = {h.lower(): set() for h in settings.ALLOWED_HOSTS if h != "*"}
         for host in self.origins:
@@ -148,18 +153,28 @@ class _Links:
                 self.origins.setdefault(parts.hostname, set()).add(origin.lower().rstrip("/"))
         self.targets = set()
 
+    def destination(self, raw):
+        if self.unbounded_hosts and not raw.startswith("/"):
+            raise ValueError
+        return _destination(raw, self.origins)
+
     def token(self, literal, label, raw):
+        if self.decisions is not None:
+            self.decisions.setdefault(raw, None)
         markers = _syntax(label)
         if (not 1 <= len(label) <= 160 or not 1 <= len(raw) <= 2048 or label != label.strip()
                 or label.startswith(("#", "^")) or _LABEL_CONTROL.search(label)
                 or any(c in markers or c in raw for c in "[]()")):
             return _text(literal)
         try:
-            url, target = _destination(raw, self.origins)
+            url, target = self.destination(raw)
         except (ValueError, Resolver404, NoReverseMatch):
             return _text(literal)
         href = escape(url)
         if target is None:
+            if self.decisions is not None:
+                self.decisions[raw] = (url, target)
+                return ""
             from core.templatetags.f0_ui import pop_out_icon
 
             visible = f"{_prose(label)} ({href})"
@@ -170,14 +185,21 @@ class _Links:
                 return _UNAVAILABLE
             return _text(literal)
         self.targets.add(target)
+        if self.decisions is not None:
+            self.decisions[raw] = (url, target)
+            return ""
         return target, f'<a href="{href}">{_prose(label)}</a>'
 
-    def emit(self, tokens, credential, glossary_available):
+    def admitted(self, credential, glossary_available):
         glossary = (None, None)
         docs = self.targets - {glossary}
         grants = admitted_document_links(docs, credential=None if self.public else credential) if docs else set()
         if glossary_available:
             grants.add(glossary)
+        return grants
+
+    def emit(self, tokens, credential, glossary_available):
+        grants = self.admitted(credential, glossary_available)
         for token in tokens:
             if isinstance(token, str):
                 yield token
@@ -316,7 +338,24 @@ def _simple(body, links):
 _GRAMMARS = {SIMPLE_MARKDOWN_1: _simple}
 
 
-def render_text(text, *, grammar, public=True, credential=None, site_origins=(), glossary_available=False):
+def editor_link_decisions(text, *, public, credential):
+    decisions = {}
+    links = _Links(public=public, decisions=decisions)
+    for _ in _blocks(text.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff"), links):
+        pass
+    admitted = links.admitted(credential, glossary_available=not public)
+    result = []
+    for source, decision in decisions.items():
+        if decision is None:
+            result.append({"source": source, "address": None})
+            continue
+        address, target = decision
+        kind = "website" if target is None else "glossary" if target == (None, None) else "document"
+        result.append({"source": source, "kind": kind, "address": address if target is None or target in admitted else None})
+    return result
+
+
+def render_text(text, *, grammar, public=True, credential=None, site_origins=None, glossary_available=False):
     """Render admitted text under the named grammar and the intended audience's link permissions."""
     body = text.replace("\r\n", "\n").replace("\r", "\n")
     parser = _GRAMMARS.get(grammar)
@@ -329,8 +368,9 @@ def render_text(text, *, grammar, public=True, credential=None, site_origins=(),
     return mark_safe(_OPEN + html + "</div>")
 
 
-def render_document(document, *, credential=None, site_origins=(), glossary_available=False):
+def render_document(document, *, credential=None, glossary_available=False):
     """Render an admitted document version using its stored grammar and publication audience."""
-    return render_text(document["content"], grammar=document["grammar"], credential=credential,
-                       public=document["audience"] != "Members only", site_origins=site_origins,
+    source = index_links(document.get("document_key"), document["content"])
+    return render_text(source, grammar=document["grammar"], credential=credential,
+                       public=document["audience"] != "Members only",
                        glossary_available=glossary_available)

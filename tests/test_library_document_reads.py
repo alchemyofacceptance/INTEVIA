@@ -1,12 +1,15 @@
 """Witness who may read each Library publication and what a refusal reveals."""
 
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth.models import AnonymousUser, User
-from django.db import connection
-from django.test import RequestFactory, TransactionTestCase, override_settings
+from django.contrib.staticfiles import finders
+from django.db import DatabaseError, connection
+from django.test import RequestFactory, SimpleTestCase, TransactionTestCase, override_settings
+from django.urls import resolve, reverse
 
 from core import models
 from src.intevia.services import library_document_reads as reads
@@ -15,6 +18,8 @@ from src.intevia.services import root_genesis, root_publication
 from tests import discussion_support, root_genesis_support, s015_0021_support as support
 from tests import test_law_acts as laws
 from tests import test_library_document_publication as publishing
+from tests.test_f0_ui import Markup
+from tests.test_uc1_office_page import signed_in
 
 
 def _publish(args, prior=None, circle_id=None):
@@ -416,3 +421,278 @@ class DocumentLinkChoiceTests(TransactionTestCase):
         unbound = User.objects.create_user(username="picker-" + uuid4().hex)
         self.assertIsNone(reads.document_link_choices(credential=unbound, **context),
                           "An account without an identity must receive no page or total.")
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class LibraryHomeTests(TransactionTestCase):
+    def test_member_pages_the_published_list(self):
+        """U5-HOME-01. A member can page through the latest publications in their Library in newest-first order."""
+        lo, coordinator = laws.ordinary_birth()
+        circle, member = discussion_support.independent_circle(
+            lo, coordinator, name="Volunteer Coordination Circle", short_label="Volunteers",
+        )
+        circle_pk = models.Circle.objects.get(circle_uuid=circle.circle_uuid).pk
+        url = reverse("organisation_library", args=[lo.organism_id])
+        args = publishing._args(lo, coordinator)
+        empty = signed_in(coordinator).get(url)
+        self.assertContains(empty, "There are no published documents here yet.")
+        self.assertContains(empty, " for its members.")
+        self.assertNotContains(empty, "Anyone can read them.")
+        add_url = reverse("library_document_add", args=[lo.organism_id])
+        self.assertContains(empty, f'href="{add_url}"')
+        self.assertEqual(resolve(add_url).url_name, "library_document_add")
+        self.assertContains(empty, "Add a document")
+        self.assertContains(empty, reverse("organisation_laws", args=[lo.organism_id]))
+
+        saved = []
+        for index in range(11):
+            draft = replace(publishing._draft(), title=f"Notes {index}", owning_circle_id=circle_pk if index == 10 else None)
+            version = docs.document(**args, action="add", draft=draft)
+            publishing._confirm(args, version, uuid4())
+            saved.append(version)
+        unseen = publishing._add(args)
+        client = signed_in(member)
+        first = client.get(url)
+        self.assertContains(first, "Showing documents 1 to 10 of 11, newest first")
+        self.assertNotContains(first, "Add a document")
+        self.assertNotContains(first, str(unseen.document_key))
+        page = Markup(first.content.decode())
+        listing, = page.select("ul", classes=("circle-list",))
+        links = page.select("a", within=listing)
+        self.assertEqual([node["attrs"]["href"] for node in links],
+                         ["/" + docs.document_address(row.document_key) for row in saved[:0:-1]],
+                         "Ten title links must address the newest ten publications by permanent key.")
+        self.assertEqual([node["text"] for node in page.select("strong", within=links[0])], ["Notes 10"])
+        stamp = models.LibraryResourceTransition.objects.get(
+            version_id=saved[-1].version_id, command="publish_library_resource",
+        ).occurred_at
+        self.assertEqual([node["text"] for node in page.select("small", within=links[0])],
+                         [f"By {coordinator.display_name} · Published {stamp.day} {stamp:%b %Y} · Volunteers"])
+        self.assertNotIn("Volunteers", links[1]["text"], "An organisation document must have no Circle suffix.")
+        self.assertEqual(len(page.select("select", name="size")), 1, "A paged list must offer its size control.")
+        older, = page.select("a", **{"aria-label": "Older documents"})
+        second = client.get(url + older["attrs"]["href"].split("#")[0])
+        self.assertContains(second, "Showing documents 11 to 11 of 11, newest first")
+        self.assertContains(second, "/" + docs.document_address(saved[0].document_key))
+        self.assertNotContains(second, "/" + docs.document_address(saved[-1].document_key))
+        self.assertContains(client.get(url, {"size": "all"}), "Showing documents 1 to 11 of 11, newest first")
+
+    def test_private_home_refusal(self):
+        """U5-HOME-02. An unavailable Library reveals the same private response as an unknown organisation."""
+        lo, _ = laws.ordinary_birth()
+        member_elsewhere = laws.ordinary_birth()[1]
+        for client in (self.client, signed_in(member_elsewhere)):
+            absent = client.get(reverse("organisation_library", args=[uuid4()]))
+            refused = client.get(reverse("organisation_library", args=[lo.organism_id]))
+            self.assertEqual((refused.status_code, refused.content), (404, absent.content))
+            self.assertEqual(absent.status_code, 404)
+            self.assertIn("no-store", refused["Cache-Control"])
+            self.assertIn("private", refused["Cache-Control"])
+            self.assertEqual(client.head(reverse("organisation_library", args=[lo.organism_id])).content, b"")
+
+    def test_public_root_home(self):
+        """U5-HOME-03. A visitor can list root publications while the add action belongs to the Founder Steward."""
+        root = root_genesis.execute(root_genesis_support.command())
+        founder = root.founder_identity
+        root_publication.declare(credential=founder.credential, organism_uuid=root.organism_id,
+                                 request_uuid=uuid4(), accept_declaration=True,
+                                 access_posture="PRIVATE_DECLARING_ACTOR")
+        saved = _publish(publishing._args(root, founder))
+        url = reverse("organisation_library", args=[root.organism_id])
+        visitor = self.client.get(url)
+        self.assertContains(visitor, "Documents published by INTEVIA. Anyone can read them.")
+        self.assertContains(visitor, "/" + docs.document_address(saved.document_key))
+        page = Markup(visitor.content.decode())
+        self.assertEqual(len(page.select("a", classes=("domain-item",), href=url, **{"aria-current": "page"})), 1,
+                         "The public root home must keep its Library tab pointed at the page being read.")
+        self.assertNotContains(visitor, "Add a document")
+        self.assertNotContains(visitor, reverse("organisation_laws", args=[root.organism_id]))
+        self.assertContains(signed_in(founder).get(url), "Add a document")
+        reader = self.client.get(reverse("library_document", args=[saved.document_key]))
+        self.assertContains(reader, '<span class="audience-label">Public</span>', html=True)
+        self.assertNotContains(reader, "Views ·")
+        self.assertEqual(models.LibraryDocumentViewCount.objects.get(document__document_key=saved.document_key).views, 1,
+                         "The public open counts once without exposing the count to a visitor.")
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class DocumentPageTests(TransactionTestCase):
+    def test_published_reader_and_count(self):
+        """U5-PAGE-01. Exact and latest reads show their released text and count completed opens across versions."""
+        lo, author = laws.ordinary_birth()
+        args = publishing._args(lo, author)
+        draft = replace(publishing._draft(), content="**Read this**")
+        first = docs.document(**args, action="add", draft=draft)
+        publishing._confirm(args, first, uuid4())
+        second = _publish(args, first)
+        current = reverse("library_document", args=[first.document_key])
+        exact = reverse("library_document_version", args=[first.document_key, 1])
+        counter = models.LibraryDocumentViewCount.objects.filter(document__document_key=first.document_key)
+        coordinator = signed_in(author)
+        for method, path, headers in ((coordinator.head, exact, {}), (coordinator.get, current, {"HTTP_PURPOSE": "prefetch"}),
+                                      (coordinator.get, exact, {"HTTP_SEC_PURPOSE": "prefetch;prerender"})):
+            self.assertEqual(method(path, **headers).status_code, 200)
+        self.assertFalse(counter.exists(), "HEAD and either prefetch header must leave the counter absent.")
+
+        response = coordinator.get(exact)
+        self.assertContains(response, "<strong>Read this</strong>", html=True)
+        self.assertNotContains(response, "Correction.")
+        self.assertContains(response, "Views · 0")
+        page = Markup(response.content.decode())
+        details, = page.select("details", classes=("field-guidance",))
+        self.assertNotIn("open", details["attrs"], "The reading page starts with facts closed.")
+        self.assertEqual([n["text"] for n in page.select("dt", within=details)],
+                         ["By", "Published", "Version", "Who can read"])
+        self.assertEqual([n["text"] for n in page.select("span", within=details)],
+                         ["Show details", "Hide details", "Members only"])
+        card, = page.select("div", classes=("card", "field"))
+        self.assertLess(page.nodes.index(card), page.nodes.index(details), "Read the document before its details.")
+        back, = page.select("a", classes=("button", "secondary"), href=reverse("organisation_library", args=[lo.organism_id]))
+        self.assertEqual(back["text"], "Back to Library")
+        self.assertEqual(counter.get().views, 1)
+        member = signed_in(laws.add_member(lo))
+        latest = member.get(current)
+        self.assertContains(latest, "Correction.")
+        self.assertNotContains(latest, "Views ·")
+        self.assertEqual(counter.get().views, 2, "Both versions must share one document total.")
+
+        def unavailable_counter(execute, sql, params, many, context):
+            if sql.lstrip().startswith("INSERT INTO public.core_librarydocumentviewcount"):
+                raise DatabaseError("Counter unavailable")
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(unavailable_counter):
+            self.assertContains(member.get(current), second.draft.title)
+        self.assertEqual(counter.get().views, 2, "A failed count must leave the text readable and the total intact.")
+        with patch("core.library_pages.render", side_effect=RuntimeError("Rendering interrupted")):
+            with self.assertRaises(RuntimeError):
+                member.get(exact)
+        self.assertEqual(counter.get().views, 2, "An interrupted render must not count as a completed view.")
+
+    def test_neutral_document_page(self):
+        """U5-PAGE-02. Malformed, missing, private and unpublished addresses return one private refusal page."""
+        lo, author = laws.ordinary_birth()
+        saved = _publish(publishing._args(lo, author))
+        draft = publishing._add(publishing._args(lo, author))
+        baseline = self.client.get(reverse("library_document", args=[uuid4()]))
+        for path in (reverse("library_document", args=[saved.document_key]),
+                     reverse("library_document", args=[draft.document_key]),
+                     reverse("library_document_version", args=[saved.document_key, 200]),
+                     "/documents/wrong/", f"/documents/{saved.document_key}/v/bad/"):
+            with self.subTest(path=path):
+                failed = self.client.get(path)
+                self.assertEqual((failed.status_code, failed.content), (404, baseline.content))
+                self.assertIn("private", failed["Cache-Control"])
+                self.assertIn("no-store", failed["Cache-Control"])
+                head = self.client.head(path)
+                self.assertEqual((head.status_code, head.content, head["Content-Length"]),
+                                 (404, b"", str(len(baseline.content))))
+        self.assertFalse(models.LibraryDocumentViewCount.objects.filter(document__document_key=saved.document_key).exists())
+        page = Markup(baseline.content.decode())
+        notice, = page.select("aside", role="alert", classes=("notice", "refusal"))
+        self.assertEqual([node["text"] for node in page.select("p", within=notice)], [
+            "This document is unavailable.", "This address cannot show a document you can read.",
+            "No document was opened.", "Check the link with the person who shared it."])
+        self.assertEqual([n["text"] for n in page.select("a", classes=("button", "secondary"),
+                                                       href=reverse("library_entry"))], ["Back to Library"])
+        root = root_genesis.execute(root_genesis_support.command())
+        back, = page.select("a", classes=("button", "secondary"))
+        self.assertRedirects(self.client.get(back["attrs"]["href"]), reverse("organisation_library", args=[root.organism_id]),
+                             fetch_redirect_response=False)
+        own = signed_in(author)
+        missing = reverse("library_document", args=[draft.document_key])
+        self.assertEqual(own.get(missing).status_code, 404)
+        self.assertRedirects(own.get(reverse("library_entry")), reverse("organisation_library", args=[lo.organism_id]),
+                             fetch_redirect_response=False)
+        with patch.object(laws.support, "register_test_learner", return_value=author):
+            laws.ordinary_birth()
+        two = Markup(own.get(missing).content.decode())
+        back, = two.select("a", classes=("button", "secondary"))
+        self.assertRedirects(own.get(back["attrs"]["href"]), reverse("f0-organisation"), fetch_redirect_response=False)
+
+    def test_owning_circle_link_and_count(self):
+        """U5-PAGE-03. The Circle link names the owning Circle and only its current participants see Views."""
+        lo, author = laws.ordinary_birth()
+        circle, leader = discussion_support.independent_circle(lo, author, name="Volunteer Circle", short_label="Volunteers")
+        saved = _publish(publishing._args(lo, author), circle_id=circle.pk)
+        url = reverse("library_document", args=[saved.document_key])
+        circle_url = reverse("circle_page", args=[lo.organism_id, circle.circle_uuid])
+        response = signed_in(leader).get(url)
+        self.assertContains(response, f'<a href="{circle_url}">Volunteers</a>', html=True)
+        self.assertContains(response, "Views · 0")
+        self.assertNotContains(signed_in(author).get(url), "Views ·")
+
+    @override_settings(ALLOWED_HOSTS=["*"], LIBRARY_SITE_ORIGINS=("https://canonical.test:8443",))
+    def test_shared_work_publication_details(self):
+        """U5-PAGE-06. Shared work shows the recorded names and classifies links using configured site addresses."""
+        lo, publisher = laws.ordinary_birth()
+        args = publishing._args(lo, publisher)
+        draft = replace(publishing._shared_draft(), content=(
+            "[Terms](https://canonical.test:8443/glossary/) and [Report](https://outside.test/report)"))
+        saved = docs.document(**args, action="add", draft=draft)
+        identity = models.Identity.objects.filter(pk=publisher.pk)
+        identity.update(display_name="Name at publication")
+        publishing._confirm(args, saved, uuid4())
+        identity.update(display_name="Later name")
+        address = reverse("library_document", args=[saved.document_key])
+        self.assertEqual(self.client.get(address).status_code, 404, "Organisation documents stay members only.")
+        client = signed_in(publisher)
+        for host in ("canonical.test:8443", "outside.test"):
+            with self.subTest(host=host), patch.object(docs, "SHARING_DECLARATION", "Later wording"):
+                response = client.get(address, secure=True, HTTP_HOST=host)
+                self.assertEqual(response.status_code, 200)
+                page = Markup(response.content.decode())
+                facts, = page.select("dl", classes=("record-facts",))
+                self.assertEqual([n["text"] for n in page.select("dt", within=facts)][:3],
+                                 ["By", "Source", "Added by"])
+                self.assertEqual([n["text"] for n in page.select("dd", within=facts)][:3],
+                                 [draft.author_credit, draft.source, "Name at publication"])
+                body, = page.select("div", classes=("document-text",))
+                internal, = page.select("a", href=reverse("glossary"), within=body)
+                self.assertEqual(internal["text"], "Terms")
+                external, = page.select("a", href="https://outside.test/report", within=body)
+                self.assertEqual(external["attrs"].get("target"), "_blank",
+                                 "An incoming Host must not change the classification of a website.")
+
+
+class DocumentLayoutTests(SimpleTestCase):
+    def test_library_phone_action_cascade(self):
+        """U5-PAGE-04. ON puts the phone action stack at the start edge without changing its house padding."""
+        from tests.test_uc1_render import declarations
+        from tests.test_uc2_vote_ring import layers
+
+        css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
+        selector = "main>.button-row.library-actions:has(>.button)"
+        at = css.index(selector)
+        self.assertFalse(layers(css, at), "The phone override must compete in the unlayered house cascade.")
+        self.assertRegex(css[:at], r"@media\s*\(max-width:40rem\)\{\s*$")
+        rule = declarations(css, selector)
+        self.assertEqual((rule.get("flex-direction"), rule.get("align-items")), ("column", "flex-start"))
+        house = declarations(css, ":is(main,.record-section)>:is(.link-row,.discussion-actions,.button-row):has(>.button)")
+        self.assertEqual(house.get("padding-block"), "22px")
+
+
+    def test_source_credit_follows_source_admission(self):
+        """U5-PAGE-05. A versioned source credit gains an address precisely when its destination is admitted."""
+        from datetime import datetime, timezone
+        from core import library_pages
+
+        key, org, source = uuid4(), uuid4(), uuid4()
+        url = reverse("library_document", args=[key])
+        link = reverse("library_document_version", args=[source, 2])
+        request = RequestFactory().get(url, HTTP_PURPOSE="prefetch")
+        request.user = User(username="library-fixture")
+        request.resolver_match = resolve(url)
+        row = dict(content="Fixture words", grammar="simple Markdown 1", audience="Members only", member=True,
+                   organisation_uuid=org, organisation_name="Fixture Trust", title="Fixture title", version_number=1,
+                   author_credit="Jo Henley", published_at=datetime(2026, 12, 11, 9, 0, tzinfo=timezone.utc), shared_work=True, added_by="Mira Alder",
+                   source="The Small Charities Handbook, 2024", source_key=source, source_number=2)
+        for admitted in (set(), {(source, 2)}):
+            with self.subTest(admitted=bool(admitted)), patch.object(reads, "read_document", return_value=row.copy()), \
+                    patch.object(reads, "admitted_document_links", return_value=admitted) as check:
+                page = Markup(library_pages.document(request, key).content.decode())
+                check.assert_called_once_with([(source, 2)], credential=request.user)
+                facts, = page.select("dl", classes=("record-facts",))
+                self.assertIn(row["source"], facts["text"], "Either result must keep the typed source credit.")
+                self.assertEqual(bool(page.select("a", within=facts, href=link)), bool(admitted),
+                                 "A withheld source must remain a plain credit, without a destination.")

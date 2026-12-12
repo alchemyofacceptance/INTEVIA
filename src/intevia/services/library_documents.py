@@ -1,7 +1,8 @@
-"""Save, preview and publish a sole author's exact Library document version."""
+"""Save, preview and publish an exact Library document version and its declaration."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
+from hashlib import sha256
 from uuid import UUID, uuid4
 
 from django.contrib.auth.models import User
@@ -9,13 +10,17 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import Error, connection, transaction
 
 from core import models
+from src.intevia.services import library_how_pages
 from src.intevia.services.contribution_authority import ContributionAuthority, NotAuthorised
 from src.intevia.services.library_service import LibraryService, LibraryServiceError
 from src.intevia.services.organism_command_support import _lock_actor, _lock_registered_organism
 
 AUTHOR_DECLARATION = "I declare my authorship of this exact version and confirm I am its sole author."
+SHARING_DECLARATION = "I confirm I may share this exact version with the members of this organisation."
+PUBLIC_SHARING_DECLARATION = "I confirm I may share this exact version publicly."
+DECLARATIONS = {"OWN": AUTHOR_DECLARATION, "SHARED": SHARING_DECLARATION}
 RESERVED_DOCUMENT_SEGMENTS = frozenset({"v", "page", "leaf", "contents", "note"})
-CORRECTION = "Only the author can publish a correction. You can publish a new document instead."
+CORRECTION = "Only the member who added this document can publish a correction. You can publish a new document instead."
 _UNAVAILABLE = "This version is unavailable to you in this organisation."
 _AUTHORITY = "You need the current Organisation Coordinator role, or the Founder Steward role at INTEVIA."
 _STALE = "The current version or its publishing details have changed."
@@ -41,12 +46,14 @@ _CAUSES = {
     "DETAIL_REQUIRED": "The version needs its title, author credit and source.",
     "TEXT_IMMUTABLE": "Saved text cannot change. Save a new version.",
     "REQUIRES_READ_COMMITTED": "The current database settings cannot safely record this document.",
-    "PREDECESSOR_AUTHOR_REQUIRED": "The preceding version must have the same declared author. " + CORRECTION,
-    "AUTHOR_DECLARATION_REQUIRED": "Confirm that you are the sole author of this exact version.",
+    "PREDECESSOR_AUTHOR_REQUIRED": "The preceding version was added by another member or has no declaration. " + CORRECTION,
+    "AUTHOR_DECLARATION_REQUIRED": "Confirm the declaration for this version and the work you are adding.",
     "AUTHOR_AUTHORITY_CHANGED": "Your authority changed while saving the declaration.",
-    "PUBLICATION_AUTHORITY": "This publication needs the current author's authority for this exact version.",
+    "PUBLICATION_AUTHORITY": "The member who added this version needs authority to publish it.",
+    "PUBLISHER_NAME_REQUIRED": "Set your display name before publishing this document.",
     "PUBLICATION_AUTHORITY_CHANGED": "Your authority changed while publishing.",
     "ROOT_DECLARATION_REQUIRED": "Record your standing declaration before publishing at INTEVIA.",
+    "AUDIENCE_DECLARATION_REQUIRED": "Review a new version and confirm that you may share it publicly.",
     "ROOT_DECLARATION_SCOPE": "The standing declaration belongs to INTEVIA alone.",
     "PUBLICATION_PAIR_REQUIRED": "The acceptance and publication must agree.",
     "PUBLICATION_FACT_REQUIRED": "The publication needs both its acceptance and its publication record.",
@@ -93,13 +100,14 @@ def _failure(error):
 
 @dataclass(frozen=True)
 class Draft:
-    """Hold the proposed text, credit, source, sole-author declaration and optional Circle."""
+    """Hold the proposed text, credit, source, declaration and optional Circle."""
     title: str
-    author_credit: str
-    source: str
-    content: str
-    declaration: str
+    author_credit: str = ""
+    source: str = ""
+    content: str = ""
+    declaration: str = ""
     owning_circle_id: int | None = None
+    declaration_kind: str = "OWN"
 
 
 @dataclass(frozen=True)
@@ -203,6 +211,15 @@ def _authority(actor, lo, received):
     return _Act(actor, lo, received, source, reference, declaration_id)
 
 
+def may_add_document(*, credential, organism_uuid, root):
+    try:
+        with transaction.atomic():
+            _begin(credential, organism_uuid, root)
+    except _Inactive:
+        return False
+    return True
+
+
 class _DocumentAuthority(ContributionAuthority):
     def __init__(self, act, command, target):
         self.act, self.command, self.target = act, command, target
@@ -222,8 +239,12 @@ def _service(act, command, target):
     return LibraryService(authority=_DocumentAuthority(act, command, target))
 
 
+def sharing_declaration(root):
+    return PUBLIC_SHARING_DECLARATION if root else SHARING_DECLARATION
+
+
 def _claim(version_id):
-    rows = _query("SELECT author_id, digest, declaration FROM public.core_libdocumentauthorclaim "
+    rows = _query("SELECT author_id, digest, declaration, declaration_kind FROM public.core_libdocumentauthorclaim "
                   "WHERE version_id=%s", [version_id])
     if not rows:
         raise DocumentRefused("MISSING_CLAIM", "The saved version has no author declaration.",
@@ -241,7 +262,7 @@ def _load(act, key, version_id):
     ).first()
     if version is None:
         raise DocumentRefused("UNAVAILABLE", _UNAVAILABLE)
-    author, digest, declaration = _claim(version_id)
+    author, digest, declaration, kind = _claim(version_id)
     if author != act.actor.pk or version.created_by_id != act.actor.pk:
         raise DocumentRefused("AUTHOR_ONLY", CORRECTION, "Choose Add a document.")
     detail = models.LibraryDocumentVersion.objects.filter(document=doc, version=version).first()
@@ -249,23 +270,32 @@ def _load(act, key, version_id):
         _refuse("DETAIL_REQUIRED")
     if digest != detail.digest or digest != detail.compute_digest():
         _refuse("DIGEST_MISMATCH")
-    if declaration != AUTHOR_DECLARATION:
+    # Keep the exact words on a pre-0155 root version for review, correction and receipt replay.
+    if kind not in DECLARATIONS or (declaration != DECLARATIONS[kind] and not
+            (kind == "SHARED" and act.home.platform_root and declaration == PUBLIC_SHARING_DECLARATION)):
         _refuse("AUTHOR_DECLARATION_REQUIRED")
-    return resource, doc, version, detail
-
-
-def _preview(act, doc, version, detail):
     draft = Draft(detail.title, detail.author_credit, detail.source, version.content,
-                  AUTHOR_DECLARATION, doc.owning_circle_id)
+                  declaration, doc.owning_circle_id, kind)
+    return resource, doc, version, detail, draft
+
+
+def _preview(act, doc, version, detail, draft):
     return Preview(doc.document_key, version.pk, version.version_number, detail.digest,
                    act.home.organism_id, act.actor.identity_id, act.actor.access_epoch,
                    act.source, "Public" if act.home.platform_root else "Members only",
                    act.declaration_id, draft, detail.grammar)
 
 
-def _save(act, draft, previous):
-    if type(draft) is not Draft or draft.declaration != AUTHOR_DECLARATION:
+def _save(act, draft, previous, *, editing=False, seed_key=None):
+    if (type(draft) is not Draft or not isinstance(draft.declaration_kind, str)
+            or draft.declaration_kind not in DECLARATIONS
+            or draft.declaration != (sharing_declaration(act.home.platform_root)
+                                     if draft.declaration_kind == "SHARED" else AUTHOR_DECLARATION)):
         _refuse("AUTHOR_DECLARATION_REQUIRED")
+    if draft.declaration_kind == "OWN":
+        if not act.actor.display_name.strip():
+            _refuse("PUBLISHER_NAME_REQUIRED")
+        draft = replace(draft, author_credit=act.actor.display_name, source="My own work")
     for value, cause in ((draft.title, "TITLE_REQUIRED"), (draft.source, "SOURCE_REQUIRED"),
                          (draft.author_credit, "CREDIT_REQUIRED")):
         if not isinstance(value, str) or not value.strip():
@@ -276,6 +306,9 @@ def _save(act, draft, previous):
     if circle is not None and (type(circle) is not int or not 0 < circle < 2**63 or not
             models.Circle.objects.filter(pk=circle, parent_organism=act.home).exists()):
         _refuse("CIRCLE_ORGANISATION")
+    if editing and draft == previous[4]:
+        _, doc, version, detail, _ = previous
+        return _preview(act, doc, version, detail, draft)
     claim = uuid4()
     args = dict(identity=act.actor.credential, occurred_at=act.received,
                 content=draft.content, exact_content=True, evidence_reference=f"document-claim:{claim}")
@@ -285,10 +318,11 @@ def _save(act, draft, previous):
         resource = service.create_resource(resource_id=reference, **args)
         doc = models.LibraryDocument.objects.create(
             resource=resource, organisation=act.home, owning_circle_id=circle,
+            **({"document_key": seed_key} if seed_key else {}),
         )
         version = resource.current_version
     else:
-        resource, doc, prior, _ = previous
+        resource, doc, prior, _, _ = previous
         if circle != doc.owning_circle_id:
             _refuse("HOME_IMMUTABLE")
         service = _service(act, "create_library_resource_version", resource)
@@ -296,15 +330,16 @@ def _save(act, draft, previous):
     version.refresh_from_db()
     detail = models.LibraryDocumentVersion.objects.create(
         document=doc, version=version, title=draft.title, author_credit=draft.author_credit,
-        source=draft.source,
+        source=draft.source, **({"grammar": previous[3].grammar} if editing else {}),
     )
     _query("""
         INSERT INTO public.core_libdocumentauthorclaim
-          (claim_uuid, version_id, author_id, actor_epoch, digest, declaration, authority_source, received_at)
-        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s)
+          (claim_uuid, version_id, author_id, actor_epoch, digest, declaration, authority_source, received_at,
+           declaration_kind)
+        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s)
     """, [claim, version.pk, act.actor.pk, act.actor.access_epoch, detail.digest,
-          draft.declaration, act.source, act.received])
-    return _preview(act, doc, version, detail)
+          draft.declaration, act.source, act.received, draft.declaration_kind])
+    return _preview(act, doc, version, detail, draft)
 
 
 def _fact(act, preview, operation, kind, transition_id=None):
@@ -346,6 +381,9 @@ def _publish(act, resource, preview, operation):
         return old
     if resource.current_version_id != preview.version_id or resource.state != "draft":
         raise DocumentRefused("STALE", _STALE)
+    if (preview.draft.declaration_kind == "SHARED"
+            and preview.draft.declaration != sharing_declaration(act.home.platform_root)):
+        _refuse("AUDIENCE_DECLARATION_REQUIRED")
     acceptance = _fact(act, preview, operation, "ACCEPTANCE")
     service = _service(act, "publish_library_resource", resource)
     step = service.transition_resource(
@@ -358,19 +396,43 @@ def _publish(act, resource, preview, operation):
     return Receipt(operation, preview.document_key, preview.version_id, acceptance, publication, act.received)
 
 
+def root_guide_draft(title, content):
+    return Draft(title=title, content=content, author_credit="INTEVIA", source="INTEVIA platform guide",
+                 declaration_kind="SHARED", declaration=sharing_declaration(True))
+
+
+def _seed_preview(act, key, draft):
+    page = library_how_pages.PAGES.get(key)
+    if (not act.home.platform_root or not act.declaration_id or not page or type(draft) is not Draft
+            or draft != root_guide_draft(page[0], draft.content)
+            or not isinstance(draft.content, str) or sha256(draft.content.encode("utf-8")).hexdigest() != page[2]):
+        raise DocumentRefused("SEED_INPUT", "The adopted root page or its standing declaration could not be checked.")
+    existing = models.LibraryDocument.objects.filter(document_key=key).first()
+    if existing is None:
+        return _save(act, draft, None, seed_key=key)
+    version_id = models.LibraryResourceVersion.objects.values_list("pk", flat=True).get(resource_id=existing.pk, version_number=1)
+    _, doc, version, detail, saved = _load(act, key, version_id)
+    if saved != draft:
+        raise DocumentRefused("SEED_INPUT", "The existing first version differs from the adopted root page.")
+    return _preview(act, doc, version, detail, saved)
+
+
 def document(*, action, credential, organism_uuid, root=False, draft=None, document_key=None,
-             version_id=None, preview=None, operation_uuid=None, accept=False, alias="default"):
+             version_id=None, preview=None, operation_uuid=None, accept=False, alias="default", seed_key=None):
     """Save or preview an exact document version, or confirm publication and return its receipt."""
     if alias != "default":
         raise DocumentRefused("R_DATABASE_ROUTE_UNAVAILABLE", "This Library is unavailable here.")
+    if seed_key is not None and (type(seed_key) is not UUID or action != "add" or document_key is not None or not root):
+        raise DocumentRefused("REQUEST", "An adopted seed key belongs to a new root document.")
     if action == "publish":
         if (type(operation_uuid) is not UUID or type(preview) is not Preview or accept is not True
                 or draft is not None or document_key is not None or version_id is not None):
             raise DocumentRefused("CONFIRM", "Publication needs your acceptance of one exact preview.",
                                   "Review the document and choose Accept and publish.")
         document_key, version_id = preview.document_key, preview.version_id
-    elif (action not in ("add", "preview") or operation_uuid is not None or preview is not None
+    elif (action not in ("add", "edit", "preview") or operation_uuid is not None or preview is not None
           or accept is not False or (action == "preview" and draft is not None)
+          or (action == "edit" and document_key is None)
           or (document_key is None) != (version_id is None)):
         raise DocumentRefused("REQUEST", "Choose one version and one action.")
     if connection.in_atomic_block:
@@ -381,15 +443,17 @@ def document(*, action, credential, organism_uuid, root=False, draft=None, docum
             raise DocumentRefused("TRANSACTION", "Finish the current change before using the Library.")
         with transaction.atomic(durable=True):
             act = _begin(credential, organism_uuid, root)
+            if seed_key is not None:
+                return _seed_preview(act, seed_key, draft)
             if action == "add" and document_key is None:
                 return _save(act, draft, None)
             loaded = _load(act, document_key, version_id)
-            resource, doc, version, detail = loaded
+            resource, doc, version, detail, saved_draft = loaded
             if _authority(act.actor, act.home, act.received) != act:
                 raise _Inactive
-            if action in ("add", "publish") and resource.transitions.filter(occurred_at__gt=act.received).exists():
+            if action in ("add", "edit", "publish") and resource.transitions.filter(occurred_at__gt=act.received).exists():
                 raise DocumentRefused("STALE", _STALE)
-            current = _preview(act, doc, version, detail)
+            current = _preview(act, doc, version, detail, saved_draft)
             if action == "publish":
                 if (current != preview or type(preview.actor_epoch) is not int
                         or type(preview.version_number) is not int
@@ -401,7 +465,9 @@ def document(*, action, credential, organism_uuid, root=False, draft=None, docum
                 raise DocumentRefused("STALE", _STALE)
             if action == "preview":
                 return current
-            return _save(act, draft, loaded)
+            if action == "edit" and resource.state != "draft":
+                raise DocumentRefused("STALE", _STALE)
+            return _save(act, draft, loaded, editing=action == "edit")
     except (_Inactive, NotAuthorised):
         raise DocumentRefused("AUTHORITY", _AUTHORITY, "Check your account and organisation.") from None
     except ObjectDoesNotExist:

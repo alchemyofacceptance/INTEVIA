@@ -15,8 +15,9 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path
+from django.urls import path, re_path
 
+from core import library_pages
 from core import application_personal
 from core import application_office
 from core import application_case
@@ -61,6 +62,15 @@ urlpatterns = [
     path('intevia/<uuid:org>/', organisation_pages.home, name='organisation_home'),
     path('intevia/<uuid:org>/settings/', organisation_pages.organisation_settings, name='organisation_settings'),
     path('intevia/<uuid:org>/settings/assistance/', organisation_assistance.change_assistance, name='organisation_assistance_change'),
+    path('library/', library_pages.entry, name='library_entry'),
+    path('documents/<uuid:document_key>/', library_pages.document, name='library_document'),
+    path('documents/<uuid:document_key>/v/<int:version_number>/', library_pages.document,
+         name='library_document_version'),
+    re_path(r'^documents(?:/.*)?\Z', library_pages.document, name='library_unavailable'),
+    path('intevia/<uuid:org>/library/<uuid:document_key>/review/', library_pages.review, name='library_document_review'),
+    path('intevia/<uuid:org>/library/<uuid:document_key>/edit/<int:version_number>/', library_pages.edit, name='library_document_edit'),
+    path('intevia/<uuid:org>/library/add/', library_pages.add, name='library_document_add'),
+    path('intevia/<uuid:org>/library/', library_pages.home, name='organisation_library'),
     path('intevia/<uuid:org>/laws/', law_pages.law_list, name='organisation_laws'),
     path('intevia/<uuid:org>/laws/<uuid:binding>/versions/<int:version_number>/',
          law_pages.law_version, name='organisation_law_version'),

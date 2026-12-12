@@ -315,9 +315,17 @@ class TimelineTests(SimpleTestCase):
         self.assertEqual((cap.get("height"), cap.get("border-inline-start")), (marker["top"], row["border-inline-start"]),
                          "The last entry needs only the short line down to its circle.")
         pager = declarations(css, ".list-pages")
+        self.assertEqual(declarations(css, "nav.list-pages").get("margin-top"), "var(--space-md)",
+                         "Item 355 places the shared paging row 16px below its list, including the picker.")
         inset = declarations(css, ".office-path .list-pages")
-        self.assertEqual((pager.get("justify-content"), inset.get("margin-inline-start")), ("center", "36px"),
-                         "The pager must centre on the entry text, 36 pixels in from the list edge.")
+        count = declarations(css, ".list-pages>span")
+        self.assertEqual((pager.get("justify-content"), inset.get("margin-inline-start")), ("safe center", "36px"),
+                         "OI centres the group on the entry text and keeps its start reachable on narrow screens.")
+        self.assertEqual((pager.get("flex-wrap"), pager.get("gap"),
+                          declarations(css, ".list-pages>.button").get("inline-size"),
+                          count.get("white-space"), count.get("flex")),
+                         ("nowrap", "var(--space-xl)", "var(--touch)", "nowrap", "none"),
+                         "OI keeps the count at its text width, with a 32px gap to each chevron on the same row.")
         number = declarations(css, ".office-entry-number")
         self.assertEqual(number.get("color"), "var(--color-accent)",
                          "Entry numbers must use the timeline’s teal accent.")

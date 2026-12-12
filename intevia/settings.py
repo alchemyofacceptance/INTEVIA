@@ -32,6 +32,8 @@ if not SECRET_KEY:
 DEBUG = True
 
 ALLOWED_HOSTS = []
+# Additional canonical HTTPS origins, including aliases on non-default ports.
+LIBRARY_SITE_ORIGINS = ()
 
 # Shared Apply links have an independent lifetime from site sessions.
 APPLICATION_LINK_SIGNING_KEY = os.environ.get("INTEVIA_APPLICATION_LINK_SIGNING_KEY", "")
