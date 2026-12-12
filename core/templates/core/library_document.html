@@ -25,6 +25,28 @@
     </dl>
   </details>
   {% if document.views != None %}<p class="meta">Views · {{ document.views }}</p>{% endif %}
+  {% if reading %}
+  <section class="record-section" aria-labelledby="my-reading">
+    <h2 id="my-reading" class="record-heading">My reading</h2>
+    <p>Version {{ document.version_number }}</p>
+    {% if reading.failed %}
+      <aside class="notice refusal" role="alert"><p>Your Reading List could not be opened. The personal check failed. Nothing was changed. Return to You and try again. If you still need help, contact support.</p></aside>
+    {% elif reading.present %}
+      {% if reading.added %}<aside class="notice success" role="status" id="reading-result" tabindex="-1" autofocus><p>Added to your Reading List.</p></aside>{% endif %}
+      <p>On your Reading List · <a href="{% url 'my_reading_list' %}">My Reading List</a></p>
+    {% else %}
+      <form method="post" action="{% url 'reading_list_add' %}" class="button-row">
+        {% csrf_token %}
+        <input type="hidden" name="document" value="{{ document.document_key }}">
+        <input type="hidden" name="publication" value="{{ document.version_number }}">
+        <input type="hidden" name="address" value="{{ reading.address }}">
+        {% include "core/components/button.html" with type="submit" label="Add to my Reading List" only %}
+      </form>
+    {% endif %}
+    <p class="link-row"><a id="write-note" href="{% url 'study_note_write' document.document_key document.version_number %}">Write a Study Note</a></p>
+    <p class="link-row"><a href="{% url 'document_study_notes' document.document_key %}">My notes on this document</a></p>
+  </section>
+  {% endif %}
   <div class="button-row">{% include "core/components/button.html" with href=library label="Back to Library" variant="secondary" only %}</div>
 </div>
 {% endblock %}

@@ -1,0 +1,38 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{% if ended %}Sign in{% elif missing %}Item unavailable{% else %}My Reading List{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'f0-you' as you %}
+{% if not missing and not ended %}{% record_breadcrumb "My Reading List" "You" you %}{% endif %}
+<h1 class="record-heading page-title">{% if ended %}Sign in{% elif missing %}Item unavailable{% else %}My Reading List{% endif %}</h1>
+<aside class="notice refusal" role="alert" tabindex="-1" autofocus>
+  {% if ended %}
+    <p>Your request could not be completed. Your sign-in could not be verified. Nothing was changed. Sign in again and check your list or notes. If you still need help, contact support.</p>
+  {% elif missing %}
+    <p>This item is unavailable. This address cannot show an item you can open. Nothing was changed. Return to You and check your list or notes. If you still need help, contact support.</p>
+  {% elif uncertain %}
+    <p>We could not confirm the change. The database did not return a result. Your Reading List may already have changed. Check My Reading List before trying again. If you still need help, contact support.</p>
+  {% elif cause == "SOURCE" %}
+    <p>The document could not be added. This document is unavailable. Your Reading List has not changed. Open your list to check it. If you still need help, contact support.</p>
+  {% elif cause == "UNAVAILABLE" %}
+    <p>Your Reading List could not be changed. This entry is unavailable. Nothing was changed. Check your current list. If you still need help, contact support.</p>
+  {% elif cause == "DATABASE" %}
+    <p>Your list or notes could not be opened. The database did not return them. Nothing was changed. Return to You and try again. If you still need help, contact support.</p>
+  {% elif cause == "OWNER" %}
+    <p>Your change could not be saved. The ownership check failed. Nothing was changed. Return to You and check your account. If you still need help, contact support.</p>
+  {% else %}
+    <p>Your Reading List could not be changed. The saved record conflicts with this change. Nothing was changed. Check your current list. If you still need help, contact support.</p>
+  {% endif %}
+</aside>
+<div class="button-row">
+  {% if ended %}
+    {% url 'login' as login %}
+    {% include "core/components/button.html" with href=login label="Sign in" only %}
+  {% elif missing or cause == "OWNER" or cause == "DATABASE" and not uncertain %}
+    {% include "core/components/button.html" with href=you label="Back to You" variant="secondary" only %}
+  {% else %}
+    {% url 'my_reading_list' as listing %}
+    {% include "core/components/button.html" with href=listing label="My Reading List" variant="secondary" only %}
+  {% endif %}
+</div>
+{% endblock %}

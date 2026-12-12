@@ -1,0 +1,28 @@
+{% extends "core/study_note_base.html" %}
+{% load tz %}
+{% block note_content %}
+<div class="document-reading">
+  <p class="link-row"><a href="{{ source.address }}">{{ source.title }}</a></p>
+  <p>Current version: {{ source.version }}.</p>
+  <div class="button-row">
+    <a class="button primary" id="write-note" href="{% url 'study_note_write' source.document_key source.version %}">Write a Study Note on Version {{ source.version }}</a>
+  </div>
+  {% if not total %}<p>You have no Study Notes on this document yet.</p>
+  {% elif earlier %}<p>You have no notes on Version {{ source.version }}. Open an earlier version below to read your notes.</p>{% endif %}
+  {% for group in groups %}
+  <details class="field-guidance"{% if group.open %} open{% endif %}>
+    <summary><span>{% if group.available %}Version {{ group.version }}{% else %}Document unavailable{% endif %} · {{ group.count }} note{{ group.count|pluralize }}</span></summary>
+    {% if group.available %}<p class="link-row"><a href="{{ group.address }}">Open Version {{ group.version }}</a></p>{% endif %}
+    <ul class="circle-list">
+      {% for row in group.notes %}
+      <li><a href="{% url 'study_note' row.note_key %}"><span><strong>Study Note · {{ row.created_at|utc|date:"j M Y" }} at {{ row.created_at|utc|date:"H:i" }} UTC{% if row.ordinal %} · {{ row.ordinal }}{% endif %}</strong></span><span aria-hidden="true">›</span></a></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
+  <div class="button-row">
+    {% include "core/components/button.html" with href=source.address label="Back to document" variant="secondary" only %}
+    {% include "core/components/button.html" with href=listing label="My Study Notes" variant="secondary" only %}
+  </div>
+</div>
+{% endblock %}

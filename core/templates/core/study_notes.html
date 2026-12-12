@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}My Study Notes | INTEVIA{% endblock %}
+{% block content %}
+{% url 'f0-you' as you %}
+{% record_breadcrumb "My Study Notes" "You" you %}
+<h1 class="record-heading page-title" tabindex="-1"{% if not result and not request.GET %} autofocus{% endif %}>My Study Notes</h1>
+{% if result == "removed" %}
+<aside class="notice success" role="status" id="reading-result" tabindex="-1" autofocus>
+  <p>Study Note removed. Your words have been removed. The record of removal remains.</p>
+</aside>
+{% endif %}
+{% if paging.total %}
+<section class="record-section">
+  <p>Only you can read your Study Notes.</p>
+  <div class="office-history-bar">
+    <span id="study-notes" tabindex="-1">Showing notes {{ paging.start|add:1 }} to {{ paging.last }} of {{ paging.total }}, newest first</span>
+    {% include "core/components/list_paging.html" with paging=paging part="size" only %}
+  </div>
+  <ul class="circle-list">
+    {% for row in paging.rows %}
+    <li><a id="note-{{ row.note_key }}" href="{% url 'study_note' row.note_key %}{{ query }}">
+      <span><strong>{{ row.opening|default:"Open Study Note" }}</strong>
+        <small>Written {{ row.created_at|utc|date:"j M Y" }} at {{ row.created_at|utc|date:"H:i" }} UTC · {{ row.source.title }}{% if row.source.available %} · Version {{ row.source.version }}{% endif %}</small>
+      </span><span aria-hidden="true">›</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% include "core/components/list_paging.html" with paging=paging part="links" only %}
+</section>
+{% else %}
+<p>You have no Study Notes yet.</p>
+<p>Open a document and choose Write a Study Note. You don’t need to add it to your Reading List.</p>
+{% endif %}
+<div class="button-row{% if not paging.total %} library-actions{% endif %}">
+  {% if not paging.total %}
+    {% url 'library_entry' as library %}
+    {% include "core/components/button.html" with href=library label="Back to Library" variant="secondary" only %}
+  {% endif %}
+  {% include "core/components/button.html" with href=you|add:"#study-notes-link" label="Back to You" variant="secondary" only %}
+</div>
+{% endblock %}

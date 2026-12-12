@@ -17,7 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, re_path
 
-from core import library_pages
+from core import library_pages, reading_list_pages as reading, study_note_pages as notes
 from core import application_personal
 from core import application_office
 from core import application_case
@@ -109,6 +109,19 @@ urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/', discussion_pages.discussion_result, name='discussion_result'),
     path('history/', ui_views.placeholder, {"section": "history"}, name='f0-history'),
     path('you/', ui_views.you, name='f0-you'),
+    path('you/reading-list/', reading.index, name='my_reading_list'),
+    path('you/reading-list/add/', reading.add, name='reading_list_add'),
+    path('you/reading-list/<uuid:entry>/status/', reading.status, name='reading_status'),
+    path('you/reading-list/<uuid:entry>/remove/', reading.remove, name='reading_list_remove'),
+    re_path(r'^you/reading-list/.*\Z', reading.unavailable, name='reading_list_unavailable'),
+    path('you/study-notes/', notes.index, name='my_study_notes'),
+    path('you/study-notes/write/<uuid:key>/v/<int:number>/', notes.write, name='study_note_write'),
+    path('you/study-notes/document/<uuid:key>/', notes.grouped, name='document_study_notes'),
+    re_path(r'^you/study-notes/(?:document|write)(?:/.*)?\Z', notes.source_missing, name='notes_source_missing'),
+    path('you/study-notes/<uuid:note>/', notes.detail, name='study_note'),
+    path('you/study-notes/<uuid:note>/edit/', notes.write, name='study_note_edit'),
+    path('you/study-notes/<uuid:note>/remove/', notes.remove, name='study_note_remove'),
+    re_path(r'^you/study-notes/.*\Z', notes.item_missing, name='note_missing'),
     path('spaces/<str:scope>/<str:domain>/', ui_views.domain, name='f0-domain'),
     path('design/', ui_views.catalogue, name='f0-catalogue'),
     path('', views.shell, name='shell'),

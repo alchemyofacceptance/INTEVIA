@@ -1,0 +1,11 @@
+{% load static %}<!doctype html>
+<html lang="en"{% if mode == "light" or mode == "dark" %} data-mode="{{ mode }}"{% endif %}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Form unavailable | INTEVIA</title><link rel="stylesheet" href="{% static 'core/f0.css' %}"></head>
+<body><div class="page-frame"><div class="page-column"><main>
+<h1 class="record-heading page-title">Form unavailable</h1>
+<aside class="notice refusal" role="alert" tabindex="-1" autofocus>
+  {% if notes %}<p>Your form could not be read. The request was invalid or too large. No changes were saved. Go back and copy your words before shortening the text. If you still need help, contact support.</p>
+  {% else %}<p>Your form could not be read. The request was invalid or too large. Nothing was changed. Open your Reading List and try again. If you still need help, contact support.</p>{% endif %}
+</aside>
+{% if notes %}<a href="{% url 'my_study_notes' %}">My Study Notes</a>{% else %}<a href="{% url 'my_reading_list' %}">My Reading List</a>{% endif %}
+</main></div></div></body></html>

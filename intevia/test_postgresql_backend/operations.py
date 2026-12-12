@@ -27,6 +27,10 @@ S015_DATABASE_PATTERN = re.compile(r"test_intevia_living_organism_[a-z0-9_]+\Z")
 # Guardians the reset has always been required to find (0019/0020). Kept as a required
 # minimum: every entry must still be discovered, enabled, and restored.
 S015_TRUNCATE_GUARDIANS = {
+    "core_readinglistentry": "reading_list_keep_entries",
+    "core_studynote": "study_note_keep_anchors",
+    "core_studynotebody": "study_note_keep_bodies",
+    "core_studynoteact": "study_note_keep_acts",
     "core_c500guidance": "c500_keep_all",
     "core_c500bundle": "c500_keep_all",
     "core_c500edition": "c500_keep_all",

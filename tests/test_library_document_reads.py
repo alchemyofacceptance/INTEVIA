@@ -684,7 +684,7 @@ class DocumentLayoutTests(SimpleTestCase):
         request.user = User(username="library-fixture")
         request.resolver_match = resolve(url)
         row = dict(content="Fixture words", grammar="simple Markdown 1", audience="Members only", member=True,
-                   organisation_uuid=org, organisation_name="Fixture Trust", title="Fixture title", version_number=1,
+                   document_key=key, organisation_uuid=org, organisation_name="Fixture Trust", title="Fixture title", version_number=1,
                    author_credit="Jo Henley", published_at=datetime(2026, 12, 11, 9, 0, tzinfo=timezone.utc), shared_work=True, added_by="Mira Alder",
                    source="The Small Charities Handbook, 2024", source_key=source, source_number=2)
         for admitted in (set(), {(source, 2)}):

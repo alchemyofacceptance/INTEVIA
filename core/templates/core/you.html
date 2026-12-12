@@ -16,6 +16,13 @@
     {% include 'core/components/button.html' with type='submit' label='Save appearance' only %}
   </form>
 </section>
+<section class="record-section" aria-labelledby="reading-notes">
+  <h2 id="reading-notes" class="record-heading">Reading and notes</h2>
+  <ul class="circle-list">
+    <li><a id="reading-list-link" href="{% url 'my_reading_list' %}"><span><strong>My Reading List</strong><small>Documents you’ve added and the status you set.</small></span><span aria-hidden="true">›</span></a></li>
+    <li><a id="study-notes-link" href="{% url 'my_study_notes' %}"><span><strong>My Study Notes</strong><small>Your notes, including those on documents you can no longer open.</small></span><span aria-hidden="true">›</span></a></li>
+  </ul>
+</section>
 <div class="card content-insets"><h2>Your activity</h2><p>Your cross-organisation activity view and subscriber personal space arrive in later website slices.</p><a href="{% url 'event-list' %}"><span>Open Events in your view</span></a></div>
 {% include 'core/components/signout.html' %}
 {% endblock %}

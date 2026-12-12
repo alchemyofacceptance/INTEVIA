@@ -1,0 +1,26 @@
+{% extends "core/study_note_base.html" %}
+{% load tz %}
+{% block note_content %}
+<div class="document-reading library-review">
+  {% if result == "saved" or result == "edited" %}
+    <aside class="notice success" role="status" tabindex="-1" autofocus id="reading-result"><p>{% if result == "saved" %}Study Note saved.{% else %}Changes saved.{% endif %}</p></aside>
+  {% endif %}
+  <p>Only you can read this note.</p>
+  <p class="meta">Written {{ note.created_at|utc|date:"j M Y" }} at {{ note.created_at|utc|date:"H:i" }} UTC</p>
+  {% include "core/study_note_source.html" %}
+  <div class="card field">{{ note.html }}</div>
+  <details class="field-guidance">
+    <summary><span class="read-more">Show details</span><span class="read-less">Hide details</span></summary>
+    <dl class="record-facts">
+      <dt>Who can read</dt><dd>Only you</dd>
+      {% if source.available %}<dt>Source</dt><dd>{{ source.title }} · Version {{ source.version }}</dd>{% endif %}
+    </dl>
+  </details>
+  {% if source.available %}<p class="link-row"><a href="{% url 'document_study_notes' source.document_key %}">My notes on this document</a></p>{% endif %}
+  <div class="button-row">
+    <a class="button primary" id="edit-note" href="{% url 'study_note_edit' note.note_key %}">Edit</a>
+    <a class="button secondary" id="remove-note" href="{% url 'study_note_remove' note.note_key %}">Remove note</a>
+    {% include "core/components/button.html" with href=back label="Back to My Study Notes" variant="secondary" only %}
+  </div>
+</div>
+{% endblock %}

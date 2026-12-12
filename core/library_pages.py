@@ -13,7 +13,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_safe
 
-from core import library_picker_form, models, organisation_pages
+from core import library_picker_form, models, organisation_pages, reading_list_pages
 from core.cache import personal_response
 from core.text_editor_field import TextEditor
 from core.ui_views import is_prefetch
@@ -219,9 +219,13 @@ def document(request, document_key=None, version_number=None):
             row["source_address"] = reverse("library_document_version", args=source)
     body = render_document(row, credential=request.user,
                            glossary_available=row["audience"] == "Members only" and row["member"])
+    reading = reading_list_pages.document_actions(request, document_key, version_number)
     response = render(request, "core/library_document.html", {
         "document": row, "body": body, "library_org": row["organisation_uuid"],
+        "reading": reading,
     })
     if request.method == "GET" and not is_prefetch(request):
-        reads.count_completed_view(document_key)
+        reading_list_pages.clear_result(request, response)
+        if not (reading and reading.get("added")):
+            reads.count_completed_view(document_key)
     return _finish(request, response)

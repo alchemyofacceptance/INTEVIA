@@ -1,0 +1,62 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}My Reading List | INTEVIA{% endblock %}
+{% block content %}
+{% url 'f0-you' as you %}
+{% record_breadcrumb "My Reading List" "You" you %}
+<h1 class="record-heading page-title" tabindex="-1"{% if not result and not invalid and not request.GET %} autofocus{% endif %}>My Reading List</h1>
+{% if result == "removed" %}
+  <aside class="notice success" role="status" tabindex="-1" id="reading-result" autofocus>
+    <p>Removed from your Reading List. Your Study Notes are still in <a href="{% url 'my_study_notes' %}">My Study Notes</a>.</p>
+  </aside>
+{% elif invalid %}
+  <aside class="notice refusal" role="alert" tabindex="-1" autofocus>
+    <p>Your status could not be saved. Choose a listed reading status. Your status has not changed. Check your choice and save again. If you still need help, contact support.</p>
+    <a href="#status-{{ invalid }}">Back to reading status</a>
+  </aside>
+{% endif %}
+{% if paging.total %}
+  <section class="record-section">
+    <p>Only you can see your Reading List. You set your reading status.</p>
+    <div class="office-history-bar">
+      <span id="reading-list" tabindex="-1">Showing entries {{ paging.start|add:1 }} to {{ paging.last }} of {{ paging.total }}, newest first</span>
+      {% include "core/components/list_paging.html" with paging=paging part="size" only %}
+    </div>
+    {% for row in paging.rows %}
+      <article class="card content-insets">
+        <p>{% if row.available %}<a href="{{ row.address }}"><strong>{{ row.title }}</strong></a>{% else %}<strong>Document unavailable</strong>{% endif %}</p>
+        <p class="meta">Added {{ row.added_at|utc|date:"j M Y" }} at {{ row.added_at|utc|date:"H:i" }} UTC</p>
+        {% if row.notice %}<p>{{ row.notice }}</p>{% endif %}
+        {% if row.saved %}
+          <aside class="notice success" role="status" tabindex="-1" id="reading-result" autofocus>
+            <p>Reading status saved. {{ row.title }}{% if not row.available %} · Added {{ row.added_at|utc|date:"j M Y" }} at {{ row.added_at|utc|date:"H:i" }} UTC{% endif %} · {{ row.saved }}.</p>
+          </aside>
+        {% endif %}
+        <form class="field-stack" action="{% url 'reading_status' row.entry_key %}{{ query }}" method="post">
+          {% csrf_token %}
+          <div class="field">
+            <label for="status-{{ row.entry_key }}">Reading status</label>
+            <select id="status-{{ row.entry_key }}" name="status"{% if invalid == row.entry_key %} aria-invalid="true" aria-describedby="status-error"{% endif %}>
+              {% for value, label in choices %}<option value="{{ value }}"{% if row.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            {% if invalid == row.entry_key %}<p class="errors" id="status-error">Choose a listed reading status.</p>{% endif %}
+          </div>
+          <div class="button-row">{% include "core/components/button.html" with type="submit" label="Save status" only %}</div>
+        </form>
+        <a id="remove-{{ row.entry_key }}" href="{% url 'reading_list_remove' row.entry_key %}{{ query }}"><span>Remove from my list</span></a>
+      </article>
+    {% endfor %}
+    {% include "core/components/list_paging.html" with paging=paging part="links" only %}
+  </section>
+{% else %}
+  <p>Your Reading List is empty.</p>
+  <p>Open a document and choose Add to my Reading List.</p>
+{% endif %}
+<div class="button-row{% if not paging.total %} library-actions{% endif %}">
+  {% if not paging.total %}
+    {% url 'library_entry' as library %}
+    {% include "core/components/button.html" with href=library label="Back to Library" variant="secondary" only %}
+  {% endif %}
+  {% include "core/components/button.html" with href=you|add:"#reading-list-link" label="Back to You" variant="secondary" only %}
+</div>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "core/base.html" %}
+{% block title %}{% if source_missing %}Document unavailable{% elif database or invalid %}My Study Notes{% else %}Item unavailable{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'my_study_notes' as listing %}
+{% url 'f0-you' as you %}
+{% if source_missing %}
+  <h1 class="record-heading page-title" tabindex="-1" autofocus>Document unavailable</h1>
+  <p>This document is unavailable. This address cannot show a document you can read. No document was opened. You can still read your own notes in My Study Notes. If you still need help, contact support.</p>
+{% elif invalid %}
+  <h1 class="record-heading page-title">My Study Notes</h1>
+  <aside class="notice refusal" role="alert" tabindex="-1" autofocus><p>Your preview could not be confirmed. The form could not be verified. Nothing was changed. Open the page again before trying again. If you still need help, contact support.</p></aside>
+{% elif database %}
+  <h1 class="record-heading page-title">My Study Notes</h1>
+  <aside class="notice refusal" role="alert" tabindex="-1" autofocus>
+    {% if uncertain and removing %}<p>We could not confirm removal. The database did not return a result. Your Study Note may have been removed. Check My Study Notes before trying again. If you still need help, contact support.</p>
+    {% else %}<p>Your list or notes could not be opened. The database did not return them. Nothing was changed. Return to You and try again. If you still need help, contact support.</p>{% endif %}
+  </aside>
+{% else %}
+  <h1 class="record-heading page-title" tabindex="-1" autofocus>Item unavailable</h1>
+  <p>This item is unavailable. This address cannot show an item you can open. Nothing was changed. Return to You and check your list or notes. If you still need help, contact support.</p>
+{% endif %}
+<div class="button-row">
+  {% if source_missing or uncertain or invalid %}
+    {% include "core/components/button.html" with href=listing label="My Study Notes" variant="secondary" only %}
+  {% else %}
+    {% include "core/components/button.html" with href=you label="Back to You" variant="secondary" only %}
+  {% endif %}
+</div>
+{% endblock %}
