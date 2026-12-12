@@ -6729,3 +6729,66 @@ class VoteResultIncident(models.Model):
     version = models.UUIDField()
     guard_class = models.CharField(max_length=16)
     acknowledged = models.BooleanField(default=False)
+
+
+class ReadingListEntry(models.Model):
+    class Status(models.TextChoices):
+        NOT_STARTED = "NOT_STARTED", "Not started"
+        READING = "READING", "Reading"
+        FINISHED = "FINISHED", "Finished"
+
+    entry_key = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    document = models.ForeignKey(LibraryDocument, to_field="document_key", on_delete=models.PROTECT)
+    added_version = models.ForeignKey(LibraryDocumentVersion, on_delete=models.PROTECT, related_name="+")
+    added_at = models.DateTimeField(
+        editable=False, db_default=models.Func(function="intevia_clock_statement", output_field=models.DateTimeField()),
+    )
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NOT_STARTED)
+    status_source = models.CharField(max_length=16, default="PERSON")
+    status_set_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("owner", "document"), name="reading_list_owner_document"),
+        ]
+
+
+class StudyNote(models.Model):
+    note_key = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    source_version = models.ForeignKey(LibraryDocumentVersion, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(
+        editable=False, db_default=models.Func(function="intevia_clock_statement", output_field=models.DateTimeField()),
+    )
+
+    class Meta:
+        default_permissions = ()
+
+
+class StudyNoteBody(models.Model):
+    note = models.OneToOneField(StudyNote, primary_key=True, on_delete=models.PROTECT, related_name="body")
+    words = models.TextField()
+    grammar = models.CharField(max_length=64, default="simple Markdown 1")
+
+    class Meta:
+        default_permissions = ()
+
+
+class StudyNoteAct(models.Model):
+    act_key = models.UUIDField(primary_key=True, editable=False)
+    note = models.ForeignKey(StudyNote, on_delete=models.PROTECT, related_name="acts")
+    actor = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=8)
+    recorded_at = models.DateTimeField(editable=False)
+    fingerprint = models.CharField(max_length=64, editable=False)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(
+                fields=("note", "action"), condition=Q(action__in=("CREATE", "REMOVE")),
+                name="study_note_single_create_remove",
+            ),
+        ]

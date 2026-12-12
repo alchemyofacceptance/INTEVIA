@@ -1,0 +1,41 @@
+{% extends "core/study_note_base.html" %}
+{% block note_content %}
+{% if reason %}
+<aside class="notice refusal" role="alert" tabindex="-1" autofocus>
+  {% if reason == "WORDS" %}<p>Your Study Note is too long. The word limit was exceeded. No changes were saved. Shorten your note and choose Preview. If you still need help, contact support.</p>
+  {% elif reason == "EMPTY" %}<p>Your Study Note is empty. There are no words to save. No changes were saved. Enter your words and choose Preview. If you still need help, contact support.</p>
+  {% elif reason == "TEXT" %}<p>Your Study Note could not be read. Some text is invalid. No changes were saved. Check your words and choose Preview. If you still need help, contact support.</p>
+  {% elif reason == "SOURCE" %}<p>Your Study Note could not be saved. This document is unavailable. No note was saved. Copy your words before leaving this page. If you still need help, contact support.</p>
+  {% elif reason == "UNAVAILABLE" or reason == "REMOVED" %}<p>Your Study Note could not be saved. This note is unavailable. No changes were saved. Copy your words before leaving this page. If you still need help, contact support.</p>
+  {% elif reason == "STALE" or reason == "CONFLICT" %}<p>Your Study Note could not be saved. The saved note has changed. Your new words have not replaced it. Copy your words and check the saved note before editing again. If you still need help, contact support.</p>
+  {% elif reason == "UNCERTAIN" %}<p>We lost confirmation of your save. The database did not return a result. Your Study Note may already be saved. Check My Study Notes before trying again. If you still need help, contact support.</p>
+  {% else %}<p>Your preview could not be confirmed. The submitted text does not match the preview. No changes were saved. Check your words and choose Preview again. If you still need help, contact support.</p>{% endif %}
+</aside>
+<p class="next-action link-row">
+  {% if reason == "UNCERTAIN" %}<a href="{{ listing }}">My Study Notes</a>{% endif %}
+  <a class="button secondary" href="#note-text">Back to my words</a>
+  {% if locked %}<a href="{{ listing }}">My Study Notes</a>{% endif %}
+</p>
+{% endif %}
+<form method="post" class="field-stack" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="state" value="{{ state }}">
+  <p>Only you can read this note.</p>
+  {% include "core/study_note_source.html" %}
+  <div class="field">
+    <label for="note-text">Study Note</label>
+    {{ widget }}
+    {% if field_error %}<div class="errors" id="note-errors"><ul class="errorlist"><li>{{ field_error }}</li></ul></div>{% endif %}
+    <details class="field-guidance">
+      <summary><span class="read-more">Read more</span><span class="read-less">Read less</span></summary>
+      <p>Use the toolbar or type simple Markdown 1. For bold, type <code>**word**</code>. For italic, type <code>*word*</code>. Start a heading with <code>#</code> and a space.</p>
+    </details>
+  </div>
+  <p>You can write up to 25,000 words.</p>
+  {% if not locked %}<p class="help">Choose Preview to check your note before saving.</p>{% endif %}
+  <div class="button-row">
+    {% if not locked %}<button type="submit" class="button command primary" name="action" value="preview">Preview</button>{% endif %}
+    {% include "core/components/button.html" with href=cancel label="Cancel" variant="secondary" only %}
+  </div>
+</form>
+{% endblock %}

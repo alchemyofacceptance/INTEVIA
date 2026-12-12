@@ -1,0 +1,14 @@
+{% extends "core/study_note_base.html" %}
+{% load tz %}
+{% block note_content %}
+<article class="card content-insets">
+  <p><strong>{{ note.opening|default:"Study Note" }}</strong></p>
+  <p class="meta">Written {{ note.created_at|utc|date:"j M Y" }} at {{ note.created_at|utc|date:"H:i" }} UTC · {{ source.title }}{% if source.available %} · Version {{ source.version }}{% endif %}</p>
+</article>
+<aside class="notice warning"><p>This removes your words permanently. A record that you removed the note will remain. Your Reading List will not change.</p></aside>
+<form class="button-row library-actions" method="post">
+  {% csrf_token %}
+  <button type="submit" class="button command danger" name="confirm" value="remove">Remove note</button>
+  <a class="button secondary" href="{% url 'study_note' note.note_key %}#remove-note">Cancel</a>
+</form>
+{% endblock %}

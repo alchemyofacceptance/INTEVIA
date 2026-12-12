@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}Remove from my list? | INTEVIA{% endblock %}
+{% block content %}
+{% url 'f0-you' as you %}
+{% record_breadcrumb "Remove from my list" "You" you "My Reading List" target %}
+<h1 class="record-heading page-title" tabindex="-1" autofocus>Remove from my list?</h1>
+<article class="card content-insets">
+  <p><strong>{{ row.title }}</strong></p>
+  <p class="meta">Added {{ row.added_at|utc|date:"j M Y" }} at {{ row.added_at|utc|date:"H:i" }} UTC</p>
+  <p>This takes the document off your Reading List. Your Study Notes will stay in <a href="{% url 'my_study_notes' %}">My Study Notes</a>.</p>
+  <form method="post" class="button-row">
+    {% csrf_token %}
+    <input type="hidden" name="confirm" value="remove">
+    <button class="button command danger" type="submit">Remove from my list</button>
+    {% include "core/components/button.html" with href=cancel label="Cancel" variant="secondary" only %}
+  </form>
+</article>
+{% endblock %}

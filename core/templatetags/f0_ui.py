@@ -185,6 +185,9 @@ def ui_frame(context):
         "policy_revise": "organisation", "policy_draft_receipt": "organisation",
         "circle_page": "organisation", "circle_birth": "organisation",
     }.get(current, "")
+    if current in {"my_study_notes", "document_study_notes", "study_note", "study_note_write",
+                   "study_note_edit", "study_note_remove", "notes_source_missing", "note_missing"}:
+        active = "you"
     document_route = current in {"library_document", "library_document_version", "library_unavailable"}
     if document_route:
         active = "organisation"

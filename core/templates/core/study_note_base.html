@@ -1,0 +1,10 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ heading }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'f0-you' as you %}
+{% url 'my_study_notes' as listing %}
+{% record_breadcrumb crumb "You" you "My Study Notes" listing %}
+<h1 class="record-heading page-title" tabindex="-1"{% if not result and not reason and not widget %} autofocus{% endif %}>{{ heading }}</h1>
+{% block note_content %}{% endblock %}
+{% endblock %}
