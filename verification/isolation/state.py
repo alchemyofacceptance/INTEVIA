@@ -284,6 +284,9 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0155_library_document_public_sharing"] = dict
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0156_library_publication_numbers"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0155_library_document_public_sharing"])
 LEDGER_TABLES = ("django_migrations",)
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0157_library_reading_list_and_study_notes"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0156_library_publication_numbers"])
+
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
                           "0026_s015_application_admission_time": 354,
@@ -399,6 +402,7 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           # lib_document_transition_input
                           # lib_document_transition_commit
                           "0156_library_publication_numbers": 822,  # Reuses the claim trigger.
+                          "0157_library_reading_list_and_study_notes": 834,  # Twelve personal Library guards.
                           "0155_library_document_public_sharing": 822,  # Also check saved claims at publication.
                           "0154_library_document_declarations": 821,  # Reuses the document guards.
                           "0153_library_document_publication": 821,  # 809 + 12 document triggers.
@@ -917,6 +921,9 @@ def check_requirements(s, required_guardians):
             )
     present = {(t, n): e for t, n, e, _, _, _ in s["triggers"]}
     for table, name in required_guardians.items():
+        if (table in {"core_readinglistentry", "core_studynote", "core_studynotebody", "core_studynoteact"}
+                and head in REQUIRED_TRIGGER_COUNT and head < "0157_library_reading_list_and_study_notes"):
+            continue
         # 0153's new fact tables do not exist in earlier declared heads.
         if (table in {"core_libdocumentauthorclaim", "core_libdocumentpublicationfact"}
                 and head in REQUIRED_TRIGGER_COUNT and head < "0153_library_document_publication"):

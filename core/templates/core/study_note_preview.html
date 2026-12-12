@@ -1,0 +1,17 @@
+{% extends "core/study_note_base.html" %}
+{% block note_content %}
+<div class="document-reading library-review">
+  <aside class="notice info" role="status"><p>This is a preview. Your changes have not been saved.</p></aside>
+  {% include "core/study_note_source.html" %}
+  <div class="card field">{{ preview }}</div>
+  <form class="button-row" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="state" value="{{ state }}">
+    <input type="hidden" name="content" value="{{ encoded }}">
+    <input type="hidden" name="content__encoding" value="json-string">
+    <button class="button command primary" type="submit" name="action" value="save">Save</button>
+    <button class="button command secondary" type="submit" name="action" value="edit">Edit</button>
+    {% include "core/components/button.html" with href=cancel label="Cancel" variant="secondary" only %}
+  </form>
+</div>
+{% endblock %}
