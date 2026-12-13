@@ -206,6 +206,37 @@ class ApplicationScreenTests(TransactionTestCase):
                              "A withdrawn case must look like a case outside the queue.")
             self.assertNotIn("PRIVATE-REASON", raced.content.decode(), "Drop the reason after concurrent withdrawal.")
 
+    def test_office_exception_notices(self):
+        """C1-929 capture T. Ended, held and claimed cases show the amber warning card and log no refusal."""
+        from types import SimpleNamespace
+
+        from core import application_case as review
+
+        client = signed_in(self._person())
+        org, case = uuid4(), uuid4()
+        url = reverse("office_application", args=[org, case])
+        expected = (("ended", 404, "This application is no longer waiting for a decision."),
+                    ("HELD", 409, "This application is on hold. You can’t decide it now."),
+                    ("CLAIMED", 409, "This application has already been claimed."))
+        for status, code, text in expected:
+            with self.subTest(case=status), patch.object(review.office, "reader") as factory, \
+                    patch.object(review.office, "org_name", return_value="Group"):
+                source = factory.return_value
+                source._coordinator_settings.return_value = (SimpleNamespace(pk=1), None, None)
+                row = SimpleNamespace(application_uuid=case, status=status, held_by_me=False, due_at=None)
+                if status == "ended":
+                    source.read_application_queue.return_value = entry.reads.ApplicationQueuePage((), None)
+                else:
+                    source.read_application_queue.return_value = entry.reads.ApplicationQueuePage((row,), None)
+                    source.read_application.return_value = SimpleNamespace(living_organism_id=1, answer="A")
+                with self.assertNoLogs(actions.log, level="WARNING"):
+                    response = client.get(url)
+                html = response.content.decode()
+                self.assertEqual(response.status_code, code, "Keep each case's status code.")
+                self.assertIn('<aside class="notice warning" role="status">', html,
+                              "An exception notice uses the amber warning card, not a refusal.")
+                self.assertIn(text, html, "Say why the case cannot be decided.")
+
     def _ordinary_confirmation(self, response):
         html = response.content.decode()
         self.assertIn('<form method="post" class="card">', html, "Keep the ordinary confirmation card.")

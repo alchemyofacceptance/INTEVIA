@@ -146,12 +146,15 @@ def admitted_source(request, *, document_key, version_number=None):
 
 
 def notes_on_document(request, *, document_key):
-    """Return the owner's live note keys and revisions grouped by visible publication."""
+    """Return the owner's live note keys, revisions and openings grouped by visible publication."""
     with _scope(request) as owner:
         key = _key(document_key)
-        notes = list(_notes(owner).filter(source_version__document__document_key=key).values(
-            "note_key", "created_at", "revision", "source_version_id",
-        ))
+        notes = list(_notes(owner).filter(source_version__document__document_key=key).annotate(
+            prefix=Substr("body__words", 1, _PREFIX + 1),
+        ).values("note_key", "created_at", "revision", "source_version_id", "prefix", "body__grammar"))
+        for note in notes:
+            # Each note opens with its own words, as on My Study Notes (C1-929, capture AA).
+            note["opening"] = _opening(note.pop("prefix"), note.pop("body__grammar"))
         visible = _sources(owner, {(key, n["source_version_id"]) for n in notes})
         groups = {}
         for note in notes:

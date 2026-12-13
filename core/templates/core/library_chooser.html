@@ -1,0 +1,9 @@
+{% extends "core/base.html" %}
+{% block title %}Choose a Library | INTEVIA{% endblock %}
+{% block organisation_navigation %}{% endblock %}
+{% block content %}
+<h1>Choose a Library</h1>
+<nav class="org-strip" aria-label="Libraries">
+  {% for chip in organisation_chips %}<a class="org-chip" href="{% url 'organisation_library' chip.organism_uuid %}">{{ chip.short_label }}</a>{% endfor %}
+</nav>
+{% endblock %}

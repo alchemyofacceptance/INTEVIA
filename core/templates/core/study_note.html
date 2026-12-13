@@ -3,7 +3,7 @@
 {% block note_content %}
 <div class="document-reading library-review">
   {% if result == "saved" or result == "edited" %}
-    <aside class="notice success" role="status" tabindex="-1" autofocus id="reading-result"><p>{% if result == "saved" %}Study Note saved.{% else %}Changes saved.{% endif %}</p></aside>
+    <aside class="notice success" role="status" tabindex="-1" id="reading-result"><p>{% if result == "saved" %}Study Note saved.{% else %}Changes saved.{% endif %}</p></aside>
   {% endif %}
   <p>Only you can read this note.</p>
   <p class="meta">Written {{ note.created_at|utc|date:"j M Y" }} at {{ note.created_at|utc|date:"H:i" }} UTC</p>
@@ -19,8 +19,8 @@
   {% if source.available %}<p class="link-row"><a href="{% url 'document_study_notes' source.document_key %}">My notes on this document</a></p>{% endif %}
   <div class="button-row">
     <a class="button primary" id="edit-note" href="{% url 'study_note_edit' note.note_key %}">Edit</a>
-    <a class="button secondary" id="remove-note" href="{% url 'study_note_remove' note.note_key %}">Remove note</a>
     {% include "core/components/button.html" with href=back label="Back to My Study Notes" variant="secondary" only %}
+    <a class="button danger" id="remove-note" href="{% url 'study_note_remove' note.note_key %}">Remove note</a>
   </div>
 </div>
 {% endblock %}

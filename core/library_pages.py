@@ -189,7 +189,13 @@ def entry(request):
             if len(memberships) == 1:
                 return redirect("organisation_library", org=memberships[0])
             if memberships:
-                return redirect("f0-organisation")
+                # A member of several organisations chooses a Library, not an organisation home (capture X).
+                chips = organisation_pages._chips(request.user, memberships)
+                if len(chips) == 1:
+                    return redirect("organisation_library", org=chips[0]["organism_uuid"])
+                if not chips:
+                    return redirect("f0-organisation")
+                return render(request, "core/library_chooser.html", {"organisation_chips": chips})
         root = models.LivingOrganism.objects.filter(platform_root=True).values_list("organism_id", flat=True).first()
     except Error:
         root = None

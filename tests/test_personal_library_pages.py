@@ -1,5 +1,6 @@
 """Protect personal Reading List access, explicit actions and unchanged public reading."""
 
+from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -52,13 +53,42 @@ class ReadingListPageTests(TransactionTestCase):
             again = client.get(url)
             self.assertEqual(counts.get().views, before + 1, "The next ordinary GET still counts.")
             self.assertNotContains(again, "Added to your Reading List.", msg_prefix="Do not repeat an old result.")
-            self.assertContains(again, "On your Reading List", msg_prefix="Keep showing the saved state.")
+            self.assertContains(again, "This document is on your Reading List.", msg_prefix="Keep showing the saved state.")
             self.assertNotContains(again, "Add to my Reading List", msg_prefix="Do not offer duplicate additions.")
         entry = models.ReadingListEntry.objects.get()
         self.assertEqual((entry.owner_id, entry.status, entry.added_version_id), (person.pk, "NOT_STARTED", first.version_id),
                          "Both posts must leave one unchanged personal entry.")
         self.assertContains(signed_in(laws.add_member(org)).get(latest), "Add to my Reading List",
                             msg_prefix="The same publication must show another reader their own state.")
+
+    def test_personal_bottom_bar(self):
+        """C1-929 captures AA and X. Personal Library pages show the bottom bar; Library opens the member's Library."""
+        org, person, first, source = published_source()
+        client = signed_in(person)
+        entry = reverse("library_entry")
+        key = commands.add_to_list(request_for(person), **source)
+        invalid = client.post(reverse("reading_status", args=[key]), {"status": "NOT_A_STATUS"})
+        self.assertEqual(invalid.status_code, 400, "An invalid status renders the list again.")
+        for url, response in ((reverse("my_reading_list"), None), (reverse("my_study_notes"), None),
+                              (reverse("document_study_notes", args=[first.document_key]), None),
+                              ("invalid status", invalid)):
+            with self.subTest(url=url):
+                html = (response or client.get(url)).content.decode()
+                self.assertIn('<nav class="domain-nav" aria-label="Domains">', html,
+                              "Show the bottom bar on personal pages.")
+                self.assertIn(f'<a class="domain-item" href="{entry}">', html, "Library opens the member's Library.")
+                self.assertIn(f'<a class="nav-item" href="{reverse("f0-you")}" aria-current="page">', html,
+                              "Personal Library pages sit under You.")
+                self.assertIn(reverse("f0-domain", args=["you", "education"]), html,
+                              "The other bottom-bar buttons behave as on the You page.")
+        self.assertRedirects(client.get(entry), reverse("organisation_library", args=[org.organism_id]),
+                             fetch_redirect_response=False)
+        css = (Path(__file__).resolve().parents[1] / "core/static/core/f0.css").read_text(encoding="utf-8")
+        for rule, why in (('[tabindex="-1"]:not(a,button,input,select,textarea,summary):focus{outline:none}',
+                           "Page-focused headings and notices draw no outline; controls keep their ring (capture U)."),
+                          (":is(.card,.notice)>.button-row.removal-row:last-child{margin-block:var(--space-xl) 0}",
+                           "The red removal keeps its wider gap inside a card (capture Y2).")):
+            self.assertIn(rule, css, why)
 
     def test_public_document(self):
         """U6-PAGE-02. Public opens keep the anonymous count without exposing or creating personal actions."""
@@ -91,9 +121,15 @@ class ReadingListPageTests(TransactionTestCase):
         remove = reverse("reading_list_remove", args=[key])
         listing = client.get(index)
         self.assertContains(listing, "Added at Version 1. Current version: 2.", msg_prefix="Name the correction.")
+        self.assertContains(listing, f'<div class="button-row removal-row"><a class="button danger" id="remove-{key}" '
+                            f'href="{remove}">Remove from my Reading List</a></div>',
+                            msg_prefix="Removal is a red button, spaced below Save status (capture Y2).")
         self.assertContains(listing, reverse("library_document", args=[saved.document_key]),
                             msg_prefix="The list must open the latest version.")
-        self.assertContains(client.get(remove), "Your Study Notes will stay in", msg_prefix="Explain retention.")
+        confirm = client.get(remove)
+        self.assertContains(confirm, "Your Study Notes will stay in", msg_prefix="Explain retention.")
+        self.assertContains(confirm, '<button class="button command danger" type="submit">Remove from my Reading List</button>',
+                            html=True, msg_prefix="The confirmation matches the button that opened it (capture AC).")
         for url in (index, remove):
             head = client.head(url)
             self.assertEqual((head.status_code, head.content), (200, b""), "HEAD must give no personal body.")

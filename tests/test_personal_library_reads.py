@@ -59,6 +59,8 @@ class PersonalReadTests(TransactionTestCase):
                              "Only the signed-in person's live notes may enter either count.")
             self.assertEqual([n["note_key"] for n in groups["groups"][0]["notes"]], [other],
                              "No other person's key may be returned.")
+            self.assertEqual([n["opening"] for n in groups["groups"][0]["notes"]], ["Only theirs"],
+                             "Each note opens with only the signed-in person's own words (C1-929, capture AA).")
             self.assertEqual(reads.read_note(request, note_key=other)["words"], "Only theirs",
                              "A forged login must not replace the authenticated person.")
             missing = self.refused("UNAVAILABLE", reads.read_note, request, note_key=uuid4())
@@ -126,7 +128,7 @@ class PersonalReadTests(TransactionTestCase):
         self.assertContains(final, address, msg_prefix="Keep the oldest document reachable on page two.")
         self.assertContains(client.get(url, {"size": "all"}), "Showing entries 1 to 11 of 11",
                             msg_prefix="All must cover exactly the signed-in owner's rows.")
-        self.assertContains(client.get(address), "On your Reading List",
+        self.assertContains(client.get(address), "This document is on your Reading List.",
                             msg_prefix="The presence check must include later list pages.")
         remove = reverse("reading_list_remove", args=[tail["rows"][0]["entry_key"]])
         result = client.post(remove + "?page=2&size=10", {"confirm": "remove"})

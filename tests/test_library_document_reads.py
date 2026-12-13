@@ -608,7 +608,17 @@ class DocumentPageTests(TransactionTestCase):
             laws.ordinary_birth()
         two = Markup(own.get(missing).content.decode())
         back, = two.select("a", classes=("button", "secondary"))
-        self.assertRedirects(own.get(back["attrs"]["href"]), reverse("f0-organisation"), fetch_redirect_response=False)
+        chooser = own.get(back["attrs"]["href"])
+        self.assertEqual(chooser.status_code, 200, "A member of several organisations chooses a Library (capture X).")
+        page = Markup(chooser.content.decode())
+        self.assertEqual([n["text"] for n in page.select("h1")], ["Choose a Library"])
+        self.assertIn(f'<a class="domain-item" href="{reverse("library_entry")}" aria-current="page">',
+                      chooser.content.decode(), "The chooser keeps the bottom bar, with Library current.")
+        libraries = {n["attrs"]["href"] for n in page.select("a", classes=("org-chip",))}
+        self.assertEqual(len(libraries), 2, "Offer one Library per organisation.")
+        self.assertIn(reverse("organisation_library", args=[lo.organism_id]), libraries,
+                      "Each choice opens that organisation's Library, not its home.")
+        self.assertTrue(all(href.endswith("/library/") for href in libraries), "Every choice opens a Library.")
 
     def test_owning_circle_link_and_count(self):
         """U5-PAGE-03. The Circle link names the owning Circle and only its current participants see Views."""

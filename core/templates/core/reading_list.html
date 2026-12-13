@@ -4,9 +4,9 @@
 {% block content %}
 {% url 'f0-you' as you %}
 {% record_breadcrumb "My Reading List" "You" you %}
-<h1 class="record-heading page-title" tabindex="-1"{% if not result and not invalid and not request.GET %} autofocus{% endif %}>My Reading List</h1>
+<h1 class="record-heading page-title" tabindex="-1">My Reading List</h1>
 {% if result == "removed" %}
-  <aside class="notice success" role="status" tabindex="-1" id="reading-result" autofocus>
+  <aside class="notice success" role="status" tabindex="-1" id="reading-result">
     <p>Removed from your Reading List. Your Study Notes are still in <a href="{% url 'my_study_notes' %}">My Study Notes</a>.</p>
   </aside>
 {% elif invalid %}
@@ -28,7 +28,7 @@
         <p class="meta">Added {{ row.added_at|utc|date:"j M Y" }} at {{ row.added_at|utc|date:"H:i" }} UTC</p>
         {% if row.notice %}<p>{{ row.notice }}</p>{% endif %}
         {% if row.saved %}
-          <aside class="notice success" role="status" tabindex="-1" id="reading-result" autofocus>
+          <aside class="notice success" role="status" tabindex="-1" id="reading-result">
             <p>Reading status saved. {{ row.title }}{% if not row.available %} · Added {{ row.added_at|utc|date:"j M Y" }} at {{ row.added_at|utc|date:"H:i" }} UTC{% endif %} · {{ row.saved }}.</p>
           </aside>
         {% endif %}
@@ -43,7 +43,7 @@
           </div>
           <div class="button-row">{% include "core/components/button.html" with type="submit" label="Save status" only %}</div>
         </form>
-        <a id="remove-{{ row.entry_key }}" href="{% url 'reading_list_remove' row.entry_key %}{{ query }}"><span>Remove from my list</span></a>
+        <div class="button-row removal-row"><a class="button danger" id="remove-{{ row.entry_key }}" href="{% url 'reading_list_remove' row.entry_key %}{{ query }}">Remove from my Reading List</a></div>
       </article>
     {% endfor %}
     {% include "core/components/list_paging.html" with paging=paging part="links" only %}

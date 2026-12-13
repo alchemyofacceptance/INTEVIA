@@ -183,10 +183,14 @@ def ui_frame(context):
         "organisation_settings": "organisation", "organisation_assistance_change": "organisation",
         "library_document_edit": "organisation", "library_document_review": "organisation", "library_document_add": "organisation", "organisation_library": "organisation", "organisation_laws": "organisation", "organisation_law_version": "organisation",
         "policy_revise": "organisation", "policy_draft_receipt": "organisation",
-        "circle_page": "organisation", "circle_birth": "organisation",
+        "circle_page": "organisation", "circle_birth": "organisation", "library_entry": "organisation",
     }.get(current, "")
-    if current in {"my_study_notes", "document_study_notes", "study_note", "study_note_write",
-                   "study_note_edit", "study_note_remove", "notes_source_missing", "note_missing"}:
+    # Personal Library pages sit under You and show the bottom bar (HG capture AA of 13 Dec 2026).
+    personal_library = current in {"my_reading_list", "reading_list_add", "reading_status",
+                                   "reading_list_remove", "reading_list_unavailable",
+                                   "my_study_notes", "document_study_notes", "study_note", "study_note_write",
+                                   "study_note_edit", "study_note_remove", "notes_source_missing", "note_missing"}
+    if personal_library:
         active = "you"
     document_route = current in {"library_document", "library_document_version", "library_unavailable"}
     if document_route:
@@ -200,7 +204,7 @@ def ui_frame(context):
         {"id":"history", "label":"History", "icon":"history", "url":reverse("f0-history")},
         {"id":"you", "label":"You" if signed_in else "Sign in", "icon":"you", "url":you_url if signed_in else reverse("login")},
     ]
-    scope = "you" if current in {"f0-you", "glossary"} else "organisation"
+    scope = "you" if current in {"f0-you", "glossary"} or personal_library else "organisation"
     in_discussion = current.startswith("discussion_") or current in {
         "board_discussion", "bundle_split", "bundle_edit", "bundle_policy", "independent_action",
         "restart_payment", "alternative_policy_suggestion", "withdraw_policy_suggestion",
@@ -212,7 +216,7 @@ def ui_frame(context):
         active = "history"
     elif in_events or in_discussion:
         active = "organisation"
-    show_domains = document_route or in_discussion or in_events or current in {
+    show_domains = document_route or personal_library or current == "library_entry" or in_discussion or in_events or current in {
         "application_link",
         "application_settings",
         "decline_application",
@@ -235,6 +239,12 @@ def ui_frame(context):
     in_library = document_route or current in {"library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_laws", "organisation_law_version"}
     domains=[]
     for slug,label in DOMAINS.items():
+        if slug == "library" and (personal_library or current == "library_entry") and signed_in and not restricted:
+            # The member's Library, or "Choose a Library" for a member of several organisations (capture X).
+            # Unlike f0-you, whose Library stays a placeholder, personal Library pages open it (capture AA).
+            domains.append({"slug": slug, "label": label, "enabled": True, "current": current == "library_entry",
+                            "url": reverse("library_entry")})
+            continue
         if slug == "library" and scope == "organisation":
             library_url = _library_url(request, memberships, context.get("library_org")) if show_domains else None
             domains.append({"slug": slug, "label": label, "enabled": bool(library_url),

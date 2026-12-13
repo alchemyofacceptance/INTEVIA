@@ -7,6 +7,8 @@ import logging
 from django.db import transaction
 from django.urls import reverse
 
+from core import application_office
+from core.paging import page_list
 from core.ui import TOPIC_TYPES, vote_status_line
 from src.intevia.services import cq, discussion, discussion_posts, member_navigation
 
@@ -163,3 +165,27 @@ def cards_or_none(credential):
     except Exception:
         logger.exception("The home page's discussion cards could not be read.")
         return None
+
+
+def home_cards(request):
+    discussions = cards_or_none(request.user)
+    applications, failure = application_office.waiting_for_you(request)
+    groups = list(discussions["waiting"]) if discussions is not None else []
+    if applications:
+        groups.append({"stage": "APPLICATIONS", "label": "Applications to join",
+                       "applications": True, "items": applications})
+
+    query = {}
+    for group in groups:
+        prefix = group["stage"].lower()
+        for key in (prefix + "_page", prefix + "_size"):
+            if key in request.GET:
+                query[key] = request.GET[key]
+    waiting = []
+    for group in groups:
+        prefix = group["stage"].lower()
+        page = page_list(group["items"], query, page_key=prefix + "_page", size_key=prefix + "_size",
+                         anchor="waiting-" + prefix, label=group["label"])
+        waiting.append(dict(group, items=page["rows"], count=page["total"], paging=page))
+    return {**(discussions or {}), "waiting": waiting, "waiting_empty": WAITING_EMPTY,
+            "discussions_failed": discussions is None, "applications_failure": failure}

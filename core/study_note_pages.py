@@ -131,8 +131,8 @@ def _editor(request, context, value, state, *, reason="", field_error="", locked
     attrs = {"id": "note-text"}
     if field_error:
         attrs.update({"aria-invalid": "true", "aria-describedby": "note-errors"})
-    elif not reason:
-        attrs["autofocus"] = True
+    # No autofocus: the toolbar editor waits for a focused plain field to blur before it replaces it,
+    # so autofocus left the page without its toolbar until the field lost focus (C1-929, capture AD).
     field = TextEditorField()
     field.widget.required_message = "Enter your Study Note."
     field.widget.removed_message = "Link removed. The words are still in the note."

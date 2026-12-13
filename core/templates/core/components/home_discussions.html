@@ -1,29 +1,40 @@
-{% comment %}The home page's two cards (C1-644; HG captures C and L of 2 Dec 2026). When the cards could not be read, one quiet line stands where they would be.{% endcomment %}
-{% if discussions is None %}
-<p class="meta" id="home-discussions-unavailable">Your discussions could not be shown just now.</p>
-{% else %}
+{% if discussions.waiting or discussions.applications_failure or discussions is not None and not discussions.discussions_failed %}
 <section class="record-section" aria-labelledby="waiting-heading">
   <h2 id="waiting-heading" class="record-heading">Waiting for you</h2>
-  {% if discussions.waiting %}
+  {% if discussions.waiting or discussions.applications_failure %}
   <article class="card">
     {% for group in discussions.waiting %}
-    <details class="forum-group" open>
+    <details class="forum-group" {% if group.paging.total > 10 %}id="{{ group.paging.anchor }}" {% endif %}{% if group.paging %}data-page-key="{{ group.paging.page_key }}" data-size-key="{{ group.paging.size_key }}" {% endif %}open>
       <summary aria-label="{{ group.label }}, {{ group.count }}"><h3><span>{{ group.label }} <small>({{ group.count }})</small></span></h3></summary>
+      {% if group.paging %}{% include "core/components/list_paging.html" with paging=group.paging part="size" only %}{% endif %}
       <div class="forum-group-body">
         <ul class="discussion-topics">
           {% for item in group.items %}
+          {% if group.applications %}
+          <li><a href="{{ item.url }}" aria-describedby="application-org-{{ forloop.counter }} application-work-{{ forloop.counter }}">{{ item.title }}</a>
+            <div class="meta" id="application-org-{{ forloop.counter }}">{{ item.organisation }}</div>
+            <div class="meta vote-status-line" id="application-work-{{ forloop.counter }}">{{ item.waiting }}</div>
+          </li>
+          {% else %}
           <li><a href="{{ item.url }}">{{ item.title }}</a>
             <div class="meta">{{ item.organisation }} · {{ item.board }} · {{ item.type_label }}</div>
             <div class="meta vote-status-line">{{ item.waiting }}</div>
           </li>
+          {% endif %}
           {% endfor %}
         </ul>
+        {% if group.paging %}{% include "core/components/list_paging.html" with paging=group.paging part="links" only %}{% endif %}
       </div>
     </details>
     {% endfor %}
+    {% if discussions.applications_failure %}<p class="meta">{{ discussions.applications_failure }}</p>{% endif %}
   </article>
   {% else %}<article class="card"><p>{{ discussions.waiting_empty }}</p></article>{% endif %}
 </section>
+{% endif %}
+{% if discussions is None or discussions.discussions_failed %}
+<p class="meta" id="home-discussions-unavailable">Your discussions could not be shown just now.</p>
+{% else %}
 <section class="record-section" aria-labelledby="your-discussions-heading">
   <h2 id="your-discussions-heading" class="record-heading">Your discussions</h2>
   {% for organisation in discussions.organisations %}

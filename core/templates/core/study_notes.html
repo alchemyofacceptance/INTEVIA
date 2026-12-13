@@ -4,9 +4,9 @@
 {% block content %}
 {% url 'f0-you' as you %}
 {% record_breadcrumb "My Study Notes" "You" you %}
-<h1 class="record-heading page-title" tabindex="-1"{% if not result and not request.GET %} autofocus{% endif %}>My Study Notes</h1>
+<h1 class="record-heading page-title" tabindex="-1">My Study Notes</h1>
 {% if result == "removed" %}
-<aside class="notice success" role="status" id="reading-result" tabindex="-1" autofocus>
+<aside class="notice success" role="status" id="reading-result" tabindex="-1">
   <p>Study Note removed. Your words have been removed. The record of removal remains.</p>
 </aside>
 {% endif %}

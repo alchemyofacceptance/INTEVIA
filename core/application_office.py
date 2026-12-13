@@ -31,6 +31,76 @@ def parents(org, name):
     return [(name, reverse("organisation_home", args=[org])), ("Applications to join", queue_url(org))]
 
 
+_WAITING_FAILURE = "Applications to join could not all be shown just now."
+
+
+def _waiting_slice(source, person, org):
+    source._coordinator_settings(org, person)
+    name = org_name(org)
+    buffered = {}
+    after = None
+    while True:
+        page = source.read_application_queue(org, person, after=after, limit=20)
+        for item in page.items:
+            key = item.application_uuid
+            buffered.pop(key, None)
+            due = None
+            if item.status == "WAITING":
+                status = "Waiting to be claimed"
+            elif item.status == "CLAIMED" and item.held_by_me:
+                status = "Claimed by you"
+                due = item.due_at
+            else:
+                continue
+            when = "Applied " + actions.stamp(item.submitted_at)
+            if due is not None:
+                when = ("Overdue since " if item.overdue else "Due ") + actions.stamp(due)
+            order = (due is None, due, item.submitted_at, name.casefold(), org, key)
+            buffered[key] = (order, {
+                "title": display(item.applicant), "organisation": name,
+                "waiting": f"{status} · {when}",
+                "url": reverse("office_application", args=[org, key]),
+            })
+        after = page.next_after
+        if after is None:
+            break
+    source._coordinator_settings(org, person)
+    return buffered.values()
+
+
+def waiting_for_you(request):
+    try:
+        with transaction.atomic():
+            status = entry.access_status(request)
+            if status != 200:
+                return [], None if status == 403 else _WAITING_FAILURE
+            person = request.intevia_identity
+            source = reader()
+            offices = source.read_candidate_offices(person)
+    except reads.S015ApplicationRefused:
+        actions.log.warning("Waiting applications refused. Account access lost.")
+        return [], None
+    except Exception as exc:
+        actions.log.warning("Application office discovery failed. %s", type(exc).__name__)
+        return [], _WAITING_FAILURE
+
+    rows = []
+    failure = None
+    for org in offices:
+        try:
+            with transaction.atomic():
+                verified = _waiting_slice(source, person, org)
+        except reads.S015ApplicationRefused:
+            actions.log.warning("Waiting applications refused. Processing access lost.")
+        except Exception as exc:
+            actions.log.warning("Waiting application read failed. %s", type(exc).__name__)
+            failure = _WAITING_FAILURE
+        else:
+            rows.extend(verified)
+    rows.sort(key=lambda pair: pair[0])
+    return [row for _, row in rows], failure
+
+
 def _work(source, person, org, page):
     waiting = {}
     mine = 0

@@ -4,7 +4,7 @@
 {% url 'my_study_notes' as listing %}
 {% url 'f0-you' as you %}
 {% if source_missing %}
-  <h1 class="record-heading page-title" tabindex="-1" autofocus>Document unavailable</h1>
+  <h1 class="record-heading page-title" tabindex="-1">Document unavailable</h1>
   <p>This document is unavailable. This address cannot show a document you can read. No document was opened. You can still read your own notes in My Study Notes. If you still need help, contact support.</p>
 {% elif invalid %}
   <h1 class="record-heading page-title">My Study Notes</h1>
@@ -16,7 +16,7 @@
     {% else %}<p>Your list or notes could not be opened. The database did not return them. Nothing was changed. Return to You and try again. If you still need help, contact support.</p>{% endif %}
   </aside>
 {% else %}
-  <h1 class="record-heading page-title" tabindex="-1" autofocus>Item unavailable</h1>
+  <h1 class="record-heading page-title" tabindex="-1">Item unavailable</h1>
   <p>This item is unavailable. This address cannot show an item you can open. Nothing was changed. Return to You and check your list or notes. If you still need help, contact support.</p>
 {% endif %}
 <div class="button-row">

@@ -355,6 +355,8 @@
   "test_application_entry": 10,
   "test_application_notice_delivery": 11,
   "test_application_screens": 1,
+  "test_application_waiting_access": 9,
+  "test_application_waiting_home": 13,
   "test_board_discussion_audience": 8,
   "test_board_discussion_opening": 5,
   "test_c183_care_account": 16,

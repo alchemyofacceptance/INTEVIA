@@ -41,6 +41,7 @@ class StudyNotePageTests(TransactionTestCase):
         form = client.get(url)
         for marker in ("data-text-editor", "data-toolbar", 'name="content"', "Read more"):
             self.assertContains(form, marker, msg_prefix="The shared field must support visual and plain writing.")
+        self.assertNotContains(form, "autofocus", msg_prefix="A focused plain field holds back the toolbar (capture AD).")
         words = "  **Opening**\r\n<script>Private</script>  "
         preview = _preview(client, url, words)
         self.assertContains(preview, "This is a preview.", msg_prefix="Make the unsaved state explicit.")
@@ -81,7 +82,7 @@ class StudyNotePageTests(TransactionTestCase):
         self.assertFalse(models.StudyNoteAct.objects.exists(), "No refused save may append an act.")
 
     def test_versions(self):
-        """U6-NOTE-03. Only current groups open and the correction link names the exact admitted publication."""
+        """U6-NOTE-03. One card per version, current first, and the correction link names the exact admitted publication."""
         org, person, first, source = published_source()
         client = signed_in(person)
         request = request_for(person)
@@ -93,15 +94,28 @@ class StudyNotePageTests(TransactionTestCase):
             commands.create_note(request, note_key=uuid4(), words="Another", **source)
         second = library._publish(publishing._args(org, person), first)
         earlier = client.get(url)
-        self.assertContains(earlier, "You have no notes on Version 2.", msg_prefix="Explain the closed groups.")
-        self.assertNotContains(earlier, '<details class="field-guidance" open', msg_prefix="No old group opens.")
+        self.assertContains(earlier, "You have no notes on Version 2.", msg_prefix="Explain why no card is current.")
+        self.assertNotContains(earlier, "(current)", msg_prefix="No old group is marked current.")
+        self.assertContains(earlier, "Write a Study Note on Version 2", count=1,
+                            msg_prefix="Offer a note on the current version once.")
         commands.create_note(request, note_key=uuid4(), document_key=first.document_key,
                              version_number=second.version_number, words="Current")
         grouped = client.get(url)
-        self.assertContains(grouped, "Version 1 · 3 notes", msg_prefix="Count only live notes by publication.")
-        self.assertContains(grouped, '<details class="field-guidance" open>', count=1,
-                            msg_prefix="Only the current group opens.")
-        self.assertContains(grouped, "Version 2 · 1 note", msg_prefix="Keep the latest group separate.")
+        older = reverse("library_document_version", args=[first.document_key, 1])
+        self.assertContains(grouped, f'3 notes · <a href="{older}">Open Version 1</a>',
+                            msg_prefix="Count only live notes by publication; an older card opens its version.")
+        self.assertContains(grouped, "(current)", count=1, msg_prefix="Only the current card is marked current.")
+        self.assertContains(grouped, ">Version 2 (current)</h2>", msg_prefix="Keep the latest group separate.")
+        self.assertContains(grouped, '<p class="meta">1 note</p>', msg_prefix="The current card adds no duplicate route.")
+        self.assertContains(grouped, "Write a Study Note on Version 2", count=1,
+                            msg_prefix="The write button sits once, inside the current card (capture AA).")
+        html = grouped.content.decode()
+        marks = [html.find(">Version 2 (current)</h2>"), html.find("Write a Study Note on Version 2"),
+                 html.find(">Version 1</h2>")]
+        self.assertTrue(all(i >= 0 for i in marks) and marks == sorted(marks),
+                        "The current card comes first and holds the write button.")
+        self.assertContains(grouped, "<strong>Original</strong>", msg_prefix="Each note opens with its own words.")
+        self.assertNotContains(grouped, "Back to document", msg_prefix="The document link at the top opens it.")
         detail = client.get(reverse("study_note", args=[old]))
         newer = reverse("library_document_version", args=[first.document_key, 2])
         self.assertContains(detail, f'Your note is on Version 1. <a href="{newer}">Version 2</a> is available.',
@@ -122,6 +136,11 @@ class StudyNotePageTests(TransactionTestCase):
         current = _save(_preview(client, edit, "Second"))
         self.assertEqual(client.post(edit, current).status_code, 302, "Commit the reviewed edit.")
         self.assertEqual(client.post(edit, earlier).status_code, 400, "Refuse the stale edit.")
+        detail = client.get(reverse("study_note", args=[key])).content.decode()
+        order = [detail.find(f'href="{edit}">Edit</a>'), detail.find(">Back to My Study Notes</a>"),
+                 detail.find(f'<a class="button danger" id="remove-note" href="{remove}">Remove note</a>')]
+        self.assertTrue(all(i >= 0 for i in order) and order == sorted(order),
+                        "Edit, Back to My Study Notes, then Remove note in red, last (captures Y3 and Z).")
         confirm = client.get(remove)
         self.assertContains(confirm, "Second", msg_prefix="Identify the note from its current opening.")
         self.assertContains(confirm, "A record that you removed the note will remain.", msg_prefix="Explain takedown.")

@@ -120,7 +120,7 @@ def product_login(request: HttpRequest) -> HttpResponse:
 @require_GET
 def shell(request: HttpRequest) -> HttpResponse:
 	home = EventReadService.home(request.intevia_identity)
-	return render(request, "core/shell.html", {"home": home, "discussions": home_discussions.cards_or_none(request.user)})
+	return render(request, "core/shell.html", {"home": home, "discussions": home_discussions.home_cards(request)})
 
 
 @personal_response

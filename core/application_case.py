@@ -30,7 +30,7 @@ def live(source, org, person, case):
 def ended(request, org):
     return actions.message(request, "Application to join", office.parents(org, "Organisation"),
                            "This application is no longer waiting for a decision.",
-                           "Back to applications", office.queue_url(org), status=404)
+                           "Back to applications", office.queue_url(org), kind="warning", status=404)
 
 
 def unavailable(request, org, name, row):
@@ -39,7 +39,7 @@ def unavailable(request, org, name, row):
     else:
         text = "This application has already been claimed."
     return actions.message(request, "Application to join", office.parents(org, name), text,
-                           "Back to applications", office.queue_url(org))
+                           "Back to applications", office.queue_url(org), kind="warning")
 
 
 def uncertain(request, org, verb):

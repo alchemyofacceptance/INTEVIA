@@ -54,6 +54,10 @@
  main a:not(.button):not(.nav-item):not(.domain-item):not(:where(.circle-list > li > a, .version-list a, nav a)){text-decoration-line:underline}
  button,input,select,textarea{font:inherit} button,a,summary,input,select,textarea{-webkit-tap-highlight-color:transparent}
  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:var(--focus-width) solid var(--color-focus);outline-offset:var(--focus-offset)}
+ /* Headings and notices focused by the page itself (tabindex=-1) draw no outline: they cannot be
+    reached by Tab. Controls keep their ring, including roving-tabindex buttons reached by arrow keys
+    (HG capture U of 13 Dec 2026, C1-929; Gemini C1-929 F1 step 1). */
+ [tabindex="-1"]:not(a,button,input,select,textarea,summary):focus{outline:none}
  input,select,textarea{width:100%;min-height:var(--touch);border:var(--stroke) solid var(--color-control);border-radius:var(--radius-sm);padding:var(--space-sm) var(--space-md);background:var(--color-surface);color:var(--color-text)}
  label{display:block;font-weight:var(--weight);margin-bottom:var(--space-sm)}
  summary{cursor:pointer;min-height:var(--touch);padding:var(--space-sm)}
@@ -216,6 +220,8 @@
  .office-care-label { display:inline-block; padding:.05rem .45rem; border-radius:var(--radius-pill); color:var(--color-accent); background:var(--color-accent-soft) }
  .office-clause { margin:var(--space-md) 0; white-space:pre-wrap; overflow-wrap:anywhere }
  .office-source-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap:var(--space-md); align-items:start }
+ /* The Library document's two cards: grid items do not collapse margins, so the grid gap alone spaces them (C1-929 F3). */
+ .record-section.office-source-pair > .card { margin-block:0 }
  /* CARE's observation is a .notice, INTEVIA's and CARE's one voice box; only its wrapping is its own. */
  .office-observation { overflow-wrap:anywhere }
  .office-observation h3,.notice .voice-heading { margin-block-start:0 }
@@ -436,6 +442,9 @@ main .record-links > a:not(.button) { display:block; inline-size:fit-content; mi
 .office-timeline > li > .record-links + a { display:block; inline-size:fit-content; margin-block-start:var(--space-sm); }
 :is(.card,.notice):has(> :last-child > .button) { padding-block-end:20px; }
 :is(.card,.notice) > :last-child:has(> .button) { display:flex; flex-wrap:wrap; align-items:center; margin-block:20px 0; }
+/* My Reading List: removal sits red and spaced apart below Save status (HG capture Y2 of 13 Dec 2026). It follows
+   the card-footer rule above and outranks it, so the wider gap holds inside a card (Gemini C1-929 F1 step 2). */
+:is(.card,.notice) > .button-row.removal-row:last-child { margin-block:var(--space-xl) 0; }
 :is(.card,.notice) > p:has(+ :last-child > .button) { margin-block-end:0; padding-block-end:4px; text-box-trim:trim-end; text-box-edge:cap alphabetic; }
 
 

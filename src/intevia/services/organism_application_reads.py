@@ -880,6 +880,21 @@ class OrganismApplicationReader:
         logging.getLogger(__name__).warning("Application processing refused. Processing access is required.")
         raise S015ApplicationRefused("Access to this organisation's application processing is required.")
 
+    def read_candidate_offices(self, reader: Identity) -> tuple[UUID, ...]:
+        self._discovery_account(reader)
+        at = self._database_time()
+        candidates = ContextualRoleAssignment.objects.using(self._alias).filter(
+            membership__identity__identity_id=reader.identity_id,
+            membership__state="ACTIVE",
+            role_definition__code="COORDINATOR",
+            role_definition__scope="LIVING_ORGANISM",
+        ).order_by().values_list(
+            "membership__living_organism_id", "membership__living_organism__organism_id",
+        ).distinct()
+        return tuple(org for owner, org in candidates if _present_application_audiences(
+            application=None, reader=reader, organism_pk=owner, at=at, database_alias=self._alias,
+        )[2])
+
     def read_application_queue(
         self, organisation_uuid: UUID, reader: Identity, *, after: UUID | None = None, limit: int = 10,
     ) -> ApplicationQueuePage:
