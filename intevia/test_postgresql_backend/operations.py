@@ -27,6 +27,21 @@ S015_DATABASE_PATTERN = re.compile(r"test_intevia_living_organism_[a-z0-9_]+\Z")
 # Guardians the reset has always been required to find (0019/0020). Kept as a required
 # minimum: every entry must still be discovered, enabled, and restored.
 S015_TRUNCATE_GUARDIANS = {
+    "core_coursecollectionrevision": "ses_keep_history",
+    "core_courserelease": "ses_keep_history",
+    "core_coursecollectionitem": "ses_keep_history",
+    "core_coursereleaseitem": "ses_keep_history",
+    "core_coursesession": "ses_keep_history",
+    "core_sessionact": "ses_keep_history",
+    "core_sessionbody": "ses_keep_history",
+    "core_sessioncredit": "ses_keep_history",
+    "core_curriculum": "edu_keep_history",
+    "core_curriculumversion": "edu_keep_history",
+    "core_courseplacement": "edu_keep_history",
+    "core_curriculumcourse": "edu_keep_history",
+    "core_courseversiondetail": "edu_keep_history",
+    "core_courseversiondisposition": "edu_keep_history",
+    "core_courseremoval": "edu_keep_history",
     "core_readinglistentry": "reading_list_keep_entries",
     "core_studynote": "study_note_keep_anchors",
     "core_studynotebody": "study_note_keep_bodies",
@@ -193,6 +208,8 @@ S015_UNMODELLED_RESET_TABLES = (
     "core_identityresolution",
     "core_identityresolutionsevered",
     "s015_transaction_register",
+    # 0162: question bindings (unit 7 P4a, VC fix VCF1).
+    "core_educationquestion",
 )
 
 # Never reset: Django's own migration ledger.

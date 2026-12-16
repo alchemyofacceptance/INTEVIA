@@ -17,6 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, re_path
 
+from core import education_pages as education
 from core import library_pages, reading_list_pages as reading, study_note_pages as notes
 from core import application_personal
 from core import application_office
@@ -62,6 +63,10 @@ urlpatterns = [
     path('intevia/<uuid:org>/', organisation_pages.home, name='organisation_home'),
     path('intevia/<uuid:org>/settings/', organisation_pages.organisation_settings, name='organisation_settings'),
     path('intevia/<uuid:org>/settings/assistance/', organisation_assistance.change_assistance, name='organisation_assistance_change'),
+    path('education/', education.screen, name='education_home'),
+    path('intevia/<uuid:org>/education/', education.screen, name='education_org'),
+    path('intevia/<uuid:org>/education/picker/', education.picker, name='education_picker'),
+    path('intevia/<uuid:org>/education/<slug:task>/', education.screen, name='education_task'),
     path('library/', library_pages.entry, name='library_entry'),
     path('documents/<uuid:document_key>/', library_pages.document, name='library_document'),
     path('documents/<uuid:document_key>/v/<int:version_number>/', library_pages.document,

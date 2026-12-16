@@ -109,6 +109,15 @@ MESSAGES = {
     "CQ_SETTINGS_STALE": "The voting settings have changed. Review the current version before making a change.",
     "CQ_SETTINGS_INPUT": "Supply positive whole-day durations, supported quorum and voting settings, and valid exact fractions.",
     "CQ_SETTINGS_UNCHANGED": "These voting settings are already in force.",
+    "CQ_COURSE_STALE": "Course visibility has changed. Check the current setting and try again.",
+    "CQ_COURSE_UNCHANGED": "This Circle already has that Course visibility setting.",
+    "CQ_COURSE_REASON": "Give a reason of up to 999 characters.",
+    "CQ_COURSE_PENDING": "A vote on this Circle’s Course visibility is already under way.",
+    "CQ_COURSE_HANDOVER": "Two votes could not decide. Ask this Circle’s Coordinator to decide.",
+    "CQ_COURSE_RESULTS": "Use both undecided results in order. A Coordinator who declared a conflict cannot decide.",
+    "CQ_COURSE_OFFICE": "Only this Circle’s current Coordinator can make this change.",
+    "CQ_COURSE_VOTE": "Put this change to the Circle for a vote.",
+    "CQ_COURSE_SUBSCRIBER": "Subscriber access is needed to show Courses to members.",
     "CQ_SUBSCRIBER": "You need subscriber access to choose this voting option. A choice already in force still applies.",
     "CQ_LAW": "Identify the Article or Bylaw in force, its exact version, provision, body, decision, stage and denominator.",
     "CQ_RESTRICTED": "Suspended and restricted members can read the vote records available to them but cannot change them.",
@@ -516,6 +525,28 @@ def circle_reporting_attachment(*, organism_uuid, circle_uuid, predecessor, repo
         "organism": organism_uuid, "circle": circle_uuid,
         "predecessor": predecessor, "reporting": reporting,
     })
+
+
+def circle_course_visibility_attachment(*, organism_uuid, circle_uuid, predecessor, choice):
+    return _settings_proposal("CIRCLE_COURSE_VISIBILITY", {
+        "organism": organism_uuid, "circle": circle_uuid,
+        "predecessor": predecessor, "choice": choice,
+    })
+
+
+def circle_course_visibility(*, credential, organism_uuid, circle_uuid):
+    with transaction.atomic():
+        actor = disc._actor(credential)
+        owner = _read_owner(actor, organism_uuid)
+        circle = _settings_circle(owner, actor, circle_uuid)
+        if circle is None:
+            raise disc.DiscussionUnavailable()
+        # The recorded choice is the proposal baseline, never a grant of access.
+        return disc._rows(
+            """SELECT v.act_uuid AS version, coalesce(v.facts#>>'{domain_plan,choice}', 'OFF') AS choice
+               FROM public.edu_visibility_version(%s,%s,public.intevia_clock_statement()) v""",
+            [owner, circle],
+        )[0]
 
 
 def _settings_proposal(kind, spec):
@@ -1378,3 +1409,80 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                 adoptions = policy_adoption.choices(organism_uuid, board["organism_id"], row["read_at"])
                 panel.update(publications=eligible, adoptions=adoptions, motion=row["markdown"])
     return panel
+
+
+def decide_course_visibility(*, credential, organism_uuid, circle_uuid=None, request_uuid, predecessor, choice, reason,
+                             first_result=None, repeat_result=None):
+    try:
+        with command_atomic():
+            actor = disc._actor(credential)
+            owner = _id(organism_uuid)
+            if type(request_uuid) is str:
+                try:
+                    parsed = UUID(request_uuid)
+                except ValueError as exc:
+                    raise CQRefused("CQ_INPUT") from exc
+                if str(parsed) != request_uuid:
+                    raise CQRefused("CQ_INPUT")
+                request_uuid = parsed
+            key = _id(request_uuid)
+            if not isinstance(circle_uuid, UUID):
+                raise disc.DiscussionUnavailable()
+            circle = _id(circle_uuid)
+            # Same disclosure boundary as the write. The locked basis checks it again.
+            with connections["default"].cursor() as cursor:
+                cursor.execute("""
+                    SELECT o.office FROM public.core_livingorganism lo
+                    CROSS JOIN LATERAL public.edu_visibility_office(
+                        lo.id,%s,%s,public.intevia_clock_statement()) o
+                    WHERE lo.organism_id=%s
+                """, [actor.pk, circle, owner])
+                if not cursor.fetchone():
+                    raise disc.DiscussionUnavailable()
+            if type(choice) is not str or choice not in ("ON", "OFF"):
+                raise CQRefused("CQ_INPUT")
+            # Storage checks string predecessors against the chain only after the basis.
+            string_previous = isinstance(predecessor, str)
+            previous = predecessor if string_previous else _id(predecessor, nullable=True)
+            decision = {"circle": circle, "predecessor": previous,
+                        "choice": choice, "reason": reason}
+            if type(reason) is not str or not reason.strip() or len(reason) > 999:
+                raise CQRefused("CQ_COURSE_REASON")
+            if first_result is not None or repeat_result is not None:
+                if not isinstance(first_result, UUID) or not isinstance(repeat_result, UUID):
+                    raise CQRefused("CQ_COURSE_RESULTS")
+                decision.update(first_result=_id(first_result), repeat_result=_id(repeat_result))
+            args = _encoded(decision, "COURSE_VISIBILITY")
+            received = _lock(key, owner)
+            # Requalify even for an exact retry. A replay never repeats an old choice.
+            with connections["default"].cursor() as cursor:
+                cursor.execute("""
+                    SELECT lo.id, public.edu_visibility_basis(lo.id,%s,%s::jsonb,public.intevia_clock_statement())
+                    FROM public.core_livingorganism lo WHERE lo.organism_id=%s
+                """, [actor.pk, args, owner])
+                row = cursor.fetchone()
+                if not row or not row[1]:
+                    raise disc.DiscussionUnavailable()
+                if string_previous:
+                    raise CQRefused("CQ_COURSE_STALE")
+                organisation = row[0]
+                cursor.execute("""
+                    SELECT organism_id,actor_id,actor_epoch,operation,request=%s::jsonb
+                    FROM public.core_cqact WHERE act_uuid=%s
+                """, [args, key])
+                prior = cursor.fetchone()
+                if prior:
+                    if prior[:2] != (organisation, actor.pk):
+                        raise disc.DiscussionUnavailable()
+                    if prior[2:] != (actor.access_epoch, "COURSE_VISIBILITY", True):
+                        raise CQRefused("CQ_REQUEST")
+                    return UUID(key)
+                cursor.execute("""
+                    INSERT INTO public.core_cqact
+                        (act_uuid,organism_id,operation,actor_id,actor_epoch,received_at,request)
+                    VALUES (%s,%s,'COURSE_VISIBILITY',%s,%s,%s,%s::jsonb)
+                    RETURNING act_uuid
+                """, [key, organisation, actor.pk, actor.access_epoch, received, args])
+                return cursor.fetchone()[0]
+    except IntegrityError as exc:
+        translate_refusal(exc)

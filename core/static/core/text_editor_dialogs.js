@@ -348,7 +348,7 @@ export function editorDialogs({root, view, form, config, engine, commands, links
         }
     }
 
-    function editLink() {
+    function editLink(initial = "internal") {
         if (!flush()) return;
         open("link", "Add a link");
         originalLink = linkAtSelection();
@@ -372,8 +372,8 @@ export function editorDialogs({root, view, form, config, engine, commands, links
             el("current-address").textContent = originalLink.kind === "website" ? originalLink.address : "";
             el("change").focus();
         } else {
-            setBranch("internal");
-            el("internal").focus();
+            setBranch(initial);
+            (initial === "website" ? address : el("query")).focus();
         }
     }
 

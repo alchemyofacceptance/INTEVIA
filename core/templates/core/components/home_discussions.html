@@ -1,3 +1,9 @@
+{% comment %}Show Home's two cards (C1-644, captures C and L).
+Applications to join follows Voting when both appear
+(C1-929, capture QV). Page each waiting group separately
+(C1-1014, capture QU). Keep available results. Show one
+line per failed read and no empty waiting message if either
+read failed.{% endcomment %}
 {% if discussions.waiting or discussions.applications_failure or discussions is not None and not discussions.discussions_failed %}
 <section class="record-section" aria-labelledby="waiting-heading">
   <h2 id="waiting-heading" class="record-heading">Waiting for you</h2>

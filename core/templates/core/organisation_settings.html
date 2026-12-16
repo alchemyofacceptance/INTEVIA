@@ -5,6 +5,7 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "Organisation settings" organisation.short_label home %}
 <h1 class="record-heading page-title">Organisation settings</h1>
+<a href="{% url "education_task" organisation.organism_uuid "ownership" %}">Course ownership</a>
 {% if application_settings_offered %}
 <section class="record-section" aria-labelledby="applications-heading">
   <h2 class="record-heading" id="applications-heading">Applications</h2>
