@@ -53,6 +53,7 @@ The three originals marked **moved whole** are identical to their source. This d
 | 3 | `tests/test_uc1_appearance.py:17–70` | `test_uc1_appearance.AppearanceMigrationTests.test_existing_identity_follows_device` | retired | `excerpts/test_uc1_appearance.py` |
 | JS1 | `tests/test_c500_released_restart.py:125–147` | `test_c500_released_restart.ReleasedRestartTests.test_downgrade_preserves_both_the_late_restart_and_the_incident` | retired | `excerpts/test_c500_released_restart.py` |
 | JS2 | `tests/test_ilc_care.py:138–175` | `test_ilc_care.CareEntryTests.test_legacy_roles` | trimmed | `excerpts/test_ilc_care.py` |
+| BN1 | `tests/test_cq_decisions.py:988–1316` (66fc0ed2) | `test_cq_decisions.CQDecisionTests.test_atomic_result_integrity_and_populated_reversal` (migration walk only, including the direct reverse checks for 0072 to 0075) | retired (BN1) | `excerpts/test_cq_decisions.py` |
 
 ## Source ranges including support
 

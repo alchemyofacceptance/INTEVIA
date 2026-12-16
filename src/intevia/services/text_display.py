@@ -374,3 +374,32 @@ def render_document(document, *, credential=None, glossary_available=False):
     return render_text(source, grammar=document["grammar"], credential=credential,
                        public=document["audience"] != "Members only",
                        glossary_available=glossary_available)
+
+
+BLOCKED_DOCUMENT = '<span class="blocked-document">document unavailable</span>'
+
+
+class _TeachingLinks(_Links):
+    def token(self, literal, label, raw):
+        token = super().token(literal, label, raw)
+        if token == _text(literal):
+            try:
+                _, target = self.destination(raw)
+            except (ValueError, Resolver404, NoReverseMatch):
+                return token
+            if target and target[0] is not None:
+                return BLOCKED_DOCUMENT
+        return token
+
+
+def teaching_text(source, allowed):
+    """Replace refused tokens before joining escaped blocks. No refused label or URL survives."""
+    links = _TeachingLinks(public=False)
+    result = [_OPEN]
+    for token in _blocks(source.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff"), links):
+        if isinstance(token, str):
+            result.append(token)
+        else:
+            target, anchor = token
+            result.append(anchor if target in allowed or target == (None, None) else BLOCKED_DOCUMENT)
+    return mark_safe("".join(result) + "</div>")

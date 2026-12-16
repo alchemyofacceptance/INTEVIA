@@ -5,6 +5,7 @@
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
 {% record_breadcrumb circle.short_label organisation.short_label organisation_url short_current=True %}
 <h1 class="record-heading page-title">{{ circle.page_heading|default:circle.full_name }}</h1>
+<section class="card"><h2>Courses</h2><p>Courses offered by {{ circle.full_name }}.</p><a href="{% url "education_org" organisation.organism_uuid %}?circle={{ circle.circle_uuid }}">View all courses</a></section>
 <p class="eyebrow">{{ circle.kind|circle_kind_label }}</p>
 <section class="card" aria-labelledby="description-heading">
   <h2 id="description-heading">Purpose</h2>

@@ -1,3 +1,5 @@
+"""Validate the entire Course chain and expose only surviving definitions."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -21,6 +23,7 @@ from src.intevia.services.education_course_contract import (
     target_fingerprint,
 )
 from src.intevia.services.education_course_service import (
+    _erased_version_ids,
     EducationCourseActorError,
     EducationCourseLineageError,
     EducationCourseNotFound,
@@ -122,24 +125,19 @@ class EducationCourseReadService:
     def _lock_viewer(self, credential: User) -> Identity:
         if not isinstance(credential, User) or credential.pk is None:
             raise EducationCourseActorError("viewer credential is invalid")
-        try:
-            locked_credential = (
-                User.objects.using(self._alias)
-                .select_for_update()
-                .get(pk=credential.pk)
-            )
-        except User.DoesNotExist as exc:
-            raise EducationCourseActorError("viewer credential not found") from exc
         identities = list(
             Identity.objects.using(self._alias)
-            .select_for_update()
+            .select_for_update(no_key=True, of=("self", "credential"))
             .select_related("credential")
-            .filter(credential_id=locked_credential.pk)
+            .filter(credential_id=credential.pk)
             .order_by("pk")
         )
+        if not identities and not User.objects.using(self._alias).filter(pk=credential.pk).exists():
+            raise EducationCourseActorError("viewer credential not found")
         if len(identities) != 1:
             raise EducationCourseActorError("viewer Identity is not unique")
         viewer = identities[0]
+        locked_credential = viewer.credential
         if (
             not locked_credential.is_active
             or viewer.access_state != Identity.AccessState.ACTIVE
@@ -151,14 +149,26 @@ class EducationCourseReadService:
     def _lock_visible(
         self, credential: User, course_id: UUID
     ) -> tuple[Course, list[CourseVersion]]:
+        from src.intevia.services.education_circle_authority import (
+            CourseRefused, check_locked_placement, checked_result, lock_placed_authority,
+        )
+
         viewer = self._lock_viewer(credential)
+        try:
+            placed = lock_placed_authority(self._alias, viewer, course_id)
+        except CourseRefused as exc:
+            raise EducationCourseNotFound("course not found") from exc
         root = (
             Course.objects.using(self._alias)
             .select_for_update()
             .filter(course_id=course_id)
             .first()
         )
-        if root is None or root.created_by_id != viewer.pk:
+        try:
+            check_locked_placement(self._alias, root, placed)
+        except CourseRefused as exc:
+            raise EducationCourseNotFound("course not found") from exc
+        if root is None or (placed is None and root.created_by_id != viewer.pk):
             raise EducationCourseNotFound("course not found")
         rows = list(
             CourseVersion.objects.using(self._alias)
@@ -167,8 +177,15 @@ class EducationCourseReadService:
             .filter(course=root)
             .order_by("version_number", "pk")
         )
-        self._validate_lineage(root, rows)
-        return root, rows
+        erased = self._validate_lineage(root, rows)
+        if erased:
+            rows = [row for row in rows if row.pk not in erased]
+            if not rows:
+                raise EducationCourseNotFound("course not found")
+        try:
+            return checked_result(self._alias, viewer, placed, (root, rows))
+        except CourseRefused as exc:
+            raise EducationCourseNotFound("course not found") from exc
 
     def _stored_target(self, row: CourseVersion) -> dict[str, object]:
         action = EducationCourseAction(row.action)
@@ -190,9 +207,10 @@ class EducationCourseReadService:
 
     def _validate_lineage(
         self, root: Course, rows: list[CourseVersion]
-    ) -> None:
+    ) -> set[int]:
         if not rows or root.current_version_id is None:
             raise EducationCourseLineageError("Course lineage is incomplete")
+        erased = _erased_version_ids(self._alias, root, rows)
         previous = None
         for position, row in enumerate(rows, start=1):
             expected_action = (
@@ -209,22 +227,23 @@ class EducationCourseReadService:
             ):
                 raise EducationCourseLineageError("Course lineage is malformed")
             target = self._stored_target(row)
-            payload = command_payload(
-                database_alias=self._alias,
-                action=expected_action,
-                actor_identity_id=row.actor.identity_id,
-                actor_access_epoch=row.actor_access_epoch,
-                target=target,
-                course_name=row.course_name,
-                course_description=row.course_description,
-                course_learning_objectives=row.course_learning_objectives,
-                definition_basis_reference=row.definition_basis_reference,
-                request_reference=row.request_reference,
-                idempotency_key=row.idempotency_key,
-                occurred_at=row.occurred_at,
-            )
             try:
-                stored_fingerprint = payload_fingerprint(payload)
+                if row.pk not in erased:
+                    payload = command_payload(
+                        database_alias=self._alias,
+                        action=expected_action,
+                        actor_identity_id=row.actor.identity_id,
+                        actor_access_epoch=row.actor_access_epoch,
+                        target=target,
+                        course_name=row.course_name,
+                        course_description=row.course_description,
+                        course_learning_objectives=row.course_learning_objectives,
+                        definition_basis_reference=row.definition_basis_reference,
+                        request_reference=row.request_reference,
+                        idempotency_key=row.idempotency_key,
+                        occurred_at=row.occurred_at,
+                    )
+                    stored_fingerprint = payload_fingerprint(payload)
                 stored_target_fingerprint = target_fingerprint(target)
                 response = EducationCourseAuthorityResponse(
                     self._alias,
@@ -261,7 +280,7 @@ class EducationCourseReadService:
                 raise EducationCourseLineageError(
                     "Course stored evidence is not canonical"
                 ) from exc
-            if stored_fingerprint != row.payload_fingerprint:
+            if row.pk not in erased and stored_fingerprint != row.payload_fingerprint:
                 raise EducationCourseLineageError("Course payload is malformed")
             if stored_decision_reference != row.authority_decision_reference:
                 raise EducationCourseLineageError("Course authority evidence is malformed")
@@ -274,6 +293,7 @@ class EducationCourseReadService:
             or root.current_version_id != rows[-1].pk
         ):
             raise EducationCourseLineageError("Course root binding is malformed")
+        return erased
 
     @staticmethod
     def _predecessor_reference(row: CourseVersion) -> str | None:
@@ -308,15 +328,15 @@ class EducationCourseReadService:
         version_number = self._version_number(version_number)
         with transaction.atomic(using=self._alias):
             root, rows = self._lock_visible(credential, course_id)
-            if version_number > len(rows):
+            row = next((item for item in rows if item.version_number == version_number), None)
+            if row is None:
                 raise EducationCourseNotFound("course not found")
-            row = rows[version_number - 1]
             return CourseExactVersionDTO(
                 root.course_id,
                 row.pk,
                 row.version_number,
                 self._predecessor_reference(row),
-                row.pk == root.current_version_id,
+                row.pk == rows[-1].pk,
                 row.course_name,
                 row.course_description,
                 row.course_learning_objectives,
@@ -338,7 +358,7 @@ class EducationCourseReadService:
                     row.pk,
                     row.version_number,
                     self._predecessor_reference(row),
-                    row.pk == root.current_version_id,
+                    row.pk == rows[-1].pk,
                     row.course_name,
                     row.course_description,
                     row.course_learning_objectives,

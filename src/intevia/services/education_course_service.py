@@ -21,7 +21,9 @@ from uuid import UUID
 from django.contrib.auth.models import User
 from django.db import IntegrityError, connections, transaction
 
-from core.models import Course, CourseVersion, Identity
+from core.models import (
+    Course, CoursePlacement, CourseRemoval, CourseVersion, CourseVersionDisposition, Identity,
+)
 from src.intevia.services.education_course_authority import (
     EducationCourseAuthority,
     EducationCourseAuthorityDenied,
@@ -202,6 +204,26 @@ def _aware_utc(value: object, name: str) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+def _erased_version_ids(alias: str, root: Course, rows: list[CourseVersion]) -> set[int]:
+    if not CoursePlacement.objects.using(alias).filter(course_id=root.pk).exists():
+        return set()
+    receipts = CourseVersionDisposition.objects.using(alias).filter(
+        version__course_id=root.pk, kind="ERASE",
+    ).values_list("version_id", "version__detail__pk", "detail_fingerprint")
+    erased = set()
+    by_id = {row.pk: row for row in rows}
+    for pk, detail, digest in receipts:
+        row = by_id.get(pk)
+        if (row is None or detail is not None
+                or (row.course_name, row.course_description, row.course_learning_objectives,
+                    row.definition_basis_reference) != ("", "", "", "")
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                or not re.fullmatch(r"[0-9a-f]{64}", row.payload_fingerprint)):
+            raise EducationCourseLineageError("Malformed Course erasure receipt")
+        erased.add(pk)
+    return erased
+
+
 class EducationCourseService:
     """Create a Course or append a version under authority.
 
@@ -345,11 +367,10 @@ class EducationCourseService:
     def _lock_actor(self, credential: User) -> Identity:
         """Lock the User and matching rows. Return the Identity.
 
-        On this alias, lock the User by pk. Translate
-        User.DoesNotExist to EducationCourseActorError.
-        Lock matching identities in pk order, joining their
-        credential. Zero or multiple rows raise the same
-        actor error for a non-unique Identity. Then require
+        Lock matching identities and the joined credential
+        together FOR NO KEY UPDATE on this alias, ordered by
+        identity pk. Reject missing credentials and missing
+        or ambiguous identities. Then require
         an active User, ACTIVE Identity and matching credential
         ID, in that order. Failure raises the inactive-actor
         error. The access epoch is unchecked here.
@@ -359,24 +380,19 @@ class EducationCourseService:
         TransactionManagementError for a PostgreSQL row lock
         attempted in autocommit.
         """
-        try:
-            locked_credential = (
-                User.objects.using(self._alias)
-                .select_for_update()
-                .get(pk=credential.pk)
-            )
-        except User.DoesNotExist as exc:
-            raise EducationCourseActorError("actor credential not found") from exc
         identities = list(
             Identity.objects.using(self._alias)
-            .select_for_update()
+            .select_for_update(no_key=True, of=("self", "credential"))
             .select_related("credential")
-            .filter(credential_id=locked_credential.pk)
+            .filter(credential_id=credential.pk)
             .order_by("pk")
         )
+        if not identities and not User.objects.using(self._alias).filter(pk=credential.pk).exists():
+            raise EducationCourseActorError("actor credential not found")
         if len(identities) != 1:
             raise EducationCourseActorError("actor Identity is not unique")
         actor = identities[0]
+        locked_credential = actor.credential
         if (
             not locked_credential.is_active
             or actor.access_state != Identity.AccessState.ACTIVE
@@ -533,7 +549,9 @@ class EducationCourseService:
         pk. Require CREATE first and APPEND_VERSION thereafter,
         with strictly increasing occurrence times.
 
-        Rebuild the payload fingerprint, then the target
+        For a placed erasure, check the receipt and keep its
+        original payload commitment. Otherwise rebuild the
+        payload fingerprint. In both cases rebuild the target
         fingerprint used in the stored authority response.
         Derive the decision reference from that response and the
         lineage reference from the previous lineage and the
@@ -556,6 +574,7 @@ class EducationCourseService:
         """
         if not rows or root.current_version_id is None:
             raise EducationCourseLineageError("Course lineage is incomplete")
+        erased = _erased_version_ids(self._alias, root, rows)
         previous = None
         for position, row in enumerate(rows, start=1):
             if row.course_id != root.pk or row.version_number != position:
@@ -572,7 +591,8 @@ class EducationCourseService:
             if previous is not None and row.occurred_at <= previous.occurred_at:
                 raise EducationCourseLineageError("Course occurrence order is invalid")
             try:
-                stored_fingerprint = payload_fingerprint(self._stored_payload(row))
+                if row.pk not in erased:
+                    stored_fingerprint = payload_fingerprint(self._stored_payload(row))
                 stored_target_fingerprint = target_fingerprint(
                     self._stored_target(row)
                 )
@@ -611,7 +631,7 @@ class EducationCourseService:
                 raise EducationCourseLineageError(
                     "Course stored evidence is not canonical"
                 ) from exc
-            if stored_fingerprint != row.payload_fingerprint:
+            if row.pk not in erased and stored_fingerprint != row.payload_fingerprint:
                 raise EducationCourseLineageError("Course payload fingerprint is invalid")
             if stored_decision_reference != row.authority_decision_reference:
                 raise EducationCourseLineageError("Course authority evidence is invalid")
@@ -941,6 +961,11 @@ class EducationCourseService:
         """
         with transaction.atomic(using=self._alias):
             actor = self._lock_actor(values["credential"])
+            from src.intevia.services.education_circle_authority import (
+                check_locked_placement, checked_result, lock_placed_authority,
+            )
+
+            placed = lock_placed_authority(self._alias, actor, values["course_id"])
             action = EducationCourseAction.CREATE
             target = authority_target(
                 database_alias=self._alias,
@@ -969,6 +994,7 @@ class EducationCourseService:
                 requested_course_id=values["course_id"],
             )
             roots, rows = self._lock_roots_and_versions(course_ids)
+            check_locked_placement(self._alias, roots.get(values["course_id"]), placed)
             winner = self._current_winner(
                 actor=actor,
                 action=action,
@@ -993,7 +1019,8 @@ class EducationCourseService:
                 rows_by_root=rows,
             )
             if winner is not None:
-                return self._create_receipt(winner, self._alias, True)
+                receipt = self._create_receipt(winner, self._alias, True)
+                return checked_result(self._alias, actor, placed, receipt)
             if values["course_id"] in roots:
                 self._validate_lineage(roots[values["course_id"]], rows[roots[values["course_id"]].pk])
                 raise EducationCourseIdentityConflict("Course identity conflict")
@@ -1042,18 +1069,23 @@ class EducationCourseService:
                     )
                     course._advance_current_version(version)
             except IntegrityError as exc:
-                return self._recover_create_race(
+                receipt = self._recover_create_race(
                     exc=exc,
                     actor=actor,
                     values=values,
                     fingerprint=fingerprint,
                 )
-            return self._create_receipt(version, self._alias, False)
+            else:
+                receipt = self._create_receipt(version, self._alias, False)
+            return checked_result(self._alias, actor, placed, receipt)
 
     def append_version(
-        self, command: AppendCourseVersionCommand
+        self, command: AppendCourseVersionCommand, *, expected_tip: str | None = None
     ) -> AppendCourseVersionReceipt:
         """Append a version and return its receipt.
+
+        A fresh placed append requires the current editing tip after an
+        erasure. Recheck the initial Circle proof before returning a placed receipt.
 
         Validate the command as _validate_append does
         (EducationCourseValidationError) before opening the
@@ -1093,6 +1125,11 @@ class EducationCourseService:
         values = self._validate_append(command)
         with transaction.atomic(using=self._alias):
             actor = self._lock_actor(values["credential"])
+            from src.intevia.services.education_circle_authority import (
+                check_locked_placement, checked_result, lock_placed_authority,
+            )
+
+            placed = lock_placed_authority(self._alias, actor, values["course_id"])
             action = EducationCourseAction.APPEND_VERSION
             target = authority_target(
                 database_alias=self._alias,
@@ -1125,6 +1162,7 @@ class EducationCourseService:
                 requested_course_id=values["course_id"],
             )
             roots, rows = self._lock_roots_and_versions(course_ids)
+            check_locked_placement(self._alias, roots.get(values["course_id"]), placed)
             winner = self._current_winner(
                 actor=actor,
                 action=action,
@@ -1149,13 +1187,23 @@ class EducationCourseService:
                 rows_by_root=rows,
             )
             if winner is not None:
-                return self._append_receipt(winner, self._alias, True)
+                receipt = self._append_receipt(winner, self._alias, True)
+                return checked_result(self._alias, actor, placed, receipt)
             root = roots.get(values["course_id"])
             if root is None:
                 raise EducationCourseNotFound("course not found")
             lineage_rows = rows[root.pk]
             self._validate_lineage(root, lineage_rows)
+            if CourseRemoval.objects.using(self._alias).filter(placement__course_id=root.pk).exists():
+                raise EducationCourseNotFound("course not found")
             current = lineage_rows[-1]
+            if placed is not None:
+                from src.intevia.services.education_curriculum_commands import _tip
+
+                # A bare lineage reference predates any erasure of this head.
+                token = values["expected_current_lineage_reference"] if expected_tip is None else expected_tip
+                if token != _tip(root, self._alias):
+                    raise EducationCourseStaleHeadConflict("stale Course editing tip")
             if (
                 current.pk != values["expected_current_version_pk"]
                 or current.lineage_reference
@@ -1207,13 +1255,15 @@ class EducationCourseService:
                     )
                     root._advance_current_version(version)
             except IntegrityError as exc:
-                return self._recover_append_race(
+                receipt = self._recover_append_race(
                     exc=exc,
                     actor=actor,
                     values=values,
                     fingerprint=fingerprint,
                 )
-            return self._append_receipt(version, self._alias, False)
+            else:
+                receipt = self._append_receipt(version, self._alias, False)
+            return checked_result(self._alias, actor, placed, receipt)
 
 
 __all__ = [

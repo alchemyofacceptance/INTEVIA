@@ -1,0 +1,17 @@
+<div class="edu-grid">
+{% for item in figures %}
+<article class="card edu-measure">
+<div><h3>{% if item.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</h3>
+<p>{{ item.value|default:"—" }}{% if item.cap %} of {{ item.cap }}{% endif %}</p>
+<aside class="notice {{ item.tone }}">{{ item.note }}</aside>
+{% if item.ask %}
+<p>Your Organisation Coordinator can help you make room or subscribe.</p>
+<a href="{{ item.ask }}">Ask about Education use</a>{% endif %}</div>
+{% if item.percent %}
+<div class="participation-ring">
+<svg aria-hidden="true" viewBox="0 0 120 120" class="ring-chart">
+<circle class="ring-track" cx="60" cy="60" r="50"/>
+{% if item.arc != "0" %}<circle cx="60" cy="60" r="50" transform="rotate(-90 60 60)" class="ring-segment glass {{ item.tone }}" pathLength="100" stroke-dasharray="{{ item.arc }} 100"/>{% endif %}
+</svg><strong class="ring-centre">{{ item.percent }}</strong></div>
+{% endif %}</article>
+{% endfor %}</div>

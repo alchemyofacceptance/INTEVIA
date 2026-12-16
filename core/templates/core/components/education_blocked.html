@@ -1,0 +1,8 @@
+{% if blocked %}
+<aside class="notice warning">
+  <h2>Some linked documents aren't available to you</h2>
+  <p>This session links to documents you can't open.</p><p>The rest of the session is here to read.</p>
+  <p>{% if board_outside %}Questions to the Board from outside it aren't open yet.{% else %}Ask the Circle if you need them for this session.{% endif %}</p><p>Your Circle Coordinator can help with access.</p>
+  {% if ask %}<a href="{{ ask }}">Ask about this session</a>{% endif %}
+</aside>
+{% endif %}

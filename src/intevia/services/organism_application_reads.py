@@ -177,6 +177,8 @@ class OrganismApplicationReader:
 
     The queue checks processing access before and after reading.
     Directory and target reads check the account and registration.
+    Candidate offices check the account and registration, then
+    keep only offices with processing access now.
     Availability and link issuance also require processing access.
     The checks repeated before return depend on the method and
     whether it returns early.
@@ -186,10 +188,10 @@ class OrganismApplicationReader:
     check and the final answer read.
 
     read_application and the reads that start with
-    _discovery_account (directory, apply target, availability and
-    link issuance) require read committed or read uncommitted
-    isolation. read_my_applications and the queue do not check
-    the isolation level.
+    _discovery_account (directory, apply target, availability,
+    link issuance and candidate offices) require read committed or
+    read uncommitted isolation. read_my_applications and the queue
+    do not check the isolation level.
     """
     def __init__(self, *, authority, clock, database_alias: str = "default"):
         """Keep the authority, the clock and the database alias.
@@ -881,6 +883,20 @@ class OrganismApplicationReader:
         raise S015ApplicationRefused("Access to this organisation's application processing is required.")
 
     def read_candidate_offices(self, reader: Identity) -> tuple[UUID, ...]:
+        """Return candidate organisation UUIDs for the reader's queues.
+
+        Check transaction isolation, the account and current
+        registration first. A failed check raises
+        S015ApplicationRefused. Find active memberships with an
+        Organisation Coordinator assignment. At one database time,
+        check that the identity is active and an assignment is
+        in effect for each organisation.
+
+        Return a tuple of distinct qualifying organisation UUIDs
+        in no guaranteed order. An empty tuple means none qualified.
+        This read writes nothing and grants no access. The queue
+        checks processing access again before and after its read.
+        """
         self._discovery_account(reader)
         at = self._database_time()
         candidates = ContextualRoleAssignment.objects.using(self._alias).filter(

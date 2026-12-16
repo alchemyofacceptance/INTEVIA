@@ -1,0 +1,268 @@
+"""Record authorised Collection revisions and seal exact Course and Session versions atomically."""
+
+import hashlib
+import json
+from dataclasses import dataclass
+from uuid import UUID, uuid4
+
+from django.db import connections, transaction
+
+from core import models
+from src.intevia.services.education_sessions import normal_uuid, record_session
+
+
+class ReleaseConflict(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Reading:
+    document: UUID
+    level: str
+    session: UUID | None = None
+    interest: str | None = None
+
+
+@dataclass(frozen=True)
+class BundleReceipt:
+    reference: UUID
+    number: int
+    fingerprint: str
+
+
+def _receipt(row):
+    return BundleReceipt(row.reference, row.number, row.fingerprint)
+
+
+def _lock_course(alias, placement_id):
+    placement = models.CoursePlacement.objects.using(alias).get(pk=placement_id)
+    models.Course.objects.using(alias).select_for_update().get(pk=placement.course_id)
+    return placement
+
+
+def _begin(model, alias, payload, previous, size, placement, actor_id, enterer_id,
+           composer_id, authority, reason, request):
+    placement_id = placement.pk
+    records = model.objects.using(alias)
+    fields = dict(placement_id=placement_id, actor_id=actor_id, enterer_id=enterer_id,
+                  composer_id=composer_id, authority=authority, reason=reason, request=request, size=size)
+    encoded = json.dumps(dict(fields, previous=previous, payload=payload, kind=model._meta.model_name),
+                         default=str, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    prior = records.filter(actor_id=actor_id, request=request).first()
+    if prior:
+        if prior.fingerprint != digest:
+            raise ReleaseConflict("Request already used for a different change.")
+        return _receipt(prior), None
+    if models.CourseRemoval.objects.using(alias).filter(placement_id=placement_id).exists():
+        raise ReleaseConflict("Course removed.")
+    last = records.filter(placement_id=placement_id).order_by("-number").first()
+    if previous != (last.reference if last else None):
+        raise ReleaseConflict("The previous revision has changed.")
+    return None, dict(fields, fingerprint=digest, predecessor=last, number=last.number + 1 if last else 1)
+
+
+def revise_collection(*, placement_id, readings, previous, actor_id, enterer_id, authority,
+                      reason, request, clock, composer_id=None, alias="default"):
+    readings = tuple(readings)
+    if any(item.interest is not None for item in readings):
+        raise ReleaseConflict("Declare interests through the reading-list command.")
+    return _store_collection(placement_id=placement_id, readings=readings, previous=previous,
+                             actor_id=actor_id, enterer_id=enterer_id, authority=authority,
+                             reason=reason, request=request, clock=clock, composer_id=composer_id, alias=alias)
+
+
+def _declared_items(alias, placement_id, previous, readings, declarer, reference):
+    prior = {}
+    restored = set()
+    if previous and readings:
+        number = models.CourseCollectionRevision.objects.using(alias).filter(
+            placement_id=placement_id, reference=previous).values_list("number", flat=True).first()
+        if number is None:
+            raise ReleaseConflict("The previous revision has changed.")
+        latest = models.CourseCollectionItem.objects.using(alias).filter(
+            revision__placement_id=placement_id, revision__number__lte=number,
+            document_id__in=[item.document for item in readings],
+        ).order_by("document_id", "-revision__number").distinct("document_id").values_list(
+            "document_id", "declarations", "revision__number")
+        for document, declarations, last_number in latest:
+            prior[document] = declarations
+            if last_number < number:
+                restored.add(document)
+    payload = []
+    for item in readings:
+        marks = dict(prior.get(item.document, {}))
+        if item.interest is not None:
+            if declarer is None:
+                raise ReleaseConflict("Declare interests through the reading-list command.")
+            key = str(declarer.identity_id)
+            if item.interest == "AUTHOR":
+                if key not in marks:
+                    marks[key] = {"kind": "AUTHOR", "revision": str(reference)}
+                elif item.document not in restored:
+                    raise ReleaseConflict("Check your declaration.")
+            elif item.interest == "WITHDRAW" and key in marks:
+                del marks[key]
+            else:
+                raise ReleaseConflict("Check your declaration.")
+        entry = dict(document=item.document, level=item.level, session=item.session)
+        if marks:
+            entry["declarations"] = marks
+        payload.append(entry)
+    return payload
+
+
+def _store_collection(*, placement_id, readings, previous, actor_id, enterer_id, authority,
+                      reason, request, clock, composer_id=None, alias="default", declarer=None):
+    previous = normal_uuid(previous, ReleaseConflict, optional=True)
+    request = normal_uuid(request, ReleaseConflict)
+    readings = tuple(Reading(normal_uuid(item.document, ReleaseConflict), item.level,
+                             normal_uuid(item.session, ReleaseConflict, optional=True), item.interest)
+                     for item in readings)
+    with transaction.atomic(using=alias):
+        placement = _lock_course(alias, placement_id)
+        # A retry reconstructs the exact original snapshot from its predecessor.
+        reference = models.CourseCollectionRevision.objects.using(alias).filter(
+            actor_id=actor_id, request=request).values_list("reference", flat=True).first() or uuid4()
+        payload = _declared_items(alias, placement_id, previous, readings, declarer, reference)
+        prior, fields = _begin(
+            models.CourseCollectionRevision, alias, payload, previous,
+            len(readings), placement, actor_id, enterer_id, composer_id, authority, reason, request,
+        )
+        if prior:
+            return prior
+        keys = {item.session for item in readings if item.session is not None}
+        sessions = dict(models.CourseSession.objects.using(alias).filter(
+            placement_id=placement_id, session_uuid__in=keys,
+        ).values_list("session_uuid", "pk"))
+        if keys != sessions.keys():
+            raise ReleaseConflict("A reading names a Session outside this Course.")
+        revision = models.CourseCollectionRevision.objects.using(alias).create(
+            **fields, reference=reference, occurred_at=clock())
+        models.CourseCollectionItem.objects.using(alias).bulk_create([
+            models.CourseCollectionItem(revision=revision, position=i, document_id=item.document,
+                                        level=item.level, declarations=payload[i - 1].get("declarations", {}),
+                                        session_id=sessions.get(item.session))
+            for i, item in enumerate(readings, 1)
+        ])
+        return _receipt(revision)
+
+
+@transaction.atomic
+def _store_clearance(*, previous, document, declarer, circle, placement_id, actor_id, enterer_id,
+                     composer_id, authority, reason, request, clock):
+    placement = _lock_course("default", placement_id)
+    entries = list(previous.items.select_related("session").order_by("position"))
+    readings = []
+    clearance = None
+    for item in entries:
+        marks = dict(item.declarations)
+        if item.document_id == document and str(declarer) in marks:
+            removed = marks.pop(str(declarer))
+            clearance = dict(route="CIRCLE_COORDINATOR", circle=str(circle), document=str(document),
+                             declarer=str(declarer), origin=removed["revision"])
+        entry = dict(document=item.document_id, level=item.level,
+                     session=item.session.session_uuid if item.session_id else None)
+        if marks:
+            entry["declarations"] = marks
+        readings.append(entry)
+    if clearance is None:
+        raise ReleaseConflict("Choose a current declaration.")
+    prior, fields = _begin(
+        models.CourseCollectionRevision, "default", dict(clearance=clearance, readings=readings),
+        previous.reference, len(entries), placement, actor_id, enterer_id, composer_id, authority, reason, request,
+    )
+    if prior:
+        return prior
+    # Consumed on header insert. The trigger independently resolves the current office.
+    with connections["default"].cursor() as cursor:
+        cursor.execute("SELECT set_config('intevia.clear_request',%s,true)", [str(request)])
+    revision = models.CourseCollectionRevision.objects.create(**fields, clearance=clearance, occurred_at=clock())
+    models.CourseCollectionItem.objects.bulk_create([
+        models.CourseCollectionItem(revision=revision, position=item.position, document_id=item.document_id,
+                                    level=item.level, declarations=entry.get("declarations", {}),
+                                    session_id=item.session_id)
+        for item, entry in zip(entries, readings)
+    ])
+    return _receipt(revision)
+
+
+def _pin_session(save, session, fields, clock, alias):
+    history = models.SessionAct.objects.using(alias).filter(session_id=session.pk)
+    decision = history.filter(target=save, kind__in=("RETAIN", "ERASE")).first()
+    if decision:
+        if decision.kind != "RETAIN":
+            raise ReleaseConflict("Session Version erased.")
+        return decision
+    tip = history.order_by("-sequence").first()
+    receipt = record_session(
+        placement_id=fields["placement_id"], session_uuid=session.session_uuid, previous=tip.reference,
+        request=uuid4(), actor_id=fields["actor_id"], enterer_id=fields["enterer_id"],
+        composer_id=fields["composer_id"], authority=fields["authority"], reason=fields["reason"],
+        clock=clock, kind="RETAIN", target=save.reference, alias=alias,
+    )
+    return history.get(reference=receipt.reference)
+
+
+def seal_release(*, placement_id, definition_id, collection, versions, previous,
+                 actor_id, enterer_id, authority, reason, request, clock, composer_id=None, alias="default"):
+    previous = normal_uuid(previous, ReleaseConflict, optional=True)
+    request = normal_uuid(request, ReleaseConflict)
+    collection = normal_uuid(collection, ReleaseConflict)
+    versions = tuple(normal_uuid(version, ReleaseConflict) for version in versions)
+    if not versions or len(set(versions)) != len(versions):
+        raise ReleaseConflict("Choose at least one distinct Session Version.")
+    with transaction.atomic(using=alias):
+        placement = _lock_course(alias, placement_id)
+        prior, fields = _begin(
+            models.CourseRelease, alias, (definition_id, collection, versions), previous,
+            len(versions), placement, actor_id, enterer_id, composer_id, authority, reason, request,
+        )
+        if prior:
+            return prior
+        # The Course lock also serialises new Collection revisions while we lock the head.
+        revision = models.CourseCollectionRevision.objects.using(alias).select_for_update().filter(
+            placement=placement,
+        ).order_by("-number").first()
+        if revision is None or revision.reference != collection:
+            raise ReleaseConflict("Choose the latest Collection revision of this Course.")
+        acts = models.SessionAct.objects.using(alias)
+        targets = acts.filter(reference__in=versions, kind="SAVE", session__placement=placement)
+        ids = set(targets.values_list("session_id", flat=True))
+        if len(ids) != len(versions):
+            raise ReleaseConflict("Each Session must belong to this Course and occur once.")
+        sessions = {s.pk: s for s in models.CourseSession.objects.using(alias).select_for_update().filter(
+            placement=placement, pk__in=ids,
+        ).order_by("pk")}
+        definition = models.CourseVersion.objects.using(alias).select_for_update().filter(
+            pk=definition_id, course_id=placement.course_id,
+        ).first()
+        if definition is None:
+            raise ReleaseConflict("Wrong Course version.")
+        locked = list(targets.select_for_update(of=("self",)).order_by("session_id", "pk"))
+        decisions = models.CourseVersionDisposition.objects.using(alias)
+        protection = decisions.filter(version=definition).first()
+        if protection is not None and protection.kind != "RETAIN":
+            raise ReleaseConflict("Course version erased.")
+        detail = models.CourseVersionDetail.objects.using(alias).filter(
+            version=definition, placement=placement,
+        ).first()
+        if detail is None or (protection and protection.detail_fingerprint != detail.payload_fingerprint):
+            raise ReleaseConflict("Missing or inconsistent Course detail.")
+        if protection is None:
+            protection = decisions.create(version=definition, kind="RETAIN", actor_id=actor_id,
+                                          occurred_at=clock(), detail_fingerprint=detail.payload_fingerprint)
+        bindings = {}
+        for save in locked:
+            pin = _pin_session(save, sessions[save.session_id], fields, clock, alias)
+            bindings[save.reference] = (save, pin)
+        release = models.CourseRelease.objects.using(alias).create(
+            **fields, definition=definition, retention=protection, collection=revision, occurred_at=clock(),
+        )
+        items = []
+        for position, key in enumerate(versions, 1):
+            save, pin = bindings[key]
+            items.append(models.CourseReleaseItem(release=release, position=position, session_id=save.session_id,
+                                                  version=save, retention=pin))
+        models.CourseReleaseItem.objects.using(alias).bulk_create(items)
+        return _receipt(release)

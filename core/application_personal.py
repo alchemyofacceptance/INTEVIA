@@ -77,6 +77,19 @@ def reader():
 
 @personal_response
 def listing(request):
+    """Show the signed-in person's own applications, newest first.
+
+    With no before key, show the first page. An eligible visit
+    may reserve and display one acceptance or decline notice.
+    With one before UUID, show earlier attempts without a notice.
+    Redirect to My applications without a page key if before
+    occurs more than once, is not a UUID or does not identify
+    an available attempt by this person.
+
+    A database or interface error or a refused application read
+    shows the failure page with status 503. Mark each response
+    private and no-store and vary it by Cookie.
+    """
     values = request.GET.getlist("before")
     try:
         if len(values) > 1:
