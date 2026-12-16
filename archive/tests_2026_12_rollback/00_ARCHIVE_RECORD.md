@@ -53,6 +53,10 @@ The three originals marked **moved whole** are identical to their source. This d
 | 3 | `tests/test_uc1_appearance.py:17–70` | `test_uc1_appearance.AppearanceMigrationTests.test_existing_identity_follows_device` | retired | `excerpts/test_uc1_appearance.py` |
 | JS1 | `tests/test_c500_released_restart.py:125–147` | `test_c500_released_restart.ReleasedRestartTests.test_downgrade_preserves_both_the_late_restart_and_the_incident` | retired | `excerpts/test_c500_released_restart.py` |
 | JS2 | `tests/test_ilc_care.py:138–175` | `test_ilc_care.CareEntryTests.test_legacy_roles` | trimmed | `excerpts/test_ilc_care.py` |
+| BN1 | `tests/test_cq_decisions.py:988–1316` (66fc0ed2) | `test_cq_decisions.CQDecisionTests.test_atomic_result_integrity_and_populated_reversal` (migration walk only, including the direct reverse checks for 0072 to 0075) | retired (BN1) | `excerpts/test_cq_decisions.py` |
+| VCF6 | `tests/test_office_record_guards.py:576–613` (6feeef3d) | `test_office_record_guards.OfficeRecordGuardTests.test_0111_refuses_drift_in_each_shared_definition` | retired (VCF6) | `excerpts/test_office_record_guards.py` |
+| VCF6 | `tests/test_circle_vacancy_episode.py:421–584` (6feeef3d) | `test_circle_vacancy_episode.CircleVacancyEpisodeTests.test_0105_requires_exact_predecessor_and_successor` | retired (VCF6) | `excerpts/test_circle_vacancy_episode.py` |
+| VCF6 | `tests/test_elections.py:624–706` (6feeef3d) | `test_elections.ElectionTests.test_recognised_incumbents_require_constitution_consent_and_remaining_term` (migration walk only) | trimmed (VCF6) | `excerpts/test_elections.py` |
 
 ## Source ranges including support
 

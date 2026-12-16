@@ -69,6 +69,31 @@ def _waiting_slice(source, person, org):
 
 
 def waiting_for_you(request):
+    """Return waiting applications and the reader's own claims.
+
+    Return (rows, failure). Failure is None or one message.
+    Entry status 200 starts office discovery. Status 403 returns
+    ([], None). Any status other than 200 or 403 returns
+    ([], failure message). During entry or discovery, handle
+    S015ApplicationRefused as a 403 and any other exception
+    as a failure.
+
+    Read each candidate office in a separate atomic block.
+    Check access before paging and again before releasing rows.
+    A refusal withholds that office's rows without adding a
+    message. Any other exception in that block withholds its
+    rows and sets the message. Keep other successful results.
+
+    Keep waiting cases and cases claimed by this reader.
+    Held cases never qualify. Each office and case pair has
+    at most one row. Put dated claims first, earliest due
+    first. For equal deadlines and for undated work, put the
+    oldest submission first. Break ties by organisation name
+    ignoring case, then by organisation UUID and case UUID.
+
+    Each row gives the applicant label, organisation, status
+    line and case link. Claim nothing and consume no notice.
+    """
     try:
         with transaction.atomic():
             status = entry.access_status(request)

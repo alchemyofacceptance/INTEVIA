@@ -186,8 +186,8 @@ export async function mountTextEditor(root) {
                 const caption = blocks.size > 1 ? "mixed lines" :
                     current.startsWith("heading-") ? "level " + current.slice("heading-".length) : "normal text";
                 button.setAttribute("aria-label", "Heading, " + caption);
-            } else if (key === "link") {
-                button.setAttribute("aria-label", marks.has("link") ? "Edit link" : "Link");
+            } else if (key === "link" || key === "document") {
+                button.setAttribute("aria-label", marks.has("link") ? "Edit link" : button.title);
             } else {
                 const value = pressed(["strong", "em"].includes(key) ? marks : blocks, key);
                 button.setAttribute("aria-pressed", value);
@@ -198,7 +198,7 @@ export async function mountTextEditor(root) {
         }
     }
 
-    function openLink() {
+    function openLink(branch) {
         engine.rememberEditorSelection(view);
         // A dialog host may claim this event and use the editor's checked commands.
         const detail = {
@@ -213,7 +213,7 @@ export async function mountTextEditor(root) {
             },
         };
         if (!root.dispatchEvent(new CustomEvent("intevia-editor-link", {bubbles: true, cancelable: true, detail}))) return;
-        dialogs.link();
+        dialogs.link(branch);
     }
 
     function activate(button) {
@@ -221,7 +221,7 @@ export async function mountTextEditor(root) {
         const key = button.dataset.command;
         rove(button);
         if (key === "heading") return dialogs.heading();
-        if (key === "link") return openLink();
+        if (key === "link" || key === "document") return openLink(key === "link" ? "website" : "internal");
         if (key === "em" || key === "strong") return dialogs.style(key);
         const command = commands.block(key);
         command(view.state, view.dispatch, view);

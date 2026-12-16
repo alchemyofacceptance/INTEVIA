@@ -1,0 +1,106 @@
+"""Resolve admitted destinations inside the request transaction. Never count hidden rows."""
+
+from uuid import UUID
+
+from core import models as m
+from src.intevia.services import education_circle_authority as auth, education_draft_reads as drafts
+from src.intevia.services import education_release_reads as release, member_navigation as nav
+from src.intevia.services.clock import database_now
+from src.intevia.services.education_circle_authority import require
+
+
+def memberships(user):
+    actor = user.intevia_identity
+    require(user.is_active and actor.access_state == m.Identity.AccessState.ACTIVE)
+    for row in m.OrganismMembership.objects.filter(identity=actor, state="ACTIVE").select_related(
+            "living_organism").order_by("living_organism_id"):
+        key = row.living_organism.organism_id
+        try:
+            name = nav.member_organisation_name(credential=user, organism_uuid=key)
+            auth.standing("default", row.living_organism, actor, database_now())
+        except (nav.NavigationUnavailable, auth.CourseRefused):
+            continue
+        yield key, name["full_name"]
+
+
+def member_names(lo, actor):
+    people = m.Identity.objects.filter(credential__is_active=True, access_state="active",
+        pk__in=m.OrganismMembership.objects.filter(living_organism=lo, state="ACTIVE").values("identity_id"))
+    for person in people.order_by("display_name", "pk"):
+        try:
+            auth.standing("default", lo, person, database_now())
+        except auth.CourseRefused:
+            continue
+        if person.display_name or person == actor:
+            yield str(person.identity_id), (person.display_name or "Member") + (" (you)" if person == actor else "")
+
+
+def resolve(page):
+    actor, owner, at, _ = nav._admitted_scope(page.user, page.org)
+    lo = m.LivingOrganism.objects.get(pk=owner)
+    auth.standing("default", lo, actor, at)
+    menu = nav.member_navigation(credential=page.user, organism_uuid=page.org, include_offices=False)
+    page.actor, page.lo = actor, lo
+    page.name = menu["organisation"]["full_name"]
+    page.context.update(organisation=menu["organisation"], library_org=page.org)
+    page.circles = {str(c["circle_uuid"]): c for c in menu["circles"]}
+    page.groups = {}
+    page.owners = {}
+    page.free = None
+    for c in m.Circle.objects.filter(parent_organism=lo, circle_uuid__in=page.circles).order_by("pk"):
+        key = str(c.circle_uuid)
+        scope = auth.Scope(page.user, actor.identity_id, actor.access_epoch, page.org, c.circle_uuid)
+        if not auth.people("default", lo, c, at, actor):
+            continue
+        result = drafts.read_drafts(scope=scope)
+        if result:
+            page.owners[key] = (scope, result)
+    for anchor in m.Curriculum.objects.filter(organisation=lo).order_by("pk"):
+        head = auth.head(anchor)
+        if not head or not release._committed(anchor.versions.all()).filter(pk=head.pk).exists():
+            continue
+        circle = str(head.owner.circle_uuid)
+        if anchor.free_slot:
+            page.free = circle
+        group = str(anchor.curriculum_uuid)
+        owner = page.owners.get(circle)
+        working = next((x for x in owner[1].curricula if x.curriculum == anchor.curriculum_uuid), None) if owner else None
+        rows = {}
+        for item in release._committed(head.entries.all()).select_related("placement__course").order_by("position"):
+            place = item.placement
+            key = place.course.course_id
+            saved = next((x for x in working.courses if x.course == key), None) if working else None
+            releases = release._committed(m.CourseRelease.objects.filter(placement=place)).order_by("-number")
+            latest = releases.first()
+            title = saved.title if saved else None
+            if not saved and latest:
+                exact = release.read_release(credential=page.user, course=key, release=latest.reference)
+                if exact:
+                    title = exact["text"]["title"]
+            if saved or title:
+                rows[str(key)] = (title or "No saved version", place, latest)
+        if working or rows:
+            page.groups[group] = (circle, working, rows)
+    return actor
+
+
+def bind(page):
+    q = page.q
+    page.circle = q.get("circle")
+    page.group = q.get("group")
+    page.course = q.get("course")
+    if page.group:
+        owner, page.working, page.rows = page.groups[page.group]
+        require(owner == page.circle)
+        if page.course:
+            page.title, page.place, page.latest = page.rows[page.course]
+            page.key = UUID(page.course)
+    else:
+        require(not page.course)
+    page.scope, page.drafts = page.owners.get(page.circle, (None, None))
+    page.writes = bool(page.drafts and page.drafts.has_coordinator)
+    page.provider = page.circles.get(page.circle, {}).get("full_name", "another Circle")
+    if page.circle in page.circles:
+        page.context["circle"] = page.circles[page.circle]
+    if page.circle and not page.group:
+        require(page.circle in page.circles)

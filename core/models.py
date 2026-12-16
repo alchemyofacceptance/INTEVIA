@@ -5205,13 +5205,21 @@ class LOApplicationSettingsVersion(_LOGatewayVersion):
                         entitlement_authority_version__isnull=True,
                     )
                     | models.Q(
+                        entitlement_choice__isnull=False,
+                        entitlement_election_route__isnull=False,
+                        entitlement_policy_version__isnull=False,
+                        entitlement_policy_text_sha256__isnull=False,
+                        entitlement_authority_source__isnull=False,
+                        entitlement_authority_version__isnull=False,
                         entitlement_choice__in=("FREE", "COMPLIMENTARY_BETA"),
                         entitlement_election_route__in=("BIRTHING", "POST_BIRTHING"),
                         entitlement_policy_version__gt=0,
                         entitlement_policy_text_sha256__regex=r"^[0-9a-f]{64}$",
-                        entitlement_authority_source__gt="",
-                        entitlement_authority_version__gt="",
                     )
+                    & ~models.Func("entitlement_authority_source", function="public.text_is_blank",
+                                   output_field=models.BooleanField())
+                    & ~models.Func("entitlement_authority_version", function="public.text_is_blank",
+                                   output_field=models.BooleanField())
                 ),
                 name="se_entitlement_election_shape_ck",
             ),
@@ -6791,4 +6799,283 @@ class StudyNoteAct(models.Model):
                 fields=("note", "action"), condition=Q(action__in=("CREATE", "REMOVE")),
                 name="study_note_single_create_remove",
             ),
+        ]
+
+
+class Curriculum(models.Model):
+    curriculum_uuid = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
+    organisation = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    free_slot = models.BooleanField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("organisation",), condition=Q(free_slot=True), name="edu_free_anchor_uniq"),
+        ]
+
+
+class CurriculumVersion(models.Model):
+    curriculum = models.ForeignKey(Curriculum, on_delete=models.PROTECT, related_name="versions")
+    number = models.PositiveIntegerField()
+    predecessor = models.ForeignKey("self", on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    owner = models.ForeignKey(Circle, on_delete=models.PROTECT, related_name="+")
+    name = models.TextField()
+    description = models.TextField(blank=True)
+    course_count = models.PositiveIntegerField()
+    succession_reference = models.TextField(blank=True, default="")
+    reason = models.TextField(blank=True, default="")
+    actor = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    enterer = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    composer = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    actor_access_epoch = models.PositiveBigIntegerField()
+    authority_reference = models.TextField()
+    request_reference = models.CharField(max_length=128)
+    idempotency_key = models.CharField(max_length=120)
+    payload_fingerprint = models.CharField(max_length=64)
+    lineage_reference = models.TextField(unique=True)
+    occurred_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("curriculum", "number"), name="edu_revision_uniq"),
+            models.UniqueConstraint(fields=("actor", "idempotency_key"), name="edu_revision_retry_uniq"),
+            models.CheckConstraint(condition=Q(number__gte=1), name="edu_revision_positive"),
+            models.CheckConstraint(condition=Q(name__regex=r"\S"), name="edu_revision_name"),
+            models.CheckConstraint(condition=Q(payload_fingerprint__regex=r"^[0-9a-f]{64}$"), name="edu_revision_digest"),
+        ]
+
+
+class CoursePlacement(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name="+", db_index=False)
+    introduced_in = models.ForeignKey(CurriculumVersion, on_delete=models.PROTECT, related_name="additions")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("course",), name="edu_placement_course_uniq"),
+        ]
+
+
+class CurriculumCourse(models.Model):
+    revision = models.ForeignKey(CurriculumVersion, on_delete=models.PROTECT, related_name="entries")
+    placement = models.ForeignKey(CoursePlacement, on_delete=models.PROTECT, related_name="+")
+    position = models.PositiveIntegerField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(position__gte=1), name="edu_position_positive"),
+            models.UniqueConstraint(fields=("revision", "position"), name="edu_position_uniq"),
+            models.UniqueConstraint(fields=("revision", "placement"), name="edu_member_uniq"),
+        ]
+
+
+class CourseVersionDetail(models.Model):
+    version = models.OneToOneField(CourseVersion, on_delete=models.PROTECT, related_name="detail")
+    placement = models.ForeignKey(CoursePlacement, on_delete=models.PROTECT, related_name="details")
+    educator = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    audience = models.TextField(blank=True)
+    grammar = models.CharField(max_length=64, default="simple Markdown 1")
+    evaluation_purpose = models.CharField(max_length=8, default="Feedback")
+    payload_fingerprint = models.CharField(max_length=64)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(grammar="simple Markdown 1"), name="edu_detail_grammar"),
+            models.CheckConstraint(condition=Q(evaluation_purpose="Feedback"), name="edu_detail_feedback"),
+            models.CheckConstraint(condition=Q(payload_fingerprint__regex=r"^[0-9a-f]{64}$"), name="edu_detail_digest"),
+        ]
+
+
+class CourseVersionDisposition(models.Model):
+    version = models.OneToOneField(CourseVersion, on_delete=models.PROTECT, related_name="disposition")
+    kind = models.CharField(max_length=8)
+    actor = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    occurred_at = models.DateTimeField()
+    reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    detail_fingerprint = models.CharField(max_length=64)
+    erasure_key = models.CharField(max_length=120, null=True)
+    erasure_digest = models.CharField(max_length=64, null=True)
+    erasure_authority = models.TextField(null=True)
+    erasure_reason = models.TextField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(kind__in=("RETAIN", "ERASE")), name="edu_disposition_kind"),
+            models.UniqueConstraint(fields=("actor", "erasure_key"), name="edu_erasure_retry"),
+            models.CheckConstraint(
+                condition=Q(erasure_key__isnull=True, erasure_digest__isnull=True,
+                            erasure_authority__isnull=True, erasure_reason__isnull=True)
+                | Q(kind="ERASE", erasure_key__isnull=False, erasure_digest__isnull=False,
+                    erasure_reason__isnull=False, erasure_authority__isnull=False,
+                    erasure_key__regex=r"\S", erasure_digest__regex=r"^[0-9a-f]{64}$")
+                      & ~models.Func("erasure_reason", function="public.text_is_blank",
+                                     output_field=models.BooleanField())
+                      & ~models.Func("erasure_authority", function="public.text_is_blank",
+                                     output_field=models.BooleanField()),
+                name="edu_erasure_evidence",
+            ),
+        ]
+
+
+class CourseRemoval(models.Model):
+    placement = models.OneToOneField(CoursePlacement, on_delete=models.PROTECT, related_name="removal")
+    revision = models.ForeignKey(CurriculumVersion, on_delete=models.PROTECT, related_name="removals")
+
+    class Meta:
+        default_permissions = ()
+
+
+class CourseSession(models.Model):
+    session_uuid = models.UUIDField(unique=True, editable=False)
+    placement = models.ForeignKey(CoursePlacement, on_delete=models.PROTECT, related_name="sessions")
+
+    class Meta:
+        default_permissions = ()
+
+
+class SessionAct(models.Model):
+    session = models.ForeignKey(CourseSession, on_delete=models.PROTECT, related_name="acts")
+    sequence = models.PositiveBigIntegerField()
+    previous = models.ForeignKey("self", on_delete=models.PROTECT, null=True, related_name="+")
+    kind = models.CharField(max_length=12)
+    version_number = models.PositiveIntegerField()
+    target = models.ForeignKey("self", on_delete=models.PROTECT, null=True, related_name="targeting_acts")
+    reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    request = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    actor = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    composer = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True)
+    enterer = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    authority = models.TextField()
+    reason = models.TextField()
+    occurred_at = models.DateTimeField()
+    credit_count = models.PositiveIntegerField(default=0)
+    source_bytes = models.PositiveBigIntegerField(default=0)
+    grammar = models.CharField(max_length=64, default="")
+    source_release = models.UUIDField(null=True)
+    permission_reference = models.TextField(default="")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("actor", "request"), name="ses_request"),
+            models.UniqueConstraint(fields=("session", "sequence"), name="ses_chain"),
+            models.UniqueConstraint(fields=("session", "version_number"), condition=Q(kind="SAVE"), name="ses_number"),
+            models.UniqueConstraint(fields=("target",), condition=Q(kind__in=("RETAIN", "ERASE")), name="ses_decision"),
+            models.CheckConstraint(condition=Q(fingerprint__regex=r"^[0-9a-f]{64}$"), name="ses_digest"),
+        ]
+
+
+class SessionBody(models.Model):
+    version = models.OneToOneField(SessionAct, on_delete=models.PROTECT, related_name="body")
+    title = models.TextField()
+    objective = models.TextField()
+    teaching_text = models.TextField()
+    sequence_context = models.TextField()
+    materials = models.TextField()
+    source_references = models.TextField()
+    evidence_expected = models.TextField()
+
+    class Meta:
+        default_permissions = ()
+
+
+class SessionCredit(models.Model):
+    version = models.ForeignKey(SessionAct, on_delete=models.PROTECT, related_name="credits")
+    person = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    survives = models.BooleanField()
+    evidence = models.TextField(default="")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("version", "person"), name="ses_credit_once"),
+        ]
+
+
+class CourseCollectionRevision(models.Model):
+    placement = models.ForeignKey(CoursePlacement, on_delete=models.PROTECT, related_name="+")
+    number = models.PositiveIntegerField()
+    predecessor = models.ForeignKey("self", on_delete=models.PROTECT, null=True, related_name="+")
+    reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    size = models.PositiveIntegerField()
+    actor = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    composer = models.ForeignKey(Identity, on_delete=models.PROTECT, null=True, related_name="+")
+    enterer = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    authority = models.TextField()
+    clearance = models.JSONField(null=True, blank=True)
+    reason = models.TextField()
+    occurred_at = models.DateTimeField()
+    request = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("placement", "number"), name="edu_col_number"),
+            models.UniqueConstraint(fields=("actor", "request"), name="edu_col_request"),
+            models.CheckConstraint(condition=Q(fingerprint__regex=r"^[0-9a-f]{64}$"), name="edu_col_digest"),
+        ]
+
+
+class CourseRelease(models.Model):
+    placement = models.ForeignKey(CoursePlacement, on_delete=models.PROTECT, related_name="+")
+    number = models.PositiveIntegerField()
+    predecessor = models.ForeignKey("self", on_delete=models.PROTECT, null=True, related_name="+")
+    reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    size = models.PositiveIntegerField()
+    actor = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    composer = models.ForeignKey(Identity, on_delete=models.PROTECT, null=True, related_name="+")
+    enterer = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    authority = models.TextField()
+    reason = models.TextField()
+    occurred_at = models.DateTimeField()
+    request = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    definition = models.ForeignKey(CourseVersion, on_delete=models.PROTECT, related_name="+")
+    retention = models.ForeignKey(CourseVersionDisposition, on_delete=models.PROTECT, related_name="+")
+    collection = models.ForeignKey(CourseCollectionRevision, on_delete=models.PROTECT, related_name="releases")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("placement", "number"), name="edu_rel_number"),
+            models.UniqueConstraint(fields=("actor", "request"), name="edu_rel_request"),
+            models.CheckConstraint(condition=Q(fingerprint__regex=r"^[0-9a-f]{64}$"), name="edu_rel_digest"),
+        ]
+
+
+class CourseCollectionItem(models.Model):
+    revision = models.ForeignKey(CourseCollectionRevision, on_delete=models.PROTECT, related_name="items")
+    position = models.PositiveIntegerField()
+    document = models.ForeignKey(LibraryDocument, to_field="document_key", on_delete=models.PROTECT, related_name="+")
+    level = models.CharField(max_length=11)
+    declarations = models.JSONField(default=dict, blank=True)
+    session = models.ForeignKey(CourseSession, on_delete=models.PROTECT, null=True, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("revision", "position"), name="edu_col_position"),
+            models.UniqueConstraint(fields=("revision", "document"), name="edu_col_document"),
+            models.CheckConstraint(condition=Q(level__in=("REQUIRED", "RECOMMENDED")), name="edu_col_level"),
+        ]
+
+
+class CourseReleaseItem(models.Model):
+    release = models.ForeignKey(CourseRelease, on_delete=models.PROTECT, related_name="items")
+    position = models.PositiveIntegerField()
+    session = models.ForeignKey(CourseSession, on_delete=models.PROTECT, related_name="+")
+    version = models.ForeignKey(SessionAct, on_delete=models.PROTECT, related_name="+")
+    retention = models.ForeignKey(SessionAct, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("release", "position"), name="edu_rel_position"),
+            models.UniqueConstraint(fields=("release", "session"), name="edu_rel_session"),
         ]

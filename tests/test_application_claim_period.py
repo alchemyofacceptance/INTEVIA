@@ -34,6 +34,20 @@ def _activate_beta(case, lo, actor):
     return grant
 
 
+
+def current_body(migration, signature, body):
+    """Return 0148's declared body as later migrations leave it installed.
+
+    0161 adds COURSE_MEMBER_VISIBILITY to s015_entitlement_effective's
+    subscriber capabilities; the guard function is unchanged.
+    """
+    if signature.startswith("public.s015_entitlement_effective("):
+        anchor = "'DISCUSSION_CUSTOM_CATEGORIES'"
+        if body.count(anchor) != 1:
+            raise AssertionError("0161's anchor must occur once in 0148's body.")
+        body = body.replace(anchor, anchor + ",'COURSE_MEMBER_VISIBILITY'")
+    return body
+
 class ClaimPeriodTests(TransactionTestCase):
     def test_governed_versions(self):
         """U4C-G101. A Beta choice needs exact authority and survives switch changes without retiming history."""
@@ -196,7 +210,7 @@ class ClaimPeriodTests(TransactionTestCase):
         with connection.cursor() as cursor:
             for prior, after in pairs:
                 signature = migration.committee.sig(prior)
-                body = migration.committee.hard.body(after)
+                body = current_body(migration, signature, migration.committee.hard.body(after))
                 self.assertEqual(migration.committee.hard.installed(cursor, signature), body,
                                  "Both installed entitlement functions must match the declared successor.")
                 if signature.startswith("public.s015_entitlement_effective("):
@@ -582,7 +596,7 @@ class ClaimReceiptTests(TransactionTestCase):
             for old, new in migration.definitions():
                 signature = migration.committee.sig(old)
                 if signature.startswith("public.s015_entitlement_effective("):
-                    predicate = migration.committee.hard.body(new)
+                    predicate = current_body(migration, signature, migration.committee.hard.body(new))
                     self.assertEqual(migration.committee.hard.installed(cursor, signature), predicate,
                                      "Use the same entitlement expression as the installed function.")
                     break

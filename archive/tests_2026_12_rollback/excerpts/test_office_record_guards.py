@@ -182,3 +182,49 @@ r'''
             "Ask the database operator to review the references before any further action."
         )
 '''
+
+# Reference only. V.1 drift through 0138, 0139 and 0113 reverses (VCF6). Never collect or run.
+# tests/test_office_record_guards.py:576–613, unit 7 tree 6feeef3d85aa73de43449834ab83877913cb2d26 (commit a7102ce6)
+# Forward checks remain active.
+r'''
+    def test_0111_refuses_drift_in_each_shared_definition(self):
+        """An empty install or reverse must refuse unrelated edits to either shared routine."""
+        care = import_module("core.migrations.0111_care_office_record")
+        operation = care.Migration.operations[0]
+        with connection.schema_editor(atomic=True) as editor, connection.cursor() as cursor:
+            initial = care_schema()
+            # Rehearse 0111 against its own writer and gateway. The enclosing
+            # rollback restores 0113, including its seed and its definitions.
+            import_module("core.migrations.0139_care_offer_uptake").uninstall(None, editor)
+            import_module("core.migrations.0138_care_discussion_guidance").uninstall(None, editor)
+            import_module("core.migrations.0113_care_system_account").uninstall(None, editor)
+            for direction in ("reverse", "forward"):
+                if direction == "forward":
+                    operation.reverse_code(None, editor)
+                apply = operation.code if direction == "forward" else operation.reverse_code
+                for signature in (care.GATEWAY, care.WRITER):
+                    with self.subTest(direction=direction, signature=signature), transaction.atomic():
+                        clean = care.installed_definition(cursor, signature)
+                        marker = "AS $function$\n"
+                        self.assertEqual(clean.count(marker), 1,
+                                         "The drift fixture must identify one PostgreSQL function body.")
+                        changed = clean.replace(marker, marker + "-- V.1 drift witness\n", 1)
+                        cursor.execute(changed)
+                        self.assertEqual(care.installed_definition(cursor, signature), changed,
+                                         "The catalogue must contain the altered definition before testing the guard.")
+                        drifted = care_schema()
+                        with self.assertRaises(RuntimeError, msg="0111 must refuse an altered shared definition.") as refusal:
+                            with transaction.atomic():
+                                apply(None, editor)
+                        self.assertEqual(str(refusal.exception), "0111 found an unexpected function definition for " + signature,
+                                         "The migration must identify the particular shared definition that drifted.")
+                        self.assertEqual(care_schema(), drifted,
+                                         "Atomic refusal must retain the received schema and both received function bodies.")
+                        transaction.set_rollback(True)
+            # The test transaction also encloses its real empty inverse.
+            transaction.set_rollback(True)
+        self.assertEqual(care_schema(), initial,
+                         "After the rehearsal the received schema, routine definitions, OIDs and ledger must be restored.")
+'''
+# The method's marker line, removed with it:
+# test_0111_refuses_drift_in_each_shared_definition.ISOLATION_FULL_CAPTURE = True

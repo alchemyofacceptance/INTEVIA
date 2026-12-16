@@ -286,6 +286,18 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0156_library_publication_numbers"] = dict(
 LEDGER_TABLES = ("django_migrations",)
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0157_library_reading_list_and_study_notes"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0156_library_publication_numbers"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0158_se_entitlement_election_shape"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0157_library_reading_list_and_study_notes"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0159_education_curriculum"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0158_se_entitlement_election_shape"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0160_education_sessions"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0159_education_curriculum"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0161_circle_course_visibility"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0160_education_sessions"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0162_education_questions"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0161_circle_course_visibility"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -403,6 +415,11 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           # lib_document_transition_commit
                           "0156_library_publication_numbers": 822,  # Reuses the claim trigger.
                           "0157_library_reading_list_and_study_notes": 834,  # Twelve personal Library guards.
+                          "0158_se_entitlement_election_shape": 834,  # Check constraint only.
+                          "0159_education_curriculum": 861,  # 14 history guards, six original checks, six deletion checks, one detail check.
+                          "0160_education_sessions": 890,  # 16 history guards and 13 input, completeness and erasure checks.
+                          "0161_circle_course_visibility": 890,  # Functions, two CHECK constraints and a partial unique index. No new triggers.
+                          "0162_education_questions": 891,
                           "0155_library_document_public_sharing": 822,  # Also check saved claims at publication.
                           "0154_library_document_declarations": 821,  # Reuses the document guards.
                           "0153_library_document_publication": 821,  # 809 + 12 document triggers.
@@ -921,6 +938,16 @@ def check_requirements(s, required_guardians):
             )
     present = {(t, n): e for t, n, e, _, _, _ in s["triggers"]}
     for table, name in required_guardians.items():
+        if (table in {"core_coursesession", "core_sessionact", "core_sessioncredit", "core_sessionbody",
+                      "core_coursecollectionrevision", "core_coursecollectionitem",
+                      "core_courserelease", "core_coursereleaseitem"}
+                and head in REQUIRED_TRIGGER_COUNT and head < "0160_education_sessions"):
+            continue
+        if (table in {"core_curriculum", "core_curriculumversion", "core_courseplacement",
+                      "core_curriculumcourse", "core_courseversiondetail",
+                      "core_courseversiondisposition", "core_courseremoval"}
+                and head in REQUIRED_TRIGGER_COUNT and head < "0159_education_curriculum"):
+            continue
         if (table in {"core_readinglistentry", "core_studynote", "core_studynotebody", "core_studynoteact"}
                 and head in REQUIRED_TRIGGER_COUNT and head < "0157_library_reading_list_and_study_notes"):
             continue

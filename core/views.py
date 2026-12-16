@@ -1,3 +1,4 @@
+"""Sign-in, sign-out, Home, events, registration and attendance."""
 import logging
 
 from django.contrib import messages
@@ -119,6 +120,13 @@ def product_login(request: HttpRequest) -> HttpResponse:
 @login_required(login_url="login")
 @require_GET
 def shell(request: HttpRequest) -> HttpResponse:
+	"""Show the signed-in person's Home page.
+
+	Require sign-in and a GET request. Read the person's events
+	with EventReadService.home and both cards with home_cards.
+	Render the Home page. Mark the response private and no-store
+	and vary it by Cookie.
+	"""
 	home = EventReadService.home(request.intevia_identity)
 	return render(request, "core/shell.html", {"home": home, "discussions": home_discussions.home_cards(request)})
 

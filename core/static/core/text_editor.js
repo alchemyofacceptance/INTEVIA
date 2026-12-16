@@ -21,7 +21,7 @@ export const editorSchema = new Schema({
         em: {excludes: "_", toDOM: () => ["em", 0]},
         link: {
             attrs: {kind: {validate: "string"}, address: {validate: "string"}},
-            excludes: "_", inclusive: false, toDOM: () => ["span", {class: "text-editor-link"}, 0],
+            excludes: "_", inclusive: false, toDOM: mark => ["span", {class: "text-editor-link", "data-kind": mark.attrs.kind}, 0],
         },
     },
     nodes: {
@@ -773,6 +773,10 @@ export function editorActions({links = noLinks, announce = () => {}, maxLength =
             const mark = options.typing ? (state.storedMarks || state.selection.$from.marks())[0] : null;
             const tr = replaceText(state.tr, range.a, range.b, text, mark);
             if (options.typing && mark) tr.setStoredMarks([mark]);
+            if (options.typing && !mark && text === " " && state.selection.empty &&
+                    range.a.offset === range.b.offset && range.a.index === range.b.index) {
+                tr.setMeta("typedLineStart", true);
+            }
             return tr;
         }, options.typing);
     }
@@ -1088,6 +1092,21 @@ export function editorPlugins({links = noLinks, announce = () => {}, maxLength =
                 }
             },
             appendTransaction(transactions, _oldState, state) {
+                // A separate history event lets undo recover the literal prefix and caret.
+                if (transactions.at(-1)?.getMeta("typedLineStart")) {
+                    const {index, offset} = pointAt(state.doc, state.selection.from);
+                    const line = state.doc.child(index);
+                    const marker = line.textContent.slice(0, offset);
+                    const type = marker === "> " ? "quote_line" : marker === "- " ? "bullet_line" :
+                        marker === "1. " ? "number_line" : null;
+                    if (type && line.type.name === "paragraph" && line.firstChild?.isText &&
+                            !line.firstChild.marks.length && line.firstChild.text.startsWith(marker)) {
+                        const node = rebuilt(line, inlineSlice(line, offset, line.textContent.length),
+                            editorSchema.nodes[type], type === "number_line" ? {digits: "1"} : null);
+                        const tr = replaceLines(state.tr, index, index, [node], {index, offset: 0});
+                        return closeHistory(tr).setTime(0).setMeta("inteviaEditorAction", true);
+                    }
+                }
                 if (transactions.some(tr => tr.getMeta("inteviaEditorAction"))) return closeHistory(state.tr);
                 return null;
             },

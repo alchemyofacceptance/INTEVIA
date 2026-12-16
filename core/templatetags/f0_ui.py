@@ -239,6 +239,12 @@ def ui_frame(context):
     in_library = document_route or current in {"library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_laws", "organisation_law_version"}
     domains=[]
     for slug,label in DOMAINS.items():
+        if slug == "education" and signed_in and not restricted:
+            org = context.get("library_org") if scope == "organisation" else None
+            domains.append(dict(slug=slug, label=label, enabled=True,
+                                current=current.startswith("education_") if current else False,
+                                url=reverse("education_org", args=[org]) if org else reverse("education_home")))
+            continue
         if slug == "library" and (personal_library or current == "library_entry") and signed_in and not restricted:
             # The member's Library, or "Choose a Library" for a member of several organisations (capture X).
             # Unlike f0-you, whose Library stays a placeholder, personal Library pages open it (capture AA).
@@ -440,7 +446,6 @@ def office_timeline(record, query=None, request=None):
     """Render the delivered history in order, joining only this reader's returned facts."""
     versions = {(p["adoption_record"], p["binding"]): p["version"]
                 for p in record.get("provisions", ()) if p.get("adoption_record") and p.get("binding")}
-    office = record.get("office", {})
     decisions = {(d["result_uuid"], d["result_link"]): d
                  for d in record.get("decisions", ()) if d.get("result_uuid") and d.get("result_link")}
     titles = {t["thread_link"]: t["title"] for t in record.get("topics", ()) if t.get("thread_link")}

@@ -79,8 +79,8 @@ class ReadingListPageTests(TransactionTestCase):
                 self.assertIn(f'<a class="domain-item" href="{entry}">', html, "Library opens the member's Library.")
                 self.assertIn(f'<a class="nav-item" href="{reverse("f0-you")}" aria-current="page">', html,
                               "Personal Library pages sit under You.")
-                self.assertIn(reverse("f0-domain", args=["you", "education"]), html,
-                              "The other bottom-bar buttons behave as on the You page.")
+                self.assertIn(f'<a class="domain-item" href="{reverse("education_home")}">', html,
+                              "Education opens the member's Education (unit 7); the others behave as on the You page.")
         self.assertRedirects(client.get(entry), reverse("organisation_library", args=[org.organism_id]),
                              fetch_redirect_response=False)
         css = (Path(__file__).resolve().parents[1] / "core/static/core/f0.css").read_text(encoding="utf-8")

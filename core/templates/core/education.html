@@ -1,0 +1,126 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}{{ title }} | INTEVIA{% endblock %}
+{% block content %}
+{% if organisation %}
+  {% url 'organisation_home' library_org as org_url %}
+  {% if circle %}{% url 'circle_page' library_org circle.circle_uuid as circle_url %}{% endif %}
+  {% record_breadcrumb title organisation.short_label org_url circle.short_label circle_url %}
+{% endif %}
+<div class="education">
+{% if parent %}<a href="{{ parent.1 }}">‹ {{ parent.0 }}</a>{% endif %}
+{% include "core/components/education_blocked.html" %}
+{% if not error or error.0 != title %}<h1 class="record-heading page-title">{{ title }}</h1>{% endif %}
+{% if error %}
+<section class="notice refusal" role="alert">
+  {% if title == error.0 %}<h1 tabindex="-1" autofocus>{{ error.0 }}</h1>{% else %}<h2 tabindex="-1" autofocus>{{ error.0 }}</h2>{% endif %}
+  {% for sentence in error|slice:"1:" %}<p>{{ sentence }}</p>{% endfor %}
+  {% for field in form %}{% for line in field.errors %}<p class="link-row"><a href="#{{ field.id_for_label }}">{{ line }}</a></p>{% endfor %}{% endfor %}
+  {% if expired %}<a href="{% url 'login' %}">Sign in</a>{% endif %}
+  {% if guide %}<a href="{{ guide }}" target="_blank" rel="noopener noreferrer">How courses are owned</a>{% endif %}
+</section>
+{% endif %}
+{% if guide and not error %}<a href="{{ guide }}" target="_blank" rel="noopener noreferrer">How courses are owned</a>{% endif %}
+{% if lead %}<p class="lede">{{ lead }}</p>{% endif %}
+{% if introduction %}<p>{{ introduction }}</p>{% endif %}
+{% for tone, heading, lines in notices %}
+<aside class="notice {{ tone }}"><h2>{{ heading }}</h2>{% for line in lines %}<p>{{ line }}</p>{% endfor %}</aside>
+{% endfor %}
+{% if about %}<dl class="card record-facts">{% if about.0 %}<dt>Discussion title</dt><dd>{{ about.0 }}</dd>{% endif %}<dt>About</dt><dd>{% if about.2 %}<a href="{{ about.2 }}">{{ about.1 }}</a>{% else %}{{ about.1 }}{% endif %}</dd></dl>{% endif %}
+{% if measures %}
+<p>These totals cover all Circles. Below, you’ll see only courses you can open.</p>
+{% include 'core/components/education_measures.html' with figures=measures %}
+<h2 class="record-heading">Courses you can open</h2>
+{% include 'core/components/education_measures.html' with figures=measured %}
+{% endif %}
+{% if comparison %}<div id="comparison" tabindex="-1" class="edu-grid">{% for column in comparison %}
+<section class="card"><h2>{% if forloop.first %}Current order{% else %}Your proposed order{% endif %}</h2>
+<ol>{% for row in column %}<li>{% if row.moved %}<mark>{{ row.title }} · {{ row.label }}: {{ row.number }}</mark>{% else %}{{ row.title }}{% endif %}</li>{% endfor %}</ol></section>
+{% endfor %}</div>{% endif %}
+{% if paging.total > 10 %}
+<div id="results" tabindex="-1">Showing {{ paging.label }} {{ paging.start|add:1 }} to {{ paging.last }} of {{ paging.total }}
+{% if reading and confirm %}
+<label>Show <select form="education-task" name="pathsize">{% for choice in paging.sizes %}<option value="{{ choice }}"{% if choice == paging.size %} selected{% endif %}>{{ choice|capfirst }}</option>{% endfor %}</select> at a time</label>
+<button form="education-task" class="text-command" name="do" value="path:1">Apply</button>
+{% else %}{% include 'core/components/list_paging.html' with part="size" %}{% endif %}</div>
+{% endif %}
+{% if cards %}
+<div {% if reapply %}id="comparison" tabindex="-1"{% endif %} class="{% if grid %}edu-grid{% else %}edu-stack{% endif %}">
+{% for item in cards %}
+<article class="card"{% if item.anchor %} id="{{ item.anchor }}"{% elif item.focus %} id="course-{{ item.focus }}"{% endif %}>
+  {% if item.label %}<p class="eyebrow">{{ item.label }}</p>{% endif %}
+  <h2>{% if item.url %}<a href="{{ item.url }}"{% if item.tick %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.title }}{% if item.tick %} ↗{% endif %}</a>{% else %}{{ item.title }}{% endif %}</h2>
+  {% if item.line %}<div class="edu-line">{{ item.line }}</div>{% endif %}
+  {% if item.detail %}<p>{{ item.detail }}</p>{% endif %}
+  {% if item.tick %}<a class="button primary edu-tick" href="{{ item.tick }}" aria-label="Choose {{ item.title }}">✓</a>{% endif %}
+  {% for label, url in item.links %}<p class="link-row"><a href="{{ url }}">{{ label }}</a></p>{% endfor %}
+</article>
+{% endfor %}</div>
+{% endif %}
+{% if facts %}<details><summary>Show details</summary><dl class="record-facts">{% for label, fact in facts %}<dt>{{ label }}</dt><dd>{{ fact }}</dd>{% endfor %}</dl></details>{% endif %}
+{% if timeline %}
+<section><h2>Path here</h2><ol class="office-timeline">
+{% for item in timeline %}<li><div class="office-entry-number">{% if item.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</div>
+{% if item.date %}<time>{{ item.date|utc|date:"j M Y, H:i" }} UTC</time>{% endif %}<p>{{ item.line }}</p>{% if item.detail %}<p>{{ item.detail }}</p>{% endif %}</li>{% endfor %}
+</ol></section>
+{% endif %}
+{% if reading and confirm %}
+{% if paging.pages > 1 %}
+<nav class="list-pages" aria-label="Revision pages">
+<button form="education-task" name="do" value="path:{{ paging.page|add:-1 }}" class="button secondary" aria-label="Newer revisions"{% if not paging.newer %} disabled{% endif %}>‹</button>
+<span>Page {{ paging.page }} of {{ paging.pages }}</span>
+<button form="education-task" name="do" value="path:{{ paging.page|add:1 }}" class="button secondary" aria-label="Older revisions"{% if not paging.older %} disabled{% endif %}>›</button>
+</nav>{% endif %}
+{% else %}{% include "core/components/list_paging.html" with part="links" %}{% endif %}
+{% if form or ordered or reading %}
+<form {% if form_action %}action="{{ form_action }}"{% endif %}id="education-task" method="post" class="field-stack edu-stack" novalidate>
+{% csrf_token %}<input type="hidden" name="ticket" value="{{ ticket }}">
+{% include "core/components/education_order.html" %}
+{% for field in form %}
+<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
+  {% if field.name == "educator" %}
+  <fieldset><legend>{{ field.label }}</legend>{{ field.as_hidden }}
+  <p>{{ educator_label|default:"No educator chosen" }}</p>
+  {% if picking %}
+    <label>Search by name<input type="search" name="name_search" value="{{ name_search }}" autofocus></label>
+    <div class="button-row"><button class="button primary" name="do" value="educators">Search</button>
+    <button class="button secondary" name="do" value="edit">Cancel</button></div>
+    <div class="edu-grid">{% for key, name, profile in people %}
+    <article class="card"><a href="{{ profile }}" target="_blank" rel="noopener noreferrer">{{ name }} ↗</a>
+    <p>{{ organisation.full_name }}</p><button name="do" value="educator:{{ key }}" class="button primary edu-tick" aria-label="Choose {{ name }}">✓</button></article>
+    {% empty %}<p>No matching members.</p>{% endfor %}</div>
+  {% else %}
+    <button name="do" value="educators" class="button secondary">Choose an educator</button>
+    {% if educator_label %}<button name="do" value="remove-educator" class="button secondary">Remove</button>{% endif %}
+  {% endif %}</fieldset>
+  {% elif field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>
+  {% else %}{{ field.label_tag }}{{ field }}{% endif %}
+  {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+  {% if field.field.widget.template_name == "core/components/text_editor.html" %}
+  <noscript><details><summary>Formatting guide</summary><p>Start a heading with # and a space. Use **important** for bold and *example* for italics.</p></details></noscript>
+  {% endif %}
+  {{ field.errors }}
+</div>
+{% endfor %}
+{% if evaluation %}<p>Evaluation · Feedback</p>{% endif %}
+{% if voting %}<label>Choose the vote<select name="vote">{% for option in votes %}<option value="{{ option.vote.result }}">{{ option.title }} · {{ option.decided_at|utc|date:"j M Y" }}</option>{% endfor %}<option value="new">Put to a vote</option></select></label>{% endif %}
+{% if help %}<p class="help">{{ help }}</p>{% endif %}
+<div class="button-row">
+{% if carry %}<button class="button primary" name="do" value="carry">Start a curriculum for {{ circle.full_name }}</button>{% endif %}
+{% if reapply %}<button class="button secondary" name="do" value="edit">Edit again</button>{% endif %}
+{% if save and not danger %}<button class="button primary" name="do" value="{% if confirm %}confirm{% else %}save{% endif %}">{{ save }}</button>{% endif %}
+{% if preview %}<button class="button secondary" name="do" value="preview">Preview</button>{% endif %}
+{% if confirm %}<button class="button secondary" name="do" value="edit">Edit</button>{% endif %}
+{% if resume %}<button class="button secondary" name="do" value="restore">Return to my form</button>{% else %}<a class="button secondary" href="{{ cancel }}">Cancel</a>{% endif %}
+{% if save and danger %}<button class="button danger" name="do" value="{% if confirm %}confirm{% else %}save{% endif %}">{{ save }}</button>{% endif %}
+</div>
+</form>
+{% elif help %}<p>{{ help }}</p>{% endif %}
+{% if actions or exit or cancel and not form and not ordered %}
+<div class="button-row">
+{% for label, url, style in actions %}{% if style != "danger" %}<a class="button {{ style }}" href="{{ url }}"{% if carry and url != "#education-task" %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ label }}</a>{% endif %}{% endfor %}
+{% if exit %}<a class="button secondary" href="{{ exit }}">{% if error and not expired %}Education{% else %}Back to Home{% endif %}</a>{% elif cancel and not form and not ordered %}<a class="button secondary" href="{{ cancel }}">{{ back|default:"Back to courses" }}</a>{% endif %}
+{% for label, url, style in actions %}{% if style == "danger" %}<a class="button danger" href="{{ url }}">{{ label }}</a>{% endif %}{% endfor %}
+</div>{% endif %}
+</div>
+{% endblock %}

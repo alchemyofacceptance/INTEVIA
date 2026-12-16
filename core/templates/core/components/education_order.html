@@ -1,0 +1,55 @@
+{% if reading %}
+{% if hits %}
+<fieldset><legend>Choose a Library</legend>
+<select name="family" aria-label="Choose a Library"><option value="">Choose a Library</option>
+{% for lib in hits.libraries %}<option value="{{ lib.value }}"{% if lib.value == family %} selected{% endif %}>{{ lib.name }}</option>{% endfor %}</select>
+<label>Search by title<input type="search" name="search" maxlength="255" value="{{ search }}"></label>
+<div class="button-row"><button class="button primary" name="do" value="search">Search</button><button class="button secondary" name="do" value="edit">Cancel</button></div>
+<div class="edu-grid">
+{% for row in hits.rows %}
+<article class="card"><a href="{{ row.address }}" target="_blank" rel="noopener noreferrer">{{ row.title }} ↗</a>
+<p>{{ row.organisation }} · {{ row.author_credit }}</p><button class="button primary edu-tick" name="do" value="pick:{{ row.key }}" aria-label="Choose {{ row.title }}">✓</button></article>
+{% empty %}<p>No documents found.</p>{% endfor %}</div>
+{% if hits.pages > 1 %}<div class="list-pages">
+{% if hits.page > 1 %}<button class="button secondary" name="do" value="find:{{ hits.page|add:-1 }}" aria-label="Previous page">‹</button>{% endif %}
+<span>Page {{ hits.page }} of {{ hits.pages }}</span>
+{% if hits.page < hits.pages %}<button class="button secondary" name="do" value="find:{{ hits.page|add:1 }}" aria-label="Next page">›</button>{% endif %}
+</div>{% endif %}
+</fieldset>
+{% elif removing %}<section class="card"><h2>Remove {{ removing }} from the reading list?</h2>
+<div class="button-row"><button class="button secondary" name="do" value="edit">Cancel</button><button class="button danger" name="do" value="remove">Remove reading</button></div></section>
+{% elif not confirm %}<button class="button primary" name="do" value="add">Add reading</button>{% endif %}
+{% endif %}
+{% if composing %}<h2>Sessions in order</h2>{% endif %}
+{% for row in ordered %}
+{% with i=forloop.counter0 %}
+<article class="card" id="step-{{ i }}">
+<p class="eyebrow">{% if reading %}Reading{% elif composing %}Session{% else %}Course{% endif %} {{ forloop.counter }}</p>
+<h3>{% if row.url %}<a href="{{ row.url }}" target="_blank" rel="noopener noreferrer">{{ row.title }} ↗</a>{% else %}{{ row.title }}{% endif %}</h3>
+{% if row.blocked %}
+<button name="do" value="replace:{{ i }}" class="button secondary">Replace reading</button>
+{% elif reading %}
+<p>{{ row.detail }}</p>
+<label>Reading type<select name="level_{{ row.key }}"><option value="REQUIRED">Required</option><option value="RECOMMENDED"{% if row.level == 'RECOMMENDED' %} selected{% endif %}>Recommended</option></select></label>
+<label>Applies to<select name="scope_{{ row.key }}"><option value="">Whole course</option>
+{% for key, name in targets %}<option value="{{ key }}"{% if key == row.session %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="mine_{{ row.key }}"{% if row.mine %} checked{% endif %}> I wrote or co-wrote this</label>
+{% for name, url in row.clear %}<p>{{ name }} · I wrote or co-wrote this</p><a class="button danger" href="{{ url }}">Remove declaration</a>{% endfor %}
+{% elif composing %}
+<label><input type="checkbox" name="include_{{ row.key }}"{% if row.include %} checked{% endif %}> Include {{ row.title }}</label>
+<label>Version<select name="version_{{ row.key }}">{% for ref, number in row.options %}<option value="{{ ref }}"{% if ref == row.selected %} selected{% endif %}>Version {{ number }}</option>{% endfor %}</select></label>
+{% endif %}
+{% if not confirm %}
+{% if ordered|length > 1 %}
+<div class="button-row">
+{% if not forloop.first %}<button class="button secondary" name="do" value="up:{{ i }}">Move up</button>{% endif %}
+{% if not forloop.last %}<button class="button secondary" name="do" value="down:{{ i }}">Move down</button>{% endif %}
+</div>
+<label>Move to position<select name="position{{ i }}"{% if focus == i %} autofocus{% endif %}>{% for n in positions %}<option{% if n == forloop.parentloop.counter %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+<button class="button secondary" name="do" value="move:{{ i }}">Move</button>
+{% endif %}
+{% if reading %}<button class="button danger" name="do" value="remove:{{ i }}">Remove reading</button>{% endif %}
+{% endif %}
+</article>
+{% endwith %}
+{% endfor %}
