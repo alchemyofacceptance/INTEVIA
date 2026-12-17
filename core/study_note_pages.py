@@ -189,6 +189,7 @@ def write(request, key=None, number=None, note=None):
     context = dict(editing=editing, source=source, cancel=cancel)
     signer = _signer(request)
     if not post:
+        request._draft_revision = row["revision"] if editing else 0
         binding = [str(note or uuid4()), row["revision"] if editing else 0, ""]
         return _editor(request, context, row["words"] if editing else "", signer.sign_object(binding))
 
@@ -214,7 +215,9 @@ def write(request, key=None, number=None, note=None):
             else:
                 saved = commands.create_note(request, note_key=UUID(operation), document_key=key,
                                              version_number=number, words=words)
-            return feedback._success(request, reverse("study_note", args=[saved]), "edited" if editing else "saved")
+            response = feedback._success(request, reverse("study_note", args=[saved]), "edited" if editing else "saved")
+            response._draft_saved = True
+            return response
         if action != "preview":
             return _editor(request, context, words, state, reason="INVALID")
         preview = render_text(words, grammar=SIMPLE_MARKDOWN_1, public=False, credential=request.user)

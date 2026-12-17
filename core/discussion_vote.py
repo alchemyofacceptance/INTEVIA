@@ -521,4 +521,6 @@ def submit(request, org, circle, thread, operation):
     response.status_code = 303
     if operation in ("PREPARED", "ANSWER", "CONFIRM", "QUESTION") or operation in CLARITY_LABELS:
         handoff.confirm()
+    if operation in ("QUESTION", "CONFLICT"):
+        response._draft_saved = True
     return response

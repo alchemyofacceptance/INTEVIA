@@ -1,0 +1,1461 @@
+"""T1 runner. Preserve only allowlisted release facts, never credentials or provider responses."""
+
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import tomllib
+from urllib.request import build_opener, HTTPRedirectHandler, Request, urlopen
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from ops.fly import warning, windows
+
+ENV = os.environ
+TEST = "intevia-alpha-test"
+PROD = "intevia-alpha-production"
+IMAGE = "registry.fly.io/" + TEST
+REF = "refs/heads/fly-trial"
+WORKFLOW = ".github/workflows/fly-trial.yml"
+DIGEST = r"sha256:[0-9a-f]{64}"
+HEAD = r"[0-9A-Za-z_]+(?:,[0-9A-Za-z_]+)*"
+RECORD = Path(ENV["RUNNER_TEMP"]) / "release.json"
+
+
+def need(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def read(url, token=None):
+    headers = {"Authorization": "Bearer " + token} if token else {}
+    with build_opener(NoRedirect).open(Request(url, headers=headers), timeout=15) as response:
+        need(response.status == 200, "The release check failed.")
+        return response.read(), response.headers
+
+
+def github(path):
+    return json.loads(read("https://api.github.com/repos/" + ENV["GITHUB_REPOSITORY"] + path,
+                           ENV["GH_TOKEN"])[0])
+
+
+def install():
+    # No installer shell and no Fly token in this step.
+    version = "0.4.121"
+    asset = f"flyctl_{version}_Linux_x86_64.tar.gz"
+    release = json.loads(read("https://api.github.com/repos/superfly/flyctl/releases/tags/v" + version,
+                              ENV["GH_TOKEN"])[0])
+    item, = [entry for entry in release["assets"] if entry["name"] == asset]
+    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    need(not release["prerelease"] and not release["draft"] and
+         all(datetime.fromisoformat(stamp) <= cutoff for stamp in
+             (release["published_at"], item["updated_at"])), "The CLI has not cleared the age gate.")
+    expected = ENV["FLYCTL_SHA256"]
+    need(re.fullmatch("[0-9a-f]{64}", expected) and item.get("digest") == "sha256:" + expected,
+         "Set the independently approved CLI archive SHA-256.")
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "flyctl.tar.gz"
+        with urlopen(f"https://github.com/superfly/flyctl/releases/download/v{version}/{asset}",
+                     timeout=60) as stream:
+            archive.write_bytes(stream.read())
+        need(hashlib.sha256(archive.read_bytes()).hexdigest() == expected, "CLI archive mismatch.")
+        with tarfile.open(archive) as tar:
+            member = tar.getmember("flyctl")
+            need(member.isfile(), "CLI missing.")
+            target = Path(ENV["RUNNER_TEMP"]) / "flyctl"
+            with target.open("xb") as out:
+                out.write(tar.extractfile(member).read())
+            target.chmod(0o700)
+
+
+def verify_test():
+    run_id = ENV["TEST_RUN"]
+    digest = ENV["REQUEST_DIGEST"]
+    need(re.fullmatch("[1-9][0-9]*", run_id) and re.fullmatch(DIGEST, digest), "Invalid test run or digest.")
+    run = github("/actions/runs/" + run_id)
+    current = github("/actions/runs/" + ENV["GITHUB_RUN_ID"])
+    need(run["workflow_id"] == current["workflow_id"] and run["path"] == WORKFLOW
+         and run["event"] == "push" and run["status"] == "completed" and run["conclusion"] == "success"
+         and run["head_repository"]["full_name"] == ENV["GITHUB_REPOSITORY"]
+         and run["head_branch"] == "fly-trial" and run["head_sha"] == ENV["GITHUB_SHA"]
+         and run["run_attempt"] == 1, "No successful first-attempt trial push for this commit.")
+    path = Path(ENV["RUNNER_TEMP"]) / "proof" / "release.json"
+    need(path.is_file() and not path.is_symlink() and path.stat().st_size < 8192, "Missing test record.")
+    test = json.loads(path.read_bytes())
+    need(test["digest"] == digest and test["run"] == run_id and test["commit"] == run["head_sha"]
+         and test["release_app"] == "intevia-alpha-release-test" and test["stage"] == "test"
+         and test["actor_id"] == run["actor"]["id"] and test["created"]
+         and test["backup"]["type"] == "volume" and test["backup"]["status"] == "created"
+         and re.fullmatch(r"vs_[A-Za-z0-9]+", test["backup"]["id"])
+         and re.fullmatch(r"vol_[A-Za-z0-9]+", test["backup"]["volume"])
+         and timed(test["backup"]["created_at"])
+         and test["absent"] and test["machine_removed"]
+         and test["cleanup_verified"] and test["migration_exit"] == 0 and test["app"] == TEST
+         and test.get("notice_capability_verified") is True
+         and test["health"] == "passed" and test["phase"] == "complete"
+         and re.fullmatch(HEAD, test["schema_head"]), "The test evidence does not match.")
+    return test
+
+
+API = "https://api.machines.dev/v1"
+STAGE = {"push": "test", "workflow_dispatch": "production"}.get(ENV.get("GITHUB_EVENT_NAME"))
+RELEASE = "intevia-alpha-release-" + (STAGE or "invalid")
+MACHINES = API + "/apps/" + RELEASE + "/machines"
+SAFE = r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def api(url, key, method="GET", data=None, statuses=(200,), *, dated=False):
+    token = ENV[key]
+    need(token.strip(), "Missing protected Fly credential.")
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    if dated:
+        headers["Cache-Control"] = "no-cache, no-store"
+    body = None if data is None else json.dumps(data).encode()
+    request = Request(url, method=method, headers=headers, data=body)
+    with build_opener(NoRedirect).open(request, timeout=15) as response:
+        need(response.status in statuses and not response.headers.get("Link"), "Unconfirmed Fly response.")
+        content = response.read()
+        value = json.loads(content) if content else None
+        if dated:
+            try:
+                date, = response.headers.get_all("Date", [])
+                instant = parsedate_to_datetime(date)
+                need(instant.utcoffset() == timedelta(0) and response.headers.get_all("Age", ["0"]) == ["0"],
+                     windows.CLOCK)
+            except Exception:
+                raise SystemExit(windows.CLOCK) from None
+            return value, instant
+        return value
+
+
+# Fly T-23477. The queued acknowledgement is not a listing status.
+BACKUP_TYPES = ("full", "diff", "incr")
+BACKUP_STATUSES = {"pending": "active", "completed": "complete", "failed": "failed"}
+TIME = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})"
+
+
+def timed(value):
+    """A backup time in the listing's form that is also a real date."""
+    if type(value) is not str or not re.fullmatch(TIME, value):
+        return False
+    try:
+        datetime.fromisoformat(value).astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return False
+    return True
+
+
+def stamp(value):
+    need(timed(value), "Backup time missing or invalid.")
+    return datetime.fromisoformat(value).astimezone(timezone.utc)
+
+
+def started(row):
+    """HU4. True when a settled (completed or failed) row has a valid start time.
+
+    unchanged() reads that start when a baseline row leaves the listing. baseline()
+    calls this only on an idle listing, which holds no pending row.
+    """
+    return (BACKUP_STATUSES.get(row.get("status")) in ("complete", "failed")
+            and timed(row.get("started_at")))
+
+
+def measured(row):
+    """HU4. (start, finish, size) of a completed row whose valid start is not after its
+    valid finish and whose size is an integer above 0; otherwise None.
+
+    The release reads these three fields from its own full.
+    """
+    size = row.get("size_bytes")
+    if (BACKUP_STATUSES.get(row.get("status")) != "complete" or not timed(row.get("started_at"))
+            or not timed(row.get("finished_at")) or type(size) is not int or size <= 0):
+        return None
+    began, end = stamp(row["started_at"]), stamp(row["finished_at"])
+    return (began, end, size) if began <= end else None
+
+
+def test_volume():
+    """Only the private test database app, with one attached data volume."""
+    need(STAGE == "test", "Test volume access outside test.")
+    base = API + "/apps/intevia-test-db/"
+    token = "TEST_SNAPSHOT_TOKEN"
+    machines = [m for m in api(base + "machines", token) if m["state"] != "destroyed"]
+    volumes = [v for v in api(base + "volumes", token) if v["state"] != "destroyed"]
+    need(len(machines) == len(volumes) == 1 and machines[0]["state"] == "started"
+         and machines[0]["region"] == volumes[0]["region"] == "lhr"
+         and volumes[0]["attached_machine_id"] == machines[0]["id"]
+         and volumes[0]["state"] == "created" and re.fullmatch(r"vol_[A-Za-z0-9]+", volumes[0]["id"]),
+         "Confirm the test database Machine and its single data volume.")
+    return volumes[0]["id"]
+
+
+def volume_snapshot(record, save, volume, close_site):
+    """Request one Fly snapshot and confirm completion on the same volume."""
+    need(record["stage"] == STAGE == "test" and test_volume() == volume, "Test volume changed.")
+    url = API + "/apps/intevia-test-db/volumes/" + volume + "/snapshots"
+    token = "TEST_SNAPSHOT_TOKEN"
+
+    def listing():
+        rows = api(url, token)
+        need(isinstance(rows, list) and all(re.fullmatch(r"vs_[A-Za-z0-9]+", row["id"]) for row in rows)
+             and len({row["id"] for row in rows}) == len(rows), "Ambiguous test snapshot listing.")
+        return {row["id"]: row for row in rows}
+
+    def baseline():
+        rows = listing()
+        need(not any(row["status"] in ("waiting", "running") for row in rows.values()),
+             "A test volume snapshot is waiting or running. Wait for it to finish.")
+        return rows
+
+    before = baseline()
+    close_site()
+    need(test_volume() == volume, "Test volume changed.")
+    before.update(baseline())  # Exclude IDs seen on either side of closure.
+    save("requesting test volume snapshot")
+    deadline = time.monotonic() + 600
+    reply, accepted = api(url, token, "POST", dated=True)
+    # The documented example returns Msg.backup.graph_id. A 200 alone
+    # schedules work, so always confirm on the volume's snapshots endpoint.
+    message = (reply or {}).get("Msg")
+    backup = message.get("backup") if message is not None else None
+    expected = backup.get("graph_id") if backup is not None else None
+    while time.monotonic() < deadline:
+        rows = listing()
+        new = rows.keys() - before.keys()
+        need(len(new) <= 1, "Competing test snapshots.")
+        if new:
+            ident, = new
+            need(expected in (None, ident), "Test snapshot identity changed.")
+            expected = ident
+            row = rows[ident]
+            if row["status"] == "created":
+                # The POST's whole-second Date can tick over after Fly stamps the snapshot.
+                need(stamp(row["created_at"]) >= accepted - timedelta(seconds=1) and test_volume() == volume
+                     and time.monotonic() < deadline, "Test snapshot completion unconfirmed.")
+                record["backup"] = dict(id=ident, volume=volume, status="created", type="volume",
+                                        created_at=row["created_at"])
+                save("test volume snapshot verified")
+                return
+            need(row["status"] in ("waiting", "running"), "Test snapshot failed or unknown.")
+        time.sleep(min(5, max(0, deadline - time.monotonic())))
+    raise SystemExit("Test snapshot was not confirmed within 10 minutes.")
+
+
+# Provisional ceiling for small runner lag pending T2. Always reserve the full amount.
+RUNNER_LAG_SECONDS = 0.100
+
+
+class Timing:
+    def __init__(self, record):
+        self.record = record
+        self.slot = record["slot"]
+        self.wall = self.last = time.time()
+        self.tick = time.monotonic()
+        self.previous = self.sample = None
+        self.phase = None
+
+    def now(self, *, latest=False):
+        instant = time.time()
+        windows.require(instant >= self.last and abs(instant - self.wall - (time.monotonic() - self.tick)) < 1,
+                  windows.CLOCK)
+        self.last = instant
+        return instant + RUNNER_LAG_SECONDS if latest else instant
+
+    def dated(self, date, sent):
+        observed = self.now()
+        received = time.monotonic()
+        start = date.timestamp()
+        transit = received - sent
+        windows.require(0 <= transit < 10 and observed + RUNNER_LAG_SECONDS >= start
+                        and observed < start + 1 + transit
+                        and (self.previous is None or start >= self.previous), windows.CLOCK)
+        self.previous = start
+        self.sample = (start, sent, received)
+        self.record.update(provider_at=date.isoformat(), runner_at=observed, transit=transit)
+
+    def dispatch(self, *, preview=False):
+        windows.require(self.sample is not None, windows.CLOCK)
+        start, sent, received = self.sample
+        now = self.now()
+        tick = time.monotonic()
+        windows.require(0 <= tick - sent < 10, windows.CLOCK)
+        margin = self.slot["dispatch_ms"] / 1000
+        # Date represents [start,start+1). Allow the entire round trip and
+        # elapsed inspection time. The runner reading is an independent point.
+        windows.actual(self.slot, now)
+        windows.actual(self.slot, start)
+        upper = start + 1 + (tick - sent) + margin
+        cutoff = self.slot["cutoff"]
+        worst = max(upper, now + margin)
+        windows.require(upper + RUNNER_LAG_SECONDS <= cutoff and now + margin + RUNNER_LAG_SECONDS < cutoff
+                        and start + (tick - received) <= now + RUNNER_LAG_SECONDS and now < upper, windows.CLOCK)
+        self.record.update(close_clock=dict(runner=now, provider=start, upper=upper + RUNNER_LAG_SECONDS,
+                                            slack=cutoff - (worst + RUNNER_LAG_SECONDS)))
+        if preview:
+            return
+        self.origin = tick
+        self.worst = worst  # Keep the original D deadline. Debit lag only on the spending side.
+        self.enter("close")
+
+    def budget_time(self, tick):
+        return max(self.now(), self.worst + (tick - self.origin)) + RUNNER_LAG_SECONDS
+
+    def enter(self, name):
+        phases = self.slot["phases"]
+        tick = time.monotonic()
+        now = self.budget_time(tick)
+        prior = self.phase
+        spent = tick - self.began if prior else 0
+        if prior:
+            self.record.setdefault("elapsed", {})[prior] = spent
+        following = windows.PHASES[windows.PHASES.index(name):] if name else ()
+        need = sum(phases[k] for k in following) + self.slot["reserve"]
+        slack = self.slot["end"] - now - need
+        self.record["remaining_slack"] = slack
+        if (prior and spent > phases[prior]) or slack <= 0 or now >= self.worst + self.slot["D"]:
+            self.record["overrun"] = prior or "dispatch"
+            raise SystemExit("The reviewed closure budget was exceeded. Stop new actions and report the incident.")
+        self.phase = name
+        self.began = tick
+
+    def limit(self, normal):
+        """Clip read-only waits only. A running command and cleanup keep their own ceilings."""
+        self.guard()
+        p = self.slot["phases"]
+        future = sum(p[k] for k in windows.PHASES[windows.PHASES.index(self.phase)+1:])
+        tick = time.monotonic()
+        now = self.budget_time(tick)
+        return min(normal, self.began + p[self.phase],
+                   tick + self.slot["end"] - now - future - self.slot["reserve"])
+
+    def guard(self):
+        now = self.budget_time(time.monotonic())
+        p = self.slot["phases"]
+        future = sum(p[k] for k in windows.PHASES[windows.PHASES.index(self.phase)+1:])
+        if (time.monotonic() - self.began >= p[self.phase] or
+                now + future + self.slot["reserve"] >= self.slot["end"]):
+            self.record["overrun"] = self.phase
+            raise SystemExit("The reviewed closure budget was exceeded. Stop new actions and report the incident.")
+
+
+def named_backup(record, save, close_site, timing):
+    """DB7a. Bind one new completed full backup to this promotion by evidence."""
+    cluster = ENV["MPG_CLUSTER_ID"]
+    need(STAGE == record["stage"] == "production" and cluster == CLUSTER,
+         "Check the Basic cluster ID.")
+    url = API + "/postgres/" + cluster + "/backups"
+    record["cluster"] = cluster
+    deadline = time.monotonic() + 600
+    preparing = True
+    cutoff = timing.slot["cutoff"]
+    busy_ids = set()
+
+    def check_wait():
+        if preparing:
+            need(time.monotonic() < deadline,
+                 "No stable idle backup inventory within 10 minutes. Site closure not attempted.")
+            windows.actual(timing.slot, timing.now(latest=True))
+        else:
+            need(time.monotonic() < deadline, windows.CLOCK)
+            timing.guard()
+
+    def clock(instant, sent):
+        need(time.monotonic() < deadline, windows.CLOCK)
+        timing.dated(instant, sent)
+
+    def listing():
+        check_wait()
+        sent = time.monotonic()
+        try:
+            limit = min(deadline, sent + cutoff - timing.now(latest=True)) if preparing else timing.limit(deadline)
+            pair, = warning.bounded(["backup inventory"],
+                                    lambda _: api(url, "MPG_BACKUP_TOKEN", dated=True), limit)
+            page, instant = pair
+        except warning.Temporary:
+            check_wait()
+            raise SystemExit(windows.CLOCK) from None
+        clock(instant, sent)
+        need(type(page) is dict and set(page) == {"data"} and type(page["data"]) is list,
+             "Fly returned an incomplete backup list.")
+        rows = {}
+        for row in page["data"]:
+            need(type(row) is dict and type(row.get("id")) is str
+                 and re.fullmatch(SAFE, row["id"]) and row["id"] not in rows
+                 and row.get("type") in BACKUP_TYPES
+                 and type(row.get("status")) is str and row["status"] in BACKUP_STATUSES,
+                 "Ambiguous backup listing. Site closure not attempted." if preparing
+                 else "Ambiguous backup listing.")
+            rows[row["id"]] = row
+        if preparing:
+            active = {k for k in rows if BACKUP_STATUSES[rows[k]["status"]] == "active"}
+            proved = bool(active & busy_ids) and instant.timestamp() >= cutoff
+            if proved:
+                record["busy_through_cutoff"] = True
+            if active:
+                record["_pending"] = sorted(active)
+                record["busy_observed"] = instant.isoformat()
+            else:
+                record.pop("_pending", None)
+            busy_ids.clear()
+            busy_ids.update(active)
+            windows.actual(timing.slot, instant.timestamp() if proved else timing.now(latest=True), busy=proved)
+        else:
+            check_wait()
+        return rows, instant
+
+    def unchanged(rows, instant):
+        # Keep every original ID excluded, even after retention removes a row.
+        return all(rows[key] == old if key in rows else
+                   stamp(old["started_at"]) <= instant - timedelta(days=9)
+                   for key, old in before.items())
+
+    def baseline():
+        # Require two successive identical idle inventories within one budget.
+        idle = None
+        while True:
+            rows, instant = listing()
+            if any(BACKUP_STATUSES[row["status"]] == "active" for row in rows.values()):
+                idle = None
+            elif rows == idle:
+                check_wait()  # Include validation and comparison in the same idle budget.
+                # HU4. Prove before closure the fields read after it.
+                need(any(BACKUP_STATUSES[row["status"]] == "complete" for row in rows.values()),
+                     "No completed backup is listed yet. Site closure not attempted.")
+                need(all(started(row) for row in rows.values())
+                     and any(measured(row) for row in rows.values()),
+                     "Backup times or size missing or invalid. Site closure not attempted.")
+                return rows, instant
+            else:
+                idle = rows
+            remaining = min(deadline - time.monotonic(), cutoff - timing.now(latest=True))
+            time.sleep(max(0, min(5, remaining)))
+
+    save("waiting for idle cluster before closure")
+    before, last = baseline()
+    record.update(baseline_count=len(before), baseline_at=last.isoformat(),
+                  baseline_sha256=hashlib.sha256(json.dumps(before, sort_keys=True).encode()).hexdigest())
+    failed = [row for row in before.values() if row["status"] == "failed"]
+    record["failed_row_evidence"] = dict(rows=len(failed), valid_starts=sum(map(started, failed)))
+
+    def fresh():
+        current, _ = listing()
+        need(current == before and not busy_ids, "Idle backup evidence changed before closure.")
+        check_wait()
+
+    close_site(deadline, fresh)
+    preparing = False
+    timing.enter("copies")
+    # Never silently absorb a full that arrived during closure into the baseline.
+    deadline = time.monotonic() + 600
+    current, listed = listing()
+    need(unchanged(current, listed)
+         and not any(current[k]["type"] == "full" or current[k]["status"] == "pending"
+                     for k in current.keys() - before.keys()),
+         "Backup history changed or another full appeared during closure. Check Fly.")
+    save("requesting full backup")
+    deadline = time.monotonic() + 600
+    timing.guard()
+    sent = time.monotonic()
+    _, accepted = api(url, "MPG_BACKUP_TOKEN", "POST", {"type": "full"}, (202,), dated=True)
+    clock(accepted, sent)
+    record["backup_accepted_at"] = accepted.isoformat()
+    save("waiting for one completed full backup")
+    seen = None
+
+    def observe():
+        nonlocal seen
+        rows, instant = listing()
+        need(unchanged(rows, instant), "The earlier backup inventory changed.")
+        # DT1. Only a full backup can be mistaken for the requested full.
+        new = {key for key in rows.keys() - before.keys() if rows[key]["type"] == "full"}
+        if not new and seen is None:
+            return None, instant
+        need(len(new) == 1, "The requested full backup is missing or more than one appeared.")
+        key, = new
+        row = rows[key]
+        need(row["type"] == "full" and seen in (None, key), "The full backup identity changed after the request.")
+        seen = key
+        if BACKUP_STATUSES[row["status"]] != "complete":
+            need(BACKUP_STATUSES[row["status"]] == "active", "The full backup failed or its status is unknown.")
+            return None, instant
+        fields = measured(row)
+        need(fields is not None, "New backup's times or size missing or invalid.")
+        began, end, size = fields
+        # Date has second precision. Reject even a subsecond start in the acceptance second.
+        need(accepted + timedelta(seconds=1) <= began and end < instant + timedelta(seconds=1),
+             "New backup's times fall outside the request.")
+        return dict(id=key, label="intevia-before-" + record["run"], cluster=cluster,
+                    accepted_at=accepted.isoformat(), started_at=began.isoformat(),
+                    finished_at=end.isoformat(), size_bytes=size, type=row["type"], status=row["status"]), instant
+
+    while time.monotonic() < deadline:
+        proof, _ = observe()
+        if proof:
+            break
+        time.sleep(min(5, max(0, deadline - time.monotonic())))
+    else:
+        raise SystemExit("No completed full backup was confirmed within the time limit.")
+
+    def recheck(point):
+        current, instant = observe()
+        need(current == proof,
+             "The verified full backup could not be confirmed again.")
+        record[point] = instant.isoformat()
+
+    time.sleep(min(5, max(0, deadline - time.monotonic())))
+    recheck("backup_verified_at")
+    record["backup"] = proof
+    record["backup_retention"] = "usable for 10 days from " + proof["started_at"] + " (maximum, verify availability)"
+    record["restore_original_id"] = cluster
+    save("backup verified")
+    return recheck
+
+
+def runner_env(fly=False):
+    allowed = ("PATH", "HOME", "DOCKER_CONFIG", "FLY_NO_UPDATE_CHECK", "RUNNER_TEMP", "LANG")
+    clean = {k: ENV[k] for k in allowed if k in ENV}
+    if fly:
+        clean["FLY_API_TOKEN"] = ENV["FLY_API_TOKEN"]
+    return clean
+
+
+def command(args, fly=False):
+    subprocess.run(args, check=True, env=runner_env(fly), stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=1100)
+
+
+def cli(args, token, payload=None, timeout=40):
+    env = runner_env()
+    env["FLY_API_TOKEN"] = ENV[token]
+    return subprocess.run([str(Path(ENV["RUNNER_TEMP"]) / "flyctl"), *args], env=env,
+                          input=payload, check=True, timeout=timeout,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+
+
+def test_role(record, action, payload=None):
+    need(STAGE == "test", "Test only.")
+    env = runner_env()
+    env["FLY_API_TOKEN"] = ENV["TEST_PROXY_TOKEN"]
+    client = runner_env()
+    client["TEST_DB_ADMIN"] = ENV["TEST_DB_ADMIN"]
+    args = [str(Path(ENV["RUNNER_TEMP"]) / "flyctl"), "proxy", "15432:5432",
+            "intevia-test-db.internal", "--app", "intevia-test-db", "--bind-addr", "127.0.0.1"]
+    with subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as tunnel:
+        try:
+            import socket
+            for _ in range(40):
+                need(tunnel.poll() is None, "Private test tunnel failed.")
+                try:
+                    with socket.create_connection(("127.0.0.1", 15432), timeout=1):
+                        break
+                except OSError:
+                    time.sleep(.25)
+            else:
+                raise SystemExit("Test tunnel did not open.")
+            return subprocess.run(["docker", "run", "--rm", "--pull=never", "--network=host",
+                                   "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                                   "-i", "-e", "TEST_DB_ADMIN", "-v",
+                                   str(Path("ops/fly/test_role.py").resolve()) + ":/role.py:ro",
+                                   "--entrypoint", "python", IMAGE + "@" + record["digest"],
+                                   "-I", "/role.py", record["login"], action],
+                                  input=payload or b"", env=client, timeout=25, check=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+        finally:
+            if tunnel.poll() is None:
+                tunnel.terminate()
+                try:
+                    tunnel.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    tunnel.kill()
+                    tunnel.wait()
+
+
+CLUSTER = "3x9jv028vzp06qp7"
+
+
+def users(action, *args):
+    need(STAGE == "production" and ENV["MPG_CLUSTER_ID"] == CLUSTER, "Check production cluster.")
+    return cli(["mpg", "users", action, CLUSTER, *args], "MPG_USERS_TOKEN")
+
+
+def accounts(record):
+    if STAGE == "test":
+        names = test_role(record, "list").decode().split()
+        need("intevia_web" in names, "Incomplete test login list.")
+        return set(names)
+    rows = json.loads(users("list", "--json"))
+    if isinstance(rows, dict):
+        rows = rows["data"] if "data" in rows else rows["users"]
+    names = set()
+    for row in rows:
+        fields = {k.lower(): v for k, v in row.items()}
+        name = fields.get("username") or fields.get("user_name") or fields["name"]
+        need(isinstance(name, str) and name and name not in names, "Ambiguous login list.")
+        names.add(name)
+    need("intevia_web" in names and "fly-user" in names, "Incomplete login list.")
+    return names
+
+
+def issue(record, save, timing):
+    import secrets
+    name = record["login"]
+    need(not any(n.startswith("migrate_") for n in accounts(record)), "Check leftover migration login.")
+    record["creation_attempt"] = now().isoformat()
+    save("creating disposable login")
+    if STAGE == "test":
+        password = secrets.token_urlsafe(48)
+        test_role(record, "create", password.encode())
+    else:
+        timing.guard()
+        users("create", "-u", name, "-r", "schema_admin")
+        timing.guard()
+        result = json.loads(users("rotate-password", "-u", name, "--yes", "--json"))
+        password = result.get("password") or result.get("Password")
+    need(isinstance(password, str) and password.strip() and name in accounts(record),
+         "Migration login unconfirmed.")
+    record["created"] = now().isoformat()
+    save("login confirmed")
+    return password
+
+
+def retire(record, save):
+    name = record["login"]
+    for _ in range(3):
+        try:
+            if STAGE == "test":
+                test_role(record, "delete")
+            else:
+                try:
+                    users("delete", "-u", name, "--yes")
+                except subprocess.CalledProcessError as error:
+                    # A lost create/delete response can leave an already absent role.
+                    remember(record, save, "delete response", error, note=True)
+            if name not in accounts(record):
+                record["absent"] = now().isoformat()
+                save("migration login absent")
+                return
+        except ReportedError:
+            raise
+        except (Exception, SystemExit) as error:
+            remember(record, save, "login cleanup attempt", error, note=True)
+        time.sleep(3)
+    save("URGENT - deletion not confirmed")
+    raise SystemExit("URGENT. Verify and delete the release login before any further release.")
+
+
+def machines():
+    return [m for m in api(MACHINES, "RELEASE_TOKEN") if m["state"] != "destroyed"]
+
+
+def read_failure(ident, record, save):
+    # Only the release wrapper's sanitised line can be retained. Never echo a raw log.
+    for _ in range(5):
+        lines = cli(["logs", "--app", RELEASE, "--machine", ident, "--no-tail", "--json"],
+                    "RELEASE_TOKEN").splitlines()
+        for line in reversed(lines):
+            if not line.strip():
+                continue
+            entry = json.loads(line)
+            message = entry.get("message", "")
+            prefix = "Forward migration failed. "
+            if message.startswith(prefix) and message != prefix + "Check the applied head." and message.isprintable():
+                record["migration_cause"] = message[:850]
+                save("release diagnostic captured")
+                return
+        time.sleep(3)
+    # No wrapper line is expected when the runner had to stop the process.
+
+
+def exit_details(machine):
+    """A duplicate exit cannot conceal an OOM report."""
+    exits = [event for event in machine.get("events") or []
+             if isinstance(event, dict) and event.get("type") == "exit"]
+    details = []
+    for event in exits:
+        request = event.get("request")
+        info = request.get("exit_event") if isinstance(request, dict) else None
+        if isinstance(info, dict):
+            if info.get("oom_killed"):
+                return None, "out of memory"
+            details.append(info)
+    if len(exits) != 1 or len(details) != 1 or type(details[0].get("exit_code")) is not int:
+        return None, "no exit event"
+    return details[0], None
+
+
+def stopped_exit(ident, record, save):
+    """Stop an interrupted receiver before taking its final diagnostic."""
+    url = MACHINES + "/" + ident
+
+    def inspect():
+        machine = api(url, "RELEASE_TOKEN")
+        need(machine["id"] == ident and machine["image_ref"]["digest"] == record["digest"],
+             "Release Machine changed during cleanup.")
+        return machine
+
+    machine = inspect()
+    if machine["state"] not in ("stopped", "stopping"):
+        record["stop_attempt"] = now().isoformat()
+        save("stopping interrupted release Machine")
+        try:
+            api(url + "/stop", "RELEASE_TOKEN", "POST", {}, (200, 202, 204))
+            record["stop_acknowledged"] = True
+        except Exception as error:
+            # An exit can race the stop request. Require independent confirmation.
+            remember(record, save, "stop request", error, note=True)
+    for _ in range(10):
+        if machine["state"] == "stopped":
+            break
+        time.sleep(2)
+        machine = inspect()
+    need(machine["state"] == "stopped", "URGENT. Release Machine stop unconfirmed.")
+    record["stopped_at"] = now().isoformat()
+    info, reason = exit_details(machine)
+    if reason == "out of memory" or record.get("exit_problem") == "out of memory":
+        return False, "out of memory"
+    if record.get("exit_problem") or (reason and not record.get("stop_acknowledged")):
+        return False, "no exit event"
+    if info is None:
+        return True, None  # acknowledged stop, no unique event
+    record["observed_exit"] = info["exit_code"]
+    # Missing and explicit false are identical. A stop request can race an exit.
+    return bool(record.get("stop_attempt")) and info.get("requested_stop") is True, None
+
+
+def hold(record, save, reason):
+    record["machine_hold"] = reason
+    record["migration_cause"] = reason
+    save("URGENT - restricted Machine inspection")
+    raise SystemExit(f"URGENT. {reason}. Inspect the release Machine before removal.")
+
+
+def remove(record, save):
+    name = record["machine_name"]
+    matches = [m for m in machines() if m["name"] == name]
+    need(len(matches) <= 1, "Ambiguous release Machine.")
+    if matches:
+        ident = matches[0]["id"]
+        need(re.fullmatch("[a-f0-9]+", ident) and record.get("machine_id", ident) == ident,
+             "Release Machine identity changed.")
+        if record.get("machine_hold"):
+            # A recovery pass must not delete a held Machine or duplicate its fatal.
+            if record.setdefault("errors", []) and any(
+                    item.startswith("Machine cleanup: URGENT.") for item in record["errors"]):
+                report(record)
+            hold(record, save, record["machine_hold"])
+        if record.get("sent") and record.get("migration_exit") != 0:
+            requested, problem = stopped_exit(ident, record, save)
+            if problem:
+                hold(record, save, problem)
+            try:
+                read_failure(ident, record, save)
+            except Exception as error:
+                remember(record, save, "release log", error, note=True)
+                hold(record, save, "log unreadable")
+            if not record.get("migration_cause"):
+                if not requested:
+                    hold(record, save, "missing diagnostic after independent exit")
+                record["migration_cause"] = "no failure line: timeout or interruption"
+                save("no failure line: timeout or interruption")
+        api(MACHINES + "/" + ident + "?force=true", "RELEASE_TOKEN", "DELETE", statuses=(200, 202, 204))
+    for _ in range(10):
+        if not machines():
+            record["machine_removed"] = now().isoformat()
+            save("release app empty")
+            return
+        time.sleep(2)
+    raise SystemExit("Release Machine removal unconfirmed.")
+
+
+
+CLOSED = "The site is closed. Check Fly. Keep the site closed and contact the Human Governor."
+UNKNOWN = "Closure was requested. Site status is unconfirmed. Check both addresses and the worker now."
+LIVE = "The site was verified live. Report the incident to the Human Governor."
+UNCLEARED = "Closure was not attempted. Check that the warning has cleared."
+
+
+def status_message(record):
+    errors = record["errors"]
+    cause = errors[0]
+    state = record.get("site", "before")
+    if cause.startswith("release: "):
+        cause = cause[len("release: "):]
+    if state == "before":
+        if record.get("clearance") == "unconfirmed":
+            if windows.SAFE in cause:
+                cause = cause.replace(windows.SAFE, " " + UNCLEARED)
+            else:
+                cause += " " + UNCLEARED
+        state_text = "Before closure"
+    else:
+        cause = cause.replace(windows.SAFE, "").replace(" Site closure not attempted.", "")
+        ending = {"closed": CLOSED, "reopened": LIVE}.get(state, UNKNOWN)
+        cause = cause.rstrip(".") + ". " + ending
+        state_text = state
+    return cause, f"{state_text} / {len(errors) - 1} additional errors. See release.json."
+
+
+def confirm_wait(record, timing):
+    """One diagnostic read after withdrawal. It cannot reopen the admission decision."""
+    ids = record.pop("_pending", None)
+    if not ids or not timing or not record["errors"] or record.get("clearance") != "confirmed":
+        return
+    slot = timing.slot
+    cutoff = slot["cutoff"]
+    cause = record["errors"][0]
+    if (not cause.startswith("release: " + windows.PREFIX)
+            or not ("start allowance has ended" in cause or "not enough room" in cause
+                    or "inside a backup window" in cause)):
+        return
+    try:
+        if timing.now() < cutoff or stamp(record["busy_observed"]).timestamp() >= cutoff:
+            return
+        sent = time.monotonic()
+        url = API + "/postgres/" + CLUSTER + "/backups"
+        pair, = warning.bounded(["cutoff evidence"], lambda _: api(url, "MPG_BACKUP_TOKEN", dated=True),
+                                sent + 10)
+        page, observed = pair
+        timing.dated(observed, sent)
+        rows = page["data"]
+        if (observed.timestamp() < cutoff or set(page) != {"data"} or type(rows) is not list
+                or len({row["id"] for row in rows}) != len(rows)):
+            return
+        if any(row["id"] in ids and row["status"] == "pending" and row["type"] in BACKUP_TYPES
+               for row in rows):
+            record["busy_through_cutoff"] = True
+            record["busy_confirmed"] = observed.isoformat()
+            record["errors"][0] = "release: " + windows.refusal("busy", cutoff, slot["target"],
+                                                                slot["end"], cutoff)
+    except (Exception, SystemExit):
+        record["notes"].append("Busy through cutoff unproved. Timing refusal retained.")
+
+
+def clear_before(record, key):
+    if record.get("site") != "before" or not warning.receipt().exists():
+        return
+    try:
+        ENV["WARNING_SIGNING_KEY"] = key
+        warning.cleanup()
+        record["clearance"] = "confirmed"
+        print("Warning intent recorded. Absence confirmed before closure.", flush=True)
+    except BaseException as error:
+        record["clearance"] = "unconfirmed"
+        record["errors"].append("warning clearance: " + type(error).__name__)
+    finally:
+        ENV.pop("WARNING_SIGNING_KEY", None)
+
+
+def incident(record, save):
+    # No traffic mutation is authorised by this runner on an uncertain transition.
+    if record.get("site") in ("closing", "checking", "opening"):
+        record["containment_required"] = True
+        print("::error::Invoke authorised incident containment for both addresses and the worker immediately.",
+              flush=True)
+        save(record["phase"])
+        if "FLY_API_TOKEN" not in ENV:
+            return
+        # Re-observe independently. Never issue a second deploy or infer closure from a receipt.
+        try:
+            end = time.monotonic() + 10
+            item, = warning.inventory(record["app"], end)
+            digest = item["image_ref"]["digest"]
+            need(digest in (record["digest"], record.get("previous_digest")), "Unrecognised image.")
+            generation = warning.machine(record["app"], digest, "closed", end)
+            warning.ready(record["stage"], "closed", HEAD, end)
+            warning.pages(record["stage"], end)
+            need(warning.machine(record["app"], digest, "closed", end) == generation, "Generation changed.")
+        except (Exception, SystemExit):
+            record["notes"].append("Independent closure inspection inconclusive.")
+        else:
+            record["site"] = "closed"
+            record["closed_confirmed_again"] = now().isoformat()
+        save(record["phase"])
+
+
+class ReportedError(SystemExit):
+    """The fatal causes are already in the release record."""
+
+
+def remember(record, save, operation, error, *, note=False):
+    if isinstance(error, ReportedError):
+        return
+    # Only fixed local SystemExit wording or a class name. No exception payloads.
+    detail = str(error) if isinstance(error, SystemExit) else type(error).__name__
+    if not isinstance(error, SystemExit) and not note:
+        detail = record["phase"] + " failed (" + detail + ")."
+    record.setdefault("notes" if note else "errors", []).append(operation + ": " + detail)
+    save(record["phase"])
+
+
+def report(record):
+    cause, detail = status_message(record)
+    raise ReportedError(cause + "\n" + detail) from None
+
+
+_cleanup_errors = None
+_interrupt_index = None
+
+
+def cleanup(record, save):
+    # During cleanup, the signal handler only remembers where the interruption
+    # belongs. Finish both actions before reporting it, even if retries succeed.
+    global _cleanup_errors, _interrupt_index
+    _cleanup_errors = record.setdefault("errors", [])
+    try:
+        cleanup_actions(record, save)
+    except ReportedError:
+        raise
+    except BaseException as error:
+        remember(record, save, "cleanup", error)
+        report(record)
+    finally:
+        _cleanup_errors = None
+        if _interrupt_index is not None:
+            record.setdefault("errors", []).insert(
+                _interrupt_index, "cleanup: Release interrupted. Verify cleanup.")
+            _interrupt_index = None
+            save(record["phase"])
+            report(record)
+
+
+def cleanup_actions(record, save):
+    failed = False
+    for label, action, started, done in (
+        ("Machine cleanup", remove, "machine_name", "machine_removed"),
+        ("login cleanup", retire, "creation_attempt", "absent"),
+    ):
+        if record.get(started) and not record.get(done):
+            try:
+                action(record, save)
+            except BaseException as error:
+                failed = True
+                remember(record, save, label, error)
+    if failed:
+        report(record)
+    record["cleanup_verified"] = now().isoformat()
+    record["cleanup_result"] = "release cleanup verified"
+    save("release cleanup verified")
+    if record.get("record_failed"):
+        report(record)
+
+
+def migrate(record, save, recheck, timing):
+    need(not machines(), "Inspect the prior release Machine first.")
+    stage = record["stage"]
+    record["login"] = "migrate_" + record["run"]
+    try:
+        if stage == "production":
+            timing.enter("login")
+            recheck("before_login")
+            timing.guard()
+        password = issue(record, save, timing)
+        if timing:
+            timing.guard()
+        proc = dict(exec=["python", "-m", "intevia.fly_migrate"], ignore_app_secrets=True)
+        config = dict(image=IMAGE + "@" + record["digest"], processes=[proc], restart={"policy": "no"},
+                      guest={"cpu_kind": "shared", "cpus": 1, "memory_mb": 1024},
+                      env={"INTEVIA_FLY_STAGE": stage, "INTEVIA_POSTGRES_USER": record["login"]})
+        name = "migration-" + record["run"]
+        record["machine_name"] = name
+        save("preparing release Machine")
+        if timing:
+            timing.guard()
+        m = api(MACHINES, "RELEASE_TOKEN", "POST",
+                dict(name=name, region="lhr", config=config, skip_launch=True), (200, 201))
+        ident = m["id"]
+        need(re.fullmatch("[a-f0-9]+", ident) and m["name"] == name and m["region"] == "lhr"
+             and m["state"] == "created" and not m["config"].get("services")
+             and m["image_ref"]["digest"] == record["digest"], "Wrong release Machine or image.")
+        record["machine_id"] = ident
+        url = MACHINES + "/" + ident
+        save("starting isolated receiver")
+        if timing:
+            timing.guard()
+        api(url + "/start", "RELEASE_TOKEN", "POST", {}, (200, 202))
+        for _ in range(30):
+            machine = api(url, "RELEASE_TOKEN")
+            if machine["state"] == "started":
+                break
+            time.sleep(1)
+        need(machine["state"] == "started" and machine["image_ref"]["digest"] == record["digest"],
+             "Release receiver unavailable.")
+        if stage == "production":
+            recheck("before_send")
+            timing.enter("forward")
+        record["sent"] = now().isoformat()
+        save("sending migration input")
+        if timing:
+            timing.guard()
+        cli(["ssh", "console", "--app", RELEASE, "--machine", ident, "--pty=false",
+             "-C", "/usr/local/bin/python /app/intevia/fly_migrate.py deliver"],
+            "RELEASE_TOKEN", json.dumps(password).encode() + b"\n")
+        del password
+        save("forward migration started")
+        deadline = time.monotonic() + 600
+        while time.monotonic() < deadline:
+            machine = api(url, "RELEASE_TOKEN")
+            need(machine["id"] == ident and machine["image_ref"]["digest"] == record["digest"],
+                 "Release Machine changed.")
+            if machine["state"] == "stopped":
+                exit_info, problem = exit_details(machine)
+                if problem:
+                    record["exit_problem"] = problem
+                    raise SystemExit(f"Forward migration failed: {problem}.")
+                code = exit_info["exit_code"]
+                need(type(code) is int and code == 0 and not exit_info.get("oom_killed")
+                     and not exit_info.get("requested_stop"),
+                     "Forward migration failed.")
+                record["migration_exit"] = code
+                break
+            need(machine["state"] in ("created", "starting", "started", "stopping"), "Unexpected Machine state.")
+            time.sleep(3)
+        else:
+            raise SystemExit("Forward migration timed out.")
+        if timing:
+            timing.enter("cleanup")
+    except BaseException as error:
+        record["failed_at"] = record["phase"]
+        remember(record, save, "migration", error)
+        cleanup(record, save)
+        report(record)
+    cleanup(record, save)
+
+
+def fleet(app):
+    rows = api(API + "/apps/" + app + "/machines", "FLY_API_TOKEN")
+    live = [row for row in rows if row["state"] != "destroyed"]
+    need(len(live) <= 1 and all(row["region"] == "lhr" for row in live),
+         "Check the website Machine count and region.")
+    return live
+
+
+def deploy(record, save, config, digest, mode, operator):
+    app = record["app"]
+    fly = str(Path(ENV["RUNNER_TEMP"]) / "flyctl")
+    timing = operator.timing
+    lag = RUNNER_LAG_SECONDS if timing else 0
+    if mode == "closed":
+        operator.authorise()
+        if timing:
+            timing.dispatch(preview=True)
+        need(time.monotonic() < operator.close_by and
+             operator.owner["target"] <= time.time() < operator.owner["expiry"] - 60 - lag,
+             "Evidence expired before the closing command.")
+    elif timing:
+        timing.enter(mode)
+    prior = record["site"]
+    record["site"] = {"closed": "closing", "live": "opening", "check": "checking"}[mode]
+    record[mode + "_requested"] = now().isoformat()
+    try:
+        save("deploying " + mode)
+        if mode == "closed":
+            if timing:
+                timing.dispatch()
+            need(time.monotonic() < operator.close_by and
+                 operator.owner["target"] <= time.time() < operator.owner["expiry"] - 60 - lag,
+                 "Evidence expired before the closing command.")
+        elif timing:
+            timing.guard()
+    except BaseException:
+        record["site"] = prior
+        record.pop(mode + "_requested", None)
+        raise
+    command([fly, "deploy", "--app", app, "--config", config, "--image", IMAGE + "@" + digest,
+             "--env", "INTEVIA_MODE=" + mode, "--ha=false", "--yes", "--wait-timeout", "5m"], fly=True)
+    started = time.monotonic()
+    check_end = timing.limit(started + 90) if timing else started + 90
+    head, generation = healthy(app, digest, mode, check_end)
+    end = min(started + 120, time.monotonic() + 30)
+    if timing:
+        end = timing.limit(end)
+
+    def confirm():
+        if mode == "live":
+            operator.reopened(end)
+        else:
+            warning.pages(record["stage"], end)
+        need(generation == warning.machine(app, digest, mode, end), "The website changed during verification.")
+
+    warning.retry(confirm, end, "Verifying " + mode)
+    record["site"] = "reopened" if mode == "live" else "closed"
+    if mode in ("closed", "live"):
+        record["closed" if mode == "closed" else "reopened"] = now().isoformat()
+    save("verified " + mode)
+    record[mode + "_verification_ms"] = int((time.monotonic() - started) * 1000)
+    return head
+
+
+def plan(record, production, test):
+    previous = ENV["PREVIOUS_PRODUCTION_DIGEST"]
+    need(previous == "initial" or re.fullmatch(DIGEST, previous), "Identify the previous production image.")
+    if production:
+        declaration = ENV["EVERY_ROW"]
+    else:
+        answer = re.fullmatch(r"([0-9a-f]{40}):(yes|no)", ENV.get("TEST_DECLARATION", ""))
+        need(answer and answer[1] == ENV["GITHUB_SHA"],
+             "Set TEST_DECLARATION for this announced commit and its migration impact.")
+        declaration = answer[2]
+    need(declaration in ("yes", "no"), "Declare the migration impact.")
+    need(declaration == "no", "Every-row changes are not authorised.")
+    need(ENV["WINDOW_CONFIRMED"] == "true", "Confirm the announced maintenance window.")
+    record.update(previous_digest=previous, every_row=declaration, window_confirmed=True,
+                  impact_declaration=record["commit"] + ":" + declaration)
+    current = fleet(record["app"])
+    if current and current[0]["config"]["env"]["INTEVIA_MODE"] != "live":
+        record["site"] = "closing"
+        mode = current[0]["config"]["env"]["INTEVIA_MODE"]
+        need(mode in ("closed", "check"), "Inspect the prior release.")
+        digest = current[0]["image_ref"]["digest"]
+        _, generation = healthy(record["app"], digest, mode)
+        end = time.monotonic() + 10
+        warning.pages(record["stage"], end)
+        need(warning.machine(record["app"], digest, mode, end) == generation, "Prior state changed.")
+        record["site"] = "closed"
+        raise SystemExit("The previous release did not reopen.")
+    if production:
+        actual = current[0]["image_ref"]["digest"] if current else "initial"
+        need(actual == previous == test["previous_digest"] and declaration == test["every_row"]
+             and test["impact_declaration"] == record["impact_declaration"]
+             and test["window_confirmed"] is True and test["smoke"] == (
+                 "no previous production" if previous == "initial" else "passed")
+             and test["smoke_digest"] == (record["digest"] if previous == "initial" else previous)
+             and re.fullmatch(HEAD, test["smoke_schema"]), "Repeat test against the current production image.")
+        record.update(smoke=test["smoke"], smoke_digest=test["smoke_digest"], smoke_schema=test["smoke_schema"])
+
+
+    return current[0] if current else None
+
+
+def healthy(app, digest, mode, deadline=None):
+    end = min(deadline or float("inf"), time.monotonic() + 90)
+    stage = {TEST: "test", PROD: "production"}[app]
+
+    def observe():
+        generation = warning.machine(app, digest, mode, end)
+        head = warning.ready(stage, mode, HEAD, end)
+        need(generation == warning.machine(app, digest, mode, end), "Website generation changed.")
+        return head, generation
+
+    return warning.retry(observe, end, "Checking " + mode)
+
+
+def release(production):
+    warning_key = ENV.pop("WARNING_SIGNING_KEY", "")
+    need(warning_key, "Missing stage warning configuration.")
+    need(ENV["GITHUB_REF"] == REF and ENV["GITHUB_RUN_ATTEMPT"] == "1", "Wrong branch or rerun.")
+    app, config = (PROD, "fly.production.toml") if production else (TEST, "fly.toml")
+    parsed = tomllib.loads(Path(config).read_text())
+    domain = "alpha.openintevia.app" if production else "alpha.openintevia.dev"
+    need(parsed["env"]["ALLOWED_HOSTS"] == domain + "," + app + ".fly.dev"
+         and parsed["env"]["CSRF_TRUSTED_ORIGINS"] == "https://" + domain + ",https://" + app + ".fly.dev",
+         "Check trial domains.")
+    need(parsed["app"] == app and parsed["primary_region"] == "lhr" and
+         parsed["deploy"] == {"strategy": "rolling"} and
+         set(parsed["env"]) == ({"INTEVIA_DATABASE_ENGINE", "INTEVIA_FLY_STAGE", "INTEVIA_POSTGRES_DB",
+                                 "INTEVIA_POSTGRES_HOST", "INTEVIA_POSTGRES_PORT", "INTEVIA_POSTGRES_USER",
+                                 "INTEVIA_POSTGRES_SSLMODE", "ALLOWED_HOSTS", "CSRF_TRUSTED_ORIGINS"}
+                                | ({"INTEVIA_POSTGRES_SSLROOTCERT"} if production else set()))
+         and parsed["env"]["INTEVIA_FLY_STAGE"] == STAGE
+         and parsed["env"]["INTEVIA_POSTGRES_DB"] == "intevia"
+         and parsed["env"]["INTEVIA_POSTGRES_USER"] == "intevia_web"
+         and parsed["env"]["INTEVIA_POSTGRES_HOST"] == (
+             "direct.3x9jv028vzp06qp7.flympg.net" if production else "intevia-test-db.internal")
+         and set(parsed) == {"app", "primary_region", "kill_signal", "kill_timeout", "env", "deploy",
+                             "http_service", "vm", "restart"},
+         "Check the release target.")
+    fly = str(Path(ENV["RUNNER_TEMP"]) / "flyctl")
+    stage = "production" if production else "test"
+    need(stage == STAGE and re.fullmatch("[1-9][0-9]*", ENV["GITHUB_ACTOR_ID"]), "Check actor and stage.")
+    recheck = None
+    record = dict(app=app, stage=stage, release_app=RELEASE, actor_id=int(ENV["GITHUB_ACTOR_ID"]),
+                  commit=ENV["GITHUB_SHA"], actor=ENV["GITHUB_ACTOR"],
+                  run=ENV["GITHUB_RUN_ID"], digest=None, backup=None, schema_head=None,
+                  site="before", phase="start", health="not checked", notes=[], errors=[],
+                  checklist={
+                      "cleanup": "Without release cleanup verified, list stage logins by hand for migrate_ immediately.",
+                      "readiness": "T2 before first release: run fly_health.py ownership query as intevia_web on both databases.",
+                      "compatibility": "Before promotion check previous image accepts fly.production.toml or closure can take the site down.",
+                      "restore_test": "Record both IDs. Delete only the proved restored copy by ID. Keep original.",
+                      "real_recovery": "Record both IDs. Delete original by ID only after restored cluster proved good and cutover confirmed.",
+                  })
+
+    timing = None
+
+    def save(phase):
+        record["phase"] = phase
+        try:
+            tmp = RECORD.with_suffix(".tmp")
+            tmp.write_text(json.dumps({k: v for k, v in record.items() if k != "_pending"}, indent=2) + "\n")
+            tmp.replace(RECORD)
+        except OSError:
+            if not record.get("record_failed"):
+                record["record_failed"] = True
+                record["errors"].append("Release evidence could not be persisted.")
+            if _cleanup_errors is None and record.get("result") != "stopped":
+                report(record)
+
+    try:
+        need(ENV.get("T2_ISOLATION_PROVED") == "yes", "T2 must prove stage isolation first.")
+        required = ("MPG_USERS_TOKEN", "MPG_BACKUP_TOKEN") if production else (
+            "TEST_PROXY_TOKEN", "TEST_DB_ADMIN", "TEST_SNAPSHOT_TOKEN")
+        for key in ("RELEASE_TOKEN", "FLY_API_TOKEN", *required):
+            need(ENV.get(key, "").strip(), "Missing protected release configuration.")
+        if production:
+            need(ENV["GITHUB_EVENT_NAME"] == "workflow_dispatch" and
+                 ENV["GITHUB_ACTOR_ID"] == ENV["HG_ID"] and
+                 ENV["GITHUB_ACTOR"] == ENV["GITHUB_TRIGGERING_ACTOR"], "Governor dispatch required.")
+            record["slot"] = windows.admission(ENV, time.time())
+            admitted = Path(ENV["RUNNER_TEMP"]) / "admission.json"
+            need(json.loads(admitted.read_bytes()) == record["slot"], "The admitted window changed.")
+            save("checking test")
+            test = verify_test()
+            record.update(digest=test["digest"], test_run=test["run"], tested_schema=test["schema_head"])
+        else:
+            need(ENV["GITHUB_EVENT_NAME"] == "push", "A trial push is required.")
+            need(not any(k.startswith("MPG_") for k in ENV), "Unexpected production grant in test.")
+            volume = test_volume()
+            save("building")
+            command([fly, "auth", "docker"], fly=True)
+            metadata = Path(ENV["RUNNER_TEMP"]) / "image.json"
+            command(["docker", "buildx", "build", "--platform", "linux/amd64", "--provenance=false",
+                     "--sbom=false", "--push", "--metadata-file", str(metadata),
+                     "--tag", IMAGE + ":run-" + record["run"], "."])
+            digest = json.loads(metadata.read_bytes())["containerimage.digest"]
+            need(re.fullmatch(DIGEST, digest), "Missing pushed image digest.")
+            record["digest"] = digest
+        if not production:
+            command(["docker", "pull", IMAGE + "@" + record["digest"]])
+        predecessor = plan(record, production, test if production else None)
+        record["login"] = "migrate_" + record["run"]
+
+        def check_blockers():
+            need(not machines(), "Inspect the prior release Machine first.")
+            need(not any(n.startswith("migrate_") for n in accounts(record)),
+                 "Check leftover migration login.")
+
+        timing = Timing(record) if production else None
+        closing = record["previous_digest"] if production and record["previous_digest"] != "initial" else record["digest"]
+        check_blockers()
+        if predecessor:
+            prior_digest = predecessor["image_ref"]["digest"]
+            _, prior_generation = healthy(app, prior_digest, "live")
+        if production:
+            need(windows.admission(ENV, timing.now()) == timing.slot, "The admitted window changed.")
+        operator = warning.arm(record, warning_key, predecessor)
+        operator.timing = timing
+        # This T-1020 read-back deadline governs even when warning.arm passes its T-900 check.
+        need(time.time() <= operator.owner["target"] - 1020, "The warning read-back was late.")
+        record["armed_at"] = now().isoformat()
+
+        def authorise():
+            if production:
+                need(windows.admission(ENV, timing.now(), preparing=False) == timing.slot,
+                     "The admitted window changed.")
+                need(operator.owner["target"] == timing.slot["target"]
+                     and operator.owner["expiry"] == timing.slot["cutoff"] + 60,
+                     "The announced warning changed.")
+                current = timing.now()
+                windows.actual(timing.slot, current)  # Lag must never advance the earliest start.
+                windows.actual(timing.slot, current + RUNNER_LAG_SECONDS)
+            need(time.monotonic() >= operator.earliest, "The full 15-minute warning was not proved.")
+
+        operator.authorise = authorise
+        save("waiting for the announced closure")
+        if timing:
+            # A wall-clock reversal must not extend the wait to the workflow timeout.
+            while True:
+                delay = max(operator.owner["target"] - timing.now(),
+                            operator.earliest - time.monotonic())
+                if delay <= 0:
+                    break
+                time.sleep(min(delay, 5))
+        else:
+            warning.wait(operator)
+
+        def close_site(deadline=float("inf"), fresh=None):
+            if production:
+                authorise()
+            check_blockers()
+            if production:
+                authorise()
+                deadline = min(deadline, time.monotonic() + timing.slot["cutoff"] - timing.now(latest=True))
+            end = min(deadline, time.monotonic() + 10,
+                      time.monotonic() + operator.owner["expiry"] - 60 - time.time())
+            if predecessor:
+                need(warning.machine(app, prior_digest, "live", end) == prior_generation,
+                     "The serving Machine changed during the warning.")
+            else:
+                need(not warning.inventory(app, end), "The empty target changed.")
+            if fresh:
+                fresh()
+            try:
+                warning.final_check(operator, record, deadline)
+            except SystemExit:
+                authorise()
+                raise
+            deploy(record, save, config, closing, "closed", operator)
+            warning.save(operator.owner, operator.boot, "closed")
+            save("website closed and worker stopped")
+            if production:
+                check_blockers()
+
+        if production:
+            authorise()
+            recheck = named_backup(record, save, close_site, timing)
+        else:
+            volume_snapshot(record, save, volume, close_site)
+        need(record["backup"] and re.fullmatch(SAFE, record["backup"]["id"])
+             and record["backup"]["status"] == ("completed" if production else "created"),
+             "No confirmed Fly snapshot. Migration refused.")
+        print(f"Confirmed Fly snapshot ({stage}) {record['backup']['id']}", flush=True)
+        migrate(record, save, recheck, timing)
+        need(record.get("cleanup_verified") and record.get("absent") and record.get("machine_removed")
+             and record.get("migration_exit") == 0, "Incomplete migration evidence.")
+        if not production:
+            initial = record["previous_digest"] == "initial"
+            old = record["digest"] if initial else record["previous_digest"]
+            record["smoke_digest"] = old
+            record["smoke_schema"] = deploy(record, save, config, old, "check", operator)
+            record["smoke"] = "no previous production" if initial else "passed"
+            save("compatibility check recorded")
+        record["schema_head"] = deploy(record, save, config, record["digest"], "check", operator)
+        if production:
+            need(record["schema_head"] == test["schema_head"], "Schema changed after test.")
+        record["checked"] = now().isoformat()
+        need(deploy(record, save, config, record["digest"], "live", operator) == record["schema_head"],
+             "Reopened schema differs.")
+        warning.save(operator.owner, operator.boot, "done")
+        record["notice_capability_verified"] = True
+        if timing:
+            timing.enter(None)
+        record["health"] = "passed"
+        record["result"] = "complete"
+        save("complete")
+    except BaseException as error:
+        record["result"] = "stopped"
+        if timing and timing.phase:
+            try:
+                timing.guard()
+            except SystemExit:
+                record["overrun_or_clock_incident"] = timing.phase
+        if not isinstance(error, ReportedError):
+            remember(record, save, "release", error)
+        clear_before(record, warning_key)
+        confirm_wait(record, timing)
+        incident(record, save)
+        record["reported"] = len(record["errors"])
+        report(record)
+    finally:
+        save(record["phase"])
+        try:
+            with open(ENV["GITHUB_STEP_SUMMARY"], "a") as summary:
+                summary.write("~~~json\n" + json.dumps({k: v for k, v in record.items()
+                                                        if k not in ("migration_cause", "_pending")}, indent=2) + "\n~~~\n")
+        except Exception as error:
+            # A summary failure must never swallow the primary job-log refusal.
+            remember(record, save, "summary", error)
+            record["result"] = "stopped"
+            save(record["phase"])
+            report(record)
+
+
+def recover():
+    if not RECORD.exists():
+        return
+    record = json.loads(RECORD.read_bytes())
+    record.setdefault("errors", [])
+    record.setdefault("notes", [])
+
+    def save(phase):
+        record.update(phase=phase, result="stopped")
+        try:
+            tmp = RECORD.with_suffix(".recovery")
+            tmp.write_text(json.dumps(record, indent=2) + "\n")
+            tmp.replace(RECORD)
+        except OSError:
+            if not record.get("recovery_write_failed"):
+                record["recovery_write_failed"] = True
+                record["errors"].append("Recovery evidence could not be saved.")
+
+    try:
+        need(record["run"] == ENV["GITHUB_RUN_ID"] and record["stage"] == STAGE
+             and record["release_app"] == RELEASE, "Wrong recovery owner.")
+        if (record.get("site") == "closed" and
+                (not record.get("reported") or not record.get("cleanup_verified"))):
+            # No website grant in the recovery step. Inspect both current origins
+            # before reusing a closed-state suffix from a prior process.
+            try:
+                end = time.monotonic() + 10
+                warning.ready(STAGE, "closed", HEAD, end)
+                warning.pages(STAGE, end)
+            except (Exception, SystemExit):
+                record["site"] = "closing"
+                record["notes"].append("Recovery could not confirm the prior closed state.")
+                record.pop("reported", None)
+                if record["errors"]:
+                    incident(record, save)
+        if record.get("site") in ("closing", "checking", "opening", "closed") and not record["errors"]:
+            remember(record, save, "recovery", SystemExit("Interrupted release."))
+            incident(record, save)
+        if not record.get("creation_attempt") or record.get("cleanup_verified"):
+            if record.get("recovery_write_failed") or (record.get("site") != "before" and
+                                                       record["errors"] and not record.get("reported")):
+                report(record)
+            return
+        need(record["run"] == ENV["GITHUB_RUN_ID"] and record["login"] == "migrate_" + record["run"]
+             and record.get("machine_name", "migration-" + record["run"]) == "migration-" + record["run"]
+             and record["stage"] == STAGE and record["release_app"] == RELEASE
+             and re.fullmatch(DIGEST, record["digest"]), "Inspect the release manually.")
+        cleanup(record, save)
+        if len(record["errors"]) > record.get("reported", 0):
+            report(record)
+    except ReportedError:
+        raise
+    except BaseException as error:
+        remember(record, save, "recovery", error)
+        report(record)
+
+
+if __name__ == "__main__":
+    import signal
+
+    def interrupted(*_):
+        global _interrupt_index
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if _cleanup_errors is not None:
+            _interrupt_index = len(_cleanup_errors)
+            return
+        raise SystemExit("Release interrupted. Verify cleanup.")
+
+    signal.signal(signal.SIGINT, interrupted)
+    signal.signal(signal.SIGTERM, interrupted)
+    try:
+        mode, = sys.argv[1:]
+        if mode == "cleanup":
+            recover()
+        elif mode == "install":
+            install()
+        elif mode in ("test", "production"):
+            release(mode == "production")
+        else:
+            raise SystemExit("Unknown release mode.")
+    except Exception:
+        raise SystemExit("Release stopped. Check the last recorded phase and restricted operator evidence.") from None

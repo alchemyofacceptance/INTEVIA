@@ -9,6 +9,7 @@ from django.db.models.functions import Substr
 
 from core import models
 from core.paging import page_list
+from src.intevia.services import _draft_snapshot
 from src.intevia.services import library_document_reads as library, text_display
 from src.intevia.services.clock import database_now
 from src.intevia.services.personal_library import PersonalLibraryRefused, _VisibleWords, _key, _scope
@@ -54,7 +55,8 @@ def _sources(owner, pairs):
         if homes:
             ids, addresses = zip(*homes)
             organisations = list(ids)
-            cursor.execute("SELECT public.s015_lock_organisms(%s::uuid[])", [list(addresses)])
+            if not _draft_snapshot.active():
+                cursor.execute("SELECT public.s015_lock_organisms(%s::uuid[])", [list(addresses)])
         cursor.execute(_SOURCES, [owner.pk, database_now(), list(keys), organisations, list(editions)])
         for key, edition, number, title, latest in cursor.fetchall():
             if number is not None:

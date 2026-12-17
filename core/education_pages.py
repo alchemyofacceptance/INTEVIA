@@ -146,6 +146,8 @@ class Page:
         self.context.update(title=title, lead=lead, cancel=self.cancel, **values)
         if self.data is None:
             require(not self.action)
+        self.request._draft_revision = {k: self.state[k] for k in ("tip", "base", "expected", "head", "version", "predecessor")
+                                        if k in self.state}
         self.context["ticket"] = signing.dumps([self.binding, self.state], salt="education.task", compress=True)
         return render(self.request, "core/education.html", self.context)
 
@@ -162,7 +164,9 @@ class Page:
         self.context[key] = result["rows"]
 
     def done(self, target):
-        return HttpResponseRedirect(target, status=303)
+        response = HttpResponseRedirect(target, status=303)
+        response._draft_saved = self.action in ("save", "confirm")
+        return response
 
 
 def entry(request):

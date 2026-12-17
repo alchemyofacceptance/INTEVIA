@@ -1,0 +1,20 @@
+{% load static l10n %}
+<link rel="stylesheet" href="{% static 'core/release.css' %}">
+<div id="intevia-maintenance" data-member="{{ fly_member }}" data-logout="{% url 'logout' %}"
+     data-scope="{{ fly_scope }}" data-draft-baseline="" data-post="{{ fly_post|yesno:'yes,no' }}"
+     data-now="{{ warning_now|unlocalize }}" data-target="{{ warning_target|unlocalize }}"
+     data-until="{{ warning_until|unlocalize }}" role="status" aria-live="polite" aria-atomic="true">
+  <div class="release-banner"{% if not warning_time %} hidden{% endif %}>
+    <img class="release-day" src="{% static 'core/release-tree.png' %}" alt="" height="44">
+    <img class="release-night" src="{% static 'core/release-tree-dark.png' %}" alt="" height="44">
+    <div class="release-body">
+      <span class="release-slogan">Find your people. Decide together. Remember why.</span>
+      <strong>INTEVIA will be updated at <span class="release-at"><span data-time>{{ warning_time }}</span> UTC</span> for a few minutes. Save your work before then.</strong>
+    </div>
+    <span class="release-stage">Alpha</span>
+  </div>
+</div>
+<script defer src="{% static 'core/release.js' %}"></script>
+<script defer src="{% static 'core/drafts.js' %}"></script>
+{% if fly_scope_error %}<p class="notice" role="status">Draft recovery could not identify this form. You can still write. Copy your words before leaving.</p>{% endif %}
+{% if fly_scope %}<noscript><p>Local draft recovery needs JavaScript. Copy your words before leaving the form.</p></noscript>{% endif %}

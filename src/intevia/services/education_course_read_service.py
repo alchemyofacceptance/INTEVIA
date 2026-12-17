@@ -11,6 +11,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 
 from core.models import Course, CourseVersion, Identity
+from src.intevia.services import _draft_snapshot
 from src.intevia.services.education_course_contract import (
     EducationCourseAction,
     EducationCourseAuthorityResponse,
@@ -126,8 +127,7 @@ class EducationCourseReadService:
         if not isinstance(credential, User) or credential.pk is None:
             raise EducationCourseActorError("viewer credential is invalid")
         identities = list(
-            Identity.objects.using(self._alias)
-            .select_for_update(no_key=True, of=("self", "credential"))
+            _draft_snapshot.rows(Identity.objects.using(self._alias), no_key=True, of=("self", "credential"))
             .select_related("credential")
             .filter(credential_id=credential.pk)
             .order_by("pk")
@@ -159,8 +159,7 @@ class EducationCourseReadService:
         except CourseRefused as exc:
             raise EducationCourseNotFound("course not found") from exc
         root = (
-            Course.objects.using(self._alias)
-            .select_for_update()
+            _draft_snapshot.rows(Course.objects.using(self._alias))
             .filter(course_id=course_id)
             .first()
         )
@@ -171,8 +170,7 @@ class EducationCourseReadService:
         if root is None or (placed is None and root.created_by_id != viewer.pk):
             raise EducationCourseNotFound("course not found")
         rows = list(
-            CourseVersion.objects.using(self._alias)
-            .select_for_update(of=("self",))
+            _draft_snapshot.rows(CourseVersion.objects.using(self._alias), of=("self",))
             .select_related("actor", "predecessor", "course")
             .filter(course=root)
             .order_by("version_number", "pk")

@@ -10,6 +10,7 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import Error, connection, transaction
 
 from core import models
+from src.intevia.services import _draft_snapshot
 from src.intevia.services import library_how_pages
 from src.intevia.services.contribution_authority import ContributionAuthority, NotAuthorised
 from src.intevia.services.library_service import LibraryService, LibraryServiceError
@@ -184,7 +185,7 @@ def _begin(credential, organism_uuid, root):
     if not models.LivingOrganism.objects.filter(organism_id=organism_uuid).exists():
         raise _Inactive
     _lock_registered_organism("default", organism_uuid)
-    lo = models.LivingOrganism.objects.select_for_update(no_key=True).get(organism_id=organism_uuid)
+    lo = _draft_snapshot.rows(models.LivingOrganism.objects, no_key=True).get(organism_id=organism_uuid)
     if lo.platform_root != root:
         raise _Inactive
     return _authority(actor, lo, received)
@@ -256,8 +257,8 @@ def _load(act, key, version_id):
     doc = find_document(key, admitted=models.LibraryDocument.objects.filter(organisation=act.home))
     if not doc or type(version_id) is not int or not 0 < version_id < 2**63:
         raise DocumentRefused("UNAVAILABLE", _UNAVAILABLE)
-    resource = models.LibraryResource.objects.select_for_update().get(pk=doc.pk)
-    version = models.LibraryResourceVersion.objects.select_for_update().filter(
+    resource = _draft_snapshot.rows(models.LibraryResource.objects).get(pk=doc.pk)
+    version = _draft_snapshot.rows(models.LibraryResourceVersion.objects).filter(
         pk=version_id, resource=resource,
     ).first()
     if version is None:

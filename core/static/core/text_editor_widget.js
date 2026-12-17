@@ -121,6 +121,7 @@ export async function mountTextEditor(root) {
         detach();
         part("words").textContent = words;
         part("recovery").hidden = false;
+        field.dispatchEvent(new CustomEvent("intevia:edit", {bubbles:true}));
         say("Formatting stopped. Check your plain text and the words below before continuing.", null, true);
         const guard = new AbortController();
         const block = event => {
@@ -284,6 +285,7 @@ export async function mountTextEditor(root) {
                 if (changed) {
                     lastSource = engine.writeEditorDocument(next.doc, links);
                     field.value = lastSource;
+                    field.dispatchEvent(new CustomEvent("intevia:edit", {bubbles:true}));
                 }
                 if (committed) { refresh(); dialogs.refresh(); }
             } catch {
@@ -393,6 +395,15 @@ export async function mountTextEditor(root) {
         view.dom.id = originalId;
         visual.hidden = false;
         committed = true;
+        on(root, "intevia:restore", event => {
+            if (typeof event.detail !== "string" || recovering || dialogs.open()) return;
+            // Retire this editor's history before parsing recovered source afresh.
+            detach(false);
+            field.value = event.detail;
+            keepPlainSource(field, event.detail);
+            mountTextEditor(root);
+        });
+        on(root, "intevia:flush", () => { if (!composing) flush(); });
     } catch {
         detach();
         say(loadMessage, null, true);

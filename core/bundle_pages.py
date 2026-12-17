@@ -59,8 +59,10 @@ def _edit(request, org, circle, thread, purpose, *, submitted):
                 ctx["help_text"] = reader_help(request, "Policy" if policy else "decision")
             else:
                 response=redirect(back);response.status_code=303
+                response._draft_saved = True
                 return response
         else:
+            request._draft_revision = str(pair["pair"])
             ctx["review"]=issue_form(request,op,org,circle,thread=thread,version=pair["pair"])
         if not ctx.get("error"):
             ctx["library_org"] = org

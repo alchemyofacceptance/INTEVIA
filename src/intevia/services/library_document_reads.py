@@ -12,6 +12,7 @@ from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 
 from core import models
 from core.paging import page_list
+from src.intevia.services import _draft_snapshot
 from src.intevia.services import _record_names, library_documents, member_navigation
 from src.intevia.services.circle_participation import LIVE_PLACES
 from src.intevia.services.clock import database_now
@@ -394,7 +395,8 @@ def admitted_document_links(targets, *, credential=None):
                     if homes:
                         owners, uuids = zip(*homes)
                         owners = list(owners)
-                        cursor.execute("SELECT public.s015_lock_organisms(%s::uuid[])", [list(uuids)])
+                        if not _draft_snapshot.active():
+                            cursor.execute("SELECT public.s015_lock_organisms(%s::uuid[])", [list(uuids)])
             cursor.execute(_LINKS, [reader, database_now(), list(keys), list(numbers), owners])
             return set(cursor.fetchall())
     except Error:

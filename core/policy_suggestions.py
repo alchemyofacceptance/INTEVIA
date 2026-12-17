@@ -253,6 +253,7 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
         raise discussion.DiscussionUnavailable()
     roster = sorted(set(access["author_ids"]) | {actor.pk})
     authors = policy_work.contributor_rows(roster, access["author_ids"], actor.pk)
+    request._draft_revision = str(paper["version"])
     snap = dict(head=paper["version"], authors=roster, epoch=actor.access_epoch, result=str(result or ""),
                 thread=str(thread or ""), circle=str(circle))
     if payment:
@@ -323,6 +324,7 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
                 else:
                     created = proposals.start_revision(title=title, alternative_to=alternative, **signature)
                 response = redirect("discussion_topic", org, circle, created)
+                response._draft_saved = True
                 response.status_code = 303
                 return response
             except FormInput as exc:

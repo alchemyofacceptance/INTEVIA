@@ -7,6 +7,7 @@ from django.db import connections
 
 from core import models
 from core.organism_contract import OrganismAction
+from src.intevia.services import _draft_snapshot
 from src.intevia.services.circle_participation import LIVE_PLACES, coordinator_memberships
 from src.intevia.services.clock import database_now
 from src.intevia.services.education_course_authority import EducationCourseAuthorityDenied
@@ -81,7 +82,7 @@ def lock_scope(scope, alias="default"):
     # An unknown organisation is a refusal, not a lock error.
     require(models.LivingOrganism.objects.using(alias).filter(organism_id=scope.organisation).exists())
     _lock_registered_organism(alias, scope.organisation)
-    lo = models.LivingOrganism.objects.using(alias).select_for_update().filter(
+    lo = _draft_snapshot.rows(models.LivingOrganism.objects.using(alias)).filter(
         organism_id=scope.organisation).first()
     require(lo)
     circle = models.Circle.objects.using(alias).filter(parent_organism=lo, circle_uuid=scope.circle).first()

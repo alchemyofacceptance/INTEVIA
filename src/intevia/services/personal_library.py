@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 from django.db import Error, connection, transaction
 
 from core import models
+from src.intevia.services import _draft_snapshot
 from src.intevia.services import text_display
 from core.text_editor_field import TextEditorField
 from src.intevia.services import library_document_reads
@@ -48,7 +49,8 @@ def _scope(request, *, writing=False):
                     "SELECT identity_id FROM public.core_identityresolution "
                     "WHERE identity_id = %s AND credential_link = %s "
                     "AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered s "
-                    "WHERE s.identity_id = core_identityresolution.identity_id) FOR UPDATE",
+                    "WHERE s.identity_id = core_identityresolution.identity_id)"
+                    + ("" if not writing and _draft_snapshot.active() else " FOR UPDATE"),
                     [actor.pk, login.pk],
                 )
                 if cursor.fetchone() is None:

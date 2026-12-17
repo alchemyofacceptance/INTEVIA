@@ -1,0 +1,45 @@
+app = "intevia-alpha-production"
+primary_region = "lhr"
+kill_signal = "SIGTERM"
+kill_timeout = "25s"
+
+[env]
+  INTEVIA_DATABASE_ENGINE = "postgresql"
+  INTEVIA_FLY_STAGE = "production"
+  INTEVIA_POSTGRES_DB = "intevia"
+  INTEVIA_POSTGRES_USER = "intevia_web"
+  INTEVIA_POSTGRES_PORT = "5432"
+  INTEVIA_POSTGRES_HOST = "direct.3x9jv028vzp06qp7.flympg.net"
+  INTEVIA_POSTGRES_SSLMODE = "verify-full"
+  INTEVIA_POSTGRES_SSLROOTCERT = "/etc/ssl/certs/ca-certificates.crt"
+  ALLOWED_HOSTS = "alpha.openintevia.app,intevia-alpha-production.fly.dev"
+  CSRF_TRUSTED_ORIGINS = "https://alpha.openintevia.app,https://intevia-alpha-production.fly.dev"
+
+[deploy]
+  strategy = "rolling"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "8s"
+    grace_period = "45s"
+    method = "GET"
+    path = "/_ready"
+    [http_service.checks.headers]
+      Host = "intevia-alpha-production.fly.dev"
+      Fly-Forwarded-Port = "443"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "1gb"
+
+[[restart]]
+  policy = "on-failure"
+  retries = 3

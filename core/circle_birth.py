@@ -129,7 +129,9 @@ def _submit(request, org):
         return _return(request, org, "R63")
     except (DatabaseError, InterfaceError):
         return _return(request, org, "unknown", answers)
-    return _see_other(reverse("circle_page", args=[org, circle.circle_uuid]))
+    response = _see_other(reverse("circle_page", args=[org, circle.circle_uuid]))
+    response._draft_saved = True
+    return response
 
 
 def _read(request, org):

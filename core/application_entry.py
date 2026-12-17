@@ -227,6 +227,7 @@ def _target(request, token, *, returning=False):
             })
         from core.application_reason import question
 
+        request._draft_application = target
         return question(request, target)
     return render(request, "core/application_target.html", {
         "heading": "Apply to join " + target.name, "name": target.name, "state": target.state,

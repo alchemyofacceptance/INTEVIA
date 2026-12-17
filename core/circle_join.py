@@ -188,6 +188,7 @@ def _return(request, org, circle, code, message=None):
         url += "?join_result=" + key
     response = redirect(url)
     response.status_code = 303
+    response._draft_saved = code == "sent"
     return response
 
 

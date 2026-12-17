@@ -1,0 +1,660 @@
+"""Fly B protected release controls. Synthetic times and metadata only."""
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import textwrap
+from unittest.mock import Mock, patch
+
+from django.test import SimpleTestCase
+
+from ops.fly import windows as w
+
+with patch.dict(os.environ, RUNNER_TEMP=".", GITHUB_EVENT_NAME="workflow_dispatch"):
+    from ops.fly import release as r
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SHA = "a" * 40
+IMAGE = "sha256:" + "b" * 64
+
+
+def stamp(day=18, hour=20, minute=45):
+    return int(datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc).timestamp())
+
+
+T = stamp()
+
+
+def settings(t=T, kind="code", duration=600, *, initial=False, widths=None):
+    phases = dict.fromkeys(w.PHASES, 80)
+    phases["forward"] += duration - 600
+    schedule = dict(setting="T-23477", version="synthetic", measured=True, approved=True,
+                    exceeded=False, valid_from=t-90000, expires=t+90000,
+                    reserve=40, dispatch_ms=20, code=phases, migration=phases,
+                    widths=widths or dict(lead=120, trail=60, full=540, diff=420, incr=180))
+    start, end = next(((l, b) for l, b in w.gaps(t, schedule["widths"]) if l <= t < b), (t, t+1))
+    cutoff = min(t+300, end-duration)
+    digest = "initial" if initial else IMAGE
+    return dict(GITHUB_SHA=SHA, PREVIOUS_PRODUCTION_DIGEST=digest, RELEASE_KIND=kind,
+                EVERY_ROW="no", WINDOW_CONFIRMED="true", BACKUP_WINDOWS=json.dumps(schedule),
+                WARNING_PLAN="|".join((SHA, digest, str(t), str(cutoff), "empty-proved" if initial else "live")))
+
+
+def change(env, key, **updates):
+    data = json.loads(env[key])
+    data.update(updates)
+    env[key] = json.dumps(data)
+
+
+class WindowTests(SimpleTestCase):
+    def test_weekday_saturday_sunday_both_kinds(self):
+        for day in (16, 19, 20):
+            for kind in ("migration", "code"):
+                for hour, minute in ((14, 20), (20, 45), (0, 20)):
+                    t = stamp(day, hour, minute)
+                    admitted = w.admission(settings(t, kind), t-2000)
+                    self.assertEqual((admitted["target"], admitted["kind"]), (t, kind))
+                    self.assertEqual(admitted["longest"], 2940)
+                    self.assertEqual(admitted["end"], t-minute*60+3480)
+
+    def test_backup_event_types_delay_and_half_open_edges(self):
+        for hour, duration in ((0, 540), (6, 420), (12, 420), (18, 420), (23, 180)):
+            event = stamp(18, hour, 0)
+            gaps = w.gaps(event, json.loads(settings()["BACKUP_WINDOWS"])["widths"])
+            end = event + 300 + duration + 60
+            def safe(at):
+                return any(a <= at < b for a, b in gaps)
+            self.assertFalse(safe(event-120))
+            self.assertFalse(safe(event))
+            self.assertFalse(safe(event+300))
+            self.assertFalse(safe(end-1))
+            self.assertTrue(safe(end))
+            self.assertTrue(any(b == event-120 for _, b in w.gaps(event-121,
+                                json.loads(settings()["BACKUP_WINDOWS"])["widths"])))
+
+    def test_touching_blanks_and_midnight(self):
+        widths = dict(full=3120, diff=3300, incr=180, lead=120, trail=60)
+        self.assertFalse(any(a <= stamp(18, 0, 59) < b for a, b in w.gaps(T, widths)))
+        self.assertFalse(any(a <= stamp(18, 7, 0) < b for a, b in w.gaps(T, widths)))
+        t = stamp(18, 23, 45)
+        slot = w.admission(settings(t), t-1200)
+        self.assertEqual(slot["end"], stamp(19, 0, 0)-120)
+
+    def test_original_announcement_remains_unsafe_after_wait(self):
+        t = stamp(16, 14, 1)
+        for kind in ("migration", "code"):
+            with self.assertRaises(SystemExit) as error:
+                w.admission(settings(t, kind), t+1000, preparing=False)
+            self.assertEqual(str(error.exception), "Production release not started. The proposed closure at "
+                             "14:01:00 UTC on 2026-12-16 is inside a backup window. Nothing was changed. "
+                             "Announce a new slot and start again.")
+
+    def test_strict_fit_and_lost_room(self):
+        w.admission(settings(duration=779), T-1500)
+        for duration in (780, 781):
+            with self.assertRaisesRegex(SystemExit, "not enough room"):
+                w.admission(settings(duration=duration), T-1500)
+        slot = w.admission(settings(), T-1500)
+        self.assertEqual(slot["cutoff"], T+180)
+        w.actual(slot, T+179.999)
+        for late in (180, 181):
+            with self.assertRaises(SystemExit) as error:
+                w.actual(slot, T+late)
+            self.assertEqual(str(error.exception), f"Production release not started. At 20:48:0{late-180} UTC "
+                             "on 2026-12-18 there is not enough room before the next backup window at "
+                             "20:58:00 UTC on 2026-12-18. Nothing was changed. Announce a new slot and start again.")
+
+    def test_no_slot_and_unapproved_or_expired_bounds(self):
+        with self.assertRaisesRegex(SystemExit, "No announced minute"):
+            w.admission(settings(duration=2940), T-1500)
+        for edits in (dict(approved=False), dict(measured=False), dict(exceeded=True),
+                      dict(expires=T-1600), dict(reserve=0), dict(dispatch_ms=0.1)):
+            env = settings()
+            change(env, "BACKUP_WINDOWS", **edits)
+            with self.assertRaises(SystemExit):
+                w.admission(env, T-1500)
+        with self.assertRaises(SystemExit):
+            w.admission(dict(settings(), BACKUP_WINDOWS=""), T-1500)
+
+    def test_announcement_priority_and_early_admission(self):
+        env = settings(stamp(16, 14, 1))
+        env["GITHUB_SHA"] = "f" * 40
+        for raw, result in (("", w.MISSING), ("{", w.MISSING), (env["WARNING_PLAN"], w.WRONG)):
+            with self.assertRaises(SystemExit) as error:
+                w.admission(dict(env, WARNING_PLAN=raw), T)
+            self.assertEqual(str(error.exception), result)
+        for k in ("PREVIOUS_PRODUCTION_DIGEST", "RELEASE_KIND", "EVERY_ROW", "WINDOW_CONFIRMED"):
+            with self.assertRaises(SystemExit):
+                w.admission(dict(settings(), **{k: "other"}), T-2000)
+        w.admission(settings(), T-2700)
+        w.admission(settings(), T-1020)
+        with self.assertRaisesRegex(SystemExit, "too early to prepare"):
+            w.admission(settings(), T-2700.01)
+        with self.assertRaisesRegex(SystemExit, "too little time"):
+            w.admission(settings(), T-1019)
+
+    def test_full_allowance_default_and_non_default(self):
+        for t in (T, stamp(16, 14, 20)):
+            slot = w.admission(settings(t, widths=dict(full=1, diff=1, incr=1, lead=1, trail=1),
+                                        duration=530), t-1200)
+            with self.assertRaises(SystemExit) as early:
+                w.actual(slot, t-1)
+            self.assertEqual(str(early.exception), "Production release not started. This release cannot start "
+                             f"before the announced time of {w.utc(t, True)}. Nothing was changed.")
+            for offset in (0, 60, 299, 299.999):
+                w.actual(slot, t+offset)
+            for delta in (300, 301):
+                with self.assertRaises(SystemExit) as late:
+                    w.actual(slot, t+delta)
+                self.assertEqual(str(late.exception), f"Production release not started. It is {w.utc(t+delta)}. "
+                                 f"This release was announced for {w.utc(t, True)}. The start allowance has ended. "
+                                 "Nothing was changed. Announce a new slot and start again.")
+
+    def test_busy_requires_proof_at_each_cutoff(self):
+        for t, label in ((T, "20:48:00"), (stamp(16, 14, 20), "14:25:00")):
+            slot = w.admission(settings(t), t-1100)
+            cutoff = slot["cutoff"]
+            with self.assertRaises(SystemExit) as ordinary:
+                w.actual(slot, cutoff)
+            self.assertNotIn("still busy", str(ordinary.exception))
+            with self.assertRaises(SystemExit) as busy:
+                w.actual(slot, cutoff, busy=True)
+            self.assertEqual(str(busy.exception), "Production release not started. Fly was still busy with "
+                             f"a backup at {label} UTC. Nothing was changed. Announce a new slot and start again.")
+
+    def test_changed_cutoff_and_first_installation(self):
+        env = settings(kind="migration", initial=True)
+        slot = w.admission(env, T-1100)
+        self.assertEqual(slot, w.admission(env, T, preparing=False))
+        with self.assertRaisesRegex(SystemExit, "First installation"):
+            w.admission(dict(env, RELEASE_KIND="code"), T-1100)
+        change(env, "BACKUP_WINDOWS", reserve=60)
+        with self.assertRaisesRegex(SystemExit, "cutoff"):
+            w.admission(env, T, preparing=False)
+
+    def test_whole_provider_second_transit_stale_and_backwards(self):
+        slot = w.admission(settings(), T-1400)
+        for offset, transit, accepted in ((0, .1, True), (178, .2, True), (179, .2, False), (180, 0, False)):
+            with patch("ops.fly.release.time.time", return_value=T+offset+.2), \
+                    patch("ops.fly.release.time.monotonic", return_value=100):
+                timer = r.Timing(dict(slot=slot))
+                timer.dated(datetime.fromtimestamp(T+offset, timezone.utc), 100-transit)
+                if accepted:
+                    timer.dispatch()
+                else:
+                    with self.assertRaises(SystemExit):
+                        timer.dispatch()
+                for invalid in (T+offset-3, T+offset+1):
+                    with self.assertRaises(SystemExit):
+                        timer.dated(datetime.fromtimestamp(invalid, timezone.utc), 99.9)
+                with self.assertRaises(SystemExit):
+                    timer.dated(datetime.fromtimestamp(T+offset, timezone.utc), 89)
+
+    def test_phase_exceeded_blocks_next_action(self):
+        record = dict(slot=w.admission(settings(), T-1100))
+        with patch("ops.fly.release.time.time", return_value=T+.1) as wall, \
+                patch("ops.fly.release.time.monotonic", return_value=100) as tick:
+            timer = r.Timing(record)
+            timer.dated(datetime.fromtimestamp(T, timezone.utc), 99.95)
+            timer.dispatch()
+            tick.return_value += 81
+            wall.return_value += 81
+            with self.assertRaisesRegex(SystemExit, "budget"):
+                timer.enter("copies")
+            self.assertEqual(record["overrun"], "close")
+
+
+class RunnerEvidenceTests(SimpleTestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, RUNNER_TEMP=".", MPG_CLUSTER_ID=r.CLUSTER)
+        env.start()
+        self.addCleanup(env.stop)
+        stage = patch.object(r, "STAGE", "production")
+        stage.start()
+        self.addCleanup(stage.stop)
+
+    def test_fresh_blocker_refuses_without_a_deploy(self):
+        operator = SimpleNamespace(timing=None, authorise=Mock(side_effect=SystemExit("New blocker.")))
+        with patch.object(r, "command") as command, self.assertRaisesRegex(SystemExit, "New blocker"):
+            r.deploy({"app": r.PROD}, Mock(), "", IMAGE, "closed", operator)
+        command.assert_not_called()
+
+    def test_request_then_verification_markers(self):
+        for mode, expected in (("closed", "closing"), ("check", "checking"), ("live", "opening")):
+            record = dict(site="before" if mode == "closed" else "closed", app=r.PROD)
+            saved = []
+            operator = SimpleNamespace(timing=None, authorise=Mock(), close_by=float("inf"),
+                                       owner=dict(target=T, expiry=T+360))
+            with patch.object(r, "command", side_effect=OSError), patch("time.time", return_value=T), \
+                    self.assertRaises(OSError):
+                r.deploy(record, lambda _: saved.append(record["site"]), "", IMAGE, mode, operator)
+            self.assertEqual(saved, [expected])
+            record["errors"] = ["Transport failed."]
+            self.assertTrue(r.status_message(record)[0].endswith(r.UNKNOWN))
+
+    def test_eight_closed_stops_short_endings_and_conflict(self):
+        causes = (w.CLOCK, "Fly returned an incomplete backup list.", "The earlier backup inventory changed.",
+                  "The requested full backup is missing or more than one appeared.",
+                  "The full backup identity changed after the request.",
+                  "The full backup failed or its status is unknown.",
+                  "No completed full backup was confirmed within the time limit.",
+                  "The verified full backup could not be confirmed again.",
+                  "Ambiguous backup listing.", "New backup's times or size missing or invalid.",
+                  "New backup's times fall outside the request.",
+                  "Backup history changed or another full appeared during closure. Check Fly.")
+        source = Path(r.__file__).read_text(encoding="utf-8") + Path(w.__file__).read_text(encoding="utf-8")
+        for cause in causes:
+            self.assertIn(cause, source)
+            message, detail = r.status_message(dict(site="closed", errors=["release: "+cause, "cleanup"]))
+            self.assertEqual(message, cause+" "+r.CLOSED)
+            self.assertEqual(message.count(r.CLOSED), 1)
+            self.assertIn("1 additional", detail)
+
+    def test_login_migration_and_interruption(self):
+        for cause in ("Check leftover migration login.", "Forward migration failed.",
+                      "Release interrupted.", "Cleanup failed.", "The reviewed closure budget was exceeded."):
+            for site, suffix in (("closed", r.CLOSED), ("opening", r.UNKNOWN), ("reopened", r.LIVE)):
+                line, _ = r.status_message(dict(site=site, errors=[cause]))
+                self.assertEqual(line, cause + " " + suffix)
+                self.assertNotIn("Nothing was changed", line)
+
+    def test_refusal_and_clearance(self):
+        record = dict(site="before", errors=["release: "+w.WRONG])
+        self.assertEqual(r.status_message(record)[0], w.WRONG)
+        record["clearance"] = "unconfirmed"
+        line, _ = r.status_message(record)
+        self.assertEqual(line, w.WRONG.replace(w.SAFE, " "+r.UNCLEARED))
+        self.assertNotIn(w.SAFE, line)
+        record["site"] = "closed"
+        self.assertTrue(r.status_message(record)[0].endswith(r.CLOSED))
+        self.assertNotIn(w.SAFE, r.status_message(record)[0])
+
+    def test_recovered_notes_and_ordered_cleanup(self):
+        record = dict(site="closed", phase="login", errors=["Forward migration failed."],
+                      machine_name="migration-22", creation_attempt=True)
+        r.remember(record, Mock(), "recovered", ValueError("private"), note=True)
+        with patch.object(r, "remove", side_effect=ValueError("private")), \
+                patch.object(r, "retire", side_effect=RuntimeError("private")), \
+                self.assertRaises(r.ReportedError) as exc:
+            r.cleanup(record, Mock())
+        self.assertEqual(len(record["notes"]), 1)
+        self.assertEqual(len(record["errors"]), 3)
+        self.assertIn("Machine cleanup", record["errors"][1])
+        self.assertIn("login cleanup", record["errors"][2])
+        self.assertNotIn("private", json.dumps(record))
+        self.assertIn("2 additional errors", str(exc.exception))
+
+    def test_failed_row_start_and_ordered_measurement(self):
+        failed = dict(status="failed", started_at="2026-12-16T00:00:00Z")
+        self.assertTrue(r.started(failed))
+        self.assertIsNone(r.measured(failed))
+        for bad in (None, "2026-02-30T00:00:00Z", "unknown"):
+            self.assertFalse(r.started(dict(failed, started_at=bad)))
+        done = dict(failed, status="completed", finished_at="2026-12-16T00:00:01Z", size_bytes=1)
+        self.assertTrue(r.measured(done))
+        for size in (0, -1, True, 1.5):
+            self.assertIsNone(r.measured(dict(done, size_bytes=size)))
+
+    def test_only_same_pending_row_supports_cutoff_diagnosis(self):
+        slot = w.admission(settings(), T-1300)
+        cutoff = slot["cutoff"]
+        timer = Mock(slot=slot)
+        timer.now.return_value = cutoff+1
+        for name in ("original", "other"):
+            record = dict(_pending=["original"], busy_observed=datetime.fromtimestamp(
+                cutoff-1, timezone.utc).isoformat(), clearance="confirmed",
+                errors=["release: "+w.refusal("room", cutoff, T, slot["end"], cutoff)])
+            listing = dict(data=[dict(id=name, status="pending", type="full")])
+            with patch.object(r.warning, "bounded", return_value=[
+                    (listing, datetime.fromtimestamp(cutoff+1, timezone.utc))]):
+                r.confirm_wait(record, timer)
+            self.assertEqual("still busy" in record["errors"][0], name == "original")
+
+    def test_workflow_placement_and_identical_inline_sources(self):
+        folder = ROOT / ".github/workflows"
+        workflow = (folder/"fly-trial.yml").read_text(encoding="utf-8")
+        promotion = workflow.split("  promote:", 1)[1]
+        self.assertLess(promotion.index("GITHUB_TRIGGERING_ACTOR"), promotion.index("Admit the announced"))
+        self.assertLess(promotion.index("Admit the announced"), promotion.index("uses: actions/checkout"))
+        self.assertEqual(workflow.count("retention-days: 30"), 2)
+        self.assertEqual(workflow.count("group: intevia-fly-release"), 2)
+        self.assertIn("timeout-minutes: 180", promotion)
+        self.assertNotIn("TEST_SNAPSHOT_TOKEN", promotion)
+        body = promotion.split("<<'ADMISSION'\n", 1)[1].split("          ADMISSION\n", 1)[0]
+        self.assertEqual(textwrap.dedent(body), Path(w.__file__).read_text(encoding="utf-8"))
+
+    def backup_path(self, events, *, consume=False):
+        """Exercise the production reader, identity checks and re-observation with a fake transport."""
+        record = dict(stage="production", run="22", site="before")
+        timer = Mock(slot=w.admission(settings(), T-1200))
+        timer.now.return_value = T
+        date = datetime.fromtimestamp(T, timezone.utc)
+        done = dict(id="old", type="diff", status="completed", size_bytes=2,
+                    started_at="2026-12-18T12:00:00Z", finished_at="2026-12-18T12:01:00Z")
+        full = dict(done, id="new", type="full", started_at="2026-12-18T20:45:01Z",
+                    finished_at="2026-12-18T20:45:03Z")
+        rows = dict(base=dict(data=[done]), ambiguous=dict(data=[done, done]), incomplete={},
+                    pending=dict(data=[done, dict(full, status="pending")]),
+                    competing=dict(data=[done, full, dict(full, id="other")]),
+                    changed=dict(data=[dict(done, size_bytes=5), full]), conflict=dict(data=[done, full]),
+                    failed=dict(data=[done, dict(full, status="failed")]),
+                    size=dict(data=[done, dict(full, size_bytes=0)]),
+                    early=dict(data=[done, dict(full, started_at="2026-12-18T20:45:00Z")]),
+                    good=dict(data=[done, full]), switch=dict(data=[done, dict(full, id="other")]),
+                    altered=dict(data=[done, dict(full, size_bytes=5)]),
+                    bad_start=dict(data=[done, dict(full, status="failed", started_at=None)]))
+        schedule = iter(events)
+        calls = []
+        def api(url, token, method="GET", *args, **kwargs):
+            calls.append(method)
+            if method == "POST":
+                return None, date
+            return rows[next(schedule)], datetime.fromtimestamp(T+10, timezone.utc)
+
+        def close(deadline, fresh):
+            fresh()
+            record["site"] = "closed"
+
+        with patch.object(r, "api", side_effect=api), patch.object(r.time, "sleep"), \
+                patch.object(r.warning, "bounded", side_effect=lambda items, op, end: [op(items[0])]):
+            try:
+                check = r.named_backup(record, Mock(), close, timer)
+                if consume:
+                    check("before_login")
+                    check("before_send")
+            except SystemExit as error:
+                record["errors"] = ["release: "+str(error)]
+        return record, calls
+
+    def test_three_identical_reads_before_closure_and_single_full(self):
+        record, calls = self.backup_path(["base"]*4+["good"]*4, consume=True)
+        self.assertEqual(calls, ["GET"]*4+["POST"]+["GET"]*4)
+        self.assertEqual(record["backup"]["id"], "new")
+        self.assertIn("before_send", record)
+
+    def test_new_blocker_and_idle_reset_on_activity(self):
+        record, calls = self.backup_path(["base", "base", "pending"])
+        self.assertEqual(record["site"], "before")
+        self.assertNotIn("POST", calls)
+        self.assertIn("Idle backup evidence changed", record["errors"][0])
+        record, calls = self.backup_path(["base", "pending"]+["base"]*4+["good"]*2)
+        self.assertEqual(calls.index("POST"), 6)
+        self.assertEqual(record["backup"]["id"], "new")
+
+    def test_shared_listing_failures_before_and_after(self):
+        for event in ("ambiguous", "incomplete"):
+            for count in (0, 3):
+                record, calls = self.backup_path(["base"]*count+[event])
+                self.assertNotIn("POST", calls)
+                self.assertEqual(r.status_message(record)[0].endswith(r.CLOSED), count == 3)
+        record, calls = self.backup_path(["bad_start"]*2)
+        self.assertIn("Backup times or size missing or invalid. Site closure not attempted.", record["errors"][0])
+        self.assertNotIn("POST", calls)
+
+    def test_closed_conflict_and_actual_backup_falsifications(self):
+        record, calls = self.backup_path(["base"]*3+["conflict"])
+        self.assertNotIn("POST", calls)
+        self.assertTrue(r.status_message(record)[0].endswith(r.CLOSED))
+        for events, cause in ((["changed"], "earlier backup inventory changed"),
+                              (["competing"], "missing or more than one"),
+                              (["pending", "switch"], "identity changed"),
+                              (["failed"], "failed or its status"),
+                              (["size"], "times or size"),
+                              (["early"], "outside the request"),
+                              (["good", "altered"], "could not be confirmed again")):
+            record, calls = self.backup_path(["base"]*4+events)
+            self.assertEqual(calls.count("POST"), 1)
+            line = r.status_message(record)[0]
+            self.assertIn(cause, line)
+            self.assertTrue(line.endswith(r.CLOSED))
+
+    def test_addresses_and_checkout_contract(self):
+        from intevia.fly_notice import HOSTS
+        import tomllib
+        for stage, file, domain in (("test", "fly.toml", "alpha.openintevia.dev"),
+                                    ("production", "fly.production.toml", "alpha.openintevia.app")):
+            config = tomllib.loads((ROOT/file).read_text(encoding="utf-8"))
+            hosts = [domain, config["app"]+".fly.dev"]
+            self.assertEqual(set(HOSTS[stage]), set(hosts))
+            self.assertEqual(config["env"]["ALLOWED_HOSTS"], ",".join(hosts))
+            self.assertEqual(config["env"]["CSRF_TRUSTED_ORIGINS"], ",".join("https://"+h for h in hosts))
+        self.assertEqual((ROOT/".gitattributes").read_text(encoding="utf-8").splitlines()[-3:],
+                         ["Dockerfile text eol=lf", "*.dockerignore text eol=lf", "*.toml text eol=lf"])
+
+    def test_fractional_margins_round_outwards(self):
+        env = settings()
+        widths = dict(full=539.01, diff=419.2, incr=179.9, lead=119.2, trail=59.1)
+        change(env, "BACKUP_WINDOWS", widths=widths)
+        slot = w.admission(env, T-1300)
+        self.assertEqual((slot["longest"], slot["cutoff"]), (2940, T+180))
+
+    def test_volume_snapshot_uses_new_completed_id(self):
+        """A missing, null Msg, null backup or matching acknowledgement selects only the new created ID."""
+        date = datetime.fromtimestamp(T, timezone.utc)
+        old = dict(id="vs_old", status="created")
+        new = dict(id="vs_new", status="running")
+        completed = dict(new, status="created", created_at=date.isoformat())
+        for case, ack in (("absent", None), ("null Msg", {"Msg": None}), ("null backup", {"Msg": {"backup": None}}),
+                          ("matched", {"Msg": {"backup": {"graph_id": new["id"]}}})):
+            calls = [[old], [old], (ack, date), [old, new], [old, completed]]
+            record = dict(stage="test")
+            with self.subTest(reply=case), patch.object(r, "STAGE", "test"), \
+                    patch.object(r, "test_volume", return_value="vol_db"), \
+                    patch.object(r, "api", side_effect=calls) as transport, patch.object(r.time, "sleep"):
+                try:
+                    r.volume_snapshot(record, Mock(), "vol_db", Mock())
+                except (AttributeError, SystemExit) as error:
+                    self.fail(f"{case} blocked a valid listed snapshot with {type(error).__name__}")
+                self.assertEqual(record["backup"], dict(completed, type="volume", volume="vol_db"))
+                self.assertEqual(transport.call_count, len(calls))
+                self.assertEqual(transport.call_args_list[2].args[2], "POST")
+
+    def test_snapshot_refuses_wrong_ambiguous_failed_or_old(self):
+        """Wrong ID, competing ID, failed status and a time just outside the allowance each prevent a receipt."""
+        date = datetime.fromtimestamp(T, timezone.utc)
+        complete = dict(id="vs_new", status="created", created_at=date.isoformat())
+        stale = date - timedelta(seconds=1, microseconds=1)
+        for case, rows in (("wrong", [dict(complete, id="vs_other")]),
+                           ("competing", [complete, dict(complete, id="vs_second")]),
+                           ("failed", [dict(complete, status="failed")]),
+                           ("too early", [dict(complete, created_at=stale.isoformat())])):
+            calls = [[], [], ({"Msg": {"backup": {"graph_id": complete["id"]}}}, date), rows]
+            record = dict(stage="test")
+            with self.subTest(reason=case), patch.object(r, "STAGE", "test"), \
+                    patch.object(r, "test_volume", return_value="vol_db"), patch.object(r, "api", side_effect=calls):
+                with self.assertRaises(SystemExit):
+                    r.volume_snapshot(record, Mock(), "vol_db", Mock())
+                self.assertNotIn("backup", record)
+
+    def test_volume_must_be_attached_to_the_only_test_database_machine(self):
+        """Only one attached volume qualifies across clean, destroyed, missing, detached and duplicate listings."""
+        machine = dict(id="db", region="lhr", state="started")
+        volume = dict(id="vol_db", region="lhr", state="created", attached_machine_id=machine["id"])
+        gone = dict(volume, id="vol_gone", state="destroyed")
+        with patch.object(r, "STAGE", "test"):
+            for case, rows in (("clean", [volume]), ("destroyed", [gone, volume])):
+                with self.subTest(layout=case), patch.object(r, "api", side_effect=[[machine], rows]):
+                    try:
+                        found = r.test_volume()
+                    except SystemExit:
+                        self.fail(f"{case} listing hid the only attached test volume")
+                    self.assertEqual(found, volume["id"])
+            for case, rows in (("missing", []), ("detached", [dict(volume, attached_machine_id="other")]),
+                               ("duplicate", [volume, volume])):
+                with self.subTest(layout=case), patch.object(r, "api", side_effect=[[machine], rows]), \
+                        self.assertRaises(SystemExit):
+                    r.test_volume()
+
+    def test_first_test_snapshot_is_consumable_by_promotion(self):
+        """Promotion accepts the first completed snapshot receipt and rejects its running variant."""
+        stage = dict(stage="test", app=r.TEST, release_app="intevia-alpha-release-test", run="21",
+                     actor_id=7, commit=SHA, digest=IMAGE, created=True, absent=True, machine_removed=True,
+                     cleanup_verified=True, migration_exit=0, notice_capability_verified=True,
+                     health="passed", phase="complete", schema_head="0001_initial")
+        row = dict(id="vs_proved", status="created", created_at=datetime.fromtimestamp(T, timezone.utc).isoformat())
+        replies = [[], [], (None, datetime.fromtimestamp(T, timezone.utc)), [row]]
+        with patch.object(r, "STAGE", "test"), patch.object(r, "test_volume", return_value="vol_db"), \
+                patch.object(r, "api", side_effect=replies):
+            r.volume_snapshot(stage, Mock(), "vol_db", Mock())
+        run = dict(event="push", path=r.WORKFLOW, workflow_id=3, status="completed", conclusion="success",
+                   head_repository={"full_name": "example/repo"}, head_branch="fly-trial", head_sha=SHA,
+                   run_attempt=1, actor={"id": 7})
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, RUNNER_TEMP=root, TEST_RUN="21",
+                REQUEST_DIGEST=IMAGE, GITHUB_RUN_ID="22", GITHUB_SHA=SHA, GITHUB_REPOSITORY="example/repo"), \
+                patch.object(r, "github", return_value=run):
+            path = Path(root)/"proof"/"release.json"
+            path.parent.mkdir()
+            path.write_text(json.dumps(stage), encoding="utf-8")
+            self.assertEqual(r.verify_test()["backup"]["id"], row["id"])
+            stage["backup"]["status"] = "running"
+            path.write_text(json.dumps(stage), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                r.verify_test()
+
+    def test_busy_snapshot_stops_before_closure(self):
+        """A waiting or running snapshot prevents both site closure and a new snapshot request."""
+        for status in ("waiting", "running"):
+            close = Mock()
+            row = dict(id="vs_busy", status=status)
+            with self.subTest(status=status), patch.object(r, "STAGE", "test"), \
+                    patch.object(r, "test_volume", return_value="vol_db"), \
+                    patch.object(r, "api", return_value=[row]) as transport:
+                with self.assertRaisesRegex(SystemExit, "waiting or running"):
+                    r.volume_snapshot(dict(stage="test"), Mock(), "vol_db", close)
+                close.assert_not_called()
+                self.assertEqual(transport.call_count, 1)
+
+    def test_finished_history_excludes_ids_on_both_sides_of_closure(self):
+        """Failed and other finished history on either listing cannot block or impersonate a new snapshot."""
+        date = datetime.fromtimestamp(T, timezone.utc)
+        prior = dict(id="vs_before", status="failed")
+        during = dict(id="vs_during", status="created", created_at=date.isoformat())
+        fresh = dict(during, id="vs_after")
+        events = []
+        replies = iter(([prior], [during], (None, date), [prior, during, fresh]))
+
+        def read(url, token, method="GET", **kwargs):
+            events.append(method)
+            return next(replies)
+
+        record = dict(stage="test")
+        with patch.object(r, "STAGE", "test"), patch.object(r, "test_volume", return_value="vol_db"), \
+                patch.object(r, "api", side_effect=read):
+            try:
+                r.volume_snapshot(record, Mock(), "vol_db", lambda: events.append("close"))
+            except SystemExit:
+                self.fail(f"Finished history blocked a fresh snapshot after {events}")
+        self.assertEqual(events, ["GET", "close", "GET", "POST", "GET"])
+        self.assertEqual(record["backup"]["id"], fresh["id"])
+
+    def test_snapshot_accepts_start_of_preceding_second(self):
+        """A unique created snapshot at the exact previous second qualifies."""
+        date = datetime.fromtimestamp(T, timezone.utc)
+        row = dict(id="vs_boundary", status="created", created_at=(date - timedelta(seconds=1)).isoformat())
+        replies = [[], [], (None, date), [row]]
+        record = dict(stage="test")
+        with patch.object(r, "STAGE", "test"), patch.object(r, "test_volume", return_value="vol_db"), \
+                patch.object(r, "api", side_effect=replies):
+            try:
+                r.volume_snapshot(record, Mock(), "vol_db", Mock())
+            except SystemExit:
+                self.fail("The inclusive one-second boundary rejected the new snapshot")
+        self.assertEqual(record["backup"]["created_at"], row["created_at"])
+
+    def test_skipped_test_release_suppresses_both_receipt_steps(self):
+        """Both test checksum and upload depend on the test release step having run."""
+        job = (ROOT/r.WORKFLOW).read_text(encoding="utf-8").split("  promote:", 1)[0]
+        steps = job.split("      - ")[1:]
+        publish, = [s for s in steps if "ops/fly/release.py test" in s]
+        self.assertIn("\n        id: release\n", publish)
+        for target in ("sha256sum release.json", "actions/upload-artifact@"):
+            with self.subTest(step=target):
+                step, = [s for s in steps if target in s]
+                self.assertIn("\n        if: always() && steps.release.outcome != 'skipped'\n", step)
+
+    def test_both_cli_installs_receive_job_token(self):
+        """Both test and promotion bind the GitHub job token to the CLI install step."""
+        workflow = (ROOT/r.WORKFLOW).read_text(encoding="utf-8")
+        for stage, job in zip(("test", "promote"), workflow.split("  promote:", 1), strict=True):
+            with self.subTest(stage=stage):
+                install, = [s for s in job.split("      - ") if "ops/fly/release.py install" in s]
+                self.assertIn("\n          GH_TOKEN: ${{ github.token }}\n", install)
+
+    def test_cli_lookup_passes_job_token(self):
+        """The CLI release metadata lookup passes the job token to the GitHub reader."""
+        marker = object()
+        with patch.object(r, "ENV", {"GH_TOKEN": marker}), patch.object(r, "read", side_effect=OSError) as read:
+            with self.assertRaises(OSError):
+                r.install()
+        self.assertEqual(len(read.call_args.args), 2, "Unauthenticated CLI release lookup")
+        self.assertIs(read.call_args.args[1], marker)
+
+    def test_runner_lag_accepts_ceiling_and_refuses_excess(self):
+        """A runner behind the Date second by the ceiling qualifies but one millisecond more fails."""
+        slot = w.admission(settings(), T-1200)
+        start = slot["target"] + 1
+        date = datetime.fromtimestamp(start, timezone.utc)
+        self.assertEqual(r.RUNNER_LAG_SECONDS, 0.100)
+        for excess in (0, .001):
+            with self.subTest(excess=excess), patch.object(r.time, "monotonic", return_value=100), \
+                    patch.object(r.time, "time", return_value=start-r.RUNNER_LAG_SECONDS-excess):
+                timer = r.Timing(dict(slot=slot))
+                if excess:
+                    with self.assertRaises(SystemExit):
+                        timer.dated(date, 99.875)
+                else:
+                    try:
+                        timer.dated(date, 99.875)
+                        timer.dispatch()
+                    except SystemExit:
+                        self.fail("A runner at the lag ceiling was refused despite sufficient room")
+
+    def test_lag_does_not_advance_earliest_close(self):
+        """A provider sample at T cannot allow a runner still before T to dispatch."""
+        slot = w.admission(settings(), T-1200)
+        with patch.object(r.time, "time", return_value=T-r.RUNNER_LAG_SECONDS/2), \
+                patch.object(r.time, "monotonic", return_value=100):
+            timer = r.Timing(dict(slot=slot))
+            timer.dated(datetime.fromtimestamp(T, timezone.utc), 99.875)
+            with self.assertRaisesRegex(SystemExit, "cannot start before"):
+                timer.dispatch()
+
+    def test_lag_consumes_idle_inventory_deadline(self):
+        """The pre-closure backup read loses the full lag allowance from its remaining time."""
+        slot = w.admission(settings(), T-1200)
+        tick = 100
+        with patch.object(r.time, "time", return_value=slot["cutoff"]-1), \
+                patch.object(r.time, "monotonic", return_value=tick), \
+                patch.object(r.warning, "bounded", side_effect=r.warning.Temporary) as bounded:
+            record = dict(stage="production", slot=slot)
+            with self.assertRaises(SystemExit):
+                r.named_backup(record, Mock(), Mock(), r.Timing(record))
+        self.assertAlmostEqual(bounded.call_args.args[2], tick+1-r.RUNNER_LAG_SECONDS, places=5)
+
+    def test_lag_consumes_last_dispatch_margin(self):
+        """A provider interval with only half the lag allowance left cannot authorise closure."""
+        slot = w.admission(settings(), T-1200)
+        start = slot["cutoff"] - 2
+        transit = 1 - slot["dispatch_ms"]/1000 - r.RUNNER_LAG_SECONDS/2
+        with patch.object(r.time, "time", return_value=start+.25), \
+                patch.object(r.time, "monotonic", return_value=100):
+            timer = r.Timing(dict(slot=slot))
+            timer.dated(datetime.fromtimestamp(start, timezone.utc), 100-transit)
+            with self.assertRaises(SystemExit):
+                timer.dispatch()
+
+    def test_lag_debits_clock_and_phase_slack(self):
+        """Dispatch and phase entry both reserve the entire lag ceiling even with no observed lag."""
+        slot = w.admission(settings(), T-1200)
+        record = dict(slot=slot)
+        transit = .125
+        with patch.object(r.time, "time", return_value=T+.25), patch.object(r.time, "monotonic", return_value=100):
+            timer = r.Timing(record)
+            timer.dated(datetime.fromtimestamp(T, timezone.utc), 100-transit)
+            timer.dispatch()
+        latest = T + 1 + transit + slot["dispatch_ms"]/1000 + r.RUNNER_LAG_SECONDS
+        self.assertAlmostEqual(record["close_clock"]["slack"], slot["cutoff"]-latest, places=5)
+        self.assertAlmostEqual(record["remaining_slack"], slot["end"]-latest-slot["D"], places=5)

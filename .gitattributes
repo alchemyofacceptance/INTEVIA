@@ -13,3 +13,7 @@
 *.svg text eol=lf
 *.woff2 binary
 *.png binary
+
+Dockerfile text eol=lf
+*.dockerignore text eol=lf
+*.toml text eol=lf

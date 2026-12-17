@@ -1,0 +1,37 @@
+@font-face{font-family:"Release Garamond";src:url("fonts/EBGaramond.woff2") format("woff2");font-display:swap}
+:root{--stage-ink:#186448;--stage-paper:#E6F4EA;--release-ink:#21152F;--release-violet:#4B0082;--release-line:#DED5E8;--release-paper:#FFF;--release-day:block;--release-night:none}
+:root[data-mode="dark"]{--stage-ink:#7BD3A4;--stage-paper:#0F2A1C;--release-ink:#F5F7FF;--release-violet:#C9B2FF;--release-line:#24223A;--release-paper:#0D0F1C;--release-day:none;--release-night:block}
+@media(prefers-color-scheme:dark){
+  :root:not([data-mode="light"]){--stage-ink:#7BD3A4;--stage-paper:#0F2A1C;--release-ink:#F5F7FF;--release-violet:#C9B2FF;--release-line:#24223A;--release-paper:#0D0F1C;--release-day:none;--release-night:block}
+}
+.release-banner[hidden]{display:none}
+.release-banner{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;padding:.75rem 1.5rem;background:var(--release-paper);color:var(--release-ink);border-bottom:1px solid var(--release-line);border-left:.25rem solid var(--release-violet);font:1rem/1.55 Inter,Arial,sans-serif}
+.release-banner img{height:44px;width:auto;flex:none}
+.release-day{display:var(--release-day)}
+.release-night{display:var(--release-night)}
+.release-body{flex:1;min-width:0}
+.release-banner strong{display:block;font-weight:700;text-wrap:pretty}
+.release-at{white-space:nowrap}
+.release-slogan{display:block;color:var(--release-violet);font:500 clamp(.7rem,3.3vw,1rem)/1.2 "Release Garamond",Georgia,serif;white-space:nowrap}
+.release-stage{display:inline-block;padding:.15rem .6rem;border-radius:999px;background:var(--stage-paper);color:var(--stage-ink);border:1px solid var(--stage-ink);font-weight:600;font-size:.75rem;letter-spacing:.08em;text-transform:uppercase}
+@media(max-width:32rem){
+  .release-banner{padding:.75rem;gap:.5rem}
+  .release-slogan{font-size:clamp(.7rem,3vw,.95rem)}
+}
+@media(max-width:23.75rem){
+  .release-slogan{white-space:normal}
+  .release-body{flex-basis:65%}
+  .release-stage{margin-inline-start:auto}
+}
+@media(min-height:45rem) and (min-width:48rem){
+  #intevia-maintenance{position:sticky;top:0;z-index:5}
+  html:has(.release-banner:not([hidden])){scroll-padding-top:var(--notice-space,8rem)}
+}
+@media(forced-colors:active){.release-stage,.release-banner{border-color:CanvasText}}
+@media(min-width:64rem){
+  body:has(.main-nav) #intevia-maintenance,body:has(.main-nav) #intevia-maintenance + .notice{margin-inline-start:var(--rail)}
+}
+/* Only the field being refilled, for the synchronous Restore operation. */
+[data-draft-restoring]{visibility:hidden}
+[data-draft-recovery] textarea{width:100%;white-space:pre-wrap}
+[data-draft-recovery] button{margin:0 .5rem .5rem 0}

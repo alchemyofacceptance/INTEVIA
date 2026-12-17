@@ -196,6 +196,7 @@ def edit_form(request, org, circle, thread, post):
             query = origin["confirmation"]
         except discussion.DiscussionRefused:
             return forms.refusal(request, "form", context)
+    request._draft_revision = str(target["version_uuid"])
     context["edit"] = _words(context, target) | {
         "markdown": target["markdown"],
         "save_url": reverse("discussion_edit", args=(org, circle, thread, post)),
@@ -282,4 +283,5 @@ def save(request, org, circle, thread, post):
         return forms.refusal(request, "unknown", context, entered)
     response = HttpResponseRedirect(_after_edit(org, circle, thread, post, query))
     response.status_code = 303
+    response._draft_saved = True
     return response

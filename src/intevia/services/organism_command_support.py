@@ -41,6 +41,7 @@ from core.models import (
     OrganismRoleDefinition,
 )
 from core.organism_contract import OrganismAction
+from src.intevia.services import _draft_snapshot
 from src.intevia.services import committee_refresh
 from src.intevia.services.organism_authority import (
     QualifiedS015AuthorityDecision,
@@ -62,7 +63,12 @@ def _intake_tail(template: str, received_at: datetime) -> str:
 
 
 def _lock_registered_organism(database_alias: str, organism_id) -> None:
-    """Take the registered organism lock before any per-organism row locks."""
+    """Take the registered lock, or verify existence in a read-only draft probe."""
+    if _draft_snapshot.active(database_alias):
+        # Same existence requirement as s015_register_organism_lock. No
+        # register maintenance or lock ordering for a read-only snapshot.
+        LivingOrganism.objects.using(database_alias).values_list("pk", flat=True).get(organism_id=organism_id)
+        return
     with connections[database_alias].cursor() as cursor:
         cursor.execute("SELECT public.s015_lock_organisms(ARRAY[%s]::uuid[])", [organism_id])
 
@@ -794,6 +800,10 @@ def _lock_actor(
 ) -> Identity:
     """Lock the actor's Identity and its credential, check both, return the Identity.
 
+    In a verified read-only draft probe, check both rows in the same
+    snapshot without locking. The locking contract below applies to
+    ordinary reads and commands.
+
     Locks the Identity holding this credential, and the credential row,
     with SELECT ... FOR NO KEY UPDATE OF both (rule I-1: the actor first,
     never FOR UPDATE). Raises the supplied unavailable exception when no
@@ -814,12 +824,10 @@ def _lock_actor(
     HG_DECISION_PKT_LOCK_1_DESIGN_ADOPTION_WITH_AMENDMENTS_20261015_CAPTURE.txt.
     """
     try:
-        identity = (
-            Identity.objects.using(database_alias)
-            .select_related("credential")
-            .select_for_update(no_key=True, of=("self", "credential"))
-            .get(credential=credential)
-        )
+        query = Identity.objects.using(database_alias).select_related("credential")
+        if not _draft_snapshot.active(database_alias):
+            query = query.select_for_update(no_key=True, of=("self", "credential"))
+        identity = query.get(credential=credential)
     except Identity.DoesNotExist as exc:
         raise unavailable("actor Identity not found") from exc
     if identity.access_state != Identity.AccessState.ACTIVE:

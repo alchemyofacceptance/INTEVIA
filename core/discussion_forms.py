@@ -572,4 +572,5 @@ def submit(request, org, circle, thread=None):
     url = reverse("discussion_topic", args=(org, circle, receipt["thread"]))
     response = HttpResponseRedirect(f"{url}#post-{receipt['post']}")
     response.status_code = 303
+    response._draft_saved = True
     return response

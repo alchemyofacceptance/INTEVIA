@@ -67,5 +67,7 @@ def question(request, target):
                                "before we could check the result. It may have been recorded. Check My applications "
                                "before sending anything again. If you need help, ask an Organisation Coordinator.",
                                "My applications", mine, kind="warning", status=503)
-    return actions.message(*bound, f"You applied to join {target.name}.", "My applications", mine,
+    response = actions.message(*bound, f"You applied to join {target.name}.", "My applications", mine,
                            kind="success", status=200)
+    response._draft_saved = True
+    return response

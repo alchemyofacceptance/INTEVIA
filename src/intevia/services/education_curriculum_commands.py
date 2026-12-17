@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from django.db import transaction
 
 from core import models
+from src.intevia.services import _draft_snapshot
 from src.intevia.services.clock import database_now
 from src.intevia.services._record_names import full_name_and_short_label
 from src.intevia.services.education_circle_authority import (
@@ -73,7 +74,7 @@ def _owned(anchor, circle):
 
 def _anchor(lo, identifier):
     require(type(identifier) is UUID)
-    anchor = models.Curriculum.objects.select_for_update().filter(
+    anchor = _draft_snapshot.rows(models.Curriculum.objects).filter(
         organisation=lo, curriculum_uuid=identifier).first()
     require(anchor)
     return anchor
@@ -212,7 +213,7 @@ def editing_state(*, scope, course):
     if not current.entries.filter(placement=placement).exists():
         require(qualify("default", lo, actor, circle) == proof)
         return None, None
-    root = models.Course.objects.select_for_update().get(pk=placement.course_id)
+    root = _draft_snapshot.rows(models.Course.objects).get(pk=placement.course_id)
     token = _tip(root)
     if not models.CourseVersionDetail.objects.filter(placement=placement).exists():
         require(qualify("default", lo, actor, circle) == proof)

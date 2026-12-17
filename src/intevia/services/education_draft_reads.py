@@ -7,6 +7,7 @@ from uuid import UUID
 from django.db import transaction
 
 from core import models
+from src.intevia.services import _draft_snapshot
 from src.intevia.services import education_circle_authority as authority
 from src.intevia.services._record_names import full_name_and_short_label
 from src.intevia.services.clock import database_now
@@ -87,8 +88,8 @@ def _credit(person, lo, names):
 
 
 def _versions(placement):
-    root = models.Course.objects.select_for_update().get(pk=placement.course_id)
-    rows = list(models.CourseVersion.objects.filter(course=root).select_for_update(of=("self",))
+    root = _draft_snapshot.rows(models.Course.objects).get(pk=placement.course_id)
+    rows = list(_draft_snapshot.rows(models.CourseVersion.objects.filter(course=root), of=("self",))
                 .select_related("actor", "predecessor", "course").order_by("version_number", "pk"))
     erased = EducationCourseReadService(clock=database_now)._validate_lineage(root, rows)
     return root.course_id, [row for row in rows if row.pk not in erased]
