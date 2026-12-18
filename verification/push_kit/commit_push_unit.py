@@ -1,7 +1,7 @@
 """Verify and push one INTEVIA unit with TAR-8 admission before any new push.
 
-Issue v1.7 after the reviewed Windows fix lands and its rehearsal passes (HC, HD). Keep v1.6 until issue.
-Rebase every unit in flight onto that main before using v1.7.
+v1.9 = v1.8 (e1835eda5bb8f4eef38a782b0991b5d67e272fba43d60d48bf104dc4c9561246) with its own version label corrected: v1.8 printed
+"COMMIT_PUSH_UNIT v1.7" and wrote kit_version 1.7 in its records (owed row C1-1238, capture KC2). No logic changed.
 
 Run by the Making Engine from the repository root with the repo venv's Python. Never amends, never forces, never merges,
 never opens a pull request and never starts a CI run. It creates the unit's branch at the base, writes the unit's paths from the
@@ -36,7 +36,7 @@ from contextlib import contextmanager
 import sys
 from pathlib import Path
 
-KIT_VERSION = "1.7"
+KIT_VERSION = "1.9"
 DEFAULT_STAGING_ROOT = r"C:\Users\Carewen\INTEVIA_AGENT_STAGING"
 SCHEMA = "INTEVIA_UNIT_LANDING_v1"
 # Set by load_unit() from the hash-checked unit file; nothing below is unit-specific.

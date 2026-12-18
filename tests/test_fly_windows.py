@@ -522,10 +522,43 @@ class RunnerEvidenceTests(SimpleTestCase):
             with self.subTest(status=status), patch.object(r, "STAGE", "test"), \
                     patch.object(r, "test_volume", return_value="vol_db"), \
                     patch.object(r, "api", return_value=[row]) as transport:
-                with self.assertRaisesRegex(SystemExit, "waiting or running"):
+                with self.assertRaises(SystemExit) as refusal:
                     r.volume_snapshot(dict(stage="test"), Mock(), "vol_db", close)
+                self.assertEqual(str(refusal.exception),
+                                 "A test volume snapshot is waiting or running. Wait for it to finish.")
                 close.assert_not_called()
                 self.assertEqual(transport.call_count, 1)
+
+    def test_busy_snapshot_first_seen_after_closure_stops_before_post(self):
+        """A busy snapshot first seen after closure stops the release before a new snapshot request."""
+        for status in ("waiting", "running"):
+            events = []
+
+            def volume():
+                events.append("volume")
+                return "vol_db"
+
+            def read(url, token, method="GET", **kwargs):
+                self.assertEqual(method, "GET", "The release must not POST a new snapshot while one is busy.")
+                events.append(method)
+                return [dict(id="vs_busy", status=status)] if "close" in events else []
+
+            with self.subTest(status=status), patch.object(r, "STAGE", "test"), \
+                    patch.object(r, "test_volume", side_effect=volume), patch.object(r, "api", side_effect=read):
+                save, record = Mock(), dict(stage="test")
+                with self.assertRaises(SystemExit, msg="The second listing must stop the release.") as refusal:
+                    r.volume_snapshot(record, save, "vol_db", lambda: events.append("close"))
+                self.assertEqual(str(refusal.exception),
+                                 "A test volume snapshot is waiting or running. Follow the runbook's recovery section.")
+                save.assert_not_called()
+                self.assertNotIn("backup", record)
+                cause, _ = r.status_message(dict(site="closed", errors=["release: " + str(refusal.exception)]))
+                self.assertEqual(cause,
+                                 "A test volume snapshot is waiting or running. Follow the runbook's recovery section. "
+                                 "The site is closed. Check Fly. Keep the site closed and contact the Human Governor.",
+                                 "The operator must read one consistent instruction once the closed ending is added.")
+                self.assertEqual(events, ["volume", "GET", "close", "volume", "GET"],
+                                 "The release must recheck the volume after closure before listing snapshots again.")
 
     def test_finished_history_excludes_ids_on_both_sides_of_closure(self):
         """Failed and other finished history on either listing cannot block or impersonate a new snapshot."""

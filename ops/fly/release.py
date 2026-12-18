@@ -218,16 +218,17 @@ def volume_snapshot(record, save, volume, close_site):
              and len({row["id"] for row in rows}) == len(rows), "Ambiguous test snapshot listing.")
         return {row["id"]: row for row in rows}
 
-    def baseline():
+    def baseline(busy_message):
         rows = listing()
-        need(not any(row["status"] in ("waiting", "running") for row in rows.values()),
-             "A test volume snapshot is waiting or running. Wait for it to finish.")
+        need(not any(row["status"] in ("waiting", "running") for row in rows.values()), busy_message)
         return rows
 
-    before = baseline()
+    before = baseline("A test volume snapshot is waiting or running. Wait for it to finish.")
     close_site()
     need(test_volume() == volume, "Test volume changed.")
-    before.update(baseline())  # Exclude IDs seen on either side of closure.
+    # status_message() adds the closed-site ending (CLOSED) to this refusal.
+    before.update(baseline("A test volume snapshot is waiting or running. "
+                           "Follow the runbook's recovery section."))  # Exclude IDs seen on either side of closure.
     save("requesting test volume snapshot")
     deadline = time.monotonic() + 600
     reply, accepted = api(url, token, "POST", dated=True)
