@@ -178,6 +178,7 @@ class SessionCommandTests(TransactionTestCase):
         successor = self.sibling()
         first = commands.save_course(**self.save())
         self.leave()
+        grant = authority.curriculum.transfer_permission(self, successor)
         service = gateway.OrganismApplicationService(
             authority=fixtures.S015Authority(provider=fixtures.ProductionApplicationAuthorityProvider()),
             clock=support.database_now)
@@ -198,7 +199,7 @@ class SessionCommandTests(TransactionTestCase):
         change = dict(scope=self.scope, curriculum=first.curriculum, expected=first.revision,
                       request=uuid4(), new_circle=successor.circle, reason="Continue teaching")
         wording = commands.succession_wording(self.lo.organism_id, first.curriculum, first.revision,
-                                               self.owner.circle_uuid, successor.circle, change["reason"])
+                                               self.owner.circle_uuid, successor.circle, change["reason"], grant=grant)
         journey, _, topic = self.topic(board, title="Transfer teaching responsibility", markdown=wording)
         cq.put_forward(**journey, request_uuid=uuid4(), version_uuid=topic["version"])
         ballot = motions.open_motion(journey, topic["version"], people)

@@ -299,6 +299,15 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0161_circle_course_visibility"] = dict(
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0162_education_questions"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0161_circle_course_visibility"])
 
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0163_scheduled_course_enrolment"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0162_education_questions"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0164_document_archive_use"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0163_scheduled_course_enrolment"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0165_course_delivery_mode"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0164_document_archive_use"])
+
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
                           "0026_s015_application_admission_time": 354,
@@ -420,6 +429,9 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0160_education_sessions": 890,  # 16 history guards and 13 input, completeness and erasure checks.
                           "0161_circle_course_visibility": 890,  # Functions, two CHECK constraints and a partial unique index. No new triggers.
                           "0162_education_questions": 891,
+                          "0165_course_delivery_mode": 917,  # Two nullable columns only.
+                          "0164_document_archive_use": 917,  # Four archive/use triggers and eight decision guards.
+                          "0163_scheduled_course_enrolment": 905,  # 891 + 6 row + 6 truncate + 2 deferred
                           "0155_library_document_public_sharing": 822,  # Also check saved claims at publication.
                           "0154_library_document_declarations": 821,  # Reuses the document guards.
                           "0153_library_document_publication": 821,  # 809 + 12 document triggers.
@@ -938,6 +950,13 @@ def check_requirements(s, required_guardians):
             )
     present = {(t, n): e for t, n, e, _, _, _ in s["triggers"]}
     for table, name in required_guardians.items():
+        if (table in {"core_educationauthority", "core_educationdecision"}
+                and head in REQUIRED_TRIGGER_COUNT and head < "0164_document_archive_use"):
+            continue
+        if (table in {"core_scheduledcourse", "core_deliveryeducator", "core_deliveryzone",
+                      "core_deliveryreading", "core_deliveryreadingitem", "core_courseenrolment"}
+                and head in REQUIRED_TRIGGER_COUNT and head < "0163_scheduled_course_enrolment"):
+            continue
         if (table in {"core_coursesession", "core_sessionact", "core_sessioncredit", "core_sessionbody",
                       "core_coursecollectionrevision", "core_coursecollectionitem",
                       "core_courserelease", "core_coursereleaseitem"}

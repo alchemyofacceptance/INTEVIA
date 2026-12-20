@@ -8,13 +8,14 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 
 from core import models
+from src.intevia.services import education_authority as allocation, education_delivery_mode as mode
 from src.intevia.services.clock import database_now
 from src.intevia.services.education_circle_authority import (
     CourseRefused, Scope, lock_scope, qualify, require,
 )
 from src.intevia.services.education_curriculum_commands import _digest, _owned
 from src.intevia.services.education_releases import (
-    Reading, ReleaseConflict, _store_clearance, _store_collection, seal_release,
+    Reading, ReleaseConflict, _seal_authority, _store_clearance, _store_collection, seal_release,
 )
 from src.intevia.services.education_sessions import SessionConflict, SessionSource, normal_uuid, record_session
 from src.intevia.services.library_document_reads import admitted_document_links
@@ -56,6 +57,7 @@ class Proposal:
     description: str
     objectives: str
     audience: str
+    delivery_mode: str
     educator: UUID | None
     grammar: str
     evaluation_purpose: str
@@ -65,6 +67,7 @@ class Proposal:
     previous: UUID | None
     number: int
     confirmation: str
+    places: allocation.Places | None
 
 
 def _id(value, optional=False):
@@ -86,10 +89,14 @@ def _locked(scope, heads, request, reason, *, operation, clearing=False):
     placement = models.CoursePlacement.objects.filter(
         course__course_id=course, introduced_in__curriculum__organisation=lo).first()
     require(placement)
+    models.Curriculum.objects.select_for_update().get(pk=placement.introduced_in.curriculum_id)
+    models.CoursePlacement.objects.select_for_update().get(pk=placement.pk)
     current = _owned(placement.introduced_in.curriculum, circle)
     require(current.entries.filter(placement=placement).exists())
     models.Course.objects.select_for_update().get(pk=placement.course_id)
 
+    if operation == "SEAL":
+        mode.office("default", placement, actor, circle, database_now())
     if clearing:
         _clear_office(placement, actor, circle)
         require(_words(reason) and len(reason) <= 999, "Give a reason of up to 999 characters.")
@@ -358,30 +365,48 @@ def _release(scope, heads, definition, versions, request, reason, confirmation):
     lo, actor, circle, proof, place, revision, previous, retry, fields = _locked(
         scope, heads, request, reason, operation="SEAL")
     course, readings, items, texts = _composition(place, revision, definition, versions, retry)
+    context = mode.release_context("default", place, actor, course.detail)
     _check_readings(lo, actor.credential, readings, texts)
     number = previous.number + 1 if previous else 1
     predecessor = previous.reference if previous else None
-    digest = _digest(["SEAL", fields["authority"], definition, revision.reference, readings, number,
+    digest = _digest(["SEAL", fields["authority"], context, definition, revision.reference, readings, number,
                       [(row.version, row.tip) for row in items]])
     fields["authority"] += ":" + digest
     if retry:
-        require(retry.authority == fields["authority"], "This request already records another composition.")
+        require(retry.authority == _seal_authority(fields["authority"], context),
+                "This request already records another composition.")
+    # Keep composition identity stable on replay. Bind the first confirmation
+    # separately to the count, current authority, head and entitlement.
+    places = None if retry else allocation.project_locked(
+        lo, actor, circle, place.introduced_in.curriculum, course.course.course_id, "RELEASE", database_now())
+    signed = digest if retry else digest + "." + _digest(vars(places))
     if confirmation is None:
         proposal = Proposal(course.course.course_id, definition, course.version_number, course.course_name,
                         course.course_description, course.course_learning_objectives, course.detail.audience,
+                        course.detail.delivery_mode,
                         course.detail.educator.identity_id if course.detail.educator_id else None,
                         course.detail.grammar, course.detail.evaluation_purpose,
-                        revision.reference, readings, items, predecessor, number, _signer().sign(digest))
+                        revision.reference, readings, items, predecessor, number, _signer().sign(signed), places)
         require(qualify("default", lo, actor, circle) == proof)
+        require(mode.release_context("default", place, actor, course.detail) == context)
         return proposal
-    _check_signature(confirmation[0], digest, *confirmation[1:])
+    if retry and type(confirmation[0]) is str:
+        try:
+            original = _signer().unsign(confirmation[0])
+        except BadSignature as error:
+            raise CourseRefused("Review the exact change again.") from error
+        require(original.partition(".")[0] == digest, "Review the exact change again.")
+        signed = original
+    _check_signature(confirmation[0], signed, *confirmation[1:])
     if not retry:
+        require(not places.refusal, places.refusal)
         # A later outside reader cannot provision the Circle's board. The actual
         # sealer is present and qualified here. Provision and seal commit together.
         from .education_questions import prepare_board
         prepare_board(lo, actor, circle, _id(request))
     try:
-        receipt = seal_release(**fields, definition_id=course.pk, collection=revision.reference,
+        receipt = seal_release(**fields, reviewed_places=places, reviewed_context=context,
+                               definition_id=course.pk, collection=revision.reference,
                                versions=tuple(row.version for row in items), previous=predecessor)
     except (SessionConflict, ReleaseConflict) as error:
         raise CourseRefused(str(error)) from error

@@ -6,6 +6,10 @@ from core.education_pages import refuse, ERRORS
 
 
 MESSAGES = {
+    'Ask your Circle Coordinator to release this Course.': ('Only a current Coordinator of the owning Circle can release this Course.', 'Ask your Circle Coordinator to release this Course.', 'Red H7'),
+    'Choose a current member of this Circle.': ('This version needs a current Educator.', 'Edit the Course. Choose a current member of this Circle.', 'Red H2'),
+    'Choose Educator-led or Self-led before release.': ('This version has no delivery choice.', 'Edit the Course. Choose Educator-led or Self-led before release.', 'Red H2'),
+    'Remove the Educator for a self-led Course.': ('A self-led Course has no Educator.', 'Edit the Course. Remove the Educator for a self-led Course.', 'Red H2'),
     'CQ_COURSE_STALE': ('Course visibility has changed since you opened the page.', 'Check the current choice in Course visibility and try again. Your Circle Coordinator can explain the latest decision.', 'Red H5'),
     'CQ_COURSE_UNCHANGED': ('This Circle has already chosen that setting.', 'Check who can see releases now in Course visibility. Your Circle Coordinator can explain the choice.', 'Red H5'),
     'CQ_COURSE_REASON': ('The reason is missing or too long.', 'Give a reason of up to 999 characters. If you can’t save it, contact INTEVIA support.', 'Red H5'),

@@ -27,6 +27,7 @@ class SessionTests(TransactionTestCase):
         lo, actor = fixtures.ordinary_birth(offering_choice="FREE")
         self.actor = actor
         self.owner = curriculum.circle(lo, actor)
+        self.teaching = curriculum.grant(lo, actor, self.owner)
         self.placement, _ = curriculum.placed_course(lo, actor, self.owner)
         self.identity = uuid4()
         self.words = SessionSource("Café", "Trace a decision", "**Why?**\n📚", "First", "Paper", "Guide", "none")

@@ -134,7 +134,12 @@ class ReleaseReadTests(TransactionTestCase):
             Reading(private, "REQUIRED"), Reading(visible, "RECOMMENDED")))
         source = replace(self.words, source_references=link(private), materials=link(uuid4()))
         saved = record_session(**self.command(session_uuid=uuid4(), source=source))
-        ref = seal_release(**self.seal(collection=revision.reference, versions=(saved.reference,))).reference
+        historical = self.seal(collection=revision.reference, versions=(saved.reference,))
+        with self.assertRaises(CourseRefused, msg="Direct sealing admitted a private foreign reading."):
+            seal_release(**historical)
+        # Seed the historical composition only. The real reader must still filter it.
+        with patch.object(governed, "_check_readings"):
+            ref = seal_release(**historical).reference
         lookup = dict(self.lookup, release=ref)
         result = reader.read_release(**lookup)
         self.assertIsNotNone(result, "A private reading hid the whole Course.")

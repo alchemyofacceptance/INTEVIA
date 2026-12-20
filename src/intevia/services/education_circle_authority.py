@@ -64,8 +64,7 @@ def operating(alias, lo, circle, at):
     require(coordinator_memberships(alias, circle, at, at))
 
 
-def qualify(alias, lo, actor, circle):
-    at = database_now(alias)
+def participation(alias, lo, actor, circle, at):
     standing(alias, lo, actor, at)
     operating(alias, lo, circle, at)
     place = people(alias, lo, circle, at, actor)
@@ -73,7 +72,23 @@ def qualify(alias, lo, actor, circle):
     return f"circle:{circle.circle_uuid}:place:{place}"
 
 
-def lock_scope(scope, alias="default"):
+def qualify(alias, lo, actor, circle):
+    from .education_grant import delivery
+
+    at = database_now(alias)
+    proof = participation(alias, lo, actor, circle, at)
+    bound = delivery(lo, circle, at, alias=alias)
+    return f"{proof}:grant:{bound.reference.hex}:{bound.tier}"
+
+
+def lock_remit(alias, lo):
+    if not _draft_snapshot.active(alias):
+        with connections[alias].cursor() as cursor:
+            cursor.execute("SELECT reference FROM public.core_educationauthority "
+                           "WHERE organisation_id=%s FOR UPDATE", [lo.pk])
+
+
+def lock_organisation(scope, alias="default"):
     require(isinstance(scope, Scope) and type(scope.epoch) is int)
     require(getattr(scope.credential, "pk", None) is not None)
     require(all(type(k) is UUID for k in (scope.identity, scope.organisation, scope.circle)))
@@ -85,7 +100,19 @@ def lock_scope(scope, alias="default"):
     lo = _draft_snapshot.rows(models.LivingOrganism.objects.using(alias)).filter(
         organism_id=scope.organisation).first()
     require(lo)
-    circle = models.Circle.objects.using(alias).filter(parent_organism=lo, circle_uuid=scope.circle).first()
+    lock_remit(alias, lo)
+    return lo, actor
+
+
+def lock_scope(scope, alias="default", *, successor=None):
+    lo, actor = lock_organisation(scope, alias)
+    keys = [scope.circle]
+    if successor is not None:
+        require(type(successor) is UUID)
+        keys.append(successor)
+    locked = _draft_snapshot.rows(models.Circle.objects.using(alias)).filter(
+        parent_organism=lo, circle_uuid__in=keys).order_by("pk")
+    circle = {item.circle_uuid: item for item in locked}.get(scope.circle)
     require(circle)
     return lo, actor, circle
 
@@ -94,7 +121,7 @@ def head(anchor, alias="default"):
     return anchor.versions.using(alias).order_by("-number").first()
 
 
-def lock_placed_authority(alias, actor, course_id):
+def lock_placed_authority(alias, actor, course_id, *, writing=False):
     # S014 has locked the actor. Take the organisation mutex before its Course row.
     placement = models.CoursePlacement.objects.using(alias).select_related(
         "introduced_in__curriculum__organisation").filter(course__course_id=course_id).first()
@@ -103,18 +130,31 @@ def lock_placed_authority(alias, actor, course_id):
     anchor = placement.introduced_in.curriculum
     lo = anchor.organisation
     _lock_registered_organism(alias, lo.organism_id)
+    if writing:
+        lock_remit(alias, lo)
+        initial = head(anchor, alias)
+        require(initial)
+        _draft_snapshot.rows(models.Circle.objects.using(alias)).get(pk=initial.owner_id)
+        _draft_snapshot.rows(models.Curriculum.objects.using(alias)).get(pk=anchor.pk)
+        _draft_snapshot.rows(models.CoursePlacement.objects.using(alias)).get(pk=placement.pk)
     revision = head(anchor, alias)
     if not revision or not revision.entries.using(alias).filter(placement=placement).exists():
         from src.intevia.services.education_course_service import EducationCourseNotFound
         raise EducationCourseNotFound("course not found")
-    proof = qualify(alias, lo, actor, revision.owner)
-    return lo, revision.owner, proof
+    if writing:
+        require(revision.pk == initial.pk)
+        proof = qualify(alias, lo, actor, revision.owner)
+    else:
+        proof = participation(alias, lo, actor, revision.owner, database_now(alias))
+    return lo, revision.owner, proof, writing
 
 
 def checked_result(alias, actor, placed, result):
     if placed is not None:
-        lo, circle, proof = placed
-        require(qualify(alias, lo, actor, circle) == proof)
+        lo, circle, proof, writing = placed
+        fresh = (qualify(alias, lo, actor, circle) if writing else
+                 participation(alias, lo, actor, circle, database_now(alias)))
+        require(fresh == proof)
     return result
 
 

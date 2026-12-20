@@ -3,6 +3,7 @@
 from django import forms
 from django.urls import reverse
 
+from src.intevia.services import education_delivery_mode as mode
 from core.text_editor_field import TextEditorField
 from src.intevia.services.text_display import editor_link_decisions
 
@@ -43,13 +44,17 @@ def definition(edit, educators):
         description=words("About this course", "Describe the course.", "Describe what people will do. Use up to 4,096 characters.", 4096, True),
         objectives=words("Learning objectives", "Enter a learning objective.", "What should people be able to do afterwards? Use up to 4,096 characters.", 4096, True),
         audience=words("Who it’s for (optional)", help="Describe who would benefit.", rich=True),
-        educator=choice("Educator (optional)", [("", "No educator chosen"), *educators], required=False),
+        delivery_mode=choice("How will people learn?", [("", "Decide later"), *mode.LABELS.items()],
+                             required=False),
+        educator=forms.ChoiceField(label="Educator for an Educator-led Course",
+                                   choices=[("", "No educator chosen"), *educators], required=False,
+                                   error_messages={"invalid_choice": mode.CHOOSE}),
         reason=words("Reason for this change", "Give a reason for this change.",
                      "What changed and why? Use up to 255 characters." if edit else "Why are you adding this course?",
                      255 if edit else None))
 
 
-def session(names, prior):
+def session(names, prior, *, writer=None):
     fields = dict(
         title=words("Session title", "Enter a session title.", "Use a short name learners will recognise."),
         objective=words("Learning objective", "Enter a learning objective.", "What will the learner be able to do?", rich=True),
@@ -61,7 +66,9 @@ def session(names, prior):
         authors=forms.MultipleChoiceField(label="Authors", choices=names, widget=forms.CheckboxSelectMultiple,
             help_text="Include everyone whose work is in this version.", error_messages={"required": "Choose at least one author."}))
     for key, name in prior.items():
-        fields["drop_" + key] = forms.BooleanField(required=False, label=f"None of {name}’s work remains in this version")
+        label = ("None of your work remains in this version" if key == writer
+                 else f"None of {name}’s work remains in this version")
+        fields["drop_" + key] = forms.BooleanField(required=False, label=label)
         fields["why_" + key] = words("What changed?", help="Describe what replaced or removed their contribution.")
     fields["reason"] = words("Reason for saving", "Give a reason for saving this version.", "For a correction, say what you changed and why.")
     return fields
@@ -80,6 +87,11 @@ class Task(forms.Form):
 
     def clean(self):
         data = super().clean()
+        if "delivery_mode" in self.fields and data.get("educator"):
+            if data.get("delivery_mode") == mode.SELF:
+                self.add_error("educator", mode.REMOVE)
+            elif not data.get("delivery_mode"):
+                self.add_error("delivery_mode", mode.MODE)
         for key, field in self.fields.items():
             value = data.get(key)
             if isinstance(value, str) and field.required and not value.strip():

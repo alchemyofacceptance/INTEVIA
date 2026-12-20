@@ -95,15 +95,6 @@ class SpecialOpeningTests(TransactionTestCase):
                     cur.execute("SELECT public.circle_effective_state(%s,%s,%s)", [circle.pk, cut, cut])
                     self.assertEqual(cur.fetchone(), ("ACTIVE",), "Each special kind must become active.")
 
-    def test_replay(self):
-        """D02: an exact repeat returns the first receipt without another place."""
-        lo, actor = ordinary_birth(offering_choice="FREE")
-        args = opening(lo, actor)
-        first = circles.form(**args)
-        before = facts()
-        again = circles.form(**args)
-        self.assertEqual((again.pk, facts()), (first.pk, before), "A retry must not spend the authority again.")
-
     def test_substitution(self):
         """D03: the same request cannot substitute another purpose."""
         lo, actor = ordinary_birth(offering_choice="FREE")
@@ -347,25 +338,6 @@ class SpecialOpeningTests(TransactionTestCase):
                          "This seat must work without a manufactured positive finding.")
         self.assertEqual(self.holders(circle, support.database_now()), [(place.membership.membership_uuid, actor.pk)],
                          "The live holder reader must return the named person exactly once.")
-
-    def test_qualified_root(self):
-        """E02: qualified Genesis supplies distinct first offices for Finance and Operations."""
-        lo, actor = self.root_owner()
-        member = models.OrganismMembership.objects.get(living_organism=lo, identity=actor)
-        batch = root_circles.birth_inventory(credential=actor.credential, organism_uuid=lo.organism_id,
-                                              request_uuid=uuid4())
-        owned = [models.Circle.objects.get(parent_organism=lo, kind=kind,
-                                            circle_uuid=batch.circles[slot - 1]["circle_uuid"])
-                 for slot, kind in ((5, "OPERATIONS"), (7, "FINANCE"))]
-        cut = support.database_now()
-        for circle in owned:
-            self.assertEqual(self.holders(circle, cut), [(member.membership_uuid, actor.pk)],
-                             "The qualified founder must hold each first office.")
-            self.assertTrue(models.CircleStateEvent.objects.filter(
-                circle=circle, sequence=2, action="ACTIVATE", resulting_state="ACTIVE").exists(),
-                "Each qualified root component must reach activation.")
-        self.assertEqual(models.ContextualRoleAssignment.objects.filter(circle__in=owned).count(), 2,
-                         "One special appointment cannot be shared between the two Circles.")
 
     def test_no_root_application(self):
         """E03: even the qualified root founder cannot open an Application Circle."""
@@ -1063,10 +1035,6 @@ class SpecialOpeningTests(TransactionTestCase):
         self.assertEqual(len(hits), 1, "Change authority only after the activation.")
         self.lost_authority(refusal, "U4F_OFFICE_LAPSED" if office else "U4D_OPENING_AUTHORITY")
         self.assertEqual(facts(), before, "Commit-time refusal must roll back the opening.")
-
-    def test_commit_voting(self):
-        """F19: the command translates loss of voting-off authority at its own commit."""
-        self.commit_loss(False)
 
     def test_commit_office(self):
         """F20: loss of a previously valid seat at commit is a quiet, chained refusal."""

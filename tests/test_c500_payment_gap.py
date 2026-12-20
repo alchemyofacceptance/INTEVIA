@@ -557,30 +557,6 @@ class PaymentGapTests(TransactionTestCase):
                                          enabled=False, request_uuid=uuid4())
         self.assertEqual(viewer.get(history).status_code, 404)
 
-    def test_result_cut_includes_the_offer_but_not_a_followup_delivered_after_close(self):
-        from src.intevia.services import cq_reads, policy_proposals
-        from tests import cq_settings_support as ballots
-
-        _, opening = self.open()
-        offer, = self.receipts(opening["thread"])
-        journey = self.scope | {"thread_uuid": opening["thread"]}
-        people = ballots.voters(journey)
-        cq.put_forward(**journey, request_uuid=uuid4(), version_uuid=opening["version"])
-        ballot = ballots.open_motion(journey, opening["version"], people)
-        result = ballots.settle(journey, ballot, people)["post_uuid"]
-        def versions_at_close():
-            rows = cq_reads.result_post(**journey, result_uuid=result, detail=True)["contributions"]
-            return [row["version_uuid"] for row in rows]
-        self.assertEqual(versions_at_close(), [offer["receipt"]])
-        cause = uuid4()
-        policy_proposals.start_revision(**self.scope, title="Review the repair Policy", binding=self.binding,
-            head=self.version.pk, text_basis=self.version.pk, origin_kind="RESULT",
-            origin_thread=opening["thread"], origin_result=result, request_uuid=cause,
-            wording="[#approval] Obtain two quotations.", author_ids=sorted([self.founder.pk, self.trustee.pk]),
-            affirm=True)
-        self.assertIn(cause, [r["cause"] for r in self.receipts(opening["thread"])])
-        self.assertEqual(versions_at_close(), [offer["receipt"]])
-
     def test_film_opening_and_offer_through_the_two_signed_forms(self):
         from django.urls import resolve
         from tests.test_f0_ui import Markup

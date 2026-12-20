@@ -254,9 +254,9 @@ export async function mountTextEditor(root) {
             return;
         }
         const announce = (message, code) => say(message, code, code !== engine.editorRefusalCodes.replaceFormatting);
-        const settings = {links, announce, maxLength: field.maxLength >= 0 ? field.maxLength : Infinity};
-        commands = engine.editorActions(settings);
         const labels = [...field.labels];
+        const settings = engine.editorFieldSettings(field, links, announce, () => lastNotice);
+        commands = engine.editorActions(settings);
         const attributes = {class: "document-text submission-text text-editor-input", role: "textbox", "aria-multiline": "true", "aria-keyshortcuts": "Alt+F10"};
         for (const name of ["aria-label", "aria-labelledby", "aria-describedby", "aria-invalid", "aria-errormessage", "lang", "dir"]) {
             if (field.hasAttribute(name)) attributes[name] = field.getAttribute(name);
@@ -285,6 +285,7 @@ export async function mountTextEditor(root) {
                 if (changed) {
                     lastSource = engine.writeEditorDocument(next.doc, links);
                     field.value = lastSource;
+                    settings.accepted();
                     field.dispatchEvent(new CustomEvent("intevia:edit", {bubbles:true}));
                 }
                 if (committed) { refresh(); dialogs.refresh(); }

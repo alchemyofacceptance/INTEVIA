@@ -10,7 +10,7 @@ from core import models
 from src.intevia.services.clock import database_now
 from src.intevia.services.education_circle_authority import CourseRefused, Scope, lock_scope, qualify, require
 from src.intevia.services.education_curriculum_commands import (
-    _anchor, _entries, _intent, _owned, _place, _prior, _revision, _tip,
+    _anchor, _digest, _entries, _intent, _owned, _place, _prior, _revision, _tip,
 )
 
 
@@ -48,7 +48,7 @@ def _locked(scope, target):
     proof = qualify("default", lo, actor, circle)
     anchor = _anchor(lo, target.curriculum)
     current = _owned(anchor, circle)
-    placement = models.CoursePlacement.objects.filter(
+    placement = models.CoursePlacement.objects.select_for_update(of=("self",)).filter(
         course__course_id=target.course, introduced_in__curriculum=anchor).first()
     require(placement)
     root = models.Course.objects.select_for_update().get(pk=placement.course_id)
@@ -85,7 +85,7 @@ def prepare_deletion(*, scope, target):
     _, digest = _binding(scope, target)
     lo, actor, circle, proof, current, placement, root = _locked(scope, target)
     _eligible(current, placement, root, target)
-    token = _signer().sign(digest)
+    token = _signer().sign(_digest([digest, proof]))
     require(qualify("default", lo, actor, circle) == proof)
     return token
 
@@ -97,11 +97,11 @@ def confirm_deletion(*, scope, target, confirmation, confirmed, csrf_checked):
     require(confirmed is True and csrf_checked is True and type(confirmation) is str,
             "Confirm this deletion.")
     key, digest = _binding(scope, target)
+    lo, actor, circle, proof, current, placement, root = _locked(scope, target)
     try:
-        require(_signer().unsign(confirmation) == digest, "Confirm the exact draft again.")
+        require(_signer().unsign(confirmation) == _digest([digest, proof]), "Confirm the exact draft again.")
     except BadSignature as exc:
         raise CourseRefused("Confirm the exact draft again.") from exc
-    lo, actor, circle, proof, current, placement, root = _locked(scope, target)
     prior = models.CourseVersionDisposition.objects.filter(actor=actor, erasure_key=key).first()
     if prior:
         require(prior.erasure_digest == digest and prior.kind == "ERASE"

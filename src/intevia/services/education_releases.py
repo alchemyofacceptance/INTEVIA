@@ -8,6 +8,8 @@ from uuid import UUID, uuid4
 from django.db import connections, transaction
 
 from core import models
+from .clock import database_now
+from .education_grant import placed_write
 from src.intevia.services.education_sessions import normal_uuid, record_session
 
 
@@ -112,6 +114,7 @@ def _declared_items(alias, placement_id, previous, readings, declarer, reference
     return payload
 
 
+@placed_write(ReleaseConflict)
 def _store_collection(*, placement_id, readings, previous, actor_id, enterer_id, authority,
                       reason, request, clock, composer_id=None, alias="default", declarer=None):
     previous = normal_uuid(previous, ReleaseConflict, optional=True)
@@ -149,6 +152,7 @@ def _store_collection(*, placement_id, readings, previous, actor_id, enterer_id,
 
 
 @transaction.atomic
+@placed_write(ReleaseConflict)
 def _store_clearance(*, previous, document, declarer, circle, placement_id, actor_id, enterer_id,
                      composer_id, authority, reason, request, clock):
     placement = _lock_course("default", placement_id)
@@ -204,8 +208,41 @@ def _pin_session(save, session, fields, clock, alias):
     return history.get(reference=receipt.reference)
 
 
+def _release_readings(alias, actor, definition, detail, revision, saves):
+    from .education_sessions import SessionSource
+    from .education_session_commands import _check_readings
+    from .education_circle_authority import require
+
+    # The Library reader has one authority database. Never mix aliases.
+    require(alias == "default")
+    readings = tuple(revision.items.using(alias).values_list("document_id", "level", "session__session_uuid"))
+    require(len(readings) == revision.size)
+    texts = [definition.course_description, definition.course_learning_objectives, detail.audience]
+    included = set()
+    for save in saves:
+        require(hasattr(save, "body") and (save.body.evidence_expected or "").strip(),
+                "Check the Session text and evidence.")
+        require(save.source_release is None and not save.permission_reference, "Check the source permission.")
+        require(save.credits.filter(survives=True).exists(), "Check the Session authors.")
+        included.add(save.session.session_uuid)
+        texts.extend(getattr(save.body, name) for name in SessionSource.__dataclass_fields__)
+    require(all(session is None or session in included for _, _, session in readings),
+            "A reading names a Session outside the proposed Release.")
+    _check_readings(revision.placement.introduced_in.curriculum.organisation, actor.credential, readings, texts)
+
+
+def _seal_authority(authority, context):
+    from .education_curriculum_commands import _digest
+
+    # The receipt and any new Session pins share this historical evidence.
+    # Readers can verify the bundle without consulting today's office or grant.
+    return f"{authority}:delivery:{_digest(context)}"
+
+
+@placed_write(ReleaseConflict)
 def seal_release(*, placement_id, definition_id, collection, versions, previous,
-                 actor_id, enterer_id, authority, reason, request, clock, composer_id=None, alias="default"):
+                 actor_id, enterer_id, authority, reason, request, clock, composer_id=None, alias="default",
+                 reviewed_places=None, reviewed_context=None):
     previous = normal_uuid(previous, ReleaseConflict, optional=True)
     request = normal_uuid(request, ReleaseConflict)
     collection = normal_uuid(collection, ReleaseConflict)
@@ -214,12 +251,37 @@ def seal_release(*, placement_id, definition_id, collection, versions, previous,
         raise ReleaseConflict("Choose at least one distinct Session Version.")
     with transaction.atomic(using=alias):
         placement = _lock_course(alias, placement_id)
+        from .education_circle_authority import head, require
+        from .education_delivery_mode import release_context
+
+        actor = models.Identity.objects.using(alias).get(pk=actor_id)
+        detail = models.CourseVersionDetail.objects.using(alias).filter(
+            version_id=definition_id, version__course_id=placement.course_id, placement=placement,
+        ).first()
+        if detail is None:
+            raise ReleaseConflict("Wrong Course version.")
+        context = release_context(alias, placement, actor, detail)
+        if reviewed_context is not None:
+            require(context == reviewed_context, "Review the exact change again.")
         prior, fields = _begin(
             models.CourseRelease, alias, (definition_id, collection, versions), previous,
-            len(versions), placement, actor_id, enterer_id, composer_id, authority, reason, request,
+            len(versions), placement, actor_id, enterer_id, composer_id,
+            _seal_authority(authority, context), reason, request,
         )
         if prior:
             return prior
+        # Rebuild the same count for a direct call. Never admit a warning
+        # silently through storage. An exact prior receipt took no new place.
+        from .education_authority import project_locked
+
+        anchor = placement.introduced_in.curriculum
+        current = head(anchor, alias)
+        require(current)
+        places = project_locked(anchor.organisation, actor, current.owner, anchor,
+                                placement.course.course_id, "RELEASE", database_now(alias), alias=alias)
+        require(not places.refusal, places.refusal)
+        if places.warning or reviewed_places is not None:
+            require(places == reviewed_places, "Check the Course places and confirm again.")
         # The Course lock also serialises new Collection revisions while we lock the head.
         revision = models.CourseCollectionRevision.objects.using(alias).select_for_update().filter(
             placement=placement,
@@ -244,10 +306,7 @@ def seal_release(*, placement_id, definition_id, collection, versions, previous,
         protection = decisions.filter(version=definition).first()
         if protection is not None and protection.kind != "RETAIN":
             raise ReleaseConflict("Course version erased.")
-        detail = models.CourseVersionDetail.objects.using(alias).filter(
-            version=definition, placement=placement,
-        ).first()
-        if detail is None or (protection and protection.detail_fingerprint != detail.payload_fingerprint):
+        if protection and protection.detail_fingerprint != detail.payload_fingerprint:
             raise ReleaseConflict("Missing or inconsistent Course detail.")
         if protection is None:
             protection = decisions.create(version=definition, kind="RETAIN", actor_id=actor_id,
@@ -256,8 +315,10 @@ def seal_release(*, placement_id, definition_id, collection, versions, previous,
         for save in locked:
             pin = _pin_session(save, sessions[save.session_id], fields, clock, alias)
             bindings[save.reference] = (save, pin)
+        _release_readings(alias, actor, definition, detail, revision, locked)
         release = models.CourseRelease.objects.using(alias).create(
-            **fields, definition=definition, retention=protection, collection=revision, occurred_at=clock(),
+            **fields, definition=definition, retention=protection, collection=revision,
+            delivery_grant=context[0], occurred_at=clock(),
         )
         items = []
         for position, key in enumerate(versions, 1):
@@ -265,4 +326,5 @@ def seal_release(*, placement_id, definition_id, collection, versions, previous,
             items.append(models.CourseReleaseItem(release=release, position=position, session_id=save.session_id,
                                                   version=save, retention=pin))
         models.CourseReleaseItem.objects.using(alias).bulk_create(items)
+        require(release_context(alias, placement, actor, detail) == context, "Review the exact change again.")
         return _receipt(release)

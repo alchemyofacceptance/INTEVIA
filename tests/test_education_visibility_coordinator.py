@@ -45,6 +45,7 @@ class CoordinatorTests(TransactionTestCase):
         self.lo, self.actor = fixtures.ordinary_birth(offering_choice=offering)
         self.general = dict(credential=self.actor.credential, organism_uuid=self.lo.organism_id)
         self.owner = curriculum.circle(self.lo, self.actor)
+        self.teaching = curriculum.grant(self.lo, self.actor, self.owner)
         self.local = self.general | {"circle_uuid": self.owner.circle_uuid}
 
     def decide(self, choice, previous, **changes):

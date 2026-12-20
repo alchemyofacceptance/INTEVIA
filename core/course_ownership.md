@@ -6,26 +6,24 @@ In INTEVIA, a course belongs to a Circle, not to the person who writes it. This 
 
 The people who write a course are its **authors**. Every saved version records who wrote it, and that record never changes.
 
-The Circle that holds the course is its **owner**. The owning Circle decides what happens to the course: who may change it, when it is released, and when it is scheduled. Members of that Circle act for it.
+The Circle that holds a course is its **owner**. Its members can work on drafts while the Circle has permission to deliver courses and has a Coordinator.
 
 You can be an author without being able to change a course later. If you leave the owning Circle, your name stays on the versions you wrote, but you can no longer edit the course.
 
 ## One curriculum and its Circle
 
-Courses sit in a **curriculum**, an ordered list of courses. An organisation on the free subscription tier has one curriculum.
+A **curriculum** is an ordered list of courses. Each Circle with permission to deliver courses manages one curriculum. The first course saved by that Circle starts its list.
 
-The first Circle in your organisation to save a course, even as a draft, owns that curriculum. Every course in it belongs to that Circle. Opening the form, previewing or cancelling does not claim anything; only a successful save does.
-
-If two Circles save their first course at the same moment, the first save to finish wins. The other Circle keeps its unsaved work on the form and sees its choices.
+Your organisation decides who can teach before anyone saves a course. The free plan covers one teaching Circle. If your organisation returns to the free plan, it may need to confirm which Circle and curriculum to keep using. The other lists keep their history.
 
 ## Why another Circle cannot change these courses
 
-Only members of the owning Circle can change its courses. This holds even when another Circle has the same Coordinator. Holding an office in the organisation does not by itself let you edit a Circle's courses; being a member of the owning Circle does.
+Only members of the authorised owning Circle can work on its courses. Holding an office in the organisation alone does not give you that permission.
 
 ## If your Circle wants to offer a course
 
 - **Ask the owning Circle** to offer the course in its curriculum. This keeps everything in one place and costs nothing.
-- **Start a second curriculum for your Circle.** This is a subscriber feature. During Beta, organisations with complimentary access can start one directly; you will be told what changes when Beta ends.
+- **Ask your organisation for permission to teach.** A subscription or complimentary Beta access allows your organisation to authorise more than one Circle.
 
 ## Who can see a course
 
@@ -35,11 +33,11 @@ Nobody outside the owning Circle sees a course until it is scheduled. Drafts alw
 
 The courses and their history are kept. Nobody can change them until another Circle takes them on.
 
-The authority that changes your organisation's settings can hand the curriculum to another Circle. Where the Organisation Coordinator decides settings, they decide; where settings are decided by vote, it takes a vote. The decision is recorded with its reason.
+The authority that changes your organisation's settings can hand the curriculum to an authorised Circle without a curriculum of its own. Where the Organisation Coordinator decides settings, they record the decision. Where settings need a vote, the vote must approve the transfer. The decision is recorded with its reason.
 
 ## If your Circle has no Coordinator
 
-A Circle that still has members but no Coordinator cannot change its courses. Everyone who could read them can still read them, and nothing is lost. Once the Circle chooses a Coordinator, its members can change its courses again.
+A Circle that still has members but no Coordinator cannot change its courses. Everyone who could read them can still read them, and nothing is lost. Once the Circle chooses a Coordinator, its members can resume work if the Circle still has permission to teach.
 
 This is not the same as the Circle closing. The courses stay with the Circle, and no other Circle takes them on.
 

@@ -284,9 +284,18 @@ export function editorDialogs({root, view, form, config, engine, commands, links
         library.value = [...library.options].some(option => option.value === value) ? value : "";
         results.replaceChildren();
         for (const row of data.rows) {
-            results.add(new Option([row.title, row.organisation, row.author_credit, row.published_date].join(" · "), row.address));
+            const option = document.createElement("button");
+            option.type = "button";
+            option.setAttribute("role", "radio");
+            option.setAttribute("aria-checked", "false");
+            option.tabIndex = results.childElementCount ? -1 : 0;
+            const title = document.createElement("strong");
+            title.textContent = row.title;
+            const detail = document.createElement("span");
+            detail.textContent = [row.organisation, row.author_credit, row.published_date].filter(Boolean).join(" · ");
+            option.append(title, detail);
+            results.append(option);
         }
-        results.selectedIndex = -1;
         el("latest").hidden = true;
         el("glossary").hidden = !data.glossary;
         el("glossary").setAttribute("aria-pressed", "false");
@@ -313,6 +322,11 @@ export function editorDialogs({root, view, form, config, engine, commands, links
         interrupt();
         clearConfirmation();
         selected = row;
+        const index = page?.rows?.indexOf(row) ?? -1;
+        Array.from(results.children).forEach((option, i) => {
+            option.setAttribute("aria-checked", String(i === index));
+            option.tabIndex = i === Math.max(index, 0) ? 0 : -1;
+        });
         if (!labelEdited) label.value = row?.title || "";
         el("latest").hidden = !row || row === page?.glossary;
         el("glossary").setAttribute("aria-pressed", String(!!row && row === page?.glossary));
@@ -379,7 +393,7 @@ export function editorDialogs({root, view, form, config, engine, commands, links
 
     function insert(checkOnly = false, confirmed = false) {
         const website = branch === "website";
-        if (!website && !selected) { refuse("Choose a Library document or the Glossary."); results.focus(); return; }
+        if (!website && !selected) { refuse("Choose a Library document or the Glossary."); (results.firstElementChild || el("query")).focus(); return; }
         if (website) {
             let url;
             try { url = new URL(address.value); } catch { /* The field keeps the entered address. */ }
@@ -448,8 +462,23 @@ export function editorDialogs({root, view, form, config, engine, commands, links
     click("prev", () => search(page.page - 1));
     click("next", () => search(page.page + 1));
     click("retry", () => retry?.());
-    click("glossary", () => { results.selectedIndex = -1; choose(page.glossary); });
-    on(results, "change", () => choose(page.rows[results.selectedIndex]));
+    click("glossary", () => choose(page.glossary));
+    on(results, "click", event => {
+        const index = Array.from(results.children).indexOf(event.target.closest("button"));
+        if (index >= 0) choose(page.rows[index]);
+    });
+    on(results, "keydown", event => {
+        const index = Array.from(results.children).indexOf(event.target);
+        const count = results.childElementCount;
+        if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+        const next = {ArrowDown: (index + 1) % count, ArrowUp: (index + count - 1) % count,
+            ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count,
+            Home: 0, End: count - 1}[event.key];
+        if (!Number.isInteger(next)) return;
+        event.preventDefault();
+        choose(page.rows[next]);
+        results.children[next].focus();
+    });
     on(el("library"), "change", () => search());
     on(el("query"), "input", () => { interrupt(); clearList(); clearConfirmation(); report("Choose Search to update the list."); });
     for (const field of [label, address]) on(field, "input", () => {

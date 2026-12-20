@@ -2,13 +2,14 @@
 
 from uuid import UUID, uuid4
 
+from django.db import transaction
 from django.urls import reverse
 
 from core import education_access as access, education_display as display, education_forms as f, models as m
 from core.education_pages import address, ERRORS
 from src.intevia.services import cq, education_circle_authority as auth, education_curriculum_commands as cmd
 from src.intevia.services import education_draft_deletion as deletion, education_draft_reads as drafts
-from src.intevia.services import education_succession_reads as succession
+from src.intevia.services import education_succession_reads as succession, education_delivery_mode as mode
 from src.intevia.services.clock import database_now
 from src.intevia.services.education_circle_authority import require, CourseRefused
 from src.intevia.services.organism_entitlement_service import entitlement_effective
@@ -31,18 +32,39 @@ def can_begin(p, group):
           circle.pk, member.pk, cut, cut])[0]["ok"]
 
 
+def _vacancy_flag(p, group):
+    return "education.vacancy." + str(p.actor.identity_id) + "." + str(group.owner)
+
+
+def _remember_vacancy(p, group):
+    if p.request.method == "GET":
+        # A late refusal rolls back the page transaction and discards the callback.
+        def remember():
+            p.request.session[_vacancy_flag(p, group)] = True
+
+        transaction.on_commit(remember)
+
+
+def _vacancy_link(p, group):
+    if can_begin(p, group):
+        return True, ("Choose a Coordinator", address(p.org, "reseat", circle=group.owner))
+    return False, ("Contact the Organisation Coordinator", address(p.org, "contact"))
+
+
 def vacancy(p, group, one=False):
-    flag = "education.vacancy." + str(p.actor.identity_id) + "." + str(group.owner)
+    flag = _vacancy_flag(p, group)
     if group.has_coordinator:
+        if not group.grant:
+            if one or p.circle == str(group.owner) or group.curricula:
+                p.notice("Course changes are paused", group.owner_name, group.paused, tone="error")
+            return
         if p.request.method == "GET" and p.request.session.pop(flag, False):
             scope = p.owners[str(group.owner)][0]
             lo, actor, circle = auth.lock_scope(scope)
             auth.qualify("default", lo, actor, circle)
             p.notice("The Circle has a Coordinator again", "You can manage these courses.", tone="success")
         return
-    eligible = can_begin(p, group)
-    if p.request.method == "GET":
-        p.request.session[flag] = True
+    eligible, (label, url) = _vacancy_link(p, group)
     p.notice("No one can currently manage " + ("this course" if one else "these courses"),
              f"{group.owner_name} has no Coordinator.",
              "You can still read these courses, but changes are paused.",
@@ -52,10 +74,8 @@ def vacancy(p, group, one=False):
              "Your Organisation Coordinator can help with the process.", tone="error")
     p.card("Coordinator", "Vacant", reverse("circle_page", args=[p.org, group.owner]), detail=group.owner_name)
     p.context["section"] = "H7"
-    if eligible:
-        p.button("Choose a Coordinator", address(p.org, "reseat", circle=group.owner))
-    else:
-        p.button("Contact the Organisation Coordinator", address(p.org, "contact"))
+    p.button(label, url)
+    _remember_vacancy(p, group)
 
 
 def reseat(p):
@@ -77,15 +97,52 @@ def guide(p):
     return p.page(title.lstrip("# "), lead.strip())
 
 
+def _pauses(p, choices, writers, managing):
+    # Decide over the full filtered set before pagination. A Circle without
+    # a curriculum can still be a working route to a first save.
+    paused = {}
+    for key, (_, group) in choices.items():
+        if key in writers:
+            vacancy(p, group)
+        elif not group.has_coordinator and (group.curricula or not writers):
+            # With no working route, a vacancy also blocks the first curriculum.
+            paused[key] = f"{group.owner_name} has no Coordinator."
+        elif group.has_coordinator and group.curricula:
+            paused[key] = f"{group.owner_name} · {group.paused}"
+    if not paused:
+        return {}
+    if writers:
+        return paused if managing else {}
+    p.notice("No one can currently manage these courses",
+             *paused.values(),
+             "You can still read these courses, but changes are paused.",
+             "Courses already running carry on.", tone="error")
+    shown = set()
+    for key in paused:
+        group = choices[key][1]
+        if group.has_coordinator:
+            continue
+        _, link = _vacancy_link(p, group)
+        _remember_vacancy(p, group)
+        if link not in shown:
+            p.context["section"] = "H7"
+            label, url = link
+            if len(paused) > 1 and url != address(p.org, "contact"):
+                label += " · " + choices[key][1].owner_name
+            p.button(label, url)
+            shown.add(link)
+    return {}
+
+
 def courses(p):
     managing = p.task == "manage"
     require(not p.course and not p.group)
     choices = {k: v for k, v in p.owners.items() if not p.circle or k == p.circle}
-    writers = [k for k, (_, group) in choices.items() if group.has_coordinator]
+    writers = [k for k, (_, group) in choices.items() if group.grant]
     groups = [(k, *v) for k, v in p.groups.items() if not p.circle or v[0] == p.circle]
+    paused = _pauses(p, choices, writers, managing)
     for key, (_, group) in choices.items():
-        vacancy(p, group)
-        if managing and group.has_coordinator:
+        if managing and group.has_coordinator and (group.grant or group.curricula):
             p.button("Course visibility · " + group.owner_name, address(p.org, "visibility", circle=key))
     for group, circle, working, rows in groups:
         loc = dict(circle=circle, group=group)
@@ -99,7 +156,9 @@ def courses(p):
                            ("Add a course", address(p.org, "add", **loc))]
                 if len(rows) > 1:
                     buttons.append(("Change order", address(p.org, "order", origin="manage", filter=p.circle, from_page=p.q.get("page"), from_size=p.q.get("size"), **loc)))
-            p.card(working.name, working.description, detail=owner, links=buttons, focus=group)
+            line = paused.get(circle, "")
+            p.card(working.name, working.description, detail=owner, links=buttons, focus=group,
+                   pause=line + " You can still read these courses." if line else "")
         else:
             for key, (name, _, latest) in rows.items():
                 group_name = working.name if working and len(groups) > 1 else ""
@@ -117,16 +176,25 @@ def courses(p):
     if managing:
         require(choices or settings_access(p))
         for key in writers:
-            if p.free:
-                p.button("Start a curriculum for " + choices[key][1].owner_name, address(p.org, "start", circle=key))
+            if not choices[key][1].curricula:
+                p.button("Add a course for " + choices[key][1].owner_name, address(p.org, "add", circle=key))
         p.button("Education options", address(p.org, "options"))
         from core.education_contacts import may_measure
         if may_measure(p):
             p.button("Education use", address(p.org, "usage"))
         p.paginate(label="curricula")
+        # Only the displayed slice can tell the reader about a local vacancy.
+        for card in p.context["cards"]:
+            if card.get("pause"):
+                owner_key = p.groups[card["focus"]][0]
+                owner_group = choices[owner_key][1]
+                if not owner_group.has_coordinator:
+                    _, link = _vacancy_link(p, owner_group)
+                    card["links"].append(link)
+                    _remember_vacancy(p, owner_group)
         return p.page("Manage courses", "A curriculum is an ordered list of courses. Each belongs to one Circle.")
     if not p.context["cards"]:
-        if writers and not p.free:
+        if writers:
             p.card("No courses yet", "Save a first draft to get started.")
         else:
             p.card("No courses to show here", "Courses you can read will appear here.")
@@ -147,7 +215,7 @@ def courses(p):
 
 def choose(p):
     for key, (_, group) in p.owners.items():
-        if group.has_coordinator:
+        if group.grant:
             p.card(group.owner_name, p.name, reverse("circle_page", args=[p.org, key]),
                    tick=address(p.org, "add", circle=key))
     p.paginate(label="Circles")
@@ -155,93 +223,45 @@ def choose(p):
 
 
 def trial(p):
-    from src.intevia.services.organism_entitlement_service import entitlement_summary
-    now = database_now()
-    source = entitlement_summary(p.org, at=now)["source"]
-    records = m.OrganismEntitlement.objects.filter(living_organism=p.lo, effective_at__lte=now,
-                                                  source="PAID", capabilities__contains=["COURSE_MEMBER_VISIBILITY"])
-    if entitlement_effective(p.org, "COURSE_MEMBER_VISIBILITY", at=now):
-        if source == "COMPLIMENTARY":
-            return "Your organisation has complimentary subscriber access during Beta. When it ends, you’ll need a subscription to start another curriculum."
-        if source == "PAID":
-            return "Your subscription includes additional curricula."
-    return ("Your existing courses continue. Renew to add another curriculum. " if source == "PLATFORM_RULE" and records.exists() else "") + (
-        "We’re testing the free allowance during Beta. You can start another curriculum now. "
-        "After the trial you’ll need a subscription to start another one.")
+    from src.intevia.services.education_authority import _read
+    tier = _read(p.lo, database_now())["package"]["tier"]
+    if tier == "BETA":
+        return "During Beta your organisation can authorise more than one teaching Circle."
+    if tier in ("SUBSCRIBER", "ROOT"):
+        return "Your organisation can authorise more than one teaching Circle."
+    return "The free plan covers one teaching Circle. Open Organisation settings to review your subscription."
 
 
 def options(p):
     p.card("Education options", trial(p))
-    if p.free:
-        for key, (_, group) in p.owners.items():
-            if group.has_coordinator:
-                p.button("Start a curriculum for " + group.owner_name, address(p.org, "start", circle=key))
-    return p.page("Education options", "One curriculum is included on the free tier. Additional curricula and showing released courses to all members are subscriber features.",
+    return p.page("Education options", "Each authorised Circle has one curriculum. Save its first course to create it.",
                   help="Showing courses to members does not show drafts.")
 
 
-def handback(p, work, receipt=None):
-    """Send a fresh course form to its own endpoint. Keep text out of URLs and storage."""
-    group = receipt.curriculum if receipt else None
-    action = address(p.org, "add", circle=p.circle, group=group)
-    p.data, p.action = None, ""
-    p.binding[-1] = action
-    p.state = dict(request=str(uuid4()), new=str(uuid4()), destination=str(group) if group else None,
-                   expected=receipt.revision if receipt else None)
-    for key in ("cards", "actions", "notices"):
-        p.context[key] = []
-    names = list(access.member_names(p.lo, p.actor))
-    if work["educator"] not in dict(names):
-        work["educator"] = ""
-    p.context.update(form_action=action, educator_label=dict(names).get(work["educator"]))
-    p.card("Owning Circle", p.provider)
-    if receipt:
-        p.notice("Curriculum saved", "You can now add a course.", tone="success")
-    else:
-        p.context.update(carry=True, section="H4")
-    p.form(f.definition(False, names), "Save course" if receipt else None, preview=bool(receipt), **work)
-    return p.page("Add a course")
-
-
 def curriculum(p):
-    start = p.task == "start" or "unsent" in p.state
-    if "unsent" in p.state:
-        if p.action == "restore":
-            return handback(p, p.state["unsent"])
-        p.context["resume"] = True
-    require(p.free if start else p.working)
-    if start:
-        current_free = next((w.name for owner, w, _ in p.groups.values()
-                             if w and owner == p.free and m.Curriculum.objects.filter(
-                                curriculum_uuid=w.curriculum, free_slot=True).exists()), None)
-        p.card("Existing curriculum", current_free or "An existing curriculum is managed by another Circle.",
-               detail=trial(p))
-    previous = {} if start else dict(name=p.working.name, description=p.working.description)
-    expected = p.state.setdefault("expected", None if start else p.working.revision)
+    if p.task == "start":
+        require(p.data is None)
+        p.button("Add a course", address(p.org, "add", circle=p.circle))
+        return p.page("Your curriculum", "Your Circle’s first saved course starts its curriculum.")
+    require(p.working)
+    previous = dict(name=p.working.name, description=p.working.description)
+    expected = p.state.setdefault("expected", p.working.revision)
     p.card("Owning Circle", p.provider)
-    values = p.form(f.curriculum(start), "Start curriculum" if start else "Save changes", preview=True, **previous)
+    values = p.form(f.curriculum(False), "Save changes", preview=True, **previous)
     if values:
         if p.action == "preview":
             p.card("Preview of " + values["name"], values["description"])
-            if not start:
-                for title, _, _ in p.rows.values():
-                    p.card(title)
+            for title, _, _ in p.rows.values():
+                p.card(title)
         elif p.action == "save":
-            if not start and expected != p.working.revision:
+            if expected != p.working.revision:
                 p.card("Current version", previous["name"], detail=previous["description"])
                 p.card("Your changes", values["name"], detail=values["description"])
                 p.state.update(expected=p.working.revision, request=str(uuid4()))
                 return p.page("Compare versions", error=ERRORS[4], reapply=True, save=None)
-            args = dict(scope=p.scope, request=p.ref, **values)
-            if start:
-                receipt = cmd.start_curriculum(**args)
-                if "unsent" in p.state:
-                    return handback(p, p.state["unsent"], receipt)
-            else:
-                cmd.revise_curriculum(**args, curriculum=UUID(p.group), expected=expected)
+            cmd.revise_curriculum(scope=p.scope, request=p.ref, curriculum=UUID(p.group), expected=expected, **values)
             return p.done(address(p.org, "manage", circle=p.circle))
-    return p.page("Add a curriculum" if start else "Edit curriculum",
-                  "Start a separate list of courses for your Circle." if start else "Change how this list appears in Courses.")
+    return p.page("Edit curriculum", "Change how this list appears in Courses.")
 
 
 def move(p, order):
@@ -337,6 +357,8 @@ def course(p):
     if record.title != p.title or record.number != definitions(p).filter(detail__isnull=False).first().version_number:
         p.notice(f"You're reading version {record.number}.")
     details(p, vars(record))
+    detail = definitions(p).get(lineage_reference=record.version).detail
+    p.card("How people learn", mode.LABELS.get(detail.delivery_mode, "To decide"))
     p.card("Educator", record.educator or ("Member" if record.educator_chosen else "No educator chosen"))
     if p.latest:
         p.button(f"View release {p.latest.number}", p.url("release", release=p.latest.reference))
@@ -355,39 +377,8 @@ def course(p):
 
 def write(p):
     edit = p.task == "edit"
-    if not edit and "unsent" in p.state:
-        return curriculum(p)
     candidates = p.drafts.curricula
-    if not edit and not p.group:
-        if not candidates and p.free:
-            if p.data:
-                fields = f.definition(False, list(access.member_names(p.lo, p.actor)))
-                if p.action == "carry":
-                    p.state["unsent"] = {k: p.data.get(k, "") for k in fields}
-                    p.state.update(request=str(uuid4()), expected=None)
-                    p.data, p.action = None, ""
-                    return curriculum(p)
-                p.context.update(error=ERRORS[5], carry=True, section="H4",
-                                 educator_label=dict(fields["educator"].choices).get(p.data.get("educator")))
-                p.form(fields, None)
-                p.context["error"] = ERRORS[5]
-                p.button("Return to my form", "#education-task")
-            p.button("See Education options", address(p.org, "options"))
-            p.cancel = reverse("circle_page", args=[p.org, p.circle])
-            p.context.update(section="H4", back="Back to " + p.provider)
-            if not p.data:
-                p.button("Start a curriculum for " + p.provider, p.url("start"))
-            if p.free in p.circles:
-                owner = p.circles[p.free]["full_name"]
-                p.button(owner, reverse("circle_page", args=[p.org, p.free]))
-                p.button("Topics and Board votes", reverse("board_discussion", args=[p.org, p.free]))
-                return p.page("Offering a course", f"The free curriculum belongs to {owner}. Ask {owner} to offer this course, or use a subscription for a curriculum your Circle manages.")
-            p.button("Contact the Organisation Coordinator", address(p.org, "contact"))
-            return p.page("Offering a course", "The free curriculum belongs to another Circle. Ask the Organisation Coordinator about offering this course, or use a subscription for a curriculum your Circle manages.")
-        if len(candidates) > 1:
-            for group in candidates:
-                p.card(group.name, group.description, tick=p.url("add", group=group.curriculum))
-            return p.page("Choose a curriculum", grid=True)
+    require(p.writes and len(candidates) <= 1 and (not p.group or p.working))
     group = p.working if p.group else candidates[0] if candidates else None
     initial = {}
     if edit:
@@ -396,16 +387,18 @@ def write(p):
         if prior:
             detail = definitions(p).get(lineage_reference=prior.version).detail
             initial = dict(title=prior.title, description=prior.description, objectives=prior.objectives,
-                           audience=prior.audience, educator=str(detail.educator.identity_id) if detail.educator else "")
+                           delivery_mode=detail.delivery_mode or "", audience=prior.audience,
+                           educator=str(detail.educator.identity_id) if detail.educator else "")
         expected = p.state.setdefault("expected", token)
     else:
-        explicit = group and (p.group or p.free != p.circle)
+        explicit = group is not None
         p.state.setdefault("destination", str(group.curriculum) if explicit else None)
         expected = p.state.setdefault("expected", group.revision if explicit else None)
-    names = list(access.member_names(p.lo, p.actor))
+    names = list(access.educator_names(p))
+    stale = False
     if p.action == "educators":
         search = p.data.get("name_search", "").strip()
-        hits = [(key, name, address(p.org, "educator", person=key))
+        hits = [(key, name, address(p.org, "educator", circle=p.circle, person=key))
                 for key, name in names if search.casefold() in name.casefold()]
         p.context.update(picking=True, people=hits, name_search=search)
     elif p.action == "remove-educator":
@@ -413,15 +406,24 @@ def write(p):
         p.data["educator"] = ""
     elif p.action.startswith("educator:"):
         selected = p.action.split(":", 1)[1]
-        require(selected in dict(names))
         p.data = p.data.copy()
         p.data["educator"] = selected
-    p.context.update(educator_label=dict(names).get((p.data if p.data is not None else initial).get("educator")))
+    fields = p.data if p.data is not None else initial
+    selected = fields.get("educator")
+    if selected and selected not in dict(names):
+        stale = True
+        if p.data is not None:
+            p.data = p.data.copy()
+            fields = p.data
+        fields["educator"] = ""
+        p.notice(mode.CHOOSE, "The previous choice is no longer available.", tone="error")
+    p.context.update(educator_label=dict(names).get(fields.get("educator")))
     p.card("Owning Circle", p.provider, detail=group.name if group else "")
     values = p.form(f.definition(edit, names), "Save course", preview=True, **initial)
-    if values:
+    if values and not stale:
         if p.action == "preview":
             details(p, values)
+            p.card("How people learn", mode.LABELS.get(values["delivery_mode"], "To decide"))
             p.card("Educator", dict(names).get(values["educator"], "No educator chosen"))
             return p.page("Course preview", "This is how your draft will look. Nothing has been saved.")
         if p.action == "save":
@@ -435,7 +437,8 @@ def write(p):
                 p.state.update(expected=token, request=str(uuid4()))
                 return p.page("Compare versions", reapply=True, save=None)
             source = cmd.Definition(values["title"], values["description"], values["objectives"],
-                                    values["audience"], UUID(values["educator"]) if values["educator"] else None)
+                                    values["audience"], UUID(values["educator"]) if values["educator"] else None,
+                                    values["delivery_mode"])
             args = dict(scope=p.scope, request=p.ref, reason=values["reason"], source=source, expected=expected)
             if edit:
                 receipt = cmd.append_definition(**args, course=p.key)
@@ -443,8 +446,8 @@ def write(p):
                 dest = p.state["destination"]
                 receipt = cmd.save_course(**args, course=UUID(p.state["new"]), curriculum=UUID(dest) if dest else None)
             return p.done(p.url("course", course=receipt.course, group=receipt.curriculum, version=receipt.version))
-    help_line = (f"Your first course gives {p.provider} responsibility for your organisation’s free curriculum. Its members will manage the courses in it."
-                 if not p.free else "Your course will be added at the end of the list.")
+    help_line = (f"The first course starts the curriculum for {p.provider}."
+                 if not group else "Your course will be added at the end of the list.")
     return p.page("Edit course" if edit else "Add a course",
                   "Saving creates a draft version. Earlier releases stay as they are." if edit else "Save a draft for your Circle to work on.",
                   help=("The current release will stay the same." if p.latest else "This will stay a draft.") if edit else help_line,
@@ -524,11 +527,18 @@ def ownership(p):
         choices = []
         for key, label in p.circles.items():
             c = m.Circle.objects.get(circle_uuid=key)
-            if c != row.owner and auth.coordinator_memberships("default", c, database_now(), database_now()):
+            if c != row.owner:
+                from src.intevia.services.education_grant import destination
+                try:
+                    at = database_now()
+                    auth.operating("default", p.lo, c, at)
+                    destination(p.lo, c, at)
+                except CourseRefused:
+                    continue
                 choices.append((key, label["full_name"]))
         if not choices:
             p.button("Circles", reverse("organisation_home", args=[p.org]))
-            p.notice("No one can currently manage these courses", "There’s no active Circle with a Coordinator available to take over.",
+            p.notice("No one can currently manage these courses", "An active Circle needs a Coordinator, permission to deliver Courses and no curriculum of its own to take over.",
                      "Ownership hasn’t changed.", "Check the Circles in this organisation.", "Your Organisation Coordinator can help restore an eligible Circle.", tone="error")
             return p.page("Course ownership")
         expected = p.state.setdefault("expected", rev)
@@ -649,8 +659,8 @@ def contact(p):
 
 
 def educator(p):
-    name = dict(access.member_names(p.lo, p.actor))[p.q["person"]]
-    return p.page(name, "Member of " + p.name)
+    name = dict(access.educator_names(p))[p.q["person"]]
+    return p.page(name, "Member of " + p.provider)
 
 
 COURSES = dict(contact=contact, guide=guide, reseat=reseat, educator=educator, courses=courses, manage=courses, choose=choose, options=options, start=curriculum, rename=curriculum,

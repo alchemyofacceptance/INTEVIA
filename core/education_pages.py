@@ -28,7 +28,7 @@ ERRORS = {
     2: ("Please sign in again", "Your sign-in has ended.", "This request was stopped before it could save anything.", "Sign in and check the page again.", "If you can’t sign in, contact INTEVIA support."),
     3: ("Check your answers", "Some details are missing or need changing.", "Nothing was saved.", "Choose a field below and correct it.", "If a choice is missing, ask your Circle Coordinator."),
     4: ("This has changed since you opened it", "Someone saved a newer version.", "Your changes haven’t been saved.", "Compare the two versions before trying again.", "Your Circle Coordinator can help you agree which changes to keep."),
-    5: ("Another Circle saved first", "The first saved course decides who manages the free curriculum.", "Your course hasn’t been saved.", "Your work is still on the form.", "Choose how you want to offer it below.", "Your Organisation Coordinator can help you contact the owning Circle."),
+    5: ("Course permissions changed", "Check which Circle can now manage this curriculum.", "Your course hasn’t been saved.", "Your work is still on the form.", "When your Circle has permission again, return to the form to review your work.", "Your Organisation Coordinator can help you contact the owning Circle."),
     6: ("We couldn’t open this page", "The service is unavailable.", "Nothing changed.", "Try again in a moment.", "If this continues, contact INTEVIA support."),
     7: ("We couldn’t confirm the result", "The connection ended before we received an answer.", "Your change may have been saved.", "Check the current record before trying again.", "If you’re unsure, contact INTEVIA support."),
     8: ("Please check this action again", "We couldn’t confirm this form is current.", "Nothing changed.", "Open the page again and review the action.", "If this happens again, contact INTEVIA support."),
@@ -92,6 +92,8 @@ class Page:
         self.ref = UUID(self.state["request"])
         access.bind(self)
         self.state.setdefault("writer", self.writes)
+        if self.data is None and self.writes:
+            self.state["grant"] = str(self.drafts.grant)
         self.cancel = address(org)
         if self.course and task != "course":
             self.cancel = self.url("course")
@@ -148,6 +150,13 @@ class Page:
             require(not self.action)
         self.request._draft_revision = {k: self.state[k] for k in ("tip", "base", "expected", "head", "version", "predecessor")
                                         if k in self.state}
+        # Retain only the choice already shown to this signed-in writer.
+        if self.task in ("add", "edit") and self.context.get("form") and not values.get("resume"):
+            label = self.context.get("educator_label")
+            if label:
+                self.state["shown_educator"] = [self.context["form"]["educator"].value(), label]
+            else:
+                self.state.pop("shown_educator", None)
         self.context["ticket"] = signing.dumps([self.binding, self.state], salt="education.task", compress=True)
         return render(self.request, "core/education.html", self.context)
 
@@ -215,12 +224,47 @@ def screen(request, org=None, task="courses"):
                     # bind() found a currently admitted release independently of the old ticket.
                     return refuse(request, 9, page)
                 require(page.scope)
+                if page.data is not None and page.state.get("writer") and (
+                        not page.writes or page.state.get("grant") != str(page.drafts.grant)):
+                    if task in ("add", "edit"):
+                        if page.writes and page.action == "restore":
+                            # Rebind only on an explicit return. Never treat that
+                            # action as a save or carry work into a different Circle.
+                            page.state["grant"] = str(page.drafts.grant)
+                            page.state["request"] = str(uuid4())
+                            if task == "add":
+                                page.state.pop("expected", None)
+                                page.state.pop("destination", None)
+                                page.state["new"] = str(uuid4())
+                            result = handler(page)
+                            standing("default", page.lo, page.actor, database_now())
+                            return result
+                        # No directory lookup after grant loss. Never trust a posted name.
+                        if page.action == "remove-educator":
+                            page.data = page.data.copy()
+                            page.data["educator"] = ""
+                            page.state.pop("shown_educator", None)
+                        retained = []
+                        selected = page.data.get("educator")
+                        if selected:
+                            key, label = page.state.get("shown_educator", (None, None))
+                            if selected == str(page.actor.identity_id):
+                                key, label = selected, (page.actor.display_name or "Member") + " (you)"
+                            if selected == key:
+                                retained.append((selected, label))
+                            page.context["educator_label"] = label if retained else "Previously selected Educator"
+                        fields = forms.definition(task == "edit", retained)
+                        page.context["form"] = forms.Task(page, fields, {})
+                        return page.page("Course permissions changed", error=ERRORS[5], save=None, resume=True)
+                    return refuse(request, 8, page)
+                if page.writes and page.data is not None:
+                    require(page.state.get("grant") == str(page.drafts.grant))
                 if not page.writes and task not in ("versions", "sessions", "lesson", "history", "readings",
                                                      "revisions", "releases", "removals"):
                     from core.education_courses import vacancy
                     vacancy(page, page.drafts, bool(page.course))
                     page.cancel = address(org)
-                    return page.page("Courses", back="Back to courses", status_vacant=True)
+                    return page.page("Courses", back="Back to courses", status_vacant=not page.drafts.has_coordinator)
             result = handler(page)
             standing("default", page.lo, page.actor, database_now())
             return result

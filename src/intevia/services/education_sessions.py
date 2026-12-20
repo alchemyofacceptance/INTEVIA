@@ -8,6 +8,7 @@ from uuid import UUID
 from django.db import transaction
 
 from core.models import Course, CoursePlacement, CourseRemoval, CourseSession, SessionAct, SessionBody, SessionCredit
+from .education_grant import placed_write
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ def normal_uuid(value, conflict, *, optional=False):
     raise conflict("Check the supplied identifier.")
 
 
+@placed_write(SessionConflict)
 def record_session(*, placement_id, session_uuid, previous, request, actor_id, enterer_id,
                    authority, reason, clock, kind, composer_id=None, target=None,
                    source=None, authors=(), none_survives=(), source_release=None,

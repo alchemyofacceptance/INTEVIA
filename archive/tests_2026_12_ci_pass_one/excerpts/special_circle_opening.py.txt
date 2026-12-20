@@ -1,0 +1,40 @@
+# Reference only · tests/test_special_circle_opening.py · c9db740b357db43f943e78fe7a43d3745f6f1151
+# Inclusive positions in the original file. Copy only the marked passages.
+
+# BEGIN test_special_circle_opening.SpecialOpeningTests.test_replay · tests/test_special_circle_opening.py:98-105
+    def test_replay(self):
+        """D02: an exact repeat returns the first receipt without another place."""
+        lo, actor = ordinary_birth(offering_choice="FREE")
+        args = opening(lo, actor)
+        first = circles.form(**args)
+        before = facts()
+        again = circles.form(**args)
+        self.assertEqual((again.pk, facts()), (first.pk, before), "A retry must not spend the authority again.")
+# END test_special_circle_opening.SpecialOpeningTests.test_replay
+
+# BEGIN test_special_circle_opening.SpecialOpeningTests.test_qualified_root · tests/test_special_circle_opening.py:351-368
+    def test_qualified_root(self):
+        """E02: qualified Genesis supplies distinct first offices for Finance and Operations."""
+        lo, actor = self.root_owner()
+        member = models.OrganismMembership.objects.get(living_organism=lo, identity=actor)
+        batch = root_circles.birth_inventory(credential=actor.credential, organism_uuid=lo.organism_id,
+                                              request_uuid=uuid4())
+        owned = [models.Circle.objects.get(parent_organism=lo, kind=kind,
+                                            circle_uuid=batch.circles[slot - 1]["circle_uuid"])
+                 for slot, kind in ((5, "OPERATIONS"), (7, "FINANCE"))]
+        cut = support.database_now()
+        for circle in owned:
+            self.assertEqual(self.holders(circle, cut), [(member.membership_uuid, actor.pk)],
+                             "The qualified founder must hold each first office.")
+            self.assertTrue(models.CircleStateEvent.objects.filter(
+                circle=circle, sequence=2, action="ACTIVATE", resulting_state="ACTIVE").exists(),
+                "Each qualified root component must reach activation.")
+        self.assertEqual(models.ContextualRoleAssignment.objects.filter(circle__in=owned).count(), 2,
+                         "One special appointment cannot be shared between the two Circles.")
+# END test_special_circle_opening.SpecialOpeningTests.test_qualified_root
+
+# BEGIN test_special_circle_opening.SpecialOpeningTests.test_commit_voting · tests/test_special_circle_opening.py:1067-1069
+    def test_commit_voting(self):
+        """F19: the command translates loss of voting-off authority at its own commit."""
+        self.commit_loss(False)
+# END test_special_circle_opening.SpecialOpeningTests.test_commit_voting

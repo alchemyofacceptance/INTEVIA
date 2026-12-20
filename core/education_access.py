@@ -35,6 +35,34 @@ def member_names(lo, actor):
             yield str(person.identity_id), (person.display_name or "Member") + (" (you)" if person == actor else "")
 
 
+def can_release(page, *, notify=False):
+    from src.intevia.services.education_delivery_mode import OFFICE, office
+
+    if not page.writes:
+        return False
+    circle = m.Circle.objects.get(parent_organism=page.lo, circle_uuid=page.scope.circle)
+    try:
+        office("default", page.place, page.actor, circle, database_now())
+    except auth.CourseRefused:
+        if notify:
+            page.notice(OFFICE)
+        return False
+    return True
+
+
+def educator_names(page):
+    from src.intevia.services.education_delivery_mode import candidates
+    from src.intevia.services.education_grant import delivery
+
+    require(page.writes and page.scope)
+    circle = m.Circle.objects.get(parent_organism=page.lo, circle_uuid=page.scope.circle)
+    at = database_now()
+    auth.participation("default", page.lo, page.actor, circle, at)
+    require(delivery(page.lo, circle, at).reference == page.drafts.grant)
+    for pk, key, name, _ in candidates(page.lo, circle, at):
+        yield str(key), (name or "Member") + (" (you)" if pk == page.actor.pk else "")
+
+
 def resolve(page):
     actor, owner, at, _ = nav._admitted_scope(page.user, page.org)
     lo = m.LivingOrganism.objects.get(pk=owner)
@@ -46,7 +74,6 @@ def resolve(page):
     page.circles = {str(c["circle_uuid"]): c for c in menu["circles"]}
     page.groups = {}
     page.owners = {}
-    page.free = None
     for c in m.Circle.objects.filter(parent_organism=lo, circle_uuid__in=page.circles).order_by("pk"):
         key = str(c.circle_uuid)
         scope = auth.Scope(page.user, actor.identity_id, actor.access_epoch, page.org, c.circle_uuid)
@@ -60,8 +87,6 @@ def resolve(page):
         if not head or not release._committed(anchor.versions.all()).filter(pk=head.pk).exists():
             continue
         circle = str(head.owner.circle_uuid)
-        if anchor.free_slot:
-            page.free = circle
         group = str(anchor.curriculum_uuid)
         owner = page.owners.get(circle)
         working = next((x for x in owner[1].curricula if x.curriculum == anchor.curriculum_uuid), None) if owner else None
@@ -98,7 +123,7 @@ def bind(page):
     else:
         require(not page.course)
     page.scope, page.drafts = page.owners.get(page.circle, (None, None))
-    page.writes = bool(page.drafts and page.drafts.has_coordinator)
+    page.writes = bool(page.drafts and page.drafts.grant and (not page.group or page.working))
     page.provider = page.circles.get(page.circle, {}).get("full_name", "another Circle")
     if page.circle in page.circles:
         page.context["circle"] = page.circles[page.circle]

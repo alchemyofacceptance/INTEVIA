@@ -7,6 +7,7 @@ from django.test import TransactionTestCase
 
 from core import models
 from src.intevia.services.education_usage import organisation_usage
+from src.intevia.services.education_circle_authority import CourseRefused
 from src.intevia.services.education_releases import Reading, ReleaseConflict, revise_collection, seal_release
 from src.intevia.services.education_sessions import SessionConflict, SessionSource, record_session
 from src.intevia.services import root_genesis
@@ -29,6 +30,7 @@ class ReleaseTests(TransactionTestCase):
     def setUp(self):
         self.lo, self.actor = fixtures.ordinary_birth(offering_choice="FREE")
         self.owner = curriculum.circle(self.lo, self.actor)
+        self.teaching = curriculum.grant(self.lo, self.actor, self.owner)
         self.placement, self.definition = curriculum.placed_course(self.lo, self.actor, self.owner)
         self.identity = uuid4()
         self.words = SessionSource("Title", "Aim", "Words", "First", "Notes", "Sources", "none")
@@ -102,7 +104,8 @@ class ReleaseTests(TransactionTestCase):
                 version_number=2, request=uuid4(), fingerprint="d" * 64, actor=self.actor, enterer=self.actor,
                 authority="fixture", reason="Incomplete", occurred_at=support.database_now(),
                 grammar=self.save.grammar, credit_count=1, source_bytes=self.save.source_bytes)
-            seal_release(**self.seal(versions=(partial.reference,)))
+            with self.assertRaises(CourseRefused, msg="Storage admitted a missing Session body."):
+                seal_release(**self.seal(versions=(partial.reference,)))
         gone = record_session(**self.command(session_uuid=uuid4()))
         record_session(**self.command(session_uuid=sessions.stored(gone).session.session_uuid,
                                        kind="ERASE", previous=gone.reference, target=gone.reference))
@@ -218,7 +221,12 @@ class ReleaseTests(TransactionTestCase):
 
     def test_foreign_bindings(self):
         """U7-REL-05. Retention alone cannot release a Course or lend its protected rows to another."""
-        foreign, definition = curriculum.placed_course(self.lo, self.actor, self.owner, free=False)
+        scope = curriculum.Scope(self.actor.credential, self.actor.identity_id, self.actor.access_epoch,
+                                 self.lo.organism_id, self.owner.circle_uuid)
+        second = curriculum.commands.save_course(scope=scope, course=uuid4(), request=uuid4(),
+            reason="Another Course", source=curriculum.commands.Definition("Second", "Read", "Compare"))
+        foreign = models.CoursePlacement.objects.get(course__course_id=second.course)
+        definition = foreign.course.current_version
         key = uuid4()
         saved = sessions.stored(record_session(**self.command(placement_id=foreign.pk, session_uuid=key)))
         pin = sessions.stored(record_session(**self.command(
@@ -226,7 +234,7 @@ class ReleaseTests(TransactionTestCase):
             target=saved.reference)))
         collection = revise_collection(**(self.common() | dict(placement_id=foreign.pk)), readings=())
         revision = models.CourseCollectionRevision.objects.get(reference=collection.reference)
-        protection = curriculum.decide(definition, self.actor, "RETAIN")
+        protection = curriculum.decide(definition, self.actor, "RETAIN", use_version_detail=True)
         own = curriculum.decide(self.definition, self.actor, "RETAIN")
         self.assertFalse(models.CourseRelease.objects.filter(placement__in=(self.placement, foreign)).exists(),
                          "Retention alone issued a release.")

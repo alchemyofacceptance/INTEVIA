@@ -60,6 +60,8 @@ class Drafts:
     has_coordinator: bool
     curricula: tuple[WorkingList, ...]
     selected: WorkingCopy | None
+    grant: UUID | None = None
+    paused: str = ""
 
 
 def _admission(lo, actor, circle):
@@ -138,7 +140,21 @@ def _drafts(scope, curriculum, course, version, names):
     require(course is None or selected)
     owner, _ = full_name_and_short_label(owner_id=lo.pk, cut=database_now(), circle=circle)
     require(_admission(lo, actor, circle) == (place, seated))
-    return Drafts(circle.circle_uuid, owner, seated, tuple(groups), selected)
+    from .education_grant import delivery, paused_reason
+
+    grant = None
+    paused = ""
+    if seated:
+        try:
+            bound = delivery(lo, circle, database_now())
+            if groups:
+                require(len(groups) == 1 and bound.anchor and
+                        bound.anchor.curriculum_uuid == groups[0].curriculum)
+            grant = bound.reference
+        except CourseRefused as exc:
+            # Retain the separately admitted history and the true vacancy state.
+            paused = paused_reason(exc)
+    return Drafts(circle.circle_uuid, owner, seated, tuple(groups), selected, grant, paused)
 
 
 def read_drafts(*, scope, curriculum=None, course=None, version=None, admitted_names=None):
