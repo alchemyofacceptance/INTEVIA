@@ -432,6 +432,96 @@ class RunnerEvidenceTests(SimpleTestCase):
         slot = w.admission(env, T-1300)
         self.assertEqual((slot["longest"], slot["cutoff"]), (2940, T+180))
 
+    def snapshot_poll(self, record, polls, *, baselines=None):
+        date = datetime.fromtimestamp(T, timezone.utc)
+        replies = [*(baselines if baselines is not None else [[], []]), (None, date), *polls]
+        self.snapshot_api = Mock(side_effect=replies)
+        self.clock = Mock()
+        self.clock.monotonic.return_value = 0
+
+        def advance(seconds):
+            self.clock.monotonic.return_value += seconds
+
+        self.clock.sleep.side_effect = advance
+        with patch.multiple(r, STAGE="test", test_volume=Mock(return_value="vol_db"),
+                            api=self.snapshot_api, time=self.clock, now=Mock(return_value=date)):
+            r.volume_snapshot(record, Mock(), "vol_db", Mock())
+
+    def test_transient_snapshot_listing_then_created(self):
+        """An unusable poll waits once and the next unique created snapshot succeeds without another POST."""
+        row = dict(id="vs_fresh", status="created", created_at=datetime.fromtimestamp(T, timezone.utc).isoformat())
+        for bad in (None, {}, "pending", json.JSONDecodeError("fixture", "", 0),
+                    [None], [{}], [dict(id=42)], [dict(id="bad")], [row, row]):
+            with self.subTest(reply=bad):
+                record = dict(stage="test")
+                self.snapshot_poll(record, [bad, [row]])
+                self.assertEqual(record["backup"], dict(row, type="volume", volume="vol_db"))
+                self.assertNotIn("snapshot_listings", record)
+                self.clock.sleep.assert_called_once_with(5)
+                self.assertEqual([c.args[2] for c in self.snapshot_api.call_args_list if len(c.args) > 2], ["POST"])
+
+    def test_unusable_snapshot_deadline_keeps_latest_bounded_answers(self):
+        """Unusable replies stop at 600 seconds with ambiguity and at most the last twenty safe answers."""
+        record = dict(stage="test")
+        with self.assertRaisesRegex(SystemExit, r"^Ambiguous test snapshot listing\.$"):
+            self.snapshot_poll(record, [None] * 119 + [[dict(id="bad", extra="omit")] * 12])
+        self.assertEqual(self.clock.monotonic.return_value, 600)
+        self.assertEqual(self.snapshot_api.call_count, 123)
+        answers = record["snapshot_listings"]
+        self.assertEqual(len(answers), 20)
+        self.assertEqual(answers[0]["type"], "NoneType")
+        self.assertEqual(answers[-1], dict(at="2026-12-18T20:45:00.000Z", type="list", rows=[{"id": "bad"}] * 10))
+        self.assertNotIn("backup", record)
+
+    def test_snapshot_competition_retains_only_allowed_fields(self):
+        """Two new IDs still refuse immediately after a bad reply and disclose only the three bounded strings."""
+        record = dict(stage="test")
+        rows = [dict(id="vs_"+letter*80, status="running", created_at="x"*80,
+                     extra="omit", headers={"nested": "omit"}) for letter in "ab"]
+        with self.assertRaisesRegex(SystemExit, r"^Competing test snapshots\.$"):
+            self.snapshot_poll(record, [[dict(id={"nested": "omit"})], rows])
+        bad, final = record["snapshot_listings"]
+        self.assertEqual(bad["rows"], [{}])
+        self.assertEqual(final["rows"], [dict(id=row["id"][:64], status="running", created_at="x"*64)
+                                         for row in rows])
+        self.assertNotIn("omit", json.dumps(record))
+        self.assertNotIn("backup", record)
+
+    def test_snapshot_gap_preserves_identity_and_terminal_status(self):
+        """An unusable answer cannot reset a known ID or turn an unknown status into a retry."""
+        first = dict(id="vs_first", status="running")
+        for final, reason in ((dict(first, id="vs_other"), "Test snapshot identity changed"),
+                              (dict(first, status="unknown"), "Test snapshot failed or unknown")):
+            with self.subTest(final=final):
+                record = dict(stage="test")
+                with self.assertRaisesRegex(SystemExit, reason):
+                    self.snapshot_poll(record, [[first], None, [final]])
+                self.assertEqual([a["rows"] for a in record["snapshot_listings"]], [[], [final]])
+                self.assertNotIn("backup", record)
+
+    def test_snapshot_record_budget_counts_json_escapes(self):
+        """Escaped provider strings fit the evidence budget and leave room for the final refusal."""
+        record = dict(stage="test", padding="x"*6400)
+        before = len(json.dumps(record, separators=(",", ":")))
+        rows = [dict(id="bad", status="\U0001f4be"*90, created_at="x"*90)] * 12
+        with self.assertRaisesRegex(SystemExit, "Ambiguous test snapshot listing"):
+            self.snapshot_poll(record, [rows]*120)
+        after = len(json.dumps(record, separators=(",", ":")))
+        self.assertLessEqual(after-before, 2048)
+        self.assertLess(after+512, 8192)
+        self.assertEqual(record["snapshot_listings"][-1]["rows"][0]["status"], "\U0001f4be"*64)
+
+    def test_snapshot_baselines_never_retry_ambiguity(self):
+        """An unusable listing on either side of closure refuses before the snapshot POST."""
+        for listings in ([None], [[], None]):
+            with self.subTest(count=len(listings)):
+                record = dict(stage="test")
+                with self.assertRaisesRegex(SystemExit, "Ambiguous test snapshot listing"):
+                    self.snapshot_poll(record, [], baselines=listings)
+                self.assertEqual(self.snapshot_api.call_count, len(listings))
+                self.clock.sleep.assert_not_called()
+                self.assertEqual(record["snapshot_listings"][-1]["type"], "NoneType")
+
     def test_volume_snapshot_uses_new_completed_id(self):
         """A missing, null Msg, null backup or matching acknowledgement selects only the new created ID."""
         date = datetime.fromtimestamp(T, timezone.utc)

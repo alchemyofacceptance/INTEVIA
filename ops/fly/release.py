@@ -273,15 +273,55 @@ def test_volume():
 
 def volume_snapshot(record, save, volume, close_site):
     """Request one Fly snapshot and confirm completion on the same volume."""
+    listings = []
+    try:
+        _volume_snapshot(record, save, volume, close_site, listings)
+    except BaseException:
+        # release() saves the record on refusal. Count escaped JSON, including the key and comma.
+        def size(value):
+            return len(json.dumps(value, separators=(",", ":")))
+
+        budget = min(2048, 8191 - size(record) - 512)
+        while listings and len(',"snapshot_listings":') + size(listings) > budget:
+            if len(listings) == 1 and listings[0]["rows"]:
+                listings[0]["rows"].pop()
+            else:
+                listings.pop(0)
+        record["snapshot_listings"] = listings
+        raise
+
+
+def _volume_snapshot(record, save, volume, close_site, listings):
     need(record["stage"] == STAGE == "test" and test_volume() == volume, "Test volume changed.")
     url = API + "/apps/intevia-test-db/volumes/" + volume + "/snapshots"
     token = "TEST_SNAPSHOT_TOKEN"
 
-    def listing():
-        rows = api(url, token)
-        need(isinstance(rows, list) and all(re.fullmatch(r"vs_[A-Za-z0-9]+", row["id"]) for row in rows)
-             and len({row["id"] for row in rows}) == len(rows), "Ambiguous test snapshot listing.")
-        return {row["id"]: row for row in rows}
+    ambiguous = "Ambiguous test snapshot listing."
+    usable = True
+
+    def listing(*, poll=False):
+        nonlocal usable
+        try:
+            rows = api(url, token)
+            kind = type(rows).__name__
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            if not poll:
+                raise
+            rows, kind = None, type(error).__name__
+        # Keep unusable replies and the last answer only. Never retain raw provider objects.
+        if usable and listings:
+            listings.pop()
+        sample = [{k: row[k][:64] for k in ("id", "status", "created_at") if isinstance(row.get(k), str)}
+                  if isinstance(row, dict) else {} for row in (rows[:10] if isinstance(rows, list) else [])]
+        listings.append(dict(at=now().isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                             type=kind, rows=sample))
+        del listings[:-20]
+        usable = (isinstance(rows, list) and all(
+            isinstance(row, dict) and isinstance(row.get("id"), str)
+            and re.fullmatch(r"vs_[A-Za-z0-9]+", row["id"]) for row in rows)
+            and len({row["id"] for row in rows}) == len(rows))
+        need(usable or poll, ambiguous)
+        return {row["id"]: row for row in rows} if usable else {}
 
     def baseline(busy_message):
         rows = listing()
@@ -303,7 +343,7 @@ def volume_snapshot(record, save, volume, close_site):
     backup = message.get("backup") if message is not None else None
     expected = backup.get("graph_id") if backup is not None else None
     while time.monotonic() < deadline:
-        rows = listing()
+        rows = listing(poll=True)
         new = rows.keys() - before.keys()
         need(len(new) <= 1, "Competing test snapshots.")
         if new:
@@ -311,7 +351,7 @@ def volume_snapshot(record, save, volume, close_site):
             need(expected in (None, ident), "Test snapshot identity changed.")
             expected = ident
             row = rows[ident]
-            if row["status"] == "created":
+            if row.get("status") == "created":
                 # The POST's whole-second Date can tick over after Fly stamps the snapshot.
                 need(stamp(row["created_at"]) >= accepted - timedelta(seconds=1) and test_volume() == volume
                      and time.monotonic() < deadline, "Test snapshot completion unconfirmed.")
@@ -319,8 +359,9 @@ def volume_snapshot(record, save, volume, close_site):
                                         created_at=row["created_at"])
                 save("test volume snapshot verified")
                 return
-            need(row["status"] in ("waiting", "running"), "Test snapshot failed or unknown.")
+            need(row.get("status") in ("waiting", "running"), "Test snapshot failed or unknown.")
         time.sleep(min(5, max(0, deadline - time.monotonic())))
+    need(usable, ambiguous)
     raise SystemExit("Test snapshot was not confirmed within 10 minutes.")
 
 
