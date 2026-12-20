@@ -1,0 +1,85 @@
+# Reference only · tests/test_circle_short_label_guards.py · c9db740b357db43f943e78fe7a43d3745f6f1151
+# Inclusive positions in the original file. Copy only the marked passages.
+
+# BEGIN test_circle_short_label_guards.RootLabelGuard.test_receipt_shape · tests/test_circle_short_label_guards.py:298-300
+    def test_receipt_shape(self):
+        """H05: no extra field belongs in an inventory entry."""
+        self.rejected("shape", "R_ROOT_CIRCLE_BATCH_INVENTORY")
+# END test_circle_short_label_guards.RootLabelGuard.test_receipt_shape
+
+# BEGIN test_circle_short_label_guards.RootLabelGuard.test_slot_purpose · tests/test_circle_short_label_guards.py:302-304
+    def test_slot_purpose(self):
+        """H06: a real special opening with the wrong purpose cannot fill its reserved slot."""
+        self.rejected("purpose", "R_ROOT_CIRCLE_BATCH_INCOMPLETE")
+# END test_circle_short_label_guards.RootLabelGuard.test_slot_purpose
+
+# BEGIN test_circle_short_label_guards.RootLabelGuard.test_unreceipted_name · tests/test_circle_short_label_guards.py:320-332
+    def test_unreceipted_name(self):
+        """H08: storage blocks a reserved generic name even if the service check is removed."""
+        lo, actor = self.root()
+        before = counts()
+        with self.assertRaises(IntegrityError, msg="Require a receipt at commit.") as denied:
+            with transaction.atomic():
+                with patch.object(circles, "_root_reservation", return_value=None):
+                    args = request(lo, actor, "Team", "INTEVIA Operations")
+                    args["circle_uuid"] = uuid5(lo.organism_id, "R:initial:INTEVIA Operations")
+                    circles.form(**args)
+        self.assertEqual(diagnosis(denied.exception), ("23514", "U4H_ROOT_RESERVATION"),
+                         "The deferred receipt boundary must be the reason.")
+        self.assertEqual(counts(), before, "The unreceipted name must roll back.")
+# END test_circle_short_label_guards.RootLabelGuard.test_unreceipted_name
+
+# BEGIN test_circle_short_label_guards.RootLabelGuard.test_bare_reservation · tests/test_circle_short_label_guards.py:413-423
+    def test_bare_reservation(self):
+        """H14: a bare reserved name stays reserved with or without a separate short label."""
+        lo, actor = self.root()
+        before = counts()
+        for name, label, code in (("Finance", None, "R49"), ("Finance", "Team", "R46"),
+                                  ("Legal and Compliance", "Team", "R46")):
+            with self.subTest(name=name, label=label):
+                with self.assertRaises(BirthRefused, msg="Reserve the name before label validation.") as failure:
+                    circles.form(**request(lo, actor, label, name))
+                self.assertEqual(failure.exception.code, code, "Tell the founder which fields are held.")
+        self.assertEqual(counts(), before, "A reserved name must leave no Circle.")
+# END test_circle_short_label_guards.RootLabelGuard.test_bare_reservation
+
+# BEGIN test_circle_short_label_guards.RootLabelGuard.test_fixed_key_vectors · tests/test_circle_short_label_guards.py:527-536
+    def test_fixed_key_vectors(self):
+        """H22: the database reproduces fixed UUIDv5 answers for both padding lengths."""
+        dns = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+        with connection.cursor() as cur:
+            for value, answer in (
+                ("www.widgets.com", "21f7f8de-8051-5b89-8680-0195ef798b6a"),
+                ("R:initial:INTEVIA Marketing and Communications", "080965ce-3385-56b6-bcb7-52611665f2e7"),
+            ):
+                cur.execute("SELECT public.u4h_key(%s::uuid,%s)::text", [dns, value])
+                self.assertEqual(cur.fetchone(), (answer,), "The stored key must match the fixed answer.")
+# END test_circle_short_label_guards.RootLabelGuard.test_fixed_key_vectors
+
+# BEGIN test_circle_short_label_guards.RootLabelGuard.test_full_label · tests/test_circle_short_label_guards.py:580-582
+    def test_full_label(self):
+        """H26: a held label matching a full slot name takes the reservation refusal."""
+        self.reserved_form("INTEVIA Finance", "River team", "R45")
+# END test_circle_short_label_guards.RootLabelGuard.test_full_label
+
+# BEGIN test_circle_short_label_guards.RootLabelGuard.test_long_bare_label · tests/test_circle_short_label_guards.py:584-586
+    def test_long_bare_label(self):
+        """H27: a held label matching a bare multi-part slot name is reserved."""
+        self.reserved_form("Legal and Compliance", "River team", "R45")
+# END test_circle_short_label_guards.RootLabelGuard.test_long_bare_label
+
+# BEGIN test_circle_short_label_guards.RootLabelGuard.test_name_held_as_label · tests/test_circle_short_label_guards.py:588-590
+    def test_name_held_as_label(self):
+        """H28: the name used as its own label must report both reserved fields."""
+        self.reserved_form(None, "INTEVIA People", "R49")
+# END test_circle_short_label_guards.RootLabelGuard.test_name_held_as_label
+
+# BEGIN test_circle_short_label_guards.RootLabelGuard.reserved_form · tests/test_circle_short_label_guards.py:592-598
+    def reserved_form(self, label, name, code):
+        lo, actor = self.root()
+        before = counts()
+        with self.assertRaises(BirthRefused, msg="Check the reservation before label shape.") as denied:
+            circles.form(**request(lo, actor, label, name))
+        self.assertEqual(denied.exception.code, code, "Name the held field or fields.")
+        self.assertEqual(counts(), before, "The reservation must leave no Circle.")
+# END test_circle_short_label_guards.RootLabelGuard.reserved_form

@@ -229,7 +229,10 @@ def _birth_authority(alias, lo, actor, at, circle_uuid, purpose):
     raw = purpose if type(purpose) is str and len(purpose) <= 240 else ""
     act = "FORM:GENERIC:" + sha256(raw.encode()).hexdigest()
     try:
-        return lo_source(alias, lo, circle_uuid, act, actor, at)[1]
+        return _office_source(
+            alias, "SELECT public.education_formation(%s,%s,%s,%s,%s)",
+            [lo.pk, circle_uuid, actor.pk, at, at], circle_uuid, act, actor, actor,
+        )[1]
     except CircleAccessRefused:
         raise BirthRefused("R59") from None
 
@@ -666,7 +669,8 @@ def _activation_target(alias, credential, organism_uuid, circle_uuid):
         with command_context(alias, credential, organism_uuid, require_member=True) as (lo, actor, at):
             # Prove the office before reading a target, even a missing one.
             with connections[alias].cursor() as cur:
-                cur.execute("SELECT public.circle_lo_office(%s,%s,%s,%s)", [lo.pk, actor.pk, at, at])
+                cur.execute("SELECT public.education_activation(%s,%s,%s,%s,%s)",
+                            [lo.pk, circle_uuid, actor.pk, at, at])
                 office, = cur.fetchone()
                 if office is None:
                     _circle_unavailable()

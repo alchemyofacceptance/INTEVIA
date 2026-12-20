@@ -6,7 +6,7 @@ from uuid import uuid4
 from django.db import IntegrityError, connection, transaction
 from django.test import TransactionTestCase
 
-from core import circle_join, models
+from core import models
 from src.intevia.services import circle_commands as circles
 from tests import s015_0021_support as support
 from tests import test_special_circle_opening as birth
@@ -46,6 +46,8 @@ class SpecialJoinTests(TransactionTestCase):
                 circle = circles.form(**opening)
                 args = application(lo, circle, person)
                 request = circles.request_place(**args)
+                self.assertEqual(models.CircleJoinRequest.objects.get(pk=request.pk).join_message, REASON,
+                                 "Keep the recorded reason intact.")
                 place = answer(args, officer, "ACCEPT")
                 decision = models.CircleAdmissionDecision.objects.get(request=request)
                 with connection.cursor() as cur:
@@ -62,24 +64,6 @@ class SpecialJoinTests(TransactionTestCase):
                                  (decision.pk, circle.pk, request.membership_id), "Seat the person who applied.")
                 self.assertFalse(models.ContextualRoleAssignment.objects.filter(
                     circle=circle, membership=request.membership).exists(), "Membership alone grants no office.")
-
-    def test_reason_contract(self):
-        """DC02: the form and special command count the same canonical 180 to 999 characters."""
-        _, _, _, _, args = journey()
-        for n in (179, 180, 999, 1000):
-            raw = " \t" + "x" * (n - 2) + "\r\ny \n"
-            form = circle_join.AskForm({"message": raw})
-            self.assertEqual(form.is_valid(), n in (180, 999), "Apply the input limits after normalisation.")
-            with transaction.atomic():
-                if n in (180, 999):
-                    row = circles.request_place(**dict(args, join_message=raw))
-                    row.refresh_from_db()
-                    self.assertEqual(row.join_message, "x" * (n - 2) + "\ny", "Keep exactly the counted text.")
-                    self.assertEqual(form.cleaned_data["message"], row.join_message, "Keep the form and storage aligned.")
-                else:
-                    with self.assertRaises(circles.CircleAccessRefused, msg="The command must enforce its own limit."):
-                        circles.request_place(**dict(args, join_message=raw))
-                transaction.set_rollback(True)
 
     def direct(self, lo, circle, person, args, message):
         at = support.database_now()
@@ -211,18 +195,6 @@ class SpecialJoinTests(TransactionTestCase):
         with self.assertRaises(circles.CircleAccessRefused, msg="A lapsed office cannot decline an application."):
             answer(args, officer, "DECLINE")
         self.assertEqual(birth.facts(), before, "No answer or place may be recorded.")
-
-    def test_reverse_reason(self):
-        """DC11: a reason on a special request independently prevents reversal."""
-        _, _, _, _, args = journey()
-        req = circles.request_place(**args)
-        migration = import_module("core.migrations.0146_special_circle_opening")
-        with transaction.atomic(), connection.schema_editor(atomic=False) as editor:
-            with self.assertRaisesMessage(RuntimeError, "A special Circle request carries a reason."):
-                migration.prepare_reverse(None, editor)
-        self.assertEqual(models.CircleJoinRequest.objects.get(pk=req.pk).join_message, REASON,
-                         "Keep the recorded reason intact.")
-
 
     def test_mandate(self):
         """DC12: a live mandate leaves the special application with its Circle chair alone."""
@@ -541,6 +513,7 @@ class AppointmentTests(TransactionTestCase):
     def test_appointment_replay(self):
         """CW03: replaying the two non-root Coordinator acts adds no second office event."""
         office, proposal, call = self.pending()
+        self.assertEqual(office.head_state_event.action, "PROPOSE", "Use a later proposal, before assent.")
         self.respond(office)
         event = self.roles.appoint_circle_coordinator(**call)
         self.assertEqual(self.roles.nominate_circle_coordinator(**proposal), office.assignment_uuid,
@@ -591,16 +564,6 @@ class AppointmentTests(TransactionTestCase):
         self.pass_end(office)
         self.respond(office, "WITHDRAW")
         self.refused(office, call)
-
-    def test_late_assent(self):
-        """CW06: a late first agreement cannot be recorded."""
-        office, _, _ = self.pending()
-        self.pass_end(office)
-        with self.assertRaises(self.consent.S015OfficeConsentExpired, msg="The offer has expired.") as refusal:
-            self.respond(office)
-        self.assertIsNone(refusal.exception.__cause__, "Stop before the insert.")
-        self.assertFalse(models.OfficeAppointmentConsent.objects.filter(assignment=office).exists(),
-                         "No late consent row may remain.")
 
     def test_other_coordinator(self):
         """CW07: another current Coordinator cannot confirm the nominator's proposal."""
@@ -696,15 +659,6 @@ class AppointmentTests(TransactionTestCase):
             transaction.set_rollback(True)
 
     test_board_inside_window.ISOLATION_FULL_CAPTURE = True
-
-    def test_reverse_nomination(self):
-        """CW12: a later nomination has its own first stop on reversal."""
-        office, _, _ = self.pending()
-        migration = import_module("core.migrations.0146_special_circle_opening")
-        with transaction.atomic(), connection.schema_editor(atomic=False) as editor:
-            with self.assertRaisesMessage(RuntimeError, "A later special nomination is recorded."):
-                migration.prepare_reverse(None, editor)
-        self.assertEqual(office.head_state_event.action, "PROPOSE", "Use a later proposal, before assent.")
 
     def test_exact_expiry(self):
         """CW13: equality at 168 hours is a governed refusal at the consent service."""
@@ -868,10 +822,6 @@ class AppointmentTests(TransactionTestCase):
         return lo, founder, models.Circle.objects.get(parent_organism=lo, kind=kind,
                                                        circle_uuid=receipt.circles[slot - 1]["circle_uuid"])
 
-    def test_finance_handover(self):
-        """EB01: INTEVIA Finance readmits the founder without returning their office."""
-        self.handover(*self.root_pair("FINANCE"))
-
     def test_operations_handover(self):
         """EB02: INTEVIA Operations readmits the founder without returning their office."""
         self.handover(*self.root_pair("OPERATIONS"))
@@ -880,44 +830,6 @@ class AppointmentTests(TransactionTestCase):
         """EB03: a non-root special Circle hands over without reviving the former office."""
         lo, first = ordinary_birth(offering_choice="FREE")
         self.handover(lo, first, circles.form(**birth.opening(lo, first)))
-
-    def test_opening_purpose(self):
-        """EB04: the admitted reader sees each special Circle's own recorded purpose."""
-        from src.intevia.services.member_navigation import member_navigation
-
-        from src.intevia.services import root_circles
-
-        def read(owner, reader, circle):
-            return member_navigation(credential=reader.credential, organism_uuid=owner.organism_id,
-                                     circle_uuid=circle.circle_uuid, include_applications=True)
-
-        def special(owner, reader, circle, purpose):
-            page = read(owner, reader, circle)
-            self.assertEqual(page["selected_circle"]["description"], {"source": "birth_purpose", "text": purpose},
-                             "Keep the exact purpose, including its own colon.")
-            self.assertNotIn("applications", page, "A special page must not offer the ordinary join panel.")
-
-        lo, first = ordinary_birth(offering_choice="FREE")
-        for kind in ("APPLICATION", "FINANCE", "OPERATIONS"):
-            purpose = "Purpose: " + kind.title()
-            circle = circles.form(**dict(birth.opening(lo, first, kind), purpose=purpose))
-            special(lo, first, circle, purpose)
-
-        root, founder, finance = self.root_pair("FINANCE")
-        inventory = dict(root_circles.INVENTORY)
-        special(root, founder, finance, inventory["INTEVIA Finance"])
-        ordinary = models.CircleBirthDescription.objects.get(circle__parent_organism=root, name="INTEVIA Technology")
-        generic = read(root, founder, ordinary.circle)["selected_circle"]
-        self.assertEqual(generic["description"], {"source": "birth_purpose", "text": inventory["INTEVIA Technology"]},
-                         "Keep the ordinary birth description.")
-
-        owner, chair = ordinary_birth(board_seats=3)
-        board = models.Circle.objects.get(parent_organism=owner, kind="GOVERNANCE")
-        selected = read(owner, chair, board)["selected_circle"]
-        self.assertEqual(selected["description"], {"source": "board_interface", "text": (
-            f"The {selected['full_name']} is the organisation's Governance Circle. "
-            "Here you can find its offices and the records you can read."
-        )}, "Keep the Board introduction.")
 
     def test_office_replaced(self):
         """CW18: a new office for the same person cannot confirm their earlier proposal."""

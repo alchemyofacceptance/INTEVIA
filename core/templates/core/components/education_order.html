@@ -23,7 +23,7 @@
 {% if composing %}<h2>Sessions in order</h2>{% endif %}
 {% for row in ordered %}
 {% with i=forloop.counter0 %}
-<article class="card" id="step-{{ i }}">
+<article class="card{% if reading %} edu-reading{% endif %}" id="step-{{ i }}">
 <p class="eyebrow">{% if reading %}Reading{% elif composing %}Session{% else %}Course{% endif %} {{ forloop.counter }}</p>
 <h3>{% if row.url %}<a href="{{ row.url }}" target="_blank" rel="noopener noreferrer">{{ row.title }} ↗</a>{% else %}{{ row.title }}{% endif %}</h3>
 {% if row.blocked %}

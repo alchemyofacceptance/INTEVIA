@@ -32,9 +32,10 @@ class CircleAuthorityTests(TransactionTestCase):
     def setUp(self):
         self.lo, self.actor = fixtures.ordinary_birth(offering_choice="FREE")
         self.owner = curriculum.circle(self.lo, self.actor)
+        self.teaching = curriculum.grant(self.lo, self.actor, self.owner)
         self.scope = Scope(self.actor.credential, self.actor.identity_id, self.actor.access_epoch,
                            self.lo.organism_id, self.owner.circle_uuid)
-        self.source = commands.Definition("First", "A description", "Check a decision", "Adults", self.actor.identity_id)
+        self.source = commands.Definition("First", "A description", "Check a decision", "Adults", self.actor.identity_id, "EDUCATOR_LED")
 
     def save(self, **changes):
         return dict(scope=self.scope, course=uuid4(), source=self.source, request=uuid4(), reason="First draft") | changes
@@ -59,7 +60,7 @@ class CircleAuthorityTests(TransactionTestCase):
         loser = self.save(scope=rival)
         first, waiting = self.contended_commands(
             lambda: commands.save_course(**attempt), lambda: commands.save_course(**loser))
-        with self.assertRaisesRegex(CourseRefused, "free curriculum"):
+        with self.assertRaisesRegex(CourseRefused, "permission", msg="An ungranted Circle claimed the curriculum."):
             waiting.result(timeout=5)
         self.assertFalse(models.Course.objects.filter(course_id=loser["course"]).exists(), "Sibling draft leaked.")
         anchor = models.Curriculum.objects.get(organisation=self.lo)
@@ -161,6 +162,9 @@ class CircleAuthorityTests(TransactionTestCase):
         with self.assertRaises(CourseRefused, msg="An operating Circle lost its Curriculum."):
             commands.succeed(**change)
         self.leave()
+        with self.assertRaises(CourseRefused, msg="A vacant curriculum transferred without a grant."):
+            commands.succeed(**change)
+        curriculum.transfer_permission(self, successor)
         self.assertEqual(commands.management_state(scope=self.scope, curriculum=first.curriculum),
                          (first.revision, True), "Departure silently moved or recycled the Curriculum.")
         for fields in (dict(reason=" "), dict(expected="stale"), dict(new_circle=uuid4()),
@@ -229,6 +233,8 @@ class CircleAuthorityTests(TransactionTestCase):
                 connections.close_all()
 
         with ThreadPoolExecutor(max_workers=1) as pool, transaction.atomic():
+            # Enter the same actor and organisation scope as the Session writer before the Course.
+            commands.lock_scope(self.scope)
             models.Course.objects.select_for_update().get(pk=placement.course_id)
             waiting = pool.submit(competitor)
             pid = backend.result(timeout=5)
@@ -254,6 +260,7 @@ class CircleAuthorityTests(TransactionTestCase):
         successor = self.sibling()
         first = commands.save_course(**self.save())
         self.leave()
+        grant = curriculum.transfer_permission(self, successor)
         service = gateway.OrganismApplicationService(
             authority=fixtures.S015Authority(provider=fixtures.ProductionApplicationAuthorityProvider()),
             clock=support.database_now)
@@ -276,7 +283,7 @@ class CircleAuthorityTests(TransactionTestCase):
         with self.assertRaises(CourseRefused, msg="The office replaced a required vote."):
             commands.succeed(**change)
         wording = commands.succession_wording(self.lo.organism_id, first.curriculum, first.revision,
-                                               self.owner.circle_uuid, successor.circle, change["reason"])
+                                               self.owner.circle_uuid, successor.circle, change["reason"], grant=grant)
         journey, _, topic = self.topic(board, title="Transfer teaching responsibility", markdown=wording)
         cq.put_forward(**journey, request_uuid=uuid4(), version_uuid=topic["version"])
         ballot = motions.open_motion(journey, topic["version"], people)

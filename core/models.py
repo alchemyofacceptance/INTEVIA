@@ -6872,6 +6872,7 @@ class CurriculumCourse(models.Model):
 
 
 class CourseVersionDetail(models.Model):
+    delivery_mode = models.CharField(max_length=16, null=True, blank=True)
     version = models.OneToOneField(CourseVersion, on_delete=models.PROTECT, related_name="detail")
     placement = models.ForeignKey(CoursePlacement, on_delete=models.PROTECT, related_name="details")
     educator = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
@@ -6883,6 +6884,11 @@ class CourseVersionDetail(models.Model):
     class Meta:
         default_permissions = ()
         constraints = [
+            models.CheckConstraint(
+                condition=Q(delivery_mode__isnull=True)
+                | Q(delivery_mode__in=("EDUCATOR_LED", "SELF_DELIVERED")),
+                name="edu_detail_delivery_mode",
+            ),
             models.CheckConstraint(condition=Q(grammar="simple Markdown 1"), name="edu_detail_grammar"),
             models.CheckConstraint(condition=Q(evaluation_purpose="Feedback"), name="edu_detail_feedback"),
             models.CheckConstraint(condition=Q(payload_fingerprint__regex=r"^[0-9a-f]{64}$"), name="edu_detail_digest"),
@@ -7023,6 +7029,7 @@ class CourseCollectionRevision(models.Model):
 
 
 class CourseRelease(models.Model):
+    delivery_grant = models.UUIDField(null=True, blank=True)
     placement = models.ForeignKey(CoursePlacement, on_delete=models.PROTECT, related_name="+")
     number = models.PositiveIntegerField()
     predecessor = models.ForeignKey("self", on_delete=models.PROTECT, null=True, related_name="+")
@@ -7079,3 +7086,277 @@ class CourseReleaseItem(models.Model):
             models.UniqueConstraint(fields=("release", "position"), name="edu_rel_position"),
             models.UniqueConstraint(fields=("release", "session"), name="edu_rel_session"),
         ]
+
+
+class ScheduledCourse(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    enterer = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    authority = models.TextField()
+    occurred_at = models.DateTimeField()
+    request = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    composer = models.ForeignKey(
+        "core.identity", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+    starting_release = models.ForeignKey("core.courserelease", on_delete=models.PROTECT, related_name="+")
+    delivery_mode = models.TextField()
+    release_setting = models.TextField()
+    release_policy = models.TextField()
+    audience = models.TextField()
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    cohort_ref = models.TextField(null=True, blank=True)
+    evaluation_purpose = models.TextField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("actor", "request"), name="sc_d_retry"),
+            models.CheckConstraint(
+                condition=Q(authority__regex=r"\S", fingerprint__regex=r"^[0-9a-f]{64}$"), name="sc_d_proof"
+            ),
+            models.CheckConstraint(
+                condition=Q(delivery_mode__in=("EDUCATOR_LED", "SELF_DELIVERED")), name="sc_mode"
+            ),
+            models.CheckConstraint(condition=Q(release_setting="ALL_AT_ENROLMENT"), name="sc_setting"),
+            models.CheckConstraint(
+                condition=Q(release_policy="PINNED")
+                | Q(delivery_mode="SELF_DELIVERED", release_policy="CURRENT_APPROVED"),
+                name="sc_policy",
+            ),
+            models.CheckConstraint(condition=Q(audience="ORGANISATION_MEMBERS"), name="sc_audience"),
+            models.CheckConstraint(condition=Q(evaluation_purpose="Feedback"), name="sc_feedback"),
+            models.CheckConstraint(
+                condition=Q(starts_at__isnull=True)
+                | Q(ends_at__isnull=True)
+                | Q(ends_at__gt=models.F("starts_at")),
+                name="sc_bounds",
+            ),
+            models.CheckConstraint(
+                condition=Q(cohort_ref__isnull=True) | Q(cohort_ref__regex=r"\S"), name="sc_cohort"
+            ),
+        ]
+
+
+class DeliveryEducator(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    enterer = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    authority = models.TextField()
+    occurred_at = models.DateTimeField()
+    request = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    composer = models.ForeignKey(
+        "core.identity", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+    delivery = models.ForeignKey("core.scheduledcourse", on_delete=models.PROTECT, related_name="+")
+    educator = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    membership = models.ForeignKey("core.organismmembership", on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("actor", "request"), name="sc_a_retry"),
+            models.CheckConstraint(
+                condition=Q(authority__regex=r"\S", fingerprint__regex=r"^[0-9a-f]{64}$"), name="sc_a_proof"
+            ),
+            models.UniqueConstraint(fields=("delivery",), name="sc_one_educator"),
+        ]
+
+
+class DeliveryZone(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    enterer = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    authority = models.TextField()
+    occurred_at = models.DateTimeField()
+    request = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    composer = models.ForeignKey(
+        "core.identity", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+    appointment = models.ForeignKey("core.deliveryeducator", on_delete=models.PROTECT, related_name="+")
+    zone = models.TextField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("actor", "request"), name="sc_z_retry"),
+            models.CheckConstraint(
+                condition=Q(authority__regex=r"\S", fingerprint__regex=r"^[0-9a-f]{64}$"), name="sc_z_proof"
+            ),
+            models.UniqueConstraint(fields=("appointment",), name="sc_zone_once"),
+            models.CheckConstraint(condition=Q(zone__regex=r"^[A-Za-z0-9_+/-]+$"), name="sc_zone_name"),
+        ]
+
+
+class DeliveryReading(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    enterer = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    authority = models.TextField()
+    occurred_at = models.DateTimeField()
+    request = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    composer = models.ForeignKey(
+        "core.identity", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+    delivery = models.ForeignKey("core.scheduledcourse", on_delete=models.PROTECT, related_name="+")
+    source_revision = models.ForeignKey(
+        "core.coursecollectionrevision", on_delete=models.PROTECT, related_name="+"
+    )
+    predecessor = models.ForeignKey("self", on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    size = models.IntegerField()
+    personal = models.BooleanField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("actor", "request"), name="sc_r_retry"),
+            models.CheckConstraint(
+                condition=Q(authority__regex=r"\S", fingerprint__regex=r"^[0-9a-f]{64}$"), name="sc_r_proof"
+            ),
+            models.UniqueConstraint(
+                fields=("delivery",), condition=Q(predecessor__isnull=True, personal=False), name="sc_read_root"
+            ),
+            models.UniqueConstraint(
+                fields=("predecessor",), condition=Q(predecessor__isnull=False), name="sc_read_next"
+            ),
+            models.CheckConstraint(
+                condition=Q(personal=False) | Q(predecessor__isnull=True), name="sc_read_shape"
+            ),
+            models.CheckConstraint(condition=Q(size__gte=0), name="sc_read_size"),
+        ]
+
+
+class DeliveryReadingItem(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    revision = models.ForeignKey("core.deliveryreading", on_delete=models.PROTECT, related_name="+")
+    position = models.IntegerField()
+    document = models.ForeignKey(
+        "core.librarydocument", on_delete=models.PROTECT, related_name="+", to_field="document_key"
+    )
+    publication_number = models.IntegerField()
+    level = models.TextField()
+    session = models.ForeignKey(
+        "core.coursesession", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+    declarations = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("revision", "position"), name="sc_read_position"),
+            models.UniqueConstraint(fields=("revision", "document"), name="sc_read_document"),
+            models.CheckConstraint(
+                condition=Q(position__gt=0, publication_number__gt=0), name="sc_read_positive"
+            ),
+            models.CheckConstraint(condition=Q(level__in=("REQUIRED", "RECOMMENDED")), name="sc_read_level"),
+            models.CheckConstraint(condition=Q(declarations__contains={}), name="sc_read_declarations"),
+        ]
+
+
+class CourseEnrolment(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    enterer = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    authority = models.TextField()
+    occurred_at = models.DateTimeField()
+    request = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    delivery = models.ForeignKey("core.scheduledcourse", on_delete=models.PROTECT, related_name="+")
+    learner = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    membership = models.ForeignKey("core.organismmembership", on_delete=models.PROTECT, related_name="+")
+    accepted_release = models.ForeignKey("core.courserelease", on_delete=models.PROTECT, related_name="+")
+    reading_revision = models.ForeignKey("core.deliveryreading", on_delete=models.PROTECT, related_name="+")
+    consent_text = models.TextField()
+    explanation_document = models.ForeignKey(
+        "core.librarydocument",
+        on_delete=models.PROTECT,
+        related_name="+",
+        null=True,
+        blank=True,
+        to_field="document_key",
+    )
+    explanation_publication = models.IntegerField(null=True, blank=True)
+    outcome_circle = models.ForeignKey("core.circle", on_delete=models.PROTECT, related_name="+")
+    evaluation_purpose = models.TextField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    end_kind = models.TextField(null=True, blank=True)
+    end_actor = models.ForeignKey(
+        "core.identity", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+    end_authority = models.TextField(null=True, blank=True)
+    end_request = models.UUIDField(null=True, blank=True)
+    end_fingerprint = models.CharField(null=True, blank=True, max_length=64)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("actor", "request"), name="sc_e_retry"),
+            models.CheckConstraint(
+                condition=Q(authority__regex=r"\S", fingerprint__regex=r"^[0-9a-f]{64}$"), name="sc_e_proof"
+            ),
+            models.UniqueConstraint(
+                fields=("delivery", "learner"), condition=Q(ended_at__isnull=True), name="sc_live"
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    ended_at__isnull=True,
+                    end_kind__isnull=True,
+                    end_actor__isnull=True,
+                    end_authority__isnull=True,
+                    end_request__isnull=True,
+                    end_fingerprint__isnull=True,
+                )
+                | Q(
+                    ended_at__isnull=False,
+                    end_kind__isnull=False,
+                    end_actor__isnull=False,
+                    end_authority__isnull=False,
+                    end_request__isnull=False,
+                    end_fingerprint__isnull=False,
+                ),
+                name="sc_end_complete",
+            ),
+            models.CheckConstraint(
+                condition=Q(ended_at__isnull=True) | Q(ended_at__gte=models.F("occurred_at")),
+                name="sc_end_order",
+            ),
+            models.CheckConstraint(
+                condition=Q(end_kind__isnull=True) | Q(end_kind__in=("WITHDRAWN", "COMPLETED")),
+                name="sc_end_kind",
+            ),
+            models.UniqueConstraint(
+                fields=("end_actor", "end_request"), condition=Q(end_request__isnull=False), name="sc_end_retry"
+            ),
+            models.CheckConstraint(
+                condition=Q(ended_at__isnull=True)
+                | Q(end_authority__regex=r"\S", end_fingerprint__regex=r"^[0-9a-f]{64}$"),
+                name="sc_end_proof",
+            ),
+            models.CheckConstraint(condition=Q(consent_text__regex=r"\S"), name="sc_consent"),
+            models.CheckConstraint(
+                condition=Q(explanation_document__isnull=True, explanation_publication__isnull=True)
+                | Q(
+                    explanation_document__isnull=False,
+                    explanation_publication__isnull=False,
+                    explanation_publication__gt=0,
+                ),
+                name="sc_explanation_positive",
+            ),
+            models.CheckConstraint(condition=Q(evaluation_purpose="Feedback"), name="sc_enrol_feedback"),
+            models.CheckConstraint(
+                condition=Q(actor=models.F("learner"), enterer=models.F("learner")), name="sc_self"
+            ),
+        ]
+
+
+class CourseFeedback(models.Model):
+    enrolment = models.OneToOneField(CourseEnrolment, primary_key=True, on_delete=models.PROTECT, related_name="+")
+    answer = models.TextField()
+    saved_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()

@@ -1,0 +1,26 @@
+# Reference only · tests/test_special_circle_join.py · 21436fb5b6bbe632ea88bcef2bc25311298d3969
+# Inclusive positions in the original file. Inert historical source under ND3.
+
+# BEGIN test_special_circle_join.SpecialJoinTests.test_reverse_reason · tests/test_special_circle_join.py:197-206
+    def test_reverse_reason(self):
+        """DC11: a reason on a special request independently prevents reversal."""
+        _, _, _, _, args = journey()
+        req = circles.request_place(**args)
+        migration = import_module("core.migrations.0146_special_circle_opening")
+        with transaction.atomic(), connection.schema_editor(atomic=False) as editor:
+            with self.assertRaisesMessage(RuntimeError, "A special Circle request carries a reason."):
+                migration.prepare_reverse(None, editor)
+        self.assertEqual(models.CircleJoinRequest.objects.get(pk=req.pk).join_message, REASON,
+                         "Keep the recorded reason intact.")
+# END test_special_circle_join.SpecialJoinTests.test_reverse_reason
+
+# BEGIN test_special_circle_join.AppointmentTests.test_reverse_nomination · tests/test_special_circle_join.py:672-679
+    def test_reverse_nomination(self):
+        """CW12: a later nomination has its own first stop on reversal."""
+        office, _, _ = self.pending()
+        migration = import_module("core.migrations.0146_special_circle_opening")
+        with transaction.atomic(), connection.schema_editor(atomic=False) as editor:
+            with self.assertRaisesMessage(RuntimeError, "A later special nomination is recorded."):
+                migration.prepare_reverse(None, editor)
+        self.assertEqual(office.head_state_event.action, "PROPOSE", "Use a later proposal, before assent.")
+# END test_special_circle_join.AppointmentTests.test_reverse_nomination

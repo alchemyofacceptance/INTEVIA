@@ -58,6 +58,9 @@ class CommandChecks(TransactionTestCase):
         preview = governed.prepare_release(**proposal)
         other = commands.save_course(**self.save())
         self.assertEqual(governed.save_session(**edit), saved, "Another Course invalidated the SAVE receipt.")
+        with self.assertRaises(CourseRefused, msg="A changed curriculum was sealed against stale place counts."):
+            self.confirm(proposal, preview)
+        preview = governed.prepare_release(**proposal)
         sealed = self.confirm(proposal, preview)
         commands.change_order(scope=self.scope, curriculum=self.first.curriculum, expected=other.revision,
                               order=(other.course, self.first.course), request=uuid4(), reason="Teach it first")
@@ -96,7 +99,8 @@ class CommandChecks(TransactionTestCase):
 
     def test_educator(self):
         """U7-CHECK-04. A suspended educator is refused while the cached membership still says ACTIVE."""
-        person = fixtures.add_member(self.lo)
+        educator = WorkingCopyTests.participant(self, self.scope)
+        person = models.Identity.objects.get(identity_id=educator.identity)
         member = models.OrganismMembership.objects.get(identity=person, living_organism=self.lo)
         head = models.OrganismMembershipTransition.objects.filter(membership=member).latest("sequence")
         with transaction.atomic(), connection.cursor() as cursor:
@@ -117,7 +121,9 @@ class CommandChecks(TransactionTestCase):
     def test_end_proof(self):
         """U7-CHECK-05. A changed final participation proof refuses a new write and a replay."""
         for change in (self.save(), self.initial):
-            with patch.object(commands, "qualify", side_effect=["original", "different"]):
+            with transaction.atomic():
+                current = authority.qualify("default", self.lo, self.actor, self.owner)
+            with patch.object(commands, "qualify", side_effect=[current, "different"]):
                 with self.assertRaises(CourseRefused, msg="A changed place authorised a Course result."):
                     commands.save_course(**change)
         self.assertEqual(self.placement.introduced_in.curriculum.versions.count(), 1, "A failed final check wrote.")
@@ -163,12 +169,13 @@ class CurriculumCommandTests(TransactionTestCase):
         offering = "COMPLIMENTARY_BETA" if self._testMethodName == "test_named_start" else "FREE"
         self.lo, self.actor = fixtures.ordinary_birth(offering_choice=offering)
         self.owner = curriculum.circle(self.lo, self.actor)
+        self.teaching = curriculum.grant(self.lo, self.actor, self.owner)
         self.scope = authority.Scope(self.actor.credential, self.actor.identity_id, self.actor.access_epoch,
                                      self.lo.organism_id, self.owner.circle_uuid)
         self.source = commands.Definition("First", "A description", "Check a decision")
 
     def test_trial_start(self):
-        """U7-EXTRA-01. A further list needs a first save and counts against the organisation from its start."""
+        """U7-EXTRA-01. Each authorised Circle starts with its own first placement and counts once."""
         other = self.sibling()
         start = dict(scope=other, request=uuid4(), reason="Study separately")
         with self.assertRaises(CourseRefused, msg="A further list pre-empted the free list."):
@@ -176,13 +183,24 @@ class CurriculumCommandTests(TransactionTestCase):
         self.assertFalse(models.Curriculum.objects.filter(organisation=self.lo).exists(),
                          "A refused start left a curriculum.")
         first = commands.save_course(**self.save())
-        receipt = commands.start_curriculum(**start)
+        with self.assertRaises(CourseRefused, msg="The sibling wrote before receiving permission."):
+            commands.save_course(**self.save(scope=other))
+        curriculum.transfer_permission(self, other)
+        placed = models.CoursePlacement.objects.get(course__course_id=first.course)
+        with self.assertRaises(CourseRefused, msg="A direct placed append bypassed the lost permission."):
+            curriculum.writer().append_version(curriculum.append_command(self.actor, placed.course.current_version))
+        with self.assertRaises(CourseRefused, msg="The former grant still permitted an implicit save."):
+            commands.save_course(**self.save())
+        with self.assertRaises(CourseRefused, msg="A grant alone created an empty curriculum."):
+            commands.start_curriculum(**start)
+        change = self.save(**start)
+        receipt = commands.save_course(**change)
         group = models.Curriculum.objects.get(curriculum_uuid=receipt.curriculum)
         row = group.versions.get()
         self.assertEqual((group.organisation_id, group.free_slot, row.owner.circle_uuid, row.number,
                           row.lineage_reference, row.course_count, row.predecessor_id),
-                         (self.lo.pk, False, other.circle, 1, receipt.revision, 0, None),
-                         "The empty curriculum has the wrong parent, owner or first revision.")
+                         (self.lo.pk, False, other.circle, 1, receipt.revision, 1, None),
+                         "The new curriculum has the wrong parent, owner or first revision.")
         with transaction.atomic():
             organisation, _ = full_name_and_short_label(owner_id=self.lo.pk, cut=row.occurred_at)
             label, _ = full_name_and_short_label(owner_id=self.lo.pk, cut=row.occurred_at, circle=row.owner)
@@ -193,32 +211,34 @@ class CurriculumCommandTests(TransactionTestCase):
                          (self.actor.pk, self.actor.pk, self.actor.access_epoch, start["reason"]),
                          "The starting member or reason was lost.")
         self.assertTrue(row.authority_reference and row.occurred_at, "The first revision lacks evidence.")
-        self.assertEqual(organisation_usage(self.lo)["curricula"], {"value": 2, "level": 1, "status": "above"},
-                         "The empty second list did not count in the free trial.")
-        with self.assertRaisesRegex(CourseRefused, "free curriculum", msg="A further list stole the free route."):
-            commands.save_course(**self.save(scope=other))
+        self.assertEqual(organisation_usage(self.lo)["curricula"]["value"], 2,
+                         "The two populated lists must both count.")
+        with self.assertRaises(CourseRefused, msg="A sibling wrote to the original curriculum."):
+            commands.save_course(**self.save(scope=other, curriculum=first.curriculum, expected=first.revision))
         course = commands.save_course(**self.save(scope=other, curriculum=receipt.curriculum,
                                                    expected=receipt.revision))
-        self.assertEqual(group.versions.get(number=2).entries.get().placement.course.course_id, course.course,
-                         "The new course did not reach the chosen list.")
-        self.assertEqual(commands.start_curriculum(**start), receipt, "A later save changed the start receipt.")
+        self.assertEqual(group.versions.get(number=2).entries.get(position=2).placement.course.course_id,
+                         course.course, "The new course did not reach the chosen list.")
+        self.assertEqual(commands.save_course(**change), receipt, "A later save changed the start receipt.")
         free = models.Curriculum.objects.get(organisation=self.lo, free_slot=True)
         self.assertEqual((free.curriculum_uuid, free.versions.get().lineage_reference),
                          (first.curriculum, first.revision), "Starting another list changed the first one.")
         self.assertEqual(organisation_usage(self.lo)["curricula"]["value"], 2, "Replay counted a third list.")
 
     def test_named_start(self):
-        """U7-EXTRA-02. A complimentary start binds the supplied text to one request and keeps later edits."""
-        commands.save_course(**self.save())
-        start = dict(scope=self.scope, request=uuid4(), reason="New group",
-                     name="Trustee learning", description="For new trustees")
-        receipt = commands.start_curriculum(**start)
-        self.assertEqual(commands.start_curriculum(**start), receipt, "Exact start did not replay.")
+        """U7-EXTRA-02. Naming a complimentary curriculum binds the supplied text and keeps later edits."""
+        first = commands.save_course(**self.save())
+        with self.assertRaises(CourseRefused, msg="An authorised Circle opened another list."):
+            commands.start_curriculum(scope=self.scope, request=uuid4(), reason="Duplicate")
+        start = dict(scope=self.scope, request=uuid4(), reason="New group", curriculum=first.curriculum,
+                     expected=first.revision, name="Trustee learning", description="For new trustees")
+        receipt = commands.revise_curriculum(**start)
+        self.assertEqual(commands.revise_curriculum(**start), receipt, "The naming request did not replay.")
         for change in (dict(name="Changed"), dict(description="Changed"), dict(reason="Changed")):
             with self.assertRaisesRegex(CourseRefused, "different change", msg="Changed intent replayed."):
-                commands.start_curriculum(**(start | change))
-        group = models.Curriculum.objects.get(organisation=self.lo, free_slot=False)
-        row = group.versions.get()
+                commands.revise_curriculum(**(start | change))
+        group = models.Curriculum.objects.get(organisation=self.lo)
+        row = group.versions.get(number=2)
         self.assertEqual((row.name, row.description), (start["name"], start["description"]),
                          "The supplied text was replaced.")
         updated = commands.revise_curriculum(scope=self.scope, curriculum=receipt.curriculum,
@@ -306,14 +326,16 @@ class CurriculumCommandTests(TransactionTestCase):
     def test_curriculum_proof(self):
         """U7-EXTRA-05. A changed final participation proof prevents both a write and an exact replay."""
         first = commands.save_course(**self.save())
-        start = dict(scope=self.scope, request=uuid4(), reason="Another group")
+        start = self.save()
         edit = dict(scope=self.scope, request=uuid4(), curriculum=first.curriculum, expected=first.revision,
                     name="Board", reason="Clarify")
-        for action, fields in ((commands.start_curriculum, start), (commands.revise_curriculum, edit)):
+        for action, fields in ((commands.revise_curriculum, edit), (commands.save_course, start)):
             for retry in (False, True):
                 if retry:
                     action(**fields)
-                with patch.object(commands, "qualify", side_effect=["original", "changed"]):
+                with transaction.atomic():
+                    current = authority.qualify("default", self.lo, self.actor, self.owner)
+                with patch.object(commands, "qualify", side_effect=[current, "changed"]):
                     with self.assertRaises(CourseRefused, msg="A changed place still authorised the request."):
                         action(**fields)
         self.assertEqual(models.CurriculumVersion.objects.filter(curriculum__organisation=self.lo).count(), 3,
@@ -431,6 +453,7 @@ class SuccessionChoiceTests(TransactionTestCase):
         successor = self.sibling()
         first = commands.save_course(**self.save())
         self.leave()
+        curriculum.transfer_permission(self, successor)
         service = gateway.OrganismApplicationService(
             authority=fixtures.S015Authority(provider=fixtures.ProductionApplicationAuthorityProvider()),
             clock=support.database_now)
@@ -513,6 +536,7 @@ class SuccessionChoiceTests(TransactionTestCase):
         successor = self.sibling()
         first = commands.save_course(**self.save())
         self.leave()
+        grant = curriculum.transfer_permission(self, successor)
         reason = "Keep the course available"
         proposal = transfers.succession_proposal(scope=self.scope, curriculum=first.curriculum,
                                                  expected=first.revision, new_circle=successor.circle,
@@ -527,9 +551,9 @@ class SuccessionChoiceTests(TransactionTestCase):
         for part in (row.name, reason):
             self.assertIn(part, proposal.text, "The proposal omitted the curriculum or reason.")
         keys = (self.lo.organism_id, first.curriculum, first.revision, self.scope.circle, successor.circle)
-        for key in keys:
+        for key in (*keys, grant):
             self.assertNotIn(str(key), proposal.text, "A binding key appeared in the proposed text.")
-        self.assertEqual(proposal.binding, commands.succession_wording(*keys, reason), "The binding changed.")
+        self.assertEqual(proposal.binding, commands.succession_wording(*keys, reason, grant=grant), "The binding changed.")
         self.assertFalse(proposal.vote_required or proposal.choices, "The direct route offered a vote.")
 
     test_select.ISOLATION_FULL_CAPTURE = True

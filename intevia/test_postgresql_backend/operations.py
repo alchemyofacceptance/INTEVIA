@@ -27,6 +27,14 @@ S015_DATABASE_PATTERN = re.compile(r"test_intevia_living_organism_[a-z0-9_]+\Z")
 # Guardians the reset has always been required to find (0019/0020). Kept as a required
 # minimum: every entry must still be discovered, enabled, and restored.
 S015_TRUNCATE_GUARDIANS = {
+    "core_educationauthority": "education_keep_history",
+    "core_educationdecision": "education_keep_history",
+    "core_scheduledcourse": "sc_keep_history",
+    "core_deliveryeducator": "sc_keep_history",
+    "core_deliveryzone": "sc_keep_history",
+    "core_deliveryreading": "sc_keep_history",
+    "core_deliveryreadingitem": "sc_keep_history",
+    "core_courseenrolment": "sc_keep_history",
     "core_coursecollectionrevision": "ses_keep_history",
     "core_courserelease": "ses_keep_history",
     "core_coursecollectionitem": "ses_keep_history",
@@ -152,6 +160,8 @@ S015_TRUNCATE_GUARDIANS = {
 # Django's flush lists only model tables; these must be reset with them.
 # 0021: s015_transaction_register. 0022: part, content, resolution and severance ledger.
 S015_UNMODELLED_RESET_TABLES = (
+    "core_educationauthority",
+    "core_educationdecision",
     "core_libdocumentauthorclaim",
     "core_libdocumentpublicationfact",
     "core_c500guidance",

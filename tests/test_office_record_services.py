@@ -1373,33 +1373,41 @@ class OfficeRecordTests(TransactionTestCase):
 
             return
 
-        control = None
-        if case == "membership":
-            control = vote(scope, [*trustees, viewer], "The members approve another payment.")
-            self.assertEqual(control[3]["count"]["kind"], "QUALIFIED",
-                             "The wrong-body control must be a carried membership vote.")
-        elif case == "defeated":
-            control = vote(local, trustees, "Approve a different repair.", choices=["NOT_QUALIFIED"] * 3)
-            self.assertEqual(control[3]["count"]["kind"], "NOT_QUALIFIED_VOTE",
-                             "The defeated control must be an actual defeated Board vote.")
-        marker = {
-            "membership": str(control[3]["post_uuid"]) if control else None,
-            "defeated": str(control[3]["post_uuid"]) if control else None,
-            "publication": str(published[3]["post_uuid"]),
-            "malformed": str(paid[3]["post_uuid"]) + " another reference",
-            "absent": None,
-        }[case]
-        with self.subTest(citation=case):
-            version, key, _, current_adoption = adopt(marker, label=case)
-            page = show()
-            only_adoption = expected(current_adoption[3], "standing_adoption", "adopted the Policy in force",
-                                     binding=key, version=version)
-            self.assertEqual(page["decisions"], [only_adoption],
-                             "This in-force Policy must contribute only its permitted adoption, without reviving an older payment.")
-            self.assertEqual(page["provisions"][-1]["binding"], key,
-                             "The negative control must actually read this new binding as the governing duties source.")
-            self.assertEqual(page["provisions"][-1]["clause"], approval,
-                             "A rejected payment citation must preserve the independent office approval clause.")
+        # Remove the marker immediately after the readable payment. The chain
+        # keeps that real payment in history for every later negative control.
+        def reject(label, marker, reason):
+            # A failed write breaks the successor chain. Keep it outside the
+            # read subtest so a later case cannot inherit a missing fixture.
+            successor, key, _, current_adoption = adopt(marker, label=label)
+            with self.subTest(citation=label):
+                page = show()
+                only_adoption = expected(current_adoption[3], "standing_adoption", "adopted the Policy in force",
+                                         binding=key, version=successor)
+                self.assertEqual(page["decisions"], [only_adoption], reason)
+                self.assertTrue(page["provisions"], f"The {label} case must retain the office provisions.")
+                self.assertEqual(page["provisions"][-1]["binding"], key,
+                                 f"The {label} case must show its own newly adopted duties binding.")
+                self.assertEqual(page["provisions"][-1]["clause"], approval,
+                                 f"The {label} case must preserve the independent office approval clause.")
+
+        reject("absent", None,
+               "Removing the payment marker must leave only the new adoption, without reviving the previous payment.")
+        reject("malformed", str(paid[3]["post_uuid"]) + " another reference",
+               "A payment UUID followed by extra words must leave only the current adoption.")
+        reject("publication", str(published[3]["post_uuid"]),
+               "A carried Board publication is not a plain payment and must leave only the current adoption.")
+
+        membership = vote(scope, [*trustees, viewer], "The members approve another payment.")
+        self.assertEqual(membership[3]["count"]["kind"], "QUALIFIED",
+                         "The wrong-body control must be a carried membership vote.")
+        reject("membership", str(membership[3]["post_uuid"]),
+               "A carried membership vote cannot authorise a Board payment and must leave only the current adoption.")
+
+        defeated = vote(local, trustees, "Approve a different repair.", choices=["NOT_QUALIFIED"] * 3)
+        self.assertEqual(defeated[3]["count"]["kind"], "NOT_QUALIFIED_VOTE",
+                         "The defeated control must be an actual defeated Board vote.")
+        reject("defeated", str(defeated[3]["post_uuid"]),
+               "A defeated Board vote cannot authorise payment and must leave only the current adoption.")
 
     def test_each_office_part_has_its_own_audience(self):
         """R4a. Hidden and absent Topic openings preserve the same readable office siblings."""
@@ -1421,25 +1429,9 @@ class OfficeRecordTests(TransactionTestCase):
         self._office_decision_case("visible")
         self._assert_observed_path_union("R3")
 
-    def test_office_rejects_membership_result_citation(self):
-        """R3b. A carried membership result cannot supply a Board payment link."""
-        self._office_decision_case("membership")
-
-    def test_office_rejects_defeated_payment_citation(self):
-        """R3c. A defeated Board result cannot supply the qualified payment link."""
-        self._office_decision_case("defeated")
-
-    def test_office_rejects_publication_as_payment(self):
-        """R3d. A Policy publication result cannot replace a plain payment result."""
-        self._office_decision_case("publication")
-
-    def test_office_rejects_malformed_payment_citation(self):
-        """R3e. A malformed current marker cannot revive an older valid citation."""
-        self._office_decision_case("malformed")
-
-    def test_office_omits_payment_after_marker_removed(self):
-        """R3f. Removing the current marker removes the payment link while adoption remains."""
-        self._office_decision_case("absent")
+    def test_only_a_valid_current_board_citation_can_show_a_payment(self):
+        """R3b–f. An invalid current payment citation leaves only the readable adoption in the office decisions."""
+        self._office_decision_case("invalid")
 
     def _history_fixture(self):
         """Read expected dates and keys from independent committed receipts, not the office projection."""

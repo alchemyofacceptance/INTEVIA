@@ -171,6 +171,7 @@ const styleLimit = "Keep the formatted text within 4,096 source characters.";
 export const editorRefusalCodes = Object.freeze({
     replaceFormatting: "replace-formatting",
     targetLimit: "target-limit",
+    fieldLength: "field-length",
 });
 function refuseConversion(from, to) {
     const names = {em: "italic", strong: "bold", link: "a link"};
@@ -629,20 +630,37 @@ function countInternal(doc) {
     return targets.size;
 }
 
-function checkDocument(doc, links, maxLength) {
+export function editorFieldSettings(field, links, announce, notice) {
+    const labels = [...field.labels];
+    const namedBy = (field.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)
+        .map(id => field.ownerDocument.getElementById(id)?.textContent || "").join(" ").trim();
+    const caption = namedBy || field.getAttribute("aria-label")?.trim() ||
+        labels.map(label => label.textContent.trim()).join(" ");
+    const fieldLabel = caption?.replace(/\s+/g, " ").replace(/:\s*$/, "").trim() || "this field";
+    return {
+        links, announce, fieldLabel, maxLength: field.maxLength >= 0 ? field.maxLength : Infinity,
+        accepted() {
+            if (notice().code === editorRefusalCodes.fieldLength) announce("", null);
+        },
+    };
+}
+
+function checkDocument(doc, links, maxLength, fieldLabel) {
     const source = writeEditorDocument(doc, links);
     if (Number.isFinite(maxLength) && lengthOf(source) > maxLength) {
-        refuse("The text is longer than the allowed length.");
+        const limit = maxLength.toLocaleString("en-GB");
+        refuse(`That text was not added: it would take ${fieldLabel} past ${limit} characters. Shorten it and try again.`,
+            editorRefusalCodes.fieldLength);
     }
 }
 
-export function editorActions({links = noLinks, announce = () => {}, maxLength = Infinity} = {}) {
+export function editorActions({links = noLinks, announce = () => {}, maxLength = Infinity, fieldLabel = "this field"} = {}) {
     function action(make, typing = false) {
         return (state, dispatch) => {
             try {
                 const tr = make(state);
                 if (!tr) return false;
-                if (tr.docChanged) checkDocument(tr.doc, links, maxLength);
+                if (tr.docChanged) checkDocument(tr.doc, links, maxLength, fieldLabel);
                 if (dispatch) {
                     if (!typing) closeHistory(tr).setMeta("inteviaEditorAction", true);
                     dispatch(tr.scrollIntoView());
@@ -1031,8 +1049,8 @@ function outsideAddresses(doc) {
 
 // Install on the editor state before mounting the view. The early DOM handlers
 // consume paste/drop before ProseMirror's default clipboard HTML parser runs.
-export function editorPlugins({links = noLinks, announce = () => {}, maxLength = Infinity} = {}) {
-    const commands = editorActions({links, announce, maxLength});
+export function editorPlugins({links = noLinks, announce = () => {}, maxLength = Infinity, fieldLabel = "this field"} = {}) {
+    const commands = editorActions({links, announce, maxLength, fieldLabel});
     // Keep the drag origin local to its view. Dropping in another field is a
     // plain insertion and cannot delete that field's current selection.
     const dragSources = new WeakMap();
@@ -1083,7 +1101,7 @@ export function editorPlugins({links = noLinks, announce = () => {}, maxLength =
                 if (!tr.docChanged) return true;
                 try {
                     carryLayout(state, tr);
-                    checkDocument(tr.doc, links, maxLength);
+                    checkDocument(tr.doc, links, maxLength, fieldLabel);
                     return true;
                 } catch (error) {
                     if (!(error instanceof EditorRefusal)) throw error;

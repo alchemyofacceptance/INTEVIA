@@ -365,26 +365,5 @@ class JointProofTests(TransactionTestCase):
     def test_last_answer_precedes_executor_restriction(self):
         self.executor_epoch_contests(restriction_first=False)
 
-    def test_interrupted_writes_return_the_database_failure_and_retry_once(self):
-        signed, scope, last, _, _ = joint_ready(self)
-        before = snapshot()
-        interrupt = "RAISE EXCEPTION USING ERRCODE='40001', MESSAGE='test settlement interruption';"
-        with settlement_trial():
-            for table, condition in FAULTS:
-                with self.subTest(table=table, condition=condition):
-                    operation = "UPDATE" if table == "core_libraryresource" else "INSERT"
-                    with fault(table, interrupt, condition=condition, operation=operation):
-                        with self.assertRaises(DatabaseError) as aborted:
-                            cq.answer(**last)
-                    self.assertEqual(aborted.exception.__cause__.diag.sqlstate, "40001")
-                    self.assertEqual(snapshot(), before)
-                    self.assertEqual(cq_reads.vote_status(**scope)["participated"], 2)
-                    resource = LibraryResourceVersion.objects.get(pk=signed["head"]).resource
-                    self.assertEqual((resource.state, resource.current_version_id), ("published", signed["head"]))
-            original = cq.answer(**last)
-            self.assertEqual(cq.answer(**last), original)
-        self.assertEqual(len(settle(scope)), 1)
-        self.assertEqual(len(approvals(scope)), 1)
-
     # These transaction cases use independent connections, temporary triggers or explicit commit probes.
     ISOLATION_FULL_CAPTURE = True

@@ -1,0 +1,19 @@
+# Reference only · tests/test_special_circle_opening.py · 21436fb5b6bbe632ea88bcef2bc25311298d3969
+# Inclusive positions in the original file. Inert historical source under ND3.
+
+# BEGIN MIGRATION constant · tests/test_special_circle_opening.py:19-19
+MIGRATION = "0146_special_circle_opening"
+# END MIGRATION constant
+
+# BEGIN test_special_circle_opening.SpecialOpeningTests.test_reverse · tests/test_special_circle_opening.py:199-208
+    def test_reverse(self):
+        """D13: a recorded take-up prevents downgrade before an older guard can replace it."""
+        lo, actor = ordinary_birth(offering_choice="FREE")
+        circle = circles.form(**opening(lo, actor))
+        migration = import_module("core.migrations." + MIGRATION)
+        with transaction.atomic(), connection.schema_editor(atomic=False) as editor:
+            with self.assertRaisesMessage(RuntimeError, "A special take-up is recorded."):
+                migration.prepare_reverse(None, editor)
+        self.assertTrue(models.CircleParticipation.objects.filter(circle=circle).exists(),
+                        "Refusing downgrade must preserve the actual place.")
+# END test_special_circle_opening.SpecialOpeningTests.test_reverse

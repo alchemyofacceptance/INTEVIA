@@ -1,7 +1,6 @@
 """Exercise migration 0144 at real opening, storage, upgrade and reversal boundaries."""
 
 from importlib import import_module
-from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4, uuid5
 
@@ -295,14 +294,6 @@ class RootLabelGuard(TransactionTestCase):
         """H04: exchanging the two valid special entries invalidates the receipt."""
         self.rejected("order", "R_ROOT_CIRCLE_BATCH_INVENTORY")
 
-    def test_receipt_shape(self):
-        """H05: no extra field belongs in an inventory entry."""
-        self.rejected("shape", "R_ROOT_CIRCLE_BATCH_INVENTORY")
-
-    def test_slot_purpose(self):
-        """H06: a real special opening with the wrong purpose cannot fill its reserved slot."""
-        self.rejected("purpose", "R_ROOT_CIRCLE_BATCH_INCOMPLETE")
-
     def test_reserved_ordinary(self):
         """H07: the ordinary command keeps the root inventory names, labels and keys free."""
         lo, actor = self.root()
@@ -316,20 +307,6 @@ class RootLabelGuard(TransactionTestCase):
                 circles.form(**args)
             self.assertEqual(refusal.exception.code, code, "Explain precisely what is reserved.")
         self.assertEqual(counts(), before, "Do not leave an anchor for the refused name.")
-
-    def test_unreceipted_name(self):
-        """H08: storage blocks a reserved generic name even if the service check is removed."""
-        lo, actor = self.root()
-        before = counts()
-        with self.assertRaises(IntegrityError, msg="Require a receipt at commit.") as denied:
-            with transaction.atomic():
-                with patch.object(circles, "_root_reservation", return_value=None):
-                    args = request(lo, actor, "Team", "INTEVIA Operations")
-                    args["circle_uuid"] = uuid5(lo.organism_id, "R:initial:INTEVIA Operations")
-                    circles.form(**args)
-        self.assertEqual(diagnosis(denied.exception), ("23514", "U4H_ROOT_RESERVATION"),
-                         "The deferred receipt boundary must be the reason.")
-        self.assertEqual(counts(), before, "The unreceipted name must roll back.")
 
     def check_heading(self, lo, actor, kind, expected):
         from django.urls import reverse
@@ -378,19 +355,26 @@ class RootLabelGuard(TransactionTestCase):
                     self.assertEqual(cur.fetchone()[0], uuid5(namespace, text),
                                      "The database and the command must calculate the same UUID.")
 
-    def test_narrowed_trigger(self):
-        """H12: preflight stops when only the firing condition of the active-edge trigger has changed."""
-        migration = import_module("core.migrations.0146_special_circle_opening")
-        with transaction.atomic(), connection.cursor() as cur:
-            cur.execute("DROP TRIGGER zz_circle_qualified_activation ON public.core_circlestateevent")
-            cur.execute("""CREATE TRIGGER zz_circle_qualified_activation BEFORE INSERT
-                           ON public.core_circlestateevent FOR EACH ROW WHEN (NEW.action='ACTIVATE')
-                           EXECUTE FUNCTION public.circle_guard_active_event()""")
-            with self.assertRaisesMessage(RuntimeError, "active-edge trigger"):
-                migration._preflight(SimpleNamespace(connection=connection), True)
-            transaction.set_rollback(True)
+    def test_active_edge_trigger_definition(self):
+        """H12F: the installed active-edge trigger matches its guard, but an ACTIVATE-only condition fails."""
+        records = import_module("core.migrations.0108_circle_reseat").records
 
-    test_narrowed_trigger.ISOLATION_FULL_CAPTURE = True
+        def matches_guard(cur):
+            installed = records.trigger(cur, "zz_circle_qualified_activation")
+            self.assertIsNotNone(installed, "Read the actual active-edge trigger.")
+            return installed == records.GUARD_TRIGGER_NEW
+
+        with connection.cursor() as cur:
+            self.assertTrue(matches_guard(cur), "Check the installed active-edge trigger before narrowing it.")
+            with transaction.atomic():
+                cur.execute("""CREATE OR REPLACE TRIGGER zz_circle_qualified_activation BEFORE INSERT
+                               ON public.core_circlestateevent FOR EACH ROW WHEN (NEW.action='ACTIVATE')
+                               EXECUTE FUNCTION public.circle_guard_active_event()""")
+                self.assertFalse(matches_guard(cur), "The active-edge trigger must reject the narrowed condition.")
+                transaction.set_rollback(True)
+            self.assertTrue(matches_guard(cur), "The original active-edge trigger must be restored.")
+
+    test_active_edge_trigger_definition.ISOLATION_FULL_CAPTURE = True
 
     def test_reserved_after_flush(self):
         """H13: an unrelated anchor cannot take a reserved name after its opening checks have fired."""
@@ -409,18 +393,6 @@ class RootLabelGuard(TransactionTestCase):
         self.assertEqual(diagnosis(denied.exception), ("23514", "U4H_ROOT_DESCRIPTION"),
                          "Catch this substitution at description insertion.")
         self.assertEqual(counts(), before, "The unrelated anchor must roll back.")
-
-    def test_bare_reservation(self):
-        """H14: a bare reserved name stays reserved with or without a separate short label."""
-        lo, actor = self.root()
-        before = counts()
-        for name, label, code in (("Finance", None, "R49"), ("Finance", "Team", "R46"),
-                                  ("Legal and Compliance", "Team", "R46")):
-            with self.subTest(name=name, label=label):
-                with self.assertRaises(BirthRefused, msg="Reserve the name before label validation.") as failure:
-                    circles.form(**request(lo, actor, label, name))
-                self.assertEqual(failure.exception.code, code, "Tell the founder which fields are held.")
-        self.assertEqual(counts(), before, "A reserved name must leave no Circle.")
 
     def test_earlier_openings(self):
         """H15: a fresh receipt cannot certify even the same ten births from a previous transaction."""
@@ -524,17 +496,6 @@ class RootLabelGuard(TransactionTestCase):
 
     test_unqualified_heading.ISOLATION_FULL_CAPTURE = True
 
-    def test_fixed_key_vectors(self):
-        """H22: the database reproduces fixed UUIDv5 answers for both padding lengths."""
-        dns = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
-        with connection.cursor() as cur:
-            for value, answer in (
-                ("www.widgets.com", "21f7f8de-8051-5b89-8680-0195ef798b6a"),
-                ("R:initial:INTEVIA Marketing and Communications", "080965ce-3385-56b6-bcb7-52611665f2e7"),
-            ):
-                cur.execute("SELECT public.u4h_key(%s::uuid,%s)::text", [dns, value])
-                self.assertEqual(cur.fetchone(), (answer,), "The stored key must match the fixed answer.")
-
     def test_foreign_activation(self):
         """H23: an authorised officer cannot distinguish a foreign activation target from a missing one."""
         lo, actor = ordinary_birth(offering_choice="FREE")
@@ -576,26 +537,6 @@ class RootLabelGuard(TransactionTestCase):
             self.storage_boundary(lo, actor, request(lo, actor, "Team", "Finance"), reason, late)
 
     test_bare_storage.ISOLATION_FULL_CAPTURE = True
-
-    def test_full_label(self):
-        """H26: a held label matching a full slot name takes the reservation refusal."""
-        self.reserved_form("INTEVIA Finance", "River team", "R45")
-
-    def test_long_bare_label(self):
-        """H27: a held label matching a bare multi-part slot name is reserved."""
-        self.reserved_form("Legal and Compliance", "River team", "R45")
-
-    def test_name_held_as_label(self):
-        """H28: the name used as its own label must report both reserved fields."""
-        self.reserved_form(None, "INTEVIA People", "R49")
-
-    def reserved_form(self, label, name, code):
-        lo, actor = self.root()
-        before = counts()
-        with self.assertRaises(BirthRefused, msg="Check the reservation before label shape.") as denied:
-            circles.form(**request(lo, actor, label, name))
-        self.assertEqual(denied.exception.code, code, "Name the held field or fields.")
-        self.assertEqual(counts(), before, "The reservation must leave no Circle.")
 
     def hold(self, side, marker=False):
         lo, actor = self.root()

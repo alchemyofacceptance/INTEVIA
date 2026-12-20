@@ -36,6 +36,7 @@ class VisibilityTests(TransactionTestCase):
     def prepare(self, beta, *, clarity_stage=False, restart=False):
         self.lo, self.actor, self.general = decisions.CQDecisionTests.owner(self, beta=beta)
         self.owner = curriculum.circle(self.lo, self.actor)
+        self.teaching = curriculum.grant(self.lo, self.actor, self.owner)
         self.local = self.general | {"circle_uuid": self.owner.circle_uuid}
         settings = {"enabled": True} if clarity_stage else {"enabled": True, "clarity_stage": False}
         if restart:
@@ -86,8 +87,10 @@ class VisibilityTests(TransactionTestCase):
         visible = reads._publish(publishing._args(self.lo, self.actor)).document_key
         revision = revise_collection(**self.common(), readings=(
             Reading(private, "REQUIRED"), Reading(visible, "RECOMMENDED")))
-        seal = seal_release(**self.common(), definition_id=definition.pk,
-                            collection=revision.reference, versions=(save.reference,))
+        # Seed an earlier release with an inaccessible source. Restore checks before any read.
+        with patch("src.intevia.services.education_session_commands._check_readings"):
+            seal = seal_release(**self.common(), definition_id=definition.pk,
+                                collection=revision.reference, versions=(save.reference,))
         return dict(course=self.placement.course.course_id, release=seal.reference), draft.reference, visible
 
     def test_member_display(self):

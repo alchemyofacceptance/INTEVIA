@@ -965,7 +965,7 @@ class EducationCourseService:
                 check_locked_placement, checked_result, lock_placed_authority,
             )
 
-            placed = lock_placed_authority(self._alias, actor, values["course_id"])
+            placed = lock_placed_authority(self._alias, actor, values["course_id"], writing=True)
             action = EducationCourseAction.CREATE
             target = authority_target(
                 database_alias=self._alias,
@@ -1075,6 +1075,9 @@ class EducationCourseService:
                     values=values,
                     fingerprint=fingerprint,
                 )
+                # A winner may have acquired a placement while we waited.
+                check_locked_placement(self._alias, Course.objects.using(self._alias).get(
+                    course_id=values["course_id"]), placed)
             else:
                 receipt = self._create_receipt(version, self._alias, False)
             return checked_result(self._alias, actor, placed, receipt)
@@ -1129,7 +1132,7 @@ class EducationCourseService:
                 check_locked_placement, checked_result, lock_placed_authority,
             )
 
-            placed = lock_placed_authority(self._alias, actor, values["course_id"])
+            placed = lock_placed_authority(self._alias, actor, values["course_id"], writing=True)
             action = EducationCourseAction.APPEND_VERSION
             target = authority_target(
                 database_alias=self._alias,
@@ -1261,6 +1264,9 @@ class EducationCourseService:
                     values=values,
                     fingerprint=fingerprint,
                 )
+                # A winner may have acquired a placement while we waited.
+                check_locked_placement(self._alias, Course.objects.using(self._alias).get(
+                    course_id=values["course_id"]), placed)
             else:
                 receipt = self._append_receipt(version, self._alias, False)
             return checked_result(self._alias, actor, placed, receipt)

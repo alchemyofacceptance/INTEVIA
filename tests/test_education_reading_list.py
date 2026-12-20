@@ -37,9 +37,10 @@ class ReadingListTests(TransactionTestCase):
         if self._testMethodName in ("test_interest_reader", "test_clear_refusals"):
             self.lo, self.actor = fixtures.ordinary_birth(offering_choice="COMPLIMENTARY_BETA")
             self.owner = curriculum.circle(self.lo, self.actor)
+            self.teaching = curriculum.grant(self.lo, self.actor, self.owner)
             self.scope = Scope(self.actor.credential, self.actor.identity_id, self.actor.access_epoch,
                                self.lo.organism_id, self.owner.circle_uuid)
-            self.source = Definition("First", "A description", "Check a decision", "Adults", self.actor.identity_id)
+            self.source = Definition("First", "A description", "Check a decision", "Adults", self.actor.identity_id, "EDUCATOR_LED")
         else:
             session_cases.SessionCommandTests.setUp(self)
         self.draft()
@@ -133,6 +134,7 @@ class ReadingListTests(TransactionTestCase):
         second = governed.save_session(**edit)
         self.heads = replace(self.heads, collection=revision.reference)
         third_edit = dict(edit, heads=self.heads, request=uuid4(), previous=second.reference, target=second.reference)
+        curriculum.co_coordinator(self.scope, peer)
         proposal = dict(self.proposal(governed.Selection(other.reference, other.reference)), scope=peer)
         sealed = self.confirm(proposal, governed.prepare_release(**proposal))
         self.assertEqual(governed.save_session(**edit), second, "Head changes invalidated the current SAVE receipt.")
@@ -223,7 +225,7 @@ class ReadingListTests(TransactionTestCase):
         self.assertEqual(reader.read_collection(**lookup), (dict(plain, declarations=marks),),
                          "The owning Circle lost its declaration.")
         self.assertEqual(reader.read_release(**lookup)["readings"], (plain,), "The general reader leaked it.")
-        # Set up a sealed snapshot below the command, which rightly refuses unpublished readings.
+        # The historical disclosure fixture predates admission at the storage boundary.
         from src.intevia.services.education_releases import _store_collection, seal_release
 
         draft = publishing._add(publishing._args(self.lo, self.actor))
@@ -237,8 +239,12 @@ class ReadingListTests(TransactionTestCase):
         self.assertIn(str(self.scope.identity), row.items.get(position=2).declarations,
                       "The unpublished reading must have a declaration before filtering.")
         definition = models.CourseRelease.objects.get(reference=sealed.reference).definition_id
-        second = seal_release(**fields, previous=sealed.reference, request=uuid4(), definition_id=definition,
-                              collection=mixed.reference, versions=(saved.reference,))
+        historical = dict(fields, previous=sealed.reference, request=uuid4(), definition_id=definition,
+                          collection=mixed.reference, versions=(saved.reference,))
+        with self.assertRaises(CourseRefused, msg="Direct sealing admitted an unpublished reading."):
+            seal_release(**historical)
+        with patch.object(governed, "_check_readings"):
+            second = seal_release(**historical)
         self.assertEqual(reader.read_collection(**dict(lookup, release=second.reference)),
                          (dict(plain, declarations=marks),), "The hidden reading leaked or its neighbour vanished.")
 

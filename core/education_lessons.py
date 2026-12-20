@@ -58,7 +58,7 @@ def sessions(p):
         p.card("No sessions yet", "Add the first session, then choose which sessions to include in the release." if p.writes else "")
     if p.writes:
         p.button("Add a session", p.url("write"), "primary")
-        if rows:
+        if rows and access.can_release(p):
             p.button("Choose sessions and order", p.url("prepare"))
     p.paginate(label="sessions")
     return p.page("Sessions", grid=True, back="Back to course")
@@ -130,7 +130,7 @@ def write(p):
     previous = p.state.setdefault("tip", str(tip.reference) if tip else None)
     target = p.state.setdefault("base", str(last.reference) if last else None)
     p.cancel = p.url("sessions")
-    values = p.form(f.session(list(names.items()), prior), "Save session", preview=True, **initial)
+    values = p.form(f.session(list(names.items()), prior, writer=str(p.actor.identity_id)), "Save session", preview=True, **initial)
     if values:
         source = cmd.SessionSource(**{name: values[name] for name in cmd.SessionSource.__dataclass_fields__})
         if p.action == "preview":

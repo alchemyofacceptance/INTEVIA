@@ -53,6 +53,7 @@
   {% if item.line %}<div class="edu-line">{{ item.line }}</div>{% endif %}
   {% if item.detail %}<p>{{ item.detail }}</p>{% endif %}
   {% if item.tick %}<a class="button primary edu-tick" href="{{ item.tick }}" aria-label="Choose {{ item.title }}">✓</a>{% endif %}
+  {% if item.pause %}<p class="edu-paused"><strong>Paused:</strong> {{ item.pause }}</p>{% endif %}
   {% for label, url in item.links %}<p class="link-row"><a href="{{ url }}">{{ label }}</a></p>{% endfor %}
 </article>
 {% endfor %}</div>
@@ -87,12 +88,14 @@
     <button class="button secondary" name="do" value="edit">Cancel</button></div>
     <div class="edu-grid">{% for key, name, profile in people %}
     <article class="card"><a href="{{ profile }}" target="_blank" rel="noopener noreferrer">{{ name }} ↗</a>
-    <p>{{ organisation.full_name }}</p><button name="do" value="educator:{{ key }}" class="button primary edu-tick" aria-label="Choose {{ name }}">✓</button></article>
+    <p>Member of {{ circle.full_name }}</p><button name="do" value="educator:{{ key }}" class="button primary edu-tick" aria-label="Choose {{ name }}">✓</button></article>
     {% empty %}<p>No matching members.</p>{% endfor %}</div>
   {% else %}
     <button name="do" value="educators" class="button secondary">Choose an educator</button>
     {% if educator_label %}<button name="do" value="remove-educator" class="button secondary">Remove</button>{% endif %}
   {% endif %}</fieldset>
+  {% elif field.name|slice:":5" == "drop_" %}
+  <label class="edu-drop" for="{{ field.id_for_label }}">{{ field }}<span>{{ field.label }}</span></label>
   {% elif field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>
   {% else %}{{ field.label_tag }}{{ field }}{% endif %}
   {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
@@ -104,7 +107,7 @@
 {% endfor %}
 {% if evaluation %}<p>Evaluation · Feedback</p>{% endif %}
 {% if voting %}<label>Choose the vote<select name="vote">{% for option in votes %}<option value="{{ option.vote.result }}">{{ option.title }} · {{ option.decided_at|utc|date:"j M Y" }}</option>{% endfor %}<option value="new">Put to a vote</option></select></label>{% endif %}
-{% if help %}<p class="help">{{ help }}</p>{% endif %}
+{% if help %}<p class="help edu-action-help">{{ help }}</p>{% endif %}
 <div class="button-row">
 {% if carry %}<button class="button primary" name="do" value="carry">Start a curriculum for {{ circle.full_name }}</button>{% endif %}
 {% if reapply %}<button class="button secondary" name="do" value="edit">Edit again</button>{% endif %}
@@ -115,7 +118,7 @@
 {% if save and danger %}<button class="button danger" name="do" value="{% if confirm %}confirm{% else %}save{% endif %}">{{ save }}</button>{% endif %}
 </div>
 </form>
-{% elif help %}<p>{{ help }}</p>{% endif %}
+{% elif help %}<p class="edu-action-help">{{ help }}</p>{% endif %}
 {% if actions or exit or cancel and not form and not ordered %}
 <div class="button-row">
 {% for label, url, style in actions %}{% if style != "danger" %}<a class="button {{ style }}" href="{{ url }}"{% if carry and url != "#education-task" %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ label }}</a>{% endif %}{% endfor %}

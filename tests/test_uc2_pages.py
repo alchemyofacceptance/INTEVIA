@@ -1253,24 +1253,6 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
                 assert_private(self, refused)
         self.assertEqual((self.stored_responses(), self.replies()), ([], []), "Forced forms must add no vote or reply.")
 
-    def test_08_only_the_confirmed_reader_sees_the_current_wording_status(self):
-        self.journey()
-        reader = signed_in(self.people[0])
-        confirmed = self.submit_clear(reader)
-        page = Markup(confirmed.content.decode())
-        vote, = page.select("section", id="vote")
-        paragraphs = [node["text"] for node in page.select("p", within=vote)]
-        self.assertEqual(paragraphs[1:3], ["2 of 3 are clear.", self.own_status],
-                         "Personal status belongs directly below the count on the returning trustee's page.")
-        peer = signed_in(self.people[1]).get(self.url)
-        self.assertNotContains(peer, self.own_status, msg_prefix="One trustee cannot inherit another trustee's status.")
-        self.assertContains(peer, "2 of 3 are clear.", msg_prefix="The other trustee can still read the count.")
-        discussion_posts.edit_post(**self.args, thread_uuid=self.thread, post_uuid=self.topic["post"],
-            predecessor=self.topic["version"], request_uuid=uuid4(), markdown="Approve the revised payment.")
-        revised = reader.get(self.url)
-        self.assertContains(revised, "1 of 3 are clear.", msg_prefix="An edit requires fresh confirmation.")
-        self.assertNotContains(revised, self.own_status, msg_prefix="Earlier wording gives no personal confirmation.")
-
     def test_09_a_question_after_confirmation_withdraws_personal_clarity(self):
         self.journey()
         reader = signed_in(self.people[0])

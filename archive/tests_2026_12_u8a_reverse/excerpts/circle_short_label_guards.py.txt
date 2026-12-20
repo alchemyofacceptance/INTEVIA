@@ -1,0 +1,22 @@
+# Reference only · tests/test_circle_short_label_guards.py · 21436fb5b6bbe632ea88bcef2bc25311298d3969
+# Inclusive positions in the original file. Inert historical source under ND3.
+
+# BEGIN SimpleNamespace import · tests/test_circle_short_label_guards.py:4-4
+from types import SimpleNamespace
+# END SimpleNamespace import
+
+# BEGIN test_circle_short_label_guards.RootLabelGuard.test_narrowed_trigger · tests/test_circle_short_label_guards.py:359-371
+    def test_narrowed_trigger(self):
+        """H12: preflight stops when only the firing condition of the active-edge trigger has changed."""
+        migration = import_module("core.migrations.0146_special_circle_opening")
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute("DROP TRIGGER zz_circle_qualified_activation ON public.core_circlestateevent")
+            cur.execute("""CREATE TRIGGER zz_circle_qualified_activation BEFORE INSERT
+                           ON public.core_circlestateevent FOR EACH ROW WHEN (NEW.action='ACTIVATE')
+                           EXECUTE FUNCTION public.circle_guard_active_event()""")
+            with self.assertRaisesMessage(RuntimeError, "active-edge trigger"):
+                migration._preflight(SimpleNamespace(connection=connection), True)
+            transaction.set_rollback(True)
+
+    test_narrowed_trigger.ISOLATION_FULL_CAPTURE = True
+# END test_circle_short_label_guards.RootLabelGuard.test_narrowed_trigger

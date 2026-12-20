@@ -10,7 +10,44 @@
 .education :is(.card,.notice,.edu-field) { display:grid; gap:8px; min-inline-size:0; }
 .education .card { border-inline-start:4px solid var(--color-primary); }
 .education .button-row { display:flex; align-items:center; justify-content:flex-start; gap:32px; flex-wrap:wrap; }
-.education .help + .button-row { margin-block-start:-16px; }
+/* Page help is a separate grid row. Keep the grid gap above every action row. */
+.education .edu-stack > .help.edu-action-help,
+.education .edu-action-help { margin-block:0; block-size:auto; overflow-wrap:anywhere; }
+.education .edu-action-help + .button-row { margin-block-start:0; }
+.education .edu-field label.edu-drop {
+  display:flex; align-items:flex-start; gap:var(--space-sm); min-block-size:var(--touch);
+  font-weight:var(--weight); cursor:pointer;
+}
+.education .edu-drop input[type=checkbox] { flex:none; margin-block-start:.25em; }
+.education .edu-paused { color:var(--color-danger); font-size:var(--text-sm); }
+.education .edu-reading { grid-template-columns:minmax(0,1fr); }
+.education .edu-reading .button { inline-size:min(100%,13rem); justify-self:start; }
+.education .edu-reading .button-row { gap:var(--space-sm); }
+@media (max-width:40rem) {
+  .education .edu-reading .button { inline-size:100%; }
+}
+
+/* The shared editor also appears outside Education. */
+.text-editor [data-dialog] [data-results]:not(:empty) {
+  display:grid; grid-template-columns:minmax(0,1fr); max-block-size:clamp(10rem,36dvh,20rem);
+  grid-auto-rows:max-content; align-content:start;
+  overflow:auto; overscroll-behavior:contain; margin-block-start:var(--space-sm);
+  border:var(--stroke) solid var(--color-control); border-radius:var(--radius-sm);
+}
+.text-editor [data-results] [role=radio] {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:.25rem; min-block-size:var(--touch);
+  padding:var(--space-sm) 14px; color:var(--color-text); background:var(--color-surface);
+  text-align:start; white-space:normal; overflow-wrap:anywhere; cursor:pointer;
+}
+.text-editor [data-results] [role=radio] + [role=radio] { border-block-start:var(--stroke) solid var(--color-line); }
+.text-editor [data-results] span { color:var(--color-muted); font-size:var(--text-sm); }
+.text-editor [data-results] [role=radio][aria-checked=true] {
+  background:var(--color-primary-soft); box-shadow:inset var(--stripe) 0 var(--color-primary);
+}
+.text-editor [data-results] [role=radio]:focus-visible { outline-offset:calc(-1 * var(--focus-width)); }
+@media (forced-colors:active) {
+  .text-editor [data-results] [role=radio][aria-checked=true] { border:3px double Highlight; }
+}
 .education .edu-line { white-space:pre-line; }
 .education .document-text { white-space:normal; }
 .education .edu-invalid { border-inline-start:3px solid var(--color-danger); padding-inline-start:8px; }

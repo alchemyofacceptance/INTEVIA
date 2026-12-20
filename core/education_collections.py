@@ -9,6 +9,7 @@ from core import education_access as access, education_forms as f, models as m
 from core import education_courses as courses, education_lessons as lessons
 from src.intevia.services import education_session_commands as cmd, library_document_reads as library
 from src.intevia.services.education_circle_authority import CourseRefused, require
+from src.intevia.services import education_delivery_mode as mode
 from src.intevia.services.education_release_reads import _committed
 
 
@@ -44,7 +45,7 @@ def revisions(p):
         path.append(dict(title=title, date=row.occurred_at, line=row.reason, url=url))
     p.context["timeline"] = path
     p.paginate("timeline", p.task)
-    if releases and p.writes:
+    if releases and access.can_release(p):
         p.button("Create release" if path else "Create first release", p.url("prepare"), "primary")
     return p.page("Releases" if releases else "Reading list revisions", "" if path else
                   "No releases yet." if releases else "No reading list saved yet.", back="Back to course")
@@ -233,6 +234,8 @@ def release(p):
 
 def prepare(p):
     p.cancel = p.url("releases")
+    if not access.can_release(p, notify=True):
+        return p.page("Prepare release", back="Back to releases")
     bound = lessons.heads(p)
     if not bound.collection:
         p.button("Reading list", p.url("readings"))
@@ -268,12 +271,22 @@ def prepare(p):
             result = cmd.confirm_release(**args, confirmation=p.state["seal"], confirmed=True, csrf_checked=True)
             return p.done(p.url("release", release=result.reference))
         proposal = cmd.prepare_release(**args)
+        if proposal.places:
+            if proposal.places.refusal:
+                p.state.pop("seal", None)
+                p.notice("Check your Course places", proposal.places.refusal, tone="error")
+                return p.page("Prepare release")
+            if proposal.places.warning:
+                p.notice("Course places during Beta", proposal.places.warning)
         p.state["seal"] = proposal.confirmation
         names = dict(access.member_names(p.lo, p.actor))
         p.card(proposal.title, f"Version {proposal.definition_number}", detail=p.name + " · " + p.provider)
         courses.details(p, vars(proposal))
+        p.card("How people learn", mode.LABELS[proposal.delivery_mode])
         if proposal.educator:
-            p.card("Educator", names.get(str(proposal.educator), "Member"))
+            educator = dict(access.educator_names(p)).get(str(proposal.educator))
+            require(educator, mode.CHOOSE)
+            p.card("Educator", educator)
         selected_titles = {}
         for i, lesson in enumerate(proposal.sessions, 1):
             selected_titles[lesson.session] = lesson.source.title

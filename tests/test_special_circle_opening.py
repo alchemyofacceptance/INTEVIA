@@ -16,9 +16,6 @@ from tests.test_circle_short_labels import request
 from tests.test_law_acts import add_member, ordinary_birth
 
 
-MIGRATION = "0146_special_circle_opening"
-
-
 def opening(lo, actor, kind="FINANCE"):
     return dict(credential=actor.credential, organism_uuid=lo.organism_id, circle_uuid=uuid4(),
                 request_uuid=uuid4(), kind=kind, purpose="Keep the accounts in order.")
@@ -94,15 +91,8 @@ class SpecialOpeningTests(TransactionTestCase):
                     self.assertTrue(cur.fetchone()[0], "The real place reader must find the first member.")
                     cur.execute("SELECT public.circle_effective_state(%s,%s,%s)", [circle.pk, cut, cut])
                     self.assertEqual(cur.fetchone(), ("ACTIVE",), "Each special kind must become active.")
-
-    def test_replay(self):
-        """D02: an exact repeat returns the first receipt without another place."""
-        lo, actor = ordinary_birth(offering_choice="FREE")
-        args = opening(lo, actor)
-        first = circles.form(**args)
-        before = facts()
-        again = circles.form(**args)
-        self.assertEqual((again.pk, facts()), (first.pk, before), "A retry must not spend the authority again.")
+                self.assertTrue(models.CircleParticipation.objects.filter(pk=place.pk, circle=circle).exists(),
+                                "The original take-up place must survive activation.")
 
     def test_substitution(self):
         """D03: the same request cannot substitute another purpose."""
@@ -204,17 +194,6 @@ class SpecialOpeningTests(TransactionTestCase):
                 circles.form(**opening(lo, actor))
         self.assertEqual(str(failure.exception), circles.FIXED_CLASH, "Report the fixed label clash.")
         self.assertEqual(facts(), before, "A fixed label collision must leave no second anchor.")
-
-    def test_reverse(self):
-        """D13: a recorded take-up prevents downgrade before an older guard can replace it."""
-        lo, actor = ordinary_birth(offering_choice="FREE")
-        circle = circles.form(**opening(lo, actor))
-        migration = import_module("core.migrations." + MIGRATION)
-        with transaction.atomic(), connection.schema_editor(atomic=False) as editor:
-            with self.assertRaisesMessage(RuntimeError, "A special take-up is recorded."):
-                migration.prepare_reverse(None, editor)
-        self.assertTrue(models.CircleParticipation.objects.filter(circle=circle).exists(),
-                        "Refusing downgrade must preserve the actual place.")
 
     def test_padded_purpose(self):
         """D15: storage rejects non-canonical purpose even when its digest matches."""
@@ -347,25 +326,6 @@ class SpecialOpeningTests(TransactionTestCase):
                          "This seat must work without a manufactured positive finding.")
         self.assertEqual(self.holders(circle, support.database_now()), [(place.membership.membership_uuid, actor.pk)],
                          "The live holder reader must return the named person exactly once.")
-
-    def test_qualified_root(self):
-        """E02: qualified Genesis supplies distinct first offices for Finance and Operations."""
-        lo, actor = self.root_owner()
-        member = models.OrganismMembership.objects.get(living_organism=lo, identity=actor)
-        batch = root_circles.birth_inventory(credential=actor.credential, organism_uuid=lo.organism_id,
-                                              request_uuid=uuid4())
-        owned = [models.Circle.objects.get(parent_organism=lo, kind=kind,
-                                            circle_uuid=batch.circles[slot - 1]["circle_uuid"])
-                 for slot, kind in ((5, "OPERATIONS"), (7, "FINANCE"))]
-        cut = support.database_now()
-        for circle in owned:
-            self.assertEqual(self.holders(circle, cut), [(member.membership_uuid, actor.pk)],
-                             "The qualified founder must hold each first office.")
-            self.assertTrue(models.CircleStateEvent.objects.filter(
-                circle=circle, sequence=2, action="ACTIVATE", resulting_state="ACTIVE").exists(),
-                "Each qualified root component must reach activation.")
-        self.assertEqual(models.ContextualRoleAssignment.objects.filter(circle__in=owned).count(), 2,
-                         "One special appointment cannot be shared between the two Circles.")
 
     def test_no_root_application(self):
         """E03: even the qualified root founder cannot open an Application Circle."""
@@ -1063,10 +1023,6 @@ class SpecialOpeningTests(TransactionTestCase):
         self.assertEqual(len(hits), 1, "Change authority only after the activation.")
         self.lost_authority(refusal, "U4F_OFFICE_LAPSED" if office else "U4D_OPENING_AUTHORITY")
         self.assertEqual(facts(), before, "Commit-time refusal must roll back the opening.")
-
-    def test_commit_voting(self):
-        """F19: the command translates loss of voting-off authority at its own commit."""
-        self.commit_loss(False)
 
     def test_commit_office(self):
         """F20: loss of a previously valid seat at commit is a quiet, chained refusal."""

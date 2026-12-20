@@ -7,6 +7,7 @@ from uuid import UUID
 from django.db import transaction
 
 from core import models
+from .education_grant import destination
 from src.intevia.services import cq_reads, discussion, discussion_posts
 from src.intevia.services._record_names import full_name_and_short_label
 from src.intevia.services.clock import database_now
@@ -71,7 +72,7 @@ def _choices(scope, lo, binding):
 
 @transaction.atomic
 def succession_proposal(*, scope, curriculum, expected, new_circle, reason):
-    lo, actor, old = lock_scope(scope)
+    lo, actor, old = lock_scope(scope, successor=new_circle)
     route = settings_route(lo, actor, presenting=True)
     require(type(new_circle) is UUID and new_circle != old.circle_uuid and type(expected) is str
             and type(reason) is str and reason.strip() and "\x00" not in reason)
@@ -82,15 +83,17 @@ def succession_proposal(*, scope, curriculum, expected, new_circle, reason):
     require(successor)
     at = database_now()
     operating("default", lo, successor, at)
+    grant = destination(lo, successor, at)
     before, _ = full_name_and_short_label(owner_id=lo.pk, cut=at, circle=old)
     after, _ = full_name_and_short_label(owner_id=lo.pk, cut=at, circle=successor)
     require(before and after)
     text = (f'We propose that {after} take over responsibility for the curriculum “{current.name}” '
             f'from {before}.\n\nWhy we propose this\n{reason}')
     binding = succession_wording(lo.organism_id, anchor.curriculum_uuid, current.lineage_reference,
-                                 old.circle_uuid, successor.circle_uuid, reason)
+                                 old.circle_uuid, successor.circle_uuid, reason, grant=grant)
     choices = _choices(scope, lo, binding) if route[0] else ()
     operating("default", lo, successor, database_now())
+    require(destination(lo, successor, database_now()) == grant)
     require(unmanaged(lo, old) and _owned(anchor, old).pk == current.pk)
     require(settings_route(lo, actor, presenting=True) == route)
     return SuccessionProposal(text, binding, route[0], choices)

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import QuerySet
 
 from core.models import (
@@ -291,6 +291,16 @@ class LibraryService:
             target=resource,
             timestamp=occurred_at,
         )
+        if command in ("deprecate_library_resource", "archive_library_resource"):
+            # The authorised resource is already locked. Non-documents return NULL.
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT public.education_reading_archive_reason(%s, %s)",
+                    [resource.pk, command == "deprecate_library_resource"],
+                )
+                reason = cursor.fetchone()[0]
+            if reason is not None:
+                raise InvalidLibraryTransition(reason)
         prior = resource.state
         resource.state = expected[1]
         if resource.state == LibraryResource.State.ARCHIVED:

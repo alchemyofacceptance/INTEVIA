@@ -250,11 +250,13 @@ class MemberTests(TransactionTestCase):
         self._clearance(signed_in(members.add_member(lo)), page, "message", via="circle_join")
 
     def test_education_course_lineage_and_session_scope(self):
+        """The draft probe matches the field baseline of each Course and Session editor."""
         from core.education_pages import address
         from tests import test_education_curriculum as curriculum
 
         lo, actor = members.ordinary_birth()
         owner = curriculum.circle(lo, actor)
+        curriculum.grant(lo, actor, owner)
         place, _ = curriculum.placed_course(lo, actor, owner)
         client = signed_in(actor)
         where = dict(circle=owner.circle_uuid, group=place.introduced_in.curriculum.curriculum_uuid,

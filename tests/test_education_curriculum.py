@@ -55,6 +55,45 @@ def circle(lo, actor):
     return models.Circle.objects.get(circle_uuid=key)
 
 
+def grant(lo, actor, owner, *, prior=None):
+    from src.intevia.services import education_authority as authority
+
+    scope = Scope(actor.credential, actor.identity_id, actor.access_epoch,
+                  lo.organism_id, owner.circle_uuid)
+    change = authority.Proposal(actor.identity_id, "Offer Courses", prior_delivery=prior)
+    preview = authority.prepare_decision(scope, change)
+    return authority.decide(scope, change, preview=preview, request=uuid4()).decision
+
+
+def coordinator_appointment(scope, peer):
+    from tests import discussion_support as offices
+
+    place = models.CircleParticipation.objects.get(
+        circle__circle_uuid=scope.circle, membership__identity__identity_id=peer.identity)
+    authority = offices.S015Authority(provider=offices.ProductionApplicationAuthorityProvider())
+    roles = offices.OrganismRoleService(authority=authority, clock=support.database_now)
+    assignment, nomination = uuid4(), uuid4()
+    args = dict(credential=scope.credential, organism_uuid=scope.organisation, circle_uuid=scope.circle)
+    roles.nominate_circle_coordinator(**args, participation_uuid=place.participation_uuid,
+                                     assignment_uuid=assignment, request_uuid=nomination)
+    at = support.database_now()
+    offices.OfficeAppointmentConsentService(authority=authority, clock=support.database_now).record_office_consent(
+        offices.RecordOfficeConsentCommand(credential=peer.credential, request_reference="education:" + uuid4().hex,
+            idempotency_key=uuid4().hex, occurred_at=at, effective_at=at, assignment_uuid=assignment,
+            proposal_event_uuid=nomination, action="CONSENT"))
+    return roles, dict(args, assignment_uuid=assignment, request_uuid=uuid4())
+
+
+def co_coordinator(scope, peer):
+    roles, args = coordinator_appointment(scope, peer)
+    roles.appoint_circle_coordinator(**args)
+
+
+def transfer_permission(case, target):
+    owner = models.Circle.objects.get(parent_organism=case.lo, circle_uuid=target.circle)
+    return grant(case.lo, case.actor, owner, prior=case.teaching)
+
+
 def revision(anchor, owner, actor, count, previous=None, **changes):
     fields = dict(
         curriculum=anchor, owner=owner, actor=actor, enterer=actor,
@@ -85,7 +124,8 @@ def placed_course(lo, actor, owner, *, free=True):
 
 def attach_detail(placement, version, actor):
     models.CourseVersionDetail.objects.create(
-        version=version, placement=placement, educator=actor, audience="Draft audience",
+        version=version, placement=placement, delivery_mode="EDUCATOR_LED",
+        educator=actor, audience="Draft audience",
         payload_fingerprint="b" * 64,
     )
 
@@ -109,10 +149,10 @@ def append_definition(actor, placement, prior):
     return version
 
 
-def decide(version, actor, kind):
+def decide(version, actor, kind, *, use_version_detail=False):
     return models.CourseVersionDisposition.objects.create(
         version=version, kind=kind, actor=actor, occurred_at=support.database_now(),
-        detail_fingerprint="b" * 64,
+        detail_fingerprint=version.detail.payload_fingerprint if use_version_detail else "b" * 64,
     )
 
 
@@ -290,6 +330,7 @@ class CurriculumTests(TransactionTestCase):
         """U7-CUR-03. Erase draft payloads while keeping exact release protection and historical positions."""
         lo, actor = fixtures.ordinary_birth(offering_choice="FREE")
         owner = circle(lo, actor)
+        teaching = grant(lo, actor, owner)
         mixed, one = placed_course(lo, actor, owner)
         two = append_definition(actor, mixed, one)
         three = append_definition(actor, mixed, two)
@@ -329,6 +370,8 @@ class CurriculumTests(TransactionTestCase):
                          protected, "A protected definition changed.")
         self.assertEqual(details.filter(version__in=[one, three]).count(), 2, "Lost a retained detail.")
 
+        owner = circle(lo, actor)
+        grant(lo, actor, owner, prior=teaching)
         draft, first = placed_course(lo, actor, owner, free=False)
         last = append_definition(actor, draft, first)
         before = draft.introduced_in
@@ -404,7 +447,9 @@ class CurriculumTests(TransactionTestCase):
     def test_placed_receipt_chain(self):
         """U7-CUR-04. Validate both sides of an erasure and keep historical numbering separate from readable content."""
         lo, actor = fixtures.ordinary_birth(offering_choice="FREE")
-        placement, one = placed_course(lo, actor, circle(lo, actor))
+        owner = circle(lo, actor)
+        grant(lo, actor, owner)
+        placement, one = placed_course(lo, actor, owner)
         lookup = dict(credential=actor.credential, course_id=one.course.course_id)
         service = writer()
         reader = EducationCourseReadService(clock=support.database_now)
@@ -464,7 +509,7 @@ class CurriculumTests(TransactionTestCase):
         token, _ = commands.editing_state(scope=scope, course=one.course.course_id)
         resumed = commands.append_definition(
             scope=scope, course=one.course.course_id, expected=token, request=uuid4(),
-            source=commands.Definition("Revision 4", "Draft text", "Explore", "Draft audience", actor.identity_id),
+            source=commands.Definition("Revision 4", "Draft text", "Explore", "Draft audience", actor.identity_id, "EDUCATOR_LED"),
             reason="Resume after erasure")
         four = models.CourseVersion.objects.get(course=one.course, lineage_reference=resumed.version)
         self.assertEqual((four.version_number, four.predecessor_id), (4, three.pk), "A number was reused.")
@@ -484,6 +529,7 @@ class CurriculumTextTests(TransactionTestCase):
     def setUp(self):
         self.lo, self.actor = fixtures.ordinary_birth(offering_choice="FREE")
         owner = circle(self.lo, self.actor)
+        grant(self.lo, self.actor, owner)
         self.scope = Scope(self.actor.credential, self.actor.identity_id, self.actor.access_epoch,
                            self.lo.organism_id, owner.circle_uuid)
 
@@ -500,26 +546,27 @@ class CurriculumTextTests(TransactionTestCase):
     def test_causes_and_trim(self):
         """U7-CUR-05. Give admitted writers distinct causes and compare the trimmed text even on retry."""
         self.refused(commands.start_curriculum, "CURRICULUM_FIRST_COURSE",
-                     "Save a first course before starting another curriculum.", scope=self.scope, name="Law")
-        self.first()
+                     "Save the first Course to create a curriculum for an authorised Circle.", scope=self.scope, name="Law")
+        initial = self.first()
         self.refused(commands.start_curriculum, "CURRICULUM_NAME_BLANK",
                      "Give the curriculum a name.", scope=self.scope, name=" \t\u2003")
-        fields = dict(scope=self.scope, request=uuid4(), reason="New group")
-        saved = commands.start_curriculum(**fields, name=" Law ", description="  Duties\n")
-        self.assertEqual(commands.start_curriculum(**fields, name="Law", description="Duties"), saved,
+        fields = dict(scope=self.scope, request=uuid4(), reason="New group",
+                      curriculum=initial.curriculum, expected=initial.revision)
+        saved = commands.revise_curriculum(**fields, name=" Law ", description="  Duties\n")
+        self.assertEqual(commands.revise_curriculum(**fields, name="Law", description="Duties"), saved,
                          "Outer spaces changed the retry.")
         group = models.Curriculum.objects.get(curriculum_uuid=saved.curriculum)
-        row = group.versions.get()
+        row = group.versions.get(number=2)
         self.assertEqual((row.name, row.description), ("Law", "Duties"), "Untrimmed curriculum text.")
         edit = dict(scope=self.scope, curriculum=saved.curriculum, expected=saved.revision)
         self.refused(commands.revise_curriculum, "CURRICULUM_UNCHANGED", "Nothing has changed.",
                      **edit, name="Law ", description=" Duties ")
         self.refused(commands.revise_curriculum, "CURRICULUM_NAME_BLANK", "Give the curriculum a name.",
                      **edit, name="   ")
-        self.assertEqual(group.versions.count(), 1, "A refusal left another revision.")
+        self.assertEqual(group.versions.count(), 2, "A refusal left another revision.")
 
     def test_text_boundaries(self):
-        """U7-CUR-06. Both commands measure trimmed characters, accepting 90 and 240 without truncation."""
+        """U7-CUR-06. Trimmed curriculum text accepts 90 and 240 characters without truncation."""
         first = self.first()
         name, description = "é" * 90, "界" * 240
         for action, extra in ((commands.start_curriculum, {}),
@@ -529,6 +576,11 @@ class CurriculumTextTests(TransactionTestCase):
             self.refused(action, "CURRICULUM_DESCRIPTION_LONG",
                          "Use up to 240 characters for the curriculum description.",
                          scope=self.scope, name="Law", description=description + "b", **extra)
+            if action is commands.start_curriculum:
+                self.refused(action, "CURRICULUM_FIRST_COURSE",
+                             "Save the first Course to create a curriculum for an authorised Circle.",
+                             scope=self.scope, name=name, description=description)
+                continue
             saved = action(scope=self.scope, request=uuid4(), reason="Explain", name=" " + name + "\t",
                            description="\n" + description + " ", **extra)
             row = models.CurriculumVersion.objects.get(lineage_reference=saved.revision)

@@ -1,6 +1,7 @@
 """Education page witnesses for the shared editor, disclosure and exact discussion access."""
 
 import re
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.template.loader import render_to_string
@@ -94,8 +95,10 @@ class QuestionTests(TransactionTestCase):
         self.words = vis.SessionSource("Title", "Aim", f"[Hidden]({private})", "First", "Notes", "Sources", "none")
         saved = vis.record_session(**self.command())
         revision = vis.revise_collection(**self.common(), readings=())
-        release = vis.seal_release(**self.common(), definition_id=definition.pk,
-                                   collection=revision.reference, versions=(saved.reference,))
+        # Seed an earlier release with an inaccessible source. Restore checks before any read.
+        with patch("src.intevia.services.education_session_commands._check_readings"):
+            release = vis.seal_release(**self.common(), definition_id=definition.pk,
+                                       collection=revision.reference, versions=(saved.reference,))
         asker = vis.fixtures.add_member(self.lo)
         self.login(asker)
         org = self.lo.organism_id
@@ -103,7 +106,6 @@ class QuestionTests(TransactionTestCase):
                       group=self.placement.introduced_in.curriculum.curriculum_uuid,
                       release=release.reference, version=saved.reference)
         page = self.client.get(address(org, "published", **params))
-        from unittest.mock import patch
 
         with patch("core.education_lessons.outside_board", return_value=True):
             blocked = self.client.get(address(org, "published", **params))
@@ -145,7 +147,6 @@ class QuestionTests(TransactionTestCase):
     def assert_bound_rights(self, asker, row, url):
         """S3 and FN1. Exercise the native calls separately from the Education controls."""
         from django.db import connection
-        from unittest.mock import patch
 
         key = row["thread"]
         args = dict(self.local, category_uuid=row["category"])
@@ -272,7 +273,6 @@ class QuestionTests(TransactionTestCase):
 
     def test_title_and_refusals(self):
         """U7-PAGE-10. FK2 retains the source name, X8 refuses a bad ticket and D2 offers retry."""
-        from unittest.mock import patch
         from django.db import Error
 
         title = "E" * 91
@@ -292,16 +292,16 @@ class QuestionTests(TransactionTestCase):
             self.assertContains(self.client.get(address(self.org, "usage")), "Try again")
 
     def test_vacancy(self):
-        """U7-PAGE-11. V0. Even a repeat visit by an eligible member never creates a pending choice."""
+        """U7-PAGE-11. A visible vacancy offers a choice without starting it and signals recovery once."""
         from types import SimpleNamespace
-        from unittest.mock import patch
-        from core.education_courses import vacancy
+        from core.education_courses import CourseRefused, courses, vacancy
         from core.education_pages import Page
 
         p = Page.__new__(Page)
         p.actor, p.org = SimpleNamespace(identity_id=uuid4()), uuid4()
         p.request = SimpleNamespace(method="GET", session={})
-        group = SimpleNamespace(owner=uuid4(), owner_name="Learning", has_coordinator=False)
+        group = SimpleNamespace(owner=uuid4(), owner_name="Learning", has_coordinator=False,
+                                grant=None, curricula=())
         with patch("core.education_courses.can_begin", return_value=True):
             for _ in range(2):
                 p.context = dict(cards=[], notices=[], actions=[])
@@ -310,25 +310,111 @@ class QuestionTests(TransactionTestCase):
                 self.assertIn("Learning has no Coordinator", str(p.context["notices"]))
                 self.assertNotIn("A choice is under way", str(p.context))
 
+        key = str(group.owner)
+        flag = f"education.vacancy.{p.actor.identity_id}.{key}"
+        p.owners, p.groups, p.circles = {key: ("scope", group)}, {}, {}
+        p.circle = p.group = p.course = None
+        p.user, p.name = object(), "Organisation"
+
+        def visit(task, page=1):
+            p.task, p.q = task, {"page": str(page)}
+            p.context = dict(cards=[], notices=[], actions=[])
+            p.request.session.clear()
+            with patch.object(p, "page"), patch("core.education_courses.access.memberships", return_value=[]), \
+                    patch("core.education_contacts.may_measure", return_value=False), \
+                    patch("core.education_courses.can_begin", return_value=True):
+                courses(p)
+
+        for task in ("courses", "manage"):
+            visit(task)
+            self.assertEqual([n[0] for n in p.context["notices"]], ["error"],
+                             "The sole vacant Circle must explain the block before its first curriculum.")
+            self.assertIn("Learning has no Coordinator.", str(p.context["notices"]), "The Circle was not named.")
+            self.assertIn("Choose a Coordinator", str(p.context["actions"]), "The choice was missing.")
+            self.assertTrue(p.request.session.get(flag), "The visible page pause was forgotten.")
+
+        for index in range(10):
+            circle = uuid4()
+            item = SimpleNamespace(name=f"Working {index}", description="")
+            working = SimpleNamespace(owner=circle, owner_name=item.name, has_coordinator=True,
+                                      grant=uuid4(), curricula=(item,))
+            p.owners[str(circle)] = (None, working)
+            p.groups[str(uuid4())] = (str(circle), item, {})
+        visit("manage")
+        self.assertFalse(p.context["notices"] or p.request.session, "An empty mixed vacancy was shown.")
+        last = SimpleNamespace(name="Last", description="")
+        group.curricula = (last,)
+        p.groups[str(uuid4())] = (key, last, {})
+        visit("courses")
+        self.assertFalse(p.context["notices"] or p.request.session, "Courses recorded a hidden pause.")
+        visit("manage")
+        self.assertFalse(p.context["notices"] or p.request.session, "Page one recorded a page two pause.")
+        visit("manage", 2)
+        card, = p.context["cards"]
+        self.assertIn("Learning has no Coordinator.", card["pause"], "The visible pause was lost.")
+        self.assertIn("Choose a Coordinator", str(card["links"]), "The local choice was lost.")
+        self.assertTrue(p.request.session.get(flag), "The visible curriculum pause was forgotten.")
+
+        group.has_coordinator, group.grant = True, uuid4()
+        locked = (object(), p.actor, object())
+        with patch("core.education_courses.auth.lock_scope", return_value=locked) as lock, \
+                patch("core.education_courses.auth.qualify", side_effect=CourseRefused()) as check:
+            with self.assertRaises(CourseRefused, msg="Recovery skipped the current authority check."):
+                vacancy(p, group)
+            self.assertNotIn(flag, p.request.session, "A refusal must not trap later visits.")
+            vacancy(p, group)
+            lock.assert_called_once_with("scope")
+            check.assert_called_once_with("default", *locked)
+            self.assertFalse(p.context["notices"], "A failed check still announced a recovery.")
+            check.side_effect = None
+            p.request.session[flag] = True
+            vacancy(p, group)
+            vacancy(p, group)
+            self.assertEqual([n[1] for n in p.context["notices"]], ["The Circle has a Coordinator again"],
+                             "A successful recovery must be shown once.")
+
     def test_free_race(self):
-        """U7-PAGE-12. X5. Another Circle wins, all six fields survive, no implicit Course save."""
-        self.start()
+        """U7-PAGE-12. Losing the grant preserves all seven fields without creating another curriculum."""
+        from tests import test_education_reading_list as lists
+
+        self.start("FREE")
+        self.scope = lists.Scope(self.actor.credential, self.actor.identity_id, self.actor.access_epoch,
+                                 self.lo.organism_id, self.owner.circle_uuid)
+        peer = lists.ReadingListTests.colleague(self)
         second = vis.curriculum.circle(self.lo, self.actor)
         self.login(self.actor)
-        url = address(self.lo.organism_id, "add", circle=second.circle_uuid)
+        url = address(self.lo.organism_id, "add", circle=self.owner.circle_uuid)
         initial = self.client.get(url)
-        vis.curriculum.placed_course(self.lo, self.actor, self.owner)
         work = dict(title="Climate", description="Read", objectives="Compare", audience="Everyone",
-                    educator=str(self.actor.identity_id), reason="Start a course")
-        lost = self.client.post(url, dict(do="save", ticket=initial.context["ticket"], **work))
-        self.assertContains(lost, "Another Circle saved first")
-        new = self.client.post(url, dict(do="carry", ticket=lost.context["ticket"], **work))
-        back = self.client.post(url, dict(do="save", ticket=new.context["ticket"], name="Nature",
-                                          description="Short studies", reason="Our own curriculum"))
+                    delivery_mode="EDUCATOR_LED", educator="", reason="Start a course")
+        picker = self.client.post(url, dict(do="educators", ticket=initial.context["ticket"], **work))
+        self.assertContains(picker, "Member of " + picker.context["circle"]["full_name"],
+                            msg_prefix="The chooser must name the owning Circle.")
+        names = {key: name for key, name, _ in picker.context["people"]}
+        chosen = self.client.post(url, dict(do=f"educator:{peer.identity}", ticket=picker.context["ticket"], **work))
+        work["educator"] = str(peer.identity)
+        later = vis.curriculum.grant(self.lo, self.actor, second, prior=self.teaching)
+        vis.curriculum.placed_course(self.lo, self.actor, second)
+        lost = self.client.post(url, dict(do="save", ticket=chosen.context["ticket"], **work))
+        self.assertContains(lost, "Course permissions changed", msg_prefix="Explain the change of authority.")
         for field, expected in work.items():
-            self.assertEqual(back.context["form"][field].value(), expected)
-        self.assertEqual(vis.curriculum.models.CoursePlacement.objects.count(), 1)
-        self.assertIn("group=", back.context["form_action"])
+            self.assertEqual(lost.context["form"][field].value(), expected, "A field disappeared after grant loss.")
+        self.assertEqual(vis.curriculum.models.CoursePlacement.objects.count(), 1, "Another course was saved.")
+        self.assertIsNone(lost.context["save"], "The old form still offered a save.")
+        self.assertEqual(lost.context["educator_label"], names[work["educator"]],
+                         "The chosen Educator disappeared from the recovery page.")
+        self.assertFalse(lost.context["form"]["educator"].errors,
+                         "Recovery treated the signed selection as an invalid choice.")
+        self.assertContains(lost, 'value="remove-educator"', msg_prefix="The retained choice needs Remove.")
+        removed = self.client.post(url, dict(do="remove-educator", ticket=lost.context["ticket"], **work))
+        self.assertEqual(removed.context["form"]["educator"].value(), "", "Remove left the old selection.")
+        self.assertNotContains(removed, 'value="remove-educator"', msg_prefix="An empty choice still had Remove.")
+        vis.curriculum.grant(self.lo, self.actor, self.owner, prior=later)
+        back = self.client.post(url, dict(do="restore", ticket=lost.context["ticket"], **work))
+        for field, expected in work.items():
+            self.assertEqual(back.context["form"][field].value(), expected, "Handback dropped a course field.")
+        self.assertEqual(back.context["save"], "Save course", "The restored form must require another save.")
+        self.assertEqual(vis.curriculum.models.CoursePlacement.objects.count(), 1, "Handback saved a draft.")
 
     def test_duplicate_reading(self):
         """U7-PAGE-13. A5, D1. Repeated selection links back to the single retained reading."""
