@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import time
 import tomllib
+from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPRedirectHandler, Request, urlopen
 
 
@@ -1097,7 +1098,19 @@ def migrate(record, save, recheck, timing):
         save("starting isolated receiver")
         if timing:
             timing.guard()
-        api(url + "/start", "RELEASE_TOKEN", "POST", {}, (200, 202))
+        # Fly can refuse a start while the new Machine is still being
+        # prepared. Retry for a bounded time and record status codes only.
+        start_until = time.monotonic() + 90
+        while True:
+            try:
+                api(url + "/start", "RELEASE_TOKEN", "POST", {}, (200, 202))
+                break
+            except HTTPError as error:
+                record.setdefault("start_refusals", []).append(error.code)
+                save("starting isolated receiver")
+                need(error.code not in (401, 403, 404) and time.monotonic() < start_until,
+                     f"Release receiver refused to start (HTTP {error.code}).")
+                time.sleep(3)
         for _ in range(30):
             machine = api(url, "RELEASE_TOKEN")
             if machine["state"] == "started":
