@@ -1,4 +1,5 @@
 """Fly B protected release controls. Synthetic times and metadata only."""
+from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -509,6 +510,16 @@ class RunnerEvidenceTests(SimpleTestCase):
             path.parent.mkdir()
             path.write_text(json.dumps(stage), encoding="utf-8")
             self.assertEqual(r.verify_test()["backup"]["id"], row["id"])
+            stage.update(notice_capability_verified=False, notice=r.TEST_NOTICE,
+                         armed_at=None, notice_target=None, checked="checked", site="reopened",
+                         reopened="verified", phase_times=[{"phase": "verified live"}, {"phase": "complete"}])
+            path.write_text(json.dumps(stage), encoding="utf-8")
+            self.assertEqual(r.verify_test()["notice"], r.TEST_NOTICE)
+            for field, wrong in (("notice", ""), ("armed_at", "armed"), ("site", "closed"),
+                                 ("phase_times", [{"phase": "complete"}])):
+                with self.subTest(field=field), self.assertRaises(SystemExit):
+                    path.write_text(json.dumps(dict(stage, **{field: wrong})), encoding="utf-8")
+                    r.verify_test()
             stage["backup"]["status"] = "running"
             path.write_text(json.dumps(stage), encoding="utf-8")
             with self.assertRaises(SystemExit):
@@ -691,3 +702,225 @@ class RunnerEvidenceTests(SimpleTestCase):
         latest = T + 1 + transit + slot["dispatch_ms"]/1000 + r.RUNNER_LAG_SECONDS
         self.assertAlmostEqual(record["close_clock"]["slack"], slot["cutoff"]-latest, places=5)
         self.assertAlmostEqual(record["remaining_slack"], slot["end"]-latest-slot["D"], places=5)
+
+
+class TrialReleaseTests(SimpleTestCase):
+    """T5. Exercise the release decisions without a network, Fly, Docker or a database."""
+
+    def test_workflow_limits_warning_to_production(self):
+        """The test job binds no warning variable or cleanup; only the promote job does."""
+        test, promotion = (ROOT/r.WORKFLOW).read_text(encoding="utf-8").split("  promote:", 1)
+        for marker in ("WARNING_PLAN", "WARNING_SIGNING_KEY", "ops/fly/warning.py cleanup"):
+            self.assertNotIn(marker, test)
+            self.assertIn(marker, promotion)
+        self.assertIn("TEST_DECLARATION", test)
+        self.assertIn("ops/fly/release.py cleanup", test)
+
+    def test_dns_refusal_names_each_missing_address_before_certificate_read(self):
+        """A name that does not resolve stops the check, naming that address, before any certificate read."""
+        for stage, hosts in r.HOSTS.items():
+            for bad in hosts:
+                with self.subTest(stage=stage, bad=bad):
+                    def resolve(name, port, **kwargs):
+                        if name == bad:
+                            raise r.socket.gaierror("fixture")
+                        return [name]
+
+                    reader = Mock()
+                    with self.assertRaises(SystemExit) as error:
+                        r.check_addresses(stage, resolve, reader)
+                    self.assertEqual(str(error.exception), bad + ": no address (DNS resolution failed).")
+                    reader.assert_not_called()
+
+    def test_empty_app_resolves_both_names_and_reads_only_its_custom_certificate(self):
+        """An app with no Machine passes on DNS for both names and one certificate read for the custom name."""
+        for stage, app in (("test", r.TEST), ("production", r.PROD)):
+            with self.subTest(stage=stage):
+                default, custom = r.HOSTS[stage]
+                resolve = Mock(return_value=["address"])
+                reader = Mock(return_value=True)
+                with patch.object(r.socket, "socket") as sock:
+                    r.check_addresses(stage, resolve, reader)
+                sock.assert_not_called()
+                self.assertEqual([c.args[0] for c in resolve.call_args_list], [default, custom])
+                reader.assert_called_once_with(app, custom)
+                with self.assertRaises(SystemExit) as error:
+                    r.check_addresses(stage, resolve, Mock(return_value=False))
+                self.assertEqual(str(error.exception), custom + ": no issued certificate.")
+
+    def test_certificate_list_requires_exact_hostname_and_flyctl_issued_flags(self):
+        """Only one row for the exact host with flyctl's issued flags counts as an issued certificate."""
+        for stage, app in (("test", r.TEST), ("production", r.PROD)):
+            default, custom = r.HOSTS[stage]
+            issued = dict(hostname=custom, configured=True, has_fly_certificate=True,
+                          has_custom_certificate=False, status="active")
+            other = dict(issued, hostname=default)
+            with self.subTest(stage=stage), patch.object(r, "cli") as cli:
+                resolve = Mock(return_value=["address"])
+                cli.return_value = json.dumps([other, issued]).encode()
+                r.check_addresses(stage, resolve)
+                cli.assert_called_once_with(["certs", "list", "--app", app, "--json"], "FLY_API_TOKEN", timeout=9)
+                for rows in ([], [other], [issued, issued], [dict(issued, configured=False)],
+                             [dict(issued, has_fly_certificate=False, acme_requested=True)],
+                             [dict(issued, has_custom_certificate=True)], [dict(issued, configured="true")]):
+                    cli.return_value = json.dumps(rows).encode()
+                    with self.assertRaises(SystemExit) as error:
+                        r.check_addresses(stage, resolve)
+                    self.assertEqual(str(error.exception), custom + ": no issued certificate.")
+
+    def test_certificate_read_failure_and_timeout_stop_without_provider_text(self):
+        """A failed or timed-out certificate read stops with a fixed line and no provider text."""
+        custom = r.HOSTS["test"][1]
+        unreadable = "cannot read certificate status with the stage token."
+        for result, reason in ((r.subprocess.CalledProcessError(1, "fixture", stderr=b"fixture"), unreadable),
+                               (b"unreadable fixture", unreadable), (b"{}", unreadable),
+                               (r.subprocess.TimeoutExpired("fixture", 9), "no issued certificate (timed out).")):
+            with self.subTest(reason=reason), patch.object(r, "cli", side_effect=[result]):
+                with self.assertRaises(SystemExit) as error:
+                    r.check_addresses("test", Mock(return_value=["address"]))
+                self.assertEqual(str(error.exception), custom + ": " + reason)
+
+    def test_production_cannot_deploy_without_its_operator(self):
+        """A production deploy without the warning operator is refused before any command runs."""
+        with patch.dict(os.environ, RUNNER_TEMP="."), patch.object(r, "command") as command:
+            with self.assertRaisesRegex(SystemExit, "warning operator"):
+                r.deploy(dict(app=r.PROD, stage="production"), Mock(), "", IMAGE, "closed", None)
+            command.assert_not_called()
+
+    def test_production_still_refuses_late_warning_readback(self):
+        """Production still refuses a warning read back after T-1020."""
+        with ExitStack() as stack:
+            use = stack.enter_context
+            root = Path(use(tempfile.TemporaryDirectory()))
+            (root/"admission.json").write_text("{}", encoding="utf-8")
+            env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF=r.REF, GITHUB_RUN_ATTEMPT="1",
+                       GITHUB_SHA=SHA, GITHUB_RUN_ID="22", GITHUB_ACTOR="actor", GITHUB_ACTOR_ID="7",
+                       GITHUB_TRIGGERING_ACTOR="actor", HG_ID="7", T2_ISOLATION_PROVED="yes",
+                       PREVIOUS_PRODUCTION_DIGEST="initial", EVERY_ROW="no", WINDOW_CONFIRMED="true",
+                       RUNNER_TEMP=str(root), GITHUB_STEP_SUMMARY=str(root/"summary"))
+            env.update(dict.fromkeys(("WARNING_SIGNING_KEY", "FLY_API_TOKEN", "RELEASE_TOKEN",
+                                      "MPG_USERS_TOKEN", "MPG_BACKUP_TOKEN"), "fixture"))
+            use(patch.multiple(r, ENV=env, STAGE="production", RELEASE="intevia-alpha-release-production",
+                               RECORD=root/"release.json"))
+            use(patch.object(r, "Path", side_effect=lambda name: ROOT / name))
+            addresses = use(patch.object(r, "check_addresses"))
+            use(patch.object(r.windows, "admission", return_value={}))
+            proof = dict(digest=IMAGE, run="21", schema_head="head", previous_digest="initial",
+                         every_row="no", impact_declaration=SHA+":no", window_confirmed=True,
+                         smoke="no previous production", smoke_digest=IMAGE, smoke_schema="head")
+            use(patch.object(r, "verify_test", return_value=proof))
+            use(patch.object(r, "fleet", return_value=[]))
+            use(patch.object(r, "Timing", return_value=Mock(slot={})))
+            use(patch.object(r, "machines", return_value=[]))
+            use(patch.object(r, "accounts", return_value={"intevia_web", "fly-user"}))
+            use(patch.object(r.time, "time", return_value=T))
+            use(patch.object(r.time, "sleep", side_effect=AssertionError("late warning entered wait")))
+            arm = use(patch.object(r.warning, "arm", return_value=SimpleNamespace(owner={"target": T+1019})))
+            clear = use(patch.object(r, "clear_before"))
+            backup = use(patch.object(r, "named_backup"))
+            with self.assertRaisesRegex(r.ReportedError, "warning read-back was late"):
+                r.release(True)
+            addresses.assert_called_once_with("production")
+            arm.assert_called_once()
+            clear.assert_called_once()
+            backup.assert_not_called()
+
+    def trial(self, stack, previous, *, refuse=False):
+        use = stack.enter_context
+        root = Path(use(tempfile.TemporaryDirectory()))
+        marker = "synthetic-private-marker"
+
+        class TrialEnv(dict):
+            def __getitem__(self, key):
+                if key.startswith("WARNING_"):
+                    raise AssertionError("test read warning settings")
+                return super().__getitem__(key)
+
+            def get(self, key, default=None):
+                return self[key] if key in self or key.startswith("WARNING_") else default
+
+            def pop(self, *args):
+                raise AssertionError("test removed a setting")
+
+        env = TrialEnv(GITHUB_EVENT_NAME="push", GITHUB_REF=r.REF, GITHUB_RUN_ATTEMPT="1",
+                       GITHUB_SHA=SHA, GITHUB_RUN_ID="21", GITHUB_ACTOR="actor", GITHUB_ACTOR_ID="7",
+                       T2_ISOLATION_PROVED="yes", TEST_DECLARATION=SHA+":no", WINDOW_CONFIRMED="true",
+                       PREVIOUS_PRODUCTION_DIGEST=previous, RUNNER_TEMP=str(root),
+                       GITHUB_STEP_SUMMARY=str(root/"summary"))
+        env.update(dict.fromkeys(("FLY_API_TOKEN", "RELEASE_TOKEN", "TEST_DB_ADMIN",
+                                  "TEST_PROXY_TOKEN", "TEST_SNAPSHOT_TOKEN"), marker))
+        path = root/"release.json"
+        (root/"image.json").write_text(json.dumps({"containerimage.digest": IMAGE}), encoding="utf-8")
+        use(patch.multiple(r, ENV=env, STAGE="test", RELEASE="intevia-alpha-release-test", RECORD=path))
+        use(patch.object(r, "Path", side_effect=lambda name: ROOT / name))
+        calls = use(patch("builtins.print"))
+        deploys = use(patch.object(r, "command"))
+        volume = use(patch.object(r, "test_volume", return_value="vol_db"))
+        use(patch.object(r, "check_addresses", side_effect=SystemExit("DNS failed") if refuse else None))
+        use(patch.object(r.time, "sleep", side_effect=AssertionError("unexpected wait")))
+        for name in ("arm", "wait", "final_check", "save", "cleanup", "receipt", "Operator"):
+            use(patch.object(r.warning, name, side_effect=AssertionError(name)))
+        if refuse:
+            with self.assertRaisesRegex(r.ReportedError, "^DNS failed$"):
+                r.release(False)
+            volume.assert_not_called()
+            deploys.assert_not_called()
+            return
+        live = dict(image_ref=dict(digest=IMAGE), config=dict(env=dict(INTEVIA_MODE="live")))
+        use(patch.object(r, "fleet", return_value=[] if previous == "initial" else [live]))
+        use(patch.object(r, "machines", return_value=[]))
+        use(patch.object(r, "accounts", return_value={"intevia_web"}))
+        use(patch.object(r.warning, "inventory", return_value=[]))
+        use(patch.object(r.warning, "machine", return_value=("id", "generation")))
+        use(patch.object(r.warning, "pages"))
+        ready = use(patch.object(r.warning, "ready", return_value="0001_initial"))
+        started = datetime.fromtimestamp(T, timezone.utc)
+        snapshot = dict(id="vs_new", status="created", created_at=started.isoformat())
+        use(patch.object(r, "api", side_effect=[[], [], (None, started), [snapshot]]))
+
+        def migrate(record, save, recheck, timing):
+            self.assertEqual(record["backup"]["id"], "vs_new")
+            save("forward migration started")
+            record.update(cleanup_verified=True, absent=True, created=True, machine_removed=True, migration_exit=0)
+
+        use(patch.object(r, "migrate", side_effect=migrate))
+        r.release(False)
+        self.assertEqual([c.args[1] for c in ready.call_args_list][-4:], ["closed", "check", "check", "live"])
+        self.assertEqual(sum("deploy" in c.args[0] for c in deploys.call_args_list), 4)
+        self.assertLess(path.stat().st_size, 8192)
+        record = json.loads(path.read_bytes())
+        self.assertNotIn(marker, path.read_text(encoding="utf-8"))
+        self.assertNotIn(marker, str(calls.call_args_list))
+        return record, calls
+
+    def test_refuse_before_volume_build_or_deploy(self):
+        """A failed address check stops the test release before the volume read, build or deploy."""
+        with ExitStack() as stack:
+            self.trial(stack, "initial", refuse=True)
+
+    def test_push_never_arms_or_waits_even_with_a_live_predecessor(self):
+        """A test push never arms or waits for a warning, with or without a live predecessor."""
+        for previous in ("initial", "sha256:"+"c"*64):
+            with self.subTest(previous=previous), ExitStack() as stack:
+                record, _ = self.trial(stack, previous)
+                self.assertEqual(record["health"], "passed")
+                self.assertIs(record["notice_capability_verified"], False)
+                self.assertIsNone(record["armed_at"])
+                self.assertIsNone(record["notice_target"])
+
+    def test_one_flushed_utc_line_per_phase_and_measurable_record(self):
+        """Each phase change prints one flushed UTC line and the record holds measurable phase times."""
+        with ExitStack() as stack:
+            record, calls = self.trial(stack, "initial")
+        phases = record["phase_times"]
+        self.assertEqual([p["phase"] for p in phases[:3]], ["start", "checking addresses", "addresses verified"])
+        self.assertEqual(phases[-1]["phase"], "complete")
+        self.assertEqual([p["phase"] for p in phases].count("deploying check"), 2)
+        lines = [c for c in calls.call_args_list if not c.args[0].startswith("Confirmed Fly snapshot")]
+        self.assertEqual(len(lines), len(phases))
+        for call, phase in zip(lines, phases, strict=True):
+            self.assertEqual(call.args, (phase["started_at"]+" "+phase["phase"],))
+            self.assertTrue(call.kwargs["flush"])
+            start, end = (datetime.fromisoformat(phase[k]) for k in ("started_at", "ended_at"))
+            self.assertEqual(start.tzinfo, timezone.utc)
+            self.assertLessEqual(start, end)

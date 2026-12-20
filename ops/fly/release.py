@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import tarfile
@@ -17,6 +18,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request, urlopen
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from intevia.fly_notice import HOSTS
 from ops.fly import warning, windows
 
 ENV = os.environ
@@ -81,6 +83,9 @@ def install():
             target.chmod(0o700)
 
 
+TEST_NOTICE = "No user warning on test (NO1)."
+
+
 def verify_test():
     run_id = ENV["TEST_RUN"]
     digest = ENV["REQUEST_DIGEST"]
@@ -104,7 +109,13 @@ def verify_test():
          and timed(test["backup"]["created_at"])
          and test["absent"] and test["machine_removed"]
          and test["cleanup_verified"] and test["migration_exit"] == 0 and test["app"] == TEST
-         and test.get("notice_capability_verified") is True
+         # An exempt test can prove live health, but cannot attest to a signed warning.
+         and (test.get("notice_capability_verified") is True or (
+             test.get("notice_capability_verified") is False and test.get("notice") == TEST_NOTICE
+             and test["armed_at"] is None and test["notice_target"] is None
+             and test["site"] == "reopened" and test["reopened"] and test["checked"]
+             and test.get("phase_times") and test["phase_times"][-1]["phase"] == "complete"
+             and any(p["phase"] == "verified live" for p in test["phase_times"])))
          and test["health"] == "passed" and test["phase"] == "complete"
          and re.fullmatch(HEAD, test["schema_head"]), "The test evidence does not match.")
     return test
@@ -119,6 +130,60 @@ SAFE = r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"
 
 def now():
     return datetime.now(timezone.utc)
+
+
+def mark_phase(record, phase, *, finish=False):
+    # Timestamp transitions, including later repeats. A re-save is not a new phase.
+    times = record.setdefault("phase_times", [])
+    stamp = now().isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    if phase != record["phase"]:
+        if times:
+            times[-1].setdefault("ended_at", stamp)
+        times.append(dict(phase=phase, started_at=stamp))
+        record["phase"] = phase
+        print(f"{stamp} {phase}", flush=True)
+    if finish and times:
+        times[-1].setdefault("ended_at", stamp)
+
+
+def certificate_issued(app, host):
+    # Match flyctl v0.4.121 printCertificates' Issued branch for this app and host.
+    rows = json.loads(cli(["certs", "list", "--app", app, "--json"], "FLY_API_TOKEN", timeout=9))
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Invalid certificate list")
+    matches = [row for row in rows if row.get("hostname") == host]
+    return (len(matches) == 1 and matches[0].get("has_custom_certificate") is False
+            and matches[0].get("configured") is True and matches[0].get("has_fly_certificate") is True)
+
+
+def check_addresses(stage, resolve=socket.getaddrinfo, issued=certificate_issued):
+    # Two DNS lookups and one read-only certificate list. No running Machine required.
+    def checked(host, operation, reason, read_error=None):
+        def probe(name):
+            try:
+                return operation(name)
+            except (TimeoutError, subprocess.TimeoutExpired):
+                raise warning.Temporary(name) from None
+            except (OSError, subprocess.SubprocessError, ValueError):
+                raise SystemExit(f"{name}: {read_error or reason}.") from None
+
+        try:
+            result, = warning.bounded([host], probe, time.monotonic() + 10)
+        except warning.Temporary:
+            raise SystemExit(f"{host}: {reason} (timed out).") from None
+        except SystemExit as error:
+            if str(error) not in ("Late verification response.", "No verification time remaining."):
+                raise
+            raise SystemExit(f"{host}: {reason} (timed out).") from None
+        need(result, f"{host}: {reason}.")
+
+    app = {"test": TEST, "production": PROD}[stage]
+    for host in HOSTS[stage]:
+        checked(host, lambda name: resolve(name, 443, type=socket.SOCK_STREAM),
+                "no address (DNS resolution failed)")
+        if host != app + ".fly.dev":
+            checked(host, lambda name: issued(app, name), "no issued certificate",
+                    "cannot read certificate status with the stage token")
 
 
 def api(url, key, method="GET", data=None, statuses=(200,), *, dated=False):
@@ -907,6 +972,8 @@ def remember(record, save, operation, error, *, note=False):
 
 def report(record):
     cause, detail = status_message(record)
+    if record.get("phase") == "checking addresses":
+        raise ReportedError(cause) from None
     raise ReportedError(cause + "\n" + detail) from None
 
 
@@ -1050,9 +1117,11 @@ def fleet(app):
 def deploy(record, save, config, digest, mode, operator):
     app = record["app"]
     fly = str(Path(ENV["RUNNER_TEMP"]) / "flyctl")
-    timing = operator.timing
+    need(operator is not None or (app == TEST and STAGE == record["stage"] == "test"),
+         "A production deployment requires the warning operator.")
+    timing = operator.timing if operator is not None else None
     lag = RUNNER_LAG_SECONDS if timing else 0
-    if mode == "closed":
+    if mode == "closed" and operator is not None:
         operator.authorise()
         if timing:
             timing.dispatch(preview=True)
@@ -1066,7 +1135,7 @@ def deploy(record, save, config, digest, mode, operator):
     record[mode + "_requested"] = now().isoformat()
     try:
         save("deploying " + mode)
-        if mode == "closed":
+        if mode == "closed" and operator is not None:
             if timing:
                 timing.dispatch()
             need(time.monotonic() < operator.close_by and
@@ -1089,7 +1158,8 @@ def deploy(record, save, config, digest, mode, operator):
 
     def confirm():
         if mode == "live":
-            operator.reopened(end)
+            if operator is not None:
+                operator.reopened(end)
         else:
             warning.pages(record["stage"], end)
         need(generation == warning.machine(app, digest, mode, end), "The website changed during verification.")
@@ -1158,8 +1228,9 @@ def healthy(app, digest, mode, deadline=None):
 
 
 def release(production):
-    warning_key = ENV.pop("WARNING_SIGNING_KEY", "")
-    need(warning_key, "Missing stage warning configuration.")
+    if production:
+        warning_key = ENV.pop("WARNING_SIGNING_KEY", "")
+        need(warning_key, "Missing stage warning configuration.")
     need(ENV["GITHUB_REF"] == REF and ENV["GITHUB_RUN_ATTEMPT"] == "1", "Wrong branch or rerun.")
     app, config = (PROD, "fly.production.toml") if production else (TEST, "fly.toml")
     parsed = tomllib.loads(Path(config).read_text())
@@ -1188,7 +1259,7 @@ def release(production):
     record = dict(app=app, stage=stage, release_app=RELEASE, actor_id=int(ENV["GITHUB_ACTOR_ID"]),
                   commit=ENV["GITHUB_SHA"], actor=ENV["GITHUB_ACTOR"],
                   run=ENV["GITHUB_RUN_ID"], digest=None, backup=None, schema_head=None,
-                  site="before", phase="start", health="not checked", notes=[], errors=[],
+                  site="before", phase=None, health="not checked", notes=[], errors=[],
                   checklist={
                       "cleanup": "Without release cleanup verified, list stage logins by hand for migrate_ immediately.",
                       "readiness": "T2 before first release: run fly_health.py ownership query as intevia_web on both databases.",
@@ -1199,11 +1270,13 @@ def release(production):
 
     timing = None
 
-    def save(phase):
-        record["phase"] = phase
+    def save(phase, *, finish=False):
+        mark_phase(record, phase, finish=finish)
         try:
             tmp = RECORD.with_suffix(".tmp")
-            tmp.write_text(json.dumps({k: v for k, v in record.items() if k != "_pending"}, indent=2) + "\n")
+            # Keep the receipt within the existing 8 KiB promotion ceiling.
+            evidence = {k: v for k, v in record.items() if k != "_pending"}
+            tmp.write_text(json.dumps(evidence, separators=(",", ":")) + "\n")
             tmp.replace(RECORD)
         except OSError:
             if not record.get("record_failed"):
@@ -1213,11 +1286,15 @@ def release(production):
                 report(record)
 
     try:
+        save("start")
         need(ENV.get("T2_ISOLATION_PROVED") == "yes", "T2 must prove stage isolation first.")
         required = ("MPG_USERS_TOKEN", "MPG_BACKUP_TOKEN") if production else (
             "TEST_PROXY_TOKEN", "TEST_DB_ADMIN", "TEST_SNAPSHOT_TOKEN")
         for key in ("RELEASE_TOKEN", "FLY_API_TOKEN", *required):
             need(ENV.get(key, "").strip(), "Missing protected release configuration.")
+        save("checking addresses")
+        check_addresses(stage)
+        save("addresses verified")
         if production:
             need(ENV["GITHUB_EVENT_NAME"] == "workflow_dispatch" and
                  ENV["GITHUB_ACTOR_ID"] == ENV["HG_ID"] and
@@ -1231,6 +1308,8 @@ def release(production):
         else:
             need(ENV["GITHUB_EVENT_NAME"] == "push", "A trial push is required.")
             need(not any(k.startswith("MPG_") for k in ENV), "Unexpected production grant in test.")
+            record.update(notice=TEST_NOTICE, notice_target=None, armed_at=None,
+                          notice_capability_verified=False)
             volume = test_volume()
             save("building")
             command([fly, "auth", "docker"], fly=True)
@@ -1243,6 +1322,7 @@ def release(production):
             record["digest"] = digest
         if not production:
             command(["docker", "pull", IMAGE + "@" + record["digest"]])
+        save("checking release logins")
         predecessor = plan(record, production, test if production else None)
         record["login"] = "migrate_" + record["run"]
 
@@ -1254,32 +1334,32 @@ def release(production):
         timing = Timing(record) if production else None
         closing = record["previous_digest"] if production and record["previous_digest"] != "initial" else record["digest"]
         check_blockers()
+        save("release logins checked")
         if predecessor:
             prior_digest = predecessor["image_ref"]["digest"]
             _, prior_generation = healthy(app, prior_digest, "live")
+        operator = None
         if production:
             need(windows.admission(ENV, timing.now()) == timing.slot, "The admitted window changed.")
-        operator = warning.arm(record, warning_key, predecessor)
-        operator.timing = timing
-        # This T-1020 read-back deadline governs even when warning.arm passes its T-900 check.
-        need(time.time() <= operator.owner["target"] - 1020, "The warning read-back was late.")
-        record["armed_at"] = now().isoformat()
+            operator = warning.arm(record, warning_key, predecessor)
+            operator.timing = timing
+            # T-1020 still governs even when the T-900 check passed.
+            need(time.time() <= operator.owner["target"] - 1020, "The warning read-back was late.")
+            record["armed_at"] = now().isoformat()
 
-        def authorise():
-            if production:
+            def authorise():
                 need(windows.admission(ENV, timing.now(), preparing=False) == timing.slot,
                      "The admitted window changed.")
                 need(operator.owner["target"] == timing.slot["target"]
                      and operator.owner["expiry"] == timing.slot["cutoff"] + 60,
                      "The announced warning changed.")
                 current = timing.now()
-                windows.actual(timing.slot, current)  # Lag must never advance the earliest start.
+                windows.actual(timing.slot, current)
                 windows.actual(timing.slot, current + RUNNER_LAG_SECONDS)
-            need(time.monotonic() >= operator.earliest, "The full 15-minute warning was not proved.")
+                need(time.monotonic() >= operator.earliest, "The full 15-minute warning was not proved.")
 
-        operator.authorise = authorise
-        save("waiting for the announced closure")
-        if timing:
+            operator.authorise = authorise
+            save("waiting for the announced closure")
             # A wall-clock reversal must not extend the wait to the workflow timeout.
             while True:
                 delay = max(operator.owner["target"] - timing.now(),
@@ -1287,8 +1367,6 @@ def release(production):
                 if delay <= 0:
                     break
                 time.sleep(min(delay, 5))
-        else:
-            warning.wait(operator)
 
         def close_site(deadline=float("inf"), fresh=None):
             if production:
@@ -1297,22 +1375,27 @@ def release(production):
             if production:
                 authorise()
                 deadline = min(deadline, time.monotonic() + timing.slot["cutoff"] - timing.now(latest=True))
-            end = min(deadline, time.monotonic() + 10,
-                      time.monotonic() + operator.owner["expiry"] - 60 - time.time())
+                end = min(deadline, time.monotonic() + 10,
+                          time.monotonic() + operator.owner["expiry"] - 60 - time.time())
+            else:
+                end = time.monotonic() + 10
             if predecessor:
                 need(warning.machine(app, prior_digest, "live", end) == prior_generation,
-                     "The serving Machine changed during the warning.")
+                     "The serving Machine changed during the warning." if production
+                     else "The serving Machine changed before closure.")
             else:
                 need(not warning.inventory(app, end), "The empty target changed.")
             if fresh:
                 fresh()
-            try:
-                warning.final_check(operator, record, deadline)
-            except SystemExit:
-                authorise()
-                raise
+            if production:
+                try:
+                    warning.final_check(operator, record, deadline)
+                except SystemExit:
+                    authorise()
+                    raise
             deploy(record, save, config, closing, "closed", operator)
-            warning.save(operator.owner, operator.boot, "closed")
+            if production:
+                warning.save(operator.owner, operator.boot, "closed")
             save("website closed and worker stopped")
             if production:
                 check_blockers()
@@ -1342,9 +1425,9 @@ def release(production):
         record["checked"] = now().isoformat()
         need(deploy(record, save, config, record["digest"], "live", operator) == record["schema_head"],
              "Reopened schema differs.")
-        warning.save(operator.owner, operator.boot, "done")
-        record["notice_capability_verified"] = True
-        if timing:
+        if production:
+            warning.save(operator.owner, operator.boot, "done")
+            record["notice_capability_verified"] = True
             timing.enter(None)
         record["health"] = "passed"
         record["result"] = "complete"
@@ -1358,13 +1441,14 @@ def release(production):
                 record["overrun_or_clock_incident"] = timing.phase
         if not isinstance(error, ReportedError):
             remember(record, save, "release", error)
-        clear_before(record, warning_key)
-        confirm_wait(record, timing)
+        if production:
+            clear_before(record, warning_key)
+            confirm_wait(record, timing)
         incident(record, save)
         record["reported"] = len(record["errors"])
         report(record)
     finally:
-        save(record["phase"])
+        save(record["phase"], finish=True)
         try:
             with open(ENV["GITHUB_STEP_SUMMARY"], "a") as summary:
                 summary.write("~~~json\n" + json.dumps({k: v for k, v in record.items()
@@ -1384,8 +1468,9 @@ def recover():
     record.setdefault("errors", [])
     record.setdefault("notes", [])
 
-    def save(phase):
-        record.update(phase=phase, result="stopped")
+    def save(phase, *, finish=False):
+        record["result"] = "stopped"
+        mark_phase(record, phase, finish=finish)
         try:
             tmp = RECORD.with_suffix(".recovery")
             tmp.write_text(json.dumps(record, indent=2) + "\n")
@@ -1424,7 +1509,10 @@ def recover():
              and record.get("machine_name", "migration-" + record["run"]) == "migration-" + record["run"]
              and record["stage"] == STAGE and record["release_app"] == RELEASE
              and re.fullmatch(DIGEST, record["digest"]), "Inspect the release manually.")
-        cleanup(record, save)
+        try:
+            cleanup(record, save)
+        finally:
+            save(record["phase"], finish=True)
         if len(record["errors"]) > record.get("reported", 0):
             report(record)
     except ReportedError:

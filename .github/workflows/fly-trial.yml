@@ -58,8 +58,6 @@ jobs:
         id: release
         timeout-minutes: 250
         env:
-          WARNING_PLAN: ${{ vars.WARNING_PLAN }}
-          WARNING_SIGNING_KEY: ${{ secrets.WARNING_SIGNING_KEY }}
           PREVIOUS_PRODUCTION_DIGEST: ${{ vars.PREVIOUS_PRODUCTION_DIGEST }}
           TEST_DECLARATION: ${{ vars.TEST_DECLARATION }}
           WINDOW_CONFIRMED: ${{ startsWith(vars.TEST_DECLARATION, format('{0}:', github.sha)) }}
@@ -76,12 +74,6 @@ jobs:
           mkdir -p -m 700 "$DOCKER_CONFIG"
           trap 'rm -f "$DOCKER_CONFIG/config.json"' EXIT
           python3 -I ops/fly/release.py test
-      - name: Clear this run's warning after interruption
-        if: always() && hashFiles('ops/fly/warning.py') != ''
-        timeout-minutes: 2
-        env:
-          WARNING_SIGNING_KEY: ${{ secrets.WARNING_SIGNING_KEY }}
-        run: python3 -I ops/fly/warning.py cleanup
       - name: Verify cleanup after interruption
         if: always() && hashFiles('ops/fly/release.py') != ''
         timeout-minutes: 22
