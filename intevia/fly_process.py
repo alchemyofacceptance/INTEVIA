@@ -107,6 +107,15 @@ if __name__ == "__main__":
         raise SystemExit("Website app required.")
     if mode == "start":
         phase = os.environ.get("INTEVIA_MODE")
+        if phase in ("check", "live"):
+            # Surface the settings refusal once before the supervisor starts either child.
+            from django.core.exceptions import ImproperlyConfigured
+            try:
+                from intevia import fly_settings  # noqa: F401
+            except ImproperlyConfigured as error:
+                if str(error).startswith("Fly Alpha did not start."):
+                    raise SystemExit(str(error)) from None
+                raise
         if phase == "live":
             supervise()
         elif phase == "check":

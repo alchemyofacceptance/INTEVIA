@@ -53,6 +53,7 @@ def change(env, key, **updates):
 
 class WindowTests(SimpleTestCase):
     def test_weekday_saturday_sunday_both_kinds(self):
+        """Check weekday and weekend starts for both release kinds."""
         for day in (16, 19, 20):
             for kind in ("migration", "code"):
                 for hour, minute in ((14, 20), (20, 45), (0, 20)):
@@ -63,6 +64,7 @@ class WindowTests(SimpleTestCase):
                     self.assertEqual(admitted["end"], t-minute*60+3480)
 
     def test_backup_event_types_delay_and_half_open_edges(self):
+        """Check each backup interval, its delay and the half-open endpoints."""
         for hour, duration in ((0, 540), (6, 420), (12, 420), (18, 420), (23, 180)):
             event = stamp(18, hour, 0)
             gaps = w.gaps(event, json.loads(settings()["BACKUP_WINDOWS"])["widths"])
@@ -78,6 +80,7 @@ class WindowTests(SimpleTestCase):
                                 json.loads(settings()["BACKUP_WINDOWS"])["widths"])))
 
     def test_touching_blanks_and_midnight(self):
+        """Merge touching exclusions and carry them across midnight."""
         widths = dict(full=3120, diff=3300, incr=180, lead=120, trail=60)
         self.assertFalse(any(a <= stamp(18, 0, 59) < b for a, b in w.gaps(T, widths)))
         self.assertFalse(any(a <= stamp(18, 7, 0) < b for a, b in w.gaps(T, widths)))
@@ -86,6 +89,7 @@ class WindowTests(SimpleTestCase):
         self.assertEqual(slot["end"], stamp(19, 0, 0)-120)
 
     def test_original_announcement_remains_unsafe_after_wait(self):
+        """Waiting cannot make an unsafe announced minute valid."""
         t = stamp(16, 14, 1)
         for kind in ("migration", "code"):
             with self.assertRaises(SystemExit) as error:
@@ -95,6 +99,7 @@ class WindowTests(SimpleTestCase):
                              "Announce a new slot and start again.")
 
     def test_strict_fit_and_lost_room(self):
+        """Require a strict fit and refuse a start after the remaining room expires."""
         w.admission(settings(duration=779), T-1500)
         for duration in (780, 781):
             with self.assertRaisesRegex(SystemExit, "not enough room"):
@@ -110,6 +115,7 @@ class WindowTests(SimpleTestCase):
                              "20:58:00 UTC on 2026-12-18. Nothing was changed. Announce a new slot and start again.")
 
     def test_no_slot_and_unapproved_or_expired_bounds(self):
+        """Reject absent slots and missing, expired or unapproved measurements."""
         with self.assertRaisesRegex(SystemExit, "No announced minute"):
             w.admission(settings(duration=2940), T-1500)
         for edits in (dict(approved=False), dict(measured=False), dict(exceeded=True),
@@ -122,6 +128,7 @@ class WindowTests(SimpleTestCase):
             w.admission(dict(settings(), BACKUP_WINDOWS=""), T-1500)
 
     def test_announcement_priority_and_early_admission(self):
+        """Check the announcement first and enforce both preparation limits."""
         env = settings(stamp(16, 14, 1))
         env["GITHUB_SHA"] = "f" * 40
         for raw, result in (("", w.MISSING), ("{", w.MISSING), (env["WARNING_PLAN"], w.WRONG)):
@@ -139,6 +146,7 @@ class WindowTests(SimpleTestCase):
             w.admission(settings(), T-1019)
 
     def test_full_allowance_default_and_non_default(self):
+        """Check both edges of the five-minute start allowance at two announced times."""
         for t in (T, stamp(16, 14, 20)):
             slot = w.admission(settings(t, widths=dict(full=1, diff=1, incr=1, lead=1, trail=1),
                                         duration=530), t-1200)
@@ -156,6 +164,7 @@ class WindowTests(SimpleTestCase):
                                  "Nothing was changed. Announce a new slot and start again.")
 
     def test_busy_requires_proof_at_each_cutoff(self):
+        """Require evidence of a busy cluster at each applicable cutoff."""
         for t, label in ((T, "20:48:00"), (stamp(16, 14, 20), "14:25:00")):
             slot = w.admission(settings(t), t-1100)
             cutoff = slot["cutoff"]
@@ -168,6 +177,7 @@ class WindowTests(SimpleTestCase):
                              f"a backup at {label} UTC. Nothing was changed. Announce a new slot and start again.")
 
     def test_changed_cutoff_and_first_installation(self):
+        """Recheck the first installation slot and reject a changed cutoff."""
         env = settings(kind="migration", initial=True)
         slot = w.admission(env, T-1100)
         self.assertEqual(slot, w.admission(env, T, preparing=False))
@@ -178,6 +188,7 @@ class WindowTests(SimpleTestCase):
             w.admission(env, T, preparing=False)
 
     def test_whole_provider_second_transit_stale_and_backwards(self):
+        """Allow for provider timestamp precision and reject stale or reversed time."""
         slot = w.admission(settings(), T-1400)
         for offset, transit, accepted in ((0, .1, True), (178, .2, True), (179, .2, False), (180, 0, False)):
             with patch("ops.fly.release.time.time", return_value=T+offset+.2), \
@@ -196,6 +207,7 @@ class WindowTests(SimpleTestCase):
                     timer.dated(datetime.fromtimestamp(T+offset, timezone.utc), 89)
 
     def test_phase_exceeded_blocks_next_action(self):
+        """Stop the next action when the current phase exceeds its budget."""
         record = dict(slot=w.admission(settings(), T-1100))
         with patch("ops.fly.release.time.time", return_value=T+.1) as wall, \
                 patch("ops.fly.release.time.monotonic", return_value=100) as tick:
@@ -211,7 +223,7 @@ class WindowTests(SimpleTestCase):
 
 class RunnerEvidenceTests(SimpleTestCase):
     def setUp(self):
-        env = patch.dict(os.environ, RUNNER_TEMP=".", MPG_CLUSTER_ID=r.CLUSTER)
+        env = patch.dict(os.environ, RUNNER_TEMP=".", MPG_CLUSTER_ID=r.LEGACY_PRODUCTION)
         env.start()
         self.addCleanup(env.stop)
         stage = patch.object(r, "STAGE", "production")
@@ -219,14 +231,17 @@ class RunnerEvidenceTests(SimpleTestCase):
         self.addCleanup(stage.stop)
 
     def test_fresh_blocker_refuses_without_a_deploy(self):
+        """Refuse a new blocker before dispatching a deployment."""
         operator = SimpleNamespace(timing=None, authorise=Mock(side_effect=SystemExit("New blocker.")))
         with patch.object(r, "command") as command, self.assertRaisesRegex(SystemExit, "New blocker"):
             r.deploy({"app": r.PROD}, Mock(), "", IMAGE, "closed", operator)
         command.assert_not_called()
 
     def test_request_then_verification_markers(self):
+        """A failed deployment reports the requested transition without claiming verification."""
         for mode, expected in (("closed", "closing"), ("check", "checking"), ("live", "opening")):
-            record = dict(site="before" if mode == "closed" else "closed", app=r.PROD)
+            record = dict(site="before" if mode == "closed" else "closed", app=r.PROD,
+                          stage="production", database_target="production:" + r.LEGACY_PRODUCTION)
             saved = []
             operator = SimpleNamespace(timing=None, authorise=Mock(), close_by=float("inf"),
                                        owner=dict(target=T, expiry=T+360))
@@ -238,6 +253,7 @@ class RunnerEvidenceTests(SimpleTestCase):
             self.assertTrue(r.status_message(record)[0].endswith(r.UNKNOWN))
 
     def test_eight_closed_stops_short_endings_and_conflict(self):
+        """Report each backup stop with one closed-site instruction and the error count."""
         causes = (w.CLOCK, "Fly returned an incomplete backup list.", "The earlier backup inventory changed.",
                   "The requested full backup is missing or more than one appeared.",
                   "The full backup identity changed after the request.",
@@ -256,6 +272,7 @@ class RunnerEvidenceTests(SimpleTestCase):
             self.assertIn("1 additional", detail)
 
     def test_login_migration_and_interruption(self):
+        """Describe the actual site state after login, migration or interruption failures."""
         for cause in ("Check leftover migration login.", "Forward migration failed.",
                       "Release interrupted.", "Cleanup failed.", "The reviewed closure budget was exceeded."):
             for site, suffix in (("closed", r.CLOSED), ("opening", r.UNKNOWN), ("reopened", r.LIVE)):
@@ -264,6 +281,7 @@ class RunnerEvidenceTests(SimpleTestCase):
                 self.assertNotIn("Nothing was changed", line)
 
     def test_refusal_and_clearance(self):
+        """Only claim safety when closure and warning clearance permit it."""
         record = dict(site="before", errors=["release: "+w.WRONG])
         self.assertEqual(r.status_message(record)[0], w.WRONG)
         record["clearance"] = "unconfirmed"
@@ -275,6 +293,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         self.assertNotIn(w.SAFE, r.status_message(record)[0])
 
     def test_recovered_notes_and_ordered_cleanup(self):
+        """Keep recovered notes separate and preserve cleanup failures in order."""
         record = dict(site="closed", phase="login", errors=["Forward migration failed."],
                       machine_name="migration-22", creation_attempt=True)
         r.remember(record, Mock(), "recovered", ValueError("private"), note=True)
@@ -290,6 +309,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         self.assertIn("2 additional errors", str(exc.exception))
 
     def test_failed_row_start_and_ordered_measurement(self):
+        """Distinguish a valid start from a completed backup with ordered times and size."""
         failed = dict(status="failed", started_at="2026-12-16T00:00:00Z")
         self.assertTrue(r.started(failed))
         self.assertIsNone(r.measured(failed))
@@ -301,12 +321,14 @@ class RunnerEvidenceTests(SimpleTestCase):
             self.assertIsNone(r.measured(dict(done, size_bytes=size)))
 
     def test_only_same_pending_row_supports_cutoff_diagnosis(self):
+        """Only the same pending ID on this run's approved cluster can support the cutoff cause."""
         slot = w.admission(settings(), T-1300)
         cutoff = slot["cutoff"]
         timer = Mock(slot=slot)
         timer.now.return_value = cutoff+1
         for name in ("original", "other"):
-            record = dict(_pending=["original"], busy_observed=datetime.fromtimestamp(
+            record = dict(stage="production", database_target="production:" + r.LEGACY_PRODUCTION,
+                          _pending=["original"], busy_observed=datetime.fromtimestamp(
                 cutoff-1, timezone.utc).isoformat(), clearance="confirmed",
                 errors=["release: "+w.refusal("room", cutoff, T, slot["end"], cutoff)])
             listing = dict(data=[dict(id=name, status="pending", type="full")])
@@ -331,7 +353,7 @@ class RunnerEvidenceTests(SimpleTestCase):
 
     def backup_path(self, events, *, consume=False):
         """Exercise the production reader, identity checks and re-observation with a fake transport."""
-        record = dict(stage="production", run="22", site="before")
+        record = dict(stage="production", database_target="production:" + r.LEGACY_PRODUCTION, run="22", site="before")
         timer = Mock(slot=w.admission(settings(), T-1200))
         timer.now.return_value = T
         date = datetime.fromtimestamp(T, timezone.utc)
@@ -373,12 +395,14 @@ class RunnerEvidenceTests(SimpleTestCase):
         return record, calls
 
     def test_three_identical_reads_before_closure_and_single_full(self):
+        """Verify the stable baseline and recheck the single new full backup."""
         record, calls = self.backup_path(["base"]*4+["good"]*4, consume=True)
         self.assertEqual(calls, ["GET"]*4+["POST"]+["GET"]*4)
         self.assertEqual(record["backup"]["id"], "new")
         self.assertIn("before_send", record)
 
     def test_new_blocker_and_idle_reset_on_activity(self):
+        """Reset idle evidence after activity and stop if a new blocker appears."""
         record, calls = self.backup_path(["base", "base", "pending"])
         self.assertEqual(record["site"], "before")
         self.assertNotIn("POST", calls)
@@ -388,6 +412,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         self.assertEqual(record["backup"]["id"], "new")
 
     def test_shared_listing_failures_before_and_after(self):
+        """Reject ambiguous and incomplete inventories on either side of closure."""
         for event in ("ambiguous", "incomplete"):
             for count in (0, 3):
                 record, calls = self.backup_path(["base"]*count+[event])
@@ -398,6 +423,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         self.assertNotIn("POST", calls)
 
     def test_closed_conflict_and_actual_backup_falsifications(self):
+        """Stop on a conflicting backup or a change in the confirmed evidence."""
         record, calls = self.backup_path(["base"]*3+["conflict"])
         self.assertNotIn("POST", calls)
         self.assertTrue(r.status_message(record)[0].endswith(r.CLOSED))
@@ -415,6 +441,7 @@ class RunnerEvidenceTests(SimpleTestCase):
             self.assertTrue(line.endswith(r.CLOSED))
 
     def test_addresses_and_checkout_contract(self):
+        """Match the trial domains and checkout rules to their reviewed files."""
         from intevia.fly_notice import HOSTS
         import tomllib
         for stage, file, domain in (("test", "fly.toml", "alpha.openintevia.dev"),
@@ -428,6 +455,7 @@ class RunnerEvidenceTests(SimpleTestCase):
                          ["Dockerfile text eol=lf", "*.dockerignore text eol=lf", "*.toml text eol=lf"])
 
     def test_fractional_margins_round_outwards(self):
+        """Round fractional backup margins outwards."""
         env = settings()
         widths = dict(full=539.01, diff=419.2, incr=179.9, lead=119.2, trail=59.1)
         change(env, "BACKUP_WINDOWS", widths=widths)
@@ -767,7 +795,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         with patch.object(r.time, "time", return_value=slot["cutoff"]-1), \
                 patch.object(r.time, "monotonic", return_value=tick), \
                 patch.object(r.warning, "bounded", side_effect=r.warning.Temporary) as bounded:
-            record = dict(stage="production", slot=slot)
+            record = dict(stage="production", database_target="production:" + r.LEGACY_PRODUCTION, slot=slot)
             with self.assertRaises(SystemExit):
                 r.named_backup(record, Mock(), Mock(), r.Timing(record))
         self.assertAlmostEqual(bounded.call_args.args[2], tick+1-r.RUNNER_LAG_SECONDS, places=5)
@@ -890,7 +918,7 @@ class TrialReleaseTests(SimpleTestCase):
             root = Path(use(tempfile.TemporaryDirectory()))
             (root/"admission.json").write_text("{}", encoding="utf-8")
             env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF=r.REF, GITHUB_RUN_ATTEMPT="1",
-                       FLY_OPERATION="promote-production",
+                       FLY_OPERATION="promote-production", MPG_CLUSTER_ID=r.LEGACY_PRODUCTION,
                        GITHUB_SHA=SHA, GITHUB_RUN_ID="22", GITHUB_ACTOR="actor", GITHUB_ACTOR_ID="7",
                        GITHUB_TRIGGERING_ACTOR="actor", HG_ID="7", T2_ISOLATION_PROVED="yes",
                        PREVIOUS_PRODUCTION_DIGEST="initial", EVERY_ROW="no", WINDOW_CONFIRMED="true",
@@ -964,11 +992,15 @@ class TrialReleaseTests(SimpleTestCase):
             volume.assert_not_called()
             deploys.assert_not_called()
             return
-        live = dict(image_ref=dict(digest=IMAGE), config=dict(env=dict(INTEVIA_MODE="live")))
+        live = dict(id="id", instance_id="generation", image_ref=dict(digest=IMAGE),
+                    config=dict(env=dict(r.db.target("test").connection, INTEVIA_MODE="live",
+                                         INTEVIA_POSTGRES_USER="intevia_web", INTEVIA_DATABASE_TARGET="test:volume")))
         use(patch.object(r, "fleet", return_value=[] if previous == "initial" else [live]))
         use(patch.object(r, "machines", return_value=[]))
         use(patch.object(r, "accounts", return_value={"intevia_web"}))
-        use(patch.object(r.warning, "inventory", return_value=[]))
+        use(patch.object(r.warning, "inventory", side_effect=lambda *args:
+                         [live] if previous != "initial" or any("deploy" in c.args[0]
+                                                               for c in deploys.call_args_list) else []))
         use(patch.object(r.warning, "machine", return_value=("id", "generation")))
         use(patch.object(r.warning, "pages"))
         ready = use(patch.object(r.warning, "ready", return_value="0001_initial"))
@@ -1113,7 +1145,9 @@ class RehearsalTests(SimpleTestCase):
     def fleet(self, app):
         self.assertEqual(app, r.TEST)
         return [dict(region="lhr", state="started", host_status="ok", checks=[dict(status="passing")],
-                     config=dict(env=dict(INTEVIA_MODE=self.mode)), id="one", instance_id=str(len(self.deployments)),
+                     config=dict(env=dict(r.db.target("test").connection, INTEVIA_MODE=self.mode,
+                                          INTEVIA_POSTGRES_USER="intevia_web", INTEVIA_DATABASE_TARGET="test:volume")),
+                     id="one", instance_id=str(len(self.deployments)),
                      image_ref=dict(digest=IMAGE))]
 
     def deploy(self, args, *, fly):
@@ -1186,7 +1220,7 @@ class RehearsalTests(SimpleTestCase):
         # Give a foreign caller an otherwise valid production request and matching rehearsal.
         (self.root/"admission.json").write_text("{}")
         with patch.dict(env, FLY_OPERATION="promote-production", GITHUB_ACTOR_ID="8",
-                        MPG_BACKUP_TOKEN=self.marker, MPG_USERS_TOKEN=self.marker), \
+                        MPG_CLUSTER_ID=r.LEGACY_PRODUCTION, MPG_BACKUP_TOKEN=self.marker, MPG_USERS_TOKEN=self.marker), \
                 patch.object(r, "STAGE", "production"), patch.object(r.windows, "admission", return_value={}), \
                 patch.object(r, "passing_rehearsal", return_value=19) as lookup, \
                 patch.object(r, "github") as github, self.assertRaisesRegex(SystemExit, "Governor dispatch required"):
@@ -1370,7 +1404,7 @@ class RehearsalTests(SimpleTestCase):
                 return response
 
             with self.subTest(bad=bad), patch.dict(os.environ, FLY_OPERATION="promote-production",
-                    MPG_BACKUP_TOKEN=self.marker, MPG_USERS_TOKEN=self.marker), \
+                    MPG_CLUSTER_ID=r.LEGACY_PRODUCTION, MPG_BACKUP_TOKEN=self.marker, MPG_USERS_TOKEN=self.marker), \
                     patch.object(r, "STAGE", "production"), patch.object(r.windows, "admission", return_value={}), \
                     patch.object(r, "github", side_effect=lookup), \
                     patch.object(r, "api") as api, self.assertRaises(SystemExit) as err:

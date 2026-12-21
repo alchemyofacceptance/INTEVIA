@@ -19,6 +19,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request, urlopen
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from intevia import fly_database as db
 from intevia.fly_notice import HOSTS
 from ops.fly import warning, windows
 
@@ -585,8 +586,8 @@ class Timing:
 
 def named_backup(record, save, close_site, timing):
     """DB7a. Bind one new completed full backup to this promotion by evidence."""
-    cluster = ENV["MPG_CLUSTER_ID"]
-    need(STAGE == record["stage"] == "production" and cluster == CLUSTER,
+    cluster = bound(record).cluster
+    need(STAGE == record["stage"] == "production" and cluster,
          "Check the Basic cluster ID.")
     url = API + "/postgres/" + cluster + "/backups"
     record["cluster"] = cluster
@@ -823,20 +824,64 @@ def test_role(record, action, payload=None):
                     tunnel.wait()
 
 
-CLUSTER = "3x9jv028vzp06qp7"
+LEGACY_PRODUCTION = "3x9jv028vzp06qp7"
 
 
-def users(action, *args):
-    need(STAGE == "production" and ENV["MPG_CLUSTER_ID"] == CLUSTER, "Check production cluster.")
-    return cli(["mpg", "users", action, CLUSTER, *args], "MPG_USERS_TOKEN")
+def approved():
+    if STAGE == "test":
+        return db.target("test")
+    need(STAGE == "production", "Database stage is unknown.")
+    ident = ENV.get("MPG_CLUSTER_ID", "")
+    need(isinstance(ident, str) and ident.strip(), "Database approval missing. Set MPG_CLUSTER_ID for production.")
+    try:
+        return db.target(STAGE, "production:" + ident)
+    except ValueError:
+        raise SystemExit("Database approval refused. Use 8 to 32 lower-case letters or digits for MPG_CLUSTER_ID.") from None
+
+
+def bound(record):
+    selected = approved()
+    need(record.get("stage") == STAGE and record.get("database_target") == selected.binding,
+         "Database approval differs from this run. Check the stage and cluster.")
+    return selected
+
+
+def reviewed(config, selected):
+    need(config.get("primary_region") == "lhr", "Database region must be London.")
+    need(isinstance(config.get("env"), dict), "Database configuration is missing its environment.")
+    need(db.APPROVAL not in config["env"], "Database approval must come from the protected stage.")
+    try:
+        selected.check(config["env"])
+    except ValueError as error:
+        raise SystemExit(f"Database configuration refused. {error}") from None
+
+
+def serving_target(machine, selected, *, legacy=False):
+    env = machine.get("config", {}).get("env", {})
+    # Only the already-serving pre-change Machine can lack this setting.
+    if legacy and db.APPROVAL not in env and selected.stage == "production":
+        env = {**env, db.APPROVAL: "production:" + LEGACY_PRODUCTION}
+    try:
+        actual = db.checked(env)
+    except ValueError as error:
+        raise SystemExit(f"Database on the website Machine refused. {error}") from None
+    need(actual == selected and (legacy or db.APPROVAL in env)
+         and env.get("INTEVIA_POSTGRES_USER") == "intevia_web",
+         "Database on the website Machine differs from the approved target or login.")
+
+
+def users(record, action, *args):
+    cluster = bound(record).cluster
+    need(STAGE == "production" and cluster, "Database login action requires a production cluster.")
+    return cli(["mpg", "users", action, cluster, *args], "MPG_USERS_TOKEN")
 
 
 def accounts(record):
-    if STAGE == "test":
+    if not bound(record).cluster:
         names = test_role(record, "list").decode().split()
         need("intevia_web" in names, "Incomplete test login list.")
         return set(names)
-    rows = json.loads(users("list", "--json"))
+    rows = json.loads(users(record, "list", "--json"))
     if isinstance(rows, dict):
         rows = rows["data"] if "data" in rows else rows["users"]
     names = set()
@@ -855,14 +900,14 @@ def issue(record, save, timing):
     need(not any(n.startswith("migrate_") for n in accounts(record)), "Check leftover migration login.")
     record["creation_attempt"] = now().isoformat()
     save("creating disposable login")
-    if STAGE == "test":
+    if not bound(record).cluster:
         password = secrets.token_urlsafe(48)
         test_role(record, "create", password.encode())
     else:
         timing.guard()
-        users("create", "-u", name, "-r", "schema_admin")
+        users(record, "create", "-u", name, "-r", "schema_admin")
         timing.guard()
-        result = json.loads(users("rotate-password", "-u", name, "--yes", "--json"))
+        result = json.loads(users(record, "rotate-password", "-u", name, "--yes", "--json"))
         password = result.get("password") or result.get("Password")
     need(isinstance(password, str) and password.strip() and name in accounts(record),
          "Migration login unconfirmed.")
@@ -873,13 +918,14 @@ def issue(record, save, timing):
 
 def retire(record, save):
     name = record["login"]
+    selected = bound(record)
     for _ in range(3):
         try:
-            if STAGE == "test":
+            if not selected.cluster:
                 test_role(record, "delete")
             else:
                 try:
-                    users("delete", "-u", name, "--yes")
+                    users(record, "delete", "-u", name, "--yes")
                 except subprocess.CalledProcessError as error:
                     # A lost create/delete response can leave an already absent role.
                     remember(record, save, "delete response", error, note=True)
@@ -1064,7 +1110,7 @@ def confirm_wait(record, timing):
         if timing.now() < cutoff or stamp(record["busy_observed"]).timestamp() >= cutoff:
             return
         sent = time.monotonic()
-        url = API + "/postgres/" + CLUSTER + "/backups"
+        url = API + "/postgres/" + bound(record).cluster + "/backups"
         pair, = warning.bounded(["cutoff evidence"], lambda _: api(url, "MPG_BACKUP_TOKEN", dated=True),
                                 sent + 10)
         page, observed = pair
@@ -1143,7 +1189,7 @@ def remember(record, save, operation, error, *, note=False):
 
 def report(record):
     cause, detail = status_message(record)
-    if record.get("phase") == "checking addresses":
+    if record.get("phase") == "checking addresses" or cause.startswith("Database "):
         raise ReportedError(cause) from None
     raise ReportedError(cause + "\n" + detail) from None
 
@@ -1200,6 +1246,7 @@ def migrate(record, save, recheck, timing):
     stage = record["stage"]
     record["login"] = "migrate_" + record["run"]
     try:
+        selected = bound(record)
         if stage == "production":
             timing.enter("login")
             recheck("before_login")
@@ -1210,7 +1257,8 @@ def migrate(record, save, recheck, timing):
         proc = dict(exec=["python", "-m", "intevia.fly_migrate"], ignore_app_secrets=True)
         config = dict(image=IMAGE + "@" + record["digest"], processes=[proc], restart={"policy": "no"},
                       guest={"cpu_kind": "shared", "cpus": 1, "memory_mb": 1024},
-                      env={"INTEVIA_FLY_STAGE": stage, "INTEVIA_POSTGRES_USER": record["login"]})
+                      env={**selected.connection, db.APPROVAL: selected.binding,
+                           "INTEVIA_POSTGRES_USER": record["login"]})
         name = "migration-" + record["run"]
         record["machine_name"] = name
         save("preparing release Machine")
@@ -1247,6 +1295,15 @@ def migrate(record, save, recheck, timing):
             time.sleep(1)
         need(machine["state"] == "started" and machine["image_ref"]["digest"] == record["digest"],
              "Release receiver unavailable.")
+        need(machine.get("id") == ident and machine.get("region") == "lhr",
+             "Database migration Machine or region changed. Login withheld.")
+        reply = machine.get("config")
+        reported = reply.get("env") if isinstance(reply, dict) else None
+        for key, value in config["env"].items():
+            need(isinstance(reported, dict) and reported.get(key) == value,
+                 f"Database migration setting {key} is missing or changed. Login withheld.")
+        for key in db.OVERRIDES:
+            need(key not in reported, f"Database override {key} on migration Machine. Login withheld.")
         if stage == "production":
             recheck("before_send")
             timing.enter("forward")
@@ -1316,6 +1373,7 @@ def deploy(record, save, config, digest, mode, operator):
              "Evidence expired before the closing command.")
     elif timing:
         timing.enter(mode)
+    selected = bound(record)
     prior = record["site"]
     record["site"] = {"closed": "closing", "live": "opening", "check": "checking"}[mode]
     record[mode + "_requested"] = now().isoformat()
@@ -1336,7 +1394,8 @@ def deploy(record, save, config, digest, mode, operator):
         record.pop(mode + "_requested", None)
         raise
     command([fly, "deploy", "--app", app, "--config", config, "--image", IMAGE + "@" + digest,
-             "--env", "INTEVIA_MODE=" + mode, "--ha=false", "--yes", "--wait-timeout", "5m"], fly=True)
+             "--env", "INTEVIA_MODE=" + mode, "--env", db.APPROVAL + "=" + selected.binding,
+             "--ha=false", "--yes", "--wait-timeout", "5m"], fly=True)
     started = time.monotonic()
     check_end = timing.limit(started + 90) if timing else started + 90
     head, generation = healthy(app, digest, mode, check_end)
@@ -1356,6 +1415,10 @@ def deploy(record, save, config, digest, mode, operator):
         need(generation == warning.machine(app, digest, mode, end), "The website changed during verification.")
 
     warning.retry(confirm, end, "Verifying " + mode)
+    live = warning.inventory(app, end)
+    need(len(live) == 1 and (live[0]["id"], live[0]["instance_id"]) == generation,
+         "Database check lost the verified website Machine.")
+    serving_target(live[0], selected)
     record["site"] = "reopened" if mode == "live" else "closed"
     if mode in ("closed", "live"):
         record["closed" if mode == "closed" else "reopened"] = now().isoformat()
@@ -1434,22 +1497,21 @@ def release(production, *, rehearsal=False):
             need(warning_key, "Missing stage warning configuration.")
     need(ENV["GITHUB_REF"] == REF and ENV["GITHUB_RUN_ATTEMPT"] == "1", "Wrong branch or rerun.")
     app, config = (PROD, "fly.production.toml") if production else (TEST, "fly.toml")
-    parsed = tomllib.loads(Path(config).read_text())
+    selected = approved()
+    try:
+        parsed = tomllib.loads(Path(config).read_text())
+    except (OSError, ValueError):
+        raise SystemExit("Database configuration file is missing or invalid.") from None
+    reviewed(parsed, selected)
     domain = "alpha.openintevia.app" if production else "alpha.openintevia.dev"
     need(parsed["env"]["ALLOWED_HOSTS"] == domain + "," + app + ".fly.dev"
          and parsed["env"]["CSRF_TRUSTED_ORIGINS"] == "https://" + domain + ",https://" + app + ".fly.dev",
          "Check trial domains.")
-    need(parsed["app"] == app and parsed["primary_region"] == "lhr" and
-         parsed["deploy"] == {"strategy": "rolling"} and
-         set(parsed["env"]) == ({"INTEVIA_DATABASE_ENGINE", "INTEVIA_FLY_STAGE", "INTEVIA_POSTGRES_DB",
-                                 "INTEVIA_POSTGRES_HOST", "INTEVIA_POSTGRES_PORT", "INTEVIA_POSTGRES_USER",
-                                 "INTEVIA_POSTGRES_SSLMODE", "ALLOWED_HOSTS", "CSRF_TRUSTED_ORIGINS"}
-                                | ({"INTEVIA_POSTGRES_SSLROOTCERT"} if production else set()))
-         and parsed["env"]["INTEVIA_FLY_STAGE"] == STAGE
-         and parsed["env"]["INTEVIA_POSTGRES_DB"] == "intevia"
-         and parsed["env"]["INTEVIA_POSTGRES_USER"] == "intevia_web"
-         and parsed["env"]["INTEVIA_POSTGRES_HOST"] == (
-             "direct.3x9jv028vzp06qp7.flympg.net" if production else "intevia-test-db.internal")
+    need(parsed.get("app") == app, "Database target file is for the wrong Fly app.")
+    need(parsed["env"].get("INTEVIA_POSTGRES_USER") == "intevia_web", "Database website login must be intevia_web.")
+    need(parsed["deploy"] == {"strategy": "rolling"} and
+         set(parsed["env"]) == set(selected.connection) | {
+             "INTEVIA_POSTGRES_USER", "ALLOWED_HOSTS", "CSRF_TRUSTED_ORIGINS"}
          and set(parsed) == {"app", "primary_region", "kill_signal", "kill_timeout", "env", "deploy",
                              "http_service", "vm", "restart"},
          "Check the release target.")
@@ -1457,7 +1519,8 @@ def release(production, *, rehearsal=False):
     stage = "production" if production else "test"
     need(stage == STAGE and re.fullmatch("[1-9][0-9]*", ENV["GITHUB_ACTOR_ID"]), "Check actor and stage.")
     recheck = None
-    record = dict(app=app, stage=stage, release_app=RELEASE, actor_id=int(ENV["GITHUB_ACTOR_ID"]),
+    record = dict(app=app, stage=stage, database_target=selected.binding, release_app=RELEASE,
+                  actor_id=int(ENV["GITHUB_ACTOR_ID"]),
                   commit=ENV["GITHUB_SHA"], actor=ENV["GITHUB_ACTOR"],
                   run=ENV["GITHUB_RUN_ID"], digest=None, backup=None, schema_head=None,
                   site="before", phase=None, health="not checked", notes=[], errors=[],
@@ -1499,7 +1562,7 @@ def release(production, *, rehearsal=False):
         if not warned:
             required += ("TEST_SNAPSHOT_TOKEN",)
         for key in ("RELEASE_TOKEN", "FLY_API_TOKEN", *required):
-            need(ENV.get(key, "").strip(), "Missing protected release configuration.")
+            need(ENV.get(key, "").strip(), f"Missing protected release configuration. Check {key}.")
         if rehearsal:
             need(not any(k.startswith(("MPG_", "PRODUCTION_")) or k == "TEST_SNAPSHOT_TOKEN" for k in ENV),
                  "Unexpected rehearsal grant.")
@@ -1550,6 +1613,8 @@ def release(production, *, rehearsal=False):
             predecessor = current[0]
         else:
             predecessor = plan(record, production, test if production else None)
+        if predecessor:
+            serving_target(predecessor, selected, legacy=True)
         record["login"] = "migrate_" + record["run"]
 
         def check_blockers():
@@ -1693,6 +1758,8 @@ def release(production, *, rehearsal=False):
                 clear_before(record, warning_key)
             else:
                 incident(record, save)
+            if isinstance(error, SystemExit) and str(error).startswith("Database "):
+                raise
             raise SystemExit(rehearsal_error(record)) from None
         if record["phase"] == "checking warning rehearsal":
             if isinstance(error, SystemExit) and error.code == GITHUB_UNAVAILABLE:
@@ -1769,6 +1836,9 @@ def recover():
              and record.get("machine_name", "migration-" + record["run"]) == "migration-" + record["run"]
              and record["stage"] == STAGE and record["release_app"] == RELEASE
              and re.fullmatch(DIGEST, record["digest"]), "Inspect the release manually.")
+        selected = bound(record)
+        config = "fly.production.toml" if STAGE == "production" else "fly.toml"
+        reviewed(tomllib.loads(Path(config).read_text()), selected)
         try:
             cleanup(record, save)
         finally:
