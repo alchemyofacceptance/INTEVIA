@@ -1,10 +1,16 @@
 name: Fly trial
-run-name: ${{ github.event_name == 'workflow_dispatch' && 'Promote to production' || 'Build and prove on test' }} · ${{ github.sha }}
+run-name: ${{ github.event_name == 'push' && 'Build and prove on test' || inputs.operation == 'rehearse-test-warning' && 'Rehearse test warning' || inputs.operation == 'promote-production' && 'Promote to production' || 'No release selected' }} · ${{ github.sha }}
 on:
   push:
     branches: [fly-trial]
   workflow_dispatch:
     inputs:
+      operation:
+        description: "Rehearse interrupts TEST only (choose code and no). Promotion changes PRODUCTION."
+        type: choice
+        required: true
+        default: choose
+        options: [choose, rehearse-test-warning, promote-production]
       release_kind:
         description: "Choose the closure allowance. Use migration on first installation or if unsure."
         required: true
@@ -22,7 +28,7 @@ on:
         required: true
         default: false
       digest:
-        description: "Promote to production — tested sha256 digest including prefix"
+        description: "Successful test push — tested sha256 digest including prefix"
         type: string
         required: true
       test_run:
@@ -35,8 +41,18 @@ permissions:
   actions: read
 
 jobs:
+  invalid-dispatch:
+    if: github.event_name == 'workflow_dispatch' && (github.ref != 'refs/heads/fly-trial' || github.run_attempt != 1 || (inputs.operation != 'rehearse-test-warning' && inputs.operation != 'promote-production'))
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 1
+    steps:
+      - run: |
+          echo 'Choose an operation in a fresh Governor dispatch on fly-trial.'
+          exit 1
+
   test:
-    if: github.event_name == 'push' && github.run_attempt == 1
+    if: github.event_name == 'push' && github.ref == 'refs/heads/fly-trial' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 310
     environment: fly-test
@@ -99,12 +115,117 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  rehearse:
+    name: Rehearse test warning
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'rehearse-test-warning' && github.ref == 'refs/heads/fly-trial' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 160
+    environment: fly-test-warning
+    concurrency:
+      group: intevia-fly-release
+      cancel-in-progress: false
+    env:
+      FLY_OPERATION: ${{ inputs.operation }}
+    outputs:
+      digest: ${{ steps.summary.outputs.digest }}
+    steps:
+      - name: Require the Human Governor's dispatch on the protected branch
+        timeout-minutes: 1
+        env:
+          HG_ID: ${{ vars.HG_ID }}
+          TEST_RUN: ${{ inputs.test_run }}
+          KIND: ${{ inputs.release_kind }}
+          ROWS: ${{ inputs.every_row }}
+          CONFIRMED: ${{ inputs.window_confirmed }}
+          REQUEST: ${{ inputs.digest }}
+        run: |
+          [[ "$FLY_OPERATION" == "rehearse-test-warning" ]]
+          [[ "$KIND" == code && "$ROWS" == no && "$CONFIRMED" == true ]]
+          [[ "$HG_ID" =~ ^[1-9][0-9]*$ && "$HG_ID" == "$GITHUB_ACTOR_ID" ]]
+          [[ "$GITHUB_ACTOR" == "$GITHUB_TRIGGERING_ACTOR" ]]
+          [[ "$TEST_RUN" =~ ^[1-9][0-9]*$ && "$REQUEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 8
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        timeout-minutes: 8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.test_run }}
+          name: fly-test-${{ inputs.test_run }}
+          path: ${{ runner.temp }}/proof
+      - name: Verify and install approved Fly CLI
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FLYCTL_SHA256: ${{ vars.FLYCTL_SHA256 }}
+        run: python3 -I ops/fly/release.py install
+      - name: Prepare the pinned test login reader
+        timeout-minutes: 5
+        run: |
+          python3 -I -m venv "$RUNNER_TEMP/warning-db"
+          "$RUNNER_TEMP/warning-db/bin/python" -I -m pip install --only-binary=:all: --require-hashes -r requirements-postgresql.txt
+      - name: Rehearse on the serving test image
+        id: warning
+        timeout-minutes: 120
+        env:
+          HG_ID: ${{ vars.HG_ID }}
+          TEST_RUN: ${{ inputs.test_run }}
+          REQUEST_DIGEST: ${{ inputs.digest }}
+          RELEASE_KIND: ${{ inputs.release_kind }}
+          EVERY_ROW: ${{ inputs.every_row }}
+          WINDOW_CONFIRMED: ${{ inputs.window_confirmed }}
+          WARNING_PLAN: ${{ vars.WARNING_PLAN }}
+          WARNING_SIGNING_KEY: ${{ secrets.TEST_WARNING_SIGNING_KEY }}
+          TEST_WARNING_PUBLIC_KEY: ${{ vars.TEST_WARNING_PUBLIC_KEY }}
+          FLY_API_TOKEN: ${{ secrets.TEST_FLY_API_TOKEN }}
+          RELEASE_TOKEN: ${{ secrets.TEST_RELEASE_TOKEN }}
+          TEST_PROXY_TOKEN: ${{ secrets.TEST_PROXY_TOKEN }}
+          TEST_DB_ADMIN: ${{ secrets.TEST_DB_ADMIN }}
+          GH_TOKEN: ${{ github.token }}
+          FLY_NO_UPDATE_CHECK: "1"
+          T2_ISOLATION_PROVED: ${{ vars.T2_ISOLATION_PROVED }}
+        run: python3 -I ops/fly/release.py rehearse
+      - name: Verify test warning cleanup
+        id: withdrawal
+        if: always() && steps.warning.outcome != '' && steps.warning.outcome != 'skipped'
+        timeout-minutes: 2
+        env:
+          HG_ID: ${{ vars.HG_ID }}
+          WARNING_SIGNING_KEY: ${{ secrets.TEST_WARNING_SIGNING_KEY }}
+        run: python3 -I ops/fly/warning.py cleanup
+      - name: Report both test hosts
+        id: summary
+        if: always() && hashFiles('ops/fly/release.py') != ''
+        timeout-minutes: 1
+        env:
+          EXECUTION: ${{ steps.warning.outcome }}
+          WITHDRAWAL: ${{ steps.withdrawal.outcome }}
+        run: python3 -I ops/fly/release.py warning-summary
+
+  # The jobs API exposes the name. No log download, signed record or production setting.
+  warning-result:
+    needs: rehearse
+    if: success() && needs.rehearse.result == 'success'
+    name: Warning code ${{ needs.rehearse.outputs.digest }}
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Check the published digest
+        env:
+          DIGEST: ${{ needs.rehearse.outputs.digest }}
+        run: '[[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]'
+
   promote:
     name: Promote to production
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fly-trial' && github.run_attempt == 1
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'promote-production' && github.ref == 'refs/heads/fly-trial' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     environment: fly-production
+    env:
+      FLY_OPERATION: ${{ inputs.operation }}
     concurrency:
       group: intevia-fly-release
       cancel-in-progress: false
@@ -116,6 +237,7 @@ jobs:
           TEST_RUN: ${{ inputs.test_run }}
           REQUEST: ${{ inputs.digest }}
         run: |
+          [[ "$FLY_OPERATION" == "promote-production" ]]
           [[ "$HG_ID" =~ ^[1-9][0-9]*$ && "$HG_ID" == "$GITHUB_ACTOR_ID" ]]
           [[ "$GITHUB_ACTOR" == "$GITHUB_TRIGGERING_ACTOR" ]]
           [[ "$TEST_RUN" =~ ^[1-9][0-9]*$ && "$REQUEST" =~ ^sha256:[a-f0-9]{64}$ ]]

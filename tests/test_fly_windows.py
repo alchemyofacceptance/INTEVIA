@@ -11,9 +11,10 @@ from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase
 
+from intevia import fly_notice as server
 from ops.fly import windows as w
 
-with patch.dict(os.environ, RUNNER_TEMP=".", GITHUB_EVENT_NAME="workflow_dispatch"):
+with patch.dict(os.environ, RUNNER_TEMP=".", GITHUB_EVENT_NAME="workflow_dispatch", FLY_OPERATION="promote-production"):
     from ops.fly import release as r
 
 
@@ -315,13 +316,14 @@ class RunnerEvidenceTests(SimpleTestCase):
             self.assertEqual("still busy" in record["errors"][0], name == "original")
 
     def test_workflow_placement_and_identical_inline_sources(self):
+        """The promote job checks the triggering actor before admission and checkout, and its inline admission script equals the warning module."""
         folder = ROOT / ".github/workflows"
         workflow = (folder/"fly-trial.yml").read_text(encoding="utf-8")
         promotion = workflow.split("  promote:", 1)[1]
         self.assertLess(promotion.index("GITHUB_TRIGGERING_ACTOR"), promotion.index("Admit the announced"))
         self.assertLess(promotion.index("Admit the announced"), promotion.index("uses: actions/checkout"))
         self.assertEqual(workflow.count("retention-days: 30"), 2)
-        self.assertEqual(workflow.count("group: intevia-fly-release"), 2)
+        self.assertEqual(workflow.count("group: intevia-fly-release"), 3)
         self.assertIn("timeout-minutes: 180", promotion)
         self.assertNotIn("TEST_SNAPSHOT_TOKEN", promotion)
         body = promotion.split("<<'ADMISSION'\n", 1)[1].split("          ADMISSION\n", 1)[0]
@@ -700,7 +702,7 @@ class RunnerEvidenceTests(SimpleTestCase):
 
     def test_skipped_test_release_suppresses_both_receipt_steps(self):
         """Both test checksum and upload depend on the test release step having run."""
-        job = (ROOT/r.WORKFLOW).read_text(encoding="utf-8").split("  promote:", 1)[0]
+        job = (ROOT/r.WORKFLOW).read_text(encoding="utf-8").split("  rehearse:", 1)[0]
         steps = job.split("      - ")[1:]
         publish, = [s for s in steps if "ops/fly/release.py test" in s]
         self.assertIn("\n        id: release\n", publish)
@@ -709,10 +711,12 @@ class RunnerEvidenceTests(SimpleTestCase):
                 step, = [s for s in steps if target in s]
                 self.assertIn("\n        if: always() && steps.release.outcome != 'skipped'\n", step)
 
-    def test_both_cli_installs_receive_job_token(self):
-        """Both test and promotion bind the GitHub job token to the CLI install step."""
+    def test_all_fly_jobs_receive_job_token_for_cli_install(self):
+        """All three Fly jobs bind the GitHub job token to the CLI install step."""
         workflow = (ROOT/r.WORKFLOW).read_text(encoding="utf-8")
-        for stage, job in zip(("test", "promote"), workflow.split("  promote:", 1), strict=True):
+        ordinary, rest = workflow.split("  rehearse:", 1)
+        rehearsal, promotion = rest.split("  promote:", 1)
+        for stage, job in (("test", ordinary), ("rehearse", rehearsal), ("promote", promotion)):
             with self.subTest(stage=stage):
                 install, = [s for s in job.split("      - ") if "ops/fly/release.py install" in s]
                 self.assertIn("\n          GH_TOKEN: ${{ github.token }}\n", install)
@@ -798,11 +802,13 @@ class TrialReleaseTests(SimpleTestCase):
     """T5. Exercise the release decisions without a network, Fly, Docker or a database."""
 
     def test_workflow_limits_warning_to_production(self):
-        """The test job binds no warning variable or cleanup; only the promote job does."""
-        test, promotion = (ROOT/r.WORKFLOW).read_text(encoding="utf-8").split("  promote:", 1)
+        """Only promotion and deliberate rehearsal receive the warning settings and cleanup."""
+        test, rest = (ROOT/r.WORKFLOW).read_text(encoding="utf-8").split("  rehearse:", 1)
+        rehearsal, promotion = rest.split("  promote:", 1)
         for marker in ("WARNING_PLAN", "WARNING_SIGNING_KEY", "ops/fly/warning.py cleanup"):
             self.assertNotIn(marker, test)
             self.assertIn(marker, promotion)
+            self.assertIn(marker, rehearsal)
         self.assertIn("TEST_DECLARATION", test)
         self.assertIn("ops/fly/release.py cleanup", test)
 
@@ -884,6 +890,7 @@ class TrialReleaseTests(SimpleTestCase):
             root = Path(use(tempfile.TemporaryDirectory()))
             (root/"admission.json").write_text("{}", encoding="utf-8")
             env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF=r.REF, GITHUB_RUN_ATTEMPT="1",
+                       FLY_OPERATION="promote-production",
                        GITHUB_SHA=SHA, GITHUB_RUN_ID="22", GITHUB_ACTOR="actor", GITHUB_ACTOR_ID="7",
                        GITHUB_TRIGGERING_ACTOR="actor", HG_ID="7", T2_ISOLATION_PROVED="yes",
                        PREVIOUS_PRODUCTION_DIGEST="initial", EVERY_ROW="no", WINDOW_CONFIRMED="true",
@@ -893,6 +900,7 @@ class TrialReleaseTests(SimpleTestCase):
             use(patch.multiple(r, ENV=env, STAGE="production", RELEASE="intevia-alpha-release-production",
                                RECORD=root/"release.json"))
             use(patch.object(r, "Path", side_effect=lambda name: ROOT / name))
+            use(patch.object(r, "passing_rehearsal", return_value=19))
             addresses = use(patch.object(r, "check_addresses"))
             use(patch.object(r.windows, "admission", return_value={}))
             proof = dict(digest=IMAGE, run="21", schema_head="head", previous_digest="initial",
@@ -1014,3 +1022,433 @@ class TrialReleaseTests(SimpleTestCase):
             start, end = (datetime.fromisoformat(phase[k]) for k in ("started_at", "ended_at"))
             self.assertEqual(start.tzinfo, timezone.utc)
             self.assertLessEqual(start, end)
+
+
+class RehearsalTests(SimpleTestCase):
+    """Manual test interruptions and GitHub promotion evidence, entirely offline."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.state = self.root / "release.json"
+        self.summary = self.root / "summary"
+        self.output = self.root / "output"
+        self.marker = "synthetic-private-marker"
+        self.wall = T - 1200
+        self.tick = 10000
+        self.mode = "live"
+        self.calls = []
+        self.problem = None
+        self.deployments = []
+        self.site = server.Notice()
+        self.initial = self.site.boot
+        self.env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF=r.REF, GITHUB_RUN_ATTEMPT="1",
+                        GITHUB_SHA=SHA, GITHUB_RUN_ID="22", GITHUB_ACTOR="owner", GITHUB_ACTOR_ID="7",
+                        GITHUB_TRIGGERING_ACTOR="owner", GITHUB_REPOSITORY="org/repo", HG_ID="7",
+                        FLY_OPERATION="rehearse-test-warning", RELEASE_KIND="code", EVERY_ROW="no",
+                        WINDOW_CONFIRMED="true", T2_ISOLATION_PROVED="yes", TEST_RUN="21", REQUEST_DIGEST=IMAGE,
+                        WARNING_PLAN=f"{SHA}|{IMAGE}|{T}|{T+300}|live", TEST_WARNING_PUBLIC_KEY="test-public",
+                        RUNNER_TEMP=str(self.root), GITHUB_STEP_SUMMARY=str(self.summary), GITHUB_OUTPUT=str(self.output))
+        self.env.update(dict.fromkeys(("TEST_DB_ADMIN", "TEST_PROXY_TOKEN", "FLY_API_TOKEN",
+                                       "WARNING_SIGNING_KEY", "RELEASE_TOKEN", "GH_TOKEN"), self.marker))
+        self.enterContext(patch.dict(os.environ, self.env, clear=True))
+        self.enterContext(patch.multiple(r, ENV=os.environ, RECORD=self.state, STAGE="test",
+                                         RELEASE="intevia-alpha-release-test"))
+        self.enterContext(patch.object(r, "Path", side_effect=lambda path: ROOT / path))
+        self.printed = self.enterContext(patch("builtins.print"))
+        self.enterContext(patch.object(r.time, "time", side_effect=lambda: self.wall))
+        self.enterContext(patch.object(r.time, "monotonic", side_effect=lambda: self.tick))
+        self.enterContext(patch.object(r.time, "sleep", side_effect=self.advance))
+        self.enterContext(patch.object(r, "now", side_effect=lambda: datetime.fromtimestamp(self.wall, timezone.utc)))
+        self.enterContext(patch.object(server, "instant", side_effect=lambda: self.wall))
+        self.enterContext(patch.object(server, "ed25519", side_effect=self.sign))
+        self.enterContext(patch.object(r.warning, "ed25519", side_effect=self.sign))
+        self.enterContext(patch.object(r.warning, "exchange", side_effect=self.exchange))
+        self.enterContext(patch.object(r.warning, "inventory", side_effect=lambda app, end: self.fleet(app)))
+        self.enterContext(patch.object(r, "fleet", side_effect=self.fleet))
+        self.enterContext(patch.object(r, "command", side_effect=self.deploy))
+        self.addresses = self.enterContext(patch.object(r, "check_addresses"))
+        self.logins = self.enterContext(patch.object(r, "accounts", return_value={"intevia_web"}))
+        self.releases = self.enterContext(patch.object(r, "machines", return_value=[]))
+        self.enterContext(patch.object(r, "github", side_effect=self.github))
+        self.test_record = self.enterContext(patch.object(r, "verify_test", return_value=dict(
+            digest=IMAGE, run="21", schema_head="head", site="reopened", reopened=True, checked=True,
+            phase_times=[dict(phase="verified live"), dict(phase="complete")])))
+        self.forbidden = [self.enterContext(patch.object(r, name, side_effect=AssertionError(name)))
+                          for name in ("migrate", "issue", "retire", "volume_snapshot", "test_volume", "named_backup")]
+        self.past = dict(workflow_id=3, id=20, run_number=20, head_sha="c"*40, path=r.WORKFLOW,
+                         head_repository={"full_name": "org/repo"}, head_branch="fly-trial", run_attempt=1,
+                         event="workflow_dispatch", status="completed", conclusion="success",
+                         actor={"id": 7}, triggering_actor={"id": 7}, display_title="Rehearse test warning · " + "c"*40)
+        self.runs = [self.past]
+        self.code = r.warning_digest()
+        self.job_status = "success"
+
+    def advance(self, seconds):
+        self.tick += seconds
+        self.wall += seconds
+        if self.problem == "clock":
+            self.wall -= 10
+
+    def sign(self, data, key, signature=None):
+        if signature is None:
+            if key != self.marker:
+                raise ValueError(self.marker)
+            return "synthetic-proof"
+        self.assertEqual((key, signature), ("test-public", "synthetic-proof"))
+
+    def github(self, path):
+        if path == "/git/ref/heads/fly-trial":
+            return dict(object=dict(sha="f"*40 if self.problem == "stale" else SHA))
+        if path == "/actions/runs/22":
+            return dict(workflow_id=3)
+        if path.startswith("/actions/workflows/3/runs?"):
+            return dict(workflow_runs=self.runs)
+        for run in self.runs:
+            if path == f"/actions/runs/{run['id']}/attempts/1/jobs?per_page=100":
+                return dict(total_count=2, jobs=[dict(run_id=run["id"], head_sha=run["head_sha"], name=name,
+                                                       status="completed", conclusion=self.job_status)
+                                                  for name in ("Rehearse test warning", "Warning code " + self.code)])
+        raise ValueError(path)
+
+    def fleet(self, app):
+        self.assertEqual(app, r.TEST)
+        return [dict(region="lhr", state="started", host_status="ok", checks=[dict(status="passing")],
+                     config=dict(env=dict(INTEVIA_MODE=self.mode)), id="one", instance_id=str(len(self.deployments)),
+                     image_ref=dict(digest=IMAGE))]
+
+    def deploy(self, args, *, fly):
+        self.assertTrue(fly)
+        self.assertEqual(args[1:8], ["deploy", "--app", r.TEST, "--config", "fly.toml", "--image", r.IMAGE+"@"+IMAGE])
+        self.mode = args[args.index("--env")+1].split("=")[1]
+        self.deployments.append(self.mode)
+        if self.mode == "closed":
+            self.assertGreaterEqual(self.wall, T)
+            if self.problem == "lost-deploy":
+                raise OSError(self.marker)
+        if self.mode == "live" and self.problem != "old":
+            self.site = server.Notice()
+
+    def exchange(self, url, *, data=None, proof=None, page=False):
+        host = url.split("/")[2]
+        self.assertIn(host, server.HOSTS["test"])
+        headers = {"Cache-Control": "no-store", "Retry-After": "60", "X-Intevia-Core-Applied": "head"}
+        second = host == server.HOSTS["test"][1]
+        if page:
+            return (b"wrong" if second and self.problem == "page" else b"back shortly"), headers
+        if url.endswith("/_ready"):
+            if self.problem == "schema" and self.mode == "check" and second:
+                headers["X-Intevia-Core-Applied"] = "other"
+            return (b"closed" if self.mode == "closed" else b"ready"), headers
+        self.assertTrue(url.endswith(server.CONTROL))
+        op = json.loads(data)["op"]
+        self.calls.append((host, op, self.wall))
+        result = self.site.control(data, proof, "test", host, "test-public")
+        if op == "set" and self.problem == "lost-set":
+            raise SystemExit(self.marker)
+        if self.wall >= T and second and op == "inspect":
+            if self.problem == "short":
+                result["elapsed"] = 899
+            if self.problem == "not-empty" and self.site.boot != self.initial:
+                result["record"] = {"run": "other"}
+        return json.dumps(result).encode(), headers
+
+    def rehearse(self):
+        r.release(False, rehearsal=True)
+
+    def test_push_cannot_enter_warning_rehearsal(self):
+        """A push with planted manual inputs can enter neither manual release branch."""
+        workflow = (ROOT / r.WORKFLOW).read_text(encoding="utf-8")
+        job = workflow.split("  rehearse:\n", 1)[1].split("  warning-result:", 1)[0]
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.operation == 'rehearse-test-warning'"
+                      " && github.ref == 'refs/heads/fly-trial' && github.run_attempt == 1\n", job)
+        self.assertIn("environment: fly-test-warning", job)
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="push"):
+            with self.assertRaisesRegex(SystemExit, "Governor dispatch"):
+                self.rehearse()
+            with self.assertRaisesRegex(SystemExit, "Governor dispatch"):
+                r.release(True)
+        self.addresses.assert_not_called()
+        self.assertFalse(self.state.exists())
+
+    def test_dispatch_selects_exactly_one_authorised_job(self):
+        """Only the original Governor, exact ref and explicit operation select a manual route."""
+        env = os.environ
+        self.assertEqual(r.warning.stage_for(env), "test")
+        with patch.dict(env, FLY_OPERATION="promote-production"):
+            self.assertEqual(r.warning.stage_for(env), "production")
+            with self.assertRaises(SystemExit):
+                self.rehearse()
+        for bad in (dict(FLY_OPERATION="choose"), dict(FLY_OPERATION=""), dict(GITHUB_RUN_ATTEMPT="2"),
+                    dict(GITHUB_ACTOR_ID="8"), dict(GITHUB_TRIGGERING_ACTOR="other"), dict(GITHUB_REF="refs/heads/main"),
+                    dict(WINDOW_CONFIRMED="false"), dict(EVERY_ROW="yes"), dict(RELEASE_KIND="migration")):
+            with self.subTest(bad=bad), patch.dict(env, bad), self.assertRaises(SystemExit):
+                self.rehearse()
+        # Give a foreign caller an otherwise valid production request and matching rehearsal.
+        (self.root/"admission.json").write_text("{}")
+        with patch.dict(env, FLY_OPERATION="promote-production", GITHUB_ACTOR_ID="8",
+                        MPG_BACKUP_TOKEN=self.marker, MPG_USERS_TOKEN=self.marker), \
+                patch.object(r, "STAGE", "production"), patch.object(r.windows, "admission", return_value={}), \
+                patch.object(r, "passing_rehearsal", return_value=19) as lookup, \
+                patch.object(r, "github") as github, self.assertRaisesRegex(SystemExit, "Governor dispatch required"):
+            r.release(True)
+        lookup.assert_not_called()
+        github.assert_not_called()
+        self.addresses.assert_not_called()
+        self.assertFalse(self.calls)
+
+    def test_manual_test_stage_survives_cleanup(self):
+        """An independent dispatch cleanup can withdraw only its own live test warning."""
+        self.problem = "lost-set"
+        with patch.object(r, "clear_before"), self.assertRaises(SystemExit):
+            self.rehearse()
+        os.environ["WARNING_SIGNING_KEY"] = self.marker
+        for bad in (dict(GITHUB_RUN_ID="44"), dict(FLY_OPERATION="promote-production"), dict(GITHUB_RUN_ATTEMPT="2")):
+            with patch.dict(os.environ, bad), self.assertRaises(SystemExit):
+                r.warning.cleanup()
+        self.assertIsNotNone(self.site.active)
+        intent = r.warning.receipt()
+        saved = intent.read_bytes()
+        intent.unlink()
+        with self.assertRaises(SystemExit):
+            r.warning.cleanup()
+        wrong = json.loads(saved)
+        wrong["owner"]["target"] += 60
+        intent.write_text(json.dumps(wrong))
+        with self.assertRaises(SystemExit):
+            r.warning.cleanup()
+        intent.write_bytes(saved)
+        with patch.object(r.warning.Operator, "change", side_effect=SystemExit("lost clear")), self.assertRaises(SystemExit):
+            r.warning.cleanup()
+        self.assertIsNotNone(self.site.active)
+        r.warning.cleanup()
+        r.warning.cleanup()
+        self.assertIsNone(self.site.active)
+        self.assertEqual(sum(op == "clear" for _, op, _ in self.calls), 1)
+        self.assertFalse(self.deployments)
+
+    def test_rehearsal_requires_serving_push_and_clean_inventory(self):
+        """No empty, conflicting, stale or unproved target may arm the warning."""
+        wrong = self.fleet(r.TEST)[0]
+        wrong["image_ref"]["digest"] = "sha256:"+"f"*64
+        for method, value in (("fleet", []), ("fleet", [wrong]), ("machines", ["old"]),
+                              ("accounts", {"migrate_9"}), ("healthy", ("other", "gen"))):
+            with self.subTest(method=method), patch.dict(os.environ, self.env), \
+                    patch.object(r, method, return_value=value), self.assertRaises(SystemExit):
+                self.rehearse()
+        for method in ("accounts", "check_addresses", "verify_test"):
+            with self.subTest(refusal=method), patch.dict(os.environ, self.env), \
+                    patch.object(r, method, side_effect=OSError(self.marker)), self.assertRaises(SystemExit) as err:
+                self.rehearse()
+            self.assertNotIn(self.marker, str(err.exception))
+        for key in ("MPG_CLUSTER_ID", "PRODUCTION_FLY_API_TOKEN", "TEST_SNAPSHOT_TOKEN"):
+            with patch.dict(os.environ, {**self.env, key: self.marker}), self.assertRaises(SystemExit):
+                self.rehearse()
+        self.problem = "stale"
+        with patch.dict(os.environ, self.env), self.assertRaises(SystemExit):
+            self.rehearse()
+        self.test_record.assert_called()
+        self.assertFalse(self.calls)
+        self.assertFalse(self.deployments)
+
+    def test_rehearsal_reuses_production_warning_calls(self):
+        """The real paired control loop closes, checks and reopens the same image without data work."""
+        with patch.object(r.warning, "arm", wraps=r.warning.arm) as arm, \
+                patch.object(r.warning, "final_check", wraps=r.warning.final_check) as final:
+            self.rehearse()
+        arm.assert_called_once()
+        final.assert_called_once()
+        self.assertEqual(self.deployments, ["closed", "check", "live"])
+        self.assertEqual(self.wall, T)
+        record = json.loads(self.state.read_bytes())
+        with self.assertRaises(SystemExit):
+            r.deploy(record, Mock(), "fly.toml", IMAGE, "closed", None)
+        self.assertEqual(self.logins.call_count, 3)
+        self.assertTrue(all(not f.called for f in self.forbidden))
+        for host in server.HOSTS["test"]:
+            self.assertIn((host, "inspect", T), self.calls)
+        self.assertEqual(json.loads(self.state.read_bytes())["host_seconds"], dict.fromkeys(server.HOSTS["test"], 900))
+        self.assertNotEqual(self.initial, self.site.boot)
+        self.assertIsNone(self.site.active)
+        self.assertEqual(json.loads(r.warning.receipt().read_bytes())["phase"], "done")
+
+    def test_warning_plan_and_clock_boundaries(self):
+        """T-1020 is inclusive, a late read, reversal or cutoff reached during save prevents closure."""
+        with self.assertRaises(TypeError):
+            r.warning.wait(SimpleNamespace(owner={"target": self.wall}, earliest=self.tick))
+        for problem in ("clock", "late", "cutoff", "exact"):
+            self.problem = problem
+            self.wall = T-1020
+            self.site = server.Notice()
+            r.warning.receipt().unlink(missing_ok=True)
+            original = r.warning.arm
+            phase = r.mark_phase
+
+            def arm(*args):
+                op = original(*args)
+                if problem == "late":
+                    self.advance(.01)
+                return op
+
+            def mark(record, name, **kwargs):
+                phase(record, name, **kwargs)
+                if name == "deploying closed" and problem == "cutoff":
+                    self.advance(300)
+
+            with self.subTest(problem=problem), patch.dict(os.environ, self.env), \
+                    patch.object(r.warning, "arm", arm), patch.object(r, "mark_phase", mark):
+                if problem == "exact":
+                    self.rehearse()
+                    self.assertEqual(self.deployments, ["closed", "check", "live"])
+                else:
+                    with self.assertRaises(SystemExit):
+                        self.rehearse()
+                    self.assertFalse(self.deployments)
+                    self.assertEqual(json.loads(self.state.read_bytes())["clearance"], "confirmed")
+
+    def test_final_pair_must_cover_full_warning(self):
+        """A short second host defeats a full first reading and the original process is withdrawn."""
+        self.problem = "short"
+        with self.assertRaisesRegex(SystemExit, "Full warning"):
+            self.rehearse()
+        self.assertFalse(self.deployments)
+        self.assertIsNone(self.site.active)
+        self.assertEqual(self.wall, T)
+        with self.assertRaises(SystemExit):
+            r.rehearsal_summary()
+        self.assertIn(server.HOSTS["test"][1] + " · warning seconds 899", self.summary.read_text(encoding="utf-8"))
+        self.assertFalse(self.output.exists())
+
+    def test_closure_and_reopening_require_both_hosts(self):
+        """A wrong page, mismatched check schema, old boot or uncleared second host cannot pass."""
+        for issue, count in (("page", 1), ("schema", 2), ("old", 3), ("not-empty", 3)):
+            self.wall, self.mode, self.problem = T-1200, "live", issue
+            self.site = server.Notice()
+            self.initial = self.site.boot
+            self.deployments.clear()
+            with self.subTest(issue=issue), patch.dict(os.environ, self.env), self.assertRaises(SystemExit):
+                self.rehearse()
+            self.assertEqual(len(self.deployments), count)
+            self.assertEqual(json.loads(self.state.read_bytes())["result"], "stopped")
+
+    def test_interruption_never_manufactures_pass(self):
+        """A lost set reply can be cleared, but cleanup-only done and lost closure cannot qualify."""
+        for issue in ("lost-set", "lost-deploy"):
+            self.problem = issue
+            with patch.dict(os.environ, self.env), self.assertRaises(SystemExit):
+                self.rehearse()
+            with patch.dict(os.environ, EXECUTION="success", WITHDRAWAL="success"), self.assertRaises(SystemExit):
+                r.rehearsal_summary()
+            self.assertFalse(self.output.exists())
+            if issue == "lost-set":
+                self.assertEqual(json.loads(r.warning.receipt().read_bytes())["phase"], "done")
+                self.assertIsNone(self.site.active)
+                self.site = server.Notice()
+        self.assertEqual(self.deployments, ["closed"])
+        self.assertNotIn(self.marker, self.summary.read_text())
+
+    def test_production_refuses_without_passing_rehearsal(self):
+        """Production sees no Fly access without the exact GitHub run, job and current code."""
+        (self.root/"admission.json").write_text("{}")
+        unavailable = ("unavailable", 403, 429, "incomplete-jobs")
+        for bad in ("absent", "failed-job", "digest", *unavailable, dict(conclusion="failure"),
+                    dict(run_attempt=2), dict(actor={"id": 8}), dict(triggering_actor={"id": 8}),
+                    dict(head_branch="main"), dict(event="push"), dict(path="other"), dict(workflow_id=4),
+                    dict(head_repository={"full_name": "other/repo"})):
+            self.runs = [] if bad == "absent" else [dict(self.past, **bad) if isinstance(bad, dict) else self.past]
+            self.job_status = "failure" if bad == "failed-job" else "success"
+            self.code = "0"*64 if bad == "digest" else r.warning_digest()
+
+            def lookup(path):
+                if bad == "unavailable":
+                    raise OSError(self.marker)
+                response = self.github(path)
+                if "jobs" in response:
+                    if bad in (403, 429):
+                        raise r.HTTPError(path, bad, self.marker, {}, None)
+                    if bad == "incomplete-jobs":
+                        response["total_count"] += 1
+                return response
+
+            with self.subTest(bad=bad), patch.dict(os.environ, FLY_OPERATION="promote-production",
+                    MPG_BACKUP_TOKEN=self.marker, MPG_USERS_TOKEN=self.marker), \
+                    patch.object(r, "STAGE", "production"), patch.object(r.windows, "admission", return_value={}), \
+                    patch.object(r, "github", side_effect=lookup), \
+                    patch.object(r, "api") as api, self.assertRaises(SystemExit) as err:
+                r.release(True)
+            expected = ("Production blocked. GitHub could not be checked for a rehearsal. Try again later."
+                        if bad in unavailable else "Production blocked. Run a warning rehearsal for this warning code first.")
+            self.assertEqual(str(err.exception), expected, bad)
+            api.assert_not_called()
+        self.addresses.assert_not_called()
+        self.assertFalse(self.calls or self.deployments)
+
+    def test_promotion_checks_run_and_warning_code(self):
+        """Choose the newest qualifying run, allow an unrelated commit and pin exactly five source files."""
+        self.runs.extend([dict(self.past, id=24, run_number=24), dict(self.past, id=25, run_number=25, run_attempt=2)])
+        self.assertEqual(r.passing_rehearsal(), 24)
+
+        def pages(path):
+            if path.endswith("&page=1"):
+                return {"workflow_runs": [dict(self.past, run_number=n, run_attempt=2) for n in range(100, 200)]}
+            return self.github(path)
+
+        with patch.object(r, "github", side_effect=pages):
+            self.assertEqual(r.passing_rehearsal(), 24)
+        for bad in (dict(conclusion="skipped"), dict(status="in_progress"), dict(head_sha="f"*40), dict(run_id=26)):
+            def altered(path):
+                response = self.github(path)
+                if "jobs" in response:
+                    response["jobs"][1].update(bad)
+                return response
+
+            with patch.object(r, "github", side_effect=altered), self.assertRaisesRegex(SystemExit, "Production blocked"):
+                r.passing_rehearsal()
+        self.assertEqual(set(r.WARNING_FILES), {"ops/fly/warning.py", "ops/fly/release.py", "ops/fly/windows.py",
+                                                "intevia/fly_notice.py", "intevia/fly_warning.py"})
+        original = Path.read_bytes
+        for changed in r.WARNING_FILES:
+            with patch.object(Path, "read_bytes", lambda p: original(p)+(b"x" if p.as_posix().endswith(changed) else b"")):
+                with self.assertRaisesRegex(SystemExit, "Production blocked"):
+                    r.passing_rehearsal()
+
+    def test_rehearsal_evidence_is_private_and_bounded(self):
+        """Both host results and digest reach the summary without grants, raw responses or a new artifact."""
+        job = (ROOT/r.WORKFLOW).read_text(encoding="utf-8").split("  rehearse:\n")[1].split("  promote:")[0]
+        for value in ("timeout-minutes: 160", "timeout-minutes: 120", "needs.rehearse.outputs.digest",
+                      "ops/fly/warning.py cleanup", "ops/fly/release.py warning-summary"):
+            self.assertIn(value, job)
+        for value in ("upload-artifact", "MPG_", "PRODUCTION_", "TEST_SNAPSHOT_TOKEN", "auth docker"):
+            self.assertNotIn(value, job)
+        grants = {name: "synthetic-" + name for name in ("WARNING_SIGNING_KEY", "TEST_DB_ADMIN",
+                  "TEST_PROXY_TOKEN", "GH_TOKEN", "RELEASE_TOKEN", "FLY_API_TOKEN")}
+        with patch.dict(os.environ, grants), patch.object(r.subprocess, "Popen") as proxy, \
+                patch.object(r.socket, "create_connection"), patch.object(r.subprocess, "run") as child:
+            proxy.return_value.__enter__.return_value.poll.return_value = None
+            record = dict(rehearsal=True, login="migrate_22")
+            for operation in ("create", "delete"):
+                with self.assertRaises(SystemExit):
+                    r.test_role(record, operation)
+            proxy.assert_not_called()
+            r.test_role(record, "list")
+            self.assertEqual(child.call_args.args[0][1:], ["-I", "ops/fly/test_role.py", "migrate_22", "list"])
+            for env, name in ((proxy.call_args.kwargs["env"], "TEST_PROXY_TOKEN"),
+                              (child.call_args.kwargs["env"], "TEST_DB_ADMIN"), (r.runner_env(True), "FLY_API_TOKEN")):
+                self.assertEqual(set(env.values()) & set(grants.values()), {grants[name]})
+        with patch.dict(os.environ, WARNING_SIGNING_KEY="bad"), self.assertRaisesRegex(SystemExit, "key unavailable"):
+            self.rehearse()
+        self.rehearse()
+        r.warning.cleanup()
+        for outcome in ("failure", "skipped", "cancelled"):
+            with patch.dict(os.environ, EXECUTION="success", WITHDRAWAL=outcome), self.assertRaises(SystemExit):
+                r.rehearsal_summary()
+            self.assertFalse(self.output.exists())
+            self.summary.unlink()
+        with patch.dict(os.environ, EXECUTION="success", WITHDRAWAL="success"):
+            r.rehearsal_summary()
+        body = self.summary.read_text()
+        self.assertLess(len(body), 4096)
+        for value in (*server.HOSTS["test"], "PASS", self.code, "900", "verified closed", "verified live"):
+            self.assertIn(value, body)
+        self.assertEqual(self.output.read_text(), "digest="+self.code+"\n")
+        for private in (self.marker, "synthetic-proof", self.initial):
+            self.assertNotIn(private, body + str(self.printed.call_args_list) + self.state.read_text())

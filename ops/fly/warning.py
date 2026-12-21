@@ -17,6 +17,18 @@ if __package__ in ("", None):
 from intevia.fly_notice import CONTROL, HOSTS, canonical, ed25519
 
 
+REHEARSE = "rehearse-test-warning"
+PROMOTE = "promote-production"
+
+
+def stage_for(env):
+    event = env.get("GITHUB_EVENT_NAME")
+    if event == "push":
+        return "test"
+    if event == "workflow_dispatch":
+        return {REHEARSE: "test", PROMOTE: "production"}.get(env.get("FLY_OPERATION"))
+
+
 def check(ok, message):
     if not ok:
         raise SystemExit(message)
@@ -195,12 +207,17 @@ class Operator:
         check(results[0]["boot"] == results[1]["boot"], "Warning process differs at " + " and ".join(self.hosts))
         if op == "discover":
             return results[0]["boot"]
+        if closing:
+            self.seconds = {}
         for host, answer in zip(self.hosts, results):
             check(answer["boot"] == self.boot and answer["record"] == (None if empty else self.owner),
                   "Warning owner, boot or times differ at " + host)
             if closing:
-                check(type(answer["elapsed"]) is int and answer["elapsed"] >= 900,
-                      "The full 15-minute warning was not proved at " + host)
+                check(type(answer["elapsed"]) is int, "Invalid warning elapsed time at " + host)
+                self.seconds[host] = answer["elapsed"]
+        if closing:
+            for host, elapsed in self.seconds.items():
+                check(elapsed >= 900, "The full 15-minute warning was not proved at " + host)
         return min(r["elapsed"] for r in results)
 
     def change(self, op, deadline):
@@ -225,6 +242,8 @@ def save(owner, boot, phase):
     temp = path.with_suffix(".new")
     temp.write_bytes(canonical(dict(owner=owner, boot=boot, phase=phase)))
     temp.replace(path)
+    check(json.loads(path.read_bytes()) == dict(owner=owner, boot=boot, phase=phase),
+          "Warning record could not be verified.")
 
 
 def arm(record, key, predecessor):
@@ -253,9 +272,10 @@ def arm(record, key, predecessor):
     return operator
 
 
-def wait(operator):
+def wait(operator, clock):
+    # The checked clock stops a wall-clock reversal from extending the wait to the step timeout.
     while True:
-        delay = max(operator.owner["target"] - time.time(), operator.earliest - time.monotonic())
+        delay = max(operator.owner["target"] - clock(), operator.earliest - time.monotonic())
         if delay <= 0:
             return
         time.sleep(min(delay, 5))
@@ -274,14 +294,39 @@ def final_check(operator, record, deadline=float("inf")):
 
 def cleanup():
     path = receipt()
-    if not path.exists():
-        return
     check(not path.is_symlink(), "Inspect the warning record.")
+    manual_test = (os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+                   and stage_for(os.environ) == "test")
+    if manual_test:
+        # Only the owning run can withdraw. Never send a clear across a possible deploy.
+        check(os.environ.get("GITHUB_REF") == "refs/heads/fly-trial"
+              and os.environ.get("HG_ID") and os.environ["HG_ID"] == os.environ.get("GITHUB_ACTOR_ID")
+              and os.environ.get("GITHUB_ACTOR") and os.environ["GITHUB_ACTOR"] == os.environ.get("GITHUB_TRIGGERING_ACTOR"),
+              "Wrong rehearsal caller.")
+        source = path.with_name("release.json")
+        check(source.is_file() and not source.is_symlink(), "Missing test state.")
+        record = json.loads(source.read_bytes())
+        check(record["stage"] == "test" and record["app"] == "intevia-alpha-test"
+              and record["run"] == os.environ["GITHUB_RUN_ID"] and record["rehearsal"] is True
+              and os.environ["GITHUB_RUN_ATTEMPT"] == "1", "Wrong test rehearsal.")
+        if not path.exists():
+            check(not record.get("arming"), "Missing warning intent. Inspect both test addresses.")
+            return
+    elif not path.exists():
+        return
     state = json.loads(path.read_bytes())
     owner = state["owner"]
-    stage = {"push": "test", "workflow_dispatch": "production"}[os.environ["GITHUB_EVENT_NAME"]]
+    stage = stage_for(os.environ)
+    check(stage is not None, "Unknown warning target.")
     check(owner["stage"] == stage and owner["run"] == os.environ["GITHUB_RUN_ID"]
           and owner["attempt"] == os.environ["GITHUB_RUN_ATTEMPT"] == "1", "Wrong warning record.")
+    if manual_test:
+        check(record.get("arming") is True and owner == record["warning_owner"] and state["boot"]
+              and state["phase"] in ("intent", "closing", "done"), "Wrong live test record.")
+        if record["site"] != "before":
+            check(record["site"] == "reopened" and state["phase"] == "done",
+                  "Inspect both test addresses and the worker before any further action.")
+            return
     if state["phase"] in ("done", "empty", "closed"):
         return
     check(state["phase"] in ("intent", "closing"), "Unknown warning phase.")
@@ -304,5 +349,9 @@ if __name__ == "__main__":
     try:
         check(sys.argv[1:] == ["cleanup"], "Only warning cleanup is available.")
         cleanup()
-    except Exception:
+    except (Exception, SystemExit) as error:
+        if os.environ.get("FLY_OPERATION") == REHEARSE:
+            raise SystemExit("Test warning cleanup unconfirmed. Inspect both addresses and the worker.") from None
+        if isinstance(error, SystemExit):
+            raise
         raise SystemExit("Warning clearance unconfirmed. Check both addresses. Do not reopen automatically.") from None

@@ -55,6 +55,126 @@ def github(path):
                            ENV["GH_TOKEN"])[0])
 
 
+BLOCKED = "Production blocked. Run a warning rehearsal for this warning code first."
+GITHUB_UNAVAILABLE = "Production blocked. GitHub could not be checked for a rehearsal. Try again later."
+WARNING_FILES = ("ops/fly/warning.py", "ops/fly/release.py", "ops/fly/windows.py",
+                 "intevia/fly_notice.py", "intevia/fly_warning.py")
+
+
+def warning_digest():
+    parts = {}
+    for name in WARNING_FILES:
+        path = Path(__file__).resolve().parents[2] / name
+        need(path.is_file() and not path.is_symlink(), BLOCKED)
+        parts[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(warning.canonical(parts)).hexdigest()
+
+
+def dispatch(operation):
+    need(ENV.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and ENV.get("FLY_OPERATION") == operation
+         and ENV.get("GITHUB_REF") == REF and ENV.get("GITHUB_RUN_ATTEMPT") == "1"
+         and re.fullmatch("[1-9][0-9]*", ENV.get("HG_ID", ""))
+         and ENV.get("GITHUB_ACTOR_ID") == ENV["HG_ID"] and ENV.get("GITHUB_ACTOR")
+         and ENV["GITHUB_ACTOR"] == ENV.get("GITHUB_TRIGGERING_ACTOR"), "Governor dispatch required.")
+    if operation == warning.REHEARSE:
+        need(ENV.get("RELEASE_KIND") == "code" and ENV.get("EVERY_ROW") == "no"
+             and ENV.get("WINDOW_CONFIRMED") == "true", "Confirm the test interruption and code-only slot.")
+
+
+def check_head():
+    need(github("/git/ref/heads/fly-trial")["object"]["sha"] == ENV["GITHUB_SHA"],
+         "The test branch changed. Check the serving push.")
+
+
+def passing_rehearsal():
+    digest = warning_digest()
+    try:
+        workflow = github("/actions/runs/" + ENV["GITHUB_RUN_ID"])["workflow_id"]
+        actor = int(ENV["HG_ID"])
+        repo = ENV["GITHUB_REPOSITORY"]
+        base = (f"/actions/workflows/{workflow}/runs?branch=fly-trial&event=workflow_dispatch"
+                "&status=success&per_page=100&page=")
+        # GitHub returns at most 1,000 matches for a filtered search.
+        for page in range(1, 11):
+            runs = github(base + str(page))["workflow_runs"]
+            for run in sorted(runs, key=lambda row: row["run_number"], reverse=True):
+                if not (run["workflow_id"] == workflow and run["path"] == WORKFLOW
+                        and run["event"] == "workflow_dispatch" and run["head_branch"] == "fly-trial"
+                        and run["head_repository"]["full_name"] == repo
+                        and run["status"] == "completed" and run["conclusion"] == "success"
+                        and re.fullmatch(r"[0-9a-f]{40}", run["head_sha"])
+                        and run["run_attempt"] == 1 and run["actor"]["id"] == actor
+                        and run["triggering_actor"]["id"] == actor
+                        and run["display_title"] == "Rehearse test warning · " + run["head_sha"]):
+                    continue
+                rid = run["id"]
+                need(type(rid) is int and rid > 0, GITHUB_UNAVAILABLE)
+                result = github(f"/actions/runs/{rid}/attempts/1/jobs?per_page=100")
+                jobs = result["jobs"]
+                need(isinstance(jobs, list) and result["total_count"] == len(jobs), GITHUB_UNAVAILABLE)
+                passed = [j["name"] for j in jobs if j["run_id"] == rid
+                          and j["head_sha"] == run["head_sha"] and j["status"] == "completed"
+                          and j["conclusion"] == "success"]
+                if passed.count("Rehearse test warning") == 1 and passed.count("Warning code " + digest) == 1:
+                    return rid
+            if len(runs) < 100:
+                break
+    except (Exception, SystemExit):
+        raise SystemExit(GITHUB_UNAVAILABLE) from None
+    raise SystemExit(BLOCKED)
+
+
+def rehearsal_error(record):
+    if record.get("clearance") == "unconfirmed":
+        return "Test warning clearance unconfirmed. Inspect both test addresses."
+    if record["site"] == "closed":
+        return "Test site last verified closed. Keep it closed and contact the Governor."
+    if record["site"] == "reopened" or record["phase"] == "clearing test warning":
+        return "Warning clearance unconfirmed. Inspect both test addresses before any further action."
+    if record["site"] == "opening":
+        return "Test reopening unconfirmed. Check both addresses and the worker. Do not redeploy automatically."
+    if record["site"] in ("closing", "checking"):
+        return "Test closure unconfirmed. Check both addresses and the worker now."
+    if record["phase"] in ("deploying closed", "waiting for the announced closure", "final warning check"):
+        return "Full warning unproved. Do not close. Check both addresses and announce a new slot."
+    return {
+        "checking test plan": "Rehearsal refused. Check the serving test image, both addresses and the announced slot.",
+        "checking test key": "Test warning key unavailable. Check the protected test key pair before retrying.",
+        "arming test warning": "Warning unconfirmed. Do not close. Verify withdrawal at both test addresses.",
+    }.get(record["phase"], "Test rehearsal refused. Check settings, serving push, addresses and release logins.")
+
+
+def rehearsal_summary():
+    passed = False
+    digest = warning_digest()
+    lines = ["Warning code " + digest]
+    try:
+        record = json.loads(RECORD.read_bytes())
+        need(record["run"] == ENV["GITHUB_RUN_ID"] and record["stage"] == "test"
+             and record["app"] == TEST and record["rehearsal"] is True
+             and record["warning_code"] == digest, "Wrong rehearsal state.")
+        lines.extend(f"{row['started_at']} {row['phase']} {row.get('ended_at', 'interrupted')}"
+                     for row in record["phase_times"])
+        elapsed = record.get("host_seconds", {})
+        passed = (ENV.get("EXECUTION") == ENV.get("WITHDRAWAL") == "success"
+                  and record.get("result") == record.get("phase") == "complete"
+                  and record.get("notice_capability_verified") is True and record["site"] == "reopened"
+                  and record["health"] == "passed" and not record["errors"]
+                  and all(type(elapsed.get(h)) is int and elapsed[h] >= 900 for h in HOSTS["test"]))
+    except (Exception, SystemExit):
+        elapsed = {}
+    for host in HOSTS["test"]:
+        status = "closed, checked, reopened and clear" if passed else "sequence unconfirmed"
+        lines.append(f"{host} · warning seconds {elapsed.get(host, 'unproved')} · {status}")
+    text = "\n".join(["Test warning rehearsal " + ("PASS" if passed else "FAIL"), *lines])
+    print(text, flush=True)
+    with open(ENV["GITHUB_STEP_SUMMARY"], "a") as summary:
+        summary.write("~~~\n" + text + "\n~~~\n")
+    need(passed, "No rehearsal pass. Check the last phase and both test addresses.")
+    with open(ENV["GITHUB_OUTPUT"], "a") as output:
+        output.write("digest=" + digest + "\n")
+
+
 def install():
     # No installer shell and no Fly token in this step.
     version = "0.4.121"
@@ -123,7 +243,7 @@ def verify_test():
 
 
 API = "https://api.machines.dev/v1"
-STAGE = {"push": "test", "workflow_dispatch": "production"}.get(ENV.get("GITHUB_EVENT_NAME"))
+STAGE = warning.stage_for(ENV)
 RELEASE = "intevia-alpha-release-" + (STAGE or "invalid")
 MACHINES = API + "/apps/" + RELEASE + "/machines"
 SAFE = r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"
@@ -373,7 +493,7 @@ RUNNER_LAG_SECONDS = 0.100
 class Timing:
     def __init__(self, record):
         self.record = record
-        self.slot = record["slot"]
+        self.slot = record.get("slot")
         self.wall = self.last = time.time()
         self.tick = time.monotonic()
         self.previous = self.sample = None
@@ -659,6 +779,8 @@ def cli(args, token, payload=None, timeout=40):
 
 def test_role(record, action, payload=None):
     need(STAGE == "test", "Test only.")
+    if record.get("rehearsal"):
+        need(action == "list" and payload is None, "Rehearsal can only list release logins.")
     env = runner_env()
     env["FLY_API_TOKEN"] = ENV["TEST_PROXY_TOKEN"]
     client = runner_env()
@@ -677,6 +799,12 @@ def test_role(record, action, payload=None):
                     time.sleep(.25)
             else:
                 raise SystemExit("Test tunnel did not open.")
+            if record.get("rehearsal"):
+                # No build or Docker credentials. Use the same pinned driver and list helper.
+                python = Path(ENV["RUNNER_TEMP"]) / "warning-db/bin/python"
+                return subprocess.run([str(python), "-I", "ops/fly/test_role.py", record["login"], "list"],
+                                      env=client, timeout=25, check=True, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL).stdout
             return subprocess.run(["docker", "run", "--rm", "--pull=never", "--network=host",
                                    "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
                                    "-i", "-e", "TEST_DB_ADMIN", "-v",
@@ -974,8 +1102,9 @@ def incident(record, save):
     # No traffic mutation is authorised by this runner on an uncertain transition.
     if record.get("site") in ("closing", "checking", "opening"):
         record["containment_required"] = True
-        print("::error::Invoke authorised incident containment for both addresses and the worker immediately.",
-              flush=True)
+        if not record.get("rehearsal"):
+            print("::error::Invoke authorised incident containment for both addresses and the worker immediately.",
+                  flush=True)
         save(record["phase"])
         if "FLY_API_TOKEN" not in ENV:
             return
@@ -1171,10 +1300,13 @@ def fleet(app):
 def deploy(record, save, config, digest, mode, operator):
     app = record["app"]
     fly = str(Path(ENV["RUNNER_TEMP"]) / "flyctl")
+    if record.get("rehearsal"):
+        need(app == TEST and STAGE == record["stage"] == "test" and operator is not None
+             and digest == record["digest"] and config == "fly.toml", "Wrong test warning deployment.")
     need(operator is not None or (app == TEST and STAGE == record["stage"] == "test"),
          "A production deployment requires the warning operator.")
     timing = operator.timing if operator is not None else None
-    lag = RUNNER_LAG_SECONDS if timing else 0
+    lag = RUNNER_LAG_SECONDS if timing or record.get("rehearsal") else 0
     if mode == "closed" and operator is not None:
         operator.authorise()
         if timing:
@@ -1192,6 +1324,8 @@ def deploy(record, save, config, digest, mode, operator):
         if mode == "closed" and operator is not None:
             if timing:
                 timing.dispatch()
+            elif record.get("rehearsal"):
+                operator.authorise()
             need(time.monotonic() < operator.close_by and
                  operator.owner["target"] <= time.time() < operator.owner["expiry"] - 60 - lag,
                  "Evidence expired before the closing command.")
@@ -1209,6 +1343,9 @@ def deploy(record, save, config, digest, mode, operator):
     end = min(started + 120, time.monotonic() + 30)
     if timing:
         end = timing.limit(end)
+
+    if mode == "live" and record.get("rehearsal"):
+        save("clearing test warning")
 
     def confirm():
         if mode == "live":
@@ -1281,10 +1418,20 @@ def healthy(app, digest, mode, deadline=None):
     return warning.retry(observe, end, "Checking " + mode)
 
 
-def release(production):
-    if production:
+def release(production, *, rehearsal=False):
+    warned = production or rehearsal
+    if warned:
+        need(not (production and rehearsal), "Conflicting release operations.")
+        if rehearsal:
+            dispatch(warning.REHEARSE)
+        else:
+            dispatch(warning.PROMOTE)
+    else:
+        need(ENV["GITHUB_EVENT_NAME"] == "push", "A trial push is required.")
+    if warned:
         warning_key = ENV.pop("WARNING_SIGNING_KEY", "")
-        need(warning_key, "Missing stage warning configuration.")
+        if production:
+            need(warning_key, "Missing stage warning configuration.")
     need(ENV["GITHUB_REF"] == REF and ENV["GITHUB_RUN_ATTEMPT"] == "1", "Wrong branch or rerun.")
     app, config = (PROD, "fly.production.toml") if production else (TEST, "fly.toml")
     parsed = tomllib.loads(Path(config).read_text())
@@ -1322,6 +1469,9 @@ def release(production):
                       "real_recovery": "Record both IDs. Delete original by ID only after restored cluster proved good and cutover confirmed.",
                   })
 
+    if rehearsal:
+        started = time.monotonic()
+        record.update(rehearsal=True, warning_code=warning_digest())
     timing = None
 
     def save(phase, *, finish=False):
@@ -1333,6 +1483,8 @@ def release(production):
             tmp.write_text(json.dumps(evidence, separators=(",", ":")) + "\n")
             tmp.replace(RECORD)
         except OSError:
+            if rehearsal:
+                raise SystemExit("Test warning state unavailable. Inspect both addresses.") from None
             if not record.get("record_failed"):
                 record["record_failed"] = True
                 record["errors"].append("Release evidence could not be persisted.")
@@ -1343,24 +1495,38 @@ def release(production):
         save("start")
         need(ENV.get("T2_ISOLATION_PROVED") == "yes", "T2 must prove stage isolation first.")
         required = ("MPG_USERS_TOKEN", "MPG_BACKUP_TOKEN") if production else (
-            "TEST_PROXY_TOKEN", "TEST_DB_ADMIN", "TEST_SNAPSHOT_TOKEN")
+            "TEST_PROXY_TOKEN", "TEST_DB_ADMIN")
+        if not warned:
+            required += ("TEST_SNAPSHOT_TOKEN",)
         for key in ("RELEASE_TOKEN", "FLY_API_TOKEN", *required):
             need(ENV.get(key, "").strip(), "Missing protected release configuration.")
+        if rehearsal:
+            need(not any(k.startswith(("MPG_", "PRODUCTION_")) or k == "TEST_SNAPSHOT_TOKEN" for k in ENV),
+                 "Unexpected rehearsal grant.")
+            save("checking test key")
+            probe = b"INTEVIA test warning key check"
+            warning.ed25519(probe, ENV["TEST_WARNING_PUBLIC_KEY"], warning.ed25519(probe, warning_key))
+            save("checking serving push")
+            test = verify_test()
+            need(test["site"] == "reopened" and test["reopened"] and test["checked"]
+                 and test["phase_times"][-1]["phase"] == "complete"
+                 and any(p["phase"] == "verified live" for p in test["phase_times"]), "Check the serving push.")
+            record.update(digest=test["digest"], test_run=test["run"], tested_schema=test["schema_head"])
+            check_head()
+        if production:
+            record["slot"] = windows.admission(ENV, time.time())
+            admitted = Path(ENV["RUNNER_TEMP"]) / "admission.json"
+            need(json.loads(admitted.read_bytes()) == record["slot"], "The admitted window changed.")
+            save("checking warning rehearsal")
+            record["warning_rehearsal_run"] = passing_rehearsal()
         save("checking addresses")
         check_addresses(stage)
         save("addresses verified")
         if production:
-            need(ENV["GITHUB_EVENT_NAME"] == "workflow_dispatch" and
-                 ENV["GITHUB_ACTOR_ID"] == ENV["HG_ID"] and
-                 ENV["GITHUB_ACTOR"] == ENV["GITHUB_TRIGGERING_ACTOR"], "Governor dispatch required.")
-            record["slot"] = windows.admission(ENV, time.time())
-            admitted = Path(ENV["RUNNER_TEMP"]) / "admission.json"
-            need(json.loads(admitted.read_bytes()) == record["slot"], "The admitted window changed.")
             save("checking test")
             test = verify_test()
             record.update(digest=test["digest"], test_run=test["run"], tested_schema=test["schema_head"])
-        else:
-            need(ENV["GITHUB_EVENT_NAME"] == "push", "A trial push is required.")
+        elif not rehearsal:
             need(not any(k.startswith("MPG_") for k in ENV), "Unexpected production grant in test.")
             record.update(notice=TEST_NOTICE, notice_target=None, armed_at=None,
                           notice_capability_verified=False)
@@ -1374,10 +1540,16 @@ def release(production):
             digest = json.loads(metadata.read_bytes())["containerimage.digest"]
             need(re.fullmatch(DIGEST, digest), "Missing pushed image digest.")
             record["digest"] = digest
-        if not production:
+        if not warned:
             command(["docker", "pull", IMAGE + "@" + record["digest"]])
         save("checking release logins")
-        predecessor = plan(record, production, test if production else None)
+        if rehearsal:
+            current = fleet(TEST)
+            need(len(current) == 1 and current[0]["config"]["env"]["INTEVIA_MODE"] == "live"
+                 and current[0]["image_ref"]["digest"] == record["digest"], "Check the live test image.")
+            predecessor = current[0]
+        else:
+            predecessor = plan(record, production, test if production else None)
         record["login"] = "migrate_" + record["run"]
 
         def check_blockers():
@@ -1391,82 +1563,102 @@ def release(production):
         save("release logins checked")
         if predecessor:
             prior_digest = predecessor["image_ref"]["digest"]
-            _, prior_generation = healthy(app, prior_digest, "live")
+            prior_head, prior_generation = healthy(app, prior_digest, "live")
+            if rehearsal:
+                need(prior_head == test["schema_head"], "Test schema changed.")
         operator = None
-        if production:
-            need(windows.admission(ENV, timing.now()) == timing.slot, "The admitted window changed.")
+        if warned:
+            if production:
+                need(windows.admission(ENV, timing.now()) == timing.slot, "The admitted window changed.")
+            else:
+                need(time.monotonic() - started < 300, "Test warning preparation exceeded five minutes.")
+                save("checking test plan")
+                owner, audience = warning.plan(stage, record["commit"], prior_digest)
+                need(audience == "live" and owner["expiry"] == owner["target"] + 360, "Wrong test slot.")
+                record["warning_owner"] = owner
+                record["arming"] = True
+                save("arming test warning")
+            clock = timing if production else Timing(record)
             operator = warning.arm(record, warning_key, predecessor)
             operator.timing = timing
-            # T-1020 still governs even when the T-900 check passed.
-            need(time.time() <= operator.owner["target"] - 1020, "The warning read-back was late.")
+            read_back = time.time() if production else clock.now()
+            need(read_back <= operator.owner["target"] - 1020, "The warning read-back was late.")
+            cutoff = timing.slot["cutoff"] if production else owner["expiry"] - 60
             record["armed_at"] = now().isoformat()
 
             def authorise():
-                need(windows.admission(ENV, timing.now(), preparing=False) == timing.slot,
-                     "The admitted window changed.")
-                need(operator.owner["target"] == timing.slot["target"]
-                     and operator.owner["expiry"] == timing.slot["cutoff"] + 60,
-                     "The announced warning changed.")
-                current = timing.now()
-                windows.actual(timing.slot, current)
-                windows.actual(timing.slot, current + RUNNER_LAG_SECONDS)
+                if production:
+                    need(windows.admission(ENV, timing.now(), preparing=False) == timing.slot,
+                         "The admitted window changed.")
+                    need(operator.owner["target"] == timing.slot["target"]
+                         and operator.owner["expiry"] == timing.slot["cutoff"] + 60,
+                         "The announced warning changed.")
+                    current = timing.now()
+                    windows.actual(timing.slot, current)
+                    windows.actual(timing.slot, current + RUNNER_LAG_SECONDS)
+                else:
+                    need(time.monotonic() - started < 55 * 60 and operator.owner == owner and owner["target"] <= clock.now()
+                         and clock.now(latest=True) < cutoff, "The test warning slot changed or ended.")
                 need(time.monotonic() >= operator.earliest, "The full 15-minute warning was not proved.")
 
             operator.authorise = authorise
             save("waiting for the announced closure")
-            # A wall-clock reversal must not extend the wait to the workflow timeout.
-            while True:
-                delay = max(operator.owner["target"] - timing.now(),
-                            operator.earliest - time.monotonic())
-                if delay <= 0:
-                    break
-                time.sleep(min(delay, 5))
+            warning.wait(operator, clock.now)
 
         def close_site(deadline=float("inf"), fresh=None):
-            if production:
+            if warned:
                 authorise()
             check_blockers()
-            if production:
+            if rehearsal:
+                check_head()
+            if warned:
                 authorise()
-                deadline = min(deadline, time.monotonic() + timing.slot["cutoff"] - timing.now(latest=True))
+                deadline = min(deadline, time.monotonic() + cutoff - clock.now(latest=True))
                 end = min(deadline, time.monotonic() + 10,
                           time.monotonic() + operator.owner["expiry"] - 60 - time.time())
             else:
                 end = time.monotonic() + 10
             if predecessor:
                 need(warning.machine(app, prior_digest, "live", end) == prior_generation,
-                     "The serving Machine changed during the warning." if production
+                     "The serving Machine changed during the warning." if warned
                      else "The serving Machine changed before closure.")
             else:
                 need(not warning.inventory(app, end), "The empty target changed.")
             if fresh:
                 fresh()
-            if production:
+            if warned:
                 try:
                     warning.final_check(operator, record, deadline)
                 except SystemExit:
                     authorise()
                     raise
+                finally:
+                    if rehearsal:
+                        record["host_seconds"] = getattr(operator, "seconds", {})
             deploy(record, save, config, closing, "closed", operator)
-            if production:
+            if warned:
                 warning.save(operator.owner, operator.boot, "closed")
             save("website closed and worker stopped")
-            if production:
+            if warned:
                 check_blockers()
 
-        if production:
-            authorise()
-            recheck = named_backup(record, save, close_site, timing)
+        if rehearsal:
+            save("final warning check")
+            close_site()
         else:
-            volume_snapshot(record, save, volume, close_site)
-        need(record["backup"] and re.fullmatch(SAFE, record["backup"]["id"])
-             and record["backup"]["status"] == ("completed" if production else "created"),
-             "No confirmed Fly snapshot. Migration refused.")
-        print(f"Confirmed Fly snapshot ({stage}) {record['backup']['id']}", flush=True)
-        migrate(record, save, recheck, timing)
-        need(record.get("cleanup_verified") and record.get("absent") and record.get("machine_removed")
-             and record.get("migration_exit") == 0, "Incomplete migration evidence.")
-        if not production:
+            if production:
+                authorise()
+                recheck = named_backup(record, save, close_site, timing)
+            else:
+                volume_snapshot(record, save, volume, close_site)
+            need(record["backup"] and re.fullmatch(SAFE, record["backup"]["id"])
+                 and record["backup"]["status"] == ("completed" if production else "created"),
+                 "No confirmed Fly snapshot. Migration refused.")
+            print(f"Confirmed Fly snapshot ({stage}) {record['backup']['id']}", flush=True)
+            migrate(record, save, recheck, timing)
+            need(record.get("cleanup_verified") and record.get("absent") and record.get("machine_removed")
+                 and record.get("migration_exit") == 0, "Incomplete migration evidence.")
+        if not warned:
             initial = record["previous_digest"] == "initial"
             old = record["digest"] if initial else record["previous_digest"]
             record["smoke_digest"] = old
@@ -1474,15 +1666,16 @@ def release(production):
             record["smoke"] = "no previous production" if initial else "passed"
             save("compatibility check recorded")
         record["schema_head"] = deploy(record, save, config, record["digest"], "check", operator)
-        if production:
+        if warned:
             need(record["schema_head"] == test["schema_head"], "Schema changed after test.")
         record["checked"] = now().isoformat()
         need(deploy(record, save, config, record["digest"], "live", operator) == record["schema_head"],
              "Reopened schema differs.")
-        if production:
+        if warned:
             warning.save(operator.owner, operator.boot, "done")
             record["notice_capability_verified"] = True
-            timing.enter(None)
+            if production:
+                timing.enter(None)
         record["health"] = "passed"
         record["result"] = "complete"
         save("complete")
@@ -1493,6 +1686,18 @@ def release(production):
                 timing.guard()
             except SystemExit:
                 record["overrun_or_clock_incident"] = timing.phase
+        if rehearsal:
+            if record["site"] == "before":
+                # The last check may have refused after persisting "closing" but before dispatch.
+                save(record["phase"])
+                clear_before(record, warning_key)
+            else:
+                incident(record, save)
+            raise SystemExit(rehearsal_error(record)) from None
+        if record["phase"] == "checking warning rehearsal":
+            if isinstance(error, SystemExit) and error.code == GITHUB_UNAVAILABLE:
+                raise
+            raise SystemExit(BLOCKED) from None
         if not isinstance(error, ReportedError):
             remember(record, save, "release", error)
         if production:
@@ -1503,16 +1708,17 @@ def release(production):
         report(record)
     finally:
         save(record["phase"], finish=True)
-        try:
-            with open(ENV["GITHUB_STEP_SUMMARY"], "a") as summary:
-                summary.write("~~~json\n" + json.dumps({k: v for k, v in record.items()
-                                                        if k not in ("migration_cause", "_pending")}, indent=2) + "\n~~~\n")
-        except Exception as error:
-            # A summary failure must never swallow the primary job-log refusal.
-            remember(record, save, "summary", error)
-            record["result"] = "stopped"
-            save(record["phase"])
-            report(record)
+        if not rehearsal:
+            try:
+                with open(ENV["GITHUB_STEP_SUMMARY"], "a") as summary:
+                    summary.write("~~~json\n" + json.dumps({k: v for k, v in record.items()
+                                                            if k not in ("migration_cause", "_pending")}, indent=2) + "\n~~~\n")
+            except Exception as error:
+                # A summary failure must never swallow the primary job-log refusal.
+                remember(record, save, "summary", error)
+                record["result"] = "stopped"
+                save(record["phase"])
+                report(record)
 
 
 def recover():
@@ -1596,6 +1802,10 @@ if __name__ == "__main__":
             recover()
         elif mode == "install":
             install()
+        elif mode == "rehearse":
+            release(False, rehearsal=True)
+        elif mode == "warning-summary":
+            rehearsal_summary()
         elif mode in ("test", "production"):
             release(mode == "production")
         else:
