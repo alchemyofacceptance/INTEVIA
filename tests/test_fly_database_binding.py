@@ -1,0 +1,403 @@
+"""C1-1323. Protected database identity. No provider, Docker or database access."""
+from contextlib import ExitStack
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+from types import ModuleType
+from unittest.mock import Mock, patch
+
+from django.core.exceptions import ImproperlyConfigured
+from django.db import connection
+from django.test import SimpleTestCase
+
+import intevia
+from intevia import fly_database as db, fly_migrate
+
+with patch.dict(os.environ, RUNNER_TEMP=".", GITHUB_EVENT_NAME="workflow_dispatch", FLY_OPERATION="promote-production"):
+    from ops.fly import release as r
+
+
+ROOT = Path(__file__).resolve().parents[1]
+NEW = "0123456789abcdef"
+OTHER = "fedcba9876543210"
+IMAGE = "sha256:" + "a" * 64
+
+
+def web(selected):
+    app = "intevia-alpha-" + selected.stage
+    return dict(selected.connection, INTEVIA_DATABASE_TARGET=selected.binding,
+                FLY_APP_NAME=app, FLY_REGION="lhr", INTEVIA_POSTGRES_USER="intevia_web",
+                DJANGO_SECRET_KEY="x"*52, INTEVIA_APPLICATION_LINK_SIGNING_KEY="y"*52,
+                INTEVIA_POSTGRES_PASSWORD="synthetic", ALLOWED_HOSTS=app+".fly.dev",
+                CSRF_TRUSTED_ORIGINS="https://"+app+".fly.dev")
+
+
+def separate_settings():
+    # The Fly settings change the DATABASES they import. Give them a copy, never the test runner's own.
+    base = ModuleType("intevia.settings")
+    base.__dict__.update(runpy.run_path(str(ROOT/"intevia/settings.py")))
+    return base
+
+
+def settings(env):
+    # Load the carried modules from disk without changing the test runner's Django connection.
+    with patch.dict(os.environ, env, clear=True), patch.dict(sys.modules):
+        sys.modules["intevia.settings"] = separate_settings()
+        return runpy.run_module("intevia.fly_settings")["DATABASES"]["default"]
+
+
+def production(ident=NEW):
+    return db.target("production", "production:" + ident)
+
+
+def own_connection():
+    return {key: connection.settings_dict[key] for key in ("HOST", "PORT", "NAME", "USER")}
+
+
+class DatabaseBindingTests(SimpleTestCase):
+    def setUp(self):
+        super().setUp()
+        self.before = own_connection()
+
+    def tearDown(self):
+        self.assertEqual(own_connection(), self.before, "This test moved the test runner's own database.")
+        super().tearDown()
+
+    def test_same_image_on_private_test_and_approved_production(self):
+        """One settings source accepts the plain test Machine and both approved production hosts."""
+        initial = web(db.target("test"))
+        initial.pop(db.APPROVAL)
+        self.assertEqual(settings(initial)["HOST"], "intevia-test-db.internal")
+        with patch.object(Path, "is_file", return_value=True), patch.object(os, "access", return_value=True):
+            for ident in (r.LEGACY_PRODUCTION, NEW):
+                for mode in ("live", "check"):
+                    state = settings(dict(web(production(ident)), INTEVIA_MODE=mode))
+                    self.assertEqual((state["HOST"], state["NAME"], state["PORT"], state["USER"]),
+                                     ("direct."+ident+".flympg.net", "intevia", "5432", "intevia_web"))
+                    self.assertEqual(state["OPTIONS"]["sslmode"], "verify-full")
+                    self.assertEqual(state["OPTIONS"]["sslrootcert"], "/etc/ssl/certs/ca-certificates.crt")
+            # Exercise the real supervisor entry up to the first child, without spawning a web server.
+            env = dict(web(production()), INTEVIA_MODE="live")
+            with patch.dict(os.environ, env, clear=True), patch.dict(sys.modules), patch.dict(vars(intevia)), \
+                    patch.object(sys, "argv", ["website", "start"]), patch("signal.signal"), \
+                    patch("subprocess.Popen", side_effect=SystemExit("web launch")) as child:
+                sys.modules.pop("intevia.fly_settings", None)
+                vars(intevia).pop("fly_settings", None)
+                sys.modules["intevia.settings"] = separate_settings()
+                with self.assertRaisesRegex(SystemExit, "^web launch$"):
+                    runpy.run_module("intevia.fly_process", run_name="__main__")
+                self.assertEqual(child.call_args.args[0][-1], "web")
+                self.assertEqual(db.checked(child.call_args.kwargs["env"]), production())
+        with patch.object(Path, "is_file", return_value=False), self.assertRaisesRegex(ImproperlyConfigured, "CA"):
+            settings(web(production()))
+
+    def test_image_refuses_overrides_and_cross_stage_targets(self):
+        """Reject overrides, aliases, wrong stage, login, region, transport and malformed host labels."""
+        attempts = [
+            ("INTEVIA_POSTGRES_HOST", "pgbouncer."+NEW+".flympg.net"),
+            ("INTEVIA_POSTGRES_HOST", "alias.invalid"),
+            ("INTEVIA_POSTGRES_HOST", "direct."+OTHER+".flympg.net"),
+            ("INTEVIA_POSTGRES_HOST", "postgresql://example.invalid/db"),
+            (db.APPROVAL, "test:volume"), ("FLY_APP_NAME", r.TEST), ("FLY_REGION", "ams"),
+            ("INTEVIA_POSTGRES_DB", "other"), ("INTEVIA_POSTGRES_PORT", "5433"),
+            ("INTEVIA_POSTGRES_USER", "migrate_1"), ("INTEVIA_POSTGRES_SSLMODE", "require"),
+            ("INTEVIA_POSTGRES_SSLROOTCERT", "/other"),
+            *((key, "synthetic-private") for key in db.OVERRIDES)]
+        for key, value in attempts:
+            with self.subTest(key=key), self.assertRaises(ImproperlyConfigured) as error:
+                settings(dict(web(production()), **{key: value}))
+            self.assertNotIn("synthetic-private", str(error.exception))
+            self.assertEqual(len(str(error.exception).splitlines()), 1)
+        with self.assertRaisesRegex(ImproperlyConfigured, db.APPROVAL):
+            settings(dict(web(db.target("test")), INTEVIA_DATABASE_TARGET="test:"+NEW))
+        with self.assertRaisesRegex(SystemExit, "London"):
+            r.reviewed(dict(primary_region="ams", env=production().connection), production())
+        with patch.object(r, "STAGE", "production"):
+            for ident in ("a0b1c2d3", "9"*32):
+                with patch.object(r, "ENV", {"MPG_CLUSTER_ID": ident}):
+                    self.assertEqual(r.approved(), production(ident))
+                    self.assertEqual(production(ident).host, "direct."+ident+".flympg.net")
+            for bad in ("a"*7, "2"*33, NEW+"\n", " "+NEW, NEW.upper(), NEW+","+OTHER,
+                        NEW+".invalid", NEW+":5432", NEW+"/db", "abc-def1", "a"*7+"é"):
+                with self.subTest(bad=bad), patch.object(r, "ENV", {"MPG_CLUSTER_ID": bad}):
+                    with self.assertRaisesRegex(SystemExit, "MPG_CLUSTER_ID"):
+                        r.approved()
+                    with self.assertRaises(ValueError):
+                        production(bad)
+
+    def test_production_requires_approval_except_reading_the_old_machine(self):
+        """Only the original serving Machine may omit approval, never a new deployment or startup."""
+        original = production(r.LEGACY_PRODUCTION)
+        for value in (None, "", " \t"):
+            env = dict(web(original), INTEVIA_MODE="live")
+            dispatch = dict(GITHUB_EVENT_NAME="workflow_dispatch", FLY_OPERATION=r.warning.PROMOTE,
+                            GITHUB_REF=r.REF, GITHUB_RUN_ATTEMPT="1", HG_ID="1", GITHUB_ACTOR_ID="1",
+                            GITHUB_ACTOR="actor", GITHUB_TRIGGERING_ACTOR="actor", WARNING_SIGNING_KEY="fixture")
+            if value is None:
+                del env[db.APPROVAL]
+            else:
+                env[db.APPROVAL] = dispatch["MPG_CLUSTER_ID"] = value
+            with patch.multiple(r, ENV=dispatch, STAGE="production"), self.assertRaisesRegex(
+                    SystemExit, "MPG_CLUSTER_ID") as stop:
+                r.release(True)
+            self.assertEqual(len(str(stop.exception).splitlines()), 1)
+            with self.assertRaisesRegex(ImproperlyConfigured, db.APPROVAL):
+                settings(env)
+            for mode in ("check", "live"):
+                with patch.dict(os.environ, dict(env, INTEVIA_MODE=mode), clear=True), \
+                        patch.object(sys, "argv", ["website", "start"]), patch("subprocess.Popen") as child, \
+                        self.assertRaisesRegex(SystemExit, db.APPROVAL) as stop:
+                    runpy.run_module("intevia.fly_process", run_name="__main__")
+                child.assert_not_called()
+                self.assertEqual(len(str(stop.exception).splitlines()), 1)
+            machine = {"config": {"env": env}}
+            if value is None:
+                r.serving_target(machine, original, legacy=True)
+                self.assertNotIn(db.APPROVAL, env)
+            else:
+                with self.assertRaises(SystemExit):
+                    r.serving_target(machine, original, legacy=True)
+            with self.assertRaises(SystemExit):
+                r.serving_target(machine, original)
+            with self.assertRaises(SystemExit):
+                r.serving_target(machine, production(), legacy=True)
+        stale = web(production())
+        with self.assertRaises(SystemExit):
+            r.serving_target({"config": {"env": stale}}, original, legacy=True)
+        del stale[db.APPROVAL]
+        with self.assertRaises(SystemExit):
+            r.serving_target({"config": {"env": stale}}, production(), legacy=True)
+        with patch.multiple(r, STAGE="production", ENV={"MPG_CLUSTER_ID": OTHER}), \
+                patch.object(r, "cli") as cli, self.assertRaisesRegex(SystemExit, "differs"):
+            r.retire(dict(stage="production", database_target=production().binding, login="migrate_1"), Mock())
+        cli.assert_not_called()
+
+    def test_migration_receiver_and_password_boundary(self):
+        """The isolated runner checks the direct target before receiving input and preserves it in both children."""
+        for stage in ("production", "test"):
+            selected = production() if stage == "production" else db.target("test")
+            env = dict(selected.connection, FLY_APP_NAME="intevia-alpha-release-"+stage, FLY_REGION="lhr",
+                       PATH=".", INTEVIA_DATABASE_TARGET=selected.binding, INTEVIA_POSTGRES_USER="migrate_5")
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["runner"]), \
+                    patch.object(fly_migrate, "receive", return_value="synthetic") as receive, \
+                    patch.object(fly_migrate.subprocess, "run") as run:
+                with patch.dict(os.environ, INTEVIA_POSTGRES_HOST="direct."+OTHER+".flympg.net"), \
+                        self.assertRaisesRegex(SystemExit, "cluster"):
+                    fly_migrate.main()
+                receive.assert_not_called()
+                fly_migrate.main()
+                self.assertEqual(run.call_count, 2)
+                for call in run.call_args_list:
+                    child = call.kwargs["env"]
+                    self.assertEqual(db.checked(child), selected)
+                    self.assertEqual(child["INTEVIA_POSTGRES_USER"], "migrate_5")
+                self.assertEqual(run.call_args.args[0][1:4], ["manage.py", "migrate", "--noinput"])
+
+    def test_next_release_and_plain_machine_push(self):
+        """Drive both releases through cleanup and reopening, then withhold input on unsafe replies."""
+        self.release_route(production())
+        self.release_route(production(), "INTEVIA_POSTGRES_SSLROOTCERT", "changed-private")
+        volume = db.target("test")
+        self.release_route(volume)
+        for key, value in [(db.APPROVAL, None), ("INTEVIA_POSTGRES_HOST", "changed-private"),
+                           *((name, "override-private") for name in db.OVERRIDES)]:
+            with self.subTest(key=key):
+                self.release_route(volume, key, value)
+
+    def release_route(self, selected, key=None, value=None):
+        """Simulate external services while exercising the release runner and its evidence checks."""
+        prod = selected.stage == "production"
+        with ExitStack() as stack:
+            use = stack.enter_context
+            root = Path(use(tempfile.TemporaryDirectory()))
+            config = "fly.production.toml" if prod else "fly.toml"
+            text = (ROOT/config).read_text().replace(r.LEGACY_PRODUCTION, NEW)
+            (root/config).write_text(text)
+            (root/"image.json").write_text(json.dumps({"containerimage.digest": IMAGE}))
+            sha = "e"*40
+            env = dict(GITHUB_EVENT_NAME="push", GITHUB_REF=r.REF, GITHUB_RUN_ATTEMPT="1", GITHUB_SHA=sha,
+                       GITHUB_RUN_ID="90", GITHUB_ACTOR="example", GITHUB_ACTOR_ID="1", T2_ISOLATION_PROVED="yes",
+                       GITHUB_STEP_SUMMARY=str(root/"summary"), RUNNER_TEMP=str(root), RELEASE_TOKEN="fixture",
+                       TEST_DECLARATION=sha+":no", PREVIOUS_PRODUCTION_DIGEST=IMAGE, WINDOW_CONFIRMED="true",
+                       FLY_API_TOKEN="fixture")
+            anchor = datetime(2026, 12, 21, 18, tzinfo=timezone.utc)
+            target = anchor.timestamp()
+            if prod:
+                env.update(GITHUB_EVENT_NAME="workflow_dispatch", FLY_OPERATION=r.warning.PROMOTE, HG_ID="1",
+                           GITHUB_TRIGGERING_ACTOR="example", EVERY_ROW="no", WARNING_SIGNING_KEY="fixture",
+                           MPG_CLUSTER_ID=NEW, MPG_USERS_TOKEN="fixture", MPG_BACKUP_TOKEN="fixture")
+                slot = dict(target=target, cutoff=target+300)
+                (root/"admission.json").write_text(json.dumps(slot))
+                use(patch.object(r.windows, "admission", return_value=slot))
+                use(patch.object(r.windows, "actual"))
+                use(patch.object(r, "passing_rehearsal", return_value=19))
+                proof = dict(digest=IMAGE, run="21", schema_head="head", previous_digest=IMAGE,
+                             every_row="no", impact_declaration=sha+":no", window_confirmed=True,
+                             smoke="passed", smoke_digest=IMAGE, smoke_schema="head")
+                use(patch.object(r, "verify_test", return_value=proof))
+                timer = Mock(slot=slot, phase=None)
+                timer.limit.side_effect = lambda end: end
+                timer.now.return_value = target
+                use(patch.object(r, "Timing", return_value=timer))
+                clock = use(patch.object(r.time, "time", return_value=target-1200))
+                owner = dict(target=target, expiry=target+360)
+                op = Mock(owner=owner, earliest=0, close_by=float("inf"))
+                use(patch.object(r.warning, "arm", return_value=op))
+                use(patch.object(r.warning, "wait", side_effect=lambda *_: setattr(clock, "return_value", target)))
+                use(patch.object(r.warning, "final_check"))
+                use(patch.object(r.warning, "save"))
+                use(patch.object(r, "clear_before"))
+            else:
+                env.update(TEST_DB_ADMIN="fixture", TEST_PROXY_TOKEN="fixture", TEST_SNAPSHOT_TOKEN="fixture")
+            use(patch.multiple(r, ENV=env, STAGE=selected.stage, RELEASE="intevia-alpha-release-"+selected.stage,
+                               MACHINES="fixture-machines", RECORD=root/"release.json"))
+            use(patch.object(r, "Path", side_effect=lambda path: root/path))
+            use(patch.object(r, "check_addresses"))
+            use(patch.object(r.time, "sleep"))
+            use(patch("builtins.print"))
+            use(patch.object(r.warning, "bounded", side_effect=lambda items, op, end: [op(items[0])]))
+            use(patch.object(r.warning, "ready", return_value="head"))
+            use(patch.object(r.warning, "pages"))
+            site = dict(r.tomllib.loads(text)["env"], INTEVIA_MODE="live")
+            if prod:
+                site[db.APPROVAL] = selected.binding
+            live = dict(id="site", instance_id="original", image_ref=dict(digest=IMAGE), state="started",
+                        region="lhr", host_status="ok", checks=[dict(status="passing")], config=dict(env=site))
+            use(patch.object(r, "fleet", return_value=[live]))
+            use(patch.object(r.warning, "inventory", return_value=[live]))
+            modes, sent, actions = [], [], []
+            machine = {}
+            names = {"intevia_web", "fly-user"} if prod else {"intevia_web"}
+
+            def command(args, fly=False):
+                if "deploy" in args:
+                    self.assertEqual(args[args.index("--image")+1], r.IMAGE+"@"+IMAGE)
+                    site.update(args[i+1].split("=", 1) for i, item in enumerate(args) if item == "--env")
+                    self.assertIn(db.APPROVAL+"="+selected.binding, args)
+                    self.assertEqual(db.checked(site), selected)
+                    modes.append(site["INTEVIA_MODE"])
+                    live["instance_id"] = str(len(modes))
+
+            def backup(ident, offset):
+                start = anchor + timedelta(seconds=offset)
+                return dict(id=ident, type="full", status="completed", size_bytes=18,
+                            started_at=start.isoformat(), finished_at=(start+timedelta(seconds=1)).isoformat())
+
+            rows = [backup("old", -60)] if prod else []
+
+            def api(url, token, method="GET", data=None, statuses=(), *, dated=False):
+                if prod and url == r.API+"/postgres/"+NEW+"/backups":
+                    self.assertEqual(token, "MPG_BACKUP_TOKEN")
+                    if method == "POST":
+                        self.assertEqual(data, {"type": "full"})
+                        rows.append(backup("new", 2))
+                        return None, anchor
+                    return {"data": list(rows)}, anchor+timedelta(seconds=8)
+                if not prod and token == "TEST_SNAPSHOT_TOKEN":
+                    base = r.API+"/apps/intevia-test-db/"
+                    if url == base+"machines":
+                        return [dict(id="db", state="started", region="lhr")]
+                    if url == base+"volumes":
+                        return [dict(id="vol_db", attached_machine_id="db", state="created", region="lhr")]
+                    self.assertEqual(url, base+"volumes/vol_db/snapshots")
+                    if method == "POST":
+                        rows.append(dict(id="vs_new", status="created", created_at=anchor.isoformat()))
+                        return {"Msg": {"backup": {"graph_id": "vs_new"}}}, anchor
+                    return list(rows)
+                self.assertEqual(token, "RELEASE_TOKEN")
+                if method == "POST" and url == r.MACHINES:
+                    self.assertEqual(db.checked(data["config"]["env"]), selected)
+                    machine.update(deepcopy(data), id="abc", image_ref=dict(digest=IMAGE), state="created")
+                elif url == r.MACHINES:
+                    return [machine] if machine else []
+                elif url.endswith("/start"):
+                    machine.update(state="started")
+                    reply = machine["config"]["env"]
+                    reply["FLY_MACHINE_ID"] = "abc"
+                    if key and value is None:
+                        del reply[key]
+                    elif key:
+                        reply[key] = value
+                elif method == "DELETE":
+                    machine.clear()
+                else:
+                    self.assertEqual(url, r.MACHINES+"/abc")
+                return machine
+
+            def role(action):
+                actions.append(action)
+                if action == "create":
+                    names.add("migrate_90")
+                if action == "delete":
+                    names.remove("migrate_90")
+
+            def cli(args, token, payload=None):
+                if args[0] == "ssh":
+                    self.assertEqual(token, "RELEASE_TOKEN")
+                    self.assertTrue(payload)
+                    sent.append(True)
+                    machine.update(state="stopped", events=[dict(type="exit", request=dict(exit_event=dict(exit_code=0)))])
+                    return
+                self.assertTrue(prod)
+                self.assertEqual((args[:2], args[3], token), (["mpg", "users"], NEW, "MPG_USERS_TOKEN"))
+                role(args[2])
+                if args[2] == "list":
+                    return json.dumps([dict(name=n) for n in names])
+                if args[2] == "rotate-password":
+                    return json.dumps(dict(password="fixture-only"))
+
+            def docker(args, **kwargs):
+                self.assertFalse(prod)
+                self.assertEqual(args[-2], "migrate_90")
+                role(args[-1])
+                return Mock(stdout=" ".join(names).encode())
+
+            tunnel = use(patch.object(r.subprocess, "Popen"))
+            tunnel.return_value.__enter__.return_value.poll.return_value = None
+            use(patch("socket.create_connection"))
+            use(patch.object(r.subprocess, "run", side_effect=docker))
+            use(patch.object(r, "command", side_effect=command))
+            use(patch.object(r, "api", side_effect=api))
+            use(patch.object(r, "cli", side_effect=cli))
+            if key:
+                with self.assertRaisesRegex(SystemExit, key) as stop:
+                    r.release(prod)
+                self.assertNotIn("-private", str(stop.exception))
+                self.assertNotIn(selected.host, str(stop.exception))
+                self.assertNotIn(selected.binding, str(stop.exception))
+            else:
+                r.release(prod)
+            proof = json.loads(r.RECORD.read_bytes())
+            self.assertEqual(proof["database_target"], selected.binding)
+            self.assertNotIn("fixture-only", r.RECORD.read_text())
+            self.assertNotIn("-private", r.RECORD.read_text())
+            self.assertTrue(proof["cleanup_verified"] and proof["absent"] and proof["machine_removed"])
+            self.assertNotIn("migrate_90", names)
+            self.assertFalse(machine)
+            self.assertEqual(sent, [] if key else [True])
+            if key:
+                self.assertNotIn("sent", proof)
+                self.assertEqual(modes, ["closed"])
+                return
+            self.assertLess(r.RECORD.stat().st_size, 8192)
+            self.assertEqual(proof["health"], "passed")
+            self.assertEqual(proof["migration_exit"], 0)
+            if prod:
+                tunnel.assert_not_called()
+                self.assertEqual(proof["backup"]["cluster"], NEW)
+                self.assertTrue(proof["before_login"] and proof["before_send"])
+                self.assertEqual(set(actions), {"create", "rotate-password", "list", "delete"})
+                self.assertEqual(modes, ["closed", "check", "live"])
+                env.update(MPG_CLUSTER_ID=r.LEGACY_PRODUCTION, WARNING_SIGNING_KEY="fixture")
+                with self.assertRaisesRegex(SystemExit, "approved cluster"):
+                    r.release(True)
+            else:
+                self.assertIn("intevia-test-db.internal", tunnel.call_args.args[0])
+                self.assertEqual((proof["backup"]["volume"], proof["backup"]["id"]), ("vol_db", "vs_new"))
+                self.assertEqual(set(actions), {"create", "list", "delete"})
+                self.assertEqual(modes, ["closed", "check", "check", "live"])

@@ -83,25 +83,30 @@ def receive():
 def main():
     if sys.argv[1:] == ["deliver"]:
         return deliver()
-    stage = os.environ["INTEVIA_FLY_STAGE"]
+    from intevia import fly_database
+    stage = os.environ.get("INTEVIA_FLY_STAGE", "")
     app = "intevia-alpha-release-" + stage
-    if (stage not in ("test", "production") or os.environ.get("FLY_APP_NAME") != app
-            or os.environ.get("FLY_REGION") != "lhr"
-            or any(k in os.environ for k in ("DJANGO_SECRET_KEY", "INTEVIA_APPLICATION_LINK_SIGNING_KEY",
-                                              "INTEVIA_POSTGRES_PASSWORD"))
-            or not re.fullmatch(r"migrate_[0-9]+", os.environ["INTEVIA_POSTGRES_USER"])):
-        raise SystemExit("Unexpected release target.")
-    test = stage == "test"
-    env = {k: os.environ[k] for k in ("PATH", "FLY_APP_NAME", "INTEVIA_FLY_STAGE", "INTEVIA_POSTGRES_USER")}
+    if stage not in ("test", "production") or os.environ.get("FLY_APP_NAME") != app:
+        raise SystemExit("Forward migration failed. Wrong release app or stage.")
+    if os.environ.get("FLY_REGION") != "lhr":
+        raise SystemExit("Forward migration failed. Release region must be London.")
+    if any(k in os.environ for k in ("DJANGO_SECRET_KEY", "INTEVIA_APPLICATION_LINK_SIGNING_KEY",
+                                     "INTEVIA_POSTGRES_PASSWORD")):
+        raise SystemExit("Forward migration failed. Unexpected app secrets on receiver.")
+    if not re.fullmatch(r"migrate_[0-9]+", os.environ.get("INTEVIA_POSTGRES_USER", "")):
+        raise SystemExit("Forward migration failed. Wrong migration login.")
+    try:
+        target = fly_database.checked(os.environ)
+    except ValueError as error:
+        raise SystemExit(f"Forward migration failed. {error}") from None
+    env = {k: os.environ[k] for k in ("PATH", "FLY_APP_NAME", "FLY_REGION", "INTEVIA_POSTGRES_USER")}
     env.update(DJANGO_SETTINGS_MODULE="intevia.fly_settings",
                DJANGO_SECRET_KEY=secrets.token_urlsafe(64),
                INTEVIA_APPLICATION_LINK_SIGNING_KEY=secrets.token_urlsafe(64),
                ALLOWED_HOSTS=app + ".fly.dev", CSRF_TRUSTED_ORIGINS="https://" + app + ".fly.dev",
-               INTEVIA_DATABASE_ENGINE="postgresql", INTEVIA_POSTGRES_DB="intevia",
-               INTEVIA_POSTGRES_HOST="intevia-test-db.internal" if test else "direct.3x9jv028vzp06qp7.flympg.net",
-               INTEVIA_POSTGRES_PORT="5432", INTEVIA_POSTGRES_PASSWORD=receive(),
-               INTEVIA_POSTGRES_SSLMODE="disable" if test else "verify-full",
-               INTEVIA_POSTGRES_SSLROOTCERT="/etc/ssl/certs/ca-certificates.crt")
+               INTEVIA_POSTGRES_PASSWORD=receive())
+    env.update(target.connection)
+    env[fly_database.APPROVAL] = target.binding
     try:
         preflight = ("import django; django.setup(); from django.db import connection; "
                      "c=connection.cursor(); c.execute('SELECT current_user,session_user'); "

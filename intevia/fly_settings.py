@@ -7,6 +7,8 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
+from . import fly_database
+
 
 def _check(key, valid, remedy):
     if not valid:
@@ -31,8 +33,7 @@ def _dns(name):
 # Base settings otherwise echo the rejected engine. Reject overrides before that import.
 _check("INTEVIA_DATABASE_ENGINE", _need("INTEVIA_DATABASE_ENGINE") == "postgresql",
        "Select postgresql.")
-for _key in ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS", "PGHOST",
-             "PGSSLMODE", "PGSSLROOTCERT", "INTEVIA_POSTGRES_TEST_DB", "DATABASE_URL"):
+for _key in fly_database.OVERRIDES:
     _check(_key, _key not in os.environ, "Remove the connection override.")
 for _key in ("DJANGO_SECRET_KEY", "INTEVIA_APPLICATION_LINK_SIGNING_KEY"):
     _check(_key, len(_need(_key)) >= 50, "Supply an independent, random secret of at least 50 characters.")
@@ -44,7 +45,6 @@ for _key in ("INTEVIA_POSTGRES_USER", "INTEVIA_POSTGRES_PASSWORD"):
 _db = _need("INTEVIA_POSTGRES_DB")
 _stage = _need("INTEVIA_FLY_STAGE")
 _check("INTEVIA_FLY_STAGE", _stage in ("test", "production"), "Select test or production.")
-_test = _stage == "test"
 _release = _need("FLY_APP_NAME") == "intevia-alpha-release-" + _stage
 _check("FLY_APP_NAME", _release or _need("FLY_APP_NAME") == "intevia-alpha-" + _stage,
        "Match the app to its stage.")
@@ -52,16 +52,16 @@ _user = _need("INTEVIA_POSTGRES_USER")
 _check("INTEVIA_POSTGRES_USER", re.fullmatch(r"migrate_[0-9]+", _user) if _release
        else _user == "intevia_web", "Use the login for this process.")
 _check("INTEVIA_POSTGRES_DB", _db == "intevia", "Select intevia.")
-_host = "intevia-test-db.internal" if _test else "direct.3x9jv028vzp06qp7.flympg.net"
-_check("INTEVIA_POSTGRES_HOST", _need("INTEVIA_POSTGRES_HOST") == _host
-       and _need("INTEVIA_POSTGRES_PORT") == "5432", "Use the exact private direct endpoint.")
-_mode = "disable" if _test else "verify-full"
-_check("INTEVIA_POSTGRES_SSLMODE", _need("INTEVIA_POSTGRES_SSLMODE") == _mode,
-       "Check the transport policy for this stage.")
-_ca = "/etc/ssl/certs/ca-certificates.crt"
-if not _test:
-    _check("INTEVIA_POSTGRES_SSLROOTCERT", _need("INTEVIA_POSTGRES_SSLROOTCERT") == _ca
-           and Path(_ca).is_file() and os.access(_ca, os.R_OK), "Use the system CA bundle.")
+try:
+    _target = fly_database.checked(os.environ)
+except ValueError as _error:
+    raise ImproperlyConfigured(f"Fly Alpha did not start. {_error} No connection was opened.") from None
+_host = _target.host
+_mode = _target.connection["INTEVIA_POSTGRES_SSLMODE"]
+_ca = fly_database.CA
+if _target.cluster:
+    _check("INTEVIA_POSTGRES_SSLROOTCERT", Path(_ca).is_file() and os.access(_ca, os.R_OK),
+           "Use the system CA bundle.")
 
 from .settings import *  # noqa: E402,F403
 
@@ -83,7 +83,7 @@ SECURE_HSTS_SECONDS = 3600  # short trial, no parent policy or preload
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
 # Explicit direct libpq settings for every web, worker and management connection.
 _options = {"sslmode": _mode, "connect_timeout": 5, "gssencmode": "disable"}
-if not _test:
+if _target.cluster:
     _options["sslrootcert"] = _ca
 DATABASES["default"].update(NAME=_db, USER=_user, PASSWORD=_need("INTEVIA_POSTGRES_PASSWORD"),
                             HOST=_host, PORT="5432", OPTIONS=_options)
