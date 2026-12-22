@@ -1444,6 +1444,11 @@ _BOARD_MAKEUP_REFUSALS = {
         "of whole trustee numbers. The Board remains inactive. Check the minimum and any maximum in the governing "
         "law. An Organisation Coordinator can put a correction to the body that holds authority."
     ),
+    "CIRCLE_G4_MAKEUP_BELOW_FLOOR": (
+        "The Board could not be opened. This organisation's own rules allow a Board of fewer than three "
+        "people. INTEVIA needs at least three. The Board stays closed. Ask an Organisation Coordinator to "
+        "arrange a change to that rule, then try again."
+    ),
     "CIRCLE_G4_GOVERNANCE_SEATS": (
         "GOVERNANCE could not be activated. The eligible trustees in distinct constitutional seats do not meet "
         "the Board size stated in the governing law. The Board remains inactive. Check the seated trustees against "

@@ -111,7 +111,11 @@ class DeliveryResetTests(TransactionTestCase):
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[reading], state.REQUIRED_TRIGGER_COUNT[places])
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[reading],
                          state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[places])
-        if live_head in (archive, delivery, offers, places, reading):
+        floor = "0169_board_minimum_floor"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[floor], state.REQUIRED_TRIGGER_COUNT[reading])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[floor],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[reading])
+        if live_head in (archive, delivery, offers, places, reading, floor):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -126,7 +130,7 @@ class DeliveryResetTests(TransactionTestCase):
                 ("core_courserelease", "education_release_reading_use"),
                 ("core_deliveryreadingitem", "education_reading_item_use"),
             }
-            if live_head in (places, reading):
+            if live_head in (places, reading, floor):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})

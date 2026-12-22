@@ -1,0 +1,66 @@
+"""Fly readiness must refuse a partially usable schema."""
+
+import os
+from unittest.mock import patch
+
+from django.db import connection
+from django.test import RequestFactory, TestCase
+
+from intevia.fly_health import Readiness
+
+
+class ReadinessTests(TestCase):
+    def test_missing_writer_grant_closes_readiness(self):
+        """One missing table right or an unusable sequence closes readiness until restored."""
+        # Keep the owner connection. Ask PostgreSQL about a built-in non-login role
+        # on just these empty fixtures. TestCase rolls back their creation and ACLs.
+        def fixtures(execute, sql, params, many, context):
+            if "FROM pg_roles" in sql:
+                sql = """
+                    WITH pg_class AS (
+                        SELECT * FROM pg_catalog.pg_class
+                        WHERE relname IN ('health_rows', 'health_parts', 'health_ids')
+                    )
+                """ + sql.replace("r.rolname=current_user", "r.rolname='pg_read_all_settings'")
+            return execute(sql, params, many, context)
+
+        request = RequestFactory().get("/_ready")
+        ready = Readiness(self.fail)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT name FROM django_migrations WHERE app='core' ORDER BY id DESC LIMIT 1")
+            head, = cursor.fetchone()
+            cursor.execute("CREATE TABLE public.health_rows (id integer)")
+            cursor.execute("CREATE TABLE public.health_parts (id integer) PARTITION BY LIST (id)")
+            cursor.execute("CREATE SEQUENCE public.health_ids")
+            cursor.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON public.health_rows, "
+                           "public.health_parts TO pg_read_all_settings")
+            cursor.execute("GRANT USAGE ON SEQUENCE public.health_ids TO pg_read_all_settings")
+
+            def accepted():
+                response = ready(request)
+                self.assertEqual((response.status_code, response.content), (200, b"ready"))
+                self.assertEqual(response["X-Intevia-Core-Applied"], head)
+
+            def refused(name):
+                with self.assertLogs("intevia.fly_health", level="ERROR") as log:
+                    response = ready(request)
+                self.assertIn(name, log.output[0])
+                self.assertEqual((response.status_code, response.content), (503, b""))
+                self.assertNotIn("X-Intevia-Core-Applied", response)
+                self.assertEqual(response["Cache-Control"], "private, no-store")
+
+            with connection.execute_wrapper(fixtures), patch.dict(os.environ, T1_SCHEMA=head):
+                accepted()
+                for name, right in (("health_rows", "SELECT"), ("health_rows", "INSERT"),
+                                    ("health_rows", "UPDATE"), ("health_rows", "DELETE"),
+                                    ("health_parts", "INSERT")):
+                    with self.subTest(table=name, right=right):
+                        cursor.execute(f"REVOKE {right} ON public.{name} FROM pg_read_all_settings")
+                        refused(name)
+                        cursor.execute(f"GRANT {right} ON public.{name} TO pg_read_all_settings")
+                        accepted()
+                cursor.execute("REVOKE USAGE ON SEQUENCE public.health_ids FROM pg_read_all_settings")
+                cursor.execute("GRANT SELECT ON SEQUENCE public.health_ids TO pg_read_all_settings")
+                refused("health_ids")
+                cursor.execute("GRANT UPDATE ON SEQUENCE public.health_ids TO pg_read_all_settings")
+                accepted()

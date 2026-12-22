@@ -1,0 +1,11 @@
+INTEVIA Alpha terms for the test environment only
+
+Please use this service only to try INTEVIA and report problems. It may change, stop working or lose test work. Keep anything you need elsewhere.
+
+Use your own account and keep your password private. Apart from your own account details, use made-up examples. Leave out confidential information, real decisions and other people's personal details.
+
+Respect other testers. Use only the areas you have permission to use. If you see something you should not see, stop and tell the person who invited you. Leave private information out of your report.
+
+INTEVIA records which terms you accept and when. Accepting these terms does not make you a member or officer of any organisation.
+
+Type ACCEPT if you agree. Otherwise stop here and no account will be created.
