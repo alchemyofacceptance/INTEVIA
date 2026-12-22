@@ -10,8 +10,9 @@ from core import models
 from src.intevia.services.clock import database_now
 from src.intevia.services.education_circle_authority import CourseRefused, Scope, lock_scope, qualify, require
 from src.intevia.services.education_curriculum_commands import (
-    _anchor, _digest, _entries, _intent, _owned, _place, _prior, _revision, _tip,
+    _anchor, _curriculum_prior, _digest, _entries, _intent, _owned, _place, _revision, _tip,
 )
+from src.intevia.services.education_delivery_mode import check_offer
 
 
 @dataclass(frozen=True)
@@ -104,16 +105,20 @@ def confirm_deletion(*, scope, target, confirmation, confirmed, csrf_checked):
         raise CourseRefused("Confirm the exact draft again.") from exc
     prior = models.CourseVersionDisposition.objects.filter(actor=actor, erasure_key=key).first()
     if prior:
-        require(prior.erasure_digest == digest and prior.kind == "ERASE"
-                and prior.version.course_id == root.pk and prior.version.lineage_reference == target.version)
+        check_offer(prior.erasure_digest == digest and prior.kind == "ERASE"
+                    and prior.version.course_id == root.pk and prior.version.lineage_reference == target.version,
+                    "This request already records a different deletion.", operation="Draft deletion")
         require(qualify("default", lo, actor, circle) == proof)
         return DeletionReceipt(target.course, target.version, str(prior.reference))
-    replay = _prior(actor, key, digest)
+    # The actor lock is held and the erasure lookup above has already resolved this key.
+    replay = _curriculum_prior(actor, key, digest, operation="Draft deletion")
     if replay:
-        require(target.version is None and replay.removals.filter(placement=placement).exists())
+        check_offer(target.version is None and replay.removals.filter(placement=placement).exists(),
+                    "This request already records a different change.", operation="Draft deletion")
         require(qualify("default", lo, actor, circle) == proof)
         return DeletionReceipt(target.course, None, replay.lineage_reference)
-    require(not models.CourseVersion.objects.filter(actor=actor, idempotency_key=key).exists())
+    check_offer(not models.CourseVersion.objects.filter(actor=actor, idempotency_key=key).exists(),
+                "This request already records a Course change.", operation="Draft deletion")
     detail = _eligible(current, placement, root, target)
     if detail is None:
         remaining = [p for p in _entries(current) if p.pk != placement.pk]

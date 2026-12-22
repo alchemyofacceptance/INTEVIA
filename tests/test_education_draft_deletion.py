@@ -14,6 +14,7 @@ from src.intevia.services import education_curriculum_commands as commands
 from src.intevia.services.education_circle_authority import CourseRefused
 from src.intevia.services.education_course_read_service import EducationCourseReadService
 from src.intevia.services.education_course_service import EducationCourseNotFound
+from src.intevia.services import education_draft_deletion as deletion
 from src.intevia.services.education_draft_deletion import Deletion, confirm_deletion, prepare_deletion
 from src.intevia.services.education_releases import ReleaseConflict, revise_collection, seal_release
 from src.intevia.services.education_sessions import SessionSource, record_session
@@ -111,8 +112,12 @@ class DraftDeletionTests(TransactionTestCase):
         self.assertEqual(models.CourseVersion.objects.get(course=place.course).course_name, "", "Deleted title survived.")
         self.assertEqual(commands.editing_state(scope=self.scope, course=second.course), (None, None),
                          "A historical entry projected a removed title.")
-        with self.assertRaises(CourseRefused, msg="A changed target spent the original request."):
+        with self.assertRaisesRegex(CourseRefused, r"^This request already records a different change\.$"):
             confirm_deletion(**other)
+        # A matching prior lookup still needs the removal of the exact placement.
+        with patch.object(deletion, "_curriculum_prior", return_value=row):
+            with self.assertRaisesRegex(CourseRefused, r"^This request already records a different change\.$"):
+                confirm_deletion(**other)
         self.assertEqual(commands.save_course(**self.save()).curriculum, first.curriculum, "The slot was recycled.")
         self.assertEqual(confirm_deletion(**action), receipt, "Retry created another order.")
         self.assertEqual(models.CourseRemoval.objects.filter(placement=place).count(), 1, "Duplicate removal.")
@@ -139,10 +144,13 @@ class DraftDeletionTests(TransactionTestCase):
         for version in (self.first.version, None):
             with self.assertRaises(CourseRefused, msg="A later draft unlocked released material."):
                 self.prepared(self.intent(three.version, version))
+        conflict = self.prepared(self.intent(three.version, two.version, request=change["request"]))
+        with self.assertRaisesRegex(CourseRefused, r"^This request already records a Course change\.$"):
+            confirm_deletion(**conflict)
         middle = self.prepared(self.intent(three.version, two.version))
         changed = self.prepared(self.intent(three.version, three.version, request=middle["target"].request))
         receipt = confirm_deletion(**middle)
-        with self.assertRaises(CourseRefused, msg="One key erased two versions."):
+        with self.assertRaisesRegex(CourseRefused, r"^This request already records a different deletion\.$"):
             confirm_deletion(**changed)
         self.assertEqual(commands.append_definition(**change), two, "A replay changed the original save receipt.")
         with self.assertRaises(EducationCourseNotFound, msg="An erased middle version returned."):

@@ -308,6 +308,14 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0164_document_archive_use"] = dict(
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0165_course_delivery_mode"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0164_document_archive_use"])
 
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0166_course_offers"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0165_course_delivery_mode"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0167_course_places"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0166_course_offers"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0168_reading_archive"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0167_course_places"])
+
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
                           "0026_s015_application_admission_time": 354,
@@ -429,6 +437,9 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0160_education_sessions": 890,  # 16 history guards and 13 input, completeness and erasure checks.
                           "0161_circle_course_visibility": 890,  # Functions, two CHECK constraints and a partial unique index. No new triggers.
                           "0162_education_questions": 891,
+                          "0168_reading_archive": 930,  # Replace one reason function only.
+                          "0167_course_places": 930,  # Run, class and class truncate protection.
+                          "0166_course_offers": 927,  # Five history barriers, four act guards and pinned acceptance.
                           "0165_course_delivery_mode": 917,  # Two nullable columns only.
                           "0164_document_archive_use": 917,  # Four archive/use triggers and eight decision guards.
                           "0163_scheduled_course_enrolment": 905,  # 891 + 6 row + 6 truncate + 2 deferred
@@ -952,6 +963,12 @@ def check_requirements(s, required_guardians):
     for table, name in required_guardians.items():
         if (table in {"core_educationauthority", "core_educationdecision"}
                 and head in REQUIRED_TRIGGER_COUNT and head < "0164_document_archive_use"):
+            continue
+        if table == "core_scheduledclass" and head in REQUIRED_TRIGGER_COUNT and head < "0167_course_places":
+            continue
+        if (table in {"core_personalextension", "core_personalfinaldate", "core_personalfinish",
+                      "core_coursewithdrawal", "core_coursedateobservation"}
+                and head in REQUIRED_TRIGGER_COUNT and head < "0166_course_offers"):
             continue
         if (table in {"core_scheduledcourse", "core_deliveryeducator", "core_deliveryzone",
                       "core_deliveryreading", "core_deliveryreadingitem", "core_courseenrolment"}

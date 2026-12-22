@@ -68,6 +68,7 @@ class Proposal:
     number: int
     confirmation: str
     places: allocation.Places | None
+    offer_dates: tuple
 
 
 def _id(value, optional=False):
@@ -361,11 +362,13 @@ def _composition(place, revision, definition, versions, retry):
     return course, readings, tuple(items), texts
 
 
-def _release(scope, heads, definition, versions, request, reason, confirmation):
+def _release(scope, heads, definition, versions, request, reason, confirmation,
+             opens_on, available_until):
     lo, actor, circle, proof, place, revision, previous, retry, fields = _locked(
         scope, heads, request, reason, operation="SEAL")
     course, readings, items, texts = _composition(place, revision, definition, versions, retry)
     context = mode.release_context("default", place, actor, course.detail)
+    dates = mode.availability(course.detail, opens_on, available_until)
     _check_readings(lo, actor.credential, readings, texts)
     number = previous.number + 1 if previous else 1
     predecessor = previous.reference if previous else None
@@ -379,14 +382,17 @@ def _release(scope, heads, definition, versions, request, reason, confirmation):
     # separately to the count, current authority, head and entitlement.
     places = None if retry else allocation.project_locked(
         lo, actor, circle, place.introduced_in.curriculum, course.course.course_id, "RELEASE", database_now())
-    signed = digest if retry else digest + "." + _digest(vars(places))
+    # Sign the actual terms shown. Preserve existing undated led confirmations.
+    terms = "|" + "|".join(str(item or "") for item in dates) if any(dates) else ""
+    composition = digest + terms
+    signed = composition if retry else composition + "." + _digest(vars(places))
     if confirmation is None:
         proposal = Proposal(course.course.course_id, definition, course.version_number, course.course_name,
                         course.course_description, course.course_learning_objectives, course.detail.audience,
                         course.detail.delivery_mode,
                         course.detail.educator.identity_id if course.detail.educator_id else None,
                         course.detail.grammar, course.detail.evaluation_purpose,
-                        revision.reference, readings, items, predecessor, number, _signer().sign(signed), places)
+                        revision.reference, readings, items, predecessor, number, _signer().sign(signed), places, dates)
         require(qualify("default", lo, actor, circle) == proof)
         require(mode.release_context("default", place, actor, course.detail) == context)
         return proposal
@@ -395,7 +401,7 @@ def _release(scope, heads, definition, versions, request, reason, confirmation):
             original = _signer().unsign(confirmation[0])
         except BadSignature as error:
             raise CourseRefused("Review the exact change again.") from error
-        require(original.partition(".")[0] == digest, "Review the exact change again.")
+        mode.check_offer(original.partition(".")[0] == composition, "Review the exact change again.")
         signed = original
     _check_signature(confirmation[0], signed, *confirmation[1:])
     if not retry:
@@ -406,6 +412,7 @@ def _release(scope, heads, definition, versions, request, reason, confirmation):
         prepare_board(lo, actor, circle, _id(request))
     try:
         receipt = seal_release(**fields, reviewed_places=places, reviewed_context=context,
+                               opens_on=opens_on, available_until=available_until,
                                definition_id=course.pk, collection=revision.reference,
                                versions=tuple(row.version for row in items), previous=predecessor)
     except (SessionConflict, ReleaseConflict) as error:
@@ -415,10 +422,12 @@ def _release(scope, heads, definition, versions, request, reason, confirmation):
 
 
 @transaction.atomic
-def prepare_release(*, scope, heads, definition, versions, request, reason):
-    return _release(scope, heads, definition, versions, request, reason, None)
+def prepare_release(*, scope, heads, definition, versions, request, reason, opens_on=None, available_until=None):
+    return _release(scope, heads, definition, versions, request, reason, None, opens_on, available_until)
 
 
 @transaction.atomic
-def confirm_release(*, scope, heads, definition, versions, request, reason, confirmation, confirmed, csrf_checked):
-    return _release(scope, heads, definition, versions, request, reason, (confirmation, confirmed, csrf_checked))
+def confirm_release(*, scope, heads, definition, versions, request, reason, confirmation, confirmed, csrf_checked,
+                    opens_on=None, available_until=None):
+    return _release(scope, heads, definition, versions, request, reason, (confirmation, confirmed, csrf_checked),
+                    opens_on, available_until)

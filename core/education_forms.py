@@ -1,8 +1,13 @@
 """Bound controls for Education. No identity, grant or head is taken from a choice label."""
 
+import logging
+
 from django import forms
+from django.db import Error
 from django.urls import reverse
 
+from src.intevia.services import education_calendar as dates
+from src.intevia.services.education_circle_authority import CourseRefused
 from src.intevia.services import education_delivery_mode as mode
 from core.text_editor_field import TextEditorField
 from src.intevia.services.text_display import editor_link_decisions
@@ -46,12 +51,28 @@ def definition(edit, educators):
         audience=words("Who it’s for (optional)", help="Describe who would benefit.", rich=True),
         delivery_mode=choice("How will people learn?", [("", "Decide later"), *mode.LABELS.items()],
                              required=False),
+        estimated_duration_days=forms.IntegerField(
+            label="Estimated duration in days", required=False, min_value=1, max_value=2147483647,
+            help_text="Enter whole days. A self-led Course needs an estimate before release."),
         educator=forms.ChoiceField(label="Educator for an Educator-led Course",
                                    choices=[("", "No educator chosen"), *educators], required=False,
                                    error_messages={"invalid_choice": mode.CHOOSE}),
         reason=words("Reason for this change", "Give a reason for this change.",
                      "What changed and why? Use up to 255 characters." if edit else "Why are you adding this course?",
                      255 if edit else None))
+
+
+def availability_fields():
+    return {
+        "opens_on": forms.DateField(label="Enrolment opens (self-led only)", required=False,
+                                    input_formats=["%Y-%m-%d"], widget=forms.DateInput(
+                                        format="%Y-%m-%d", attrs={"type": "date"}),
+                                    help_text="Required for a self-led Course. Dates use UTC."),
+        "available_until": forms.DateField(label="Available until (self-led, optional)", required=False,
+                                           input_formats=["%Y-%m-%d"], widget=forms.DateInput(
+                                               format="%Y-%m-%d", attrs={"type": "date"}),
+                                           help_text="New learners can start through this day."),
+    }
 
 
 def session(names, prior, *, writer=None):
@@ -105,4 +126,109 @@ class Task(forms.Form):
                         self.add_error("why_" + person, "Give a reason for each contribution that no longer survives.")
                 elif value:
                     self.add_error(key, "Check the Session authors.")
+        return data
+
+
+def _calendar_day(label):
+    return forms.DateField(label=label, input_formats=["%Y-%m-%d"],
+                           widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+
+
+def _offset_label(seconds):
+    minutes, rest = divmod(abs(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    sign = "+" if seconds >= 0 else "−"
+    return f"UTC{sign}{hours:02}:{minutes:02}" + (f":{rest:02}" if rest else "")
+
+
+class LedCalendarForm(forms.Form):
+    opens_on = _calendar_day("Enrolment opens")
+    starts_on = _calendar_day("Course starts")
+    ends_on = _calendar_day("Last day of the Course")
+    seat_cap = forms.IntegerField(label="Number of places", required=False, min_value=1,
+                                  max_value=2147483647, help_text="Leave blank for unlimited places.")
+
+    def __init__(self, *args, sessions, zone, editing=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.sessions = tuple(sessions)
+        self.zone = zone
+        self.zone_error = None
+        try:
+            dates.check_zone(zone, optional=True)
+        except CourseRefused as exc:
+            self.zone_error = str(exc)
+        except Error as exc:
+            logging.getLogger(__name__).error("Class time zone check failed. %s", type(exc).__name__)
+            self.zone_error = "We could not check the class time zone. Please try again."
+        self.fields["opens_on"].help_text = "Dates use UTC."
+        if editing:
+            del self.fields["seat_cap"]
+        for index, (key, title) in enumerate(self.sessions, 1):
+            name = f"Class {index} · {title}"
+            for side in ("start", "end"):
+                prefix = f"class_{key}_{side}"
+                self.fields[prefix + "_day"] = _calendar_day(f"{name} · {side} date")
+                self.fields[prefix + "_time"] = forms.TimeField(
+                    label=f"{name} · {side} time", input_formats=["%H:%M", "%H:%M:%S"],
+                    widget=forms.TimeInput(format="%H:%M:%S", attrs={"type": "time", "step": 1}),
+                    help_text="" if self.zone_error else f"Class times use {zone or 'UTC'}. {dates.warning(zone)}".strip(),
+                )
+                if not self.zone_error:
+                    self._add_occurrence(prefix, name, side)
+
+    def _add_occurrence(self, prefix, name, side):
+        # Only the trusted zone and the day/time being displayed determine the choices.
+        try:
+            day = self.fields[prefix + "_day"].clean(self[prefix + "_day"].value())
+            clock = self.fields[prefix + "_time"].clean(self[prefix + "_time"].value())
+            choices = dates.occurrences(day, clock, self.zone or dates.BASIS)
+        except (forms.ValidationError, CourseRefused):
+            return  # The normal field and calendar checks report these errors.
+        if len(choices) != 2:
+            return
+        message = "The clocks go back on this date. Choose the first or second time."
+        local = clock.isoformat(timespec="seconds" if clock.second else "minutes")
+        self.fields[prefix + "_offset"] = forms.TypedChoiceField(
+            label=f"{name} · Which {side} time?",
+            choices=[(str(seconds), f"{order} {local} ({_offset_label(seconds)})")
+                     for order, (_, seconds) in zip(("First", "Second"), choices, strict=True)],
+            coerce=int, widget=forms.RadioSelect, error_messages={"required": message, "invalid_choice": message},
+        )
+
+    def full_clean(self):
+        super().full_clean()
+        if self._errors:
+            for field, errors in self._errors.as_data().items():
+                for error in errors:
+                    logging.getLogger(__name__).warning(
+                        "Class calendar refused. %s · %s", field, error.message
+                    )
+
+    def clean(self):
+        data = super().clean()
+        prefix = self.add_prefix("class_")
+        expected = {self.add_prefix(field) for field in self.fields}
+        if "seat_cap" not in self.fields and self.add_prefix("seat_cap") in self.data:
+            raise forms.ValidationError("You cannot change the number of places when editing dates.")
+        if hasattr(self.data, "getlist") and any(len(self.data.getlist(k)) > 1 for k in expected):
+            raise forms.ValidationError("A calendar field was sent more than once. Send one value for each field.")
+        if self.zone_error:
+            raise forms.ValidationError(self.zone_error)
+        extra = {key for key in self.data if key.startswith(prefix) and key not in expected}
+        if any(key.endswith("_offset") and key.removesuffix("_offset") + "_time" in expected for key in extra):
+            raise forms.ValidationError("That time no longer occurs twice. Check the date and time and try again.")
+        if extra:
+            raise forms.ValidationError("The class list has changed. Check the schedule and try again.")
+        if self.errors:
+            return data
+        rows = tuple(dates.ClassTime(key, data[f"class_{key}_start_day"], data[f"class_{key}_start_time"],
+                                    data[f"class_{key}_end_day"], data[f"class_{key}_end_time"],
+                                    data.get(f"class_{key}_start_offset"), data.get(f"class_{key}_end_offset"))
+                     for key, _ in self.sessions)
+        calendar = dates.Calendar(data["opens_on"], data["starts_on"], data["ends_on"], rows, self.zone)
+        try:
+            dates.window(calendar, tuple(key for key, _ in self.sessions))
+        except CourseRefused as exc:
+            raise forms.ValidationError(str(exc)) from None
+        data["calendar"] = calendar
         return data

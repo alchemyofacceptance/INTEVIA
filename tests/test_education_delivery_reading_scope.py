@@ -1,7 +1,7 @@
 """Exercise the Educator's scoped teaching-list command on committed led deliveries."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -17,6 +17,7 @@ from tests import s015_0021_support as support
 from tests import test_library_document_publication as publishing
 from tests import test_library_document_reads as reads
 from tests.test_education_delivery_reading import TeachingListFixture
+from tests.test_education_scheduling import dated
 
 
 class TeachingListTests(TeachingListFixture, TransactionTestCase):
@@ -38,7 +39,8 @@ class TeachingListTests(TeachingListFixture, TransactionTestCase):
         versions = (self.save.reference, second.reference)
         first = seal_release(**self.seal(collection=saved.reference, versions=versions))
         # HS2 permits retiring an ended class's readings once the Course moves on.
-        tip = self.schedule(replace(self.plan, ends_at=support.database_now() - timedelta(days=1)))
+        past = support.database_now().astimezone(UTC).date() - timedelta(days=2)
+        tip = self.schedule(replace(self.plan, calendar=dated(self.placement, past)))
         empty = revise_collection(**self.common(saved.reference), readings=())
         seal_release(**self.seal(collection=empty.reference, versions=versions, previous=first.reference))
         before = self.contents(tip.pk)

@@ -1,4 +1,6 @@
 """Check the delivery mode, the chosen Educator and who may release the Course."""
+import logging
+from datetime import date
 from uuid import UUID
 
 from django.db import connections
@@ -9,6 +11,7 @@ from .education_circle_authority import head, require
 from .education_grant import delivery
 
 
+_POSTGRES_INTEGER_MAX = 2_147_483_647
 LED = "EDUCATOR_LED"
 SELF = "SELF_DELIVERED"
 LABELS = {LED: "Educator-led", SELF: "Self-led"}
@@ -76,3 +79,32 @@ def release_context(alias, place, actor, detail):
     require(pk == detail.educator_id and detail.placement_id == place.pk, CHOOSE)
     return (bound.reference, circle.circle_uuid, seat, detail.delivery_mode,
             person, participation, detail.payload_fingerprint)
+
+
+def check_offer(condition, cause, *, operation="Course offer"):
+    if not condition:
+        logging.getLogger(__name__).warning("%s refused: %s", operation, cause)
+        require(False, cause)
+
+
+def estimate(days, *, required=False, operation="Course estimate"):
+    check_offer((days is None and not required) or (type(days) is int and 0 < days <= _POSTGRES_INTEGER_MAX),
+                "Enter the estimated duration in whole days above zero.", operation=operation)
+    return days
+
+
+def availability(detail, opens_on, available_until, *, operation="Course release"):
+    own = detail.delivery_mode == SELF
+    days = estimate(detail.estimated_duration_days, required=own, operation=operation)
+    if own:
+        check_offer(type(opens_on) is date, "Enter the date enrolment opens.", operation=operation)
+        check_offer(available_until is None or
+                    (type(available_until) is date and opens_on <= available_until),
+                    "Choose an available-until date on or after enrolment opens.", operation=operation)
+        latest_start = available_until or opens_on
+        check_offer(days < (date.max - latest_start).days, "Choose a duration that fits the calendar.",
+                    operation=operation)
+    else:
+        check_offer(opens_on is None and available_until is None, "Set class dates when scheduling.", operation=operation)
+    return (days, opens_on.isoformat() if opens_on else None,
+            available_until.isoformat() if available_until else None)

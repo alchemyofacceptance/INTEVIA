@@ -1,18 +1,18 @@
 """Qualify a Course offer and schedule it with its appointment and shared reading list."""
 
+import json
 import logging
-from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from core import models
 from django.core.exceptions import ObjectDoesNotExist
-from django.core.signing import Signer
 from django.db import Error, connection, transaction
 from django.db.models import Q
-from django.utils.crypto import constant_time_compare
 from src.intevia.services import education_authority as allocation
-from .education_delivery_mode import choice
+from . import education_calendar as dates
+from .education_delivery_mode import SELF, availability, candidates, choice
 from .education_grant import delivery as delivery_grant
 from src.intevia.services import education_release_reads as seals
 from src.intevia.services import library_document_reads as library
@@ -42,9 +42,10 @@ class Schedule:
     delivery_mode: str
     release_policy: str
     educator: UUID | None = None
-    starts_at: datetime | None = None
-    ends_at: datetime | None = None
+    calendar: dates.Calendar | None = None
+    seat_cap: int | None = None
     cohort_ref: str | None = None
+    interest: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -54,8 +55,10 @@ class Offer:
     number: int
     collection: UUID
     editions: tuple
-    confirmation: str
+    reviewed: tuple
     places: allocation.Places
+    window: dates.Window
+    warning: str
 
 
 @dataclass(frozen=True)
@@ -69,17 +72,9 @@ class SchedulingUnavailable(Exception):
     pass
 
 
-def _instant(value):
-    if value is None:
-        return None
-    require(
-        type(value) is datetime and value.utcoffset() is not None, "Give a date and time with a time zone."
-    )
-    return value.astimezone(UTC)
-
-
 def _plan(plan):
     require(type(plan) is Schedule)
+    require(plan.interest is None or type(plan.interest) is UUID, _STALE)
     mode, policy = plan.delivery_mode, plan.release_policy
     require(type(mode) is str and mode in (_LED, "SELF_DELIVERED"), "Choose a delivery type.")
     require(type(policy) is str and policy in ("CURRENT_APPROVED", "PINNED"), "Choose a Release policy.")
@@ -88,14 +83,13 @@ def _plan(plan):
         require(type(plan.educator) is UUID, _MEMBER)
     else:
         require(plan.educator is None, "A self-delivered course has no Educator. Check the delivery type.")
-    start, end = _instant(plan.starts_at), _instant(plan.ends_at)
-    require(not start or not end or start < end, "Choose an end after the start.")
+    dates.seat_limit(plan.seat_cap)
     label = plan.cohort_ref
     require(
         label is None or (type(label) is str and label.strip() and "\x00" not in label),
         "Check the cohort label.",
     )
-    return replace(plan, starts_at=start, ends_at=end)
+    return plan
 
 
 def qualify_schedule(scope, course):
@@ -130,15 +124,14 @@ def _authority(lo, actor, circle, place, at):
     require(participation)
     with connection.cursor() as cursor:
         cursor.execute("SELECT public.edu_clear_office(%s,%s,%s)", [place.pk, actor.pk, at])
-        require(
-            cursor.fetchone()[0] == circle.circle_uuid,
-            "Only the owning Circle’s Coordinator can schedule this Course. Ask them to schedule it.",
-        )
-    return (
-        f"circle:{circle.circle_uuid}:CIRCLE_COORDINATOR:place:{participation}:"
+        coordinator = cursor.fetchone()[0] == circle.circle_uuid
+    role = "CIRCLE_COORDINATOR" if coordinator else "CIRCLE_MEMBER"
+    evidence = (
+        f"circle:{circle.circle_uuid}:{role}:place:{participation}:"
         f"member:{member.pk}:epoch:{actor.access_epoch}:curriculum:{current.lineage_reference}"
         f":grant:{grant.reference}:{grant.tier}"
     )
+    return evidence, coordinator, grant.reference, participation, member.pk
 
 
 def _member(lo, educator, at):
@@ -161,7 +154,13 @@ def resolve_release(place):
     # Choose first, then check commitment. Never step back past a pending seal.
     row = models.CourseRelease.objects.select_for_update().filter(placement=place).order_by("-number").first()
     require(row, "Release the Course before scheduling it.")
-    require(seals._committed(models.CourseRelease.objects).filter(pk=row.pk).exists(), _STALE)
+    return _verified_release(place, row, "default")
+
+
+def _verified_release(place, row, alias):
+    # Scheduling selects the latest release. Admission can instead hold an older pinned release.
+    require(seals._committed(models.CourseRelease.objects.using(alias)).filter(
+        pk=row.pk, placement=place).exists(), _STALE)
     detail, pin = row.definition.detail, row.retention
     require(row.size > 0 and row.definition.course_id == place.course_id and detail.placement_id == place.pk)
     require(
@@ -172,7 +171,7 @@ def resolve_release(place):
         and detail.evaluation_purpose == "Feedback"
     )
     source = (
-        seals._committed(models.CourseCollectionRevision.objects)
+        seals._committed(models.CourseCollectionRevision.objects.using(alias))
         .select_for_update()
         .get(pk=row.collection_id, placement=place)
     )
@@ -243,43 +242,195 @@ def _editions(source, lo, actor, at):
     return tuple(result)
 
 
-def _offer(plan, lo, actor, authority, member, release, source, editions, places):
-    proof = _digest(
-        [
-            "schedule-course-v1",
-            lo.organism_id,
-            actor.identity_id,
-            authority,
-            vars(plan),
-            member.pk if member else None,
-            release.reference,
-            release.fingerprint,
-            source.reference,
-            source.fingerprint,
-            editions,
-            vars(places),
-        ]
-    )
-    token = Signer(salt="intevia.education.schedule.v1").sign(proof)
-    return Offer(plan, release.reference, release.number, source.reference, editions, token, places)
+def current_availability(place, release, *, alias="default"):
+    # Internal reader for a qualified, locked placement. Never fall back to an old
+    # menu, even when the newest offer opens later or is a led release.
+    releases = models.CourseRelease.objects.using(alias).filter(placement=place)
+    latest = releases.order_by("-number").first()
+    if not latest or latest.reference != release:
+        return None
+    if not seals._committed(releases).filter(pk=latest.pk).exists():
+        return None
+    if models.CourseRemoval.objects.using(alias).filter(placement=place).exists():
+        return None
+    detail = latest.definition.detail
+    if detail.delivery_mode == _LED:
+        return None
+    rows = models.ScheduledCourse.objects.using(alias).filter(starting_release=latest, delivery_mode=SELF)
+    offers = list(seals._committed(rows)[:2])
+    try:
+        require(detail.delivery_mode == SELF and len(offers) == 1
+                and offers[0].calendar_zone == "UTC" and latest.delivery_grant)
+        availability(detail, offers[0].opens_on, offers[0].available_until, operation="Course availability read")
+    except CourseRefused:
+        _log.warning("Self-led availability is unknown. Preserve the record for Governor review.")
+        raise CourseRefused("The Course dates need review.") from None
+    return offers[0]
 
 
-def _fingerprint(lo, actor, circle, offer, request):
-    return _digest(
-        [
-            "schedule-course-v1",
-            lo.organism_id,
-            circle.circle_uuid,
-            actor.identity_id,
-            request,
-            vars(offer.plan),
-            offer.release,
-            offer.number,
-            offer.collection,
-            offer.editions,
-            offer.confirmation,
-        ]
-    )
+@dataclass(frozen=True)
+class TeachingOffer:
+    reference: UUID
+    educator: UUID
+    name: str
+    zone: str | None = None
+
+
+def _interest_scope(scope, course, release):
+    require(type(course) is UUID and type(release) is UUID)
+    lo, actor, circle, place = qualify_schedule(scope, course)
+    at = database_now()
+    authority = _authority(lo, actor, circle, place, at)
+    row, _ = resolve_release(place)
+    require(row.reference == release and row.definition.detail.delivery_mode == _LED
+            and row.delivery_grant == authority[2], _STALE)
+    return lo, actor, circle, place, row, authority
+
+
+def _record_interest(actor, release, own, authority, request, at, zone=None):
+    _, _, grant, participation, membership = authority
+    requests = models.CourseTeachingRequest.objects
+    prior = requests.select_related("interest").filter(actor=actor, request=request).first()
+    if prior:
+        require(prior.interest.release_id == release.pk, "This request names a different release.")
+    current = (own is not None and own.grant == grant and own.participation == participation
+               and own.membership_id == membership)
+    if prior:
+        require(prior.interest.closed_at is None and current and prior.interest_id == own.pk,
+                "This offer is no longer current.")
+    dates.check_zone(zone, optional=True)
+    if prior:
+        require(own.class_zone == zone, "This request names a different time zone.")
+        return own.pk
+    if current:
+        require(own.class_zone == zone, "Withdraw your current offer before choosing another time zone.")
+    if not current:
+        if own:
+            # A new participation cannot inherit an earlier offer.
+            own.closed_at = at
+            own.save(update_fields=["closed_at"])
+        own = models.CourseTeachingInterest.objects.create(
+            release=release, actor=actor, membership_id=membership,
+            participation=participation, grant=grant, offered_at=at, class_zone=zone)
+    # Bind every successful request, including a second key for the same offer.
+    requests.create(actor=actor, request=request, interest=own)
+    return own.pk
+
+
+@transaction.atomic
+def _interests(scope, course, release, action, request=None, reference=None, csrf_checked=False, zone=None):
+    lo, actor, circle, place, row, authority = _interest_scope(scope, course, release)
+
+    def recheck():
+        at = database_now()
+        require(_authority(lo, actor, circle, place, at) == authority, _STALE)
+        return at
+
+    _, coordinator, grant, _, _ = authority
+    available = models.CourseTeachingInterest.objects.filter(release=row, closed_at__isnull=True)
+    if action == "list":
+        at = recheck()
+        if not coordinator:
+            available = available.filter(actor=actor)
+        eligible = {(pk, key): (identity, name)
+                    for pk, identity, name, key in candidates(lo, circle, at)}
+        result = tuple(TeachingOffer(item.pk, *eligible[item.actor_id, item.participation], item.class_zone)
+                       for item in available.filter(grant=grant).order_by("offered_at", "pk")
+                       if (item.actor_id, item.participation) in eligible)
+    else:
+        require(csrf_checked is True, "Confirm the teaching interest change again.")
+        own = available.select_for_update().filter(actor=actor).first()
+        at = recheck()
+        if action == "retract":
+            # Rejoining permits closing one's own exact stale row, never using it.
+            require(type(reference) is UUID and own and own.pk == reference,
+                    "This offer is no longer current.")
+            own.closed_at = at
+            own.save(update_fields=["closed_at"])
+            result = own.pk
+        else:
+            require(action == "offer" and type(request) is UUID, "Check the teaching offer request.")
+            result = _record_interest(actor, row, own, authority, request, at, zone)
+    recheck()
+    return result
+
+
+def offer_to_teach(*, scope, course, release, request, csrf_checked, zone=None):
+    return _run("offer", scope=scope, course=course, release=release,
+                request=request, csrf_checked=csrf_checked, zone=zone)
+
+
+def retract_interest(*, scope, course, release, reference, csrf_checked):
+    return _run("retract", scope=scope, course=course, release=release,
+                reference=reference, csrf_checked=csrf_checked)
+
+
+def teaching_interests(*, scope, course, release):
+    return _run("list", scope=scope, course=course, release=release)
+
+
+def _reviewed(offer):
+    return json.loads(json.dumps(asdict(offer), default=str, sort_keys=True))
+
+
+def _eligible(lo, actor, circle, release, plan, authority, at):
+    detail = release.definition.detail
+    require(release.delivery_grant == authority[2], _STALE)
+    require(detail.delivery_mode == plan.delivery_mode == _LED,
+            "Use the delivery type on the released Course. Self-led availability is set at release.")
+    if not authority[1]:
+        require(detail.educator_id == actor.pk and plan.educator == actor.identity_id
+                and plan.interest is None,
+                "Ask the Circle Coordinator to schedule this Course with you.")
+    person, participation = choice(lo, circle, _LED, plan.educator, at, release=True)
+    member = _member(lo, plan.educator, at)
+    require(member.identity_id == person, _MEMBER)
+    return member, participation
+
+
+def _selected_interest(release, plan, authority, member, participation):
+    if plan.interest is None:
+        return None
+    row = models.CourseTeachingInterest.objects.select_for_update().filter(
+        pk=plan.interest, release=release, actor_id=member.identity_id, membership=member,
+        participation=participation, grant=authority[2], closed_at__isnull=True).first()
+    require(authority[1] and row, "This offer is no longer current.")
+    return row
+
+
+def _items(release):
+    items = tuple(release.items.order_by("position").values_list("pk", flat=True))
+    require(len(items) == release.size, _STALE)
+    return items
+
+
+def _first_dates(plan, actor, member, interest, release):
+    require(type(plan.calendar) is dates.Calendar, "Enter all Course dates and class times.")
+    zone = plan.calendar.zone
+    if interest is not None:
+        require(zone == interest.class_zone,
+                "The class time zone differs from the teaching offer. Use the zone on that offer.")
+    elif actor.pk != member.identity_id:
+        require(zone is None,
+                "Only the appointed Educator can choose the class time zone. Check the times again.")
+    dates.check_zone(zone, optional=True)
+    return dates.window(plan.calendar, _items(release))
+
+
+def _record_dates(delivery, appointment, interest, offer):
+    for item, start, end in offer.window.intervals:
+        models.ScheduledClass.objects.create(delivery=delivery, item_id=item, starts_at=start, ends_at=end)
+    zone = offer.plan.calendar.zone
+    if zone is not None:
+        # With a volunteer the scheduler records the volunteer's own earlier choice.
+        authority = f"appointment:{appointment.pk}"
+        if interest:
+            authority += f":interest:{interest.pk}"
+        models.DeliveryZone.objects.create(
+            appointment=appointment, actor_id=appointment.educator_id, enterer=delivery.enterer,
+            authority=authority, occurred_at=delivery.occurred_at, zone=zone,
+            request=interest.pk if interest else delivery.request,
+        )
 
 
 def _appoint_educator(delivery, member, facts):
@@ -314,18 +465,6 @@ def _receipt(delivery):
     return Scheduled(delivery.pk, delivery.starting_release.reference, delivery.occurred_at)
 
 
-def _matches(offer, fresh):
-    require(
-        offer.release == fresh.release
-        and offer.number == fresh.number
-        and offer.collection == fresh.collection
-        and offer.editions == fresh.editions
-        and offer.places == fresh.places
-        and constant_time_compare(offer.confirmation, fresh.confirmation),
-        _STALE,
-    )
-
-
 @transaction.atomic
 def _schedule(scope, plan, offer=None, request=None, confirmed=False, csrf_checked=False):
     require(type(plan) is Schedule and type(plan.course) is UUID)
@@ -336,99 +475,91 @@ def _schedule(scope, plan, offer=None, request=None, confirmed=False, csrf_check
     if offer is not None:
         require(confirmed is True and csrf_checked is True, _CONFIRM)
         request = normal_uuid(request, CourseRefused)
-        require(
-            type(offer.confirmation) is str
-            and type(offer.number) is int
-            and type(offer.release) is UUID
-            and type(offer.collection) is UUID
-            and type(offer.editions) is tuple
-            and all(
-                type(pair) is tuple and len(pair) == 2 and type(pair[0]) is UUID and type(pair[1]) is int
-                for pair in offer.editions
-            ),
-            _CONFIRM,
-        )
-        digest = _fingerprint(lo, actor, circle, replace(offer, plan=plan), request)
+        require(type(offer.reviewed) is tuple and len(offer.reviewed) == 5
+                and offer.reviewed[0] == plan, _STALE)
         existing = models.ScheduledCourse.objects.filter(actor=actor, request=request).first()
         if existing:
-            require(existing.fingerprint == digest, "This request was used for a different schedule.")
+            require(existing.reviewed_input == _reviewed(offer), "This request was used for a different schedule.")
             require(seals._committed(models.ScheduledCourse.objects).filter(pk=existing.pk).exists())
-            # A later order or addition must not invalidate the receipt.
-            require(existing.authority.partition(":curriculum:")[0] == authority.partition(":curriculum:")[0]
-                    and existing.authority.rpartition(":grant:")[2] == authority.rpartition(":grant:")[2], _STALE)
-            require(_authority(lo, actor, circle, place, database_now()) == authority, _STALE)
+            require(existing.starting_release.placement_id == place.pk, _STALE)
+            require(existing.authority.partition(":curriculum:")[0] == authority[0].partition(":curriculum:")[0]
+                    and existing.authority.rpartition(":grant:")[2] == authority[0].rpartition(":grant:")[2], _STALE)
+            later = database_now()
+            require(_authority(lo, actor, circle, place, later) == authority, _STALE)
+            member, participation = _eligible(lo, actor, circle, existing.starting_release, plan, authority, later)
+            require((member.pk, participation) == offer.reviewed[2:4], _STALE)
             return _receipt(existing)
 
     release, source = resolve_release(place)
     if offer is not None:
         require(offer.release == release.reference, _STALE)
-    detail = release.definition.detail
-    require(plan.delivery_mode == detail.delivery_mode,
-            "Use the delivery type on the released Course. To change it, release a new version.")
-    named = detail.educator.identity_id if detail.educator_id else None
-    require(plan.educator == named,
-            _STALE if offer is not None else "Choose the Educator named on the released Course.")
-    choice(lo, circle, plan.delivery_mode, plan.educator, at, release=True)
-    member = _member(lo, plan.educator, at)
-    editions = _editions(source, lo, actor, at) if member else ()
+    member, participation = _eligible(lo, actor, circle, release, plan, authority, at)
+    interest = _selected_interest(release, plan, authority, member, participation)
+    window = _first_dates(plan, actor, member, interest, release)
+    editions = _editions(source, lo, actor, at)
     places = allocation.project_locked(lo, actor, circle, place.introduced_in.curriculum,
-                                       plan.course, plan.delivery_mode, at)
-    fresh = _offer(plan, lo, actor, authority, member, release, source, editions, places)
+                                       plan.course, _LED, at)
+    review = (plan, authority[0], member.pk, participation, release.definition.detail.estimated_duration_days)
+    fresh = Offer(plan, release.reference, release.number, source.reference, editions, review, places,
+                  window, dates.warning(plan.calendar.zone))
+    if offer is not None:
+        require(offer == fresh and _reviewed(offer) == _reviewed(fresh), _STALE)
+        require(not places.refusal, places.refusal)
+        facts = {"actor": actor, "enterer": actor, "composer": None, "authority": authority[0],
+                 "occurred_at": at, "request": request}
+        delivery = models.ScheduledCourse.objects.create(
+            **facts, starting_release=release, delivery_mode=_LED, release_policy="PINNED",
+            release_setting="ALL_AT_ENROLMENT", audience="ORGANISATION_MEMBERS",
+            evaluation_purpose=release.definition.detail.evaluation_purpose,
+            opens_on=plan.calendar.opens_on, starts_on=plan.calendar.starts_on, ends_on=plan.calendar.ends_on,
+            starts_at=window.starts_at, ends_at=window.ends_at, cohort_ref=plan.cohort_ref,
+            seat_cap=plan.seat_cap, calendar_zone=dates.BASIS, class_zone=plan.calendar.zone or dates.BASIS,
+            reviewed_input=_reviewed(fresh))
+        appointment = _appoint_educator(delivery, member, facts)
+        _record_dates(delivery, appointment, interest, fresh)
+        # The existing immutable reading root still carries its own evidence.
+        reading = _digest(["delivery-reading", delivery.pk, source.reference, editions, request])
+        _copy_collection(delivery, source, editions, dict(facts, fingerprint=reading))
+        if interest is not None:
+            changed = models.CourseTeachingInterest.objects.filter(pk=interest.pk, closed_at__isnull=True).update(
+                appointment=appointment, closed_at=at)
+            require(changed == 1, "This offer is no longer current.")
+
+    later = database_now()
+    require(_authority(lo, actor, circle, place, later) == authority, _STALE)
+    require(_eligible(lo, actor, circle, release, plan, authority, later) == (member, participation), _STALE)
+    require(models.CourseRelease.objects.filter(placement=place).order_by("-number").first() == release, _STALE)
     if offer is None:
-        require(_authority(lo, actor, circle, place, database_now()) == authority)
         return fresh
-
-    _matches(offer, fresh)
-    require(not places.refusal, places.refusal)
-    facts = {
-        "actor": actor,
-        "enterer": actor,
-        "composer": None,
-        "authority": authority,
-        "occurred_at": at,
-        "request": request,
-        "fingerprint": digest,
-    }
-    delivery = models.ScheduledCourse.objects.create(
-        **facts,
-        starting_release=release,
-        delivery_mode=plan.delivery_mode,
-        release_policy=plan.release_policy,
-        release_setting="ALL_AT_ENROLMENT",
-        audience="ORGANISATION_MEMBERS",
-        evaluation_purpose=release.definition.detail.evaluation_purpose,
-        starts_at=plan.starts_at,
-        ends_at=plan.ends_at,
-        cohort_ref=plan.cohort_ref,
-    )
-    # Same ScheduledCourse row lock as sc_z_guard and the future first dating.
-    models.ScheduledCourse.objects.select_for_update().get(pk=delivery.pk)
-    if member:
-        _appoint_educator(delivery, member, facts)
-        _copy_collection(delivery, source, editions, facts)
-
-    require(_authority(lo, actor, circle, place, database_now()) == authority)
-    require(_member(lo, plan.educator, at) == member, _MEMBER)
-    latest = models.CourseRelease.objects.filter(placement=place).order_by("-number").first()
-    require(latest == release, _STALE)
-    if member:
-        require(_editions(source, lo, actor, at) == editions, _STALE)
+    require(_editions(source, lo, actor, later) == editions, _STALE)
     return _receipt(delivery)
 
 
 def _run(operation, **arguments):
     correlation = uuid4()
     try:
+        if operation in ("offer", "retract", "list"):
+            return _interests(action=operation, **arguments)
         return _schedule(**arguments)
     except CourseRefused as exc:
         _log.warning("%s refused [%s] %s", operation, correlation, str(exc) or "authority unavailable")
         raise
     except (ObjectDoesNotExist, ValueError, OverflowError, TypeError) as exc:
-        _log.warning("%s refused [%s] %s", operation, correlation, type(exc).__name__, exc_info=True)
+        _log.warning("%s refused [%s] %s", operation, correlation, type(exc).__name__)
         raise CourseRefused("Course unavailable.") from None
     except Error as exc:
-        _log.error("%s failed [%s] %s", operation, correlation, type(exc).__name__, exc_info=True)
-        raise SchedulingUnavailable("Could not check this schedule. Please try again.") from None
+        cause = exc.__cause__
+        task = {
+            "offer": "record your offer to teach",
+            "retract": "withdraw your offer to teach",
+            "list": "list teaching interests",
+            "prepare_schedule": "check this schedule",
+            "schedule_course": "save this schedule",
+        }.get(operation, "complete this Course operation")
+        _log.error("%s failed [%s] %s state=%s constraint=%s. Could not %s.",
+                   operation, correlation, type(exc).__name__, getattr(cause, "sqlstate", None),
+                   getattr(getattr(cause, "diag", None), "constraint_name", None), task)
+        raise SchedulingUnavailable(f"Could not {task}. Please try again.") from None
 
 
 def prepare_schedule(*, scope, plan):
@@ -507,6 +638,15 @@ def _check_class(act, circle, place, operation):
     require(member.pk == act.appointment.membership_id and act.appointment.occurred_at <= act.at)
 
 
+def _class_diagnostic(error):
+    # Keep the traceback and category, never the driver message or failed row.
+    try:
+        safe = type(error)()
+    except TypeError:
+        safe = ValueError("Invalid class input.")
+    return type(safe), safe, error.__traceback__
+
+
 def _class_command(operation, action, scope, delivery, request, *args):
     correlation = uuid4()
     try:
@@ -524,7 +664,7 @@ def _class_command(operation, action, scope, delivery, request, *args):
             place = models.CoursePlacement.objects.select_for_update().get(pk=release.placement_id)
             models.Course.objects.select_for_update().get(pk=place.course_id)
             release = seals._committed(models.CourseRelease.objects).select_for_update().get(pk=release.pk)
-            # Unit 8b's first dating must take this lock before resolving even implicit UTC.
+            # Every calendar and reading writer serializes here after the Course lock.
             scheduled = models.ScheduledCourse.objects.select_for_update().get(pk=delivery)
             appointment = (
                 seals._committed(models.DeliveryEducator.objects).select_for_update().get(delivery=scheduled)
@@ -539,8 +679,19 @@ def _class_command(operation, action, scope, delivery, request, *args):
                 normal_uuid(request, CourseRefused),
             )
             _check_class(act, circle, place, operation)
-            result = action(act, *args)
-            _check_class(act, circle, place, operation)
+            if action in (_read_calendar, _replace_calendar):
+                authority = _authority(lo, actor, circle, place, act.at)
+                require(authority[2] == release.delivery_grant, _STALE)
+                result = action(act, *args)
+                later = database_now()
+                require(_authority(lo, actor, circle, place, later) == authority, _STALE)
+                _check_class(replace(act, at=later), circle, place, operation)
+                if action is _replace_calendar:
+                    # Keep the old deadline through every check and every write.
+                    _before_opening(scheduled, database_now())
+            else:
+                result = action(act, *args)
+                _check_class(act, circle, place, operation)
             return result
     except CourseRefused as exc:
         _log.warning(
@@ -548,10 +699,18 @@ def _class_command(operation, action, scope, delivery, request, *args):
         )
         raise
     except (ObjectDoesNotExist, ValueError, OverflowError, TypeError) as exc:
-        _log.warning("%s refused [%s] %s", operation, correlation, type(exc).__name__, exc_info=True)
+        _log.warning("%s refused [%s] %s", operation, correlation, type(exc).__name__,
+                     exc_info=_class_diagnostic(exc))
         raise CourseRefused("Course unavailable.") from None
     except Error as exc:
-        _log.error("%s failed [%s] %s", operation, correlation, type(exc).__name__, exc_info=True)
+        cause = exc.__cause__
+        constraint = getattr(getattr(cause, "diag", None), "constraint_name", None)
+        if action is _replace_calendar and constraint == "sc_d_guard":
+            _log.warning("%s refused [%s] sc_d_guard", operation, correlation)
+            raise CourseRefused("The dates could not be changed. Check the original opening.") from None
+        _log.error("%s failed [%s] %s state=%s constraint=%s", operation, correlation, type(exc).__name__,
+                   getattr(cause, "sqlstate", None), constraint,
+                   exc_info=_class_diagnostic(exc))
         raise SchedulingUnavailable("Could not check this class. Please try again.") from None
 
 
@@ -564,40 +723,113 @@ def _prior_act(act, model, fingerprint):
 
 
 def _zone_choice(act, zone):
-    message = "Choose a valid named time zone or UTC."
-    require(type(zone) is str and zone and "\x00" not in zone, message)
-    digest = _digest(["class-zone-v1", act.delivery.pk, act.appointment.pk, zone])
-    choice = _prior_act(act, models.DeliveryZone, digest)
-    if choice is None:
-        require(
-            not models.DeliveryZone.objects.filter(appointment=act.appointment).exists(),
-            "The class time zone has already been chosen.",
-        )
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT public.sc_utc_alias(tz.name),
-                       (tz.name='UTC' OR tz.name ~ '^[A-Z][A-Za-z_]+(/[A-Za-z0-9_+-]+)+$')
-                  FROM (VALUES (%s::text)) AS tz(name)
-            """,
-                [zone],
+    dates.check_zone(zone)
+    if act.delivery.class_zone is not None:
+        # First dating fixes even implicit UTC. Only an exact receipt can replay.
+        choice = models.DeliveryZone.objects.filter(appointment=act.appointment).first()
+        require(choice and choice.request == act.request, "The class time zone has already been chosen.")
+        require(choice.zone == zone, "This request was used for a different change.")
+    else:
+        # Legacy, undated appointments retain their original one-choice route.
+        digest = _digest(["class-zone-v1", act.delivery.pk, act.appointment.pk, zone])
+        choice = _prior_act(act, models.DeliveryZone, digest)
+        if choice is None:
+            require(act.delivery.starts_at is None and act.delivery.ends_at is None,
+                    "The class times are already fixed.")
+            require(not models.DeliveryZone.objects.filter(appointment=act.appointment).exists(),
+                    "The class time zone has already been chosen.")
+            choice = models.DeliveryZone.objects.create(
+                appointment=act.appointment, zone=zone, **act.fields(digest)
             )
-            alias, valid = cursor.fetchone()
-            require(alias is not True, "That is UTC. Choose UTC.")
-            require(alias is False and valid, message)
-        choice = models.DeliveryZone.objects.create(
-            appointment=act.appointment, zone=zone, **act.fields(digest)
-        )
-    warning = (
-        ""
-        if choice.zone == "UTC"
-        else "During Beta you can choose a time zone other than UTC. After Beta this will need a subscription."
-    )
-    return ZoneChoice(choice.pk, choice.zone, choice.occurred_at, warning)
+    return ZoneChoice(choice.pk, choice.zone, choice.occurred_at, dates.warning(choice.zone))
 
 
-def set_class_zone(*, scope, delivery, request, zone):
+def set_class_zone(*, scope, delivery, request, zone=None):
     return _class_command("set the class time zone", _zone_choice, scope, delivery, request, zone)
+
+
+@dataclass(frozen=True)
+class CalendarView:
+    delivery: UUID
+    calendar: dates.Calendar
+    seat_cap: int | None
+    window: dates.Window
+
+
+def _before_opening(delivery, at):
+    require(delivery.calendar_zone == dates.BASIS and delivery.opens_on is not None,
+            "The original opening is unavailable. Ask the Circle Coordinator.")
+    require(at < dates.opening(delivery.opens_on, delivery.calendar_zone),
+            "Enrolment has opened. The Course dates can no longer be changed.")
+
+
+def _stored_calendar(run, items, rows):
+    dates.seat_limit(run.seat_cap)
+    require(run.calendar_zone == dates.BASIS and run.class_zone is not None,
+            "The original dates are incomplete. Ask the Circle Coordinator.")
+    zone = dates.zone_info(run.class_zone)
+
+    def local(instant):
+        value = instant.astimezone(zone)
+        return value.date(), value.time(), int(value.utcoffset().total_seconds())
+
+    classes = []
+    for row in rows:
+        start, left, a = local(row.starts_at)
+        end, right, b = local(row.ends_at)
+        classes.append(dates.ClassTime(row.item_id, start, left, end, right, a, b))
+    calendar = dates.Calendar(run.opens_on, run.starts_on, run.ends_on, tuple(classes), run.class_zone)
+    window = dates.window(calendar, items, run.calendar_zone)
+    require((run.starts_at, run.ends_at) == (window.starts_at, window.ends_at),
+            "The stored Course dates disagree. Ask the Circle Coordinator.")
+    return CalendarView(run.pk, calendar, run.seat_cap, window)
+
+
+def _locked_calendar(act):
+    items = _items(act.release)
+    rows = tuple(act.delivery.classes.select_for_update(of=("self",)).order_by("item__position"))
+    return _stored_calendar(act.delivery, items, rows), items, rows
+
+
+def _read_calendar(act):
+    return _locked_calendar(act)[0]
+
+
+def _replace_calendar(act, previous, calendar, confirmed, csrf_checked):
+    run = act.delivery
+    require(confirmed is True and csrf_checked is True, _CONFIRM)
+    _before_opening(run, act.at)
+    require(not models.CourseEnrolment.objects.filter(delivery=run).exists(),
+            "A learner has booked this class. Keep the current dates.")
+    current, items, rows = _locked_calendar(act)
+    stale = "The dates have changed. Check them and try again."
+    _before_opening(run, database_now())
+    require(type(previous) is CalendarView and previous == current, stale)
+    require(type(calendar) is dates.Calendar, "Enter all Course dates and class times.")
+    require((dates.BASIS if calendar.zone is None else calendar.zone) == run.class_zone,
+            "Keep the original class time zone.")
+    window = dates.window(calendar, items, run.calendar_zone)
+    # Neither the cap nor the original review is writable here. Keep the
+    # in-memory parent unchanged so every later deadline uses the old value.
+    for row, (_, start, end) in zip(rows, window.intervals, strict=True):
+        row.starts_at, row.ends_at = start, end
+        row.save(update_fields=("starts_at", "ends_at"))
+    _before_opening(run, database_now())
+    require(models.ScheduledCourse.objects.filter(pk=run.pk).update(
+        opens_on=calendar.opens_on, starts_on=calendar.starts_on, ends_on=calendar.ends_on,
+        starts_at=window.starts_at, ends_at=window.ends_at,
+    ) == 1, stale)
+    fresh = models.ScheduledCourse.objects.get(pk=run.pk)
+    return _stored_calendar(fresh, items, rows)
+
+
+def read_calendar(*, scope, delivery):
+    return _class_command("check the dates", _read_calendar, scope, delivery, uuid4())
+
+
+def replace_calendar(*, scope, delivery, previous, calendar=None, confirmed, csrf_checked):
+    return _class_command("change the dates", _replace_calendar, scope, delivery, uuid4(),
+                          previous, calendar, confirmed, csrf_checked)
 
 
 # Resolve the requested public numbers through the same predicates as the Library.

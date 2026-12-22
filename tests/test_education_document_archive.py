@@ -1,13 +1,16 @@
 """Witness the shared Library archive decision across releases, classes and enrolments."""
 
-from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
 from core import models
 from django.db import IntegrityError, transaction
 from django.test import TransactionTestCase
+from src.intevia.services import education_personal_dates as actions
+from src.intevia.services import education_taking_dates as dates
+from src.intevia.services import library_document_reads
 from src.intevia.services import personal_library as personal
+from src.intevia.services.education_circle_authority import LearnerScope
 from src.intevia.services.education_releases import Reading, revise_collection
 from src.intevia.services.library_service import InvalidLibraryTransition
 from tests import s015_0021_support as support
@@ -141,24 +144,34 @@ class DocumentArchiveFixture:
             revision=revision, position=1, document_id=self.doc.document_key, publication_number=1, level="REQUIRED"
         )
 
-    def assign(self, ends_at=None):
+    def assign(self):
+        root = delivery.open_class(self)
         with transaction.atomic():
-            course = self.schedule("EDUCATOR_LED", ends_at=ends_at)
-            self.appoint(course)
-            root = self.revision_for(course)
-            head = self.revision_for(course, predecessor=root, size=1)
+            head = self.revision_for(root.delivery, predecessor=root, size=1)
             self.put_item(head)
         return head
 
     def withdraw(self, taking):
-        models.CourseEnrolment.objects.filter(pk=taking.pk).update(
-            ended_at=support.database_now(),
-            end_kind="WITHDRAWN",
-            end_actor=self.actor,
-            end_authority="learner",
-            end_request=uuid4(),
-            end_fingerprint="b" * 64,
-        )
+        delivery.withdraw(taking)
+        self.assertEqual(dates.sc_taking_state(taking.pk, support.database_now()).status, "WITHDRAWN")
+
+    def archive_and_review(self, taking):
+        original = models.CourseEnrolment.objects.values().get(pk=taking.pk)
+        reading = models.DeliveryReadingItem.objects.filter(revision=taking.reading_revision)
+        item = reading.values().get()
+        self.assertEqual((item["document_id"], item["publication_number"]),
+                         (self.doc.document_key, self.doc.version_number))
+        learner = taking.learner
+        scope = LearnerScope(learner.credential, learner.identity_id, learner.access_epoch, self.lo.organism_id)
+        target = dict(credential=learner.credential, document_key=self.doc.document_key,
+                      version_number=self.doc.version_number)
+        self.assertIsNotNone(library_document_reads.read_document(**target))
+        self.retire()
+        host, owner, _ = actions._scope(scope, "default", writing=False)
+        self.assertEqual(actions._own(host, owner, "default").values().get(pk=taking.pk), original)
+        self.assertEqual(reading.values().get(), item, "Archiving changed the accepted reading.")
+        self.assertIsNone(library_document_reads.read_document(**target),
+                          "A past taking must not reopen the archived document.")
 
     def rejected_seal(self, draft, sentence):
         reached_commit = False
@@ -213,7 +226,7 @@ class DocumentArchiveTests(DocumentArchiveFixture, TransactionTestCase):
 
     def test_class_head(self):
         """U8-ARC-03. A class-only addition holds the document only while on its current head."""
-        head = self.assign(ends_at=support.database_now() + timedelta(days=1))
+        head = self.assign()
         self.blocked(_CLASS)
         self.revision_for(head.delivery, predecessor=head, size=0)
         self.retire()
@@ -225,20 +238,19 @@ class DocumentArchiveTests(DocumentArchiveFixture, TransactionTestCase):
         self.revision_for(head.delivery, predecessor=head, size=0)
         self.blocked(_LEARNER)
         self.withdraw(taking)
-        self.retire()
+        self.archive_and_review(taking)
 
     def test_personal_snapshot(self):
-        """U8-ARC-05. A self-delivered learner's snapshot remains held until withdrawal."""
-        menu = self.schedule()
-        self.release_with((Reading(self.doc.document_key, "REQUIRED"),))
-        with transaction.atomic():
-            snapshot = self.revision_for(menu, personal=True)
-            self.put_item(snapshot)
-            taking = self.accept(snapshot)
-        self.release_with(())
+        """U8-ARC-05. An accepted snapshot has its own hold after a newer offer removes the reading."""
+        listed = revise_collection(**self.common(self.release.collection.reference),
+                                   readings=(Reading(self.doc.document_key, "REQUIRED"),))
+        menu = delivery.self_menu(self, collection=listed.reference)
+        taking = self.accept(menu)
+        clear = revise_collection(**self.common(listed.reference), readings=())
+        delivery.self_menu(self, collection=clear.reference)
         self.blocked(_LEARNER)
         self.withdraw(taking)
-        self.retire()
+        self.archive_and_review(taking)
 
     def test_personal_bookmark(self):
         """U8-ARC-06. A member's Library entry survives whole-document archive without blocking it."""

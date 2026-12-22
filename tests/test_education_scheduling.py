@@ -1,7 +1,7 @@
 """Witness authenticated scheduling, exact Release choice and atomic teaching copies."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, date, time, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -10,7 +10,9 @@ from django.db import connection, transaction
 from django.test import TransactionTestCase
 from src.intevia.services import education_curriculum_commands as courses
 from src.intevia.services import education_scheduling as scheduling
-from src.intevia.services.education_circle_authority import CourseRefused, Scope
+from src.intevia.services import education_admission as admission
+from src.intevia.services.education_calendar import Calendar, ClassTime
+from src.intevia.services.education_circle_authority import CourseRefused, LearnerScope, Scope
 from src.intevia.services.education_releases import Reading, revise_collection, seal_release
 from src.intevia.services.education_session_commands import Heads, save_reading_list
 from tests import s015_0021_support as support
@@ -21,10 +23,25 @@ from tests import test_library_document_publication as publishing
 from tests import test_library_document_reads as reads
 
 
+def dated(placement, day=None, zone=None):
+    """Use every item of the selected Release, including multi-Session fixtures."""
+    release = models.CourseRelease.objects.filter(placement=placement).order_by("-number").first()
+    if release is None:
+        return None
+    day = day or support.database_now().astimezone(UTC).date() + timedelta(days=30)
+    rows = tuple(ClassTime(item.pk, day, time(10), day, time(11))
+                 for item in release.items.order_by("position"))
+    return Calendar(day - timedelta(days=1), day, day, rows, zone)
+
+
 def release_plan(case, plan, collection, session, previous=None):
     # Each delivery choice belongs to its own real, immutable Course version.
     course = models.Course.objects.get(pk=case.placement.course_id)
     source = courses.Definition("Learning", "Read", "Compare", "Members", plan.educator, plan.delivery_mode)
+    availability = {}
+    if plan.delivery_mode == "SELF_DELIVERED":
+        source = replace(source, estimated_duration_days=14)
+        availability = {"opens_on": date(2027, 1, 5)}
     draft = courses.append_definition(
         scope=case.scope, request=uuid4(), course=plan.course, source=source,
         expected=course.current_version.lineage_reference, reason="Change delivery",
@@ -33,7 +50,7 @@ def release_plan(case, plan, collection, session, previous=None):
     return seal_release(
         placement_id=case.placement.pk, definition_id=version.pk, previous=previous,
         collection=collection, versions=(session,), actor_id=case.actor.pk, enterer_id=case.actor.pk,
-        authority="fixture", reason="Confirm delivery", request=uuid4(), clock=support.database_now,
+        authority="fixture", reason="Confirm delivery", request=uuid4(), clock=support.database_now, **availability,
     )
 
 
@@ -49,9 +66,10 @@ def peer_offer(case):
 
 def menu_offer(case, previous):
     seal = release_plan(case, case.menu, case.empty.reference, case.save.reference, previous)
-    offer = case.offer(case.menu)
-    case.assertEqual(offer.release, seal.reference, "The menu offer lost its selected Release.")
-    return offer
+    menu = scheduling.current_availability(case.placement, seal.reference)
+    case.assertIsNotNone(menu, "The release did not create its availability.")
+    case.assertEqual(menu.starting_release.reference, seal.reference, "The menu lost its selected Release.")
+    return scheduling.Scheduled(menu.pk, seal.reference, menu.occurred_at)
 
 
 class SchedulingFixture:
@@ -90,7 +108,10 @@ class SchedulingFixture:
         )
 
     def offer(self, plan=None):
-        return scheduling.prepare_schedule(scope=self.scope, plan=plan or self.plan)
+        plan = plan or self.plan
+        if plan.delivery_mode == "EDUCATOR_LED" and plan.calendar is None:
+            plan = replace(plan, calendar=dated(self.placement))
+        return scheduling.prepare_schedule(scope=self.scope, plan=plan)
 
     def confirm(self, offer, **changes):
         values = {
@@ -116,9 +137,7 @@ class SchedulingFixture:
 
 class SchedulingTests(SchedulingFixture, TransactionTestCase):
     def test_schedule(self):
-        """U8-SC-01. A Coordinator schedules both shapes with one recorded instant per confirmation
-        and a fresh authority check before completion.
-        """
+        """U8-SC-01. A led schedule and a self-led release each use their own trusted act instant."""
         peer, _, led = peer_offer(self)
 
         def confirm_with_clock(offer):
@@ -143,8 +162,10 @@ class SchedulingTests(SchedulingFixture, TransactionTestCase):
             return receipt, readings[0]
 
         result, led_at = confirm_with_clock(led)
-        menu = menu_offer(self, result.release)
-        other, menu_at = confirm_with_clock(menu)
+        other = menu_offer(self, result.release)
+        menu_at = models.CourseRelease.objects.get(reference=other.release).occurred_at
+        with self.assertRaises(CourseRefused, msg="Self publication still allowed a second schedule."):
+            self.offer(self.menu)
         delivery = models.ScheduledCourse.objects.get(pk=result.delivery)
         app = models.DeliveryEducator.objects.get(delivery=delivery)
         root = models.DeliveryReading.objects.get(delivery=delivery)
@@ -172,8 +193,8 @@ class SchedulingTests(SchedulingFixture, TransactionTestCase):
         self.assertEqual(menu_delivery.occurred_at, menu_at, "The self menu must record its first clock reading.")
         self.assertEqual(
             menu_delivery.release_policy,
-            "CURRENT_APPROVED",
-            "The self menu lost its policy.",
+            "PINNED",
+            "New self availability must bind the exact release.",
         )
         self.assertFalse(
             models.DeliveryZone.objects.exists() or models.CourseEnrolment.objects.exists(),
@@ -182,7 +203,7 @@ class SchedulingTests(SchedulingFixture, TransactionTestCase):
         self.assertEqual(self.counts(), (2, 1, 1, 0), "The self menu acquired a teaching copy.")
 
     def test_authority(self):
-        """U8-SC-02. Only a qualified Coordinator can schedule the released mode and named Circle Educator."""
+        """U8-SC-02. A Coordinator may appoint another current member without giving a peer scheduling power."""
         seal_release(**self.seal())
         offer = self.offer()
         peer = fixtures.add_member(self.lo)
@@ -190,14 +211,14 @@ class SchedulingTests(SchedulingFixture, TransactionTestCase):
             self.scope, credential=peer.credential, identity=peer.identity_id, epoch=peer.access_epoch
         )
         participant = lists.ReadingListTests.colleague(self)
-        with self.assertRaisesRegex(CourseRefused, "Only the owning Circle", msg="A participant who is not the Circle's Coordinator prepared a schedule."):
-            scheduling.prepare_schedule(scope=participant, plan=self.plan)
+        with self.assertRaisesRegex(CourseRefused, "Ask the Circle Coordinator", msg="A participant who is not the Circle's Coordinator prepared a schedule."):
+            scheduling.prepare_schedule(scope=participant, plan=offer.plan)
         with self.assertRaisesRegex(CourseRefused, "delivery type on the released Course",
                                     msg="A led Release was offered as a self-delivered menu."):
             self.offer(self.menu)
-        with self.assertRaisesRegex(CourseRefused, "Educator named on the released Course",
-                                    msg="A different current Circle member replaced the released Educator."):
-            self.offer(replace(self.plan, educator=participant.identity))
+        appointed = self.offer(replace(self.plan, educator=participant.identity))
+        self.assertEqual(appointed.plan.educator, participant.identity,
+                         "A Coordinator could not select a different current member.")
         _, foreign = fixtures.ordinary_birth(offering_choice="FREE")
         for changes in (
             {"scope": stranger},
@@ -218,10 +239,13 @@ class SchedulingTests(SchedulingFixture, TransactionTestCase):
             with self.assertRaises(CourseRefused, msg="An invalid appointment reached confirmation."):
                 self.offer(plan)
         with self.assertRaisesRegex(CourseRefused, "Course changed", msg="An offer altered by the caller was confirmed."):
-            self.confirm(replace(offer, plan=replace(self.plan, educator=peer.identity_id)))
-        with self.assertRaisesRegex(CourseRefused, "Course changed", msg="A changed cohort bypassed the signed offer."):
-            self.confirm(replace(offer, plan=replace(self.plan, cohort_ref="Spring")))
+            self.confirm(replace(offer, plan=replace(offer.plan, educator=peer.identity_id)))
+        with self.assertRaisesRegex(CourseRefused, "Course changed", msg="A changed cohort bypassed review."):
+            self.confirm(replace(offer, plan=replace(offer.plan, cohort_ref="Spring")))
         self.assertEqual(self.counts(), (0, 0, 0, 0), "Refusal recorded a schedule.")
+        result = self.confirm(appointed)
+        self.assertEqual(models.DeliveryEducator.objects.get(delivery_id=result.delivery).educator.identity_id,
+                         participant.identity, "The appointment reverted to the release nominee.")
 
     def test_stale_offer(self):
         """U8-SC-03. A changed or pending newest seal cannot switch or silently revive an offer."""
@@ -298,6 +322,17 @@ class SchedulingTests(SchedulingFixture, TransactionTestCase):
             [expected[0] + (2,), expected[1] + (1,)],
             "Copy changed scope, credit, order or edition.",
         )
+        learner = LearnerScope(self.actor.credential, self.actor.identity_id, self.actor.access_epoch,
+                               self.lo.organism_id)
+        check = admission.Proposal(self.plan.course, root.delivery.starting_release.reference, root.delivery_id,
+                                   self.owner.circle_uuid, root.pk, admission.CONSENT, uuid4())
+        with transaction.atomic(), patch.object(admission, "database_now", return_value=root.delivery.starts_at):
+            held = admission.check_place(scope=learner, proposal=check)
+            self.assertEqual(held.editions, ((first.document_key, 2), (second.document_key, 1)))
+            with connection.execute_wrapper(unavailable), self.assertLogs(admission.__name__, "WARNING"), (
+                self.assertRaisesRegex(CourseRefused, "reading is unavailable")
+            ):
+                admission.check_place(scope=learner, proposal=check)
         self.assertEqual(self.counts(), (1, 1, 1, 2), "A stale submission left a partial delivery.")
 
     def test_atomic_retry(self):
@@ -314,6 +349,7 @@ class SchedulingTests(SchedulingFixture, TransactionTestCase):
         ):
             submit()
         self.assertEqual(self.counts(), (0, 0, 0, 0), "Appointment survived a failed copy.")
+        self.assertFalse(models.ScheduledClass.objects.exists(), "A class survived a failed copy.")
         receipt, waiting = self.contended_commands(submit, submit)
         self.assertEqual(waiting.result(), receipt, "Waiter did not replay the committed delivery.")
         seal_release(**self.seal(previous=first.reference))

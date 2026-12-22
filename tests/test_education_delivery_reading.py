@@ -73,7 +73,7 @@ class TeachingListTests(TeachingListFixture, TransactionTestCase):
         peer, educator, offer = base.peer_offer(self)
         led = self.confirm(offer)
         tip = models.DeliveryReading.objects.get(delivery_id=led.delivery)
-        menu = self.confirm(base.menu_offer(self, led.release))
+        menu = base.menu_offer(self, led.release)
         item = TeachingReading(reads._publish(self.args).document_key, "REQUIRED", 1)
         with self.assertRaisesRegex(CourseRefused, "Only the appointed", msg="Office displaced appointment."):
             self.edit(tip, (item,))

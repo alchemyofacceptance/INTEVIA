@@ -6872,6 +6872,7 @@ class CurriculumCourse(models.Model):
 
 
 class CourseVersionDetail(models.Model):
+    estimated_duration_days = models.IntegerField(null=True, blank=True)
     delivery_mode = models.CharField(max_length=16, null=True, blank=True)
     version = models.OneToOneField(CourseVersion, on_delete=models.PROTECT, related_name="detail")
     placement = models.ForeignKey(CoursePlacement, on_delete=models.PROTECT, related_name="details")
@@ -7089,13 +7090,21 @@ class CourseReleaseItem(models.Model):
 
 
 class ScheduledCourse(models.Model):
+    starts_on = models.DateField(null=True, blank=True)
+    ends_on = models.DateField(null=True, blank=True)
+    seat_cap = models.IntegerField(null=True, blank=True)
+    class_zone = models.TextField(null=True, blank=True)
+    opens_on = models.DateField(null=True, blank=True)
+    available_until = models.DateField(null=True, blank=True)
+    calendar_zone = models.TextField(null=True, blank=True)
+    reviewed_input = models.JSONField(null=True, blank=True)
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
     enterer = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
     authority = models.TextField()
     occurred_at = models.DateTimeField()
     request = models.UUIDField()
-    fingerprint = models.CharField(max_length=64)
+    fingerprint = models.CharField(max_length=64, null=True, blank=True)
     composer = models.ForeignKey(
         "core.identity", on_delete=models.PROTECT, related_name="+", null=True, blank=True
     )
@@ -7113,6 +7122,8 @@ class ScheduledCourse(models.Model):
         default_permissions = ()
         constraints = [
             models.UniqueConstraint(fields=("actor", "request"), name="sc_d_retry"),
+            # SQL CHECK accepts UNKNOWN for a NULL digest and valid authority.
+            # Blank authority still gives FALSE, as does a malformed non-NULL digest.
             models.CheckConstraint(
                 condition=Q(authority__regex=r"\S", fingerprint__regex=r"^[0-9a-f]{64}$"), name="sc_d_proof"
             ),
@@ -7139,6 +7150,20 @@ class ScheduledCourse(models.Model):
         ]
 
 
+class ScheduledClass(models.Model):
+    delivery = models.ForeignKey(ScheduledCourse, on_delete=models.PROTECT, related_name="classes")
+    item = models.ForeignKey(CourseReleaseItem, on_delete=models.PROTECT, related_name="+")
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = (
+            models.UniqueConstraint(fields=("delivery", "item"), name="scheduled_class_item"),
+            models.CheckConstraint(condition=Q(ends_at__gt=models.F("starts_at")), name="scheduled_class_order"),
+        )
+
+
 class DeliveryEducator(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
@@ -7146,7 +7171,7 @@ class DeliveryEducator(models.Model):
     authority = models.TextField()
     occurred_at = models.DateTimeField()
     request = models.UUIDField()
-    fingerprint = models.CharField(max_length=64)
+    fingerprint = models.CharField(max_length=64, null=True, blank=True)
     composer = models.ForeignKey(
         "core.identity", on_delete=models.PROTECT, related_name="+", null=True, blank=True
     )
@@ -7158,11 +7183,47 @@ class DeliveryEducator(models.Model):
         default_permissions = ()
         constraints = [
             models.UniqueConstraint(fields=("actor", "request"), name="sc_a_retry"),
+            # SQL CHECK accepts UNKNOWN for a NULL digest and valid authority.
+            # Blank authority still gives FALSE, as does a malformed non-NULL digest.
             models.CheckConstraint(
                 condition=Q(authority__regex=r"\S", fingerprint__regex=r"^[0-9a-f]{64}$"), name="sc_a_proof"
             ),
             models.UniqueConstraint(fields=("delivery",), name="sc_one_educator"),
         ]
+
+
+class CourseTeachingInterest(models.Model):
+    class_zone = models.TextField(null=True, blank=True)
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    release = models.ForeignKey("core.courserelease", on_delete=models.PROTECT, related_name="+")
+    actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    membership = models.ForeignKey("core.organismmembership", on_delete=models.PROTECT, related_name="+")
+    participation = models.UUIDField()
+    grant = models.UUIDField()
+    offered_at = models.DateTimeField()
+    closed_at = models.DateTimeField(null=True, blank=True)
+    appointment = models.OneToOneField("core.deliveryeducator", on_delete=models.PROTECT, related_name="+",
+                                       null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = (
+            models.UniqueConstraint(fields=("release", "actor"), condition=Q(closed_at__isnull=True),
+                                    name="teaching_interest_open"),
+        )
+
+
+class CourseTeachingRequest(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    request = models.UUIDField()
+    interest = models.ForeignKey("core.courseteachinginterest", on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+        constraints = (
+            models.UniqueConstraint(fields=("actor", "request"), name="teaching_interest_request"),
+        )
 
 
 class DeliveryZone(models.Model):
@@ -7172,7 +7233,7 @@ class DeliveryZone(models.Model):
     authority = models.TextField()
     occurred_at = models.DateTimeField()
     request = models.UUIDField()
-    fingerprint = models.CharField(max_length=64)
+    fingerprint = models.CharField(max_length=64, null=True, blank=True)
     composer = models.ForeignKey(
         "core.identity", on_delete=models.PROTECT, related_name="+", null=True, blank=True
     )
@@ -7198,7 +7259,7 @@ class DeliveryReading(models.Model):
     authority = models.TextField()
     occurred_at = models.DateTimeField()
     request = models.UUIDField()
-    fingerprint = models.CharField(max_length=64)
+    fingerprint = models.CharField(max_length=64, null=True, blank=True)
     composer = models.ForeignKey(
         "core.identity", on_delete=models.PROTECT, related_name="+", null=True, blank=True
     )
@@ -7214,6 +7275,8 @@ class DeliveryReading(models.Model):
         default_permissions = ()
         constraints = [
             models.UniqueConstraint(fields=("actor", "request"), name="sc_r_retry"),
+            models.CheckConstraint(condition=Q(personal=True) | Q(fingerprint__isnull=False),
+                                   name="sc_shared_reading_proof"),
             models.CheckConstraint(
                 condition=Q(authority__regex=r"\S", fingerprint__regex=r"^[0-9a-f]{64}$"), name="sc_r_proof"
             ),
@@ -7258,13 +7321,24 @@ class DeliveryReadingItem(models.Model):
 
 
 class CourseEnrolment(models.Model):
+    # Null on pre-expansion acceptances. Do not infer a missing launch plan.
+    recorded_at = models.DateTimeField(null=True)
+    calendar_zone = models.TextField(null=True)
+    accepted_on = models.DateField(null=True)
+    planned_start = models.DateField(null=True)
+    scheduled_last = models.DateField(null=True)
+    duration_days = models.IntegerField(null=True)
+    original_expected = models.DateField(null=True)
+    multiplier = models.IntegerField(null=True)
+    policy_source = models.TextField(null=True)
+    outer_day = models.DateField(null=True)
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
     enterer = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
     authority = models.TextField()
     occurred_at = models.DateTimeField()
     request = models.UUIDField()
-    fingerprint = models.CharField(max_length=64)
+    fingerprint = models.CharField(max_length=64, null=True, blank=True)
     delivery = models.ForeignKey("core.scheduledcourse", on_delete=models.PROTECT, related_name="+")
     learner = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
     membership = models.ForeignKey("core.organismmembership", on_delete=models.PROTECT, related_name="+")
@@ -7293,13 +7367,14 @@ class CourseEnrolment(models.Model):
 
     class Meta:
         default_permissions = ()
+        indexes = [
+            models.Index(fields=["learner", "delivery"], name="sc_learner_run"),
+            models.Index(fields=["learner", "occurred_at"], name="sc_learner_time"),
+        ]
         constraints = [
             models.UniqueConstraint(fields=("actor", "request"), name="sc_e_retry"),
             models.CheckConstraint(
                 condition=Q(authority__regex=r"\S", fingerprint__regex=r"^[0-9a-f]{64}$"), name="sc_e_proof"
-            ),
-            models.UniqueConstraint(
-                fields=("delivery", "learner"), condition=Q(ended_at__isnull=True), name="sc_live"
             ),
             models.CheckConstraint(
                 condition=Q(
@@ -7360,3 +7435,90 @@ class CourseFeedback(models.Model):
 
     class Meta:
         default_permissions = ()
+
+
+class _TakingAct(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    taking = models.ForeignKey(CourseEnrolment, on_delete=models.PROTECT, related_name="+")
+    actor = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    membership = models.ForeignKey(OrganismMembership, on_delete=models.PROTECT, related_name="+")
+    request = models.UUIDField()
+    occurred_at = models.DateTimeField()
+    recorded_at = models.DateTimeField()
+    decision_on = models.DateField()
+    prior_phase = models.TextField()
+    prior_day = models.DateField()
+
+    class Meta:
+        abstract = True
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("actor", "request"), name="%(class)s_retry"),
+        ]
+
+
+class PersonalExtension(_TakingAct):
+    chosen_on = models.DateField()
+
+    class Meta(_TakingAct.Meta):
+        constraints = _TakingAct.Meta.constraints + [
+            models.UniqueConstraint(fields=("taking", "chosen_on"), name="personal_extension_day"),
+        ]
+
+
+class PersonalFinalDate(_TakingAct):
+    chosen_on = models.DateField()
+    earliest_on = models.DateField()
+    latest_on = models.DateField()
+    shortening_confirmed = models.BooleanField()
+
+    class Meta(_TakingAct.Meta):
+        constraints = _TakingAct.Meta.constraints + [
+            models.UniqueConstraint(fields=("taking",), name="personal_final_once"),
+        ]
+
+
+class PersonalFinish(_TakingAct):
+    class Meta(_TakingAct.Meta):
+        constraints = _TakingAct.Meta.constraints + [
+            models.UniqueConstraint(fields=("taking",), name="personal_finish_once"),
+        ]
+
+
+class CourseWithdrawal(_TakingAct):
+    cause = models.TextField()
+
+    class Meta(_TakingAct.Meta):
+        constraints = _TakingAct.Meta.constraints + [
+            models.UniqueConstraint(fields=("taking",), name="course_withdrawal_once"),
+            models.CheckConstraint(condition=Q(cause__in=("LEARNER", "DEPARTURE")), name="course_withdrawal_cause"),
+        ]
+
+
+class CourseDateObservation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    taking = models.ForeignKey(CourseEnrolment, on_delete=models.PROTECT, related_name="+")
+    endpoint = models.TextField()
+    effective_at = models.DateTimeField()
+    effective_on = models.DateField()
+    recorded_at = models.DateTimeField()
+    boundary = models.TextField()
+    calendar_zone = models.TextField()
+    release_reference = models.UUIDField()
+    definition_reference = models.TextField()
+    planned_on = models.DateField(null=True)
+    actual_on = models.DateField(null=True)
+    variance_days = models.IntegerField(null=True)
+    absent_reason = models.TextField(null=True)
+    cause = models.TextField()
+    withdrawn = models.BooleanField()
+    teaching_started = models.BooleanField()
+    move_count = models.IntegerField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("taking", "endpoint"), name="course_date_endpoint"),
+            models.CheckConstraint(condition=Q(endpoint__in=("START", "END")), name="course_date_kind"),
+            models.CheckConstraint(condition=Q(recorded_at__gte=models.F("effective_at")), name="course_date_order"),
+        ]

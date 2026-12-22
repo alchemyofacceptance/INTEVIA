@@ -1,5 +1,6 @@
 """Test who can be named as Educator and who may release a Course for the owning Circle."""
 from dataclasses import replace
+from datetime import date
 from uuid import uuid4
 
 from django.db import connection, transaction
@@ -24,7 +25,10 @@ class EducationAuthorityTests(TransactionTestCase):
     args = commands.SessionCommandTests.args
     proposal = commands.SessionCommandTests.proposal
     collection = commands.SessionCommandTests.collection
-    confirm = commands.SessionCommandTests.confirm
+    def confirm(self, args, preview):
+        return sessions.confirm_release(**args, confirmed=True, csrf_checked=True,
+                                        confirmation=preview.confirmation)
+
     leave = commands.SessionCommandTests.leave
     participant = checks.WorkingCopyTests.participant
 
@@ -140,7 +144,8 @@ class EducationAuthorityTests(TransactionTestCase):
                                       source=replace(source, delivery_mode=mode.SELF))
         for kind in ("", mode.LED, mode.SELF):
             draft = courses.append_definition(**change, expected=token, request=uuid4(),
-                                              source=replace(source, delivery_mode=kind, educator=None))
+                                              source=replace(source, delivery_mode=kind, educator=None,
+                                                             estimated_duration_days=12 if kind == mode.SELF else None))
             token = draft.version
             follow["definition"] = token
             if kind != mode.SELF:
@@ -148,7 +153,12 @@ class EducationAuthorityTests(TransactionTestCase):
                     sessions.prepare_release(**follow)
                 with self.assertRaises(CourseRefused, msg="Direct seal inferred missing delivery details."):
                     self.direct(peer, follow)
+        with self.assertRaises(CourseRefused, msg="Release inferred an opening date."):
+            sessions.prepare_release(**follow)
+        follow.update(opens_on=date(2027, 1, 1))
         second_preview = sessions.prepare_release(**follow)
+        with self.assertRaises(CourseRefused, msg="Confirmation changed the reviewed opening."):
+            self.confirm(dict(follow, opens_on=date(2027, 1, 2)), second_preview)
         second = self.confirm(follow, second_preview)
         two = models.CourseRelease.objects.get(reference=second.reference)
         self.assertEqual((two.actor.identity_id, two.delivery_grant, two.definition.detail.delivery_mode,

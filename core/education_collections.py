@@ -264,7 +264,8 @@ def prepare(p):
                 courses.definitions(p).filter(detail__isnull=False)]
     require(versions)
     p.context.update(ordered=ordered, composing=True)
-    values = p.form(dict(definition=f.choice("Course details", versions), reason=f.reason("Reason for release")), "Review release")
+    values = p.form(dict(definition=f.choice("Course details", versions), **f.availability_fields(),
+                         reason=f.reason("Reason for release")), "Review release")
     if values:
         args = dict(scope=p.scope, heads=bound, versions=selections, request=p.ref, **values)
         if p.action == "confirm":
@@ -283,6 +284,12 @@ def prepare(p):
         p.card(proposal.title, f"Version {proposal.definition_number}", detail=p.name + " · " + p.provider)
         courses.details(p, vars(proposal))
         p.card("How people learn", mode.LABELS[proposal.delivery_mode])
+        days, opening, last = proposal.offer_dates
+        if days is not None:
+            p.card("Estimated duration in days", str(days))
+        if opening:
+            p.card("Enrolment opens", opening, detail="Dates use UTC")
+            p.card("Available until", last or "No closing date")
         if proposal.educator:
             educator = dict(access.educator_names(p)).get(str(proposal.educator))
             require(educator, mode.CHOOSE)
@@ -305,7 +312,9 @@ def prepare(p):
             require(reading_card(p, i, doc, level, selected_titles.get(session), credit))
         p.card("Reason for release", proposal.reason if hasattr(proposal, "reason") else values["reason"])
         p.context.update(confirm=True, save="Create release")
-        return p.page(f"Review release {proposal.number}", "This keeps these versions together. It does not publish or schedule the course.")
+        summary = ("This keeps these versions together and sets the dates for self-led enrolment." if opening
+                   else "This keeps these versions together. It does not publish or schedule the course.")
+        return p.page(f"Review release {proposal.number}", summary)
     return p.page(f"Prepare release {p.latest.number + 1 if p.latest else 1}")
 
 

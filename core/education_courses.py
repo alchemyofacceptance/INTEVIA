@@ -359,6 +359,8 @@ def course(p):
     details(p, vars(record))
     detail = definitions(p).get(lineage_reference=record.version).detail
     p.card("How people learn", mode.LABELS.get(detail.delivery_mode, "To decide"))
+    if detail.estimated_duration_days is not None:
+        p.card("Estimated duration in days", str(detail.estimated_duration_days))
     p.card("Educator", record.educator or ("Member" if record.educator_chosen else "No educator chosen"))
     if p.latest:
         p.button(f"View release {p.latest.number}", p.url("release", release=p.latest.reference))
@@ -388,6 +390,7 @@ def write(p):
             detail = definitions(p).get(lineage_reference=prior.version).detail
             initial = dict(title=prior.title, description=prior.description, objectives=prior.objectives,
                            delivery_mode=detail.delivery_mode or "", audience=prior.audience,
+                           estimated_duration_days=detail.estimated_duration_days,
                            educator=str(detail.educator.identity_id) if detail.educator else "")
         expected = p.state.setdefault("expected", token)
     else:
@@ -424,6 +427,8 @@ def write(p):
         if p.action == "preview":
             details(p, values)
             p.card("How people learn", mode.LABELS.get(values["delivery_mode"], "To decide"))
+            if values["estimated_duration_days"] is not None:
+                p.card("Estimated duration in days", str(values["estimated_duration_days"]))
             p.card("Educator", dict(names).get(values["educator"], "No educator chosen"))
             return p.page("Course preview", "This is how your draft will look. Nothing has been saved.")
         if p.action == "save":
@@ -438,7 +443,7 @@ def write(p):
                 return p.page("Compare versions", reapply=True, save=None)
             source = cmd.Definition(values["title"], values["description"], values["objectives"],
                                     values["audience"], UUID(values["educator"]) if values["educator"] else None,
-                                    values["delivery_mode"])
+                                    values["delivery_mode"], values["estimated_duration_days"])
             args = dict(scope=p.scope, request=p.ref, reason=values["reason"], source=source, expected=expected)
             if edit:
                 receipt = cmd.append_definition(**args, course=p.key)

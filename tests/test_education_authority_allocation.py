@@ -20,11 +20,11 @@ from src.intevia.services.education_releases import revise_collection, seal_rele
 from src.intevia.services.education_sessions import record_session
 from tests import test_education_curriculum as curriculum
 from tests import test_education_session_commands as lesson
-from tests.test_education_scheduling import release_plan
+from tests.test_education_scheduling import dated, release_plan
 from tests import test_law_acts as law
 
 
-class EducationAuthorityTests(TransactionTestCase):
+class AllocationFixture:
     topic = clarity.CQClarityTests.topic
     contended_commands = clarity.CQClarityTests.contended_commands
     collection = lesson.SessionCommandTests.collection
@@ -65,42 +65,12 @@ class EducationAuthorityTests(TransactionTestCase):
 
     def run_offer(self, course):
         plan = scheduling.Schedule(course, "EDUCATOR_LED", "PINNED", self.actor.identity_id,
-                                   cohort_ref=uuid4().hex)
+                                   calendar=dated(self.placement), cohort_ref=uuid4().hex)
         return scheduling.prepare_schedule(scope=self.scope, plan=plan)
 
     def schedule(self, offer, request):
         return scheduling.schedule_course(scope=self.scope, offer=offer, request=request,
                                           confirmed=True, csrf_checked=True)
-
-    def test_p04(self):
-        """U8-AUTH-P04. Only one free delivery grant can win before the first Course exists."""
-        self.organisation("FREE")
-        voters = [self.actor, law.add_member(self.lo), law.add_member(self.lo)]
-        board = dict(credential=self.actor.credential, organism_uuid=self.lo.organism_id)
-        motions.configure(self, board, {"enabled": True})
-        presenter = voters[1]
-        self.other = replace(self.other, credential=presenter.credential, identity=presenter.identity_id,
-                             epoch=presenter.access_epoch)
-        left = authority.prepare_decision(self.scope, self.grant)
-        right = authority.prepare_decision(self.other, self.grant)
-        first_result = self.carry(board, voters, left, "Teach reading in the first Circle")
-        other_result = self.carry(board, voters, right, "Teach reading in the second Circle")
-        first, waiting = self.contended_commands(lambda: self.decide(self.scope, left, first_result),
-                                                  lambda: self.decide(self.other, right, other_result))
-        with self.assertRaises(CourseRefused, msg="The waiter used its stale view of free places."):
-            waiting.result()
-        state = authority.current(self.scope)
-        self.assertEqual((state["version"], list(state["grants"])), (1, [str(self.scope.circle)]),
-                         "The loser must leave no decision or grant.")
-        self.assertFalse(models.Curriculum.objects.filter(organisation=self.lo).exists(),
-                         "A grant must not create an empty curriculum.")
-        with self.assertRaisesRegex(CourseRefused, "one delivering Circle",
-                                    msg="A second free grant was admitted before first save."):
-            self.decide(self.other, authority.prepare_decision(self.other, self.grant), other_result)
-        head = self.draft()
-        stored = models.CurriculumVersion.objects.get(lineage_reference=head.revision)
-        self.assertEqual((stored.owner_id, stored.number, stored.course_count, first.version),
-                         (self.owner.pk, 1, 1, 1), "The first real revision must belong to the winner.")
 
     def two_heads(self, original, original_offer, original_key, second_decision):
         # The Beta grant on main has no end date. Exercise the two projections
@@ -184,74 +154,112 @@ class EducationAuthorityTests(TransactionTestCase):
             self.assertEqual(explicit.curriculum, kept.curriculum, "Explicit selection changed the owner.")
             self.assertEqual(flags(), expected, "Selection changed a storage flag or created a third anchor.")
 
-    def test_p05(self):
-        """U8-AUTH-P05. The actual mixed count and entitlement determine the consequence exactly once."""
-        for offering in ("FREE", "COMPLIMENTARY_BETA"):
-            self.organisation(offering)
-            self.decide(self.scope, authority.prepare_decision(self.scope, self.grant))
-            second = authority.prepare_decision(self.other, self.grant)
-            beta = offering == "COMPLIMENTARY_BETA"
-            self.assertEqual((bool(second.warning), bool(second.refusal)), (beta, not beta),
-                             "A second faculty must expose its tier consequence before a decision.")
-            if beta:
-                additional = self.decide(self.other, second)
-            args = self.compose()
-            first = self.first
-            prepared = sessions.prepare_release(**args)
-            self.assertEqual((prepared.places.used, prepared.places.proposed), (0, 1),
-                             "A draft must not consume a release place.")
-            saved = self.confirm(args, prepared)
-            self.assertEqual(self.confirm(args, prepared), saved, "The first release was charged twice.")
-            with self.assertRaises(CourseRefused, msg="A foreign owner could project another head."):
-                authority.preview_places(self.other, curriculum=first.curriculum,
-                                         course=first.course, action="EDUCATOR_LED")
-            offer = self.run_offer(first.course)
-            self.assertEqual(offer.places.proposed, 1, "The first led run shares the release place.")
-            key = uuid4()
-            receipt = self.schedule(offer, key)
-            self.assertEqual(self.schedule(offer, key), receipt, "A retry took another place.")
-            stale = self.run_offer(first.course)
+    def mixed_count(self, offering):
+        self.organisation(offering)
+        self.decide(self.scope, authority.prepare_decision(self.scope, self.grant))
+        second = authority.prepare_decision(self.other, self.grant)
+        beta = offering == "COMPLIMENTARY_BETA"
+        self.assertEqual((bool(second.warning), bool(second.refusal)), (beta, not beta),
+                         "A second faculty must expose its tier consequence before a decision.")
+        if beta:
+            self.decide(self.other, second)
+        args = self.compose()
+        first = self.first
+        prepared = sessions.prepare_release(**args)
+        self.assertEqual((prepared.places.used, prepared.places.proposed), (0, 1),
+                         "A draft must not consume a release place.")
+        saved = self.confirm(args, prepared)
+        self.assertEqual(self.confirm(args, prepared), saved, "The first release was charged twice.")
+        with self.assertRaises(CourseRefused, msg="A foreign owner could project another head."):
+            authority.preview_places(self.other, curriculum=first.curriculum,
+                                     course=first.course, action="EDUCATOR_LED")
+        offer = self.run_offer(first.course)
+        self.assertEqual(offer.places.proposed, 1, "The first led run shares the release place.")
+        key = uuid4()
+        receipt = self.schedule(offer, key)
+        self.assertEqual(self.schedule(offer, key), receipt, "A retry took another place.")
+        stale = self.run_offer(first.course)
+        self.schedule(stale, uuid4())
+        with self.assertRaises(CourseRefused, msg="A stale preview admitted a different count."):
             self.schedule(stale, uuid4())
-            with self.assertRaises(CourseRefused, msg="A stale preview admitted a different count."):
-                self.schedule(stale, uuid4())
-            self.schedule(self.run_offer(first.course), uuid4())
-            counted = authority.preview_places(self.scope, curriculum=first.curriculum,
-                                               course=first.course, action="RELEASE")
-            self.assertEqual((counted.used, counted.proposed), (3, 3),
-                             "A new version must not consume a place or reset the count.")
-            menu = scheduling.Schedule(first.course, "SELF_DELIVERED", "CURRENT_APPROVED")
-            content = (self.heads.collection, args["versions"][0].version)
-            self_led = release_plan(self, menu, *content, previous=saved.reference)
-            self.schedule(scheduling.prepare_schedule(scope=self.scope, plan=menu), uuid4())
-            release_plan(self, offer.plan, *content, previous=self_led.reference)
-            fourth = self.run_offer(first.course)
-            self.assertEqual((fourth.places.used, fourth.places.proposed, bool(fourth.places.warning),
-                              bool(fourth.places.refusal)), (3, 4, beta, not beta),
-                             "The fourth occurrence must cross the free limit.")
-            if not beta:
-                with self.assertRaisesRegex(CourseRefused, "three Course places",
-                                            msg="A fourth free run was written."):
-                    self.schedule(fourth, uuid4())
-            next_args = self.compose()
-            mixed = sessions.prepare_release(**next_args)
-            self.assertEqual((mixed.places.used, mixed.places.proposed, bool(mixed.places.warning)),
-                             (3, 4, beta), "A different Course must also count the earlier runs.")
-            if beta:
+        self.schedule(self.run_offer(first.course), uuid4())
+        counted = authority.preview_places(self.scope, curriculum=first.curriculum,
+                                           course=first.course, action="RELEASE")
+        self.assertEqual((counted.used, counted.proposed), (3, 3),
+                         "A new version must not consume a place or reset the count.")
+        menu = scheduling.Schedule(first.course, "SELF_DELIVERED", "CURRENT_APPROVED")
+        content = (self.heads.collection, args["versions"][0].version)
+        self_led = release_plan(self, menu, *content, previous=saved.reference)
+        self.assertIsNotNone(scheduling.current_availability(self.placement, self_led.reference),
+                             "Publishing a self-led version did not supply its menu.")
+        with self.assertRaises(CourseRefused, msg="Self-led launch offered an extra run."):
+            scheduling.prepare_schedule(scope=self.scope, plan=menu)
+        release_plan(self, offer.plan, *content, previous=self_led.reference)
+        self.assertIsNone(scheduling.current_availability(self.placement, self_led.reference),
+                          "A later release left the old self menu open.")
+        fourth = self.run_offer(first.course)
+        self.assertEqual((fourth.places.used, fourth.places.proposed, bool(fourth.places.warning),
+                          bool(fourth.places.refusal)), (3, 4, beta, not beta),
+                         "The fourth occurrence must cross the free limit.")
+        if not beta:
+            with self.assertRaisesRegex(CourseRefused, "three Course places",
+                                        msg="A fourth free run was written."):
+                self.schedule(fourth, uuid4())
+        next_args = self.compose()
+        mixed = sessions.prepare_release(**next_args)
+        self.assertEqual((mixed.places.used, mixed.places.proposed, bool(mixed.places.warning)),
+                         (3, 4, beta), "A different Course must also count the earlier runs.")
+        if beta:
+            self.confirm(next_args, mixed)
+            for number in (3, 4):
+                later = self.compose()
+                view = sessions.prepare_release(**later)
+                self.assertEqual(view.places.proposed, number + 2,
+                                 "Distinct Courses must count alongside the extra runs.")
+                self.assertTrue(view.places.warning, "A later Beta addition lost its warning.")
+                self.confirm(later, view)
+        else:
+            with self.assertRaises(CourseRefused, msg="A mixed fourth place was admitted for free."):
                 self.confirm(next_args, mixed)
-                for number in (3, 4):
-                    later = self.compose()
-                    view = sessions.prepare_release(**later)
-                    self.assertEqual(view.places.proposed, number + 2,
-                                     "Distinct Courses must count alongside the extra runs.")
-                    self.assertTrue(view.places.warning, "A later Beta addition lost its warning.")
-                    self.confirm(later, view)
-                self.two_heads(first, offer, key, additional.decision)
-            else:
-                with self.assertRaises(CourseRefused, msg="A mixed fourth place was admitted for free."):
-                    self.confirm(next_args, mixed)
-                with transaction.atomic(), self.assertRaises(CourseRefused, msg="The old head was accepted."):
-                    authority.confirm_places(self.scope, curriculum=first.curriculum, course=first.course,
-                                             action="EDUCATOR_LED", preview=fourth.places)
+            with transaction.atomic(), self.assertRaises(CourseRefused, msg="The old head was accepted."):
+                authority.confirm_places(self.scope, curriculum=first.curriculum, course=first.course,
+                                         action="EDUCATOR_LED", preview=fourth.places)
+
+
+class EducationAuthorityTests(AllocationFixture, TransactionTestCase):
+    def test_p04(self):
+        """U8-AUTH-P04. Only one free delivery grant can win before the first Course exists."""
+        self.organisation("FREE")
+        voters = [self.actor, law.add_member(self.lo), law.add_member(self.lo)]
+        board = dict(credential=self.actor.credential, organism_uuid=self.lo.organism_id)
+        motions.configure(self, board, {"enabled": True})
+        presenter = voters[1]
+        self.other = replace(self.other, credential=presenter.credential, identity=presenter.identity_id,
+                             epoch=presenter.access_epoch)
+        left = authority.prepare_decision(self.scope, self.grant)
+        right = authority.prepare_decision(self.other, self.grant)
+        first_result = self.carry(board, voters, left, "Teach reading in the first Circle")
+        other_result = self.carry(board, voters, right, "Teach reading in the second Circle")
+        first, waiting = self.contended_commands(lambda: self.decide(self.scope, left, first_result),
+                                                  lambda: self.decide(self.other, right, other_result))
+        with self.assertRaises(CourseRefused, msg="The waiter used its stale view of free places."):
+            waiting.result()
+        state = authority.current(self.scope)
+        self.assertEqual((state["version"], list(state["grants"])), (1, [str(self.scope.circle)]),
+                         "The loser must leave no decision or grant.")
+        self.assertFalse(models.Curriculum.objects.filter(organisation=self.lo).exists(),
+                         "A grant must not create an empty curriculum.")
+        with self.assertRaisesRegex(CourseRefused, "one delivering Circle",
+                                    msg="A second free grant was admitted before first save."):
+            self.decide(self.other, authority.prepare_decision(self.other, self.grant), other_result)
+        head = self.draft()
+        stored = models.CurriculumVersion.objects.get(lineage_reference=head.revision)
+        self.assertEqual((stored.owner_id, stored.number, stored.course_count, first.version),
+                         (self.owner.pk, 1, 1, 1), "The first real revision must belong to the winner.")
+
+    def test_p05(self):
+        """U8-AUTH-P05. The free tier counts a mixed list and refuses the fourth place."""
+        self.mixed_count("FREE")
         self.assertEqual(authority._consequence("FREE", "RELEASE", 4, 4), ("", ""),
                          "A revision that adds no place must remain available above the free limit.")
         self.assertEqual(authority._consequence("SUBSCRIBER", "RELEASE", 3, 4), ("", ""),

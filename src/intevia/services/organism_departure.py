@@ -205,6 +205,16 @@ class Departure:
         from src.intevia.services.organism_conditions import end_departing_relationships
 
         end_departing_relationships(self, transition)
+        if transition.resulting_state == "ENDED":
+            from src.intevia.services.education_personal_dates import CourseRefused, _withdraw_departing_places
+
+            try:
+                _withdraw_departing_places(self.member, transition, self.roles._alias)
+            except CourseRefused as error:
+                import logging
+                logging.getLogger(__name__).warning("Course withdrawal prevented departure. %s", error)
+                refuse("We could not check your Course places. Please try again.")
+
         from src.intevia.services.organism_coverage import Cause, record_coverage
         from src.intevia.services.organism_recovery import start
 

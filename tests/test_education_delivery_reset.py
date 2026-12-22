@@ -19,6 +19,10 @@ TABLES = (
     models.CourseEnrolment,
 )
 HEAD = "0163_scheduled_course_enrolment"
+TAKING_TABLES = (
+    models.PersonalExtension, models.PersonalFinalDate, models.PersonalFinish,
+    models.CourseWithdrawal, models.CourseDateObservation,
+)
 
 
 class DeliveryResetTests(TransactionTestCase):
@@ -26,7 +30,8 @@ class DeliveryResetTests(TransactionTestCase):
 
     def test_guardian_inventory(self):
         """U8-DB-07. Reset and isolation require each new enabled guardian from 0163 onward."""
-        tables = {model._meta.db_table for model in TABLES}
+        events = {model._meta.db_table for model in TAKING_TABLES}
+        tables = {model._meta.db_table for model in TABLES} | events
         required = {name: "sc_keep_history" for name in tables}
         self.assertEqual(
             {name: operations.S015_TRUNCATE_GUARDIANS.get(name) for name in tables},
@@ -36,10 +41,11 @@ class DeliveryResetTests(TransactionTestCase):
         self.assertEqual(
             set(connection.ops._qualified_guardians(sorted(tables))),
             set(required.items()),
-            msg="The live reset backend failed to qualify all six enabled guardians.",
+            msg="The live reset backend failed to qualify all eleven enabled guardians.",
         )
-        # Include the referencing table so PostgreSQL reaches the six guardians.
-        truncate_tables = tables | {models.CourseFeedback._meta.db_table}
+        # Include every referencing table so PostgreSQL reaches the eleven guardians.
+        truncate_tables = tables | {models.CourseFeedback._meta.db_table, models.CourseTeachingInterest._meta.db_table,
+                                     models.CourseTeachingRequest._meta.db_table, models.ScheduledClass._meta.db_table}
         with self.refused("sc_keep_history"), connection.cursor() as cur:
             cur.execute("TRUNCATE " + ", ".join(connection.ops.quote_name(t) for t in sorted(truncate_tables)))
         reference = state.capture()
@@ -85,7 +91,27 @@ class DeliveryResetTests(TransactionTestCase):
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[delivery],
                          state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[archive],
                          "Delivery mode must preserve the seed inventory.")
-        if live_head in (archive, delivery):
+        offers = "0166_course_offers"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[offers], state.REQUIRED_TRIGGER_COUNT[delivery] + 10,
+                         "The five barriers, four act guards and acceptance guard must be counted.")
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[offers],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[delivery],
+                         "Empty interest, request and class tables must preserve the seed inventory.")
+        self.assertEqual(reference["row_counts"][models.CourseTeachingInterest._meta.db_table], 0,
+                         "Teaching interest survived a reset.")
+        self.assertEqual(reference["row_counts"][models.CourseTeachingRequest._meta.db_table], 0,
+                         "Teaching request keys survived a reset.")
+        self.assertEqual(reference["row_counts"][models.ScheduledClass._meta.db_table], 0,
+                         "A scheduled class survived reset.")
+        places = "0167_course_places"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[places], state.REQUIRED_TRIGGER_COUNT[offers] + 3)
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[places],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[offers])
+        reading = "0168_reading_archive"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[reading], state.REQUIRED_TRIGGER_COUNT[places])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[reading],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[places])
+        if live_head in (archive, delivery, offers, places, reading):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -100,6 +126,10 @@ class DeliveryResetTests(TransactionTestCase):
                 ("core_courserelease", "education_release_reading_use"),
                 ("core_deliveryreadingitem", "education_reading_item_use"),
             }
+            if live_head in (places, reading):
+                additions.update({("core_scheduledcourse", "sc_booked_calendar"),
+                                  ("core_scheduledclass", "sc_booked_calendar"),
+                                  ("core_scheduledclass", "sc_keep_history")})
             self.assertTrue(
                 additions <= {(t, n) for t, n, enabled, *_ in actual if enabled == "O"},
                 "The archive, use and decision triggers must all be enabled.",
@@ -128,6 +158,6 @@ class DeliveryResetTests(TransactionTestCase):
             for sample in (keep, disabled):
                 self.assertIn(
                     f"REQ-G1 required guardian missing or disabled: {name}.sc_keep_history",
-                    failures(HEAD, sample),
+                    failures(offers if name in events else HEAD, sample),
                     msg="Isolation accepted a missing or disabled guardian on the new table.",
                 )

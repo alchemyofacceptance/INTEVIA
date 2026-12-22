@@ -9,7 +9,7 @@ from django.db import transaction
 
 from core import models
 from src.intevia.services import _draft_snapshot
-from .education_delivery_mode import choice
+from .education_delivery_mode import check_offer, choice, estimate
 from .education_grant import delivery, destination
 from src.intevia.services.clock import database_now
 from src.intevia.services._record_names import full_name_and_short_label
@@ -32,6 +32,7 @@ class Definition:
     audience: str = ""
     educator: UUID | None = None
     delivery_mode: str = ""
+    estimated_duration_days: int | None = None
 
 
 @dataclass(frozen=True)
@@ -59,13 +60,17 @@ def _intent(scope, request, action, **values):
         identity=scope.identity, epoch=scope.epoch, request=request, action=action, values=values))
 
 
-def _prior(actor, key, digest):
-    require(not models.CourseVersionDisposition.objects.filter(actor=actor, erasure_key=key).exists(),
-            "This request already records a deletion.")
+def _prior(actor, key, digest, *, operation):
+    check_offer(not models.CourseVersionDisposition.objects.filter(actor=actor, erasure_key=key).exists(),
+                "This request already records a deletion.", operation=operation)
+    return _curriculum_prior(actor, key, digest, operation=operation)
+
+
+def _curriculum_prior(actor, key, digest, *, operation):
     row = models.CurriculumVersion.objects.filter(actor=actor, idempotency_key=key).first()
     if row:
-        require(row.payload_fingerprint == digest and row.actor_access_epoch == actor.access_epoch,
-                "This request already records a different change.")
+        check_offer(row.payload_fingerprint == digest and row.actor_access_epoch == actor.access_epoch,
+                    "This request already records a different change.", operation=operation)
     return row
 
 
@@ -135,16 +140,30 @@ def _definition(scope, lo, actor, circle, revision, course, source, key, digest,
     return models.CourseVersion.objects.get(pk=receipt.course_version_pk)
 
 
-def _detail(placement, version, source, circle):
+def _definition_input(source, *, operation):
+    # The request digest survives erasure. Omit only an absent estimate so
+    # definitions saved before estimates existed still have the same digest.
+    values = asdict(source)
+    if estimate(source.estimated_duration_days, operation=operation) is None:
+        del values["estimated_duration_days"]
+    return values
+
+
+def _detail(placement, version, source, circle, *, operation):
     require(type(source.audience) is str)
     educator, _ = choice(placement.introduced_in.curriculum.organisation, circle,
                          source.delivery_mode, source.educator, database_now())
+    detail = {
+        "version": version.lineage_reference, "audience": source.audience, "educator": source.educator,
+        "delivery_mode": source.delivery_mode, "grammar": "simple Markdown 1", "evaluation": "Feedback",
+    }
+    days = estimate(source.estimated_duration_days, operation=operation)
+    if days is not None:
+        detail["estimated_duration_days"] = days
     models.CourseVersionDetail.objects.create(
         version=version, placement=placement, audience=source.audience, educator_id=educator,
-        delivery_mode=source.delivery_mode or None,
-        payload_fingerprint=_digest(dict(version=version.lineage_reference, audience=source.audience,
-            educator=source.educator, delivery_mode=source.delivery_mode,
-            grammar="simple Markdown 1", evaluation="Feedback")))
+        delivery_mode=source.delivery_mode or None, estimated_duration_days=days,
+        payload_fingerprint=_digest(detail))
 
 
 @transaction.atomic
@@ -152,9 +171,10 @@ def save_course(*, scope: Scope, request, course, source, reason, curriculum=Non
     require(type(course) is UUID and type(source) is Definition)
     lo, actor, circle = lock_scope(scope)
     proof = qualify("default", lo, actor, circle)
-    key, digest = _intent(scope, request, "save", grant=proof, course=course, source=asdict(source),
-                          reason=reason, curriculum=curriculum, expected=expected)
-    replay = _prior(actor, key, digest)
+    key, digest = _intent(scope, request, "save", grant=proof, course=course,
+                          source=_definition_input(source, operation="Course save"), reason=reason,
+                          curriculum=curriculum, expected=expected)
+    replay = _prior(actor, key, digest, operation="Course save")
     bound = delivery(lo, circle, database_now())
     if replay:
         bound.matches(replay.curriculum)
@@ -166,7 +186,8 @@ def save_course(*, scope: Scope, request, course, source, reason, curriculum=Non
         require(qualify("default", lo, actor, circle) == proof)
         return Receipt(replay.curriculum.curriculum_uuid, replay.lineage_reference, course, first.lineage_reference)
     require(not models.Course.objects.filter(course_id=course).exists(), "Choose a new Course identity.")
-    require(not models.CourseVersion.objects.filter(actor=actor, idempotency_key=key).exists())
+    check_offer(not models.CourseVersion.objects.filter(actor=actor, idempotency_key=key).exists(),
+                "This request already records a different Course change.", operation="Course save")
     if curriculum is None:
         require(expected is None)
         if bound.anchor is None:
@@ -191,7 +212,7 @@ def save_course(*, scope: Scope, request, course, source, reason, curriculum=Non
     version = _definition(scope, lo, actor, circle, row, course, source, key, digest)
     placement = models.CoursePlacement.objects.create(course=version.course, introduced_in=row)
     _place(row, entries + [placement])
-    _detail(placement, version, source, circle)
+    _detail(placement, version, source, circle, operation="Course save")
     require(qualify("default", lo, actor, circle) == proof)
     return Receipt(anchor.curriculum_uuid, row.lineage_reference, course, version.lineage_reference)
 
@@ -244,20 +265,22 @@ def append_definition(*, scope, request, course, source, expected, reason):
     root = models.Course.objects.select_for_update().get(pk=placement.course_id)
     current = _owned(anchor, circle)
     require(current.entries.filter(placement=placement).exists())
-    key, digest = _intent(scope, request, "append", grant=proof, course=course, source=asdict(source),
-                          reason=reason, expected=expected)
-    require(not _prior(actor, key, digest))
+    key, digest = _intent(scope, request, "append", grant=proof, course=course,
+                          source=_definition_input(source, operation="Course append"), reason=reason, expected=expected)
+    check_offer(not _prior(actor, key, digest, operation="Course append"),
+                "This request already records a curriculum change.", operation="Course append")
     prior = models.CourseVersion.objects.filter(actor=actor, idempotency_key=key).first()
     if prior:
         choice(lo, circle, source.delivery_mode, source.educator, database_now())
-        require(prior.course_id == root.pk and prior.actor_access_epoch == actor.access_epoch
-                and prior.authority_reference.endswith(":" + digest))
+        check_offer(prior.course_id == root.pk and prior.actor_access_epoch == actor.access_epoch
+                    and prior.authority_reference.endswith(":" + digest),
+                    "This request already records a different Course change.", operation="Course append")
         require(qualify("default", lo, actor, circle) == proof)
         return Receipt(anchor.curriculum_uuid, prior.authority_reference.rsplit(":", 2)[-2],
                        course, prior.lineage_reference)
     require(_tip(root) == expected, "The Course has changed.")
     version = _definition(scope, lo, actor, circle, current, course, source, key, digest, root.current_version, reason, expected)
-    _detail(placement, version, source, circle)
+    _detail(placement, version, source, circle, operation="Course append")
     require(qualify("default", lo, actor, circle) == proof)
     return Receipt(anchor.curriculum_uuid, current.lineage_reference, course, version.lineage_reference)
 
@@ -272,7 +295,7 @@ def change_order(*, scope, request, curriculum, expected, order, reason):
     require(all(type(k) is UUID for k in order))
     key, digest = _intent(scope, request, "order", grant=proof, curriculum=curriculum, expected=expected,
                           order=order, reason=reason)
-    replay = _prior(actor, key, digest)
+    replay = _prior(actor, key, digest, operation="Course order change")
     if replay:
         require(qualify("default", lo, actor, circle) == proof)
         return Receipt(curriculum, replay.lineage_reference)
@@ -336,7 +359,7 @@ def succeed(*, scope, request, curriculum, expected, new_circle, reason, vote=No
                           new_circle=new_circle, reason=reason, vote=asdict(vote) if vote else None)
     wording = succession_wording(lo.organism_id, curriculum, expected, old.circle_uuid, new_circle, reason, grant=grant)
     proof, decision = _decision(scope, lo, actor, vote, wording)
-    replay = _prior(actor, key, digest)
+    replay = _prior(actor, key, digest, operation="Curriculum transfer")
     if replay:
         require(destination(lo, successor, database_now(), replay=anchor) == grant)
         require(replay.succession_reference == decision and replay.owner_id == successor.pk)
@@ -389,7 +412,7 @@ def start_curriculum(*, scope, request, reason, name=None, description=None):
     proof = qualify("default", lo, actor, circle)
     name, description = _check_curriculum_text(name, description, reason)
     key, digest = _intent(scope, request, "start_curriculum", name=name, description=description, reason=reason)
-    replay = _prior(actor, key, digest)
+    replay = _prior(actor, key, digest, operation="Curriculum creation")
     if replay:
         anchor = _anchor(lo, replay.curriculum.curriculum_uuid)
         delivery(lo, circle, database_now()).matches(anchor)
@@ -412,7 +435,7 @@ def revise_curriculum(*, scope, request, curriculum, expected, reason, name=None
     require(type(expected) is str and expected)
     key, digest = _intent(scope, request, "revise_curriculum", grant=proof, curriculum=curriculum, expected=expected,
                           name=name, description=description, reason=reason)
-    row = _prior(actor, key, digest)
+    row = _prior(actor, key, digest, operation="Curriculum revision")
     if row is None:
         require(expected == current.lineage_reference, "The curriculum has changed.")
         require(not models.CourseVersion.objects.filter(actor=actor, idempotency_key=key).exists())

@@ -242,7 +242,7 @@ def _seal_authority(authority, context):
 @placed_write(ReleaseConflict)
 def seal_release(*, placement_id, definition_id, collection, versions, previous,
                  actor_id, enterer_id, authority, reason, request, clock, composer_id=None, alias="default",
-                 reviewed_places=None, reviewed_context=None):
+                 reviewed_places=None, reviewed_context=None, opens_on=None, available_until=None):
     previous = normal_uuid(previous, ReleaseConflict, optional=True)
     request = normal_uuid(request, ReleaseConflict)
     collection = normal_uuid(collection, ReleaseConflict)
@@ -252,7 +252,12 @@ def seal_release(*, placement_id, definition_id, collection, versions, previous,
     with transaction.atomic(using=alias):
         placement = _lock_course(alias, placement_id)
         from .education_circle_authority import head, require
-        from .education_delivery_mode import release_context
+        from .education_delivery_mode import (
+            SELF,
+            availability,
+            check_offer,
+            release_context,
+        )
 
         actor = models.Identity.objects.using(alias).get(pk=actor_id)
         detail = models.CourseVersionDetail.objects.using(alias).filter(
@@ -270,6 +275,7 @@ def seal_release(*, placement_id, definition_id, collection, versions, previous,
                 raise ReleaseConflict("Course version erased.")
             raise ReleaseConflict("Missing or inconsistent Course detail.")
         context = release_context(alias, placement, actor, detail)
+        availability(detail, opens_on, available_until)
         if reviewed_context is not None:
             require(context == reviewed_context, "Review the exact change again.")
         prior, fields = _begin(
@@ -278,6 +284,13 @@ def seal_release(*, placement_id, definition_id, collection, versions, previous,
             _seal_authority(authority, context), reason, request,
         )
         if prior:
+            if detail.delivery_mode == SELF:
+                prior_offer = models.ScheduledCourse.objects.using(alias).filter(
+                    starting_release__reference=prior.reference, actor=actor, request=request,
+                    delivery_mode=SELF, calendar_zone="UTC").first()
+                check_offer(prior_offer is not None and prior_offer.opens_on == opens_on
+                            and prior_offer.available_until == available_until,
+                            "The original availability is unknown or different. Review the release.")
             return prior
         # Rebuild the same count for a direct call. Never admit a warning
         # silently through storage. An exact prior receipt took no new place.
@@ -335,5 +348,13 @@ def seal_release(*, placement_id, definition_id, collection, versions, previous,
             items.append(models.CourseReleaseItem(release=release, position=position, session_id=save.session_id,
                                                   version=save, retention=pin))
         models.CourseReleaseItem.objects.using(alias).bulk_create(items)
+        if detail.delivery_mode == SELF:
+            # Bind this exact seal before commit. The later committed reader would reject it here.
+            models.ScheduledCourse.objects.using(alias).create(
+                actor=actor, enterer_id=enterer_id, composer_id=composer_id, authority=release.authority,
+                occurred_at=release.occurred_at, request=request, starting_release=release,
+                delivery_mode=SELF, release_policy="PINNED", release_setting="ALL_AT_ENROLMENT",
+                audience="ORGANISATION_MEMBERS", evaluation_purpose=detail.evaluation_purpose,
+                opens_on=opens_on, available_until=available_until, calendar_zone="UTC")
         require(release_context(alias, placement, actor, detail) == context, "Review the exact change again.")
         return _receipt(release)

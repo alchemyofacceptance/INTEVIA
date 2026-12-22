@@ -1,14 +1,15 @@
 """Witness the shared Library archive decision across releases, classes and enrolments."""
 
 from datetime import timedelta
-from time import sleep
 from types import SimpleNamespace
 from uuid import uuid4
 
 from core import models
 from django.db import IntegrityError, transaction
 from django.test import TransactionTestCase
+from intevia.test_postgresql_backend.clock import advance_to
 from src.intevia.services import education_scheduling as scheduling
+from src.intevia.services import education_taking_dates as dates
 from src.intevia.services.education_circle_authority import CourseRefused, Scope
 from src.intevia.services.education_releases import Reading, revise_collection
 from tests import s015_0021_support as support
@@ -16,7 +17,7 @@ from tests import test_cq_clarity as clarity
 from tests import test_education_delivery_data as delivery
 from tests import test_library_document_publication as publishing
 from tests import test_library_document_reads as reads
-from tests.test_education_document_archive import DocumentArchiveFixture, _LEARNER
+from tests.test_education_document_archive import DocumentArchiveFixture, _CLASS
 
 
 class DocumentArchiveTests(DocumentArchiveFixture, TransactionTestCase):
@@ -32,21 +33,18 @@ class DocumentArchiveTests(DocumentArchiveFixture, TransactionTestCase):
         self.retire()
 
     def test_enrolled_after_end(self):
-        """U8-ARC-09. An accepted class-only item stays protected beyond class end until withdrawal."""
-        end = support.database_now() + timedelta(seconds=5)
-        head = self.assign(ends_at=end)
+        """U8-ARC-09. At the exclusive end the class and its learner both release the document."""
+        head = self.assign()
         taking = self.accept(head)
-        # The enrolment trigger requires a real open class. Wait only to its Clock boundary.
-        for remaining in range(200, -1, -1):
-            if support.database_now() >= end:
-                break
-            if remaining:
-                sleep(0.05)
-        else:
-            self.fail("The database clock did not reach the class end within 201 checks.")
-        self.blocked(_LEARNER)
-        self.withdraw(taking)
-        self.retire()
+        self.blocked(_CLASS)
+        advance_to(head.delivery.ends_at)
+        self.assertEqual(dates.sc_taking_state(taking.pk, support.database_now()).status, "ENDED")
+        with self.assertRaisesRegex(CourseRefused, r"^This Course has ended\.$"):
+            delivery.withdraw(taking)
+        with self.refused("sc_date_stale"):
+            delivery.direct_withdraw(taking)
+        self.assertFalse(models.CourseWithdrawal.objects.filter(taking=taking).exists())
+        self.archive_and_review(taking)
 
     def test_deprecated_draft(self):
         """U8-ARC-10. A deprecated draft reading prevents sealing until it is removed."""
@@ -103,8 +101,9 @@ class DocumentArchiveTests(DocumentArchiveFixture, TransactionTestCase):
         accepted = propose((first,))
         self.assertEqual(accepted.predecessor, root.pk, "A valid class assignment must still succeed.")
 
-        self.release_with((Reading(good.document_key, "REQUIRED"),))
-        menu = self.schedule()
+        listed = revise_collection(**self.common(self.release.collection.reference),
+                                   readings=(Reading(good.document_key, "REQUIRED"),))
+        menu = delivery.self_menu(self, collection=listed.reference)
         with transaction.atomic():
             snapshot = self.revision_for(menu, personal=True)
             item = models.DeliveryReadingItem(
@@ -125,5 +124,8 @@ class DocumentArchiveTests(DocumentArchiveFixture, TransactionTestCase):
             )
             scheduling._check_editions(act, (), (valid,))
             valid.save(force_insert=True)
-            taking = self.accept(snapshot)
-        self.assertEqual(taking.reading_revision_id, snapshot.pk, "The valid learner snapshot must commit.")
+            transaction.set_rollback(True)
+        taking = self.accept(menu)
+        actual = models.DeliveryReadingItem.objects.get(revision=taking.reading_revision)
+        self.assertEqual((actual.document_id, actual.publication_number), (good.document_key, 1),
+                         "The valid learner snapshot must commit.")

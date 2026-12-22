@@ -25,11 +25,15 @@ def require(condition, message="Course unavailable."):
 
 
 @dataclass(frozen=True)
-class Scope:
+class LearnerScope:
     credential: object
     identity: UUID
     epoch: int
     organisation: UUID
+
+
+@dataclass(frozen=True)
+class Scope(LearnerScope):
     circle: UUID
 
 
@@ -92,6 +96,10 @@ def lock_organisation(scope, alias="default"):
     require(isinstance(scope, Scope) and type(scope.epoch) is int)
     require(getattr(scope.credential, "pk", None) is not None)
     require(all(type(k) is UUID for k in (scope.identity, scope.organisation, scope.circle)))
+    return _lock_host(scope, alias)
+
+
+def _lock_host(scope, alias):
     actor = _lock_actor(database_alias=alias, credential=scope.credential, unavailable=CourseRefused)
     require((actor.identity_id, actor.access_epoch) == (scope.identity, scope.epoch))
     # An unknown organisation is a refusal, not a lock error.
@@ -104,7 +112,39 @@ def lock_organisation(scope, alias="default"):
     return lo, actor
 
 
-def lock_scope(scope, alias="default", *, successor=None):
+def _check_learner(scope):
+    require(type(scope) is LearnerScope and type(scope.epoch) is int)
+    require(getattr(scope.credential, "pk", None) is not None)
+    require(type(scope.identity) is UUID and type(scope.organisation) is UUID)
+
+
+def personal_date_scope(scope, alias, *, writing):
+    _check_learner(scope)
+    if writing:
+        actor = _lock_actor(database_alias=alias, credential=scope.credential, unavailable=CourseRefused)
+        require((actor.identity_id, actor.access_epoch) == (scope.identity, scope.epoch))
+        # Protect standing against an organisation transition. No Education remit is exercised.
+        with connections[alias].cursor() as cursor:
+            cursor.execute("SELECT id FROM public.core_livingorganism WHERE organism_id=%s FOR SHARE",
+                           [scope.organisation])
+            require(cursor.fetchone())
+    else:
+        actor = models.Identity.objects.using(alias).filter(
+            credential=scope.credential, credential__is_active=True, access_state=models.Identity.AccessState.ACTIVE,
+            identity_id=scope.identity, access_epoch=scope.epoch).first()
+        require(actor)
+    lo = models.LivingOrganism.objects.using(alias).filter(organism_id=scope.organisation).first()
+    require(lo)
+    return lo, actor
+
+
+def lock_scope(scope, alias="default", *, successor=None, learner=False):
+    if learner:
+        require(successor is None)
+        # Admission may change shared capacity and policy use. Keep its registered lock.
+        _check_learner(scope)
+        lo, actor = _lock_host(scope, alias)
+        return lo, actor, None
     lo, actor = lock_organisation(scope, alias)
     keys = [scope.circle]
     if successor is not None:
