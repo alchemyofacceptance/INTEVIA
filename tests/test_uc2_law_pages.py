@@ -272,6 +272,7 @@ class LawMarkupTests(SimpleTestCase):
                     self.assertNotIn("Adoption route unavailable", facts, "The inherited version does not disclose the issuer’s route.")
 
     def test_organisation_home_has_one_divided_laws_row_below_circles(self):
+        """Laws follows Circles and stays above Settings and the final membership link."""
         from django.template.loader import render_to_string
         org = uuid4()
         home = reverse("organisation_home", args=[org])
@@ -282,7 +283,7 @@ class LawMarkupTests(SimpleTestCase):
             request.intevia_identity = SimpleNamespace(colour_mode=mode, display_name="Reader")
             page = Markup(render_to_string("core/organisation_home.html", {
                 "organisation": dict(organism_uuid=org, full_name="River Trust"), "circles": [], "show_settings": True}, request))
-            self.assertEqual([n["text"] for n in page.select("h2", classes=("record-heading",))], ["Circles", "Laws", "Settings"],
+            self.assertEqual([n["text"] for n in page.select("h2", classes=("record-heading",))], ["Circles", "Laws", "Settings", "Your membership"],
                              "An admitted home must put Laws after Circles and before Settings.")
             section, = page.select("section", **{"aria-labelledby": "laws-heading"})
             divided, = page.select("ul", within=section, classes=("circle-list",))

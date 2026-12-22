@@ -23,6 +23,7 @@ gateway versions and fixture_terms_permitted for fixture-terms checks.
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import asdict
 from datetime import datetime, timedelta
@@ -1311,6 +1312,9 @@ class ProductionApplicationAuthorityProvider:
             return self._refuse(request, S015AuthorityRefusalCode.DENIED)
 
         if episode and (role.code != "COORDINATOR" or proposer.pk != nominee.pk):
+            logging.getLogger(__name__).warning(
+                "Nomination refused. During recovery you can only nominate yourself as Coordinator."
+            )
             return self._refuse(request, S015AuthorityRefusalCode.DENIED)
         if role.code != "COORDINATOR":
             # New nominations use the family's current rule, while the target
@@ -1509,14 +1513,16 @@ class ProductionApplicationAuthorityProvider:
           else DENIED;
         - the holder's membership folding ACTIVE, and the assignment folding
           PROPOSED for ASSIGN or ACTIVE for END/REASSIGN, else DENIED;
-        - for ASSIGN, at least one eligible Coordinator, else
+        - for ASSIGN outside recovery, at least one eligible Coordinator, else
           C_COORDINATOR_RECOVERY_NOT_IMPLEMENTED;
         - the actor's membership in this LO, matching supplied locked heads
           and folding ACTIVE, else DENIED;
         - an effective Coordinator office for the actor, except for a holder
-          ending their own office, else E_NOT_EFFECTIVE_COORDINATOR;
+          ending their own office, a recovery volunteer or a named vacancy,
+          else E_NOT_EFFECTIVE_COORDINATOR;
         - voting off for a direct transition, except a holder's own END or a
-          verified named vacancy appointment, else C_ROUTE_IS_CQ.
+          verified named vacancy appointment or self-appointment in a live
+          Coordinator recovery episode, else C_ROUTE_IS_CQ.
 
         ASSIGN then checks consent using the proposal actor read from the
         state-event table. Consent rows must be effective by effective_at
@@ -1625,6 +1631,10 @@ class ProductionApplicationAuthorityProvider:
                             and nominee.identity_id == request.actor_pk
                             and proposal_in_episode(self.database_alias, episode, proposal, nominee, request.actor_pk))
         if episode and not (volunteering or departure or holder_resignation):
+            logging.getLogger(__name__).warning(
+                "Office change refused. Recovery requires a self-appointment from this episode, "
+                "a departure or a resignation."
+            )
             return self._refuse(request, S015AuthorityRefusalCode.DENIED)
         if event_action == "ASSIGN" and not volunteering and self._eligible_coordinator_count(organism, request) == 0:
             return self._refuse(
@@ -1676,14 +1686,13 @@ class ProductionApplicationAuthorityProvider:
             office = None
         # A holder may relinquish their own office. An authenticated departure END
         # has already been bound to the same member and its qualified parent.
-        if not holder_resignation and vacancy is None:
-            if volunteering:
-                from src.intevia.services.clock import database_now
-
-                now = database_now(self.database_alias)
-                if voting_enabled(self.database_alias, organism.pk, now, now):
-                    return self._refuse(request, S015AuthorityRefusalCode.C_ROUTE_IS_CQ)
+        # Recovery is a self-appointment only. The live window, vacant office,
+        # same member and proposal from this episode were checked above.
+        if not holder_resignation and vacancy is None and not volunteering:
             if voting_enabled(self.database_alias, organism.pk, request.effective_at, request.evaluated_at):
+                logging.getLogger(__name__).warning(
+                    "Office change refused. Members decide this action by vote (C_ROUTE_IS_CQ)."
+                )
                 return self._refuse(request, S015AuthorityRefusalCode.C_ROUTE_IS_CQ)
 
         facts: dict[str, object] = {

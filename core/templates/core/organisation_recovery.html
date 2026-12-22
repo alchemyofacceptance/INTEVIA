@@ -1,0 +1,61 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ title }} | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% if organisation %}
+  {% url 'organisation_home' organisation.organism_uuid as back_url %}
+  {% record_breadcrumb title "Home" home_url organisation.short_label back_url %}
+{% endif %}
+<h1 class="record-heading page-title">{{ title }}</h1>
+{% if error %}{% include 'core/components/notice.html' with kind='refusal' message=error only %}{% endif %}
+{% with name=organisation.full_name %}
+{% if holders %}
+  <p class="link-row"><a href="#office">See the office</a></p>
+  <section class="card" id="office" aria-labelledby="office-title">
+    <h2 id="office-title">Organisation Coordinator</h2>
+    {% for holder in holders %}<p>{{ holder }}</p>{% endfor %}
+  </section>
+{% elif reviewed %}
+<div class="card">
+  {% if dormant %}
+    <p>{{ name }} is dormant.</p>
+    <p>It has had no Organisation Coordinator since {{ since|date:"j F Y" }}.</p>
+  {% else %}
+    <p>{{ name }} has had no Organisation Coordinator since {{ since|date:"j F Y" }}.</p>
+  {% endif %}
+  <p>Votes on Policies and payments are paused, and the answers already given are kept.</p>
+  <p>No other office can be filled until someone takes this one.</p>
+  <p>Any active member can volunteer.</p>
+  {% if dormant %}
+    <p>A volunteer brings {{ name }} back into use at once.</p>
+    <p>If no one has volunteered by {{ deadline|date:"j F Y" }}, {{ name }} is closed.</p>
+    <p>Its record is kept.</p>
+  {% else %}
+    <p>If no one has volunteered by {{ deadline|date:"j F Y" }}, {{ name }} becomes dormant.</p>
+  {% endif %}
+  {% if command %}
+    <h2>If you volunteer</h2>
+    <p>You become {{ name }}'s Organisation Coordinator at once.</p>
+    <p>This is recorded under your name.</p>
+    <p>Paused votes are counted at once, on the answers already given.</p>
+    <p>Members who have not answered cannot answer after you volunteer.</p>
+    {% if confirmation %}<p>{{ confirmation }}</p>{% endif %}
+    {# The button is the form's own child, so the card footer's rule for a last row of buttons gives it 20px. #}
+    <form method="post" class="button-row">
+      {% csrf_token %}
+      <input type="hidden" name="command" value="{{ command }}">
+      {% include 'core/components/button.html' with type='submit' label='Volunteer as Organisation Coordinator' only %}
+    </form>
+  {% endif %}
+</div>
+{% endif %}
+{% if organisation %}
+  {% with label="Back to "|add:name %}
+  <p class="link-row">{% include 'core/components/button.html' with href=back_url variant='secondary' label=label only %}</p>
+  {% endwith %}
+{% else %}
+  <p class="link-row"><a href="{{ home_url }}">Home</a></p>
+{% endif %}
+{% endwith %}
+{% endblock %}

@@ -1,5 +1,4 @@
 """Count a paused ballot from the answers in, through a real office loss and restoration."""
-from unittest import skip
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -17,7 +16,7 @@ from tests.test_c500_policy_settlement import policy_trial, ready, settle
 from tests import test_sr_office_actions as offices
 from tests import cq_authority_support as boards, election_support, test_c1b_departure as departures, test_law_acts as law
 from tests import s015_0021_support as fixtures
-from src.intevia.services.organism_authority import S015Authority, S015AuthorityDenied
+from src.intevia.services.organism_authority import S015Authority
 from src.intevia.services.organism_application_authority import ProductionApplicationAuthorityProvider
 
 
@@ -88,30 +87,81 @@ class RecoveryBallotTests(TransactionTestCase):
         self.assertEqual(panel["ballot"]["recovery"], "PAUSED")
         self.assertEqual(cq.catch_up(credential=last["credential"]), "Nothing is due.")
 
-    def test_separate_offices_permit_pause_but_volunteer_cannot_be_appointed(self):
+    def test_separate_offices_allow_a_volunteer_to_restore_the_coordinator(self):
+        """With voting on, the active volunteer takes the office and restores the organisation."""
         _, scope, last, _, lo, role = self.paused_vote()
         vacancies = discussion._rows("SELECT act_uuid FROM public.core_cqact WHERE organism_id=%s AND operation='ELECT_VACANCY'", [lo.pk])
         self.assertEqual(vacancies, [])
         member = models.OrganismMembership.objects.get(living_organism=lo, identity__credential=last["credential"])
-        with self.assertRaises(S015AuthorityDenied) as denied:
-            restore(lo, role, member)
-        self.assertEqual(denied.exception.refusal_code.value, "C_ROUTE_IS_CQ")
+        result = restore(lo, role, member)
+        assigned = models.ContextualRoleAssignment.objects.get(assignment_uuid=result.assignment_uuid)
+        self.assertEqual((assigned.membership_id, assigned.role_definition_id, assigned.state),
+                         (member.pk, role.pk, "ACTIVE"))
+        self.assertEqual(models.LivingOrganismEvent.objects.filter(
+            living_organism=lo, action="K2_RESTORED").count(), 1)
+        state, = discussion._rows("SELECT public.c500_recovery_state(%s) AS head", [lo.pk])
+        self.assertEqual(state["head"], "OPEN")
         self.assertEqual(settle(scope), [])
         self.assertEqual(cq.board_topic_vote(**scope)["ballot"]["answered"], 2)
 
     def test_dual_role_departure_rolls_back_on_election_vacancy(self):
-        four, trustee = self.board_and_coordinator(dual_role=True)
-        lo = four[0]
-        with patch.object(boards, "ordinary", return_value=four):
-            ready(self, leave_founder_out=True)
-        with self.assertRaisesMessage(IntegrityError, "recovery episode cannot be replaced"):
-            lose_coordinator({"organism_uuid":lo.organism_id}, trustee)
-        self.assertFalse(models.LivingOrganismEvent.objects.filter(living_organism=lo, action="WITHOUT_COORDINATOR").exists())
-        member = models.OrganismMembership.objects.get(living_organism=lo, identity=trustee)
-        self.assertEqual(member.state, "ACTIVE")
+        """Both trustees leave and their vacancies wait. After a volunteer restores the office each call opens once."""
+        from django.test import override_settings
+        from django.urls import reverse
+        from tests.test_uc1_office_page import signed_in
 
-    @skip("FE-1 restoration awaits the Governor’s recovery ruling. With voting on, appointment is refused at C_ROUTE_IS_CQ.")
+        from src.intevia.services import elections
+
+        lo, scope, people, board = boards.ordinary(3, board=True)
+        activate_trustees(scope, board)
+        url = reverse("organisation_leave", args=[lo.organism_id])
+        for index, person in enumerate(people[:2]):
+            member = models.OrganismMembership.objects.get(living_organism=lo, identity=person)
+            place = models.CircleParticipation.objects.get(membership=member, circle=board)
+            with override_settings(ALLOWED_HOSTS=["testserver"]):
+                client = signed_in(person)
+                shown = client.get(url)
+                if index == 0:
+                    self.assertContains(shown, "only Organisation Coordinator")
+                    self.assertContains(shown, "Your place on the Board will be vacant.")
+                    self.assertContains(shown, "has an Organisation Coordinator again.")
+                    # A wording check only: with voting off no call can open, so none is promised.
+                    from core import organisation_leave
+                    with patch.object(organisation_leave, "_voting", return_value=False):
+                        quiet = client.get(url)
+                    self.assertContains(quiet, "Your place on the Board will be vacant.")
+                    self.assertNotContains(quiet, "The call to fill it opens")
+                else:
+                    self.assertNotContains(shown, "Your place on the Board will be vacant.")
+                result = client.post(url, {"command": shown.context["command"], "word": "LEAVE"})
+                self.assertRedirects(result, reverse("shell"), fetch_redirect_response=False)
+            member.refresh_from_db()
+            lo.refresh_from_db()
+            self.assertEqual(member.state, "ENDED")
+            self.assertFalse(models.ContextualRoleAssignment.objects.filter(membership=member, state="ACTIVE").exists())
+            self.assertTrue(models.CircleParticipationEnd.objects.filter(participation=place).exists())
+            self.assertEqual(lo.head_event.action, "WITHOUT_COORDINATOR")
+            self.assertEqual(models.LivingOrganismEvent.objects.filter(
+                living_organism=lo, action="WITHOUT_COORDINATOR").count(), 1)
+            self.assertTrue(discussion._rows("SELECT ending FROM public.elect_vacancy_sources "
+                                             "WHERE organism_id=%s AND ending=%s", [lo.pk, place.participation_uuid]))
+            self.assertFalse(elections.catch_up_vacancies(credential=people[-1].credential))
+            self.assertEqual(discussion._rows("SELECT ending FROM public.core_electvacancy WHERE organism_id=%s",
+                                              [lo.pk]), [])
+            self.assertEqual(discussion._rows("SELECT * FROM public.te_elect_vacancy_due("
+                                              "%s,public.intevia_clock_statement())", [lo.pk]), [])
+        # Once a volunteer restores the office, each held Board call opens, and opens once.
+        role = models.OrganismRoleDefinition.objects.get(
+            living_organism=lo, scope="LIVING_ORGANISM", code="COORDINATOR", active=True)
+        restore(lo, role, models.OrganismMembership.objects.get(living_organism=lo, identity=people[-1]))
+        calls = "SELECT ending FROM public.core_electvacancy WHERE organism_id=%s"
+        self.assertTrue(elections.catch_up_vacancies(credential=people[-1].credential))
+        self.assertEqual(len(discussion._rows(calls, [lo.pk])), 2)
+        self.assertFalse(elections.catch_up_vacancies(credential=people[-1].credential))
+        self.assertEqual(len(discussion._rows(calls, [lo.pk])), 2)
+
     def test_restoration_before_deadline_counts_the_two_saved_answers(self):
+        """Restoration closes answering and settles once with exactly the two saved answers."""
         signed, scope, last, member_signature, lo, role = self.paused_vote()
         member = models.OrganismMembership.objects.get(living_organism=lo,identity__credential=last["credential"])
         restore(lo, role, member)

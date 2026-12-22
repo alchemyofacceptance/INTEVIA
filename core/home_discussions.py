@@ -9,6 +9,7 @@ from django.db import transaction
 from django.urls import reverse
 
 from core import application_office
+from core.organisation_recovery import home_offers
 from core.paging import page_list
 from core.ui import TOPIC_TYPES, vote_status_line
 from src.intevia.services import cq, discussion, discussion_posts, member_navigation
@@ -171,7 +172,8 @@ def cards_or_none(credential):
 def home_cards(request):
     """Build the Waiting for you and Your discussions cards.
 
-    Read discussions and application work independently.
+    Read discussions, application work and Coordinator vacancies independently.
+    Show one separate card per admitted organisation in recovery.
     Set discussions_failed to True exactly when cards_or_none
     returns None. Set applications_failure to the message from
     waiting_for_you or None. Verified application rows can
@@ -188,6 +190,7 @@ def home_cards(request):
     """
     discussions = cards_or_none(request.user)
     applications, failure = application_office.waiting_for_you(request)
+    offers, recovery_failed = home_offers(request)
     groups = list(discussions["waiting"]) if discussions is not None else []
     if applications:
         groups.append({"stage": "APPLICATIONS", "label": "Applications to join",
@@ -206,4 +209,5 @@ def home_cards(request):
                          anchor="waiting-" + prefix, label=group["label"])
         waiting.append(dict(group, items=page["rows"], count=page["total"], paging=page))
     return {**(discussions or {}), "waiting": waiting, "waiting_empty": WAITING_EMPTY,
+            "recoveries": offers, "recovery_failed": recovery_failed,
             "discussions_failed": discussions is None, "applications_failure": failure}

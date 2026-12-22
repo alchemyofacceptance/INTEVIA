@@ -1,0 +1,53 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Leave {{ organisation.full_name|default:"this organisation" }} | INTEVIA{% endblock %}
+{% block content %}
+{% with name=organisation.full_name|default:"this organisation" %}
+{% with title="Leave "|add:name %}
+{% if organisation %}
+  {% url 'organisation_home' organisation.organism_uuid as back_url %}
+  {% url "shell" as home_url %}
+  {% record_breadcrumb title "Home" home_url organisation.short_label back_url %}
+{% endif %}
+<h1 class="record-heading page-title">{{ title }}</h1>
+{% if error %}{% include 'core/components/notice.html' with kind='refusal' message=error only %}{% endif %}
+{% if command %}
+<div class="card">
+  <p>You are about to leave {{ name }}. This is your own decision and takes effect at once.</p>
+  <h2>What will end</h2>
+  <ul class="list-disc ps-6 wrap-anywhere">
+    <li>Your membership of {{ name }}.</li>
+    {% if offices %}<li>Your office{{ offices|pluralize }}: {{ offices|join:", " }}.</li>{% endif %}
+    {% if circles %}<li>Your place{{ circles|pluralize }} in {{ circles|length }} Circle{{ circles|pluralize }}: {{ circles|join:", " }}.</li>{% endif %}
+    {% if courses %}<li>Your place{{ courses|pluralize }} on {{ courses|length }} Course{{ courses|pluralize }}: {{ courses|join:", " }}. {% if courses|length == 1 %}It{% else %}They{% endif %} will be recorded as withdrawn.</li>{% endif %}
+  </ul>
+  <h2>What stays on the record</h2>
+  <ul class="list-disc ps-6 wrap-anywhere">
+    <li>Everything you posted, every vote you cast and every office you held, with their dates. The record shows that you left and when.</li>
+    <li>
+      <p>The record keeps the Courses you took.</p>
+      <p>You cannot open them here after you leave.</p>
+    </li>
+  </ul>
+  <p>You do not need to leave your Circles first, and holding an office does not stop you.</p>
+  {% if warning %}{% include 'core/components/notice.html' with kind='warning' message=warning only %}{% endif %}
+  {% if board_warning %}{% include 'core/components/notice.html' with kind='warning' message=board_warning only %}{% endif %}
+  <form method="post" action="{% url 'organisation_leave' organisation.organism_uuid %}">
+    {% csrf_token %}
+    <input type="hidden" name="command" value="{{ command }}">
+    <div class="field">
+      <label for="leave-word">Type LEAVE to confirm</label>
+      <input id="leave-word" type="text" name="word" autocomplete="off" spellcheck="false" autocapitalize="characters">
+    </div>
+    <div class="button-row">
+      {% include 'core/components/button.html' with href=back_url variant='secondary' label='Cancel' only %}
+      {% include 'core/components/button.html' with variant='danger' type='submit' label=title only %}
+    </div>
+  </form>
+</div>
+{% else %}
+<p class="link-row"><a href="{% url 'shell' %}">Home</a></p>
+{% endif %}
+{% endwith %}
+{% endwith %}
+{% endblock %}

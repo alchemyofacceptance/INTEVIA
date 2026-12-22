@@ -146,8 +146,8 @@ class SettingsPageTests(TransactionTestCase):
         target = settings_url(owner.organism_id)
         with patch.object(pages.care_assistance, "read_organisation_assistance") as read:
             page = Markup(client.get(url).content.decode())
-            self.assertEqual([h["text"] for h in page.select("h2")][-2:], ["Laws", "Settings"],
-                             "Settings must follow Laws on the organisation home.")
+            self.assertEqual([h["text"] for h in page.select("h2")][-3:], ["Laws", "Settings", "Your membership"],
+                             "Settings must follow Laws, before the final membership section.")
             rows = page.select("ul", classes=("circle-list",))
             links = [a for row in rows for a in page.select("a", within=row, href=target)]
             self.assertEqual([n["text"] for a in links for n in page.select("strong", within=a)],

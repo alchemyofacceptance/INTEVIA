@@ -1,17 +1,26 @@
 """Organisation selection and member Circle pages."""
+import logging
+from datetime import timedelta
 from uuid import uuid4
 
 from django.contrib.auth.decorators import login_required
-from django.db import DatabaseError, InterfaceError, transaction
+from django.db import DatabaseError, InterfaceError, connection, transaction
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from core import application_entry, circle_join
+from core import application_entry, circle_join, models
 from core.cache import personal_response
+from core.organisation_recovery import coordinator as organisation_recovery, restored_notice, vacancy_notice
+from core.organisation_leave import leave as organisation_leave, office_name
 from core.organisation_assistance import failed_settings_read, settings_read_method_refusal
 from core.ui_views import landing_page
+from src.intevia.services import _record_names
 from src.intevia.services import care_assistance, circle_commands, circle_participation, member_navigation as navigation
+from src.intevia.services import organism_coverage as coverage
 from src.intevia.services.organism_membership_service import OrganismMembershipReader
+
+log = logging.getLogger(__name__)
 
 
 def _memberships(request):
@@ -82,6 +91,83 @@ def _excerpt(text):
     return prefix.rstrip() + "…"
 
 
+def _departure_notices(person, organisation, at):
+    """Use the admitted home read's organisation lock and time for both audiences."""
+    lo = models.LivingOrganism.objects.get(organism_id=organisation["organism_uuid"])
+    name = organisation["full_name"]
+    current = coverage.assess("default", lo, at, at)
+    if current.coordinator_vacancy:
+        return vacancy_notice(lo, name, at)
+    if not current.coordinators:
+        return {}
+    notices = restored_notice(lo, at)
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            SELECT public.disc_office(%s,NULL,%s,%s) IS NOT NULL AND EXISTS (
+                SELECT FROM public.core_organismmembership
+                WHERE living_organism_id=%s AND identity_id=%s AND id=ANY(%s))
+        """, [lo.pk, person.pk, at, lo.pk, person.pk, list(current.coordinators)])
+        if not cursor.fetchone()[0]:
+            return notices
+        # The organisation writer shares the command. Circle endings identify
+        # their membership event directly. Never resolve a severed identity.
+        cursor.execute("""
+            WITH departures AS (
+                SELECT e.*, m.identity_id FROM public.core_organismmembershiptransition e
+                JOIN public.core_organismmembership m ON m.id=e.membership_id
+                WHERE m.living_organism_id=%(lo)s AND e.actor_id=m.identity_id
+                  AND e.resulting_state='ENDED' AND e.effective_at<=%(at)s
+                  AND e.effective_at>%(start)s AND e.recorded_at<=%(at)s
+            ), ended AS (
+                SELECT d.id, r.code, a.circle_id, r.scope FROM departures d
+                JOIN public.core_contextualroleassignment a ON a.membership_id=d.membership_id
+                JOIN public.core_organismroledefinition r ON r.id=a.role_definition_id
+                JOIN public.core_contextualroleassignmentstateevent ev ON ev.assignment_id=a.id
+                  AND ev.action='END' AND ev.resulting_state='ENDED' AND ev.recorded_at<=%(at)s
+                  AND ((a.circle_id IS NULL AND ev.request_reference=d.request_reference
+                        AND ev.idempotency_key=d.idempotency_key AND ev.payload_fingerprint=d.payload_fingerprint)
+                       OR (a.circle_id IS NOT NULL AND ev.evidence_reference='lo-leave:'||d.event_uuid))
+                -- A closed Circle has no office to fill. A dormant Circle's office is still vacant.
+                WHERE a.circle_id IS NULL
+                   OR public.circle_effective_state(a.circle_id,%(at)s,%(at)s) IS DISTINCT FROM 'CLOSED'
+            ), held AS (
+                SELECT s.role_scope, s.role_code, a.circle_id
+                FROM public.c2_seat_facts(%(lo)s,%(at)s,%(at)s) s
+                JOIN public.core_contextualroleassignment a ON a.id=s.assignment_id
+            )
+            SELECT d.id, d.effective_at, n.display_name, x.code, x.circle_id
+              FROM departures d
+              LEFT JOIN public.core_identityresolution n ON n.identity_id=d.identity_id
+                AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered z
+                                WHERE z.identity_id=d.identity_id)
+              LEFT JOIN ended x ON x.id=d.id AND NOT EXISTS (
+                SELECT FROM held h WHERE h.role_scope=x.scope AND h.role_code=x.code
+                  AND h.circle_id IS NOT DISTINCT FROM x.circle_id)
+             ORDER BY d.recorded_at DESC, d.id DESC, x.code, x.circle_id
+        """, {"lo": lo.pk, "at": at, "start": at - timedelta(days=14)})
+        departures, circle_names = {}, {}
+        for key, effective, display, code, circle in cursor.fetchall():
+            person_name = (display or "").strip() or "A member"
+            stamp = timezone.localtime(effective)
+            sentence = f"{person_name} left {name} on {stamp.day} {stamp:%B %Y}."
+            _, offices = departures.setdefault(key, (sentence, []))
+            if code:
+                label = office_name(code, circle is not None)
+                if circle is not None:
+                    # Name the Circle as the leaving page does, so two Circles' vacancies stay two.
+                    if circle not in circle_names:
+                        row = models.Circle.objects.get(pk=circle)
+                        full, short = _record_names.full_name_and_short_label(owner_id=lo.pk, cut=at, circle=row)
+                        circle_names[circle] = short if row.kind == "GOVERNANCE" else full
+                    label += f" ({circle_names[circle]})"
+                offices.append(label)
+    notices["departures"] = [
+        line + (" Vacant: " + ", ".join(dict.fromkeys(labels)) + "." if labels else "")
+        for line, labels in departures.values()
+    ]
+    return notices
+
+
 def _member_page(request, org, circle=None):
     try:
         saved = circle_join.receipt(request, org, circle) if circle else None
@@ -97,6 +183,17 @@ def _member_page(request, org, circle=None):
                                                 include_discussion=circle is not None, include_settings_link=circle is None,
                                                 include_applications=circle is not None, include_people=circle is not None,
                                                 include_activity=circle is not None)
+            notices = {}
+            if circle is None and page.get("evaluated_at") is not None:
+                try:
+                    # A failed notice read must not take the home page down with it.
+                    with transaction.atomic():
+                        notices = _departure_notices(request.intevia_identity, page["organisation"],
+                                                     page["evaluated_at"])
+                except Exception as exc:
+                    # Driver errors can contain private parameters.
+                    log.error("Home notices unavailable. %s", type(exc).__name__)
+                    notices = {}
             selected = page.get("selected_circle")
             status = _status(request.user, org, selected) if selected else None
             applications = circle_join.present(request, org, circle, page.get("applications"), saved) if circle else {}
@@ -106,6 +203,7 @@ def _member_page(request, org, circle=None):
     owner = page["organisation"]
     context = {"organisation": owner, "library_org": org, "organisation_chips": _chips(request.user, memberships, owner)}
     if circle is None:
+        context.update(notices)
         context.update(application_entry_status=application_entry.access_status(request),
                        circles=page["circles"], show_settings=page.get("show_settings", False),
                        show_circle_birth=page.get("show_circle_birth", False))

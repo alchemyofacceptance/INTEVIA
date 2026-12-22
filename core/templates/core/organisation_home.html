@@ -3,6 +3,16 @@
 {% block title %}{{ organisation.full_name }} | INTEVIA{% endblock %}
 {% block content %}
 <h1 class="record-heading page-title">{{ organisation.full_name }}</h1>
+{% if coordinator_vacancy %}
+  {% url 'organisation_recovery' organisation.organism_uuid as recovery_url %}
+  {% include 'core/components/notice.html' with kind='warning' title=coordinator_vacancy message='Any active member can volunteer.' next_url=recovery_url next_label='See what you can do' only %}
+{% endif %}
+{% if restoration %}
+  {% include 'core/components/notice.html' with kind='info' message=restoration effect=confirmation only %}
+{% endif %}
+{% for departure in departures %}
+  {% include 'core/components/notice.html' with kind='info' message=departure only %}
+{% endfor %}
 <a href="{% url "education_org" organisation.organism_uuid %}">Courses</a>
 {% if work %}
 {% include "core/components/application_notices.html" with notice=work.notice only %}
@@ -45,4 +55,8 @@
 </section>
 {% endif %}
 {% include "core/components/application_entry.html" with application_entry_status=application_entry_status only %}
+<section class="record-section" aria-labelledby="membership-heading">
+  <h2 class="record-heading" id="membership-heading">Your membership</h2>
+  <p class="link-row"><a href="{% url 'organisation_leave' organisation.organism_uuid %}">Leave this organisation</a></p>
+</section>
 {% endblock %}

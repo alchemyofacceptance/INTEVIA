@@ -191,10 +191,13 @@ class Departure:
         decision reference, command, fingerprint and receipt time.
         Evidence is "membership-ending:" plus the transition UUID.
 
-        It uses the prepared head and recovery flag as given. Neither
-        membership state nor the number of remaining members is checked
-        here. Return None on success. SQL, lookup and helper errors
-        escape; the caller owns the transaction.
+        It uses the prepared head and recovery flag as given. The
+        number of remaining members is not checked here. Where the
+        transition's resulting state is ENDED, the member's Course
+        places in this organisation are withdrawn first; a Course
+        refusal refuses the departure. Return None on success. SQL,
+        lookup and helper errors escape; the caller owns the
+        transaction.
         """
         if self.reserved_offices:
             with connections[self.roles._alias].cursor() as cursor:
