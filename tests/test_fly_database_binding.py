@@ -209,14 +209,58 @@ class DatabaseBindingTests(SimpleTestCase):
             with self.subTest(key=key):
                 self.release_route(volume, key, value)
 
-    def release_route(self, selected, key=None, value=None):
+    def test_capture_before_closure_and_first_install(self):
+        """Capture without a known row. Separate command failures from bad answers before warning or closure."""
+        self.release_route(production(), initial=True)
+        for source in (production(r.LEGACY_PRODUCTION), db.target("test")):
+            self.release_route(source, legacy=True)
+            for outcome, message in (("failed", "Database read command failed"), ("host", "wrong website or direct connection"),
+                                     ("identity", "wrong database, role or server version"), ("json", "invalid JSON"),
+                                     ("count", "invalid migration count"), ("sha256", "invalid migration fingerprint")):
+                with self.subTest(stage=source.stage, outcome=outcome):
+                    self.release_route(source, legacy=True, unreadable=(outcome, message))
+
+    def test_recovery_configuration_refusal(self):
+        """Keep large interrupted receipts intact. Give one cause on missing, malformed or invalid configuration."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            env = dict(MPG_CLUSTER_ID=NEW, GITHUB_RUN_ID="90")
+            record = dict(stage="production", release_app=r.PROD, app=r.PROD, login="migrate_90",
+                          run="90", digest=IMAGE, phase="preparing", database_target=production().binding,
+                          creation_attempt=True, site="before", notes=["x"*8500])
+            for content in (None, "[", 'app="other"'):
+                (root/"release.json").write_text(json.dumps(record))
+                if content:
+                    (root/"fly.production.toml").write_text(content)
+                with patch.multiple(r, ENV=env, STAGE="production", RELEASE=r.PROD, RECORD=root/"release.json"), \
+                        patch.object(r, "Path", side_effect=lambda path: root/path), patch.object(r, "cleanup") as clean, \
+                        self.assertRaisesRegex(r.ReportedError, "Database configuration") as stop:
+                    r.recover()
+                clean.assert_not_called()
+                self.assertEqual(len(str(stop.exception).splitlines()), 1)
+                saved = json.loads((root/"release.json").read_bytes())
+                self.assertEqual(saved["notes"], record["notes"])
+                self.assertIn("Database configuration", saved["errors"][-1])
+            (root/"release.json").write_text(json.dumps(record))
+            (root/"fly.production.toml").write_text((ROOT/"fly.production.toml").read_text().replace(r.LEGACY_PRODUCTION, NEW))
+            with patch.multiple(r, ENV=env, STAGE="production", RELEASE=r.PROD, RECORD=root/"release.json"), \
+                    patch.object(r, "Path", side_effect=lambda path: root/path), \
+                    patch.object(r, "cleanup", side_effect=lambda item, save: item.update(cleanup_verified=True)):
+                r.recover()
+            saved = (root/"release.json").read_bytes()
+            self.assertGreater(len(saved), 8192)
+            self.assertTrue(json.loads(saved)["cleanup_verified"])
+            self.assertEqual(json.loads(saved)["notes"], record["notes"])
+
+    def release_route(self, selected, key=None, value=None, *, initial=False, legacy=False, unreadable=False):
         """Simulate external services while exercising the release runner and its evidence checks."""
         prod = selected.stage == "production"
         with ExitStack() as stack:
             use = stack.enter_context
             root = Path(use(tempfile.TemporaryDirectory()))
+            cluster = selected.cluster
             config = "fly.production.toml" if prod else "fly.toml"
-            text = (ROOT/config).read_text().replace(r.LEGACY_PRODUCTION, NEW)
+            text = (ROOT/config).read_text().replace(r.LEGACY_PRODUCTION, cluster)
             (root/config).write_text(text)
             (root/"image.json").write_text(json.dumps({"containerimage.digest": IMAGE}))
             sha = "e"*40
@@ -230,7 +274,7 @@ class DatabaseBindingTests(SimpleTestCase):
             if prod:
                 env.update(GITHUB_EVENT_NAME="workflow_dispatch", FLY_OPERATION=r.warning.PROMOTE, HG_ID="1",
                            GITHUB_TRIGGERING_ACTOR="example", EVERY_ROW="no", WARNING_SIGNING_KEY="fixture",
-                           MPG_CLUSTER_ID=NEW, MPG_USERS_TOKEN="fixture", MPG_BACKUP_TOKEN="fixture")
+                           MPG_CLUSTER_ID=cluster, MPG_USERS_TOKEN="fixture", MPG_BACKUP_TOKEN="fixture")
                 slot = dict(target=target, cutoff=target+300)
                 (root/"admission.json").write_text(json.dumps(slot))
                 use(patch.object(r.windows, "admission", return_value=slot))
@@ -239,6 +283,9 @@ class DatabaseBindingTests(SimpleTestCase):
                 proof = dict(digest=IMAGE, run="21", schema_head="head", previous_digest=IMAGE,
                              every_row="no", impact_declaration=sha+":no", window_confirmed=True,
                              smoke="passed", smoke_digest=IMAGE, smoke_schema="head")
+                if initial:
+                    env["PREVIOUS_PRODUCTION_DIGEST"] = "initial"
+                    proof.update(previous_digest="initial", smoke="no previous production")
                 use(patch.object(r, "verify_test", return_value=proof))
                 timer = Mock(slot=slot, phase=None)
                 timer.limit.side_effect = lambda end: end
@@ -259,17 +306,17 @@ class DatabaseBindingTests(SimpleTestCase):
             use(patch.object(r, "Path", side_effect=lambda path: root/path))
             use(patch.object(r, "check_addresses"))
             use(patch.object(r.time, "sleep"))
-            use(patch("builtins.print"))
+            output = use(patch("builtins.print"))
             use(patch.object(r.warning, "bounded", side_effect=lambda items, op, end: [op(items[0])]))
             use(patch.object(r.warning, "ready", return_value="head"))
             use(patch.object(r.warning, "pages"))
             site = dict(r.tomllib.loads(text)["env"], INTEVIA_MODE="live")
-            if prod:
+            if prod and not legacy:
                 site[db.APPROVAL] = selected.binding
             live = dict(id="site", instance_id="original", image_ref=dict(digest=IMAGE), state="started",
                         region="lhr", host_status="ok", checks=[dict(status="passing")], config=dict(env=site))
-            use(patch.object(r, "fleet", return_value=[live]))
-            use(patch.object(r.warning, "inventory", return_value=[live]))
+            use(patch.object(r, "fleet", return_value=[] if initial else [live]))
+            use(patch.object(r.warning, "inventory", side_effect=lambda *args: [] if initial and not modes else [live]))
             modes, sent, actions = [], [], []
             machine = {}
             names = {"intevia_web", "fly-user"} if prod else {"intevia_web"}
@@ -277,6 +324,8 @@ class DatabaseBindingTests(SimpleTestCase):
             def command(args, fly=False):
                 if "deploy" in args:
                     self.assertEqual(args[args.index("--image")+1], r.IMAGE+"@"+IMAGE)
+                    before = json.loads(r.RECORD.read_bytes())["predecessor"]
+                    self.assertEqual(before if initial else before["digest"], "initial" if initial else IMAGE)
                     site.update(args[i+1].split("=", 1) for i, item in enumerate(args) if item == "--env")
                     self.assertIn(db.APPROVAL+"="+selected.binding, args)
                     self.assertEqual(db.checked(site), selected)
@@ -291,7 +340,7 @@ class DatabaseBindingTests(SimpleTestCase):
             rows = [backup("old", -60)] if prod else []
 
             def api(url, token, method="GET", data=None, statuses=(), *, dated=False):
-                if prod and url == r.API+"/postgres/"+NEW+"/backups":
+                if prod and url == r.API+"/postgres/"+cluster+"/backups":
                     self.assertEqual(token, "MPG_BACKUP_TOKEN")
                     if method == "POST":
                         self.assertEqual(data, {"type": "full"})
@@ -337,6 +386,23 @@ class DatabaseBindingTests(SimpleTestCase):
                     names.remove("migrate_90")
 
             def cli(args, token, payload=None):
+                if args[0] == "ssh" and token == "FLY_API_TOKEN":
+                    self.assertFalse(modes or initial)
+                    self.assertEqual(args[5], "site")
+                    self.assertNotIn(b"fly_database", payload)
+                    self.assertIn(b"ORDER BY app,name,id", payload)
+                    if legacy:
+                        self.assertNotIn(db.APPROVAL, site)
+                    self.assertTrue(args[-1].endswith(" "+selected.host))
+                    answer = dict(host=selected.host, identity=True, count=201, sha256="d"*64)
+                    if unreadable:
+                        field = unreadable[0]
+                        if field == "failed":
+                            raise TimeoutError("wrong-private")
+                        if field == "json":
+                            return b"wrong-private"
+                        answer[field] = "wrong-private"
+                    return json.dumps(answer)
                 if args[0] == "ssh":
                     self.assertEqual(token, "RELEASE_TOKEN")
                     self.assertTrue(payload)
@@ -344,7 +410,7 @@ class DatabaseBindingTests(SimpleTestCase):
                     machine.update(state="stopped", events=[dict(type="exit", request=dict(exit_event=dict(exit_code=0)))])
                     return
                 self.assertTrue(prod)
-                self.assertEqual((args[:2], args[3], token), (["mpg", "users"], NEW, "MPG_USERS_TOKEN"))
+                self.assertEqual((args[:2], args[3], token), (["mpg", "users"], cluster, "MPG_USERS_TOKEN"))
                 role(args[2])
                 if args[2] == "list":
                     return json.dumps([dict(name=n) for n in names])
@@ -364,6 +430,16 @@ class DatabaseBindingTests(SimpleTestCase):
             use(patch.object(r, "command", side_effect=command))
             use(patch.object(r, "api", side_effect=api))
             use(patch.object(r, "cli", side_effect=cli))
+            if unreadable:
+                with self.assertRaisesRegex(r.ReportedError, unreadable[1]) as err:
+                    r.release(prod)
+                self.assertEqual(len(str(err.exception).splitlines()), 1)
+                self.assertFalse(modes or machine or sent)
+                self.assertEqual(json.loads(r.RECORD.read_bytes())["site"], "before")
+                self.assertNotIn("wrong-private", str(err.exception) + r.RECORD.read_text() + str(output.call_args_list))
+                if prod:
+                    r.warning.arm.assert_not_called()
+                return
             if key:
                 with self.assertRaisesRegex(SystemExit, key) as stop:
                     r.release(prod)
@@ -373,6 +449,11 @@ class DatabaseBindingTests(SimpleTestCase):
             else:
                 r.release(prod)
             proof = json.loads(r.RECORD.read_bytes())
+            if not initial:
+                self.assertEqual(proof["predecessor"], dict(digest=IMAGE, schema_head="head", target=selected.binding,
+                                 count=201, sha256="d"*64))
+                output.assert_any_call(f"Predecessor image={IMAGE} head=head database={selected.binding} "
+                                       f"migrations=201 sha256={'d'*64}", flush=True)
             self.assertEqual(proof["database_target"], selected.binding)
             self.assertNotIn("fixture-only", r.RECORD.read_text())
             self.assertNotIn("-private", r.RECORD.read_text())
@@ -389,11 +470,11 @@ class DatabaseBindingTests(SimpleTestCase):
             self.assertEqual(proof["migration_exit"], 0)
             if prod:
                 tunnel.assert_not_called()
-                self.assertEqual(proof["backup"]["cluster"], NEW)
+                self.assertEqual(proof["backup"]["cluster"], cluster)
                 self.assertTrue(proof["before_login"] and proof["before_send"])
                 self.assertEqual(set(actions), {"create", "rotate-password", "list", "delete"})
                 self.assertEqual(modes, ["closed", "check", "live"])
-                env.update(MPG_CLUSTER_ID=r.LEGACY_PRODUCTION, WARNING_SIGNING_KEY="fixture")
+                env.update(MPG_CLUSTER_ID=OTHER, WARNING_SIGNING_KEY="fixture")
                 with self.assertRaisesRegex(SystemExit, "approved cluster"):
                     r.release(True)
             else:

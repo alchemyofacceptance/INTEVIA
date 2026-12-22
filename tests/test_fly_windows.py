@@ -344,7 +344,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         promotion = workflow.split("  promote:", 1)[1]
         self.assertLess(promotion.index("GITHUB_TRIGGERING_ACTOR"), promotion.index("Admit the announced"))
         self.assertLess(promotion.index("Admit the announced"), promotion.index("uses: actions/checkout"))
-        self.assertEqual(workflow.count("retention-days: 30"), 2)
+        self.assertEqual(workflow.count("retention-days: 90"), 2)
         self.assertEqual(workflow.count("group: intevia-fly-release"), 3)
         self.assertIn("timeout-minutes: 180", promotion)
         self.assertNotIn("TEST_SNAPSHOT_TOKEN", promotion)
@@ -975,6 +975,8 @@ class TrialReleaseTests(SimpleTestCase):
                        GITHUB_STEP_SUMMARY=str(root/"summary"))
         env.update(dict.fromkeys(("FLY_API_TOKEN", "RELEASE_TOKEN", "TEST_DB_ADMIN",
                                   "TEST_PROXY_TOKEN", "TEST_SNAPSHOT_TOKEN"), marker))
+        use(patch.object(r, "cli", return_value=json.dumps(dict(host=r.db.PRIVATE, identity=True, count=201,
+                                                               sha256="a"*64))))
         path = root/"release.json"
         (root/"image.json").write_text(json.dumps({"containerimage.digest": IMAGE}), encoding="utf-8")
         use(patch.multiple(r, ENV=env, STAGE="test", RELEASE="intevia-alpha-release-test", RECORD=path))
@@ -1037,6 +1039,11 @@ class TrialReleaseTests(SimpleTestCase):
                 self.assertIs(record["notice_capability_verified"], False)
                 self.assertIsNone(record["armed_at"])
                 self.assertIsNone(record["notice_target"])
+                if previous == "initial":
+                    self.assertEqual(record["predecessor"], "initial")
+                else:
+                    self.assertEqual(record["predecessor"]["digest"], IMAGE)
+                    self.assertNotEqual(record["previous_digest"], record["predecessor"]["digest"])
 
     def test_one_flushed_utc_line_per_phase_and_measurable_record(self):
         """Each phase change prints one flushed UTC line and the record holds measurable phase times."""

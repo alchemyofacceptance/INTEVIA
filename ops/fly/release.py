@@ -827,6 +827,44 @@ def test_role(record, action, payload=None):
 LEGACY_PRODUCTION = "3x9jv028vzp06qp7"
 
 
+def check_blockers(record, *, check_branch=False):
+    if check_branch:
+        check_head()
+    need(not machines(), "Inspect the prior release Machine first.")
+    need(not any(n.startswith("migrate_") for n in accounts(record)), "Check leftover migration login.")
+
+
+def read_site(app, machine, selected, row=""):
+    try:
+        data = Path(__file__).with_name("way_back_read.py").read_bytes()
+        command = f"/usr/local/bin/python - {app} {selected.host} {row}".rstrip()
+        raw = cli(["ssh", "console", "--app", app, "--machine", machine, "--pty=false", "-C", command],
+                  "FLY_API_TOKEN", data)
+    except Exception:
+        raise SystemExit("Database read command failed. Check website SSH access, app settings and database password"
+                         + (", or the WAY_BACK_ROW table and field names." if row else ".")) from None
+    try:
+        answer = json.loads(raw)
+    except (ValueError, TypeError):
+        answer = None
+    need(isinstance(answer, dict), "Database read returned invalid JSON.")
+    need(answer.get("host") == selected.host, "Database read returned the wrong website or direct connection.")
+    need(answer.get("identity") is True, "Database read returned the wrong database, role or server version.")
+    count, digest = answer.get("count"), answer.get("sha256")
+    need(type(count) is int and count > 0, "Database read returned an invalid migration count.")
+    need(isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest), "Database read returned an invalid migration fingerprint.")
+    if row:
+        need(type(answer.get("matches")) is int and answer["matches"] == 1, "Database read did not match the known record exactly once.")
+    return dict(target=selected.binding, count=count, sha256=digest)
+
+
+def configuration(path):
+    try:
+        return tomllib.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        raise SystemExit("Database configuration file is missing or invalid.") from None
+
+
 def approved():
     if STAGE == "test":
         return db.target("test")
@@ -1189,7 +1227,7 @@ def remember(record, save, operation, error, *, note=False):
 
 def report(record):
     cause, detail = status_message(record)
-    if record.get("phase") == "checking addresses" or cause.startswith("Database "):
+    if record.get("phase") in ("checking addresses", "recording predecessor") or cause.startswith("Database "):
         raise ReportedError(cause) from None
     raise ReportedError(cause + "\n" + detail) from None
 
@@ -1498,10 +1536,7 @@ def release(production, *, rehearsal=False):
     need(ENV["GITHUB_REF"] == REF and ENV["GITHUB_RUN_ATTEMPT"] == "1", "Wrong branch or rerun.")
     app, config = (PROD, "fly.production.toml") if production else (TEST, "fly.toml")
     selected = approved()
-    try:
-        parsed = tomllib.loads(Path(config).read_text())
-    except (OSError, ValueError):
-        raise SystemExit("Database configuration file is missing or invalid.") from None
+    parsed = configuration(config)
     reviewed(parsed, selected)
     domain = "alpha.openintevia.app" if production else "alpha.openintevia.dev"
     need(parsed["env"]["ALLOWED_HOSTS"] == domain + "," + app + ".fly.dev"
@@ -1617,20 +1652,31 @@ def release(production, *, rehearsal=False):
             serving_target(predecessor, selected, legacy=True)
         record["login"] = "migrate_" + record["run"]
 
-        def check_blockers():
-            need(not machines(), "Inspect the prior release Machine first.")
-            need(not any(n.startswith("migrate_") for n in accounts(record)),
-                 "Check leftover migration login.")
-
         timing = Timing(record) if production else None
         closing = record["previous_digest"] if production and record["previous_digest"] != "initial" else record["digest"]
-        check_blockers()
+        check_blockers(record)
         save("release logins checked")
+        if not rehearsal:
+            save("recording predecessor")
         if predecessor:
             prior_digest = predecessor["image_ref"]["digest"]
             prior_head, prior_generation = healthy(app, prior_digest, "live")
             if rehearsal:
                 need(prior_head == test["schema_head"], "Test schema changed.")
+        if not rehearsal:
+            if not predecessor:
+                record["predecessor"] = "initial"
+            else:
+                need(prior_generation == (predecessor["id"], predecessor["instance_id"])
+                     and re.fullmatch(DIGEST, prior_digest) and re.fullmatch(HEAD, prior_head),
+                     "Database predecessor changed before capture. Site remains open.")
+                note = read_site(app, prior_generation[0], selected)
+                record["predecessor"] = dict(note, digest=prior_digest, schema_head=prior_head)
+                print(f"Predecessor image={prior_digest} head={prior_head} database={selected.binding} "
+                      f"migrations={note['count']} sha256={note['sha256']}", flush=True)
+            save(record["phase"])
+            need(not record.get("record_failed") and RECORD.stat().st_size < 8192,
+                 "Database predecessor could not be saved. Site remains open.")
         operator = None
         if warned:
             if production:
@@ -1673,7 +1719,7 @@ def release(production, *, rehearsal=False):
         def close_site(deadline=float("inf"), fresh=None):
             if warned:
                 authorise()
-            check_blockers()
+            check_blockers(record)
             if rehearsal:
                 check_head()
             if warned:
@@ -1705,7 +1751,7 @@ def release(production, *, rehearsal=False):
                 warning.save(operator.owner, operator.boot, "closed")
             save("website closed and worker stopped")
             if warned:
-                check_blockers()
+                check_blockers(record)
 
         if rehearsal:
             save("final warning check")
@@ -1838,7 +1884,13 @@ def recover():
              and re.fullmatch(DIGEST, record["digest"]), "Inspect the release manually.")
         selected = bound(record)
         config = "fly.production.toml" if STAGE == "production" else "fly.toml"
-        reviewed(tomllib.loads(Path(config).read_text()), selected)
+        try:
+            parsed = configuration(config)
+            need(parsed.get("app") == (PROD if STAGE == "production" else TEST), "Database configuration names the wrong app.")
+            reviewed(parsed, selected)
+        except SystemExit as error:
+            remember(record, save, "recovery", error)
+            raise ReportedError(str(error) + " Cleanup stopped. Inspect the release login and Machine.") from None
         try:
             cleanup(record, save)
         finally:

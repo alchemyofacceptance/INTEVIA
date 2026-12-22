@@ -1,0 +1,77 @@
+name: Way back
+run-name: Way back ${{ inputs.stage }} · ${{ inputs.action }} · ${{ github.sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      stage: {type: choice, options: [choose, test, production], required: true}
+      action: {description: 'I authorise this interruption or opening', type: choice, options: [choose, hold-code, hold-data, open-code, open-data], required: true}
+      release_run: {type: string, required: true}
+      hold_run: {type: string}
+permissions: {contents: read, actions: read}
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    concurrency: {group: intevia-fly-release, cancel-in-progress: false}
+    environment: ${{ inputs.stage == 'production' && 'fly-production' || 'fly-test-warning' }}
+    env:
+      FLY_OPERATION: ${{ inputs.stage == 'production' && 'promote-production' || 'rehearse-test-warning' }}
+      HG_ID: ${{ vars.HG_ID }}
+      REQUEST: ${{ toJSON(inputs) }}
+      RELEASE_KIND: code
+      EVERY_ROW: 'no'
+      WINDOW_CONFIRMED: ${{ inputs.action != 'choose' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          [[ "$GITHUB_REF" == refs/heads/fly-trial && "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_ACTOR_ID" == "$HG_ID" && "$GITHUB_ACTOR" == "$GITHUB_TRIGGERING_ACTOR" ]] || { echo "Use a fresh Governor dispatch on fly-trial."; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - run: python3 -I ops/fly/way_back.py validate
+      - id: release
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with: {github-token: "${{ github.token }}", run-id: "${{ inputs.release_run }}", name: "fly-${{ inputs.stage }}-${{ inputs.release_run }}", path: "${{ runner.temp }}/release"}
+      - id: hold
+        if: startsWith(inputs.action, 'open-')
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with: {github-token: "${{ github.token }}", run-id: "${{ inputs.hold_run }}", name: "way-back-${{ inputs.hold_run }}", path: "${{ runner.temp }}/hold"}
+      - run: python3 -I ops/fly/release.py install
+        env: {FLYCTL_SHA256: "${{ vars.FLYCTL_SHA256 }}"}
+      - if: inputs.stage == 'test'
+        run: |
+          python3 -I -m venv "$RUNNER_TEMP/warning-db"
+          "$RUNNER_TEMP/warning-db/bin/python" -I -m pip install --only-binary=:all: --require-hashes -r requirements-postgresql.txt
+      - env:
+          FLY_NO_UPDATE_CHECK: '1'
+          T2_ISOLATION_PROVED: ${{ vars.T2_ISOLATION_PROVED }}
+          WARNING_PLAN: ${{ vars.WARNING_PLAN }}
+          WAY_BACK_ROW: ${{ inputs.stage == 'production' && endsWith(inputs.action, '-data') && vars.WAY_BACK_ROW || '' }}
+          MPG_CLUSTER_ID: ${{ inputs.stage == 'production' && vars.MPG_CLUSTER_ID || '' }}
+          MPG_USERS_TOKEN: ${{ inputs.stage == 'production' && secrets.MPG_USERS_TOKEN || '' }}
+          TEST_PROXY_TOKEN: ${{ inputs.stage == 'test' && secrets.TEST_PROXY_TOKEN || '' }}
+          TEST_DB_ADMIN: ${{ inputs.stage == 'test' && secrets.TEST_DB_ADMIN || '' }}
+          WARNING_SIGNING_KEY: ${{ secrets[inputs.stage == 'production' && 'WARNING_SIGNING_KEY' || 'TEST_WARNING_SIGNING_KEY'] }}
+          FLY_API_TOKEN: ${{ secrets[inputs.stage == 'production' && 'PRODUCTION_FLY_API_TOKEN' || 'TEST_FLY_API_TOKEN'] }}
+          RELEASE_TOKEN: ${{ secrets[inputs.stage == 'production' && 'PRODUCTION_RELEASE_TOKEN' || 'TEST_RELEASE_TOKEN'] }}
+        run: |
+          export HOME="$RUNNER_TEMP/fly-home" DOCKER_CONFIG="$RUNNER_TEMP/fly-home/.docker"
+          mkdir -p -m 700 "$DOCKER_CONFIG"
+          trap 'rm -f "$DOCKER_CONFIG/config.json"' EXIT
+          python3 -I ops/fly/way_back.py run
+      - name: Withdraw a warning left by a failed or cancelled hold
+        if: failure() || cancelled()
+        timeout-minutes: 2
+        env:
+          WARNING_SIGNING_KEY: ${{ secrets[inputs.stage == 'production' && 'WARNING_SIGNING_KEY' || 'TEST_WARNING_SIGNING_KEY'] }}
+        run: test ! -f "$RUNNER_TEMP/notice.json" || python3 -I ops/fly/warning.py cleanup
+      - if: failure()
+        run: |
+          if [[ "${{ steps.release.outcome }}" == failure || "${{ steps.hold.outcome }}" == failure ]]; then echo "Release or hold record expired or unavailable. Retention is 90 days."; fi
+          test -s "$RUNNER_TEMP/failed.json" || printf '{"run":"%s","result":"failed","phase":"workflow"}\n' "$GITHUB_RUN_ID" > "$RUNNER_TEMP/failed.json"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ job.status == 'success' && 'way-back' || 'way-back-failed' }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/${{ job.status == 'success' && 'way-back' || 'failed' }}.json
+          if-no-files-found: error
+          retention-days: 90

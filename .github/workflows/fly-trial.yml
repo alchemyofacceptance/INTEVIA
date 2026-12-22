@@ -113,7 +113,7 @@ jobs:
           name: fly-test-${{ github.run_id }}
           path: ${{ runner.temp }}/release.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
 
   rehearse:
     name: Rehearse test warning
@@ -511,4 +511,4 @@ jobs:
           name: fly-production-${{ github.run_id }}
           path: ${{ runner.temp }}/release.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
