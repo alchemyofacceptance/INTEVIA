@@ -1,4 +1,4 @@
-"""Supervise the two trial website processes."""
+"""Supervise the trial website process."""
 
 
 import os
@@ -26,7 +26,7 @@ def maintenance():
     serve(page, host="0.0.0.0", port=8080, threads=2)
 
 
-def web(schema_fd=None):
+def web():
     from intevia.wsgi import application
     from django.db import connection
     from django.db.migrations.executor import MigrationExecutor
@@ -39,16 +39,11 @@ def web(schema_fd=None):
         raise SystemExit("Pending schema changes. Check the release step.")
     os.environ["T1_SCHEMA"] = ",".join(name for app, name in leaves if app == "core")
     connection.close()
-    if schema_fd is not None:
-        # Only the live web child can release the worker after its schema check.
-        os.write(schema_fd, b"1")
-        os.close(schema_fd)
     serve(application, host="0.0.0.0", port=8080, threads=4, expose_tracebacks=False)
 
 
 def supervise():
     stopping = False
-    children = {}
 
     def stop(signum, frame):
         nonlocal stopping
@@ -56,49 +51,21 @@ def supervise():
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, stop)
-    due = 0
-    reader, writer = os.pipe()
-    os.set_blocking(reader, False)
-    schema_ok = False
+    # The website and nothing beside it. It checks its own schema before it serves.
+    child = subprocess.Popen([PYTHON, "-m", "intevia.fly_process", "web"], env=dict(os.environ))
     try:
-        try:
-            children["web"] = subprocess.Popen(
-                [PYTHON, "-m", "intevia.fly_process", "web"],
-                env=dict(os.environ, T1_SCHEMA_FD=str(writer)), pass_fds=(writer,))
-        finally:
-            os.close(writer)
         while not stopping:
-            if children["web"].poll() is not None:
+            if child.poll() is not None:
                 raise SystemExit("The web process stopped.")
-            if not schema_ok:
-                try:
-                    schema_ok = os.read(reader, 1) == b"1"
-                except BlockingIOError:
-                    time.sleep(0.5)
-                    continue
-                if not schema_ok:
-                    raise SystemExit("Web schema check did not complete.")
-            worker = children.get("worker")
-            if worker and worker.poll() is not None:
-                if worker.returncode:
-                    raise SystemExit("The outbox process failed.")
-                del children["worker"]
-                due = time.monotonic() + 15
-            if "worker" not in children and time.monotonic() >= due:
-                children["worker"] = subprocess.Popen(
-                    [PYTHON, "manage.py", "email_outbox", "work", "--limit", "100"])
             time.sleep(0.5)
     finally:
-        os.close(reader)
-        for child in children.values():
-            if child.poll() is None:
-                child.terminate()
-        for child in children.values():
-            try:
-                child.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+        if child.poll() is None:
+            child.terminate()
+        try:
+            child.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
 
 
 if __name__ == "__main__":
@@ -108,7 +75,7 @@ if __name__ == "__main__":
     if mode == "start":
         phase = os.environ.get("INTEVIA_MODE")
         if phase in ("check", "live"):
-            # Surface the settings refusal once before the supervisor starts either child.
+            # Surface the settings refusal once before the supervisor starts the website.
             from django.core.exceptions import ImproperlyConfigured
             try:
                 from intevia import fly_settings  # noqa: F401
@@ -127,7 +94,6 @@ if __name__ == "__main__":
     elif mode == "supervise":
         supervise()
     elif mode == "web":
-        fd = os.environ.pop("T1_SCHEMA_FD", None)
-        web(int(fd) if fd is not None else None)
+        web()
     else:
         raise SystemExit("Unknown Fly process.")

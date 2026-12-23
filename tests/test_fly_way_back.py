@@ -166,7 +166,7 @@ class WayBackTests(SimpleTestCase):
         if mode == "live" and self.lose:
             raise TimeoutError("private response")
 
-    def ssh(self, args, token, payload):
+    def ssh(self, args, token, payload, timeout=None):
         self.assertEqual(args[:6], ["ssh", "console", "--app", self.app, "--machine", "abc123"])
         self.assertEqual(token, "FLY_API_TOKEN")
         for guard in (b"REPEATABLE READ, READ ONLY", b'os.environ["FLY_APP_NAME"] != app', b"info.host != host",

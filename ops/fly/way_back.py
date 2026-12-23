@@ -231,7 +231,7 @@ def main():
         cause = str(error) if isinstance(error, SystemExit) else type(error).__name__ + " during " + record.get("phase", "validation")
         state = record["site"]
         if state in ("opening", "reopened"):
-            cause += " Live result uncertain. Writes may have resumed. Inspect both addresses and worker now. Never retry."
+            cause += " Live result uncertain. Writes may have resumed. Inspect both addresses now. Never retry."
         else:
             cause += " Last state: " + state + ". Stop. Inspect both addresses before further action."
         record.update(result="failed", cause=cause, finished=r.now().isoformat())

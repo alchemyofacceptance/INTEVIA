@@ -1,9 +1,10 @@
-"""Check or issue the approved first platform terms on the Alpha test website."""
+"""Check or issue the approved first platform terms on one stage's live website: test, or Production once approved."""
 
 import hashlib
 import os
 import stat
 import unicodedata
+from dataclasses import dataclass
 from datetime import timezone
 from pathlib import Path
 
@@ -18,50 +19,99 @@ from src.intevia.services.clock import STATEMENT, database_now
 from src.intevia.services.identity_service import LearnerRegistrationService
 
 
-APP = "intevia-alpha-test"
-TEST = fly_database.target("test")
-LABEL = "ALPHA-TEST-1"
-TEXT_PIN = "52da5a961539e0ab4933d9f96a731d10c537afe38a67afc2da9b9661f14afac9"
-DECISION_PIN = "c352d46b780ac80324ee3e963da3454c46b94015b63faaec6d44497fcf33f3d8"
+@dataclass(frozen=True)
+class Release:
+    # Everything one stage may record, held together: its app, its database, its label, its two files
+    # and their pins. No part is read from anywhere else, so one stage's words cannot be recorded at another.
+    stage: str
+    app: str
+    cluster: str
+    label: str
+    text: str
+    size: int
+    text_pin: str
+    approval: str
+    approval_size: int
+    approval_pin: str
+
+    @property
+    def target(self):
+        # Test uses its private volume. Production names one cluster, and no other is accepted.
+        return fly_database.target(self.stage, "production:" + self.cluster if self.cluster else None)
+
+    @property
+    def site(self):
+        return "Alpha " + self.stage
+
+    @property
+    def review(self):
+        return _review(self.stage)
+
+    @property
+    def binding(self):
+        # The lines the approval must carry between its first and last. The scope line comes from the
+        # stage itself, so an approval given for one stage never reads as an approval for the other.
+        # The cluster is pinned in this record alone: the approved words do not change with the database.
+        return [f"Terms SHA-256 {self.text_pin}", f"Size {self.size} bytes", f"Label {self.label}",
+                f"App {self.app}", "First issue only.",
+                "Not for production." if self.stage == "test" else "For production."]
+
+
 FILES = Path(__file__).parents[2] / "platform_terms"
+# Production stays None until the Human Governor has approved its words. The landing that records the
+# approval adds the two files to core/platform_terms and replaces None with their Release. Nothing else changes.
+STAGES = {
+    "test": Release(
+        stage="test", app="intevia-alpha-test", cluster="", label="ALPHA-TEST-1",
+        text="alpha_test_1.txt", size=808,
+        text_pin="52da5a961539e0ab4933d9f96a731d10c537afe38a67afc2da9b9661f14afac9",
+        approval="alpha_test_1_approval.txt", approval_size=376,
+        approval_pin="c352d46b780ac80324ee3e963da3454c46b94015b63faaec6d44497fcf33f3d8"),
+    "production": None,
+}
 LOCK = int(hashlib.sha256(b"INTEVIA:PLATFORM_TERMS:ISSUE:1").hexdigest()[:15], 16)
-REVIEW = "Ask the operator to check the reviewed test release."
 RECHECK = "Reconnect and run --check before any further action."
-USAGE = "Invalid options. Use --stage test and exactly one of --check or --issue."
+USAGE = "Invalid options. Use --stage test or --stage production, and exactly one of --check or --issue."
+SHUT = ("No approved terms are on file for {stage}. This stage stays shut until an approved text and its "
+        "approval are on file with their pins.")
+
+
+def _review(stage):
+    return f"Ask the operator to check the reviewed {stage} release."
 
 
 class Refusal(Exception):
     pass
 
 
-def _require(ok, cause, remedy=REVIEW):
+def _require(ok, cause, remedy):
     if not ok:
         raise Refusal(f"{cause} {remedy}")
 
 
-def _read(name, kind, size, pin):
+def _read(name, kind, size, pin, review):
     path = FILES / name
     try:
         before = path.lstat()
         _require(not FILES.is_symlink() and not FILES.is_junction()
                  and stat.S_ISREG(before.st_mode) and before.st_nlink == 1,
-                 f"The {kind} file is linked or is not a regular file.")
+                 f"The {kind} file is linked or is not a regular file.", review)
         with open(path, "rb", opener=_open_regular) as stream:
             opened = os.fstat(stream.fileno())
             _require(os.path.samestat(before, opened) and opened.st_nlink == 1,
-                     f"The {kind} file changed while opening.")
+                     f"The {kind} file changed while opening.", review)
             data = stream.read(size + 1)
     except OSError:
-        raise Refusal(f"The {kind} file is missing or unreadable. {REVIEW}") from None
+        raise Refusal(f"The {kind} file is missing or unreadable. {review}") from None
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        raise Refusal(f"The {kind} file is not valid UTF-8. {REVIEW}") from None
+        raise Refusal(f"The {kind} file is not valid UTF-8. {review}") from None
     _require(text.strip() and all(c == "\n" or unicodedata.category(c) not in ("Cc", "Cf")
                                   for c in text),
-             f"The {kind} file is blank or contains unsafe characters.")
+             f"The {kind} file is blank or contains unsafe characters.", review)
     _require(len(data) == size and hashlib.sha256(data).hexdigest() == pin,
-             f"The {kind} bytes do not match the approved digest.")
+             f"The {kind} bytes do not match the approved digest.", review)
     return text
 
 
@@ -69,19 +119,11 @@ def _open_regular(path, flags):
     return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
 
 
-def _approved_body():
-    body = _read("alpha_test_1.txt", "terms", 808, TEXT_PIN)
-    decision = _read("alpha_test_1_approval.txt", "approval", 376, DECISION_PIN)
-    binding = [
-        f"Terms SHA-256 {TEXT_PIN}",
-        "Size 808 bytes",
-        f"Label {LABEL}",
-        f"App {APP}",
-        "First issue only.",
-        "Not for production.",
-    ]
-    _require(decision.splitlines()[1:-1] == binding,
-             "The approval does not cover this text, target, label and first issue.")
+def _approved_body(release):
+    body = _read(release.text, "terms", release.size, release.text_pin, release.review)
+    decision = _read(release.approval, "approval", release.approval_size, release.approval_pin, release.review)
+    _require(decision.splitlines()[1:-1] == release.binding,
+             "The approval does not cover this text, target, label and first issue.", release.review)
     return body
 
 
@@ -89,24 +131,28 @@ def _configuration():
     return settings.SETTINGS_MODULE, os.environ, connection.settings_dict
 
 
-def _target(stage):
+def _target(stage, release):
     module, env, db = _configuration()
-    _require(stage == "test" and module == "intevia.fly_settings"
-             and env.get("INTEVIA_FLY_STAGE") == "test" and env.get("FLY_APP_NAME") == APP
+    _require(stage == release.stage and module == "intevia.fly_settings"
+             and env.get("INTEVIA_FLY_STAGE") == release.stage and env.get("FLY_APP_NAME") == release.app
              and env.get("INTEVIA_MODE") == "live",
-             "This is not the live Alpha test website.",
-             "Use the serving intevia-alpha-test Machine with intevia.fly_settings.")
+             f"This is not the live {release.site} website.",
+             f"Use the serving {release.app} Machine with intevia.fly_settings.")
     try:
         target = fly_database.checked(env)
     except ValueError as error:
-        raise Refusal(f"{error} {REVIEW}") from None
-    expected = TEST.connection
-    _require(target == TEST and db["ENGINE"] == "django.db.backends.postgresql"
+        raise Refusal(f"{error} {release.review}") from None
+    approved = release.target
+    expected = approved.connection
+    options = {"sslmode": expected["INTEVIA_POSTGRES_SSLMODE"], "gssencmode": "disable", "connect_timeout": 5}
+    if approved.cluster:
+        # The certificate is checked against the system bundle, and the host name with it.
+        options["sslrootcert"] = expected["INTEVIA_POSTGRES_SSLROOTCERT"]
+    _require(target == approved and db["ENGINE"] == "django.db.backends.postgresql"
              and (db["HOST"], db["PORT"], db["NAME"], db["USER"]) ==
-             (TEST.host, expected["INTEVIA_POSTGRES_PORT"], expected["INTEVIA_POSTGRES_DB"], "intevia_web")
-             and db["OPTIONS"] == {"sslmode": expected["INTEVIA_POSTGRES_SSLMODE"],
-                                   "gssencmode": "disable", "connect_timeout": 5},
-             "The direct test endpoint, transport, database or web login is wrong.")
+             (approved.host, expected["INTEVIA_POSTGRES_PORT"], expected["INTEVIA_POSTGRES_DB"], "intevia_web")
+             and db["OPTIONS"] == options,
+             f"The direct {release.stage} endpoint, transport, database or web login is wrong.", release.review)
 
 
 def _connection_facts(cursor):
@@ -129,19 +175,22 @@ def _connection_facts(cursor):
     return endpoint, cursor.fetchone()
 
 
-def _session(cursor):
+def _session(cursor, release):
     endpoint, actual = _connection_facts(cursor)
-    name = TEST.connection["INTEVIA_POSTGRES_DB"]
-    port = int(TEST.connection["INTEVIA_POSTGRES_PORT"])
-    _require(endpoint == (TEST.host, port, name, "intevia_web"),
-             "The connected endpoint is not the approved test endpoint.")
-    _require(actual is not None, "The database role could not be identified.")
-    expected = (name, "intevia_web", "intevia_web", port, 17, False, False, True)
+    approved = release.target
+    name = approved.connection["INTEVIA_POSTGRES_DB"]
+    port = int(approved.connection["INTEVIA_POSTGRES_PORT"])
+    _require(endpoint == (approved.host, port, name, "intevia_web"),
+             f"The connected endpoint is not the approved {release.stage} endpoint.", release.review)
+    _require(actual is not None, "The database role could not be identified.", release.review)
+    # A cluster is reached over a checked certificate, so the session itself must report SSL.
+    expected = (name, "intevia_web", "intevia_web", port, 17, bool(approved.cluster), False, True)
+    route = "direct" if approved.cluster else "private"
     fields = ("database", "current role", "session login", "port", "server version",
               "SSL transport", "GSS transport", "role limits")
     for field, value, required in zip(fields, actual, expected, strict=True):
         _require(value == required, f"The {field} failed the website checks.",
-                 "Verify the private PostgreSQL 17 route and ordinary web role. Never use an administrator.")
+                 f"Verify the {route} PostgreSQL 17 route and ordinary web role. Never use an administrator.")
 
 
 def _schema():
@@ -153,7 +202,23 @@ def _schema():
              "The schema does not match this image.", "Have the operator check the deployment and migrations.")
 
 
-def _guards(cursor):
+def _guard_rows(cursor, names):
+    # Each row names the trigger's own table in full and, by name, the columns it was made for: empty
+    # when it was made for every column. Both are compared with what the migrations install.
+    cursor.execute("""
+        SELECT c.relname, t.tgname, t.tgtype, f.proname,
+               (SELECT coalesce(string_agg(a.attname::text, ',' ORDER BY a.attname), '')
+                FROM pg_attribute a WHERE a.attrelid=t.tgrelid AND a.attnum=ANY(t.tgattr))
+        FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_proc f ON f.oid=t.tgfoid
+        WHERE c.relnamespace='public'::regnamespace AND f.pronamespace='public'::regnamespace
+          AND t.tgname=ANY(%s) AND t.tgenabled IN ('O','A') AND t.tgqual IS NULL
+          AND (c.relname <> 'core_identity' OR (t.tgdeferrable AND t.tginitdeferred))
+          AND current_setting('session_replication_role')='origin'
+    """, [names])
+    return cursor.fetchall()
+
+
+def _guards(cursor, review):
     expected = {
         ("learnerregistration", "p1_learnerregistration_terms", 7, "p1_guard_learnerregistration_terms"),
         ("learnerregistration", "p1_learnerregistration_commitment", 7, "p1_assign_registration_commitment"),
@@ -167,15 +232,18 @@ def _guards(cursor):
             expected.add((table, prefix + table + "_record_time", 7, "s3_assign_record_time"))
         expected.add((table, prefix + table + "_immutable", 27, "s015_refuse_row_mutation"))
         expected.add((table, "s015_" + table + "_truncate_immutable", 34, "s015_refuse_row_mutation"))
-    cursor.execute("""
-        SELECT substr(c.relname,6), t.tgname, t.tgtype, f.proname
-        FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_proc f ON f.oid=t.tgfoid
-        WHERE c.relnamespace='public'::regnamespace AND f.pronamespace='public'::regnamespace
-          AND t.tgname=ANY(%s) AND t.tgenabled IN ('O','A') AND t.tgqual IS NULL
-          AND (c.relname <> 'core_identity' OR (t.tgdeferrable AND t.tginitdeferred))
-          AND current_setting('session_replication_role')='origin'
-    """, [[row[1] for row in expected]])
-    _require(set(cursor.fetchall()) == expected, "A required terms or registration guard is missing or inactive.")
+    tables = {name: "core_" + table for table, name, _, _ in expected}
+    # The one guard installed for a single column (migration 0043). Every other guard is installed for all.
+    columns = {"p1_identity_username_equal": "canonical_username"}
+    expected = {(tables[name], name, kind, function, columns.get(name, ""))
+                for _, name, kind, function in expected}
+    found = _guard_rows(cursor, sorted(tables))
+    # C1-1679. Each fault is refused by its own sentence before the whole set is compared.
+    _require(all(row[0] == tables.get(row[1]) for row in found),
+             "A terms or registration guard is on another table.", review)
+    _require(all(row[4] == columns.get(row[1], "") for row in found),
+             "A terms or registration guard does not cover the columns it was installed for.", review)
+    _require(set(found) == expected, "A required terms or registration guard is missing or inactive.", review)
     cursor.execute("""
         SELECT has_table_privilege('public.core_platformtermsversion','SELECT')
                AND has_table_privilege('public.core_platformtermsversion','INSERT')
@@ -200,16 +268,16 @@ def _current(now):
     return LearnerRegistrationService._latest_terms_version(effective_at=now, received_at=now)
 
 
-def _values(body):
-    authority = "human-governor:sha256:" + DECISION_PIN
-    return dict(version_label=LABEL, text_body=body, text_commitment="s015r1:" + TEXT_PIN,
+def _values(release, body):
+    authority = "human-governor:sha256:" + release.approval_pin
+    return dict(version_label=release.label, text_body=body, text_commitment="s015r1:" + release.text_pin,
                 cited_rulings=[authority], published_by_authority_reference=authority,
                 is_fixture=False, effective_until=None, supersedes_id=None)
 
 
-def _verify(row, body, now):
-    _require(all(getattr(row, k) == v for k, v in _values(body).items())
-             and hashlib.sha256(row.text_body.encode("utf-8")).hexdigest() == TEXT_PIN
+def _verify(release, row, body, now):
+    _require(all(getattr(row, k) == v for k, v in _values(release, body).items())
+             and hashlib.sha256(row.text_body.encode("utf-8")).hexdigest() == release.text_pin
              and row.recorded_at is not None and row.effective_from <= row.recorded_at <= now,
              "The stored terms, approval or times differ from the approved issue.",
              "Stop and have the issue history reviewed.")
@@ -218,14 +286,14 @@ def _verify(row, body, now):
              "Registration does not select the stored version.", "Stop and have the selection checked.")
 
 
-def _history(issue, body):
+def _history(release, issue, body):
     rows = list(PlatformTermsVersion.objects.all())
     if not rows:
         return None
-    if not issue and len(rows) == 1 and rows[0].version_label == LABEL:
-        _verify(rows[0], body, database_now())
+    if not issue and len(rows) == 1 and rows[0].version_label == release.label:
+        _verify(release, rows[0], body, database_now())
         return rows[0]
-    _require(all(row.version_label != LABEL for row in rows), "The label has already been used.",
+    _require(all(row.version_label != release.label for row in rows), "The label has already been used.",
              "Run --check and continue only on a sole CURRENT match." if issue else
              "Multiple entries exist. Stop and have the history reviewed.")
     _require(_current(database_now()) is None, "Different terms are in force.",
@@ -233,9 +301,9 @@ def _history(issue, body):
     raise Refusal("Other terms history exists. Stop and have the history reviewed.")
 
 
-def _insert(body):
+def _insert(release, body):
     when = database_now()
-    row = PlatformTermsVersion(effective_from=when, **_values(body))
+    row = PlatformTermsVersion(effective_from=when, **_values(release, body))
     identity = row.terms_version_uuid
     try:
         row.save(force_insert=True)
@@ -244,16 +312,16 @@ def _insert(body):
     row.refresh_from_db()
     _require(row.terms_version_uuid == identity and row.effective_from == when
              and PlatformTermsVersion.objects.count() == 1,
-             "The issue identity, start or number of versions changed during storage.")
-    _verify(row, body, database_now())
+             "The issue identity, start or number of versions changed during storage.", release.review)
+    _verify(release, row, body, database_now())
     return row
 
 
-def _receipt(status, row):
+def _receipt(release, status, row):
     lines = [
-        f"{status}  stage=test  app={APP}  label={LABEL}  bytes=808",
-        f"Terms SHA-256 (64) {TEXT_PIN}",
-        f"Approval SHA-256 (64) {DECISION_PIN}",
+        f"{status}  stage={release.stage}  app={release.app}  label={release.label}  bytes={release.size}",
+        f"Terms SHA-256 (64) {release.text_pin}",
+        f"Approval SHA-256 (64) {release.approval_pin}",
     ]
     if row is not None:
         lines.extend([
@@ -265,7 +333,7 @@ def _receipt(status, row):
 
 
 class Command(BaseCommand):
-    help = "Check the approved Alpha test terms or issue them once on the live test website."
+    help = "Check one stage's approved platform terms or issue them once on that stage's live website."
     requires_system_checks = []
 
     def create_parser(self, prog_name, subcommand, **kwargs):
@@ -285,7 +353,7 @@ class Command(BaseCommand):
         return parser
 
     def add_arguments(self, parser):
-        parser.add_argument("--stage", required=True, choices=["test"])
+        parser.add_argument("--stage", required=True, choices=sorted(STAGES))
         action = parser.add_mutually_exclusive_group(required=True)
         action.add_argument("--check", action="store_true", help="Read the issue state without writing.")
         action.add_argument("--issue", action="store_true", help="Issue only on an empty terms history.")
@@ -294,6 +362,7 @@ class Command(BaseCommand):
         step = "Checking the action and website"
         writing = committing = False
         confirmed = False
+        review = _review(options["stage"])
 
         def committed():
             nonlocal confirmed
@@ -303,10 +372,13 @@ class Command(BaseCommand):
             issue = options["issue"]
             _require(type(issue) is bool and type(options["check"]) is bool and issue != options["check"],
                      "The action is unclear.", USAGE)
-            _target(options["stage"])
+            release = STAGES.get(options["stage"])
+            # A stage with no approved terms on file is refused before anything is read or opened.
+            _require(release is not None, SHUT.format(stage=options["stage"]), "Nothing can be checked or issued.")
+            _target(options["stage"], release)
             step = "Checking the release files"
-            body = _approved_body()
-            step = "Opening the direct test database connection"
+            body = _approved_body(release)
+            step = f"Opening the direct {release.stage} database connection"
             _require(not connection.in_atomic_block and connection.get_autocommit(),
                      "An outer transaction is already open.", "Start a fresh management command.")
             with transaction.atomic(durable=True):
@@ -321,11 +393,11 @@ class Command(BaseCommand):
                     cursor.execute("SELECT pg_is_in_recovery(), current_setting('default_transaction_read_only')")
                     _require(cursor.fetchone() == (False, "off"), "The database is in recovery or read-only.",
                              "Have the operator verify the direct writer endpoint.")
-                    _session(cursor)
+                    _session(cursor, release)
                     step = "Checking the migration plan"
                     _schema()
                     step = "Checking the installed guards and permissions"
-                    _guards(cursor)
+                    _guards(cursor, review)
                     step = "Reading the INTEVIA Clock"
                     database_now()
                     database_now(cut=STATEMENT)
@@ -333,21 +405,21 @@ class Command(BaseCommand):
                         step = "Taking the platform terms lock"
                         _lock(cursor)
                 step = "Reading platform terms history"
-                row = _history(issue, body)
+                row = _history(release, issue, body)
                 status = "CURRENT" if row else "READY"
                 if issue:
                     writing = True
                     step = "Writing and reading back the first issue"
-                    row = _insert(body)
+                    row = _insert(release, body)
                     status = "ISSUED"
-                receipt = _receipt(status, row)
+                receipt = _receipt(release, status, row)
                 transaction.on_commit(committed)
                 committing = True
             if not confirmed:
                 raise Refusal("The database did not confirm completion.")
             return receipt
         except (Exception, KeyboardInterrupt) as error:
-            cause = str(error) if isinstance(error, Refusal) else f"{step} failed. {REVIEW}"
+            cause = str(error) if isinstance(error, Refusal) else f"{step} failed. {review}"
             if writing and committing:
                 message = f"Commit acknowledgement was lost. Outcome unknown. {RECHECK}"
             elif writing:

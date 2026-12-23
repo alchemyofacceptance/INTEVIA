@@ -11,6 +11,7 @@ COPY src/ src/
 COPY manage.py ./
 COPY ops/fly/collect.py /app/collect.py
 RUN python collect.py && chmod -R a+rX /app
+RUN python -m compileall -q core intevia email_foundation src && test -f intevia/__pycache__/fly_process.cpython-312.pyc
 ENV DJANGO_SETTINGS_MODULE=intevia.fly_settings
 USER 10001:10001
 EXPOSE 8080

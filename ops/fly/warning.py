@@ -325,7 +325,7 @@ def cleanup():
               and state["phase"] in ("intent", "closing", "done"), "Wrong live test record.")
         if record["site"] != "before":
             check(record["site"] == "reopened" and state["phase"] == "done",
-                  "Inspect both test addresses and the worker before any further action.")
+                  "Inspect both test addresses before any further action.")
             return
     if state["phase"] in ("done", "empty", "closed"):
         return
@@ -351,7 +351,7 @@ if __name__ == "__main__":
         cleanup()
     except (Exception, SystemExit) as error:
         if os.environ.get("FLY_OPERATION") == REHEARSE:
-            raise SystemExit("Test warning cleanup unconfirmed. Inspect both addresses and the worker.") from None
+            raise SystemExit("Test warning cleanup unconfirmed. Inspect both addresses.") from None
         if isinstance(error, SystemExit):
             raise
         raise SystemExit("Warning clearance unconfirmed. Check both addresses. Do not reopen automatically.") from None

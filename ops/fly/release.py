@@ -133,9 +133,9 @@ def rehearsal_error(record):
     if record["site"] == "reopened" or record["phase"] == "clearing test warning":
         return "Warning clearance unconfirmed. Inspect both test addresses before any further action."
     if record["site"] == "opening":
-        return "Test reopening unconfirmed. Check both addresses and the worker. Do not redeploy automatically."
+        return "Test reopening unconfirmed. Check both addresses. Do not redeploy automatically."
     if record["site"] in ("closing", "checking"):
-        return "Test closure unconfirmed. Check both addresses and the worker now."
+        return "Test closure unconfirmed. Check both addresses now."
     if record["phase"] in ("deploying closed", "waiting for the announced closure", "final warning check"):
         return "Full warning unproved. Do not close. Check both addresses and announce a new slot."
     return {
@@ -778,6 +778,24 @@ def cli(args, token, payload=None, timeout=40):
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
 
+# The slowest console read on record took 39.4 seconds, and one stopped at the old limit of 40.
+READ_SECONDS = 150
+# The receiver ends first: 120 seconds for the login, then its check, then the migration
+# (intevia/fly_migrate.py). From empty, 165 core migrations took 418.9 seconds on test.
+FORWARD_SECONDS = 1500
+
+
+def console_read(args, token, payload):
+    # A read changes nothing on the Machine, so one more try after a timeout is safe.
+    # Never send through this. The migration login goes once, through cli.
+    for last in (False, True):
+        try:
+            return cli(args, token, payload, timeout=READ_SECONDS)
+        except subprocess.TimeoutExpired:
+            if last:
+                raise
+
+
 def test_role(record, action, payload=None):
     need(STAGE == "test", "Test only.")
     if record.get("rehearsal"):
@@ -838,8 +856,11 @@ def read_site(app, machine, selected, row=""):
     try:
         data = Path(__file__).with_name("way_back_read.py").read_bytes()
         command = f"/usr/local/bin/python - {app} {selected.host} {row}".rstrip()
-        raw = cli(["ssh", "console", "--app", app, "--machine", machine, "--pty=false", "-C", command],
-                  "FLY_API_TOKEN", data)
+        raw = console_read(["ssh", "console", "--app", app, "--machine", machine, "--pty=false", "-C", command],
+                           "FLY_API_TOKEN", data)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"Database read ran out of time twice, at {READ_SECONDS} seconds a try. "
+                         "The read itself changes nothing.") from None
     except Exception:
         raise SystemExit("Database read command failed. Check website SSH access, app settings and database password"
                          + (", or the WAY_BACK_ROW table and field names." if row else ".")) from None
@@ -1106,7 +1127,7 @@ def remove(record, save):
 
 
 CLOSED = "The site is closed. Check Fly. Keep the site closed and contact the Human Governor."
-UNKNOWN = "Closure was requested. Site status is unconfirmed. Check both addresses and the worker now."
+UNKNOWN = "Closure was requested. Site status is unconfirmed. Check both addresses now."
 LIVE = "The site was verified live. Report the incident to the Human Governor."
 UNCLEARED = "Closure was not attempted. Check that the warning has cleared."
 
@@ -1187,7 +1208,7 @@ def incident(record, save):
     if record.get("site") in ("closing", "checking", "opening"):
         record["containment_required"] = True
         if not record.get("rehearsal"):
-            print("::error::Invoke authorised incident containment for both addresses and the worker immediately.",
+            print("::error::Invoke authorised incident containment for both addresses immediately.",
                   flush=True)
         save(record["phase"])
         if "FLY_API_TOKEN" not in ENV:
@@ -1326,7 +1347,7 @@ def migrate(record, save, recheck, timing):
                 need(error.code not in (401, 403, 404) and time.monotonic() < start_until,
                      f"Release receiver refused to start (HTTP {error.code}).")
                 time.sleep(3)
-        for _ in range(30):
+        for _ in range(45):
             machine = api(url, "RELEASE_TOKEN")
             if machine["state"] == "started":
                 break
@@ -1354,8 +1375,11 @@ def migrate(record, save, recheck, timing):
             "RELEASE_TOKEN", json.dumps(password).encode() + b"\n")
         del password
         save("forward migration started")
-        deadline = time.monotonic() + 600
+        deadline = time.monotonic() + FORWARD_SECONDS
         while time.monotonic() < deadline:
+            if timing:
+                # On Production the closure's own clock ends the wait, never the longer limit.
+                timing.guard()
             machine = api(url, "RELEASE_TOKEN")
             need(machine["id"] == ident and machine["image_ref"]["digest"] == record["digest"],
                  "Release Machine changed.")
@@ -1749,7 +1773,7 @@ def release(production, *, rehearsal=False):
             deploy(record, save, config, closing, "closed", operator)
             if warned:
                 warning.save(operator.owner, operator.boot, "closed")
-            save("website closed and worker stopped")
+            save("website closed")
             if warned:
                 check_blockers(record)
 

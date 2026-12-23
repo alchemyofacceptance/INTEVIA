@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+import inspect
 import json
 import os
 from pathlib import Path
@@ -198,6 +199,81 @@ class DatabaseBindingTests(SimpleTestCase):
                     self.assertEqual(child["INTEVIA_POSTGRES_USER"], "migrate_5")
                 self.assertEqual(run.call_args.args[0][1:4], ["manage.py", "migrate", "--noinput"])
 
+    def test_console_read_time(self):
+        """A console read that runs out of time is tried once more and then says so; any other failure keeps its words and is not tried again; the migration login never goes through the reader."""
+        selected = db.target("test")
+        history = dict(target=selected.binding, count=3, sha256="d"*64)
+        answer = json.dumps(dict(host=selected.host, identity=True, count=3, sha256="d"*64))
+        late = r.subprocess.TimeoutExpired("wrong-private", 1)
+        with patch.object(r, "cli", side_effect=[late, answer]) as cli:
+            self.assertEqual(r.read_site(r.TEST, "site", selected), history)
+        self.assertEqual([call.kwargs for call in cli.call_args_list], [dict(timeout=r.READ_SECONDS)]*2)
+        self.assertGreater(r.READ_SECONDS, 40)
+        with patch.object(r, "cli", side_effect=[late, late, answer]) as cli, self.assertRaises(SystemExit) as stop:
+            r.read_site(r.TEST, "site", selected)
+        self.assertEqual(str(stop.exception), f"Database read ran out of time twice, at {r.READ_SECONDS} seconds a try. "
+                                              "The read itself changes nothing.")
+        self.assertEqual(cli.call_count, 2)
+        with patch.object(r, "cli", side_effect=[OSError("wrong-private"), answer]) as cli, \
+                self.assertRaises(SystemExit) as stop:
+            r.read_site(r.TEST, "site", selected)
+        self.assertEqual(str(stop.exception),
+                         "Database read command failed. Check website SSH access, app settings and database password.")
+        self.assertEqual(cli.call_count, 1)
+        # Text of the function, not a run: the send is one plain call and never the retrying reader.
+        send = inspect.getsource(r.migrate)
+        self.assertEqual((send.count("cli("), send.count("console_read")), (1, 0))
+
+    def test_supervisor_starts_the_website_alone(self):
+        """The supervisor starts the website and no other program, exits when the website ends, and stops it cleanly when told to."""
+        # Loaded here and forgotten again, so the tests that run the module as a program still start clean.
+        with patch.dict(sys.modules), patch.dict(vars(intevia)):
+            from intevia import fly_process
+        command = [fly_process.PYTHON, "-m", "intevia.fly_process", "web"]
+        ended = Mock()
+        ended.poll.side_effect = [None, None, 0, 0]
+        with patch.object(fly_process.subprocess, "Popen", return_value=ended) as start, \
+                patch.object(fly_process.signal, "signal"), patch.object(fly_process.time, "sleep") as rest, \
+                self.assertRaises(SystemExit) as stop:
+            fly_process.supervise()
+        self.assertEqual(str(stop.exception), "The web process stopped.")
+        self.assertEqual([call.args[0] for call in start.call_args_list], [command])
+        self.assertEqual(rest.call_count, 2)
+        ended.terminate.assert_not_called()
+        handlers = {}
+        running = Mock()
+        running.poll.return_value = None
+        with patch.object(fly_process.subprocess, "Popen", return_value=running) as start, \
+                patch.object(fly_process.signal, "signal", side_effect=handlers.__setitem__), \
+                patch.object(fly_process.time, "sleep",
+                             side_effect=lambda _: handlers[fly_process.signal.SIGTERM](None, None)):
+            fly_process.supervise()
+        self.assertEqual([call.args[0] for call in start.call_args_list], [command])
+        running.terminate.assert_called_once_with()
+        running.wait.assert_called_once_with(timeout=8)
+        running.kill.assert_not_called()
+
+    def test_receiver_limits_have_room_and_end_before_the_runner(self):
+        """The receiver gives its check and its migration three times the worst on record, names the same figure when the time runs out, and ends before the runner stops waiting."""
+        self.assertGreaterEqual(fly_migrate.CHECK_SECONDS, 3 * 30.32)
+        self.assertGreaterEqual(fly_migrate.MIGRATE_SECONDS, 3 * 418.9)
+        self.assertLessEqual(fly_migrate.RECEIVE_SECONDS + fly_migrate.CHECK_SECONDS + fly_migrate.MIGRATE_SECONDS,
+                             r.FORWARD_SECONDS)
+        selected = db.target("test")
+        env = dict(selected.connection, FLY_APP_NAME="intevia-alpha-release-test", FLY_REGION="lhr",
+                   PATH=".", INTEVIA_DATABASE_TARGET=selected.binding, INTEVIA_POSTGRES_USER="migrate_5")
+        late = fly_migrate.subprocess.TimeoutExpired("wrong-private", 1)
+        limits = [fly_migrate.CHECK_SECONDS, fly_migrate.MIGRATE_SECONDS]
+        for done, words in ((0, f"Migration preflight exceeded the {limits[0]}-second limit."),
+                            (1, f"Migration exceeded the {limits[1]}-second limit.")):
+            with self.subTest(words=words), patch.dict(os.environ, env, clear=True), \
+                    patch.object(sys, "argv", ["runner"]), patch.object(fly_migrate, "receive", return_value="synthetic"), \
+                    patch.object(fly_migrate.subprocess, "run", side_effect=[None]*done + [late]) as run, \
+                    patch.object(fly_migrate, "log_failure") as log, self.assertRaises(SystemExit):
+                fly_migrate.main()
+            self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], limits[:done+1])
+            self.assertEqual(log.call_args.args[2], words)
+
     def test_next_release_and_plain_machine_push(self):
         """Drive both releases through cleanup and reopening, then withhold input on unsafe replies."""
         self.release_route(production())
@@ -385,7 +461,7 @@ class DatabaseBindingTests(SimpleTestCase):
                 if action == "delete":
                     names.remove("migrate_90")
 
-            def cli(args, token, payload=None):
+            def cli(args, token, payload=None, timeout=None):
                 if args[0] == "ssh" and token == "FLY_API_TOKEN":
                     self.assertFalse(modes or initial)
                     self.assertEqual(args[5], "site")

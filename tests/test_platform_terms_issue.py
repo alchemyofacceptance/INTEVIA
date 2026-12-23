@@ -1,6 +1,7 @@
 """First-issue authority, durable evidence and the first supported human registration."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import timedelta, timezone
 from hashlib import sha256
 from io import StringIO
@@ -38,6 +39,13 @@ SESSION = ("intevia", "intevia_web", "intevia_web", 5432, 17, False, False, True
 AUTHORITY = "human-governor:sha256:" + APPROVAL
 VERSIONS = PlatformTermsVersion.objects
 PRIVATE = "untrusted-detail-must-never-appear"
+RELEASE = command.STAGES["test"]
+CLUSTER = "abcdefgh12345678"
+
+
+def release(**changes):
+    """The test stage's release with some of its parts replaced, on file for the length of a with block."""
+    return patch.dict(command.STAGES, {"test": replace(RELEASE, **changes)})
 
 
 def account_counts():
@@ -49,10 +57,10 @@ def account_counts():
     ))
 
 
-def invoke(action):
+def invoke(action, stage="test"):
     output, errors = StringIO(), StringIO()
     try:
-        call_command("issue_platform_terms", "--stage", "test", action, stdout=output, stderr=errors)
+        call_command("issue_platform_terms", "--stage", stage, action, stdout=output, stderr=errors)
     except CommandError as exc:
         return output.getvalue(), errors.getvalue() + str(exc)
     return output.getvalue(), errors.getvalue()
@@ -98,9 +106,9 @@ class PlatformTermsIssueTests(TransactionTestCase):
         self.assertNotIn(PRIVATE, out)
         return out
 
-    def refuses(self, reason, action="--issue"):
+    def refuses(self, reason, action="--issue", stage="test"):
         before = list(VERSIONS.order_by("pk").values())
-        out, error = invoke(action)
+        out, error = invoke(action, stage)
         self.assertEqual(out, "", f"Expected refusal for {reason}, an issue receipt would mislead the operator.")
         self.assertIn(reason, error, "The operator needs the exact reason before taking the next step.")
         self.assertNotIn(PRIVATE, error)
@@ -142,7 +150,7 @@ class PlatformTermsIssueTests(TransactionTestCase):
             self.refuses("outer transaction")
         with patch.object(command.MigrationExecutor, "migration_plan", return_value=[object()]):
             self.refuses("schema does not match")
-        with patch.object(command, "LABEL", "ALPHA-TEST-2"):
+        with release(label="ALPHA-TEST-2"):
             self.refuses("approval does not cover")
         with patch.object(command, "FILES", self.folder):
             self.text_path.write_bytes(self.body)
@@ -150,7 +158,7 @@ class PlatformTermsIssueTests(TransactionTestCase):
             self.refuses("approval bytes")
             altered_scope = self.approval.replace(b"First issue only.", b"First issue also.")
             self.decision_path.write_bytes(altered_scope)
-            with patch.object(command, "DECISION_PIN", sha256(altered_scope).hexdigest()):
+            with release(approval_pin=sha256(altered_scope).hexdigest()):
                 self.refuses("approval does not cover")
             other_extract = b"!" + self.approval[1:]
             self.decision_path.write_bytes(other_extract)
@@ -161,9 +169,9 @@ class PlatformTermsIssueTests(TransactionTestCase):
             self.refuses("terms bytes")
             self.decision_path.write_bytes(self.approval.replace(TEXT.encode(), sha256(altered).hexdigest().encode()))
             self.refuses("terms bytes")
-            with patch.object(command, "TEXT_PIN", sha256(altered).hexdigest()):
+            with release(text_pin=sha256(altered).hexdigest()):
                 self.refuses("approval bytes")
-        for args in (["--issue"], ["--stage", "production", "--issue"]):
+        for args in (["--issue"], ["--stage", "live", "--issue"]):
             with self.assertRaisesRegex(CommandError, "Invalid options"):
                 call_command("issue_platform_terms", *args)
         for args in ([], ["--issue", "--check"], ["--issue", "--text", PRIVATE], ["--iss"],
@@ -186,6 +194,21 @@ class PlatformTermsIssueTests(TransactionTestCase):
             os.link(source, self.text_path)
             self.refuses("linked")
             self.text_path.unlink()
+            alias = self.folder.parent / (self.folder.name + "-alias")
+            try:
+                os.symlink(source, self.text_path)
+                os.symlink(self.folder, alias, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                # This system cannot make a symbolic link for this account. The hard link above still ran.
+                self.text_path.unlink(missing_ok=True)
+            else:
+                self.refuses("terms file is linked")
+                self.text_path.unlink()
+                self.text_path.write_bytes(self.body)
+                with patch.object(command, "FILES", alias):
+                    self.refuses("terms file is linked")
+                alias.unlink()
+                self.text_path.unlink()
             for invalid, reason in ((b"", "blank"), (b" \n", "blank"), (b"\xff", "UTF-8"),
                                     (b"\xef\xbb\xbf" + self.body, "unsafe"), (b"x\x00", "unsafe"),
                                     (b"x\r\n", "unsafe"), (self.body[:-1], "terms bytes"),
@@ -199,17 +222,104 @@ class PlatformTermsIssueTests(TransactionTestCase):
         self.assertTrue(self.body.endswith(b"\n"))
         self.assertEqual(VERSIONS.get().text_body.encode(), self.body, "The last byte is part of the decision.")
 
+    def production(self):
+        """The Production website's own settings, as fly.production.toml gives them, with the live mode on."""
+        site = tomllib.loads((Path(__file__).parents[1] / "fly.production.toml").read_text(encoding="utf-8"))
+        host = site["env"]["INTEVIA_POSTGRES_HOST"]
+        cluster = host.split(".")[1]
+        env = dict(site["env"], FLY_APP_NAME=site["app"], FLY_REGION=site["primary_region"],
+                   INTEVIA_MODE="live", INTEVIA_DATABASE_TARGET="production:" + cluster)
+        db = dict(ENGINE="django.db.backends.postgresql", NAME="intevia", USER="intevia_web", HOST=host, PORT="5432",
+                  OPTIONS={"sslmode": "verify-full", "gssencmode": "disable", "connect_timeout": 5,
+                           "sslrootcert": site["env"]["INTEVIA_POSTGRES_SSLROOTCERT"]})
+        return cluster, host, env, db
+
+    def test_production_is_shut_and_one_stages_words_are_refused_at_the_other(self):
+        """With no approval on file Production refuses. Words approved for one stage are refused at the other."""
+        cluster, host, env, db = self.production()
+        self.assertIsNone(command.STAGES["production"], "No Production words are on file until they are approved.")
+        moved = replace(RELEASE, stage="production", app=env["FLY_APP_NAME"], cluster=cluster)
+        there = patch.object(command, "_configuration", return_value=("intevia.fly_settings", env, db))
+        with there:
+            for action in ("--check", "--issue"):
+                error = self.refuses("No approved terms are on file for production", action, "production")
+                self.assertIn("No write attempted", error)
+            # The test stage cannot be run on the Production website.
+            self.refuses("not the live Alpha test website")
+            # Test's release filed whole under Production: it belongs to the other stage.
+            with patch.dict(command.STAGES, {"production": RELEASE}):
+                self.refuses("not the live Alpha test website", "--issue", "production")
+            # Test's words and approval filed as Production's own: the approval names the test app and scope.
+            with patch.dict(command.STAGES, {"production": moved}):
+                self.refuses("approval does not cover", "--issue", "production")
+        # A Production release cannot be run on the test website.
+        with patch.dict(command.STAGES, {"production": moved}):
+            self.refuses("not the live Alpha production website", "--issue", "production")
+        # Words made by this test alone, with an approval that names Production, open the same checks there.
+        words = b"Words made by this test alone. Nobody approved them.\n"
+        ours = replace(moved, label="TEST-MADE-1", text="made.txt", size=len(words),
+                       text_pin=sha256(words).hexdigest(), approval="made_approval.txt")
+        decision = "\n".join(["Made by this test.", *ours.binding, "No capture."]).encode() + b"\n"
+        ours = replace(ours, approval_size=len(decision), approval_pin=sha256(decision).hexdigest())
+        self.assertEqual(ours.binding[-3:], [f"App {env['FLY_APP_NAME']}", "First issue only.", "For production."])
+        self.assertFalse(any(cluster in line for line in ours.binding), "The approval names no database.")
+        (self.folder / "made.txt").write_bytes(words)
+        (self.folder / "made_approval.txt").write_bytes(decision)
+        endpoint = (host, 5432, "intevia", "intevia_web")
+        secured = SESSION[:5] + (True,) + SESSION[6:]
+        with (there, patch.dict(command.STAGES, {"production": ours}), patch.object(command, "FILES", self.folder)):
+            with patch.object(command, "_connection_facts", return_value=(endpoint, SESSION)):
+                self.refuses("SSL transport failed the website checks", "--check", "production")
+            with patch.object(command, "_connection_facts", return_value=(endpoint, secured)):
+                with patch.dict(db, {"OPTIONS": {key: value for key, value in db["OPTIONS"].items()
+                                                 if key != "sslrootcert"}}):
+                    self.refuses("direct production endpoint", "--check", "production")
+                with patch.dict(env, {"INTEVIA_DATABASE_TARGET": "production:" + CLUSTER}):
+                    self.refuses("approved cluster", "--check", "production")
+                out, error = invoke("--check", "production")
+        self.assertEqual(error, "")
+        self.assertTrue(out.startswith(f"READY  stage=production  app={env['FLY_APP_NAME']}  label=TEST-MADE-1  "), out)
+        self.assertFalse(VERSIONS.exists(), "Nothing in this test may reach storage.")
+
+    def test_a_guard_on_another_table_or_other_columns_is_refused(self):
+        """C1-1679. Each guard must sit on its own table, on the columns it was installed for; the installed guards do."""
+        real = command._guard_rows
+        username, whole = "p1_identity_username_equal", "sb_platformtermsversion_immutable"
+
+        def changed(name, change):
+            def rows(cursor, names):
+                found = real(cursor, names)
+                at = [row[1] for row in found].index(name)
+                return change(found, at, found[at])
+            return rows
+
+        table, columns = "guard is on another table", "does not cover the columns it was installed for"
+        cases = (
+            ("moved", whole, table, lambda rows, at, row: [*rows[:at], ("core_elsewhere", *row[1:]), *rows[at + 1:]]),
+            ("copied", whole, table, lambda rows, at, row: [*rows, ("other_" + row[0][5:], *row[1:])]),
+            ("narrowed", whole, columns, lambda rows, at, row: [*rows[:at], (*row[:4], "text_body"), *rows[at + 1:]]),
+            ("widened", username, columns, lambda rows, at, row: [*rows[:at], (*row[:4], ""), *rows[at + 1:]]),
+            ("removed", whole, "guard is missing or inactive", lambda rows, at, row: [*rows[:at], *rows[at + 1:]]),
+        )
+        for case, name, reason, change in cases:
+            with self.subTest(case=case), patch.object(command, "_guard_rows", changed(name, change)):
+                self.refuses(reason)
+        with connection.cursor() as cursor:
+            installed = {row[1]: row[4] for row in real(cursor, [username, whole])}
+        self.assertEqual(installed, {username: "canonical_username", whole: ""})
+        self.success("--check", "READY")
+
     def test_first_issue_is_current(self):
         """A read-only check surrounds one exact Clock-stamped non-fixture issue selected for registration."""
         before = account_counts()
         real_history = command._history
         modes = []
 
-        def observe(issue, body):
+        def observe(stage, issue, body):
             with connection.cursor() as cursor:
                 cursor.execute("SELECT current_setting('transaction_read_only'), current_setting('transaction_isolation')")
                 modes.append(cursor.fetchone())
-            return real_history(issue, body)
+            return real_history(stage, issue, body)
 
         instants = []
 
@@ -264,32 +374,32 @@ class PlatformTermsIssueTests(TransactionTestCase):
                                 "effective_until": now - day}, "label has already"),
         )
         for case, changes, reason in cases:
-            def seeded(issue, body):
-                values = dict(command._values(body), version_label="OTHER", effective_from=now)
+            def seeded(stage, issue, body):
+                values = dict(command._values(stage, body), version_label="OTHER", effective_from=now)
                 VERSIONS.create(**{**values, **changes})
-                return real_history(issue, body)
+                return real_history(stage, issue, body)
 
             with self.subTest(case=case), patch.object(command, "_history", seeded):
                 self.refuses(reason)
-        VERSIONS.create(**dict(command._values(self.body.decode()), is_fixture=True), effective_from=now)
+        VERSIONS.create(**dict(command._values(RELEASE, self.body.decode()), is_fixture=True), effective_from=now)
         self.refuses("stored terms", "--check")
         self.refuses("label has already")
-        VERSIONS.create(**dict(command._values(self.body.decode()), version_label="LATER"), effective_from=now)
+        VERSIONS.create(**dict(command._values(RELEASE, self.body.decode()), version_label="LATER"), effective_from=now)
         self.refuses("label has already", "--check")
         self.refuses("label has already")
 
     def test_only_one_issuer_wins(self):
         """Independent issuers, even with distinct valid labels, contend on one lock before the first insert."""
-        locked, release = Event(), Event()
+        locked, finish = Event(), Event()
         real_history = command._history
         pids = []
 
-        def hold_first(issue, body):
+        def hold_first(stage, issue, body):
             pids.append(connection.connection.info.backend_pid)
             locked.set()
-            if not release.wait(12):
+            if not finish.wait(12):
                 raise TimeoutError("The competing issuer did not finish.")
-            return real_history(issue, body)
+            return real_history(stage, issue, body)
 
         def first():
             try:
@@ -314,13 +424,12 @@ class PlatformTermsIssueTests(TransactionTestCase):
                     decision = self.approval.replace(LABEL.encode(), alternate.encode())
                     self.text_path.write_bytes(self.body)
                     self.decision_path.write_bytes(decision)
-                    with (patch.object(command, "LABEL", alternate),
-                          patch.object(command, "FILES", self.folder),
-                          patch.object(command, "DECISION_PIN", sha256(decision).hexdigest())):
-                        self.assertEqual(command._approved_body().encode(), self.body)
+                    with (release(label=alternate, approval_pin=sha256(decision).hexdigest()),
+                          patch.object(command, "FILES", self.folder)):
+                        self.assertEqual(command._approved_body(command.STAGES["test"]).encode(), self.body)
                         self.refuses("Another issue is running")
             finally:
-                release.set()
+                finish.set()
             output, error = worker.result(timeout=10)
         self.assertEqual(error, "", "The first worker must commit the only issue.")
         self.assertIn("ISSUED", output)

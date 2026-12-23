@@ -40,6 +40,12 @@ def log_failure(stderr, env, fallback):
 
 
 CHANNEL = "/tmp/intevia-release.sock"
+# Each limit leaves three times the worst on record. Loading the application took up to 30.3 seconds
+# on a Machine of this size, and migrating an empty database took 418.9 (20 and 23 December 2026).
+# The three together stay under the runner's wait, FORWARD_SECONDS in ops/fly/release.py.
+RECEIVE_SECONDS = 120
+CHECK_SECONDS = 95
+MIGRATE_SECONDS = 1260
 
 
 def deliver():
@@ -66,7 +72,7 @@ def deliver():
 def receive():
     os.umask(0o077)
     with socket.socket(socket.AF_UNIX) as server:
-        server.settimeout(120)
+        server.settimeout(RECEIVE_SECONDS)
         server.bind(CHANNEL)
         server.listen(1)
         conn, _ = server.accept()
@@ -112,12 +118,12 @@ def main():
                      "c=connection.cursor(); c.execute('SELECT current_user,session_user'); "
                      "import os,sys; c.fetchone()==('schema_admin',os.environ['INTEVIA_POSTGRES_USER']) "
                      "or sys.exit('RoleError: The migration session did not enter schema_admin.')")
-        timeout_message = "Migration preflight exceeded the 20-second limit."
-        subprocess.run([sys.executable, "-c", preflight], env=env, timeout=20, check=True,
+        timeout_message = f"Migration preflight exceeded the {CHECK_SECONDS}-second limit."
+        subprocess.run([sys.executable, "-c", preflight], env=env, timeout=CHECK_SECONDS, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        timeout_message = "Migration exceeded the 540-second limit."
+        timeout_message = f"Migration exceeded the {MIGRATE_SECONDS}-second limit."
         subprocess.run([sys.executable, "manage.py", "migrate", "--noinput", "--verbosity", "0"],
-                       env=env, timeout=540, check=True, stdout=subprocess.DEVNULL,
+                       env=env, timeout=MIGRATE_SECONDS, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.PIPE)
     except subprocess.CalledProcessError as error:
         log_failure(error.stderr, env, f"Migration process exited with status {error.returncode}.")
