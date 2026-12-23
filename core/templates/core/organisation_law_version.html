@@ -7,6 +7,7 @@
 {% record_breadcrumb title organisation.short_label home "Organisation laws" list_url %}
 <h1 class="record-heading page-title">{{ title }}</h1>
 <p class="meta">{{ mark.reference }}{% if mark.family %} · {{ mark.family }}{% endif %} · Version {{ version }} · {{ status }}</p>
+{% if applies_from %}<p class="meta">Inherited from INTEVIA. {% if is_current %}Applies to this organisation from {{ applies_from|utc|date:"j F Y" }}.{% else %}Applied to this organisation from {{ applies_from|utc|date:"j F Y" }} to {{ applied_until|utc|date:"j F Y" }}.{% endif %}</p>{% endif %}
 {% if current_version %}
 <aside class="notice"><p>This is an earlier version. {% url 'organisation_law_version' organisation.organism_uuid current_version.binding current_version.version_number as target %}<a href="{% office_onward target office_return %}">Current version: Version {{ current_version.version_number }}</a></p></aside>
 {% endif %}

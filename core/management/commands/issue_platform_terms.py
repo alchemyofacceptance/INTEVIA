@@ -1,4 +1,6 @@
-"""Check or issue the approved first platform terms on one stage's live website: test, or Production once approved."""
+"""Check or issue the approved first platform terms on one stage's live website: test, or Production once approved.
+
+With --kind plan, check or record the plan terms an organisation accepts, on the same website."""
 
 import hashlib
 import os
@@ -13,7 +15,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 
-from core.models import PlatformTermsVersion
+from core.models import OrganismEntitlementPolicyText, PlatformTermsVersion
 from intevia import fly_database
 from src.intevia.services.clock import STATEMENT, database_now
 from src.intevia.services.identity_service import LearnerRegistrationService
@@ -71,9 +73,30 @@ STAGES = {
 }
 LOCK = int(hashlib.sha256(b"INTEVIA:PLATFORM_TERMS:ISSUE:1").hexdigest()[:15], 16)
 RECHECK = "Reconnect and run --check before any further action."
-USAGE = "Invalid options. Use --stage test or --stage production, and exactly one of --check or --issue."
+USAGE = ("Invalid options. Use --stage test or --stage production, exactly one of --check or --issue, "
+         "and --kind account or --kind plan.")
 SHUT = ("No approved terms are on file for {stage}. This stage stays shut until an approved text and its "
         "approval are on file with their pins.")
+PLAN_LOCK = int(hashlib.sha256(b"INTEVIA:PLAN_TERMS:RECORD:1").hexdigest()[:15], 16)
+
+
+@dataclass(frozen=True)
+class Slot:
+    # What the Human Governor approved as plan terms for one site. name is the version number.
+    # Both files are under core/platform_terms.
+    name: str
+    text: str
+    size: int
+    pin: str
+    approval: str
+    approval_size: int
+    approval_pin: str
+
+
+# One slot for the plan terms of each site. Both are empty: no plan text has been approved. A slot is filled
+# only with a text, its size and SHA-256, its version number and his approval's file, size and SHA-256.
+# The account terms of each site are in STAGES above.
+SLOTS = {("plan", "test"): None, ("plan", "production"): None}
 
 
 def _review(stage):
@@ -332,8 +355,124 @@ def _receipt(release, status, row):
     return "\n".join(lines)
 
 
+def _slot_body(slot, release):
+    body = _read(slot.text, "terms", slot.size, slot.pin, release.review)
+    decision = _read(slot.approval, "approval", slot.approval_size, slot.approval_pin, release.review)
+    binding = [
+        f"Terms SHA-256 {slot.pin}",
+        f"Size {slot.size} bytes",
+        f"Version {slot.name}",
+        f"App {release.app}",
+        "Kind plan",
+        "A new version. Nothing is rewritten.",
+        "For production." if release.stage == "production" else "Not for production.",
+    ]
+    _require(decision.splitlines()[1:-1] == binding,
+             "The approval does not cover this text, kind, target and label or version.", release.review)
+    return body
+
+
+def _in_force():
+    row = OrganismEntitlementPolicyText.objects.order_by("-policy_version").first()
+    return f"version {row.policy_version}, SHA-256 (64) {row.text_sha256}" if row else "none"
+
+
+def _empty(stage):
+    raise Refusal(f"No plan terms are approved for the {stage} site. Missing: the approved text's file, "
+                  "its size and SHA-256, its version number, and the Human Governor's approval file with its size "
+                  f"and SHA-256. In force now: {_in_force()}.")
+
+
+def _plan_guards(cursor, review):
+    table = "organismentitlementpolicytext"
+    expected = {
+        (table, "s015_" + table + "_record_time", 7, "s3_assign_record_time"),
+        (table, "s015_" + table + "_validate", 7, "s015_guard_organismentitlementpolicytext"),
+        (table, "s015_" + table + "_immutable", 27, "s015_refuse_row_mutation"),
+        (table, "s015_" + table + "_truncate_immutable", 34, "s015_refuse_row_mutation"),
+    }
+    cursor.execute("""
+        SELECT substr(c.relname,6), t.tgname, t.tgtype, f.proname
+        FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_proc f ON f.oid=t.tgfoid
+        WHERE c.relnamespace='public'::regnamespace AND f.pronamespace='public'::regnamespace
+          AND t.tgname=ANY(%s) AND t.tgenabled IN ('O','A') AND t.tgqual IS NULL
+          AND current_setting('session_replication_role')='origin'
+    """, [[row[1] for row in expected]])
+    _require(set(cursor.fetchall()) == expected, "A required plan terms guard is missing or inactive.", review)
+    cursor.execute("""
+        SELECT has_table_privilege('public.core_organismentitlementpolicytext','SELECT')
+               AND has_table_privilege('public.core_organismentitlementpolicytext','INSERT')
+               AND NOT row_security_active('public.core_organismentitlementpolicytext'),
+               has_sequence_privilege(pg_get_serial_sequence('public.core_organismentitlementpolicytext','id'),
+                                      'USAGE, UPDATE'),
+               has_function_privilege('pg_catalog.pg_try_advisory_xact_lock(bigint)', 'EXECUTE')
+    """)
+    for allowed, need in zip(cursor.fetchone(), ("plan terms table", "plan terms sequence", "record lock")):
+        _require(allowed, f"The web role lacks the required access to the {need}.",
+                 "Ask the operator to check permissions. Never retry as administrator.")
+
+
+def _plan_lock(cursor):
+    cursor.execute("SELECT pg_try_advisory_xact_lock(%s)", [PLAN_LOCK])
+    _require(cursor.fetchone() == (True,), "Another record of plan terms is running.",
+             "Wait for it to finish and run --check.")
+
+
+def _plan_matches(row, body, slot):
+    return (row.policy_version == int(slot.name) and row.accepted_text == body and row.text_sha256 == slot.pin
+            and hashlib.sha256(row.accepted_text.encode("utf-8")).hexdigest() == slot.pin)
+
+
+def _plan_history(issue, body, slot):
+    version = int(slot.name)
+    rows = {row.policy_version: row for row in OrganismEntitlementPolicyText.objects.all()}
+    latest = max(rows, default=0)
+    same = rows.get(version)
+    if same is not None:
+        _require(_plan_matches(same, body, slot), f"Version {version} is recorded with a different text.",
+                 "Nothing is rewritten. Stop and have the plan terms history reviewed.")
+        _require(not issue, f"Version {version} is already recorded.",
+                 "Run --check. A change to the plan terms is a new version with its own approval.")
+        _require(version == latest, f"Version {version} is recorded, but version {latest} is in force.",
+                 "Stop and have the plan terms history reviewed.")
+        return same
+    _require(all(row.text_sha256 != slot.pin for row in rows.values()),
+             "This text is already recorded under another version.",
+             "Stop and have the plan terms history reviewed.")
+    _require(version == latest + 1, f"The next plan terms version is {latest + 1}, not {version}.",
+             "A later version takes the next number. Check the approval.")
+    return None
+
+
+def _plan_insert(body, slot):
+    row = OrganismEntitlementPolicyText(policy_version=int(slot.name), accepted_text=body, text_sha256=slot.pin)
+    try:
+        row.save(force_insert=True)
+    except Exception:
+        raise Refusal("The database did not confirm the new version. Check the table, sequence and guards.") from None
+    row.refresh_from_db()
+    latest = OrganismEntitlementPolicyText.objects.order_by("-policy_version").first()
+    _require(_plan_matches(row, body, slot) and row.recorded_at is not None and latest.pk == row.pk,
+             "The stored plan terms differ from the approved text, or are not the version in force.",
+             "Stop and have the plan terms history reviewed.")
+    return row
+
+
+def _plan_receipt(release, status, row, slot):
+    lines = [
+        f"{status}  stage={release.stage}  app={release.app}  kind=plan  version={slot.name}  bytes={slot.size}",
+        f"Terms SHA-256 (64) {slot.pin}",
+        f"Approval SHA-256 (64) {slot.approval_pin}",
+    ]
+    if row is not None:
+        lines.append(f"Recorded UTC {row.recorded_at.astimezone(timezone.utc).isoformat()}")
+    lines.append(f"In force now: {_in_force()}")
+    return "\n".join(lines)
+
+
 class Command(BaseCommand):
-    help = "Check one stage's approved platform terms or issue them once on that stage's live website."
+    help = ("Check one stage's approved platform terms or issue them once on that stage's live website. "
+            "With --kind plan, check or record that website's plan terms.")
     requires_system_checks = []
 
     def create_parser(self, prog_name, subcommand, **kwargs):
@@ -343,7 +482,7 @@ class Command(BaseCommand):
         def parse_once(args=None, namespace=None):
             if args is not None:
                 names = [arg.partition("=")[0] for arg in args]
-                if any(names.count(name) > 1 for name in ("--stage", "--issue", "--check")):
+                if any(names.count(name) > 1 for name in ("--stage", "--issue", "--check", "--kind")):
                     parser.error(USAGE)
             return parse(args, namespace)
 
@@ -354,6 +493,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--stage", required=True, choices=sorted(STAGES))
+        parser.add_argument("--kind", default="account", choices=["account", "plan"])
         action = parser.add_mutually_exclusive_group(required=True)
         action.add_argument("--check", action="store_true", help="Read the issue state without writing.")
         action.add_argument("--issue", action="store_true", help="Issue only on an empty terms history.")
@@ -376,8 +516,15 @@ class Command(BaseCommand):
             # A stage with no approved terms on file is refused before anything is read or opened.
             _require(release is not None, SHUT.format(stage=options["stage"]), "Nothing can be checked or issued.")
             _target(options["stage"], release)
+            plan = options["kind"] == "plan"
+            slot = SLOTS[("plan", release.stage)] if plan else None
             step = "Checking the release files"
-            body = _approved_body(release)
+            if plan:
+                body = None if slot is None else _slot_body(slot, release)
+                # An empty slot can only be read: it has nothing to record.
+                issue = issue and slot is not None
+            else:
+                body = _approved_body(release)
             step = f"Opening the direct {release.stage} database connection"
             _require(not connection.in_atomic_block and connection.get_autocommit(),
                      "An outer transaction is already open.", "Start a fresh management command.")
@@ -397,22 +544,24 @@ class Command(BaseCommand):
                     step = "Checking the migration plan"
                     _schema()
                     step = "Checking the installed guards and permissions"
-                    _guards(cursor, review)
+                    _plan_guards(cursor, review) if plan else _guards(cursor, review)
                     step = "Reading the INTEVIA Clock"
                     database_now()
                     database_now(cut=STATEMENT)
                     if issue:
                         step = "Taking the platform terms lock"
-                        _lock(cursor)
+                        _plan_lock(cursor) if plan else _lock(cursor)
                 step = "Reading platform terms history"
-                row = _history(release, issue, body)
+                if plan and slot is None:
+                    _empty(release.stage)
+                row = _plan_history(issue, body, slot) if plan else _history(release, issue, body)
                 status = "CURRENT" if row else "READY"
                 if issue:
                     writing = True
                     step = "Writing and reading back the first issue"
-                    row = _insert(release, body)
+                    row = _plan_insert(body, slot) if plan else _insert(release, body)
                     status = "ISSUED"
-                receipt = _receipt(release, status, row)
+                receipt = _plan_receipt(release, status, row, slot) if plan else _receipt(release, status, row)
                 transaction.on_commit(committed)
                 committing = True
             if not confirmed:

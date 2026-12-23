@@ -274,7 +274,8 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
                 page["applications"] = circle_applications._panel(actor, owner_id, cut, circle_uuid)
             elif include_applications and selected["kind"] == "GENERIC" and state in ("SUSPENDED", "RESTRICTED"):
                 page["applications"] = {"blocked": True}
-            if include_discussion and selected["kind"] == "GOVERNANCE":
+            # A Board's discussion is read by every member; any other Circle's by its own members alone.
+            if include_discussion:
                 try:
                     destinations = discussion_posts.visible_boards(credential=credential)
                 except discussion.DiscussionUnavailable:
@@ -286,7 +287,8 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
                 if page["discussion_available"]:
                     try:
                         if open_topics is None:
-                            open_topics = _open_topic_ids(credential, organism_uuid, circle_uuid, governance_only=True)
+                            open_topics = _open_topic_ids(credential, organism_uuid, circle_uuid,
+                                                          governance_only=selected["kind"] == "GOVERNANCE")
                         page["discussion_topic_count"] = len(open_topics)
                     except discussion.DiscussionUnavailable:
                         # The discussion closed to this reader between the two reads: no row and no count.

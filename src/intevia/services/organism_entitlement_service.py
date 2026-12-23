@@ -77,6 +77,8 @@ from src.intevia.services.clock import database_now
 
 
 _ELECTION_PREFIX = "application-settings-version:"
+# The key the command that records plan terms takes exclusively (core/management/commands/issue_platform_terms.py).
+_PLAN_TERMS_RECORD_LOCK = int(hashlib.sha256(b"INTEVIA:PLAN_TERMS:RECORD:1").hexdigest()[:15], 16)
 _ELECTION_SUBTYPE = OrganismAction.EFFECT_ENTITLEMENT_ELECTION.value
 _ELECTION_COMMAND_DOMAIN = (
     b"INTEVIA:S015:EFFECT_ENTITLEMENT_ELECTION:COMMAND:v1\x00"
@@ -1648,6 +1650,7 @@ class OrganismEntitlementService(_OrganismCommandService):
         occurred_at: datetime,
         effective_at: datetime,
         received_at: datetime,
+        require_policy_in_force: bool = False,
     ) -> _PreparedBirthingElection:
         """Prepare and record an election version before the Birthing event.
 
@@ -1674,6 +1677,20 @@ class OrganismEntitlementService(_OrganismCommandService):
             policy_version=command.policy_version,
             policy_text_sha256=command.policy_text_sha256,
         )
+        if require_policy_in_force:
+            # Held, shared, to the end of the caller's transaction: no newer plan text can be recorded between
+            # this comparison and the commit of the election. The newest recorded text is the one in force.
+            with connections[self._alias].cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock_shared(%s)", [_PLAN_TERMS_RECORD_LOCK])
+            newest = (
+                OrganismEntitlementPolicyText.objects.using(self._alias)
+                .order_by("-policy_version")
+                .first()
+            )
+            if newest is None or newest.pk != policy.pk:
+                raise S015EntitlementTechnicalFailure(
+                    "the accepted entitlement policy text is no longer the one in force"
+                )
         current_settings = _effective_version(
             self._alias,
             organism,

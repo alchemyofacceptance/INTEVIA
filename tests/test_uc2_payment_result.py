@@ -360,7 +360,7 @@ class StartTopicPageTests(SimpleTestCase):
         org, circle = uuid4(), uuid4()
         request = SimpleNamespace(user=AnonymousUser())
         directory = {"board_offices": [self.OFFICE], "organisation": None, "circles": []}
-        listing = {"categories": [], "reads_without_board_place": False}
+        listing = {"categories": [], "reads_without_board_place": False, "circle_kind": "GOVERNANCE"}
         with mock.patch.object(discussion_forms, "_board_listing", return_value=listing), \
                 mock.patch.object(discussion_forms.member_navigation, "member_navigation", return_value=directory):
             plain = discussion_forms._start_context(request, org, circle, None, None)

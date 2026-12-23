@@ -1,7 +1,7 @@
 """Build Home's Waiting for you and Your discussions cards."""
 # C1-644, the home page's two cards (HG capture C of 2 Dec 2026; owed row C1-644 (2) and (3)).
-# Nothing here reads a record itself. Every Board, Topic, title, count and own state comes from the readers the
-# Board page and the Topic page already use, under their own checks, so a card can hold only what those pages
+# Nothing here reads a record itself. Every Board or other Circle, Topic, title, count and own state comes from the
+# readers the discussion page and the Topic page already use, under their own checks, so a card can hold only what those pages
 # would show this reader. A Board or organisation that refuses the reader part-way contributes nothing.
 import logging
 
@@ -24,6 +24,8 @@ PREPARE_LINE = "Mark it prepared"
 # HG capture AC (3 Dec 2026, option C): a paused or ended vote says why, in the Topic page's own terms.
 RECOVERY_LINES = {"PAUSED": "Voting paused · Coordinator being restored", "ENDED": "Voting ended · Organisation closed"}
 BOARD_LABEL = "Board"
+# Where a Circle's own name cannot be read for this reader.
+CIRCLE_LABEL = "Circle"
 GROUPS = (("SUGGESTION", "Suggestions"), ("QUESTION", "Questions"), ("TOPIC", "Topics"))
 # "Waiting for you" is grouped by stage, in this order (HG capture N of 2 Dec 2026).
 STAGES = (("PREPARATION", "Preparation"), ("CLARITY", "Clarity"), ("VOTING", "Voting"))
@@ -79,11 +81,30 @@ def _vote_state(panel):
     return state
 
 
-def _board_items(credential, organism_uuid, circle_uuid):
+def _circle_names(credential, organism_uuid):
+    # The names of this organisation's Circles as its member directory gives them to this reader.
+    try:
+        directory = member_navigation.member_navigation(credential=credential, organism_uuid=organism_uuid,
+                                                        include_offices=False)
+    except member_navigation.NavigationUnavailable:
+        return {}
+    return {row["circle_uuid"]: row.get("full_name") or row.get("short_label") for row in directory["circles"]}
+
+
+def _board_items(credential, organism_uuid, circle_uuid, circle_names=None):
+    # circle_names: one directory read for each organisation, kept by the caller and made only when needed.
     scope = {"credential": credential, "organism_uuid": organism_uuid, "circle_uuid": circle_uuid}
     name = member_navigation.member_organisation_name(credential=credential, organism_uuid=organism_uuid)
-    listing = discussion.board_categories(**scope, governance_only=True)
-    sits = not listing["reads_without_board_place"]
+    listing = discussion.board_categories(**scope)
+    # Votes and Suggestions are the Board's alone. Any other Circle lists the reader's own Topics, by its name.
+    is_board = listing["circle_kind"] == "GOVERNANCE"
+    sits = is_board and not listing["reads_without_board_place"]
+    label = BOARD_LABEL
+    if not is_board:
+        names = circle_names if circle_names is not None else {}
+        if organism_uuid not in names:
+            names[organism_uuid] = _circle_names(credential, organism_uuid)
+        label = names[organism_uuid].get(circle_uuid) or CIRCLE_LABEL
     rows = []
     for category in listing["categories"]:
         topics = discussion_posts.category_topics(**scope, category_uuid=category["category_uuid"])
@@ -92,13 +113,16 @@ def _board_items(credential, organism_uuid, circle_uuid):
     own = discussion_posts.own_thread_ids(**scope, thread_uuids=[row["thread_uuid"] for row in rows]) if rows else set()
     # His ruling 1a: Topics the reader started or replied to, plus every Suggestion in a Board the reader sits on.
     rows = [row for row in rows if row["thread_uuid"] in own or (sits and row["topic_type"] == "SUGGESTION")]
-    live = cq.board_live_suggestions(**scope) if any(row["topic_type"] == "SUGGESTION" for row in rows) else {}
+    live = (cq.board_live_suggestions(**scope)
+            if is_board and any(row["topic_type"] == "SUGGESTION" for row in rows) else {})
     items = []
     for row in rows:
         thread = row["thread_uuid"]
         kind = row["topic_type"] if row["topic_type"] in TOPIC_TYPES else "TOPIC"
+        if kind == "SUGGESTION" and not is_board:
+            kind = "TOPIC"
         item = {"organism_uuid": organism_uuid, "organisation": name["full_name"] or name["short_label"],
-                "circle_uuid": circle_uuid, "board": BOARD_LABEL, "thread_uuid": thread, "title": row["title"],
+                "circle_uuid": circle_uuid, "board": label, "thread_uuid": thread, "title": row["title"],
                 "type": kind, "type_label": TOPIC_TYPES[kind], "started_at": row["created_at"],
                 "url": reverse("discussion_topic", args=(organism_uuid, circle_uuid, thread)),
                 "live": False, "stage": None, "status": None, "waiting": None, "deadline": None}
@@ -118,14 +142,17 @@ def _board_items(credential, organism_uuid, circle_uuid):
 
 def cards(credential):
     try:
-        boards = discussion_posts.visible_boards(credential=credential, governance_only=True)
+        boards = discussion_posts.visible_boards(credential=credential)
     except discussion.DiscussionUnavailable:
         boards = []
-    items = []
+    items, names = [], {}
     for board in boards:
+        # The organisation's own discussion has no Circle and no page yet.
+        if board["circle_uuid"] is None:
+            continue
         try:
             with transaction.atomic():
-                items.extend(_board_items(credential, board["organism_uuid"], board["circle_uuid"]))
+                items.extend(_board_items(credential, board["organism_uuid"], board["circle_uuid"], names))
         except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
             continue
     # "Waiting for you": one card across all organisations, grouped by stage; soonest deadline first in each group,

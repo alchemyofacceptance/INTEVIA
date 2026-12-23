@@ -1,4 +1,5 @@
-"""Browser forms for the Board's START and REPLY commands."""
+"""Browser forms for the START and REPLY commands of a Circle's discussion, the Board's included."""
+import logging
 from uuid import UUID, uuid4
 
 from django.contrib.auth.decorators import login_required
@@ -12,10 +13,13 @@ from django.utils.crypto import salted_hmac
 from django.views.decorators.http import require_safe
 
 from core.cache import personal_response
-from core.discussion_pages import _back_organisation, _read_page
+from core.discussion_pages import _back_organisation, _read_page, discussion_words
 from core.ui import TOPIC_TYPES
 from core.ui_views import is_prefetch
 from src.intevia.services import committee_refresh, discussion, discussion_posts, member_navigation
+
+log = logging.getLogger(__name__)
+
 
 FORM_SALT = "core.board-discussion.form.v1"
 def help_line(context):
@@ -83,7 +87,8 @@ def _next_read(context, check):
     if org and circle:
         if thread:
             return reverse("discussion_topic", args=(org, circle, thread)), "Check the Topic" if check else "Back to Topic"
-        return reverse("board_discussion", args=(org, circle)), "Check the Board discussion" if check else "Back to Board discussion"
+        name = context.get("discussion_name") or "Board discussion"
+        return reverse("board_discussion", args=(org, circle)), ("Check the " if check else "Back to ") + name
     return reverse("f0-organisation"), "Your organisations in INTEVIA"
 
 
@@ -265,7 +270,8 @@ def refusal(request, code, context=None, entered=None, swept=False):
         if edit:
             effect = "A new version may already be recorded."
         if match and match.url_name == "discussion_start":
-            action = "Check the Board discussion for your Topic before trying the same submission again."
+            action = (f"Check the {context.get('discussion_name') or 'Board discussion'} for your Topic "
+                      "before trying the same submission again.")
         else:
             action = "Check the Topic before trying the same submission again."
     else:
@@ -289,7 +295,7 @@ def refusal(request, code, context=None, entered=None, swept=False):
     if code == "DISC_POST_AUTHORITY" and context.get("reads_without_board_place") and not edit and not vote:
         why = "Only Board members can reply here." if noun == "reply" else "Only Board members can start a Topic here."
     elif code == "DISC_POST_AUTHORITY" and context.get("category") and not edit:
-        why = ("Only a Board Coordinator can start an announcement here."
+        why = (f"Only a {context.get('circle_word') or 'Board'} Coordinator can start an announcement here."
                if noun == "Topic" and context["category"].get("functional_code") == "ANNOUNCEMENTS"
                else "This category is open to you for reading.")
     if code in ("DISC_QUOTE", "DISC_POST_INPUT", "office_type") and context.get("command"):
@@ -401,15 +407,15 @@ def refusal(request, code, context=None, entered=None, swept=False):
     return response
 
 
-def _board_listing(credential, org, circle):
+def _board_listing(credential, org, circle, *, governance_only=False):
     return discussion.board_categories(credential=credential, organism_uuid=org, circle_uuid=circle,
-                                       governance_only=True)
+                                       governance_only=governance_only)
 
 
 def office_start_url(credential, org, circle, pin):
     """Offer the office action when at least one current Board category admits START."""
     try:
-        categories = _board_listing(credential, org, circle)["categories"]
+        categories = _board_listing(credential, org, circle, governance_only=True)["categories"]
     except discussion.DiscussionUnavailable:
         return None
     allowed = [row for row in categories if row["can_start_topic"]]
@@ -443,10 +449,18 @@ def _start_context(request, org, circle, category_id, office_id, allow_prior=Fal
         if not allow_prior or not directory.get("linked_office"):
             raise discussion.DiscussionUnavailable()
         office = {"office_definition_uuid": pin, "label": directory["linked_office"]["label"]}
+    words = discussion_words(listing["circle_kind"])
+    if office_id and not words["governance_board"]:
+        # An office's Topic belongs to the Board's discussion.
+        raise discussion.DiscussionUnavailable()
     return {
+        **words,
         "board_org": org, "board_circle": circle, "organisation": directory["organisation"],
         "circle": next((row for row in directory["circles"] if row["circle_uuid"] == circle), None),
-        "category": selected, "office": office, "types": TOPIC_TYPES.items(),
+        # A Suggestion leads to a vote, and votes are the Board's alone for now.
+        "category": selected, "office": office,
+        "types": [(value, label) for value, label in TOPIC_TYPES.items()
+                  if words["governance_board"] or value != "SUGGESTION"],
         "reads_without_board_place": listing["reads_without_board_place"],
         "categories": [row for row in categories if row["can_start_topic"]],
     }
@@ -535,6 +549,10 @@ def _dispatch(request, org, circle, thread, data, context):
     topic_type = _one(data, "type")
     if office_id and topic_type != "TOPIC":
         raise discussion.DiscussionRefused(code="office_type")
+    if topic_type == "SUGGESTION" and not context.get("governance_board", True):
+        # The form never offers it: a Suggestion outside the Board's discussion.
+        log.warning("Topic refused. A Suggestion was sent to a discussion that is not the Board's.")
+        raise discussion.DiscussionRefused(code="form")
     if not args["markdown"].strip():
         raise discussion.DiscussionRefused(code="DISC_POST_INPUT")
     return discussion_posts.start_topic(

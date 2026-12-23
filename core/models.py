@@ -1616,9 +1616,20 @@ class LibraryDocumentVersion(_LibraryDocumentRecord):
         LibraryResourceVersion, on_delete=models.PROTECT, related_name="+", null=True, blank=True,
     )
     digest = models.CharField(max_length=64, editable=False, blank=True)
+    # The key that locks this version's digest. The database makes it, in
+    # public.guard_library_document_detail(), and it never leaves this row as a statement
+    # value: no caller sets it. It is destroyed with the text. A version recorded before
+    # keys has none and keeps its plain digest.
+    digest_key = models.BinaryField(null=True, blank=True, editable=False)
 
     def compute_digest(self):
+        """Return the digest of this stored version, from the key and parts read with it.
+
+        This checks a row that is already recorded. It cannot make the digest of a new
+        version, because the database alone makes a new version's key.
+        """
         # PostgreSQL text cannot contain NUL. Empty optional keys cannot be integer keys.
+        # public.guard_library_document_detail() makes the same bytes when it records a version.
         version = self.version
         home = self.document
         parts = (
@@ -1629,7 +1640,8 @@ class LibraryDocumentVersion(_LibraryDocumentRecord):
             "" if self.source_version_id is None else str(self.source_version_id),
             self.grammar, version.content,
         )
-        return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
+        key = b"" if self.digest_key is None else bytes(self.digest_key)
+        return hashlib.sha256(key + "\0".join(parts).encode("utf-8")).hexdigest()
 
     def clean(self):
         missing = {
@@ -1646,10 +1658,13 @@ class LibraryDocumentVersion(_LibraryDocumentRecord):
             raise ValidationError("Choose a recorded document and version.") from None
         if version.resource_id != home.resource_id:
             raise ValidationError({"version": "Choose a version of this document."})
-        computed = self.compute_digest()
-        if self.digest and self.digest != computed:
+        if self._state.adding:
+            # The database makes the key and the digest. Sending either would put the key,
+            # or a digest the database did not make, into a statement.
+            if self.digest or self.digest_key is not None:
+                raise ValidationError("A new version's key and digest are made by the database.")
+        elif self.digest != self.compute_digest():
             raise ValidationError("The document or its details have changed.")
-        self.digest = computed
 
 
 class LibraryDocumentViewCount(models.Model):
@@ -6597,7 +6612,8 @@ class RootGenesis(_S015AppendOnly):
     organism_uuid = models.UUIDField(unique=True)
     scope = models.CharField(max_length=32)
     founder = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name='+')
-    nominee = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name='+')
+    # Empty when the root was founded with no successor named. The Alpha rule still requires one.
+    nominee = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name='+', null=True, blank=True)
     basis = models.ForeignKey(AuthorityBasis, on_delete=models.PROTECT, related_name='+')
     principal_invocation = models.BinaryField()
     designation_invocation = models.BinaryField()
@@ -7602,3 +7618,47 @@ class SecondStepTransition(IdentityTransition):
         if self.action not in self.Event.values:
             raise ValidationError({"action": "Unknown second-step event"})
         super().clean_fields(exclude={*(exclude or ()), "action"})
+
+
+class FoundingAnswers(models.Model):
+    """Germinate's answers about an organisation's governing document, kept as plain data until Birth records them.
+
+    One row for each organisation.
+    """
+    # Germinate's answers about the governing document. Plain application data, kept until
+    # Birth records them as law (capture TK1). One row for each organisation, never replaced.
+    living_organism = models.OneToOneField(LivingOrganism, on_delete=models.PROTECT, primary_key=True,
+                                           related_name="+")
+    document_title = models.CharField(max_length=200)
+    document_date = models.DateField()
+    smallest_board = models.PositiveSmallIntegerField(null=True)
+    board_seats = models.PositiveSmallIntegerField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=~Q(document_title=""), name="founding_answers_title_given"),
+            models.CheckConstraint(
+                # Both numbers or neither. A comparison with nothing would pass, so each is named.
+                condition=Q(smallest_board__isnull=True, board_seats__isnull=True)
+                | Q(smallest_board__isnull=False, board_seats__isnull=False,
+                    smallest_board__gte=1, board_seats__gte=models.F("smallest_board")),
+                name="founding_answers_board_numbers"),
+        ]
+
+
+class ApplyLinkReplacement(models.Model):
+    # One row each time an organisation replaces its Apply link: who and when. Plain application
+    # data (capture TU5), added to and never edited. The highest serial is the current link; an
+    # organisation with no row is still on the link it was first given.
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    serial = models.PositiveIntegerField()
+    replaced_at = models.DateTimeField()
+    replaced_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["living_organism", "serial"], name="apply_link_replacement_serial_once"),
+            models.CheckConstraint(condition=Q(serial__gte=1), name="apply_link_replacement_serial_from_one"),
+        ]

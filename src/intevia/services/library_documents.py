@@ -333,6 +333,9 @@ def _save(act, draft, previous, *, editing=False, seed_key=None):
         document=doc, version=version, title=draft.title, author_credit=draft.author_credit,
         source=draft.source, **({"grammar": previous[3].grammar} if editing else {}),
     )
+    # The database made this version's key and digest as it recorded the row. Read back the
+    # digest alone: the key stays on its row and is in no statement sent from here.
+    detail.digest = models.LibraryDocumentVersion.objects.values_list("digest", flat=True).get(pk=version.pk)
     _query("""
         INSERT INTO public.core_libdocumentauthorclaim
           (claim_uuid, version_id, author_id, actor_epoch, digest, declaration, authority_source, received_at,

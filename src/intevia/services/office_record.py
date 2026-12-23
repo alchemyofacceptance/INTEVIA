@@ -94,7 +94,9 @@ def _adoption_facts(credential, owner, law, *, board_name_allowed, end_at=None, 
                  recorded=law["adoption_recorded_at"], end_at=end_at)
     if law["issuer"] != owner:
         # PLATFORM law is also marked inherited in the issuer’s own register.
-        return {"body": "Inherited from INTEVIA", "in_force_from": cut, "end_at": end_at}, True
+        # On the inheriting organisation's pages the date is the day the law began to apply to it.
+        return {"body": "Inherited from INTEVIA", "in_force_from": library_laws.applies_from_here(owner, cut),
+                "end_at": end_at}, True
 
     owner_id = models.LivingOrganism.objects.values_list("pk", flat=True).get(organism_id=owner)
     org_name, _ = full_name_and_short_label(owner_id=owner_id, cut=cut)

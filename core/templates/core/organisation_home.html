@@ -13,6 +13,7 @@
 {% for departure in departures %}
   {% include 'core/components/notice.html' with kind='info' message=departure only %}
 {% endfor %}
+{% if birthing %}{% include "core/founding/birthing_card.html" with card=birthing only %}{% endif %}
 <a href="{% url "education_org" organisation.organism_uuid %}">Courses</a>
 {% if work %}
 {% include "core/components/application_notices.html" with notice=work.notice only %}

@@ -123,7 +123,40 @@ class DeliveryResetTests(TransactionTestCase):
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[second], state.REQUIRED_TRIGGER_COUNT[recovery])
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[second],
                          state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[recovery])
-        if live_head in (archive, delivery, offers, places, reading, floor, recovery, second):
+        answers = "0172_founding_answers"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[answers], state.REQUIRED_TRIGGER_COUNT[second])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[answers],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[second])
+        votes = "0173_vote_results_by_reference"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[votes], state.REQUIRED_TRIGGER_COUNT[answers])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[votes],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[answers])
+        names = "0174_publisher_and_education_evidence_by_reference"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[names], state.REQUIRED_TRIGGER_COUNT[votes])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[names],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[votes])
+        post_keys = "0175_discussion_text_fingerprint_keys"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[post_keys], state.REQUIRED_TRIGGER_COUNT[names])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[post_keys],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[names])
+        document_keys = "0176_library_version_digest_keys"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[document_keys], state.REQUIRED_TRIGGER_COUNT[post_keys])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[document_keys],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[post_keys])
+        link_replacements = "0177_apply_link_replacement"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[link_replacements], state.REQUIRED_TRIGGER_COUNT[document_keys])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[link_replacements],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[document_keys])
+        root_road = "0179_root_founding_by_an_existing_account"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[root_road], state.REQUIRED_TRIGGER_COUNT[link_replacements])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[root_road],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[link_replacements])
+        no_successor = "0180_root_founding_with_no_successor_named"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[no_successor], state.REQUIRED_TRIGGER_COUNT[root_road])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[no_successor],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[root_road])
+        if live_head in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
+                         post_keys, document_keys, link_replacements, root_road, no_successor):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -138,7 +171,8 @@ class DeliveryResetTests(TransactionTestCase):
                 ("core_courserelease", "education_release_reading_use"),
                 ("core_deliveryreadingitem", "education_reading_item_use"),
             }
-            if live_head in (places, reading, floor, recovery, second):
+            if live_head in (places, reading, floor, recovery, second, answers, votes, names, post_keys,
+                             document_keys, link_replacements, root_road, no_successor):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})

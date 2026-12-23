@@ -1,0 +1,62 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Birth an organisation | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% record_breadcrumb "Birth an organisation" "Home" home_url %}
+<h1 class="record-heading page-title founding-title">Birth an organisation</h1>
+<p><strong>Step 1 of 3: Conceive.</strong> Say who you are and why you exist.</p>
+{% if error %}{% include 'core/components/notice.html' with kind='refusal' message=error only %}{% endif %}
+<form method="post" action="{% url 'founding-conceive' %}" class="card field-stack" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="command" value="{{ command }}">
+  <div class="field">
+    <label for="{{ form.name.id_for_label }}">Name</label>
+    {{ form.name }}
+    <p class="help">Required.</p>
+    {% for message in form.name.errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+  </div>
+  <div class="field">
+    <label for="{{ form.purpose.id_for_label }}">Purpose</label>
+    {{ form.purpose }}
+    <p class="help">Required. Why the organisation exists.</p>
+    {% for message in form.purpose.errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+  </div>
+  <div class="field">
+    <label for="{{ form.vision.id_for_label }}">Vision</label>
+    {{ form.vision }}
+    <p class="help">Required. The future you are working towards. One sentence is enough for now. You can change it later in Organisation settings.</p>
+    {% for message in form.vision.errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+  </div>
+  <div class="field">
+    <label for="{{ form.mission.id_for_label }}">Mission</label>
+    {{ form.mission }}
+    <p class="help">Optional. What you do to get there.</p>
+    {% for message in form.mission.errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+  </div>
+  <div class="field">
+    <label for="{{ form.values.id_for_label }}">Values</label>
+    {{ form.values }}
+    <p class="help">Optional. What guides how you work.</p>
+    {% for message in form.values.errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+  </div>
+  <aside class="notice info" role="status">
+    <p>You can start with one member.</p>
+    <p>Decisions that need a vote open once three members can vote.</p>
+    <p>Until then, the Organisation Coordinator makes everyday decisions, and a change to your constitution needs every member's recorded agreement.</p>
+  </aside>
+  <details class="field-guidance" id="terms">
+    <summary>INTEVIA terms, version {{ terms.version_label }}</summary>
+    <div class="description-text">{{ terms.text_body|linebreaksbr }}</div>
+  </details>
+  <div class="field">
+    <label>{{ form.terms }}<span>On behalf of {{ typed_name|default:"your organisation" }}, I accept the <a href="#terms">INTEVIA terms, version {{ terms.version_label }}</a>.</span></label>
+    {% for message in form.terms.errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+  </div>
+  <div class="button-row">
+    {% include 'core/components/button.html' with type='submit' label='Conceive this organisation' only %}
+    {% include 'core/components/button.html' with href=home_url variant='secondary' label='Go back' only %}
+  </div>
+</form>
+<p class="help">You can leave after any step. Home will show Continue birthing {{ typed_name|default:"your organisation" }}.</p>
+{% endblock %}

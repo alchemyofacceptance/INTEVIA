@@ -5,7 +5,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.core import signing
-from django.db import DatabaseError, OperationalError
+from django.db import DatabaseError, OperationalError, connection
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
@@ -255,6 +255,108 @@ class LeavingWithCourseTests(taking.TakingFixture, TransactionTestCase):
         retained = models.CourseEnrolment.objects.get(learner=self.actor, pk=row.pk)
         self.assertEqual(retained.accepted_release.definition.course_name, "Independent study")
         self.assertEqual(retained.reading_revision, row.reading_revision)
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class LeavingCircleFormerTests(TransactionTestCase):
+    """A second Organisation Coordinator forms the Garden Circle as its only place, then leaves the organisation."""
+
+    def setUp(self):
+        from tests import ilc_entry_support
+
+        self.fx = office.SROfficeActionTests()
+        self.fx._start_organism()
+        self.lo = self.fx.organism
+        self.org = self.lo.organism_id
+        self.leaver = self.fx._member().identity
+        ilc_entry_support.appoint_coordinator(self.lo, self.fx.actor, self.leaver)
+        circle_commands.form(credential=self.leaver.credential, organism_uuid=self.org, circle_uuid=uuid4(),
+                             kind="GENERIC", purpose="Growing", name="Garden", short_label="Garden",
+                             request_uuid=uuid4())
+        self.circle = models.Circle.objects.get(parent_organism=self.lo, kind="GENERIC")
+        self.membership = models.OrganismMembership.objects.get(identity=self.leaver, living_organism=self.lo)
+        self.place = models.CircleParticipation.objects.get(circle=self.circle, membership=self.membership)
+        self.url = reverse("organisation_leave", args=[self.org])
+
+    def circle_state(self):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT public.circle_effective_state(%s,public.intevia_clock_statement(),"
+                           "public.intevia_clock_statement())", [self.circle.pk])
+            return cursor.fetchone()[0]
+
+    def confirm(self, client, shown):
+        self.assertRedirects(client.post(self.url, {"word": "LEAVE", "command": shown.context["command"]}),
+                             reverse("shell"), fetch_redirect_response=False)
+        return models.OrganismMembershipTransition.objects.get(
+            membership=self.membership, resulting_state="ENDED", reason_class="VOLUNTARY")
+
+    def the_others_keep_their_organisation(self):
+        self.lo.refresh_from_db()
+        self.assertEqual(self.lo.state, "ACTIVE", "The organisation must stay open for the members who remain.")
+        self.assertTrue(models.ContextualRoleAssignment.objects.filter(
+            membership=self.fx.founder_member, circle__isnull=True, role_definition__code="COORDINATOR",
+            state="ACTIVE").exists(), "The first Organisation Coordinator must still hold the office.")
+        self.assertFalse(models.LivingOrganismEvent.objects.filter(
+            living_organism=self.lo, action="WITHOUT_COORDINATOR").exists(),
+            "One Coordinator of two leaving must not record the organisation as without a Coordinator.")
+        self.assertFalse(models.ContextualRoleAssignment.objects.filter(membership=self.membership)
+                         .exclude(state="ENDED").exists(), "Every office of the person who left must be ended.")
+        home = signed_in(self.fx.actor).get(reverse("organisation_home", args=[self.org]))
+        self.assertContains(home, f"{self.leaver.display_name} left ",
+                            msg_prefix="The remaining Coordinator must be told who left.")
+        return home
+
+    def test_the_circle_they_formed_was_closed_before_they_left(self):
+        """Where the Circle they formed is already closed, the leaving page does not name it, the departure writes nothing to it, and no office of it is called vacant."""
+        circle_commands.leave(credential=self.leaver.credential, organism_uuid=self.org,
+                              circle_uuid=self.circle.circle_uuid, participation_uuid=self.place.participation_uuid,
+                              request_uuid=uuid4(), confirmed=True)
+        self.assertEqual(self.circle_state(), "CLOSED",
+                         "This scenario rests on a Circle closing when its only place leaves it.")
+        events = models.CircleStateEvent.objects.filter(circle=self.circle)
+        endings = models.CircleParticipationEnd.objects.filter(participation=self.place)
+        before = (events.count(), list(endings.values_list("pk", flat=True)))
+        client = signed_in(self.leaver)
+        shown = client.get(self.url)
+        assert_private(self, shown)
+        self.assertContains(shown, "Organisation Coordinator", msg_prefix="Their remaining office must be listed.")
+        self.assertNotContains(shown, "Garden", msg_prefix="A closed Circle holds no place or office to give up.")
+        self.assertNotContains(shown, "only Organisation Coordinator",
+                               msg_prefix="Another Organisation Coordinator remains.")
+        end = self.confirm(client, shown)
+        self.assertEqual((events.count(), list(endings.values_list("pk", flat=True))), before,
+                         "Leaving the organisation must write nothing more to a Circle that is already closed.")
+        self.assertFalse(endings.filter(composed_from_event_uuid=end.event_uuid).exists(),
+                         "The place ended when they left the Circle, not at this departure.")
+        self.assertEqual(self.circle_state(), "CLOSED")
+        home = self.the_others_keep_their_organisation()
+        self.assertNotContains(home, "Vacant:", msg_prefix="A closed Circle's office is not a vacancy.")
+
+    def test_the_circle_they_formed_is_still_active_when_they_leave(self):
+        """Where the Circle they formed is active with another member placed, the leaving page names their place and office, the departure ends both, and the Circle stays open for the other member."""
+        from tests import committee_support
+
+        other = self.fx._member().identity
+        committee_support.join({"credential": self.leaver.credential, "organism_uuid": self.org}, self.circle, other)
+        kept = models.CircleParticipation.objects.get(circle=self.circle, membership__identity=other)
+        self.assertEqual(self.circle_state(), "ACTIVE", "This scenario rests on the Circle being active.")
+        client = signed_in(self.leaver)
+        shown = client.get(self.url)
+        assert_private(self, shown)
+        for words in ("Organisation Coordinator", "Circle Coordinator (Garden)", "Circle: Garden."):
+            self.assertContains(shown, words, msg_prefix="The page must name what they give up by leaving.")
+        self.assertNotContains(shown, "only Organisation Coordinator",
+                               msg_prefix="Another Organisation Coordinator remains.")
+        end = self.confirm(client, shown)
+        ending = models.CircleParticipationEnd.objects.get(participation=self.place)
+        self.assertEqual(ending.composed_from_event_uuid, end.event_uuid,
+                         "Their Circle place must be ended by this departure and no other act.")
+        self.assertNotEqual(self.circle_state(), "CLOSED", "The Circle must stay open for its other member.")
+        self.assertFalse(models.CircleParticipationEnd.objects.filter(participation=kept).exists(),
+                         "The other member's place in the Circle must be untouched.")
+        home = self.the_others_keep_their_organisation()
+        self.assertContains(home, "Vacant: Circle Coordinator (Garden).",
+                            msg_prefix="The remaining Coordinator must be told which Circle office is vacant.")
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])

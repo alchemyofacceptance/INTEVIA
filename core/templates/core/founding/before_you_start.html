@@ -1,0 +1,13 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Birth an organisation | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% record_breadcrumb "Birth an organisation" "Home" home_url %}
+<h1 class="record-heading page-title founding-title">Birth an organisation</h1>
+{% if error %}{% include 'core/components/notice.html' with kind='refusal' message=error only %}{% endif %}
+{% for step in steps %}
+  {% include 'core/components/notice.html' with kind='warning' message=step.message effect=step.effect next_url=step.url next_label=step.label only %}
+{% endfor %}
+<p class="link-row">{% include 'core/components/button.html' with href=home_url variant='secondary' label='Go back' only %}</p>
+{% endblock %}

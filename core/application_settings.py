@@ -1,4 +1,4 @@
-"""Edit the two governed application choices and issue a currently authorised Apply link."""
+"""Edit the two governed application choices, and issue or replace a currently authorised Apply link."""
 
 from urllib.parse import urlencode
 from uuid import UUID
@@ -7,6 +7,7 @@ from core import application_actions as actions
 from core import application_entry as entry
 from core import application_office as office
 from core.cache import personal_response
+from core.founding import press
 from core.organism_contract import OrganismAction
 from django.db import DatabaseError, InterfaceError
 from django.http import JsonResponse
@@ -16,6 +17,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from src.intevia.services import organism_application_service as service
 from src.intevia.services.cq_voting_state import voting_enabled
 from src.intevia.services.organism_application_authority import _effective_version
+from src.intevia.services.organism_application_reads import APPLY_LINK_ALREADY_REPLACED
 
 _ACTION = OrganismAction.EFFECT_APPLICATION_SETTINGS
 _COPIED = "Apply link copied."
@@ -26,9 +28,20 @@ _DRAFT = "Your choices were saved as a draft. They haven’t changed how people 
 _VOTE = ("Your organisation changes these settings by vote. That vote isn’t available yet. "
          "You can’t open or close applications or change the directory choice here.")
 _INHERITED = "These settings follow rules you can’t change here."
+_UNSHOWN = ("We could not show the application settings. We could not check the records. "
+            "Nothing was changed. Try again. If this continues, ask another Organisation Coordinator for help.")
 _VOTING_UNKNOWN = "We could not check whether voting is on."
 _LINK_FAILED = ("We could not create the Apply link. The link service is unavailable. Your settings have not "
                 "changed. Try again later. If this continues, ask for help with INTEVIA.")
+_KEY_MISSING = "APPLICATION_LINK_SIGNING_KEY is not configured."
+_REPLACE = "Replace your Apply link"
+_REPLACE_FAILED = "We could not replace the Apply link."
+_REPLACE_KEPT = "Nothing has changed, and the old link still works."
+_REPLACE_UNKNOWN = "We could not confirm whether the Apply link was replaced."
+_REPLACE_CHECK = "Check the latest settings before you share a link."
+_REPLACED_CLOSED = "Applications are closed, so there is no link to share until you open them."
+_REPLACED_ALREADY = "This Apply link has already been replaced."
+_NO_CHANGE = "This request made no change."
 _STATUS = {
     "CLOSED": "Applications are closed.",
     "NOT_MANUAL": "These applications aren’t set up for an Organisation Coordinator to decide here.",
@@ -123,6 +136,14 @@ def _availability(status, opened, listed):
     return text
 
 
+def _copy_intent(request, org, basis):
+    # The Copy Apply link form's binding, or None while applications are closed and no link is offered.
+    if not basis[1]:
+        return None
+    path = reverse("application_link", args=[org]).removeprefix(get_script_prefix()[:-1])
+    return actions.intent(request, "link", org, *basis, path_info=path)
+
+
 def _parents(org, name):
     return [(name, reverse("organisation_home", args=[org])),
             ("Organisation settings", reverse("organisation_settings", args=[org]))]
@@ -145,6 +166,30 @@ def settings(request, org):
     status = entry.access_status(request)
     if status != 200:
         return entry.access_card(request, status)
+    if request.method != "POST":
+        return _settings(request, org)
+    # The person's present office is read before the hold, so someone with no office here is refused as on
+    # any other day and never holds the organisation. Everything is read again inside the hold.
+    try:
+        _snapshot(office.reader(), request.intevia_identity, org)
+    except service.S015ApplicationRefused:
+        return office.denied(request)
+    except (DatabaseError, InterfaceError, RuntimeError, ValueError) as exc:
+        actions.log.warning("Application settings unavailable. %s", type(exc).__name__)
+        return actions.message(request, "Applications to join", _parents(org, "Organisation"), _UNSHOWN,
+                               "Try again", request.path, status=503)
+    try:
+        # Birthing shares this hold. It is taken before the settings this change rests on are read,
+        # and kept until the change's last commit, so no change joins a birth its founder did not confirm.
+        with press.hold_by_id(org):
+            return _settings(request, org)
+    except press.Taken:
+        actions.log.warning("Application settings refused. Another change holds this organisation. Nothing was saved.")
+        return actions.message(request, "Applications to join", _parents(org, "Organisation"),
+                               press.BUSY_ELSEWHERE, _REVIEW, request.path, status=409)
+
+
+def _settings(request, org):
     person = request.intevia_identity
     source = office.reader()
     banner = expected = None
@@ -169,16 +214,12 @@ def settings(request, org):
         return office.denied(request)
     except (DatabaseError, InterfaceError, RuntimeError, ValueError) as exc:
         actions.log.warning("Application settings unavailable. %s", type(exc).__name__)
-        text = (_UNKNOWN if attempted else "We could not show the application settings. We could not check the records. "
-                "Nothing was changed. Try again. If this continues, ask another Organisation Coordinator for help.")
+        text = _UNKNOWN if attempted else _UNSHOWN
         return actions.message(request, "Applications to join", _parents(org, "Organisation"), text,
                                _REVIEW if attempted else "Try again", request.path,
                                kind="warning" if attempted else "refusal", status=503)
     _, opened, listed = basis
-    copy_intent = None
-    if opened:
-        path = reverse("application_link", args=[org]).removeprefix(get_script_prefix()[:-1])
-        copy_intent = actions.intent(request, "link", org, *basis, path_info=path)
+    copy_intent = _copy_intent(request, org, basis)
     if rule == _VOTING_UNKNOWN:
         actions.log.warning("Application settings withheld. Voting status unavailable.")
     context = {
@@ -187,7 +228,7 @@ def settings(request, org):
         "availability": _availability(state, opened, listed), "review": request.path,
         "cancel": reverse("organisation_settings", args=[org]),
         "intent": actions.intent(request, "settings", org, *basis) if not rule else None,
-        "copy_intent": copy_intent,
+        "copy_intent": copy_intent, "replace": reverse("application_link_replace", args=[org]),
     }
     return render(request, "core/application_settings.html", context,
                   status=409 if banner and banner[0] == "refusal" else 200)
@@ -223,7 +264,7 @@ def link(request, org):
                 effect="To copy the link instead, turn on scripts in your browser and try again.",
             )
     except service.S015ApplicationRefused as exc:
-        if str(exc) != "APPLICATION_LINK_SIGNING_KEY is not configured.":
+        if str(exc) != _KEY_MISSING:
             return office.denied(request)
         reason = _LINK_FAILED
     except (DatabaseError, InterfaceError) as exc:
@@ -234,3 +275,58 @@ def link(request, org):
         return JsonResponse({"message": reason, "review": back}, status=409)
     return actions.message(request, "Apply link", _parents(org, "Organisation"), reason,
                            "Try again" if reason == _LINK_FAILED else _REVIEW, back)
+
+
+@personal_response
+@require_http_methods(["GET", "HEAD", "POST"])
+def replace_link(request, org):
+    # The Organisation Coordinator alone, at once, whether or not the organisation decides by vote,
+    # and whether applications are open or closed (capture TU5).
+    status = entry.access_status(request)
+    if status != 200:
+        return entry.access_card(request, status)
+    source = office.reader()
+    person = request.intevia_identity
+    back = reverse("application_settings", args=[org])
+    try:
+        source._coordinator_settings(org, person)
+        serial = source._apply_link_serial_of(org)
+        name = office.org_name(org)
+    except service.S015ApplicationRefused:
+        return office.denied(request)
+    except (DatabaseError, InterfaceError) as exc:
+        actions.log.warning("Apply link replacement page unavailable. %s", type(exc).__name__)
+        return actions.message(request, _REPLACE, _parents(org, "Organisation"),
+                               "We could not show this page.", "Try again", request.path, status=503,
+                               effect="Opening it changed nothing.")
+    parents = [*_parents(org, name), ("Applications to join", back)]
+    page = {"heading": _REPLACE, "ancestors": parents, "org": org, "review": back}
+    if request.method != "POST":
+        return render(request, "core/application_link_replace.html", {
+            **page, "intent": actions.intent(request, "replace-link", org, serial), "cancel": back})
+
+    def already():
+        return actions.message(request, _REPLACE, parents, _REPLACED_ALREADY, _REVIEW, back, effect=_NO_CHANGE)
+
+    if not actions.confirmed(request, "replace-link", org, serial):
+        # A stale page, a second press, or a form from another session. Nothing is written.
+        actions.log.warning("Apply link not replaced. The page is out of date.")
+        return already()
+    try:
+        token = source.replace_application_link(org, person, expected=serial)
+        _, latest, _ = source._coordinator_settings(org, person)
+    except service.S015ApplicationRefused as exc:
+        if str(exc) == APPLY_LINK_ALREADY_REPLACED:
+            return already()
+        if str(exc) != _KEY_MISSING:
+            return office.denied(request)
+        actions.log.warning("Apply link not replaced. The link service is unavailable.")
+        return actions.message(request, _REPLACE, parents, _REPLACE_FAILED, "Try again", request.path,
+                               status=503, effect=_REPLACE_KEPT)
+    except (DatabaseError, InterfaceError) as exc:
+        actions.log.warning("Apply link replacement result unknown. %s", type(exc).__name__)
+        return actions.message(request, _REPLACE, parents, _REPLACE_UNKNOWN, _REVIEW, back, kind="warning",
+                               status=503, effect=_REPLACE_CHECK)
+    copy_intent = _copy_intent(request, org, _basis(latest)) if token else None
+    return render(request, "core/application_link_replace.html", {
+        **page, "done": True, "copy_intent": copy_intent, "closed": None if copy_intent else _REPLACED_CLOSED})

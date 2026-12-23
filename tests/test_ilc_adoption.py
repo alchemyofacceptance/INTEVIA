@@ -149,9 +149,12 @@ class AdoptionTests(TransactionTestCase):
         local_page = Markup(version.content.decode())
         details, = local_page.select("details", classes=("office-adoption",))
         dates = local_page.select("time", within=details)
+        born = (models.LivingOrganismEvent.objects.filter(living_organism=owner).order_by("effective_at")
+                .values_list("effective_at", flat=True).first())
         self.assertEqual([node["text"] for node in local_page.select("dt", within=details)],
                          ["Adopting body", "In force from"], "Only local force dates may accompany the inherited body.")
-        self.assertEqual([node["attrs"]["datetime"] for node in dates], [law["in_force_from"].isoformat()])
+        self.assertEqual([node["attrs"]["datetime"] for node in dates], [max(born, law["in_force_from"]).isoformat()],
+                         "The one date is the day the law began to apply to this organisation.")
         self.assertNotIn("Founder Steward decision", details["text"])
 
     def test_withheld_inherited_link(self):

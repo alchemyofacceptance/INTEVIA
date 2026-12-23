@@ -451,6 +451,7 @@ def _activate_special(alias, circle, actor):
     key, decision, evidence_text = rows[0]
     write_event(alias, circle, actor, "ACTIVATE", "ACTIVE", decision, evidence_text, key, at)
     circle.refresh_from_db(using=alias)
+    _open_circle_discussion(actor.credential, circle.parent_organism, circle, key)
 
 
 def _verified_activation(alias, circle, actor, key=None):
@@ -1565,11 +1566,15 @@ def activate(*, credential, organism_uuid, circle_uuid, request_uuid, committee_
             if code in _BOARD_MAKEUP_REFUSALS:
                 raise CircleAccessRefused(_BOARD_MAKEUP_REFUSALS[code]) from error
             raise
-        if circle.kind == "GOVERNANCE":
-            _open_board_discussion(credential, lo, circle, request_uuid)
+        _open_circle_discussion(credential, lo, circle, request_uuid)
         return event
 
 
+_CIRCLE_DISCUSSION_REFUSAL = (
+    "The Circle was not activated. Its discussion could not be opened with it. Nothing was "
+    "recorded. Check that you hold a current place in this Circle and that your membership is "
+    "active, then try again. Your Organisation Coordinator can help with the Circle's records."
+)
 _BOARD_DISCUSSION_REFUSAL = (
     "The Board was not activated. Its discussion could not be opened with it. Nothing was "
     "recorded, and the Board remains inactive. Check that you hold a current seat on this "
@@ -1578,20 +1583,16 @@ _BOARD_DISCUSSION_REFUSAL = (
 )
 
 
-def _open_board_discussion(credential, lo, circle, activation_uuid):
-    """Open a Board's discussion as part of its activation (HG capture CX, 23 Nov 2026).
-
-    Runs inside the activation's transaction, after the ACTIVATE event is written,
-    through discussion.ensure_board. The person activating has just been checked as an
-    ACTIVE member with a current place in the Circle (CIRCLE_G4_PLACE), which is what
-    the discussion's PROVISION act requires, so the act is recorded under its existing
-    rule with that person as its actor. The request key is derived from the activation's
-    own request. A replayed activation returns before this step; a later activation of a
-    Board that already has its discussion gets the existing discussion back and records
-    nothing. A refusal here raises CircleAccessRefused, which rolls the activation back.
-
-    The discussion service reads and writes on the default database connection only.
-    """
+def _open_circle_discussion(credential, lo, circle, activation_uuid):
+    # A Circle's discussion opens in the act that activates it: the Board's since HG capture CX
+    # (23 Nov 2026), every other Circle's since capture TE3 (22 Dec 2026). It runs inside the
+    # activation's transaction, after the ACTIVATE event is written, through discussion.ensure_board.
+    # The person activating has a current place in the Circle and is an ACTIVE member, which is what
+    # the discussion's PROVISION act requires, so the act is recorded under its existing rule with
+    # that person as its actor and a key derived from the activation's own. A replayed activation
+    # returns before this step; a Circle that already has its discussion gets it back and nothing is
+    # recorded. A refusal raises CircleAccessRefused, which rolls the activation back.
+    # The discussion service reads and writes on the default database connection only.
     from src.intevia.services import discussion
 
     try:
@@ -1599,4 +1600,9 @@ def _open_board_discussion(credential, lo, circle, activation_uuid):
                                 circle_uuid=circle.circle_uuid,
                                 request_uuid=uuid5(activation_uuid, "board"))
     except (discussion.DiscussionRefused, discussion.DiscussionUnavailable) as error:
-        raise CircleAccessRefused(_BOARD_DISCUSSION_REFUSAL) from error
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "Circle not activated. Its discussion could not be opened with it. %s", type(error).__name__)
+        raise CircleAccessRefused(
+            _BOARD_DISCUSSION_REFUSAL if circle.kind == "GOVERNANCE" else _CIRCLE_DISCUSSION_REFUSAL) from error

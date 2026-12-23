@@ -9,7 +9,7 @@ from django.test import TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 
 from core import models
-from src.intevia.services import care_assistance, circle_participation, discussion, discussion_posts
+from src.intevia.services import care_assistance, circle_commands, circle_participation, discussion, discussion_posts
 from src.intevia.services import member_navigation as navigation
 from src.intevia.services import organism_membership_service, organism_role_service
 from src.intevia.services.office_record import office_record
@@ -32,8 +32,10 @@ class MemberNavigationTests(TransactionTestCase):
         """The member directory shows only this organisation’s admitted Circle names."""
         owner, founder = ordinary_birth(board_seats=1)
         foreign, other = ordinary_birth()
-        river = form_generic(owner, founder, "River stewards", short_label="River")
-        elsewhere = form_generic(foreign, other, "Other river", short_label="Other")
+        # A Circle's birth opens its discussion; this fixture needs an organisation with none.
+        with patch.object(circle_commands, "_open_circle_discussion"):
+            river = form_generic(owner, founder, "River stewards", short_label="River")
+            elsewhere = form_generic(foreign, other, "Other river", short_label="Other")
         elsewhere_office = record_office(foreign, other, office_basis(foreign, other))
         board = models.Circle.objects.get(parent_organism=owner, kind="GOVERNANCE")
         reader = add_member(owner)

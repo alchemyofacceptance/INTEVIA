@@ -1,6 +1,7 @@
-{% load f0_ui %}{% with provision=row.provision observation=row.observation %}
+{% load f0_ui tz %}{% with provision=row.provision observation=row.observation %}
 {% if grouped %}<h4 class="card-heading">{{ row.title|default:row.label }}</h4>{% else %}<h3 class="card-heading">{{ row.title|default:row.label }}</h3>{% endif %}
 <p class="meta">{% if row.title %}{{ row.label }} · {% elif provision.library_reference %}{{ provision.library_reference }} · {% endif %}{% if provision.locator %}Clause “{{ provision.locator }}” · {% endif %}{% if provision.version_link %}{% url 'organisation_law_version' office.organism_uuid provision.binding provision.version as target %}<a href="{% office_onward target office_return %}">Version {{ provision.version }}</a>{% else %}Version {{ provision.version }}{% endif %}</p>
+{% if provision.adoption.body == "Inherited from INTEVIA" %}<p>Inherited from INTEVIA. {% if provision.adoption.end_at %}Applied to this organisation from {{ provision.adoption.in_force_from|utc|date:"j F Y" }} to {{ provision.adoption.end_at|utc|date:"j F Y" }}.{% else %}Applies to this organisation from {{ provision.adoption.in_force_from|utc|date:"j F Y" }}.{% endif %}</p>{% endif %}
 {% if provision.status == "cited_and_in_force" %}<p>Cited and in force</p>{% elif provision.status == "in_force_now" %}<p>In force now</p>{% endif %}
 <div{% if observation %} class="office-source-pair"{% endif %}>
   {% if provision.locator == "payment-result" %}

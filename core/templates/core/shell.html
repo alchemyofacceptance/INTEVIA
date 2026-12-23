@@ -3,6 +3,7 @@
 {% block content %}
   <h1 class="home-title">Your INTEVIA home</h1>
   <p class="lede">Signed in as {{ home.display_name }}</p>
+  {% for row in birthing %}<p class="link-row"><a href="{{ row.url }}">{{ row.label }}</a></p>{% endfor %}
   {% include "core/components/home_discussions.html" with discussions=discussions only %}
   <section class="record-section" aria-labelledby="events-heading">
     <h2 id="events-heading" class="record-heading">Events in your view</h2>

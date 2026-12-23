@@ -44,12 +44,12 @@
 {% endif %}
 {% if discussion_available %}
 <section class="record-section" aria-labelledby="board-discussion-heading">
-  <h2 class="record-heading" id="board-discussion-heading">Board discussion</h2>
+  <h2 class="record-heading" id="board-discussion-heading">{% if circle.kind == "GOVERNANCE" %}Board discussion{% else %}Circle discussion{% endif %}</h2>
   <ul class="circle-list board-discussion-row">
     <li><a href="{% url 'board_discussion' organisation.organism_uuid circle.circle_uuid %}"
            aria-labelledby="board-discussion-label"{% if discussion_topic_count != None %} aria-describedby="board-discussion-count"{% endif %}>
       <span>
-        <strong id="board-discussion-label">Topics and Board votes</strong>
+        <strong id="board-discussion-label">{% if circle.kind == "GOVERNANCE" %}Topics and Board votes{% else %}Topics{% endif %}</strong>
         {% if discussion_topic_count != None %}<small id="board-discussion-count">{% if discussion_topic_count %}{{ discussion_topic_count }} Topic{{ discussion_topic_count|pluralize }}{% else %}No Topics yet{% endif %}</small>{% endif %}
       </span>
       <span aria-hidden="true">›</span>

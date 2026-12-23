@@ -634,7 +634,7 @@ class DocumentPageTests(TransactionTestCase):
 
     @override_settings(ALLOWED_HOSTS=["*"], LIBRARY_SITE_ORIGINS=("https://canonical.test:8443",))
     def test_shared_work_publication_details(self):
-        """U5-PAGE-06. Shared work shows the recorded names and classifies links using configured site addresses."""
+        """U5-PAGE-06. Shared work names the publisher as INTEVIA knows them today and classifies links by configured site addresses."""
         lo, publisher = laws.ordinary_birth()
         args = publishing._args(lo, publisher)
         draft = replace(publishing._shared_draft(), content=(
@@ -644,6 +644,11 @@ class DocumentPageTests(TransactionTestCase):
         identity.update(display_name="Name at publication")
         publishing._confirm(args, saved, uuid4())
         identity.update(display_name="Later name")
+        # The page reads the person's own name row, never a name copied when the document was published.
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT display_name FROM public.core_identityresolution WHERE identity_id=%s", [publisher.pk])
+            (shown,), = cursor.fetchall()
+        self.assertNotIn(shown, ("Name at publication", "Later name"))
         address = reverse("library_document", args=[saved.document_key])
         self.assertEqual(self.client.get(address).status_code, 404, "Organisation documents stay members only.")
         client = signed_in(publisher)
@@ -656,7 +661,7 @@ class DocumentPageTests(TransactionTestCase):
                 self.assertEqual([n["text"] for n in page.select("dt", within=facts)][:3],
                                  ["By", "Source", "Added by"])
                 self.assertEqual([n["text"] for n in page.select("dd", within=facts)][:3],
-                                 [draft.author_credit, draft.source, "Name at publication"])
+                                 [draft.author_credit, draft.source, shown])
                 body, = page.select("div", classes=("document-text",))
                 internal, = page.select("a", href=reverse("glossary"), within=body)
                 self.assertEqual(internal["text"], "Terms")

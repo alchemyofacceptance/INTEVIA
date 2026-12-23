@@ -29,6 +29,7 @@ from core import circle_birth, circle_join, discussion_edit, discussion_forms, d
 
 urlpatterns = [
     path("", include("core.accounts.urls")),
+    path("", include("core.founding.urls")),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/<uuid:thread>/result/<uuid:result>/suggest-payment/',
          independent_pages.restart_payment, name='restart_payment'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/independent/<str:operation>/',
@@ -61,6 +62,8 @@ urlpatterns = [
     path('intevia/<uuid:org>/applications/<uuid:case>/decline/', application_decision.decline, name='decline_application'),
     path('intevia/<uuid:org>/settings/applications/', application_settings.settings, name='application_settings'),
     path('intevia/<uuid:org>/settings/applications/link/', application_settings.link, name='application_link'),
+    path('intevia/<uuid:org>/settings/applications/link/replace/', application_settings.replace_link,
+         name='application_link_replace'),
     path('intevia/<uuid:org>/', organisation_pages.home, name='organisation_home'),
     path('intevia/<uuid:org>/coordinator/', organisation_pages.organisation_recovery, name='organisation_recovery'),
     path('intevia/<uuid:org>/leave/', organisation_pages.organisation_leave, name='organisation_leave'),

@@ -1,4 +1,5 @@
 """HTTP adapter for the Organisation Coordinator's existing CARE setting command."""
+import logging
 from uuid import UUID
 
 from django.contrib import messages
@@ -9,7 +10,10 @@ from django.urls import reverse
 from django.views.csrf import csrf_failure as django_csrf_failure
 
 from core.cache import personal_response
+from core.founding import press
 from core.ui_views import is_prefetch, you
+
+log = logging.getLogger(__name__)
 
 
 # What happened, why, effect, next action, and who can help.
@@ -52,6 +56,11 @@ _REFUSALS = {
         400, "This request could not be used.", "A preview cannot submit a choice.",
         "This request saved nothing.", "Open organisation settings and choose On or Off.",
         "Contact support if a fresh form is refused.",
+    ),
+    "busy": (
+        409, "Your choice could not be recorded.", "INTEVIA is still working on another change for this organisation.",
+        "Your change was not saved.", "Go back to see what was saved, then try again.",
+        "Contact support if this continues.",
     ),
     "unknown": (
         503, "Your change could not be confirmed.", "The service could not return the result.",
@@ -133,6 +142,22 @@ def change_assistance(request, org):
         return response
     if is_prefetch(request):
         return _refusal(request, "speculative", settings_url)
+    # The person's present authority is read before the hold, so someone who may not change this setting is
+    # refused as on any other day and never holds the organisation. Everything is read again inside the hold.
+    refused = _change(request, org, care, settings_url, held=False)
+    if refused is not None:
+        return refused
+    try:
+        # Birthing shares this hold. It is taken before the setting this change rests on is read, and kept
+        # until the command has answered, so no change joins a birth its founder did not confirm.
+        with press.hold_by_id(org):
+            return _change(request, org, care, settings_url, held=True)
+    except press.Taken:
+        log.warning("CARE assistance change refused. Another change holds this organisation. Nothing was saved.")
+        return _refusal(request, "busy", settings_url)
+
+
+def _change(request, org, care, settings_url, held):
     retained = None
     try:
         # The admission read finishes its own transaction before the durable command.
@@ -152,6 +177,11 @@ def change_assistance(request, org):
             request_uuid = UUID(key)
         except ValueError:
             raise care.SettingRefused("CARE_SETTING_INPUT") from None
+        if not held:
+            if not setting["can_change"]:
+                # The refusal the command itself gives to a person with no office.
+                raise care.SettingRefused("CARE_SETTING_AUTHORITY")
+            return None
         receipt = care.set_assistance(credential=request.user, organism_uuid=org, enabled=choice == "on",
                                       predecessor=predecessor, request_uuid=request_uuid)
     except care.SettingRefused as exc:

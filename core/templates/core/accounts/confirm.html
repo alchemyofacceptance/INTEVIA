@@ -28,7 +28,7 @@
         {% csrf_token %}
         <input type="hidden" name="challenge" value="{{ record.challenge_id }}">
         <input type="hidden" name="proof" autocomplete="off">
-        <p class="help">Confirm your email address to recover a password.</p>
+        <p class="help">Confirm your email address to start an organisation or recover a password.</p>
         <div class="button-row">
           {% include 'core/components/button.html' with type="submit" label="Confirm" only %}
           {% include 'core/components/button.html' with href=back variant="secondary" label="Go back" only %}
