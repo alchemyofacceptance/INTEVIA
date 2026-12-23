@@ -18,6 +18,7 @@ from src.intevia.services.circle_participation import LIVE_PLACES
 from src.intevia.services.clock import database_now
 from src.intevia.services.library_documents import find_document, may_add_document
 from src.intevia.services.organism_command_support import _lock_actor
+from src.intevia.services.person_names import shown_name_sql
 
 _log = logging.getLogger(__name__)
 _NEUTRAL = b"This document is unavailable."
@@ -158,17 +159,22 @@ def _home_page(admitted, query, owner, cut):
     return page
 
 
+# The publication records its publisher by reference (actor_id). The name is read here, when it
+# is shown, through person_names (captures TL7 and TO10).
+_PUBLICATION_FACTS = """
+            SELECT claim.declaration_kind, """ + shown_name_sql("publication.actor_id") + """
+              FROM public.core_libdocumentauthorclaim claim
+              JOIN public.core_libdocumentpublicationfact publication USING (version_id)
+             WHERE claim.version_id=%s AND publication.kind='PUBLICATION'
+        """
+
+
 def _page_facts(row, credential, owner, organism_uuid, reader, cut, circle_id, root):
     row["organisation_name"], row["organisation_short_label"] = _record_names.full_name_and_short_label(owner_id=owner, cut=cut)
     row["organisation_uuid"] = organism_uuid
     row["member"] = reader is not None
     with connection.cursor() as cursor:
-        cursor.execute("""
-            SELECT claim.declaration_kind, publication.added_by_name
-              FROM public.core_libdocumentauthorclaim claim
-              JOIN public.core_libdocumentpublicationfact publication USING (version_id)
-             WHERE claim.version_id=%s AND publication.kind='PUBLICATION'
-        """, [row.pop("version_id")])
+        cursor.execute(_PUBLICATION_FACTS, [row.pop("version_id")])
         kind, added_by = cursor.fetchone()
     row["shared_work"] = kind == "SHARED"
     if row["shared_work"]:

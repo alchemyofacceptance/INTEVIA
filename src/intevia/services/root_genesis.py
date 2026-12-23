@@ -335,3 +335,77 @@ def execute(command: GenesisCommand) -> models.LivingOrganism:
         with connection.cursor() as cursor:
             cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')
         return lo
+
+
+@dataclass(frozen=True)
+class ExistingAccountGenesisCommand:
+    organism_uuid: UUID
+    scope: str
+    founder_username: str
+    terms_version_uuid: UUID
+    request_reference: str
+    idempotency_key: str
+    purpose: str
+    genesis_terms_accepted: bool = False
+
+
+def _existing_account(username, role):
+    from django.contrib.auth import get_user_model
+    from django.core.exceptions import ValidationError
+    from core.identity import canonical_username_v1
+
+    try:
+        canonical = canonical_username_v1(username)
+    except ValidationError:
+        raise GenesisRefused(f"The {role}'s username is not a valid username; nothing was created.") from None
+    person = models.Identity.objects.select_for_update().filter(canonical_username=canonical).first()
+    user = None if person is None else get_user_model().objects.select_for_update().filter(
+        pk=person.credential_id).first()
+    if person is None or user is None:
+        raise GenesisRefused(f"The {role}'s account does not exist on this site; nothing was created.")
+    if person.access_state != models.Identity.AccessState.ACTIVE or not user.is_active:
+        raise GenesisRefused(f"The {role}'s account is not active; nothing was created.")
+    return person
+
+
+def execute_for_existing_accounts(command):
+    from core.accounts.address import is_address_confirmed
+
+    if (type(command) is not ExistingAccountGenesisCommand or type(command.organism_uuid) is not UUID
+            or type(command.terms_version_uuid) is not UUID):
+        raise GenesisRefused('Founding with an existing account requires its own command and a new root UUID.')
+    if type(command.scope) is not str or not command.scope.strip() or len(command.scope) > 32:
+        raise GenesisRefused('Founding with an existing account needs a named scope; nothing was created.')
+    if command.scope == contract.SCOPE:
+        raise GenesisRefused('The disposable alpha scope registers two new test accounts; '
+                             'it cannot found with an existing account.')
+    for value, maximum in ((command.request_reference, 128), (command.idempotency_key, 120),
+                           (command.purpose, 4000)):
+        if type(value) is not str or not value.strip() or len(value) > maximum:
+            raise GenesisRefused('GENESIS request identity and purpose must be non-empty and within their field limits.')
+    if command.genesis_terms_accepted is not True:
+        raise GenesisRefused('GENESIS needs the founder’s explicit acceptance of its platform terms.')
+    if connection.in_atomic_block:
+        raise GenesisRefused('GENESIS owns the outer transaction; call it outside an existing transaction.')
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT pg_advisory_xact_lock(%s)',
+                           [int(sha256(b'INTEVIA:R:GENESIS:1').hexdigest()[:15], 16)])
+        if models.RootGenesis.objects.exists() or models.LivingOrganism.objects.filter(platform_root=True).exists():
+            raise GenesisRefused('GENESIS already exists. No second root was created.')
+        founder = _existing_account(command.founder_username, 'founder')
+        if not is_address_confirmed(founder):
+            raise GenesisRefused("The founder's email address is not confirmed; nothing was created.")
+        if not models.SecondStep.objects.filter(identity=founder, sealed__isnull=False).exists():
+            raise GenesisRefused("The founder's two-factor authentication is not on; nothing was created.")
+        terms = models.PlatformTermsVersion.objects.filter(terms_version_uuid=command.terms_version_uuid).first()
+        if terms is None or terms.is_fixture:
+            raise GenesisRefused('Founding with an existing account requires real platform terms, '
+                                 'not the disposable test terms; nothing was created.')
+        if not models.PlatformTermsAcceptance.objects.filter(
+                accepted_by_identity=founder, terms_version__is_fixture=False).exists():
+            raise GenesisRefused('The founder has not accepted real platform terms; nothing was created.')
+        if command.scope not in {entry[0] for entry in contract.SITE_INVOCATIONS.values()}:
+            raise GenesisRefused('No invocation for this scope has been issued; nothing was created.')
+        raise GenesisRefused('An invocation is pinned for this scope, but the founding for an existing account '
+                             'is not joined to it yet; nothing was created.')

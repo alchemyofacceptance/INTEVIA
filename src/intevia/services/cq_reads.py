@@ -8,6 +8,7 @@ from django.db import connections, transaction
 from src.intevia.services import discussion as disc
 from src.intevia.services.decision_words import vote_reason
 from src.intevia.services.law_records import _records
+from src.intevia.services.person_names import shown_name_sql
 
 RESULT_LABELS = {
     "QUALIFIED": "Carried.",
@@ -146,6 +147,10 @@ def _present(row):
         row["reporting_link_label"] = "Names not shown · View reporting decision"
     else:
         row["reporting_link_label"] = "View reporting decision"
+        # A result recorded before results held references only may still carry a name. Never return it.
+        if isinstance(row.get("participants"), list):
+            row["participants"] = [{key: value for key, value in entry.items() if key != "name"}
+                                   for entry in row["participants"]]
     return row
 
 
@@ -248,18 +253,16 @@ _RESULT_DETAIL = """SELECT a.recorded_at,v.version_number AS wording_version_num
 
 # The closed vote's tally (HG captures AF and AK4 of 24 Nov 2026). The counts are the result's own.
 # Names are read only where the result itself carries its named answers (NAMED reporting, never an
-# election): every member the result counted, with their answer or none, each named by the office
-# record's name read (capture AM1: the current identity resolution, dropped once the link is
-# severed; "Member" where there is no name to show). Whether the vote allowed Abstain is the
-# ballot's own rule.
+# election): every member the result counted, with their answer or none. The result records each
+# person by reference; the name is read here, when it is shown, through person_names (capture TL7:
+# "Former member" once the person's name row is cut; "Member" where there is no name to show).
+# Whether the vote allowed Abstain is the ballot's own rule.
 _TALLY = """SELECT coalesce((ballot.facts->'rules'->>'abstention')::boolean,false) AS abstain_allowed,
  CASE WHEN %s THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('answer',g.entry->>'answer','name',
-        coalesce(nullif(btrim(r.display_name),''),'Member')) ORDER BY i.id),'[]'::jsonb)
+        """ + shown_name_sql("i.id") + """) ORDER BY i.id),'[]'::jsonb)
    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.facts->'participation_record')='array' THEN a.facts->'participation_record' ELSE '[]'::jsonb END) p(entry)
    JOIN public.core_identity i ON i.identity_id=(p.entry->>'identity')::uuid
-   LEFT JOIN jsonb_array_elements(CASE WHEN jsonb_typeof(a.facts->'group_gaze')='array' THEN a.facts->'group_gaze' ELSE '[]'::jsonb END) g(entry) ON g.entry->>'identity'=p.entry->>'identity'
-   LEFT JOIN public.core_identityresolution r ON r.identity_id=i.id AND NOT EXISTS (
-        SELECT 1 FROM public.core_identityresolutionsevered z WHERE z.identity_id=i.id)) END AS people
+   LEFT JOIN jsonb_array_elements(CASE WHEN jsonb_typeof(a.facts->'group_gaze')='array' THEN a.facts->'group_gaze' ELSE '[]'::jsonb END) g(entry) ON g.entry->>'identity'=p.entry->>'identity') END AS people
  FROM public.core_cqact a
  LEFT JOIN public.core_cqact ballot ON ballot.act_uuid=(a.facts->>'ballot')::uuid
       AND ballot.board_uuid=a.board_uuid AND ballot.thread_uuid=a.thread_uuid
@@ -653,9 +656,10 @@ def vote_status(
     )
     if status["reporting_rule"]["value"] == "NAMED":
         status["participation"] = disc._rows(
-            """SELECT identity_uuid AS identity,display_name AS name,
-            choice IS NOT NULL AS answered FROM public.cq_ballot_entries(%s,%s)
-            ORDER BY person""",
+            # The name as it is shown now, by the same reader closed votes use: never the stored copy.
+            """SELECT e.identity_uuid AS identity,""" + shown_name_sql("e.person") + """ AS name,
+            e.choice IS NOT NULL AS answered FROM public.cq_ballot_entries(%s,%s) e
+            ORDER BY e.person""",
             [status["ballot"], min(read_at, status["deadline"])],
         )
     return status

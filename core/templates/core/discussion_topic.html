@@ -4,7 +4,8 @@
 {% block content %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
 {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
-{% record_breadcrumb "Topic" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:'Board' circle_url %}
+{% firstof circle.short_label circle_word "Board" as circle_label %}
+{% record_breadcrumb "Topic" organisation.short_label|default:"Organisation" organisation_url circle_label circle_url %}
 <h1 class="page-title record-heading discussion-title">{{ topic.title }}</h1>
 <p class="meta">{{ topic.topic_type|topic_type_label }} · {{ category.name }}{% if topic.office_definition_version %} · Office definition · Version {{ topic.office_definition_version }}{% endif %}{% if vote.status_line %} · {{ vote.status_line }}{% endif %}</p>
 {% with post=posts.0 %}
@@ -66,5 +67,5 @@
 {% if category.retired %}<p>This category is retired. You can still read its Topics.</p>{% endif %}
 {% if topic.closed %}<p>This Topic is closed. You can still read its posts.</p>{% endif %}
 {% if reads_without_board_place %}{% include "core/components/board_read_only.html" %}{% elif not category.retired and not category.can_reply %}<p>This category is open to you for reading.</p>{% endif %}
-<p class="discussion-actions link-row">{% url 'board_discussion' board_org board_circle as back_url %}{% include 'core/components/button.html' with href=back_url variant='secondary' label='Back to Board discussion' only %}</p>
+<p class="discussion-actions link-row">{% url 'board_discussion' board_org board_circle as back_url %}{% firstof discussion_name "Board discussion" as discussion_label %}{% with back_label="Back to "|add:discussion_label %}{% include 'core/components/button.html' with href=back_url variant='secondary' label=back_label only %}{% endwith %}</p>
 {% endblock %}

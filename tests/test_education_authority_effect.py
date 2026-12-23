@@ -74,6 +74,12 @@ class EducationAuthorityTests(TransactionTestCase):
         self.assertEqual([r[:4] for r in rows], [(decision.decision, 1, scope.circle, str(ready.office))],
                          "The original decision and its office must survive every probe.")
         self.assertIsNotNone(rows[0][4], "Version one must cite the real Birthing record.")
+        with connection.cursor() as cursor:
+            cursor.execute("""SELECT array_agg(k ORDER BY k) FROM public.core_educationdecision d,
+                              jsonb_object_keys(d.evidence) k WHERE d.organisation_id=%s AND k LIKE '%%name%%'""", [lo.pk])
+            named, = cursor.fetchone()
+        self.assertEqual(named, ["circle_name"],
+                         "A decision's evidence must name its Circle and no person (captures TL7 and TO10).")
 
         self.topic_category_ids = {}
         group, founder = law.ordinary_birth(offering_choice="FREE")

@@ -79,7 +79,9 @@ class DiscussionBoardTests(TransactionTestCase):
         root_circle_args = self.args(root, root.founder_identity, root_circle)
         disc.ensure_board(**root_circle_args, request_uuid=uuid4())
         self.assertEqual(len(disc.board_categories(**root_circle_args)["categories"]), 3)
-        self.assertEqual(disc._rows("SELECT count(*) AS n FROM public.core_discboard")[0]["n"], 3)
+        # The root Circle's discussion opened with its birth; the later request to open it added none.
+        self.assertEqual(disc._rows("SELECT count(*) AS n FROM public.core_discboard WHERE circle_id=%s",
+                                    [root_circle.pk])[0]["n"], 1)
 
     def test_circle_coordinator_has_only_local_authority(self):
         """DISC1-02. Real Circle-only office works; LO-only office has no Circle privilege."""
@@ -371,7 +373,9 @@ class DiscussionBoardTests(TransactionTestCase):
         lo, owner = fixtures.ordinary_birth()
         disc.set_probation_access(credential=owner.credential, organism_uuid=lo.organism_id,
                                  enabled=True, request_uuid=uuid4())
-        circle, coordinator = discussion_support.independent_circle(lo, owner)
+        # A Circle's birth opens its discussion; these witnesses need Circles that have none yet.
+        with patch.object(circle_commands, "_open_circle_discussion"):
+            circle, coordinator = discussion_support.independent_circle(lo, owner)
         args = self.args(lo, coordinator, circle)
         board_uuid = disc._board_id(lo.organism_id, circle.circle_uuid)
         self.assertFalse(disc._rows("SELECT board_uuid FROM public.core_discboard WHERE board_uuid=%s", [board_uuid]))
@@ -392,7 +396,8 @@ class DiscussionBoardTests(TransactionTestCase):
                          {("PROVISION", "RULE"), ("WELCOME", "OFFICE")})
         # Without LO permission, a different unopened board still gets DISC_PROBATION,
         # and the composite command rolls its attempted provision back completely.
-        unopened, second = discussion_support.independent_circle(lo, owner)
+        with patch.object(circle_commands, "_open_circle_discussion"):
+            unopened, second = discussion_support.independent_circle(lo, owner)
         disc.set_probation_access(credential=owner.credential, organism_uuid=lo.organism_id,
                                  enabled=False, request_uuid=uuid4())
         self.refused("DISC_PROBATION", lambda: disc.open_circle_welcome(**self.args(lo, second, unopened), request_uuid=uuid4()))

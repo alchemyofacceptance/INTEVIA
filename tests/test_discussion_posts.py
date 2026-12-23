@@ -99,7 +99,24 @@ class DiscussionPostTests(TransactionTestCase):
         self.assertEqual([p["post_number"] for p in view["posts"]], [1, 2])
         self.assertEqual(view["posts"][0]["markdown"], source)
         self.assertEqual(view["posts"][1]["quoted_markdown"], source)
-        self.assertEqual(view["posts"][0]["body_fingerprint"], posts.body_fingerprint(source.replace("\r\n", "\n")))
+        # Captures TM8 and direction 19: a text's fingerprint is locked with a key of its own.
+        kept = disc._rows("""SELECT b.fingerprint_key AS key, v.body_fingerprint AS version, a.payload AS payload
+            FROM public.core_discbody b JOIN public.core_discpostversion v USING(version_uuid)
+            JOIN public.core_discpostact a ON a.act_uuid=v.act_uuid WHERE b.version_uuid=%s""", [topic["version"]])[0]
+        key, payload = bytes(kept["key"]), kept["payload"]
+        payload = json.loads(payload) if isinstance(payload, str) else payload
+        seen = view["posts"][0]["body_fingerprint"]
+        self.assertEqual(len(key), 32, "Each new text must have a 32-byte key beside it.")
+        self.assertEqual((seen, kept["version"], payload["body_fingerprint"]),
+                         (posts.keyed_body_fingerprint(key, source),) * 3,
+                         "The read, the version and the act must all hold the fingerprint locked with that key.")
+        self.assertNotEqual(seen, posts.body_fingerprint(source), "The fingerprint must not be the plain one.")
+        self.assertNotIn(key.hex(), json.dumps(payload), "The key must never enter the act's payload.")
+        alike = disc._rows("""SELECT count(DISTINCT v.body_fingerprint) AS fingerprints, count(DISTINCT b.markdown) AS texts
+            FROM public.core_discpostversion v JOIN public.core_discbody b USING(version_uuid)
+            WHERE v.version_uuid IN (%s,%s)""", [question["version"], suggestion["version"]])[0]
+        self.assertEqual((alike["texts"], alike["fingerprints"]), (1, 2),
+                         "Two posts with the same words must not share a fingerprint.")
         edit = dict(member_args, thread_uuid=topic["thread"], post_uuid=topic["post"], predecessor=topic["version"],
                     request_uuid=uuid4(), markdown="Revised author text")
         changed = posts.edit_post(**edit)
@@ -503,8 +520,10 @@ class DiscussionPostTests(TransactionTestCase):
             self.refused("DISC_UNAVAILABLE", lambda request=request: disc.create_category(**board_args, category_uuid=uuid4(), request_uuid=request, name="No"))
             self.refused("DISC_UNAVAILABLE", lambda request=request: disc.ensure_board(**board_args, request_uuid=request))
         # Reuse must also refuse before inserting a previously absent Circle board.
-        circle = circle_commands.form(credential=owner.credential, organism_uuid=lo.organism_id,
-            circle_uuid=uuid4(), kind="GENERIC", purpose="Request scope before provision", request_uuid=uuid4())
+        # A Circle's birth opens its discussion; this witness needs a Circle that has none yet.
+        with patch.object(circle_commands, "_open_circle_discussion"):
+            circle = circle_commands.form(credential=owner.credential, organism_uuid=lo.organism_id,
+                circle_uuid=uuid4(), kind="GENERIC", purpose="Request scope before provision", request_uuid=uuid4())
         circle_args = board_args | {"circle_uuid": circle.circle_uuid}
         for request in (topic["act"], provision["act"], foreign_topic["act"]):
             self.refused("DISC_UNAVAILABLE", lambda request=request: disc.ensure_board(**circle_args, request_uuid=request))

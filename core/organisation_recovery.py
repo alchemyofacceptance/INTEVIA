@@ -1,6 +1,5 @@
 """One member's offer to restore the organisation's Coordinator."""
 import logging
-from contextlib import contextmanager
 from datetime import timedelta
 from uuid import uuid4
 
@@ -12,7 +11,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from core import models
+from core import models, one_press
 from core.accounts.second_step import coordinator_rule
 from core.cache import personal_response
 from core.organisation_leave import _scope
@@ -234,28 +233,10 @@ def _read(request, org):
                     str(role.role_uuid), facts["episode"], facts["deadline"].isoformat(), vote])
 
 
-@contextmanager
 def _one_offer(org):
     # Command admission requires independent top-level commits. Keep competing
     # web offers out from the fresh read until both calls have returned.
-    key = "organisation-recovery:" + str(org)
-    # Try once and answer. Waiting here would hold a web worker for each member who presses.
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,0))", [key])
-        held = cursor.fetchone()[0]
-    if not held:
-        raise _OfferInProgress()
-    try:
-        yield
-    finally:
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT pg_advisory_unlock(hashtextextended(%s,0))", [key])
-                if not cursor.fetchone()[0]:
-                    raise RuntimeError("Coordinator offer lock lost")
-        except Exception:
-            connection.close()
-            log.error("Coordinator offer lock release failed. Connection closed.")
+    return one_press.hold("organisation-recovery:" + str(org), _OfferInProgress)
 
 
 def _event(request, org, key, action):

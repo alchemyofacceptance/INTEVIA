@@ -277,7 +277,7 @@ def board_categories(*, credential, organism_uuid, circle_uuid=None, governance_
             coordinator = row.pop("coordinator")
             row["can_reply"] = allowed
             row["can_start_topic"] = allowed and (row["functional_code"] != "ANNOUNCEMENTS" or coordinator)
-        return {"board": board["board_uuid"], "categories": rows,
+        return {"board": board["board_uuid"], "categories": rows, "circle_kind": board["circle_kind"],
                 "reads_without_board_place": board["reads_without_board_place"],
                 "subscriber_categories": entitlement_effective(organism_uuid, CAPABILITY)}
 

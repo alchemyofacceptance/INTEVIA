@@ -1,0 +1,9 @@
+<form method="post" id="application-link" action="{% url 'application_link' org %}" data-review="{{ review }}">
+    {% csrf_token %}<input type="hidden" name="intent" value="{{ copy_intent }}">
+    <div id="link-result" role="status" aria-live="polite"></div>
+    <div class="button-row">
+      {% include "core/components/button.html" with type="submit" variant="secondary" label="Copy Apply link" only %}
+      <button type="button" id="share-apply" class="button secondary" hidden>Share Apply link</button>
+      {% if replace %}{% include "core/components/button.html" with href=replace label="Replace link" variant="secondary" only %}{% endif %}
+    </div>
+  </form>

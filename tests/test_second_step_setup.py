@@ -135,7 +135,7 @@ class SecondStepSetupTests(TransactionTestCase):
 
     def test_set_up_returns_to_the_page_inside_intevia_that_sent_the_person(self):
         """Birthing sends ?next=/birth/. Set-up ends there. An address outside INTEVIA is dropped."""
-        birth = "/birth/"
+        birth = reverse("founding-conceive")
         for outside in ("https://elsewhere.example/birth/", "//elsewhere.example/birth/", "birth/"):
             with self.assertLogs("intevia.accounts", "WARNING") as heard:
                 self.client.get(self.setup, {"next": birth})

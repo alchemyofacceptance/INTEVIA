@@ -157,7 +157,10 @@ def shell(request: HttpRequest) -> HttpResponse:
 	and vary it by Cookie.
 	"""
 	home = EventReadService.home(request.intevia_identity)
-	return render(request, "core/shell.html", {"home": home, "discussions": home_discussions.home_cards(request)})
+	from core.founding import progress
+
+	return render(request, "core/shell.html", {"home": home, "discussions": home_discussions.home_cards(request),
+		"birthing": progress.home_links(request.intevia_identity)})
 
 
 @personal_response

@@ -435,7 +435,9 @@ class QuestionTests(TransactionTestCase):
         from src.intevia.services import education_session_commands as commands
         from src.intevia.services.education_circle_authority import Scope
 
-        self.prepare_course()
+        # A Circle's birth opens its discussion; this journey needs a Circle that has none yet.
+        with patch("src.intevia.services.circle_commands._open_circle_discussion"):
+            self.prepare_course()
         board = vis.discussion._board_id(self.org, self.owner.circle_uuid)
 
         def exists():

@@ -148,6 +148,22 @@ def _version_coordinates(organism_uuid, binding, known_at, database_alias):
     return candidates[0] if candidates else None
 
 
+def applies_from_here(organism_uuid, in_force_from, database_alias="default"):
+    # An inherited law can be older than the organisation that inherits it. It began to apply there at
+    # the later of the law's own date and the organisation's first instant, as _version_coordinates probes.
+    with connections[database_alias].cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT greatest(%s, min(e.effective_at))
+              FROM public.core_livingorganism subject
+              JOIN public.core_livingorganismevent e ON e.living_organism_id=subject.id
+             WHERE subject.organism_id=%s
+            """,
+            [in_force_from, organism_uuid],
+        )
+        return cursor.fetchone()[0]
+
+
 # INTERIM (C1-444): governed titles and families will replace the two Alpha labels.
 _FILM_TITLES = {"alpha-treasurer-duties": "Treasurer office", "alpha-board-minimum": "Board membership"}
 
@@ -339,6 +355,9 @@ def our_law_version_page(*, credential, organism_uuid, binding, version_number, 
                     current_version = {"binding": row["binding"], "version_number": row["version_number"]}
                     break
         mark, = law_display_rows(organism_uuid, [selected], database_alias)
+        applies_from = None
+        if selected.get("issuer", organism_uuid) != organism_uuid:
+            applies_from = applies_from_here(organism_uuid, selected["in_force_from"], database_alias)
         return {"law": selected, "status": status, "display": mark, "earlier": earlier,
                 "end_at": selected["effective_until"] if status != "In force now" else None,
-                "current_version": current_version}
+                "current_version": current_version, "applies_from": applies_from}

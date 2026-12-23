@@ -893,3 +893,34 @@ svg.pop-out-icon {
   .text-editor .text-editor-tool[aria-pressed="mixed"] { border-style:dashed; }
   .text-editor [data-dialog]::backdrop { background:Canvas; opacity:.65; }
 }
+
+/* Birthing: the pages under core/templates/core/founding and the Birthing card (his rulings TU, 22 Dec 2026). */
+/* A message card is as wide as the cards on its page. Scoped to pages whose title carries .founding-title. */
+main:has(> .founding-title) > .notice { max-width:48rem }
+/* The question of a group is bold. */
+main:has(> .founding-title) legend { font-weight:var(--weight) }
+/* A choice that cannot be made yet is greyed, and still readable. */
+main:has(> .founding-title) label:has(> input:disabled) { color:var(--color-muted); cursor:not-allowed }
+/* "Check before you birth it": the label bold, the content not, 12px between entries; stacked on a phone. */
+.record-facts.founding-check { gap:12px var(--space-md); margin:0 }
+.record-facts.founding-check dt { color:inherit; font-weight:var(--weight) }
+.record-facts.founding-check dd { font-weight:400 }
+@media(max-width:40rem){
+ .record-facts.founding-check { grid-template-columns:minmax(0,1fr); gap:0 }
+ .record-facts.founding-check dd { margin-block-end:12px }
+ .record-facts.founding-check dd:last-child { margin-block-end:0 }
+}
+/* The steps: 24px between them, 12px above a step's buttons or text, the finished ones close together. */
+.founding-steps { list-style:none; margin:0; padding:0; display:grid; gap:24px }
+.founding-steps > li.done + li.done { margin-block-start:-16px }
+.founding-steps > li > :is(p,form,.notice,.button-row) { margin-block:12px 0 }
+.founding-steps > li > form > .button-row { margin-block:12px 0 }
+/* Ticks take the colour of the page titles in both modes. "Done" stays in words beside each. */
+.founding-tick { color:var(--color-accent); font-weight:var(--weight) }
+/* Inherited laws sit in one card that opens to their list (HG captures UF and UG, 23 Dec 2026).
+   The list inside takes the card's own frame, so the reader sees one box, not a box in a box. */
+.card.inherited-laws { padding:0 }
+.inherited-laws > summary { padding:var(--space-md); color:var(--color-primary); font-weight:var(--weight) }
+.inherited-laws > p { margin:0; padding:0 var(--space-md) var(--space-md) }
+.inherited-laws > .circle-list { border:0; border-block-start:var(--stroke) solid var(--color-line);
+ border-radius:0; background:none; box-shadow:none }

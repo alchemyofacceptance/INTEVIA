@@ -102,6 +102,8 @@ from src.intevia.services.organism_entitlement_service import (
 
 
 _COMMAND_DOMAIN = b"INTEVIA:S015:FOUND_LIVING_ORGANISM:COMMAND:v1\x00"
+# The key the command that issues platform terms takes exclusively (core/management/commands/issue_platform_terms.py).
+_PLATFORM_TERMS_ISSUE_LOCK = int(hashlib.sha256(b"INTEVIA:PLATFORM_TERMS:ISSUE:1").hexdigest()[:15], 16)
 _LINEAGE_DOMAIN = b"INTEVIA:S015:FOUND_LIVING_ORGANISM:LINEAGE:v1\x00"
 _ACTION = OrganismAction.FOUND_LIVING_ORGANISM
 _NAME_CONSTRAINT = "core_livingorganism_slug_key"
@@ -717,6 +719,11 @@ class OrganismFormationService:
             terms_version_uuid = command.accepted_terms_version_uuid
             if terms_version_uuid is not None and type(terms_version_uuid) is not UUID:
                 raise TypeError("accepted_terms_version_uuid must be a UUID or None")
+            if terms_version_uuid is not None:
+                # Held, shared, to the end of this transaction: no newer terms can be issued between the
+                # authority's comparison of the accepted version and the commit of the founding.
+                with connections[self._alias].cursor() as cursor:
+                    cursor.execute("SELECT pg_advisory_xact_lock_shared(%s)", [_PLATFORM_TERMS_ISSUE_LOCK])
 
             slug = slugify(name)[:90]
             if not slug:
@@ -2809,6 +2816,7 @@ class OrganismBirthingService(_OrganismCommandService):
             clock: Callable[[], datetime],
             authority: S015Authority | None = None,
             database_alias: str = "default",
+            require_plan_terms_in_force: bool = False,
     ) -> None:
             """Build the command base and the entitlement service.
 
@@ -2837,6 +2845,8 @@ class OrganismBirthingService(_OrganismCommandService):
                 clock=clock,
                 database_alias=database_alias,
             )
+            # Set by the Birth page: the accepted plan terms must still be the newest recorded when Birth commits.
+            self._require_plan_terms_in_force = require_plan_terms_in_force is True
 
     def _replay_result(self, payload: object) -> BirthingResult:
             """Rebuild the stored Birthing result.
@@ -3309,6 +3319,7 @@ class OrganismBirthingService(_OrganismCommandService):
                             occurred_at=effective_at,
                             effective_at=effective_at,
                             received_at=received_at,
+                            require_policy_in_force=self._require_plan_terms_in_force,
                         )
                     except S015AuthorityDenied as exc:
                         # F3-01 (DEC-F3 (i)): the text states the current effects and the

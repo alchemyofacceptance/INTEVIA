@@ -1,0 +1,30 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}{{ heading }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/application_path.html" %}
+{% if done %}
+  {% include "core/components/notice.html" with kind="success" message="Your Apply link is replaced." effect="The old link no longer works." retained=closed only %}
+  {% if copy_intent %}
+  <section class="record-section" aria-labelledby="apply-link-heading">
+    <h2 class="record-heading" id="apply-link-heading">Apply link</h2>
+    <p>Share this link with people you want to invite to apply.</p>
+    {% include "core/application_link_copy.html" with replace=None %}
+  </section>
+  <script src="{% static 'core/application_link.js' %}" defer></script>
+  {% endif %}
+  <p class="next-action link-row">{% include "core/components/button.html" with href=review label="Applications to join" variant="secondary" only %}</p>
+{% else %}
+<form method="post" class="card">
+  {% csrf_token %}<input type="hidden" name="intent" value="{{ intent }}">
+  <p>Use this if the link has reached people you did not mean to invite.</p>
+  <p>The link you have shared stops working at once.</p>
+  <p>Applications already sent are kept, and you decide them as before.</p>
+  <p>You will need to share the new link with the people you want to invite.</p>
+  <div class="button-row">
+    {% include "core/components/button.html" with type="submit" label="Replace Apply link" only %}
+    {% include "core/components/button.html" with href=cancel label="Cancel" variant="secondary" only %}
+  </div>
+</form>
+{% endif %}
+{% endblock %}

@@ -4,7 +4,8 @@
 {% block content %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
 {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
-{% record_breadcrumb edit.heading organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
+{% firstof circle.short_label circle_word "Board" as circle_label %}
+{% record_breadcrumb edit.heading organisation.short_label|default:"Organisation" organisation_url circle_label circle_url %}
 <h1 class="page-title record-heading">{{ edit.heading }}</h1>
 <p class="meta">{{ topic.title }} · {{ edit.place }}</p>
 {% include "core/components/notice.html" with message=edit.terms effect=edit.clarity only %}

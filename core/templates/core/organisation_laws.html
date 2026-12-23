@@ -16,7 +16,21 @@
         </a></li>{% endfor %}
       </ul>
     </section>
-  {% empty %}<p>No laws were in force at this time.</p>{% endfor %}
+  {% empty %}<p>{% if inherited %}This organisation has no laws of its own in force.{% else %}No laws were in force at this time.{% endif %}</p>{% endfor %}
 </section>
+{% if inherited %}
+<section class="record-section" aria-labelledby="inherited-laws">
+  <h2 id="inherited-laws" class="record-heading">Inherited from INTEVIA</h2>
+  <details class="card inherited-laws">
+    <summary>{{ inherited|length }} law{{ inherited|pluralize }} from INTEVIA</summary>
+    <p>These laws apply to every organisation on INTEVIA.</p>
+    <ul class="circle-list">
+      {% for law in inherited %}<li><a href="{% url 'organisation_law_version' organisation.organism_uuid law.binding law.version_number %}">
+        <span><strong>{{ law.title }}</strong><small>{{ law.reference }} · Version {{ law.version_number }} · In force now</small></span><span aria-hidden="true">›</span>
+      </a></li>{% endfor %}
+    </ul>
+  </details>
+</section>
+{% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=home variant="secondary" label="Back to organisation" only %}</div>
 {% endblock %}

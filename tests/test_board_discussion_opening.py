@@ -38,9 +38,9 @@ def activate(scope, board, key=None):
 def activate_as_before_part_a(scope, board):
     """Stand in for a Board activated before activation opened its discussion.
 
-    Replaces only circle_commands._open_board_discussion, the one step part A added.
+    Replaces only circle_commands._open_circle_discussion, the one step part A added.
     """
-    with patch.object(circle_commands, "_open_board_discussion"):
+    with patch.object(circle_commands, "_open_circle_discussion"):
         return activate(scope, board)
 
 
@@ -95,13 +95,13 @@ class BoardDiscussionOpeningTests(TransactionTestCase):
                                msg="A dormant Board's discussion must be unavailable to its trustees."):
             discussion.board_categories(**reader_args(owner, trustees[1], board), governance_only=True)
 
-    def test_bd_04_an_ordinary_circle_is_unchanged(self):
-        """BD-04. Birthing and activating an ordinary Circle opens no discussion for it."""
+    def test_bd_04_an_ordinary_circle_opens_its_discussion_too(self):
+        """BD-04. Birthing an ordinary Circle opens its discussion in the same act (HG capture TE3, 22 Dec 2026)."""
         owner, scope, _, _ = boards.ordinary(1)
         circle = circle_commands.form(**scope, circle_uuid=uuid4(), kind="GENERIC",
                                       purpose="Part A ordinary Circle witness", request_uuid=uuid4())
-        self.assertEqual(board_rows(circle), [],
-                         "Activating an ordinary Circle must not open a discussion for it; only a Board's activation does.")
+        row, = board_rows(circle)
+        self.assertEqual(row["operation"], "PROVISION", "An ordinary Circle's birth must open its discussion.")
 
     @override_settings(ALLOWED_HOSTS=["testserver"], INTEVIA_TIMED_EVENTS_WAKE=True)
     def test_bd_05_the_board_page_links_to_its_discussion_only_once_it_exists(self):
@@ -165,7 +165,7 @@ class ExistingBoardDiscussionStepTests(TransactionTestCase):
         self.assertEqual((row["creation_act"], row["actor_id"]), (uuid5(key, "board"), trustees[0].pk),
                          "The step must record the activator, under the key the activation itself would have used.")
         self.assertIn(f"OPENED organisation {owner.organism_id} Board {board.circle_uuid}.", report)
-        self.assertIn("Active Boards without a discussion: 1. Opened: 1. Skipped: 0.", report)
+        self.assertIn("Active Circles without a discussion: 1. Opened: 1. Skipped: 0.", report)
 
     def test_bd_07_the_step_skips_and_reports_a_board_whose_activator_cannot_sign_in(self):
         """BD-07. A Board whose activator's sign-in is not active is skipped and reported as it is; nothing is written."""
@@ -179,7 +179,7 @@ class ExistingBoardDiscussionStepTests(TransactionTestCase):
                       "the discussion could not be opened as the person who activated this Board. Nothing was written. "
                       "Ask the Organisation Coordinator to check that person's sign-in and Board seat before running this again.",
                       report, "The skip report must state only what the command knows, not a cause it did not check.")
-        self.assertIn("Active Boards without a discussion: 1. Opened: 0. Skipped: 1.", report)
+        self.assertIn("Active Circles without a discussion: 1. Opened: 0. Skipped: 1.", report)
 
     def test_bd_09_the_step_skips_a_board_whose_activator_left_their_board_place(self):
         """BD-09. An activator who left their Board place through the governed route, sign-in still working, is skipped; nothing is written."""
@@ -195,7 +195,7 @@ class ExistingBoardDiscussionStepTests(TransactionTestCase):
         self.assertEqual((board_rows(board), read_counts()), ([], before),
                          "A Board whose activator no longer holds a place on it must have nothing written for it.")
         self.assertIn(f"SKIPPED organisation {owner.organism_id} Board {board.circle_uuid}:", report)
-        self.assertIn("Active Boards without a discussion: 1. Opened: 0. Skipped: 1.", report)
+        self.assertIn("Active Circles without a discussion: 1. Opened: 0. Skipped: 1.", report)
 
     def test_bd_08_running_the_step_again_changes_nothing(self):
         """BD-08. A second run finds nothing to open and writes nothing."""
@@ -206,4 +206,4 @@ class ExistingBoardDiscussionStepTests(TransactionTestCase):
         report = self.run_step()
         self.assertEqual((board_rows(board), act_count(board)), (first, 1),
                          "A second run must leave the one original record.")
-        self.assertIn("Active Boards without a discussion: 0. Opened: 0. Skipped: 0.", report)
+        self.assertIn("Active Circles without a discussion: 0. Opened: 0. Skipped: 0.", report)

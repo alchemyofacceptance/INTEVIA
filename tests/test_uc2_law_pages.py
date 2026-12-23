@@ -247,6 +247,7 @@ class LawMarkupTests(SimpleTestCase):
                          patch.object(law_pages.member_navigation, "member_organisation_name", return_value=owner), \
                          patch.object(library_laws, "our_laws", return_value={"laws": [row]}), \
                          patch.object(library_laws, "_law_ranks", return_value={"ARTICLE": 1}), \
+                         patch.object(library_laws, "applies_from_here", return_value=stamp), \
                          patch.object(library_laws, "our_law_version_page", return_value=dict(
                             law=row, status="In force now", display=mark, earlier=[], end_at=None, current_version=None)):
                         response = match.func(request, **match.kwargs)
@@ -922,7 +923,8 @@ class AdoptionDisclosureTests(SimpleTestCase):
         with patch.object(models.LivingOrganism.objects, "values_list") as ids, \
              patch.object(office_record, "full_name_and_short_label", return_value=("Historic Trust", "Trust")), \
              patch.object(office_record, "_board_adoption", return_value=(True, {"body": uuid4(), "result_address": (uuid4(),) * 4}, True)) as evidence, \
-             patch.object(library_laws, "governance_board_names", return_value=("Historical Board", "Board")) as names:
+             patch.object(library_laws, "governance_board_names", return_value=("Historical Board", "Board")) as names, \
+             patch.object(library_laws, "applies_from_here", side_effect=lambda owner, cut: cut):
             ids.return_value.get.return_value = 1
             result = office_record.adoption_disclosure(object(), org, law, board_name_allowed=False)
             self.assertEqual(result["body"], "Historic Trust", "The office grant withholds the Board name.")
@@ -950,7 +952,8 @@ class AdoptionDisclosureTests(SimpleTestCase):
         with patch.object(models.LivingOrganism.objects, "values_list") as ids, \
              patch.object(office_record, "full_name_and_short_label", return_value=("River Trust", "River")), \
              patch.object(models.CircleStateEvent.objects, "filter") as activations, \
-             patch.object(office_record, "_board_adoption") as votes:
+             patch.object(office_record, "_board_adoption") as votes, \
+             patch.object(library_laws, "applies_from_here", side_effect=lambda owner, cut: cut):
             ids.return_value.get.return_value = 7
             activations.return_value.exists.return_value = True
             facts = office_record.adoption_disclosure(object(), org, law, board_name_allowed=True)

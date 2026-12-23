@@ -993,6 +993,16 @@ class CQAuthorityTests(TransactionTestCase):
         )
         origin = loss["post_uuid"]
         next_motion, lo_category, next_topic = self.topic(scope)
+        changed, _, reworded = self.topic(scope, category_id=lo_category, markdown="Open on Sundays")
+        with self.exact_refusal(
+            cq.CQRefused, "Carry the exact referred motion and attachment into the new Suggestion."
+        ):
+            cq.put_forward(
+                **changed,
+                request_uuid=uuid4(),
+                version_uuid=reworded["version"],
+                referral_result=origin,
+            )
         new = cq.put_forward(
             **next_motion,
             request_uuid=uuid4(),
@@ -1005,7 +1015,8 @@ class CQAuthorityTests(TransactionTestCase):
         self.assertEqual(loss["referral"]["wording_version"], str(topic["version"]))
         joined = self.facts(new)["facts"]
         self.assertEqual(joined["referral_result"], str(origin))
-        self.assertEqual(
+        # Each text's fingerprint is locked with its own key, so the same words no longer share one.
+        self.assertNotEqual(
             joined["wording_fingerprint"],
             self.facts(origin)["facts"]["wording_fingerprint"],
         )

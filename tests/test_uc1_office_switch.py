@@ -1,4 +1,5 @@
 """The organisation switch at the real form, session, command and middleware boundaries."""
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID, uuid4
@@ -99,6 +100,9 @@ class SwitchRefusalTests(SimpleTestCase):
         from src.intevia.services import care_assistance as care
 
         org = uuid4()
+        # This class has no database. The hold the change takes there is stood in for; the two-session
+        # tests in tests/test_founding_one_press.py take the real one.
+        self.enterContext(patch.object(organisation_assistance.press, "hold_by_id", return_value=nullcontext()))
         url = reverse("organisation_assistance_change", args=(org,))
         request = RequestFactory().post(url, {"enabled": "off", "predecessor": "", "request_uuid": str(uuid4())})
         request.resolver_match = resolve(url)

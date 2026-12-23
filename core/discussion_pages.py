@@ -1,4 +1,4 @@
-"""Read the Board's discussion with the grants of the signed-in reader."""
+"""Read a Circle's discussion, the Board's included, with the grants of the signed-in reader."""
 from datetime import timezone
 from urllib.parse import urlencode
 
@@ -29,17 +29,25 @@ def _current_policy_link(credential, org, resource):
     return None
 
 
+def discussion_words(kind):
+    # Votes, Suggestions and the Board's own words belong to the Board's discussion alone.
+    board = kind == "GOVERNANCE"
+    return {"governance_board": board, "circle_word": "Board" if board else "Circle",
+            "discussion_name": "Board discussion" if board else "Circle discussion"}
+
+
 @transaction.atomic
 def _read_page(credential, org, circle, thread):
     scope = {"credential": credential, "organism_uuid": org, "circle_uuid": circle}
-    listing = discussion.board_categories(**scope, governance_only=True)
+    listing = discussion.board_categories(**scope)
     categories = listing["categories"]
-    context = {"board_org": org, "board_circle": circle, "governance_board": True,
+    context = {"board_org": org, "board_circle": circle, **discussion_words(listing["circle_kind"]),
                "reads_without_board_place": listing["reads_without_board_place"]}
+    is_board = context["governance_board"]
     pinned_office = None
     if thread is None:
         # Count only, for every open vote on this Board, in one statement.
-        open_votes = cq.board_open_vote_counts(**scope)
+        open_votes = cq.board_open_vote_counts(**scope) if is_board else {}
         for category in categories:
             rows = discussion_posts.category_topics(**scope, category_uuid=category["category_uuid"])
             category["topics"] = [row for row in rows if row["title"] is not None]
@@ -60,7 +68,7 @@ def _read_page(credential, org, circle, thread):
         pinned_office = topic.get("office_definition_uuid")
         posts = detail["posts"]
         for post in posts:
-            if post.get("post_type") == "GROUP_GAZE" and not post["hidden"]:
+            if is_board and post.get("post_type") == "GROUP_GAZE" and not post["hidden"]:
                 if post.get("count"):
                     post["time_word"], post["time_at"] = result_time(
                         post["count"]["kind"], post.get("effective_at"), post.get("recorded_at"), post.get("disposition"))
@@ -75,7 +83,7 @@ def _read_page(credential, org, circle, thread):
                 post["tally"] = released.get("tally")
                 post["settled_policy"] = released.get("settled_policy")
         context.update(topic=topic, category=category, posts=posts)
-        if topic.get("topic_type") == "SUGGESTION" and posts and not posts[0].get("hidden"):
+        if is_board and topic.get("topic_type") == "SUGGESTION" and posts and not posts[0].get("hidden"):
             from src.intevia.services import bundled_ballots
             divided = bundled_ballots.division(thread)
             if divided:
@@ -88,7 +96,7 @@ def _read_page(credential, org, circle, thread):
                         target = {}
                     if not target.get("posts") or target["posts"][0].get("hidden"):
                         context["division"][relation] = None
-        if topic.get("topic_type") == "SUGGESTION" and posts and not posts[0].get("hidden") and category.get("can_start_topic"):
+        if is_board and topic.get("topic_type") == "SUGGESTION" and posts and not posts[0].get("hidden") and category.get("can_start_topic"):
             from core.law_pages import policy_display_parts
             from src.intevia.services.policy_proposals import topic_instrument
             instrument = topic_instrument(credential, org, circle, thread)
@@ -267,7 +275,9 @@ def _page(request, org, circle, thread=None):
             from core import independent_pages
             independent_pages.commands(request,independent,org,circle,thread)
         show_vote = (bool(independent["phase"]) if independent else not context.get("division"))
-        if context["topic"].get("topic_type") == "SUGGESTION" and show_vote and not (context.get("instrument") or {}).get("reason"):
+        # Every page read says which it is. Only a Circle that says it is not the Board loses the vote.
+        if (context.get("governance_board", True) and context["topic"].get("topic_type") == "SUGGESTION" and show_vote
+                and not (context.get("instrument") or {}).get("reason")):
             from core import discussion_vote
             try:
                 context["vote"] = discussion_vote.panel(request, org, circle, thread)
@@ -289,7 +299,7 @@ def _page(request, org, circle, thread=None):
 @login_required(login_url="login")
 @require_safe
 def board_discussion(request, org, circle):
-    """Show the Board's categories and the Topics this reader may open; read only."""
+    """Show a Circle's categories, the Board's included, and the Topics this reader may open; read only."""
     return _page(request, org, circle)
 
 

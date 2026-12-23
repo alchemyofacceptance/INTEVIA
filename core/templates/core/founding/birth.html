@@ -1,0 +1,75 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Birthing {{ journey.name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% url "founding-continue" journey.organism_uuid as back_url %}
+{% with title="Birthing "|add:journey.name %}
+{% record_breadcrumb title "Home" home_url %}
+<h1 class="record-heading page-title founding-title">{{ title }}</h1>
+{% endwith %}
+<p><strong>Step 3 of 3: Birth.</strong> Choose how people join and what help you want. Then check it and birth it.</p>
+{% if no_terms %}{% include 'core/components/notice.html' with kind='refusal' message=no_terms only %}{% endif %}
+{% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+<form method="post" action="{% url 'founding-birth' journey.organism_uuid %}" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="command" value="{{ command }}">
+  <div class="card field-stack">
+    {% if recorded.joining %}
+      <p><strong>Applications:</strong> {% if recorded.joining.0 %}open{% else %}closed{% endif %}. <strong>INTEVIA directory:</strong> {% if recorded.joining.1 %}listed{% else %}not listed{% endif %}. These are already recorded.</p>
+    {% else %}
+      <div class="field">
+        <label><input type="checkbox" name="applications"{% if choices.applications %} checked{% endif %}><span>Open applications</span></label>
+        <p class="help">People can join when applications are open. Anyone with your link can apply.</p>
+      </div>
+      <div class="field">
+        <label><input type="checkbox" name="directory"{% if choices.directory %} checked{% endif %}><span>List {{ journey.name }} in the INTEVIA directory</span></label>
+      </div>
+    {% endif %}
+    {% if recorded.care is not None %}
+      <p><strong>CARE assistance:</strong> {% if recorded.care %}On{% else %}Off{% endif %}. This is already recorded.</p>
+    {% else %}
+      <fieldset>
+        <legend>CARE assistance</legend>
+        <div class="field">
+          <label><input type="radio" name="care" value="on"{% if choices.care %} checked{% endif %}><span>On</span></label>
+          <label><input type="radio" name="care" value="off"{% if not choices.care %} checked{% endif %}><span>Off</span></label>
+        </div>
+      </fieldset>
+    {% endif %}
+  </div>
+  <div class="card field-stack">
+    <h2>Your plan</h2>
+    <fieldset aria-label="Your plan">
+      <div class="field">
+        <label><input type="radio" name="plan" value="free"{% if choices.plan == "free" %} checked{% endif %}><span>Free</span></label>
+        <label><input type="radio" name="plan" value="beta"{% if choices.plan == "beta" %} checked{% endif %}><span>Complimentary Beta</span></label>
+      </div>
+    </fieldset>
+    {% if terms %}
+      <details>
+        <summary>Read the plan's terms, version {{ terms.policy_version }}</summary>
+        <div>{{ terms.accepted_text|linebreaks }}</div>
+      </details>
+      <div class="field">
+        <label><input type="checkbox" name="accept"{% if choices.accept %} checked{% endif %}><span>On behalf of {{ journey.name }}, I accept the plan's terms, version {{ terms.policy_version }}.</span></label>
+      </div>
+    {% endif %}
+  </div>
+  <div class="card field-stack">
+    <h2>Check before you birth it</h2>
+    <dl class="record-facts founding-check">
+      <dt>Name</dt><dd>{{ check.name }}</dd>
+      <dt>Purpose</dt><dd>{{ check.purpose|linebreaksbr }}</dd>
+      {% if check.vision %}<dt>Vision</dt><dd>{{ check.vision|linebreaksbr }}</dd>{% endif %}
+      {% for label, value in check.rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+    </dl>
+    <p class="help">Once {{ journey.name }} is born, Organisation settings lets you change CARE assistance, whether you accept applications, and whether {{ journey.name }} is displayed in the directory.</p>
+    <div class="button-row">
+      {% if terms %}<button class="button command primary" type="submit">Birth this organisation</button>{% endif %}
+      {% include 'core/components/button.html' with href=back_url variant='secondary' label='Go back' only %}
+    </div>
+  </div>
+</form>
+<p class="help">You can leave after any step. Home will show Continue birthing {{ journey.name }}.</p>
+{% endblock %}

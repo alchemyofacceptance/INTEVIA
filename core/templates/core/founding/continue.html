@@ -1,0 +1,50 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{% if journey %}Birthing {{ journey.name }}{% else %}Birth an organisation{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% if journey %}
+  {% with title="Birthing "|add:journey.name %}
+  {% record_breadcrumb title "Home" home_url %}
+  <h1 class="record-heading page-title founding-title">{{ title }}</h1>
+  {% endwith %}
+  <div class="card field-stack">
+    <ul class="founding-steps">
+      {% for label, done in journey.ticks %}
+        <li{% if done %} class="done"{% endif %}><span class="founding-tick" aria-hidden="true">{% if done %}✓{% else %}·{% endif %}</span> <strong>{{ label }}</strong> <span class="meta">{% if done %}Done{% else %}Not yet{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    {% if stranded %}
+      <p>You were on {{ journey.on_step }}.</p>
+      {% include 'core/components/notice.html' with kind='refusal' message=stranded only %}
+    {% elif command %}
+      <p>You were on {{ journey.on_step }}.</p>
+      {% include 'core/components/notice.html' with kind='warning' message="We couldn't finish that step." effect=stopped_effect only %}
+      <form method="post" action="{% url 'founding-continue' journey.organism_uuid %}">
+        {% csrf_token %}
+        <input type="hidden" name="command" value="{{ command }}">
+        <div class="button-row">{% include 'core/components/button.html' with type='submit' label='Continue' only %}</div>
+      </form>
+    {% elif journey.next == "GERMINATE" %}
+      <p><strong>Step 2 of 3: Germinate</strong> is next.</p>
+      {% if journey.next_url %}<div class="button-row">{% include 'core/components/button.html' with href=journey.next_url label='Continue' only %}</div>{% else %}<p>This step is not open yet.</p>{% endif %}
+    {% elif journey.next == "BIRTH" %}
+      <p><strong>Step 3 of 3: Birth</strong> is next.</p>
+      {% if journey.next_url %}<div class="button-row">{% include 'core/components/button.html' with href=journey.next_url label='Continue' only %}</div>{% else %}<p>This step is not open yet.</p>{% endif %}
+    {% elif document_owed %}
+      <p><strong>{{ journey.name }} is born.</strong></p>
+      {% include 'core/components/notice.html' with kind='refusal' message=document_not_recorded only %}
+      <form method="post" action="{% url 'founding-record-document' journey.organism_uuid %}">
+        {% csrf_token %}
+        <div class="button-row">{% include 'core/components/button.html' with type='submit' label=document_button only %}</div>
+      </form>
+    {% else %}
+      <p><strong>{{ journey.name }} is born.</strong></p>
+    {% endif %}
+  </div>
+{% else %}
+  <h1 class="record-heading page-title founding-title">Birth an organisation</h1>
+  {% if error %}{% include 'core/components/notice.html' with kind='refusal' message=error only %}{% endif %}
+{% endif %}
+<p class="link-row">{% include 'core/components/button.html' with href=home_url variant='secondary' label='Go back' only %}</p>
+{% endblock %}

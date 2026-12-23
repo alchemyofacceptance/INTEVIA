@@ -70,7 +70,8 @@ class HomeCardAssemblyTests(SimpleTestCase):
                      "ballot": {"eligible": 3, "answered": 1, "own_answer": None, "may_answer": True}}
         self.readers = {
             "visible_boards": [{"board_uuid": uuid4(), "organism_uuid": self.org, "circle_uuid": self.circle}],
-            "board_categories": {"categories": [{"category_uuid": uuid4()}], "reads_without_board_place": False},
+            "board_categories": {"categories": [{"category_uuid": uuid4()}], "reads_without_board_place": False,
+                                 "circle_kind": "GOVERNANCE"},
             "category_topics": [self.topic(self.visible, "Door repair"), self.topic(self.hidden_title, None)],
             "own_thread_ids": {self.visible, self.hidden_title, self.unreturned},
             "board_live_suggestions": {self.visible: "VOTING", self.hidden_title: "VOTING", self.unreturned: "VOTING"},
@@ -106,6 +107,24 @@ class HomeCardAssemblyTests(SimpleTestCase):
             patch.start()
             self.addCleanup(patch.stop)
         return home_discussions.cards(object())
+
+    def test_a_circle_topic_is_listed_under_its_circles_name_and_never_waits(self):
+        """Outside the Board, Home lists only the reader's own Topics, names the Circle, and reads no vote."""
+        self.readers["board_categories"] = dict(self.readers["board_categories"], circle_kind="GENERIC")
+        other = uuid4()
+        self.readers["category_topics"] = [self.topic(self.visible, "Where we meet", "TOPIC"),
+                                           self.topic(other, "Someone else's plan", "SUGGESTION")]
+        self.readers["own_thread_ids"] = {self.visible}
+        self.readers["board_live_suggestions"] = lambda **_: self.fail("A Circle that is not the Board has no votes to read.")
+        named = mock.patch.object(home_discussions, "_circle_names", return_value={self.circle: "River stewards"})
+        named.start()
+        self.addCleanup(named.stop)
+        cards = self.cards()
+        self.assertEqual(cards["waiting"], [])
+        (organisation,) = cards["organisations"]
+        (group,) = organisation["groups"]
+        self.assertEqual((group["type"], [(item["title"], item["board"]) for item in group["items"]]),
+                         ("TOPIC", [("Where we meet", "River stewards")]))
 
     def test_only_topics_the_board_reader_returned_with_a_title_are_listed(self):
         """A thread the Board's Topic reader did not return, or returned without its title, is in neither card: no id, no title, no count."""

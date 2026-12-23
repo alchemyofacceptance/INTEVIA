@@ -1,0 +1,50 @@
+{% load static %}
+<section class="card field-stack founding-card" aria-labelledby="birthing-card-heading">
+  <h2 class="record-heading" id="birthing-card-heading">Birthing {{ card.name }}</h2>
+  <ul class="founding-steps">
+    {% for label in card.ticks %}<li class="done"><span class="founding-tick" aria-hidden="true">✓</span> <strong>{{ label }}</strong> <span class="meta">Done</span></li>{% endfor %}
+    {% if card.document_owed %}
+    <li>
+      <span class="founding-tick" aria-hidden="true">·</span> <strong>{{ card.document_button }}</strong>
+      {% include 'core/components/notice.html' with kind='refusal' message=card.document_not_recorded only %}
+      <form method="post" action="{% url 'founding-record-document' card.org %}">
+        {% csrf_token %}
+        <div class="button-row">{% include 'core/components/button.html' with type='submit' label=card.document_button only %}</div>
+      </form>
+    </li>
+    {% endif %}
+    <li>
+      <span class="founding-tick" aria-hidden="true">{% if card.applications_open %}✓{% else %}·{% endif %}</span> <strong>Open applications and share your Apply link</strong>
+      {% if card.copy_intent %}
+        <form method="post" id="application-link" action="{% url 'application_link' card.org %}" data-review="{{ card.settings_url }}">
+          {% csrf_token %}<input type="hidden" name="intent" value="{{ card.copy_intent }}">
+          <div id="link-result" role="status" aria-live="polite"></div>
+          <div class="button-row">
+            {% include 'core/components/button.html' with type='submit' variant='secondary' label='Copy Apply link' only %}
+            <button type="button" id="share-apply" class="button secondary" hidden>Share Apply link</button>
+            {# The place kept for "Replace link"; its own box mounts the route. #}
+            {% if card.replace_link_url %}{% include 'core/components/button.html' with href=card.replace_link_url variant='secondary' label='Replace link' only %}{% endif %}
+          </div>
+        </form>
+      {% else %}
+        <p>Applications are closed. People can join when applications are open.</p>
+        <div class="button-row">{% include 'core/components/button.html' with href=card.settings_url variant='secondary' label='Open applications' only %}</div>
+      {% endif %}
+    </li>
+    <li>
+      <span class="founding-tick" aria-hidden="true">{% if card.accepted %}✓{% else %}·{% endif %}</span> <strong>Accept applications</strong>
+      <span class="meta">{{ card.accepted_words }}</span>
+    </li>
+    {% if card.board %}
+    <li>
+      <span class="founding-tick" aria-hidden="true">·</span> <strong>Seat your Board</strong>
+      <span class="meta">{{ card.seated }} of {{ card.minimum }} people seated. Enough people seated lets the Board be opened. It does not open it.</span>
+    </li>
+    <li>
+      <span class="founding-tick" aria-hidden="true">{% if card.board_open %}✓{% else %}·{% endif %}</span> <strong>Switch voting on and open the Board</strong>
+      <span class="meta">{% if card.board_open %}Done{% else %}Not yet{% endif %}</span>
+    </li>
+    {% endif %}
+  </ul>
+</section>
+{% if card.copy_intent %}<script src="{% static 'core/application_link.js' %}" defer></script>{% endif %}

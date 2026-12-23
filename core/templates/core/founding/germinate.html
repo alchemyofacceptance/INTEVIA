@@ -1,0 +1,122 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Birthing {{ journey.name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% url "founding-continue" journey.organism_uuid as back_url %}
+{% with title="Birthing "|add:journey.name %}
+{% record_breadcrumb title "Home" home_url %}
+<h1 class="record-heading page-title founding-title">{{ title }}</h1>
+{% endwith %}
+<p><strong>Step 2 of 3: Germinate.</strong> Say how you will make decisions. Your answers set up the rules INTEVIA will keep for you.</p>
+{% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+{% if saved_without %}{% include 'core/components/notice.html' with kind='info' message=saved_without only %}{% endif %}
+<form method="post" action="{% url 'founding-germinate' journey.organism_uuid %}" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="command" value="{{ command }}">
+  {% if state.start_without %}<input type="hidden" name="start_without" value="1">{% endif %}
+  <div class="card field-stack">
+    <fieldset>
+      <legend>Do you have a constitution?</legend>
+      <p class="help">Your governing document. It may be called a constitution, trust deed, articles or rules.</p>
+      <div class="field">
+        <label><input type="radio" name="constitution" value="yes"{% if state.constitution == "yes" %} checked{% endif %}><span>Yes</span></label>
+        <label><input type="radio" name="constitution" value="not_yet"{% if state.constitution == "not_yet" %} checked{% endif %}><span>Not yet, and we would like one</span></label>
+        <label><input type="radio" name="constitution" value="not_sure"{% if state.constitution == "not_sure" %} checked{% endif %}><span>We are not sure</span></label>
+        <label><input type="radio" name="constitution" value="no"{% if state.constitution == "no" %} checked{% endif %}><span>No, and we do not want one</span></label>
+      </div>
+    </fieldset>
+    {% if state.ask_board %}
+      <div class="field">
+        <label for="germinate-title">Title of your governing document</label>
+        <input type="text" id="germinate-title" name="title" maxlength="200" value="{{ state.title }}">
+      </div>
+      <div class="field">
+        <label for="germinate-date">Date it was adopted or last changed</label>
+        <input type="date" id="germinate-date" name="date" value="{{ state.date }}">
+        <p class="help">Use the date on the document. The date you were registered or incorporated may be different.</p>
+      </div>
+    {% elif state.guidance %}
+      <aside class="notice info" role="status">
+        <p><strong>Do you need one?</strong></p>
+        <p>A constitution says what the organisation is for, who decides, and how that can change.</p>
+        <p>You need one to have a Board here.</p>
+        <p>A registered charity must have one.</p>
+        <p>You may not need one if you are starting alone or as an informal group.</p>
+      </aside>
+      <div class="button-row">
+        <button class="button command primary" type="submit" name="act" value="wait">Wait here until we have one</button>
+        <button class="button secondary" type="submit" name="act" value="start">Start without one</button>
+      </div>
+      <p class="help">If you wait, nothing is lost. Come back to this step from Home.</p>
+    {% elif state.no_constitution %}
+      <aside class="notice info" role="status">
+        <p>Without a constitution there is no Board here.</p>
+        <p>You can start now, on your own or with members.</p>
+      </aside>
+    {% endif %}
+    {% if not state.guidance and not state.ask_votes and not state.ask_board %}
+      <div class="button-row"><button class="button secondary" type="submit" name="act" value="answer">Continue</button></div>
+    {% endif %}
+  </div>
+  {% if state.ask_board %}
+  <div class="card field-stack">
+    <fieldset>
+      <legend>Will a Board govern the organisation?</legend>
+      <p class="help">For example, a Board of Trustees or a Board of Directors.</p>
+      <div class="field">
+        <label><input type="radio" name="board" value="yes"{% if state.board == "yes" %} checked{% endif %}><span>Yes</span></label>
+        <label><input type="radio" name="board" value="no"{% if state.board == "no" %} checked{% endif %}><span>No</span></label>
+      </div>
+    </fieldset>
+    {% if state.ask_numbers %}
+      <div class="field">
+        <label for="germinate-smallest">The smallest Board your document allows</label>
+        <input type="text" inputmode="numeric" id="germinate-smallest" name="smallest" maxlength="5" value="{{ state.smallest }}">
+        <p class="help">A whole number.</p>
+      </div>
+      <div class="field">
+        <label for="germinate-seats">Seats on your Board</label>
+        <input type="text" inputmode="numeric" id="germinate-seats" name="seats" maxlength="5" value="{{ state.seats }}">
+        <p class="help">A whole number, at least the number above.</p>
+      </div>
+      <aside class="notice info" role="status">
+        <p>INTEVIA's rule: a Board needs at least three members.</p>
+        <p>Every organisation inherits it, and nobody adopts or edits it.</p>
+      </aside>
+      {% if state.too_small %}
+        {% include 'core/components/notice.html' with kind='warning' message=too_small only %}
+      {% elif state.with_board %}
+        <p><strong>Voting.</strong> Your Board decides by vote. Voting starts off and has its own switch. The Board can be opened once voting is on and {{ state.minimum }} people are seated.</p>
+      {% endif %}
+    {% endif %}
+    {% if state.with_board %}
+      <div class="button-row">
+        <button class="button command primary" type="submit" name="act" value="germinate">Germinate</button>
+        {% include 'core/components/button.html' with href=back_url variant='secondary' label='Go back' only %}
+      </div>
+    {% elif not state.ask_votes %}
+      <div class="button-row"><button class="button secondary" type="submit" name="act" value="answer">Continue</button></div>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if state.ask_votes %}
+  <div class="card field-stack">
+    <fieldset>
+      <legend>Will members decide by vote?</legend>
+      <p class="help">Without voting, you decide as Organisation Coordinator, and each decision is recorded.</p>
+      <div class="field">
+        <label><input type="radio" name="votes" value="yes" disabled><span>Yes, once three members can vote</span></label>
+        <p class="help">{{ voting_later }}</p>
+        <label><input type="radio" name="votes" value="no"{% if state.votes == "no" %} checked{% endif %}><span>No</span></label>
+      </div>
+    </fieldset>
+    <div class="button-row">
+      <button class="button command primary" type="submit" name="act" value="germinate">Germinate</button>
+      {% include 'core/components/button.html' with href=back_url variant='secondary' label='Go back' only %}
+    </div>
+  </div>
+  {% endif %}
+</form>
+<p class="help">You can leave after any step. Home will show Continue birthing {{ journey.name }}.</p>
+{% endblock %}

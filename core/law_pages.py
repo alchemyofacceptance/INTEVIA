@@ -147,12 +147,18 @@ def law_list(request, org):
         with transaction.atomic():
             release = library_laws.our_laws(**scope)
             rows = library_laws.law_display_rows(org, release["laws"])
-            groups = library_laws.law_class_groups(rows)
+            # The same test the law's own page uses to say "Inherited from INTEVIA".
+            foreign = {law["binding"] for law in release["laws"] if law.get("issuer", org) != org}
+            groups = library_laws.law_class_groups([row for row in rows if row["binding"] not in foreign])
+            # One list in the register's own rank order, for the one card that holds them.
+            inherited = [row for group in library_laws.law_class_groups(
+                [row for row in rows if row["binding"] in foreign]) for row in group["rows"]]
             owner = member_navigation.member_organisation_name(**scope)
     except (library_laws.LawReadUnavailable, member_navigation.NavigationUnavailable):
         return _unavailable(request)
     return render(request, "core/organisation_laws.html", {
         "organisation": owner, "library_org": org, "groups": groups, "catalogue_domains": True,
+        "inherited": inherited,
     })
 
 
@@ -176,6 +182,7 @@ def law_version(request, org, binding, version_number):
             adoption = adoption_disclosure(request.user, org, row, board_name_allowed=True,
                                            end_at=page["end_at"], include_people=True)
             publication = board_publication(request.user, org, row)
+            applies_from = page.get("applies_from")
     except (library_laws.LawReadUnavailable, member_navigation.NavigationUnavailable):
         return _unavailable(request)
     from core.policy_suggestions import law_entry_state
@@ -191,4 +198,5 @@ def law_version(request, org, binding, version_number):
         "is_current": page["status"] == "In force now", "status": page["status"],
         "current_version": page["current_version"], "adoption": adoption, "publication": publication,
         "parts": parts, "version_words": version_words,
+        "applies_from": applies_from, "applied_until": page["end_at"],
     })

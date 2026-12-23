@@ -1,5 +1,6 @@
 """Witness exact Library document publication, publisher declarations and permanent homes."""
 
+from base64 import b64encode
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
@@ -7,14 +8,16 @@ from hashlib import sha256
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
+from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import Client, TransactionTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core import models
 from src.intevia.services import library_documents as docs
 from src.intevia.services import library_document_reads as reads
-from src.intevia.services import library_policy, root_continuity, root_genesis, root_publication
+from src.intevia.services import library_policy, person_names, root_continuity, root_genesis, root_publication
 from src.intevia.services.contribution_authority import ContributionAuthority
 from src.intevia.services.library_service import LibraryService
 from tests.test_f0_ui import Markup
@@ -100,18 +103,35 @@ def _fact(lo, actor, preview, instant, operation, step=None, *, digest=None, dec
           declaration, step, instant])
 
 
-def _raw_successor(home, actor, prior, number, *, credit="Writer", source="Original"):
+def _raw_successor(home, actor, prior, number, *, credit="Writer", source="Original", plain_digest=False,
+                   offered_key=None):
     key = _sql("""
         INSERT INTO public.core_libraryresourceversion
           (resource_id,version_number,predecessor_id,created_by_id,content,created_at)
         VALUES (%s,%s,%s,%s,%s,public.intevia_clock_statement()) RETURNING id
     """, [home.pk, number, prior, actor.pk, "Correction"])[0][0]
     models.LibraryResource.objects.filter(pk=home.pk).update(current_version_id=key, state="draft")
+    # The database makes the key and the digest. A caller who offers either must be refused.
     detail = models.LibraryDocumentVersion(version_id=key, document=home, title="Correction",
-                                           author_credit=credit, source=source)
-    detail.digest = detail.compute_digest()
+                                           author_credit=credit, source=source, digest_key=offered_key)
+    if plain_digest:
+        detail.digest = detail.compute_digest()
     models.LibraryDocumentVersion.objects.bulk_create([detail])
-    return detail
+    return models.LibraryDocumentVersion.objects.get(pk=key)
+
+
+def _plain_parts(version_id):
+    """Return the bytes a version's digest covers after its key, read from the stored rows."""
+    detail = models.LibraryDocumentVersion.objects.get(pk=version_id)
+    detail.digest_key = None
+    version, home = detail.version, detail.document
+    parts = ("library-document-v1", str(home.pk), str(home.organisation_id),
+             "" if home.owning_circle_id is None else str(home.owning_circle_id),
+             str(version.pk), str(version.version_number), str(version.created_by_id),
+             detail.title, detail.author_credit, detail.source,
+             "" if detail.source_version_id is None else str(detail.source_version_id),
+             detail.grammar, version.content)
+    return "\0".join(parts).encode("utf-8")
 
 
 class DocumentPublicationTests(TransactionTestCase):
@@ -687,19 +707,113 @@ class DocumentPublicationTests(TransactionTestCase):
                     docs.document(**args, action="add", draft=missing)
                 with self._reject("LIBRARY_DOCUMENT_" + reason):
                     _raw_successor(home, actor, first.version_id, 2, credit=missing.author_credit, source=missing.source)
+        # Captures TM8 and directions 19 and 42: a version's digest is locked with a key of its
+        # own, and the database alone makes both.
+        kept = models.LibraryDocumentVersion.objects.get(pk=first.version_id)
+        self.assertEqual(len(bytes(kept.digest_key)), 32, "Each new version must have a 32-byte key on its detail row.")
+        self.assertEqual((kept.digest, first.digest), (kept.compute_digest(),) * 2,
+                         "The stored digest and the preview's must be the one locked with that key.")
+        kept.digest_key = None
+        self.assertNotEqual(kept.digest, kept.compute_digest(), "The digest must not be the plain one.")
+        with self._reject("LIBRARY_DOCUMENT_DIGEST_MISMATCH"):
+            _raw_successor(home, actor, first.version_id, 2, plain_digest=True)
         self._committed(lo, actor, first)
         recorded = _sql("""
-            SELECT claim.declaration_kind, claim.declaration, pub.added_by_name
+            SELECT claim.declaration_kind, claim.declaration, pub.added_by_name, pub.actor_id
               FROM public.core_libdocumentauthorclaim claim
               JOIN public.core_libdocumentpublicationfact pub USING (version_id)
              WHERE claim.version_id=%s AND pub.kind='PUBLICATION'
         """, [first.version_id])
-        self.assertEqual(recorded, [("SHARED", docs.SHARING_DECLARATION, actor.display_name)],
-                         "The immutable records must identify the declaration and the adding member's name.")
+        self.assertEqual(recorded, [("SHARED", docs.SHARING_DECLARATION, None, actor.pk)],
+                         "The immutable records must identify the declaration and the adding member by reference, "
+                         "and must store no name (captures TL7 and TO10).")
+        self.assertIn(person_names.shown_name_sql("publication.actor_id"), reads._PUBLICATION_FACTS,
+                      "The page must read the adding member's name through the one name rule.")
+        self.assertEqual(_sql(reads._PUBLICATION_FACTS, [first.version_id]), [("SHARED", actor.display_name)],
+                         "The name shown for the adding member must be read from their name row.")
         correction = _add(args, first)
         self._committed(lo, actor, correction)
         self.assertEqual((correction.document_key, correction.version_number, correction.draft.declaration_kind),
                          (first.document_key, 2, "SHARED"), "The adding Coordinator can correct shared work.")
+
+    def test_a_version_key_is_in_no_statement_and_no_error(self):
+        """Direction 42. The database makes a version's key; no statement and no refusal ever holds one."""
+        def forms(key):
+            # Every way the bytes could be written into a statement or an error's detail.
+            raw = bytes(key)
+            return (raw.hex(), raw.hex().upper(), repr(raw), raw.decode("latin-1"),
+                    b64encode(raw).decode("ascii"))
+
+        def holds(text, key):
+            return [form for form in forms(key) if form in text]
+
+        lo, actor = laws.ordinary_birth()
+        args = _args(lo, actor)
+        # On a success: nothing sent to the database while the version is saved holds its key.
+        with CaptureQueriesContext(connection) as sent:
+            first = docs.document(**args, action="add", draft=_draft())
+        home = models.LibraryDocument.objects.get(document_key=first.document_key)
+        made = bytes(models.LibraryDocumentVersion.objects.get(pk=first.version_id).digest_key)
+        self.assertEqual(len(made), 32, "The database must have made a 32-byte key for the saved version.")
+        self.assertTrue(sent.captured_queries, "The statements of the save must have been captured.")
+        for query in sent.captured_queries:
+            self.assertEqual(holds(query["sql"], made), [],
+                             "A statement sent while saving a version must never hold that version's key.")
+        self.assertEqual(first.digest, sha256(made + _plain_parts(first.version_id)).hexdigest(),
+                         "The digest given back must be the one the database locked with its own key.")
+        # On a refusal: a made-up marker stands for a key. It is 32 bytes, as a key is.
+        marker = bytes(range(160, 192))
+        detail = models.LibraryDocumentVersion(version_id=first.version_id, document=home, title="Correction",
+                                               author_credit="Writer", source="Original", digest_key=marker)
+        with CaptureQueriesContext(connection) as sent:
+            with self.assertRaises(ValidationError, msg="A caller must not be able to offer a key.") as refused:
+                detail.save()
+        self.assertEqual(holds(repr(refused.exception) + str(refused.exception), marker), [],
+                         "The refusal of an offered key must not repeat it.")
+        for query in sent.captured_queries:
+            self.assertEqual(holds(query["sql"], marker), [],
+                             "An offered key must be refused before any statement carries it.")
+        # The database's own refusals: of an offered key, of a blank credit, and of a second
+        # detail for a version that already has one. None may print the row or any key.
+        for cause, attempt in (
+                ("LIBRARY_DOCUMENT_DIGEST_MISMATCH", dict(offered_key=marker)),
+                ("LIBRARY_DOCUMENT_CREDIT_REQUIRED", dict(credit="  ")),
+        ):
+            with self.subTest(cause=cause):
+                try:
+                    with transaction.atomic():
+                        _raw_successor(home, actor, first.version_id, 2, **attempt)
+                except DatabaseError as error:
+                    self._assert_refusal_holds_no_key(error, cause, (marker, made))
+                else:
+                    self.fail(f"The database accepted a detail row it should have refused under {cause}.")
+        try:
+            with transaction.atomic():
+                _sql("""
+                    INSERT INTO public.core_librarydocumentversion
+                        (version_id, document_id, title, author_credit, source, digest, grammar)
+                    SELECT version_id, document_id, title, author_credit, source, '', grammar
+                      FROM public.core_librarydocumentversion WHERE version_id=%s
+                """, [first.version_id])
+        except DatabaseError as error:
+            self._assert_refusal_holds_no_key(error, "LIBRARY_DOCUMENT_DETAIL_IMMUTABLE", (marker, made))
+        else:
+            self.fail("The database accepted a second detail row for one version.")
+        self.assertEqual(bytes(models.LibraryDocumentVersion.objects.get(pk=first.version_id).digest_key), made,
+                         "The refusals must leave the saved version's key as it was.")
+
+    def _assert_refusal_holds_no_key(self, error, cause, keys):
+        diag = error.__cause__.diag
+        print(f"Refused as expected: {diag.message_primary}")
+        self.assertEqual(diag.message_primary, cause, "An unrelated refusal cannot prove this rule.")
+        shown = " ".join(str(part) for part in (
+            error, error.__cause__, diag.message_primary, diag.message_detail, diag.message_hint, diag.context,
+            diag.internal_query) if part)
+        self.assertNotIn("Failing row contains", shown, "A refusal must never print the whole row.")
+        for key in keys:
+            raw = bytes(key)
+            for form in (raw.hex(), raw.hex().upper(), repr(raw), b64encode(raw).decode("ascii")):
+                self.assertNotIn(form, shown, "A refusal must never show a key, offered or stored.")
 
     @override_settings(ROOT_URLCONF="intevia.urls", ALLOWED_HOSTS=["testserver"])
     @patch("src.intevia.services._record_names.full_name_and_short_label",

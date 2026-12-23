@@ -3,11 +3,14 @@
 Rulings of 24 Nov 2026: capture AE (Q11: the ring's centre shows the person icon and the total
 only), capture AF (Q12: a closed Board vote shows its result ring, the counts and, under NAMED
 reporting, who answered what), capture AK (AK4: those who did not answer are named too) and capture
-AM (AM1: a name is dropped once the person's identity link is severed).
+AM (AM1: a name is dropped once the person's identity link is severed). Capture TL of 22 Dec 2026
+(TL7): a named result records each person by reference, and a person whose name row is cut reads
+"Former member".
 
 The database fixtures are built through the real services, rows per test. One owner power is used
 and named where it is used (PB5-03).
 """
+import json
 from types import SimpleNamespace
 from unittest import mock
 from uuid import uuid4
@@ -19,7 +22,7 @@ from django.urls import reverse
 
 from core.ui import count_ring, result_ring
 from intevia.test_postgresql_backend import clock
-from src.intevia.services import circle_commands, cq, cq_reads
+from src.intevia.services import circle_commands, cq, cq_reads, person_names
 from tests import cq_authority_support as boards
 from tests import test_discussion_posts as post_support
 from tests.test_f0_ui import Markup
@@ -70,6 +73,25 @@ class RingProjectionTests(SimpleTestCase):
         self.assertNotIn("Board members", centre["text"], "The centre must not name the electorate.")
         self.assertEqual((ring["attrs"]["role"], ring["attrs"]["aria-label"]), ("img", "1 of 3 Board members have answered"),
                          "The ring's accessible words must keep the full sentence, electorate included.")
+
+    def test_pb5_06_a_shown_name_is_read_by_reference_and_a_stored_name_is_never_returned(self):
+        """Capture TL7. The one name rule, and the read of a result recorded before results held references only."""
+        words = person_names.shown_name_sql("i.id")
+        self.assertEqual((words.count("i.id"), "%" in words), (2, False),
+                         "The rule must read the given person twice (cut, then name) and be safe inside a parameterised statement.")
+        self.assertLess(words.index(person_names.FORMER_MEMBER), words.index(person_names.UNNAMED_MEMBER),
+                        "A cut name row must be judged before the name row is read.")
+        self.assertIn(words, cq_reads._TALLY, "The vote's name read must use the one rule.")
+        self.assertNotIn("r.display_name", cq_reads._TALLY, "The vote's name read must not keep a second rule of its own.")
+        for refused in ("i.id; DROP TABLE x", "%s", "", None, "id"):
+            with self.assertRaises(ValueError, msg=f"The rule must refuse {refused!r} as a person."):
+                person_names.shown_name_sql(refused)
+        row = {"referral_destination": None, "disposition": None, "effect_reason": None, "ballot": str(uuid4()),
+               "event_kind": "DECISION", "invalid_provisions": None, "reporting_rule": {"value": "NAMED"},
+               "count": {"kind": "QUALIFIED", "participated": 1, "eligible": 1, "required": 1},
+               "participants": [{"identity": "a", "name": "Recorded name", "answer": "QUALIFIED"}]}
+        self.assertEqual(cq_reads._present(row)["participants"], [{"identity": "a", "answer": "QUALIFIED"}],
+                         "A name stored in an older result must not leave the read.")
 
     def test_pb5_04_a_totals_only_result_shows_the_ring_and_counts_and_no_name(self):
         """Capture AF. A result that does not carry its named answers is never asked for names, and the page lists none."""
@@ -258,8 +280,17 @@ class ClosedVoteRingPageTests(TransactionTestCase):
                          "with the trustee who did not answer named.")
 
     def test_pb5_03_the_result_page_agrees_with_the_topic_and_a_severed_name_is_dropped(self):
-        """Captures AF and AM1. The result page shows the same ring as the Topic; a severed member reads "Member" on both."""
+        """Captures AF, AM1 and TL7. Both pages show the same ring; the record holds no name; a cut name reads "Former member"."""
         case = self.closed()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT facts->'group_gaze' FROM public.core_cqact WHERE operation='SETTLE' AND thread_uuid=%s",
+                           [case.scope["thread_uuid"]])
+            (recorded,), = cursor.fetchall()
+        entries = recorded if isinstance(recorded, list) else json.loads(recorded)
+        self.assertEqual(sorted(set().union(*(set(entry) for entry in entries))), ["answer", "identity"],
+                         "A named result must record each person's reference and answer, and no name.")
+        self.assertEqual({entry["identity"] for entry in entries}, {str(person.identity_id) for person in case.people[:3]},
+                         "The recorded references must be the three trustees who answered.")
         reader = signed_in(case.people[0])
         on_topic, on_result = self.topic_ring(reader, case), self.result_ring(reader, case)
         self.assertEqual(on_result, self.expected(case), "The result page must show the split, the counts and the names.")
@@ -272,5 +303,5 @@ class ClosedVoteRingPageTests(TransactionTestCase):
                            [case.people[3].pk])
             self.assertTrue(cursor.fetchone()[0], "The database must witness the severance before the final read.")
         self.assertEqual((self.topic_ring(reader, case), self.result_ring(reader, case)),
-                         (self.expected(case, last="Member"),) * 2,
-                         "Once a member's identity link is severed, both pages must stop showing that name.")
+                         (self.expected(case, last=person_names.FORMER_MEMBER),) * 2,
+                         "Once a member's name row is cut, both pages must show \"Former member\" in place of that name.")

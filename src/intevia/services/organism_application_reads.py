@@ -556,7 +556,58 @@ class OrganismApplicationReader:
         signer = _shared_link_signer(lo.organism_id)
         if signer is None:
             raise S015ApplicationRefused("APPLICATION_LINK_SIGNING_KEY is not configured.")
-        return signer.sign(str(lo.organism_id))
+        return signer.sign(_shared_link_text(lo.organism_id, self._apply_link_serial(lo.pk)))
+
+    def _apply_link_serial_of(self, organism_id):
+        from core.models import LivingOrganism
+
+        owner = LivingOrganism.objects.using(self._alias).filter(organism_id=organism_id).values_list("pk", flat=True).first()
+        return None if owner is None else self._apply_link_serial(owner)
+
+    def _apply_link_serial(self, owner):
+        # The organisation's current Apply link: its latest replacement, or 0 where it has never replaced one.
+        from django.db.models import Max
+
+        from core.models import ApplyLinkReplacement
+
+        return ApplyLinkReplacement.objects.using(self._alias).filter(
+            living_organism_id=owner).aggregate(latest=Max("serial"))["latest"] or 0
+
+    def replace_application_link(self, organism_id: UUID, reader: Identity, *, expected: int | None = None) -> str | None:
+        # Replace the organisation's Apply link at once (capture TU5): the Organisation Coordinator
+        # alone, whether or not the organisation decides by vote, and whether applications are open
+        # or closed. The same admission as application_link, repeated. One row is added, saying who
+        # and when; every link shared before it stops working. Answers the new link, or None while
+        # applications are closed, when no link is offered. Applications already sent hold no link.
+        # Given the serial a page was drawn for, a second press of that page is refused: one page, one replacement.
+        import logging
+
+        from django.db import transaction
+
+        from core.models import ApplyLinkReplacement, LivingOrganism
+
+        log = logging.getLogger(__name__)
+        lo, settings, _ = self._coordinator_settings(organism_id, reader)
+        self._discovery_account(reader)
+        self._require_queue(lo.pk, reader, self._database_time())
+        signer = _shared_link_signer(lo.organism_id)
+        if signer is None:
+            log.warning("Apply link not replaced. APPLICATION_LINK_SIGNING_KEY is not configured.")
+            raise S015ApplicationRefused("APPLICATION_LINK_SIGNING_KEY is not configured.")
+        with transaction.atomic(using=self._alias):
+            # The organisation's row is the lock: two presses at once take two serials, in turn.
+            LivingOrganism.objects.using(self._alias).select_for_update().get(pk=lo.pk)
+            current = self._apply_link_serial(lo.pk)
+            if expected is not None and expected != current:
+                log.warning("Apply link not replaced. It has been replaced since this page was opened.")
+                raise S015ApplicationRefused(APPLY_LINK_ALREADY_REPLACED)
+            serial = current + 1
+            ApplyLinkReplacement.objects.using(self._alias).create(
+                living_organism_id=lo.pk, serial=serial, replaced_at=self._database_time(), replaced_by=reader)
+        log.warning("Apply link replaced. Replacement %s for this organisation.", serial)
+        if settings is None or settings.applications_open is not True:
+            return None
+        return signer.sign(_shared_link_text(lo.organism_id, serial))
 
     def read_application_directory(self, reader: Identity, *, after: str | None = None,
                                    limit: int = 10) -> ApplicationDirectory:
@@ -641,9 +692,18 @@ class OrganismApplicationReader:
         key = _decode_organisation(_apply_signer("selection", reader), token)
         listed = key is not None
         if not listed:
-            key = _decode_shared_link(token)
-        if key is None:
-            return None
+            shared = _decode_shared_link_serial(token)
+            if shared is None:
+                return None
+            key, serial = shared
+            current = self._apply_link_serial_of(key)
+            if current is not None and serial != current:
+                # A replaced link is answered exactly as one that never verified.
+                import logging
+
+                logging.getLogger(__name__).warning("Apply link refused. The link has been replaced.")
+                self._discovery_account(reader)
+                return None
         rows = self._discover(reader, None, key, listed, 1)
         self._discovery_account(reader)
         if not rows:
@@ -1201,7 +1261,18 @@ def _shared_link_signer(organisation):
     return Signer(key=key, fallback_keys=(), salt="intevia.application.shared." + str(organisation))
 
 
-def _decode_shared_link(token):
+APPLY_LINK_ALREADY_REPLACED = "The Apply link has been replaced since this page was opened."
+
+
+def _shared_link_text(organisation, serial):
+    # What an Apply link signs. A link from before any replacement signs the organisation alone.
+    return str(organisation) if serial == 0 else f"{organisation}:g{serial}"
+
+
+def _decode_shared_link_serial(token):
+    # The organisation and the replacement serial a verified shared link carries, or None.
+    from django.core.signing import BadSignature
+
     if type(token) is not str or len(token) > 256 or not token.isascii():
         return None
     # An unverified prefix chooses the salt only. No lookup precedes verification.
@@ -1210,7 +1281,29 @@ def _decode_shared_link(token):
     except ValueError:
         return None
     signer = _shared_link_signer(organisation)
-    return None if signer is None else _decode_organisation(signer, token)
+    if signer is None:
+        return None
+    try:
+        text = signer.unsign(token)
+    except BadSignature:
+        return None
+    name, mark, serial = text.partition(":g")
+    try:
+        if UUID(name) != organisation:
+            return None
+    except ValueError:
+        return None
+    if not mark:
+        return (organisation, 0) if not serial else None
+    # One spelling for each serial: plain digits, from 1, no leading zero.
+    if not (serial.isdigit() and serial.isascii() and serial[0] != "0" and len(serial) <= 9):
+        return None
+    return organisation, int(serial)
+
+
+def _decode_shared_link(token):
+    shared = _decode_shared_link_serial(token)
+    return None if shared is None else shared[0]
 
 
 def _apply_signer(purpose, reader=None):

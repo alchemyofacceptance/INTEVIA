@@ -323,6 +323,22 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0170_board_vacancy_recovery"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0169_board_minimum_floor"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0171_second_step"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0170_board_vacancy_recovery"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0172_founding_answers"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0171_second_step"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0173_vote_results_by_reference"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0172_founding_answers"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0174_publisher_and_education_evidence_by_reference"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0173_vote_results_by_reference"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0175_discussion_text_fingerprint_keys"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0174_publisher_and_education_evidence_by_reference"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0176_library_version_digest_keys"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0175_discussion_text_fingerprint_keys"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0177_apply_link_replacement"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0176_library_version_digest_keys"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0179_root_founding_by_an_existing_account"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0177_apply_link_replacement"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0180_root_founding_with_no_successor_named"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0179_root_founding_by_an_existing_account"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -445,6 +461,14 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0160_education_sessions": 890,  # 16 history guards and 13 input, completeness and erasure checks.
                           "0161_circle_course_visibility": 890,  # Functions, two CHECK constraints and a partial unique index. No new triggers.
                           "0162_education_questions": 891,
+                          "0180_root_founding_with_no_successor_named": 930,  # One column made optional and two function edits.
+                          "0179_root_founding_by_an_existing_account": 930,  # One function edit only.
+                          "0177_apply_link_replacement": 930,  # One empty table of link replacements, no trigger DDL.
+                          "0176_library_version_digest_keys": 930,  # One empty column and one function edit.
+                          "0175_discussion_text_fingerprint_keys": 930,  # One empty column, one function, three function edits.
+                          "0174_publisher_and_education_evidence_by_reference": 930,  # Two function edits only.
+                          "0173_vote_results_by_reference": 930,  # One function edit only.
+                          "0172_founding_answers": 930,  # One empty table of kept answers, no trigger DDL.
                           "0171_second_step": 930,  # Two empty credential tables, no trigger DDL.
                           "0170_board_vacancy_recovery": 930,  # Two function replacements only.
                           "0169_board_minimum_floor": 930,  # Replace only the Board makeup function.

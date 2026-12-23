@@ -14,10 +14,26 @@ from src.intevia.services import cq_reads
 from src.intevia.services import discussion as disc
 
 
-def body_fingerprint(markdown):
+def _text_bytes(markdown):
     if type(markdown) is not str or "\x00" in markdown:
         raise disc.DiscussionRefused(code="DISC_POST_INPUT")
-    return hashlib.sha256(markdown.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")).hexdigest()
+    return markdown.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+
+
+def body_fingerprint(markdown):
+    """The plain fingerprint: a text recorded before texts had keys, and CARE's fixed sentences."""
+    return hashlib.sha256(_text_bytes(markdown)).hexdigest()
+
+
+def keyed_body_fingerprint(key, markdown):
+    """The fingerprint of a text locked with its own key: public.discp_body_fingerprint(bytea,text), byte for byte.
+
+    The database makes the key and this fingerprint when it records a text. This twin lets a
+    reader check a text against its record while the text and its key are still there.
+    """
+    if type(key) is not bytes or len(key) != 32:
+        raise ValueError("A text's fingerprint key is 32 bytes")
+    return hashlib.sha256(key + _text_bytes(markdown)).hexdigest()
 
 
 def _command(*, credential, organism_uuid, category_uuid, thread_uuid, request_uuid,
@@ -31,7 +47,9 @@ def _command(*, credential, organism_uuid, category_uuid, thread_uuid, request_u
                        "post": disc._uuid(post_uuid) if operation in {"START", "REPLY", "EDIT", "HIDE", "RESTORE"} else None,
                        "request": disc._uuid(request_uuid), "operation": operation, **fields}
             if operation in {"START", "REPLY", "EDIT"}:
-                payload["body_fingerprint"] = body_fingerprint(markdown)
+                # The database makes this text's key and writes its fingerprint into the payload.
+                # The key never passes through here. Only the input is checked.
+                _text_bytes(markdown)
             stamp = disc._rows("SELECT public.intevia_clock_statement() AS stamp")[0]["stamp"]
             result = disc._rows("SELECT public.discp_execute(%s::jsonb,%s,%s,%s,%s) AS result",
                                [json.dumps(payload), markdown, actor.pk, actor.access_epoch, stamp])[0]["result"]

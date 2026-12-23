@@ -5,7 +5,8 @@
 {% if organisation and circle %}
   {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
   {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
-  {% record_breadcrumb "Discussion submission" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
+  {% firstof circle.short_label circle_word "Board" as circle_label %}
+  {% record_breadcrumb "Discussion submission" organisation.short_label|default:"Organisation" organisation_url circle_label circle_url %}
 {% endif %}
 <h1 class="page-title record-heading">{{ title }}</h1>
 <div class="notice refusal" role="alert" id="discussion-error" tabindex="-1" autofocus>
@@ -49,7 +50,7 @@
       {% include 'core/components/button.html' with href=topic_url variant='secondary' label='Back to Topic' only %}
     {% endif %}
     {% url 'board_discussion' board_org board_circle as back_url %}
-    {% include 'core/components/button.html' with href=back_url variant='secondary' label='Back to Board discussion' only %}
+    {% firstof discussion_name "Board discussion" as back_name %}{% with back_label="Back to "|add:back_name %}{% include 'core/components/button.html' with href=back_url variant='secondary' label=back_label only %}{% endwith %}
   </p>
 {% endif %}
 {% endblock %}
