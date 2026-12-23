@@ -1,4 +1,4 @@
-"""Supervise the trial website process."""
+"""Start the website alone. Its own process sends account mail. No second program is started."""
 
 
 import os
@@ -57,6 +57,7 @@ def supervise():
         while not stopping:
             if child.poll() is not None:
                 raise SystemExit("The web process stopped.")
+            # No second program is started. Django sends each email when its act is saved.
             time.sleep(0.5)
     finally:
         if child.poll() is None:

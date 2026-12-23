@@ -1,0 +1,27 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Scan this with your authenticator app | INTEVIA{% endblock %}
+{% block content %}
+{% url 'second-step-cancel' as cancel %}
+{% url 'second-step-setup' as back %}
+{% include "core/accounts/path.html" with parent="Two-factor authentication" current="Scan" %}
+<h1 class="record-heading page-title">Scan this with your authenticator app</h1>
+{% if problem %}{% include 'core/components/notice.html' with kind="refusal" message=problem effect=hint only %}{% endif %}
+<form method="post" class="card field-stack">
+  {% csrf_token %}
+  <p>Open your authenticator app, choose to add an account, and scan this square code.</p>
+  <div class="second-step-square" role="img" aria-label="Square code for your authenticator app">{{ square }}</div>
+  <p>Cannot scan? Type this setup key into the app instead.</p>
+  <p class="second-step-key"><code>{{ key }}</code></p>
+  <p>If the app asks for a name, type INTEVIA.</p>
+  <p class="link-row"><a href="{{ help_url }}" target="_blank" rel="noopener noreferrer">How to set it up<span class="sr-only"> (opens in a new page)</span>{% pop_out_icon %}</a></p>
+  {% include "core/components/field.html" with field=form.code only %}
+  <p class="help">You have 15 minutes from entering your password to finish.</p>
+  <div class="button-row">
+    {% include 'core/components/button.html' with type='submit' label='Confirm' only %}
+    <button class="button secondary" type="submit" form="second-step-cancel">Cancel</button>
+  </div>
+</form>
+<form method="post" action="{{ cancel }}" id="second-step-cancel">{% csrf_token %}<input type="hidden" name="issue" value="{{ issue }}"></form>
+{% include 'core/accounts/sign_out.html' %}
+{% endblock %}

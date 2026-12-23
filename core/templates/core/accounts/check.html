@@ -1,0 +1,53 @@
+{% extends "core/base.html" %}
+{% block title %}Check your email | INTEVIA{% endblock %}
+{% block content %}
+{% url 'f0-you' as back %}
+{% url 'account-check' as check_url %}
+{% if form %}
+  {% if confirmed %}
+    {% include "core/accounts/path.html" with parent="You" current="Change your email address" %}
+  {% else %}
+    {% include "core/accounts/path.html" with parent="Check your email" current="Change your email address" back=check_url %}
+  {% endif %}
+  <h1 class="record-heading page-title">Change your email address</h1>
+{% else %}
+  {% include "core/accounts/path.html" with parent="You" current="Check your email" %}
+  <h1 class="record-heading page-title">Check your email</h1>
+{% endif %}
+{% if problem %}{% include 'core/components/notice.html' with kind="refusal" message=problem only %}{% endif %}
+<form method="post" class="card field-stack">
+  {% csrf_token %}
+  <input type="hidden" name="challenge" value="{{ challenge }}">
+  {% if form %}
+    {% if confirmed %}
+      <p>We’ll send a link to the new address and let {{ confirmed }} know you asked for a change. Your current address stays in use until you confirm the new one.</p>
+    {% endif %}
+    {% include "core/components/field.html" with field=form.email only %}
+    {% include "core/components/field.html" with field=form.password only %}
+  {% elif address %}
+    <p>We have sent a link to {{ address }}. It works for 30 minutes.</p>
+  {% else %}
+    <p>There is no pending email address.</p>
+  {% endif %}
+  {% if wait %}<p role="status">{{ wait }}</p>{% endif %}
+  <div class="button-row">
+    {% if form %}
+      {% if confirmed %}
+        {% include 'core/components/button.html' with type='submit' label='Send confirmation link' only %}
+        {% include 'core/components/button.html' with href=back variant='secondary' label='Go back' only %}
+      {% else %}
+        {% include 'core/components/button.html' with type='submit' label='Send a new link' only %}
+        {% include 'core/components/button.html' with href=check_url variant='secondary' label='Go back' only %}
+      {% endif %}
+    {% else %}
+      {% if address %}{% include 'core/components/button.html' with type='submit' label='Send it again' only %}{% endif %}
+      {% url 'account-correct' as correct %}
+      {% include 'core/components/button.html' with href=correct variant='secondary' label='Wrong address? Change it' only %}
+    {% endif %}
+  </div>
+  <p class="help">You can ask for another after one minute, up to five a day.</p>
+  {% if not form %}{% include 'core/components/button.html' with href=back variant="secondary" label="Go back" only %}{% endif %}
+</form>
+{% if not confirmed %}{% include 'core/accounts/reminder.html' %}{% endif %}
+{% include 'core/accounts/sign_out.html' %}
+{% endblock %}

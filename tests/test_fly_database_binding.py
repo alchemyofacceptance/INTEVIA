@@ -33,6 +33,7 @@ def web(selected):
     app = "intevia-alpha-" + selected.stage
     return dict(selected.connection, INTEVIA_DATABASE_TARGET=selected.binding,
                 FLY_APP_NAME=app, FLY_REGION="lhr", INTEVIA_POSTGRES_USER="intevia_web",
+                INTEVIA_SECOND_STEP_KEY="1:" + "ab"*32,
                 DJANGO_SECRET_KEY="x"*52, INTEVIA_APPLICATION_LINK_SIGNING_KEY="y"*52,
                 INTEVIA_POSTGRES_PASSWORD="synthetic", ALLOWED_HOSTS=app+".fly.dev",
                 CSRF_TRUSTED_ORIGINS="https://"+app+".fly.dev")
@@ -195,6 +196,7 @@ class DatabaseBindingTests(SimpleTestCase):
                 self.assertEqual(run.call_count, 2)
                 for call in run.call_args_list:
                     child = call.kwargs["env"]
+                    self.assertRegex(child["INTEVIA_SECOND_STEP_KEY"], r"^1:[0-9a-f]{64}$")
                     self.assertEqual(db.checked(child), selected)
                     self.assertEqual(child["INTEVIA_POSTGRES_USER"], "migrate_5")
                 self.assertEqual(run.call_args.args[0][1:4], ["manage.py", "migrate", "--noinput"])
@@ -393,7 +395,7 @@ class DatabaseBindingTests(SimpleTestCase):
                         region="lhr", host_status="ok", checks=[dict(status="passing")], config=dict(env=site))
             use(patch.object(r, "fleet", return_value=[] if initial else [live]))
             use(patch.object(r.warning, "inventory", side_effect=lambda *args: [] if initial and not modes else [live]))
-            modes, sent, actions = [], [], []
+            modes, sent, actions, demonstration_checks = [], [], [], []
             machine = {}
             names = {"intevia_web", "fly-user"} if prod else {"intevia_web"}
 
@@ -462,6 +464,14 @@ class DatabaseBindingTests(SimpleTestCase):
                     names.remove("migrate_90")
 
             def cli(args, token, payload=None, timeout=None):
+                if args[0] == "ssh" and token == "FLY_API_TOKEN" and b"second_step import demonstration" in (payload or b""):
+                    # The demonstration check: production only, on the new image while it serves closed.
+                    self.assertTrue(prod)
+                    self.assertEqual(modes, ["closed", "check"])
+                    self.assertEqual(args[1:], ["console", "--app", r.PROD, "--machine", "site", "--pty=false",
+                                                "-C", "/usr/local/bin/python - " + r.PROD])
+                    demonstration_checks.append(True)
+                    return json.dumps(dict(app=True, passed=True, held=0))
                 if args[0] == "ssh" and token == "FLY_API_TOKEN":
                     self.assertFalse(modes or initial)
                     self.assertEqual(args[5], "site")
@@ -550,6 +560,8 @@ class DatabaseBindingTests(SimpleTestCase):
                 self.assertTrue(proof["before_login"] and proof["before_send"])
                 self.assertEqual(set(actions), {"create", "rotate-password", "list", "delete"})
                 self.assertEqual(modes, ["closed", "check", "live"])
+                self.assertEqual(demonstration_checks, [True])
+                self.assertEqual(proof["demonstration_check"], "passed")
                 env.update(MPG_CLUSTER_ID=OTHER, WARNING_SIGNING_KEY="fixture")
                 with self.assertRaisesRegex(SystemExit, "approved cluster"):
                     r.release(True)
@@ -558,3 +570,5 @@ class DatabaseBindingTests(SimpleTestCase):
                 self.assertEqual((proof["backup"]["volume"], proof["backup"]["id"]), ("vol_db", "vs_new"))
                 self.assertEqual(set(actions), {"create", "list", "delete"})
                 self.assertEqual(modes, ["closed", "check", "check", "live"])
+                self.assertFalse(demonstration_checks, "A test release runs no demonstration check.")
+                self.assertNotIn("demonstration_check", proof)

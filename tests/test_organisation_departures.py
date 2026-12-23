@@ -33,7 +33,7 @@ class DepartureNoticeTests(TransactionTestCase):
         url = reverse("organisation_leave", args=[lo.organism_id])
         organisation = reverse("organisation_home", args=[lo.organism_id])
         original = holder.get(url)
-        self.assertNotContains(original, "will be vacant")
+        self.assertNotContains(original, "too few people to cover")
         models.EssentialCoverageRequirement.objects.create(
             living_organism=lo, roster_version=1, responsibility_domain_code="NEW_REQUIRED_OFFICE",
             qualifying_role_code=role.code, scope=role.scope, minimum_active_occupants=1,
@@ -43,7 +43,7 @@ class DepartureNoticeTests(TransactionTestCase):
             self.assertEqual(holder.post(url, {**data, "membership": str(fx.founder_member.pk)}).status_code, 404)
             fresh = holder.post(url, data)
             self.assertContains(fresh, "Read the page again and confirm.", status_code=409)
-            self.assertContains(fresh, "will be vacant", status_code=409)
+            self.assertContains(fresh, "too few people to cover", status_code=409)
             submit.assert_not_called()
         data["command"] = fresh.context["command"]
         with patch.object(education_personal_dates, "_withdraw_departing_places",

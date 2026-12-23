@@ -49,6 +49,7 @@
     </form>
   {% endif %}
 </div>
+{% if two_factor %}{% include 'core/components/notice.html' with kind='warning' message=two_factor.message effect=two_factor.effect next_url=two_factor.url next_label=two_factor.label only %}{% endif %}
 {% endif %}
 {% if organisation %}
   {% with label="Back to "|add:name %}

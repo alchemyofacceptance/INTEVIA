@@ -183,7 +183,7 @@ INTEVIA/
 ├── manage.py                         Django management entry point
 ├── intevia/                          Django project settings and URL configuration
 ├── intevia_test_clock/               the INTEVIA Clock's test-only control, for owned test databases
-├── email_foundation/                 recorded email requests, one per recipient
+├── email_foundation/                 the confirmed address, account links, request limits and the one function that sends an email
 ├── tools/                            repository tooling (including the F0 stylesheet check)
 ├── archive/                          the archived test suite, retained and not run
 ├── run.py                            bounded local run entry point

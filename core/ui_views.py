@@ -103,7 +103,11 @@ def office_page(request, org, office):
 @login_required(login_url="login")
 @require_http_methods(["GET", "POST"])
 def you(request):
-    context = {"colour_choices": Identity.ColourMode.choices}
+    tab = request.GET.get("tab") if request.method == "GET" else None
+    context = {
+        "you_tab": tab if tab in ("library", "education") else "you",
+        "colour_choices": Identity.ColourMode.choices,
+    }
     if request.method == "POST":
         submitted = request.POST.getlist("colour_mode")
         if len(submitted) != 1 or submitted[0] not in Identity.ColourMode.values:

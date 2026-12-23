@@ -879,6 +879,56 @@ def read_site(app, machine, selected, row=""):
     return dict(target=selected.binding, count=count, sha256=digest)
 
 
+def demonstration_check(record, save, timing):
+    # Production only. The new image is serving closed, in check mode, on the migrated database:
+    # the one moment its own code can read production before the site opens. Any refusal here
+    # leaves the site closed. Job logs and release records of a public repository are public, so
+    # only the count leaves the Machine; the names are read on the site's own console.
+    need(STAGE == record["stage"] == "production" and record["app"] == PROD and record["site"] == "closed",
+         "Demonstration check out of place.")
+    timing.guard()
+    save("checking demonstration accounts")
+    end = timing.limit(time.monotonic() + 60)
+    ident, generation = warning.retry(lambda: warning.machine(PROD, record["digest"], "check", end),
+                                      end, "Checking demonstration accounts")
+    try:
+        data = Path(__file__).with_name("second_step_check.py").read_bytes()
+        raw = console_read(["ssh", "console", "--app", PROD, "--machine", ident, "--pty=false", "-C",
+                            "/usr/local/bin/python - " + PROD], "FLY_API_TOKEN", data)
+    except Exception:
+        raise SystemExit("Demonstration check could not be run on the new release.") from None
+    timing.guard()
+    try:
+        answer = json.loads(raw)
+    except (ValueError, TypeError):
+        answer = None
+    held = answer.get("held") if isinstance(answer, dict) else None
+    cause = answer.get("cause") if isinstance(answer, dict) else None
+    if isinstance(cause, str) and cause.isidentifier() and len(cause) <= 60:
+        # The Machine could not inspect every account. That is never a pass, and it says why.
+        raise SystemExit(f"The demonstration check could not inspect every account ({cause}). Do not open. "
+                         "To read the cause, run on the production console: "
+                         "python manage.py second_step_demonstration check")
+    need(isinstance(answer, dict) and answer.get("app") is True and type(answer.get("passed")) is bool
+         and type(held) is int and 0 <= held < 10**9 and (held > 0) is not answer["passed"],
+         "Demonstration check returned no usable answer.")
+    # The read may have used up the first deadline, so this look has its own.
+    end = timing.limit(time.monotonic() + 20)
+    need(warning.machine(PROD, record["digest"], "check", end) == (ident, generation),
+         "The website changed during the demonstration check.")
+    if held:
+        record["demonstration_accounts"] = held
+        raise SystemExit(f"{held} production account(s) hold a public demonstration secret. Do not open. "
+                         "To read their names, run on the production console: "
+                         "python manage.py second_step_demonstration check")
+    unrecorded = answer.get("unrecorded")
+    if type(unrecorded) is int and 0 < unrecorded < 10**9:
+        # Accounts with a demonstration username and no set-up record. A count, and not a refusal.
+        record["demonstration_names_unrecorded"] = unrecorded
+    record["demonstration_check"] = "passed"
+    save("demonstration accounts checked")
+
+
 def configuration(path):
     try:
         return tomllib.loads(Path(path).read_text())
@@ -1580,7 +1630,7 @@ def release(production, *, rehearsal=False):
     recheck = None
     record = dict(app=app, stage=stage, database_target=selected.binding, release_app=RELEASE,
                   actor_id=int(ENV["GITHUB_ACTOR_ID"]),
-                  commit=ENV["GITHUB_SHA"], actor=ENV["GITHUB_ACTOR"],
+                  commit=ENV["GITHUB_SHA"],
                   run=ENV["GITHUB_RUN_ID"], digest=None, backup=None, schema_head=None,
                   site="before", phase=None, health="not checked", notes=[], errors=[],
                   checklist={
@@ -1803,6 +1853,8 @@ def release(production, *, rehearsal=False):
         record["schema_head"] = deploy(record, save, config, record["digest"], "check", operator)
         if warned:
             need(record["schema_head"] == test["schema_head"], "Schema changed after test.")
+        if production:
+            demonstration_check(record, save, timing)
         record["checked"] = now().isoformat()
         need(deploy(record, save, config, record["digest"], "live", operator) == record["schema_head"],
              "Reopened schema differs.")

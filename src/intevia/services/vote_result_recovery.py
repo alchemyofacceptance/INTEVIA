@@ -3,11 +3,10 @@ from urllib.parse import quote, urlencode
 from uuid import uuid5
 
 from django.conf import settings
-from django.core.mail import EmailMessage
 from django.db import DatabaseError, IntegrityError, InterfaceError, connection, transaction
 
 from core.models import VoteResultIncident
-from email_foundation import backend as mail
+from email_foundation import mail
 from src.intevia.services import cq, cq_reads, discussion
 
 
@@ -24,16 +23,12 @@ def contact(reference, *, unknown):
 
 
 def deliver(incident):
-    """A local capture, an enqueue or an indeterminate transport outcome cannot acknowledge support."""
-    transport = mail.backend()
-    if transport.capabilities.local_capture:
+    """A console, test or switched-off backend, or a failed send, cannot acknowledge support."""
+    if not mail.delivers():
         return False
-    message = EmailMessage(
-        subject=f"Vote result could not be recorded ({incident.reference})",
-        body=f"Operation: {incident.operation}\nVersion: {incident.version}\nGuard class: {incident.guard_class}",
-        to=[support_address()], connection=transport,
-    )
-    return message.send() == 1
+    return mail.send_now(
+        support_address(), f"Vote result could not be recorded ({incident.reference})",
+        f"Operation: {incident.operation}\nVersion: {incident.version}\nGuard class: {incident.guard_class}")
 
 
 def report_rollback(reference, operation, version, guard_class):

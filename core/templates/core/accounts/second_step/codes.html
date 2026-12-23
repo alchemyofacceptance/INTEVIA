@@ -1,0 +1,30 @@
+{% extends "core/base.html" %}
+{% block title %}Save your recovery codes | INTEVIA{% endblock %}
+{% block content %}
+{% url 'second-step-cancel' as cancel %}
+{% url 'second-step-finish' as finish %}
+{% url 'second-step-setup' as back %}
+{% include "core/accounts/path.html" with parent="Two-factor authentication" current="Recovery codes" %}
+<h1 class="record-heading page-title">Save your recovery codes</h1>
+{% if problem %}{% include 'core/components/notice.html' with kind="refusal" message=problem only %}{% endif %}
+<form method="post" action="{{ finish }}" class="card field-stack">
+  {% csrf_token %}
+  <input type="hidden" name="issue" value="{{ issue }}">
+  <p>Each code works once, in place of your authenticator app.</p>
+  <p>Keep them somewhere that is not your phone.</p>
+  <p>After Finish we cannot show these again.</p>
+  <ol class="second-step-codes">
+    {% for code, shown in codes %}<li><code>{{ shown }}</code><input type="hidden" name="shown" value="{{ code }}"></li>{% endfor %}
+  </ol>
+  <p class="link-row"><a class="button secondary" href="{{ download }}" download="INTEVIA-recovery-codes.txt">Download as a text file</a></p>
+  <p class="help">To print them, print this page from your browser.</p>
+  <label class="button-row"><input type="checkbox" name="saved" value="yes" required> I have saved these codes</label>
+  <p>Two-factor authentication is on only when you choose Finish.</p>
+  <div class="button-row">
+    {% include 'core/components/button.html' with type='submit' label='Finish' only %}
+    <button class="button secondary" type="submit" form="second-step-cancel" formnovalidate>Cancel</button>
+  </div>
+</form>
+<form method="post" action="{{ cancel }}" id="second-step-cancel">{% csrf_token %}<input type="hidden" name="issue" value="{{ issue }}"></form>
+{% include 'core/accounts/sign_out.html' %}
+{% endblock %}

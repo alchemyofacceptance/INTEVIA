@@ -1,0 +1,14 @@
+{% extends "core/base.html" %}
+{% block title %}Enter your code | INTEVIA{% endblock %}
+{% block content %}
+  <h1>Enter your code</h1>
+  <p class="lede">Open your authenticator app and enter the 6-digit code for INTEVIA.</p>
+  {% if problem %}{% include 'core/components/notice.html' with kind="refusal" message=problem effect=hint only %}{% endif %}
+  <form method="post" class="panel content-insets" novalidate>
+    {% csrf_token %}
+    {% include 'core/components/field.html' with field=form.code only %}
+    {% include 'core/components/button.html' with type='submit' label='Sign in' only %}
+    <p class="link-row"><a href="{{ recovery_url }}">Use a recovery code</a></p>
+    <p class="link-row"><a href="{{ no_code_url }}">I cannot get a code</a></p>
+  </form>
+{% endblock %}

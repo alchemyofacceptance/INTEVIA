@@ -61,10 +61,12 @@ def _warnings(name, alone, member_id, current, remaining, offices):
         said.append(f"You are {name}'s only Organisation Coordinator. When you leave, {name} will have no "
                     "Organisation Coordinator until its members appoint one. That vacancy will be recorded.")
     # The Coordinator's sentence rests on the vacancy alone: another holder whose standing is not
-    # qualified still holds the office. Every other office this departure leaves short is added.
+    # qualified still holds the office. Every other office this departure leaves short is added. Short
+    # means fewer holders than the office needs, which may still be one or more: never say "vacant".
     lost = set(remaining.deficits) - set(current.deficits) - {("LIVING_ORGANISM", "COORDINATOR")}
     said.extend(
-        f"The office of {label} will be vacant until someone is appointed. That vacancy will be recorded."
+        f"There will be too few people to cover the office of {label} until someone is appointed. "
+        "That will be recorded."
         for scope, code, label in dict.fromkeys(offices) if (scope, code) in lost
     )
     return " ".join(said)

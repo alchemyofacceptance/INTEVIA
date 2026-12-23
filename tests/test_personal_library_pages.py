@@ -198,7 +198,7 @@ class ReadingListPageTests(TransactionTestCase):
                                                         clock=support.database_now)
         service.leave_organism(test_c1b_departure.DepartureTests().command(membership))
         client = signed_in(reader)
-        you = client.get(reverse("f0-you"))
+        you = client.get(reverse("f0-you"), {"tab": "library"})
         for name in ("my_reading_list", "my_study_notes"):
             self.assertContains(you, reverse(name), msg_prefix="A membership must not gate either personal page.")
         for url in (reverse("my_reading_list"), reverse("reading_list_remove", args=[key])):

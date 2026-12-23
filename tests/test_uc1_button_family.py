@@ -16,8 +16,8 @@ from tests.test_uc1_render import declarations, ink_value
 REFERENCE = "REF_U_C1_GLASS_BUTTON_FAMILY_v1_2.html"
 LIVE = ":not(:disabled,[aria-disabled=true],[aria-busy=true])"
 FAMILY = ".button:is(.secondary,.success,.danger)" + LIVE
-FRAME_FACE = ":is(.button.secondary,.nav-item[aria-current=page],.domain-item[aria-current=page])"
-FRAME_PAINT = FAMILY + ",:is(.nav-item,.domain-item)[aria-current=page]"
+FRAME_FACE = ":is(.button.secondary,.nav-item[aria-current=page],.domain-item[aria-current=page],.form-tab[aria-selected=true],.form-tab[aria-current=page])"
+FRAME_PAINT = FAMILY + ",:is(.nav-item,.domain-item)[aria-current=page],.form-tab[aria-selected=true],.form-tab[aria-current=page]"
 VARIANTS = ("primary", "secondary", "success", "danger")
 
 

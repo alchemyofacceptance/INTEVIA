@@ -58,6 +58,8 @@ class Outbox(models.Model):
     request_key = models.CharField(max_length=160, unique=True)
     fingerprint = models.CharField(max_length=64)
     delivery_digest = models.CharField(max_length=64)
+    # NULL also covers inserts from the preceding release during a rolling upgrade.
+    ses_stage = models.CharField(max_length=10, null=True)
     recipient = models.ForeignKey("core.Identity", on_delete=models.PROTECT)
     template = models.ForeignKey(TemplateVersion, on_delete=models.PROTECT)
     category = models.CharField(max_length=12)
@@ -174,3 +176,11 @@ class LocalCapture(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=("captured_at",), name="ema_capture_cleanup")]
+
+
+class AccountLimit(models.Model):
+    """One shared, expiring counter per opaque scope key."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    expires_at = models.DateTimeField(db_index=True)
+    used = models.PositiveIntegerField(default=0)

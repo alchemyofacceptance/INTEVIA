@@ -1,0 +1,440 @@
+"""Account boundaries on the ordinary middleware and the site URL mount."""
+
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from datetime import timedelta
+from secrets import token_urlsafe
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.core.exceptions import ImproperlyConfigured
+from django.db import DatabaseError, connections
+from django.test import Client, RequestFactory, TransactionTestCase, override_settings
+from django.urls import reverse
+
+from core import application_entry
+from core.accounts.address import is_address_confirmed
+from core.accounts.common import PENDING_APPLICATION, limited
+from core.models import Identity, IdentityTransition, LearnerRegistration, PlatformTermsVersion, RegistrationReceipt
+from core.session import SESSION_ACCESS_EPOCH_KEY, SESSION_IDENTITY_KEY, SESSION_STARTED_AT_KEY
+from django.core import mail as django_mail
+from email_foundation import recovery
+from email_foundation.contracts import MailRefused
+from email_foundation.models import AddressRecord
+from email_foundation.service import account_link
+from src.intevia.services.clock import database_now
+from src.intevia.services.identity_service import CredentialService, CredentialServiceRefused, IdentityLifecycleService
+from tests.s015_0021_support import register_test_learner
+
+
+@override_settings(
+    SETTINGS_MODULE="intevia.alpha_settings", INTEVIA_ACCOUNT_PAGES_ENABLED=True,
+    INTEVIA_ACCOUNT_JOIN_ENABLED=True,
+    INTEVIA_EMAIL_BASE_URL="https://accounts.example.invalid",
+    PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"],
+)
+class AccountPagesTests(TransactionTestCase):
+    def setUp(self):
+        self.holder = register_test_learner(username="holder")
+        self.initial_identities = Identity.objects.count()
+        self.fields = dict(username="meadow", name="Rowan Hill", email="rowan@example.invalid",
+                           password=token_urlsafe(24), accept="on")
+
+    def join_form(self, client=None, suffix=""):
+        page = (client or self.client).get("/join/" + suffix)
+        self.assertContains(page, PlatformTermsVersion.objects.get().version_label)
+        return self.fields | {"request_id": page.context["request_id"]}
+
+    def test_join_closed_and_consent_bound(self):
+        """A closed route, missing consent or a displaced form cannot create a holder."""
+        with self.settings(INTEVIA_ACCOUNT_PAGES_ENABLED=False):
+            for url in ("/join/", "/join/check/", "/join/confirm/", "/join/correct/",
+                        "/you/password/", "/forgotten-password/", "/choose-password/"):
+                self.assertEqual(self.client.get(url).status_code, 404)
+                self.assertEqual(self.client.post(url, self.fields).status_code, 404)
+        data = self.join_form()
+        with patch("core.accounts.join._terms", return_value=PlatformTermsVersion(terms_version_uuid=uuid4(), version_label="Changed")):
+            changed = self.client.post("/join/", data)
+            self.assertContains(changed, "Changed", status_code=409)
+            self.assertFalse(changed.context["form"].is_bound)
+        self.assertEqual(Client(enforce_csrf_checks=True).post("/join/", data).status_code, 403)
+        self.assertEqual(Client().post("/join/", data).status_code, 409)
+        self.assertContains(self.client.post("/join/", data | {"accept": ""}),
+                            "You need to accept the terms", status_code=400)
+        self.assertEqual(self.client.post("/join/", data | {"username": "a＠b.org"}).status_code, 400)
+        self.assertEqual(Identity.objects.count(), self.initial_identities)
+
+    def test_join_rolls_back_mail_failure(self):
+        """A failure after the request rolls back receipt and account together, and no mail is sent."""
+        from email_foundation.service import request_verification
+
+        def late(**kwargs):
+            request_verification(**kwargs)
+            raise MailRefused("exercise rollback")
+
+        before = RegistrationReceipt.objects.count()
+        with patch("core.accounts.join.request_verification", late):
+            response = self.client.post("/join/", self.join_form())
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(RegistrationReceipt.objects.count(), before)
+        self.assertEqual(Identity.objects.count(), self.initial_identities)
+        self.assertEqual(django_mail.outbox, [])
+        self.assertFalse(AddressRecord.objects.exists())
+        self.assertNotIn(SESSION_IDENTITY_KEY, self.client.session)
+
+    def test_join_binds_only_new_holder(self):
+        """One SELF registration, a pending inbox and the original session's Apply handle survive."""
+        handle = uuid4().hex
+        session = self.client.session
+        session[application_entry._RETURNS] = {handle: "invitation"}
+        session.save()
+        data = self.join_form(suffix="?application=" + handle)
+        replay = Client()
+        replay.cookies.update(self.client.cookies)
+        response = self.client.post("/join/?application=" + handle, data)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, "/join/check/")
+        person = Identity.objects.get(credential__username=self.fields["username"])
+        self.assertEqual(person.learner_registration.entry_mode, LearnerRegistration.EntryMode.SELF)
+        self.assertEqual(self.client.session[SESSION_IDENTITY_KEY], str(person.identity_id))
+        self.assertEqual(self.client.session[SESSION_ACCESS_EPOCH_KEY], person.access_epoch)
+        self.assertEqual(self.client.session[PENDING_APPLICATION], handle)
+        self.assertContains(self.client.get(response.url), self.fields["email"])
+        self.assertFalse(AddressRecord.objects.get(identity=person).verified_address)
+        sent, = django_mail.outbox
+        self.assertFalse("invitation" in sent.body)
+        replay.post("/join/", data)
+        self.assertNotIn(SESSION_IDENTITY_KEY, replay.session)
+        self.assertEqual(len(django_mail.outbox), 1)
+        duplicate = Client()
+        self.assertContains(duplicate.post("/join/", self.join_form(duplicate)),
+                            "That username is taken.", status_code=400)
+        self.assertNotIn(SESSION_IDENTITY_KEY, duplicate.session)
+
+    def _opened(self):
+        page = self.client.post("/join/", self.join_form())
+        self.assertEqual(page.status_code, 302)
+        return Identity.objects.get(credential__username=self.fields["username"])
+
+    def _proof(self, person):
+        inbox = AddressRecord.objects.get(identity=person)
+        mail, = (message for message in django_mail.outbox if f"#{inbox.challenge_id}." in message.body)
+        self.assertEqual(mail.to, [inbox.pending_address])
+        line = next(s for s in mail.body.splitlines() if s.startswith("https://"))
+        self.assertTrue(line.startswith("https://accounts.example.invalid/join/confirm/#"))
+        challenge, token = line.split("#")[1].split(".")
+        return {"challenge": challenge, "proof": token}
+
+    def test_confirmation_requires_holder_and_press(self):
+        """The right signed-in holder must press once. Only their original Apply handle resumes."""
+        key = uuid4().hex
+        session = self.client.session
+        session[application_entry._RETURNS] = {key: "invitation"}
+        session.save()
+        sign_in = self.client.get(reverse("login") + "?application=" + key)
+        self.assertContains(sign_in, 'href="/join/?application=' + key + '"')
+        self.assertNotContains(sign_in, "invitation")
+        data = self.join_form(suffix="?application=" + key)
+        self.client.post("/join/", data)
+        person = Identity.objects.get(credential__username=self.fields["username"])
+        proof = self._proof(person)
+        page = self.client.get("/join/confirm/")
+        self.assertContains(page, "Confirm rowan@example.invalid for meadow?")
+        self.assertFalse(proof["proof"] in page.content.decode())
+        self.assertIn("no-store", page["Cache-Control"])
+        wrong = Client()
+        self.assertEqual(wrong.post("/join/confirm/", proof).status_code, 403)
+        self.assertEqual(wrong.post(reverse("login"), {
+            "username": "holder", "password": "governed-test-password",
+        }).status_code, 302)
+        denied = wrong.post("/join/confirm/", proof)
+        self.assertNotContains(denied, self.fields["email"], status_code=400)
+        self.assertNotContains(denied, "meadow", status_code=400)
+        self.assertFalse(is_address_confirmed(person))
+        ok = self.client.post("/join/confirm/", proof)
+        self.assertEqual(ok.url, reverse("f0-organisation") + "?resume_application=" + key)
+        self.assertTrue(is_address_confirmed(person))
+        self.assertEqual(self.client.get("/join/check/").status_code, 302)
+        self.assertEqual(self.client.post("/join/confirm/", proof).status_code, 400)
+
+    def test_correction_and_resend_replace_only_after_checks(self):
+        """Resend and correction share limits. Wrong password keeps the original challenge live."""
+        person = self._opened()
+        first = self._proof(person)
+        correction = {"challenge": first["challenge"], "email": "new@example.invalid",
+                      "password": self.fields["password"]}
+        self.assertEqual(self.client.post("/join/correct/", correction).status_code, 429)
+        AddressRecord.objects.filter(identity=person).update(last_requested_at=database_now() - timedelta(seconds=61))
+        wrong = self.client.post("/join/correct/", correction | {"password": token_urlsafe(10)})
+        self.assertEqual(wrong.status_code, 400)
+        self.assertEqual(len(django_mail.outbox), 1)
+        self.assertEqual(self.client.post("/join/correct/", correction).status_code, 302)
+        second = self._proof(person)
+        AddressRecord.objects.filter(identity=person).update(last_requested_at=database_now() - timedelta(seconds=61))
+        self.assertEqual(self.client.post("/join/check/", {"challenge": second["challenge"]}).status_code, 302)
+        last = self._proof(person)
+        for old in (first, second):
+            self.assertEqual(self.client.post("/join/confirm/", old).status_code, 400)
+        self.assertFalse(is_address_confirmed(person))
+        self.assertContains(self.client.post("/join/confirm/", last), "Your address is confirmed</h1>")
+        self.assertEqual(AddressRecord.objects.get(identity=person).verified_address, "new@example.invalid")
+
+    def _new_password(self):
+        value = token_urlsafe(24)
+        return {"new_password": value, "repeat": value}
+
+    def _verified(self):
+        person = self._opened()
+        self.assertEqual(self.client.post("/join/confirm/", self._proof(person)).status_code, 200)
+        return person
+
+    def _request_reset(self):
+        return Client().post("/forgotten-password/", {"username": self.fields["username"]})
+
+    def _recovery_mails(self, wait=False):
+        """Recovery mail is sent off the page's thread, so a test that expects one waits for it."""
+        deadline = time.monotonic() + 20
+        while True:
+            found = [message for message in django_mail.outbox if message.subject == recovery.SUBJECT]
+            if found or not wait:
+                return found
+            self.assertLess(time.monotonic(), deadline, "The recovery email was not sent.")
+            time.sleep(0.05)
+
+    def _reset_payload(self, person):
+        row, = self._recovery_mails(wait=True)
+        line = row.body.splitlines()[-1]
+        self.assertTrue(line.startswith("https://accounts.example.invalid/choose-password/#"))
+        holder, token = line.split("#")[1].split(".")
+        self.assertEqual(holder, str(person.identity_id))
+        return self._new_password() | {"holder": holder, "proof": token}
+
+    def _assert_transition(self, person, purpose):
+        before = person.access_epoch
+        person.refresh_from_db()
+        self.assertEqual(person.access_epoch, before + 1)
+        event = IdentityTransition.objects.get(
+            identity=person, action=IdentityTransition.Action.REPLACE_CREDENTIAL,
+        )
+        self.assertEqual(event.authority_reference, "self-service:" + purpose)
+        self.assertEqual(event.evidence_reference, purpose + ":" + str(event.correlation_id))
+        self.assertEqual(event.reason_category, IdentityTransition.ReasonCategory.CREDENTIAL_CHANGE)
+        self.assertEqual(event.prior_state, event.resulting_state)
+        self.assertEqual(event.requesting_actor_id, person.pk)
+
+    def test_change_keeps_only_current_session(self):
+        """A wrong current password does nothing. Success rotates only this session and voids pending mail."""
+        person = self._opened()
+        stale_proof = self._proof(person)
+        other = Client()
+        login = {"username": self.fields["username"], "password": self.fields["password"]}
+        self.assertEqual(other.post(reverse("login"), login).status_code, 302)
+        prior = self.client.session
+        started = prior[SESSION_STARTED_AT_KEY]
+        fields = self._new_password()
+        url = "/you/password/"
+        self.assertContains(self.client.get(url), "Current password")
+        self.assertEqual(self.client.post(url, fields | {"current": token_urlsafe(20)}).status_code, 400)
+        self.assertTrue(AddressRecord.objects.get(identity=person).challenge_digest)
+        response = self.client.post(url, fields | {"current": login["password"]}, follow=True)
+        self.assertEqual(response.redirect_chain, [(reverse("f0-you"), 302)])
+        self.assertContains(response, "You have been signed out everywhere else.")
+        self._assert_transition(person, "password-change")
+        self.assertTrue(prior.session_key != self.client.session.session_key)
+        self.assertEqual(self.client.session[SESSION_STARTED_AT_KEY], started)
+        self.assertEqual(self.client.session[SESSION_ACCESS_EPOCH_KEY], person.access_epoch)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(other.get(url).status_code, 302)
+        self.assertNotIn(SESSION_IDENTITY_KEY, other.session)
+        self.assertEqual(self.client.post("/join/confirm/", stale_proof).status_code, 400)
+
+    def test_recovery_is_neutral_and_consumed(self):
+        """Unknown and pending accounts get the same answer. Reset ends all sessions and grants none."""
+        unknown = self._request_reset()
+        person = self._opened()
+        pending = self._request_reset()
+        self.assertEqual(self._recovery_mails(), [])
+        self.client.post("/join/confirm/", self._proof(person))
+        accepted = self._request_reset()
+        self.assertTrue(unknown.content == pending.content == accepted.content)
+        self.assertContains(accepted, "It works once and for one hour.")
+        reset = self._reset_payload(person)
+        guest = Client()
+        url = "/choose-password/"
+        self.assertContains(guest.get(url), "Choose a new password")
+        self.assertEqual(guest.post(url, reset | {"proof": "invalid"}).status_code, 400)
+        self.assertEqual(guest.post(url, reset | {"new_password": "1", "repeat": "1"}).status_code, 400)
+        self.assertEqual(guest.post(url, reset).status_code, 200)
+        self._assert_transition(person, "password-recovery")
+        self.assertTrue(person.credential.check_password(reset["new_password"]))
+        self.assertNotIn(SESSION_IDENTITY_KEY, guest.session)
+        self.assertEqual(self.client.get("/you/password/").status_code, 302)
+        self.assertEqual(guest.post(url, reset).status_code, 400)
+
+    def test_recovery_expires_and_tracks_verified_address(self):
+        """An hour, a changed verification time or a different inbox defeats a recovery link."""
+        person = self._verified()
+        self._request_reset()
+        reset = self._reset_payload(person)
+        guest = Client()
+        url = "/choose-password/"
+        with patch("email_foundation.recovery.database_now", return_value=database_now() + timedelta(hours=1)):
+            self.assertEqual(guest.post(url, reset).status_code, 400)
+        inbox = AddressRecord.objects.get(identity=person)
+        original = inbox.verified_at
+        inbox.verified_at = database_now()
+        inbox.save()
+        self.assertEqual(guest.post(url, reset).status_code, 400)
+        inbox.verified_at = original
+        inbox.verified_address = "changed@example.invalid"
+        inbox.save()
+        self.assertEqual(guest.post(url, reset).status_code, 400)
+        self.assertEqual(Identity.objects.get(pk=person.pk).access_epoch, person.access_epoch)
+
+    def test_simultaneous_recovery_has_one_winner(self):
+        """Two fresh connections using one proof serialize to one replacement and one refusal."""
+        person = self._verified()
+        self._request_reset()
+        data = self._reset_payload(person)
+        gate = Barrier(2)
+
+        def attempt():
+            try:
+                gate.wait(timeout=20)
+                CredentialService.recover_password(
+                    identity_id=person.identity_id, proof=data["proof"],
+                    new_password=token_urlsafe(24), correlation_id=uuid4(),
+                )
+                return "written"
+            except CredentialServiceRefused as error:
+                return error.code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            work = [pool.submit(attempt) for _ in range(2)]
+            self.assertCountEqual([job.result(timeout=30) for job in work],
+                                  ["written", "PASSWORD_RECOVERY_INVALID"])
+        self._assert_transition(person, "password-recovery")
+
+    def test_recovery_proof_cannot_move_to_another_holder(self):
+        """A valid proof for one holder cannot change another holder even at the same verified address."""
+        person = self._verified()
+        AddressRecord.objects.create(identity=self.holder, verified_address=self.fields["email"],
+                                     verified_at=database_now())
+        self._request_reset()
+        reset = self._reset_payload(person)
+        wrong = reset | {"holder": str(self.holder.identity_id)}
+        self.assertEqual(Client().post("/choose-password/", wrong).status_code, 400)
+        self.assertFalse(IdentityTransition.objects.filter(action="REPLACE_CREDENTIAL").exists())
+        self.assertEqual(Client().post("/choose-password/", reset).status_code, 200)
+
+    def test_deactivated_holder_cannot_request_or_redeem(self):
+        """Deactivation stops both a fresh request and redemption of an outstanding proof."""
+        person = self._verified()
+        accepted = self._request_reset()
+        reset = self._reset_payload(person)
+        IdentityLifecycleService.change_access(
+            identity_id=person.identity_id, action=IdentityTransition.Action.DEACTIVATE,
+            requesting_actor=self.holder, authority_reference="test:account-review",
+            technical_executor="identity-service", evidence_reference="test:review",
+            reason_category=IdentityTransition.ReasonCategory.ACCESS_REVIEW,
+            correlation_id=uuid4(), occurred_at=database_now(),
+        )
+        with self.assertLogs("intevia.accounts") as log:
+            refused = self._request_reset()
+        self.assertIn("recovery_unavailable", " ".join(log.output))
+        self.assertTrue(accepted.content == refused.content)
+        self.assertEqual(len(self._recovery_mails()), 1)
+        self.assertEqual(Client().post("/choose-password/", reset).status_code, 400)
+
+    def test_login_ends_recovery(self):
+        """A later sign-in invalidates the outstanding proof at redemption."""
+        person = self._verified()
+        self._request_reset()
+        reset = self._reset_payload(person)
+        login = {key: self.fields[key] for key in ("username", "password")}
+        self.assertEqual(Client().post(reverse("login"), login).status_code, 302)
+        self.assertEqual(Client().post("/choose-password/", reset).status_code, 400)
+
+    def test_limits_share_windows_and_refuse_on_store_failure(self):
+        """IPv4 and mapped addresses share a limit. Each IPv6 /64 shares one window. Store failure refuses."""
+        request = RequestFactory().post("/", HTTP_FLY_CLIENT_IP="192.0.2.1")
+        with self.settings(INTEVIA_ACCOUNT_FLY=True):
+            for _ in range(30):
+                self.assertFalse(limited(request, "join"))
+            request.META["HTTP_X_FORWARDED_FOR"] = "192.0.2.2"
+            self.assertTrue(limited(request, "join"))
+            request.META["HTTP_FLY_CLIENT_IP"] = "::ffff:192.0.2.1"
+            self.assertTrue(limited(request, "join"))
+            for host in range(30):
+                request.META["HTTP_FLY_CLIENT_IP"] = f"2001:db8:0:1::{host:x}"
+                self.assertFalse(limited(request, "join"))
+            request.META["HTTP_FLY_CLIENT_IP"] = "2001:db8:0:1:ffff::1"
+            self.assertTrue(limited(request, "join"))
+            request.META["HTTP_FLY_CLIENT_IP"] = "2001:db8:0:2::1"
+            self.assertFalse(limited(request, "join"))
+            request.META["HTTP_FLY_CLIENT_IP"] = "192.0.2.2"
+            self.assertFalse(limited(request, "join"))
+            request.META["HTTP_FLY_CLIENT_IP"] = "192.0.2.1,192.0.2.2"
+            self.assertTrue(limited(request, "join"))
+        for index in range(30):
+            request.META["HTTP_FLY_CLIENT_IP"] = f"192.0.2.{index}"
+            self.assertFalse(limited(request, "join"))
+        self.assertTrue(limited(request, "join"))
+        for index in range(8):
+            request.META["HTTP_FLY_CLIENT_IP"] = f"192.0.2.{index}"
+            self.assertFalse(limited(request, "recover", account="MEADOW"))
+        self.assertTrue(limited(request, "recover", account="meadow"))
+        with patch("core.accounts.common.take", side_effect=DatabaseError):
+            self.assertTrue(limited(request, "change"))
+
+    def test_switches_and_local_walk(self):
+        """Mail switched off does not stop a start: joining closes itself. Only the local walk may use HTTP links."""
+        from intevia.account_settings import switches
+
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(switches(), (False, False))
+        with patch.dict("os.environ", INTEVIA_ACCOUNT_JOIN_ENABLED="off", INTEVIA_ACCOUNT_PAGES_ENABLED="on"):
+            self.assertEqual(switches(), (True, False), "Mail switched off must not stop a start.")
+            self.assertEqual(switches(sending=True), (True, False))
+            self.assertEqual(switches(walk=True), (True, False))
+        with patch.dict("os.environ", INTEVIA_ACCOUNT_JOIN_ENABLED="on", INTEVIA_ACCOUNT_PAGES_ENABLED="off"):
+            with self.assertRaisesRegex(ImproperlyConfigured, "INTEVIA_ACCOUNT_JOIN_ENABLED"):
+                switches(sending=True)
+        with patch.dict("os.environ", INTEVIA_ACCOUNT_JOIN_ENABLED="on", INTEVIA_ACCOUNT_PAGES_ENABLED="on"):
+            self.assertEqual(switches(), (True, True), "Mail switched off must not stop a start.")
+            self.assertEqual(switches(sending=True), (True, True))
+            self.assertEqual(switches(walk=True), (True, True))
+        with self.settings(INTEVIA_ACCOUNT_PAGES_ENABLED=False):
+            page = self.client.get(reverse("login"))
+            self.assertNotContains(page, "Create an account")
+            self.assertNotContains(page, "Forgotten your password?")
+        with self.settings(INTEVIA_ACCOUNT_JOIN_ENABLED=False):
+            page = self.client.get(reverse("login"))
+            self.assertContains(page, "Forgotten your password?")
+            self.assertNotContains(page, "Create an account")
+            self.assertEqual(self.client.post("/join/", {}).status_code, 404)
+        with self.settings(SETTINGS_MODULE="intevia.fly_settings", INTEVIA_EMAIL_BASE_URL="http://localhost:8000"):
+            with self.assertRaises(MailRefused):
+                account_link("account-confirm", "test")
+            self.assertEqual(self.client.post("/join/", {}).status_code, 404)
+        with self.settings(SETTINGS_MODULE="intevia.alpha_settings", INTEVIA_EMAIL_BASE_URL="http://localhost:8000"):
+            self.assertContains(self.client.get(reverse("login")), "Create an account")
+            self._opened()
+            self.assertTrue("http://localhost:8000/join/confirm/#" in django_mail.outbox[-1].body)
+            self.assertContains(self.client.get(reverse("f0-you")), 'href="/you/password/"')
+            self.assertContains(self.client.get(reverse("shell")), 'href="/join/check/"')
+
+    def test_change_session_failure_still_reports_the_write(self):
+        """If session rotation fails the new password stands and the person sees how to return."""
+        person = self._verified()
+        self.assertNotContains(self.client.get(reverse("shell")), 'href="/join/check/"')
+        change = self._new_password() | {"current": self.fields["password"]}
+        with patch("core.accounts.passwords.update_session_auth_hash", side_effect=DatabaseError):
+            result = self.client.post("/you/password/", change, follow=True)
+        self.assertContains(result, "Your password was changed. Sign in again.")
+        self.assertNotIn(SESSION_IDENTITY_KEY, self.client.session)
+        person.refresh_from_db()
+        self.assertTrue(person.credential.check_password(change["new_password"]))

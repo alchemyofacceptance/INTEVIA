@@ -25,6 +25,7 @@ from src.intevia.services.identity_service import (
     RegistrationServiceRefused,
 )
 from tests.s015_0021_support import register_test_learner
+from tests import second_step_support
 
 PUBLIC_ID = UUID("b79c7d99-67b3-4dd0-8ab7-ee1328d1e183")
 RESERVATION = (
@@ -272,14 +273,33 @@ class CareRouteTests(TestCase):
                 )
 
     def test_admin_signin_refuses_care_by_its_public_identity(self):
+        """CARE's own account, made staff, is still refused at the admin sign-in."""
         url = reverse("admin:login")
+        index = reverse("admin:index")
         user = self.person.credential
         user.is_staff = True
         user.save(update_fields=["is_staff"])
+        # The administrator's own sign-in form is gone. Its address sends everyone to the site's page.
+        posted = self.login(self.client, user, url)
         self.assertEqual(
-            self.login(self.client, user, url).status_code,
-            302,
-            "A human staff credential must pass the administrator sign-in form.",
+            (posted.status_code, posted.get("Location")), (302, reverse("login")),
+            "The administrator's sign-in address must only send a visitor to the site's sign-in page.",
+        )
+        self.assertNotIn(SESSION_KEY, self.client.session, "That address must sign nobody in.")
+        self.login(self.client, user, reverse("login"))
+        self.assertEqual(
+            self.client.get(index).status_code, 302,
+            "Staff without two-factor authentication must not open the administrator pages.",
+        )
+        self.assertEqual(
+            self.client.get(url).get("Location"), reverse("f0-you"),
+            "Signed-in staff without two-factor authentication must be sent to You.",
+        )
+        _, _, tag = second_step_support.turn_on(self, self.person, FORM_INPUT)
+        second_step_support.pass_session(self.client, tag)
+        self.assertEqual(
+            self.client.get(index).status_code, 200,
+            "Staff who passed two-factor authentication must open the administrator pages.",
         )
         user = care().credential
         # Both fixture-only changes roll back. The separate seed test checks the real flags.
@@ -289,8 +309,11 @@ class CareRouteTests(TestCase):
         client = Client()
         denied = self.login(client, user, url)
         self.assertEqual(
-            denied.status_code, 200, "The administrator form must still refuse the CARE identity."
+            (denied.status_code, denied.get("Location")), (302, reverse("login")),
+            "The administrator's address must still give the CARE identity no way in.",
         )
+        self.assertNotIn(SESSION_KEY, client.session, "CARE must hold no signed-in session.")
+        self.assertEqual(client.get(index).status_code, 302, "CARE must not open the administrator pages.")
         self.assertNotIn(
             SESSION_KEY, client.session, "Administrator sign-in must leave CARE without a session."
         )
@@ -407,6 +430,9 @@ class CareRouteTests(TestCase):
         user.is_staff = user.is_superuser = True
         user.save(update_fields=["is_staff", "is_superuser"])
         self.login(self.client, user, reverse("login"))
+        # The administrator pages open only to staff who passed two-factor authentication.
+        _, _, tag = second_step_support.turn_on(self, self.person, FORM_INPUT)
+        second_step_support.pass_session(self.client, tag)
 
     def test_admin_add_reserves_the_username(self):
         self.staff_session()

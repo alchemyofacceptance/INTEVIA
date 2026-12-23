@@ -1,0 +1,56 @@
+{% extends "core/base.html" %}
+{% block title %}Confirm your email address | INTEVIA{% endblock %}
+{% block content %}
+{% url 'account-check' as back %}
+{% if not record.challenge_id %}
+  <script>if (location.hash) history.replaceState(null, "", location.pathname);</script>
+{% endif %}
+{% if sign_in %}
+  <h1 class="record-heading page-title">Sign in to confirm your email address</h1>
+  <p>Sign in to the account you opened, then open the link in your email again.</p>
+  <a href="{% url 'login' %}">Sign in</a>
+{% elif done %}
+  <h1 class="record-heading page-title">Your address is confirmed</h1>
+  <p>If you came to apply on another device, open your original Apply link again.</p>
+  <a href="{% url 'shell' %}">Home</a>
+{% else %}
+  {% include "core/accounts/path.html" with parent="Check your email" current="Confirm" %}
+  <div id="link-problem">
+    <h1 class="record-heading page-title">Confirm your email address</h1>
+    <p>That link has run out. Send a new one.</p>
+    <a href="{{ back }}">Check your email</a>
+    <noscript>Please enable JavaScript and reopen the email link.</noscript>
+  </div>
+  {% if record.challenge_id and record.pending_address %}
+    <template id="confirmation">
+      <h1 class="record-heading page-title">Confirm {{ record.pending_address }} for {{ request.user.username }}?</h1>
+      <form method="post" class="card field-stack">
+        {% csrf_token %}
+        <input type="hidden" name="challenge" value="{{ record.challenge_id }}">
+        <input type="hidden" name="proof" autocomplete="off">
+        <p class="help">Confirm your email address to recover a password.</p>
+        <div class="button-row">
+          {% include 'core/components/button.html' with type="submit" label="Confirm" only %}
+          {% include 'core/components/button.html' with href=back variant="secondary" label="Go back" only %}
+        </div>
+      </form>
+    </template>
+    <script>
+    (() => {
+      const link = /^#([0-9a-f-]{36})\.([A-Za-z0-9_-]{43})$/.exec(location.hash);
+      history.replaceState(null, "", location.pathname);
+      const warning = document.getElementById("link-problem");
+      const content = document.getElementById("confirmation").content;
+      if (!link) return;
+      if (content.querySelector('[name="challenge"]').value !== link[1]) {
+        warning.querySelector("p").textContent = "That link has run out or was for a different account. Check the account you signed in to.";
+        return;
+      }
+      content.querySelector('[name="proof"]').value = link[2];
+      warning.replaceWith(content);
+    })();
+    </script>
+  {% endif %}
+{% endif %}
+{% include 'core/accounts/sign_out.html' %}
+{% endblock %}

@@ -1021,6 +1021,9 @@ class TrialReleaseTests(SimpleTestCase):
         self.assertEqual(sum("deploy" in c.args[0] for c in deploys.call_args_list), 4)
         self.assertLess(path.stat().st_size, 8192)
         record = json.loads(path.read_bytes())
+        # The record of a public repository's release names its dispatcher by number alone.
+        self.assertNotIn("actor", record)
+        self.assertEqual(record["actor_id"], int(env["GITHUB_ACTOR_ID"]))
         self.assertNotIn(marker, path.read_text(encoding="utf-8"))
         self.assertNotIn(marker, str(calls.call_args_list))
         return record, calls

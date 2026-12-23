@@ -172,21 +172,36 @@ def cards_or_none(credential):
 def home_cards(request):
     """Build the Waiting for you and Your discussions cards.
 
-    Read discussions, application work and Coordinator vacancies independently.
-    Show one separate card per admitted organisation in recovery.
-    Set discussions_failed to True exactly when cards_or_none
-    returns None. Set applications_failure to the message from
-    waiting_for_you or None. Verified application rows can
-    accompany a message. Keep any available discussion results.
+    Read discussions, application work and Coordinator vacancies
+    independently, so that a failure in one leaves the others shown.
 
-    Add Applications to join after the discussion stages when
-    there are application rows. Page each waiting group separately.
-    Use its lower-case stage code followed by _page and _size.
-    Keep the last supplied value for each such key belonging
-    to a group present here. Carry no other query parameters.
-    Each group's links retain the other groups' choices.
-    Return the current page of items and the full group count.
-    Leave Your discussions unchanged.
+    Discussions come from cards_or_none. Set discussions_failed to
+    True exactly when it returns None; the keys it would have
+    supplied are then absent. Keep any available discussion
+    results. Leave Your discussions unchanged.
+
+    Application work comes from waiting_for_you. Set
+    applications_failure to its message, or None. Verified
+    application rows can accompany a message. Add Applications to
+    join after the discussion stages when there are application
+    rows.
+
+    Coordinator vacancies come from home_offers. Return its list
+    as recoveries: one entry, holding a name and a url, for each
+    admitted organisation in recovery whose Coordinator place is
+    vacant, in name order. Each is shown as a separate card. Set
+    recovery_failed to True when home_offers reports that a
+    vacancy could not be read; the entries it did read are still
+    returned.
+
+    Page each waiting group separately. Use its lower-case stage
+    code followed by _page and _size. Keep the last supplied value
+    for each such key belonging to a group present here. Carry no
+    other query parameters. Each group's links retain the other
+    groups' choices. For each group return the current page of
+    items, the full group count and its paging.
+
+    Return waiting_empty, the words shown when nothing is waiting.
     """
     discussions = cards_or_none(request.user)
     applications, failure = application_office.waiting_for_you(request)

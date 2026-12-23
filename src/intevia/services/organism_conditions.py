@@ -4,7 +4,6 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from uuid import UUID
 
-from django.db import transaction
 from django.db.models import Q
 
 from core.models import (
@@ -17,8 +16,6 @@ from core.models import (
     OrganismMembership,
 )
 from core.organism_contract import OrganismAction
-from email_foundation.contracts import MailRefused, Origin, templates
-from email_foundation.service import request_message
 from src.intevia.services.organism_application_authority import _fold_state
 from src.intevia.services.clock import database_now
 from src.intevia.services.command_intake import (
@@ -173,34 +170,8 @@ def condition_shape(command):
 
 
 def mentor_notices(condition, event, recipients, name):
-    """Request once per derived recipient, within the originating transaction."""
-    if (name, 1) not in templates():
-        return "UNREGISTERED"
-    statuses = []
-    for recipient in recipients:
-        try:
-            with transaction.atomic():
-                intent = request_message(
-                    category="NOTICE",
-                    # The caller already holds the organism lock. Until I-3 has
-                    # a compatible recipient check, EM-a always refuses here
-                    # before taking any recipient lock.
-                    organism_lock_held=True,
-                    recipient=recipient,
-                    template=name,
-                    version=1,
-                    context={"record_id": str(condition.condition_uuid)},
-                    origin=Origin(
-                        f"condition-event:{event}",
-                        condition.subject_membership.living_organism.organism_id,
-                    ),
-                    request_key=f"c1b:{event}:{recipient.identity_id}",
-                )
-        except MailRefused:
-            statuses.append("REFUSED")
-        else:
-            statuses.append(f"REQUESTED:{intent.intent_id}")
-    return ",".join(statuses)
+    # No notice of this kind is registered or sent in v1.0, and the receipt says so, as it has until now.
+    return "UNREGISTERED"
 
 
 @dataclass(frozen=True)
