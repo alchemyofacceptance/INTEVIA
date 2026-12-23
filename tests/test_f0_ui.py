@@ -131,7 +131,12 @@ class F0PresentationTests(SimpleTestCase):
                 self.assertContains(visitor, "Sign in to see the organisations and events available to you.",
                                     count=1, msg_prefix="Give one sign-in invitation on each public landing.")
                 self.assertNotContains(visitor, "peek 1", msg_prefix="Public readers need no delivery stage.")
-        self.assertContains(self.client.get(reverse("f0-you")),"Confirm sign out",msg_prefix="Sign-out confirmation must be available without JavaScript.")
+        you = Markup(self.client.get(reverse("f0-you")).content.decode())
+        disclosure, = you.select("details", id="you")
+        self.assertNotIn("open", disclosure["attrs"])
+        form, = you.select("form", within=disclosure, method="post", action=reverse("logout"))
+        self.assertTrue(you.select("input", within=form, name="csrfmiddlewaretoken"))
+        self.assertEqual(you.select("button", within=form)[0]["text"].strip(), "Sign out")
         self.identity.access_state="restricted"
         response=self.client.get(reverse("restricted"))
         self.assertContains(response,"<title>Access restricted | INTEVIA</title>",html=False,msg_prefix="The restricted page title must contain only its label, without sign-out markup or a CSRF token.")
@@ -151,7 +156,9 @@ class F0PresentationTests(SimpleTestCase):
     def test_03_login_retains_entry_and_visitor_limits(self):
         """Failed sign-in retains accessible input errors; visitors get a sign-in action and restricted account access."""
         with patch("django.contrib.auth.middleware.get_user",return_value=AnonymousUser()):
-            response=self.client.post(reverse("login"),{"username":"FictionalName","password":""})
+            # The failed sign-in counter is a database read with tests of its own. Here nobody is held.
+            with patch.object(views,"wrong_passwords_held",return_value=False):
+                response=self.client.post(reverse("login"),{"username":"FictionalName","password":""})
             self.assertContains(response,'value="FictionalName"',msg_prefix="A failed form must keep the entered username.")
             self.assertContains(response,'aria-invalid="true"',msg_prefix="The failed field must be marked for assistive technology.")
             self.assertContains(response,'aria-describedby="id_password_errors"',msg_prefix="A field must identify its error message.")

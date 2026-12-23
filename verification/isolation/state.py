@@ -321,6 +321,8 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0169_board_minimum_floor"] = dict(
 
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0170_board_vacancy_recovery"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0169_board_minimum_floor"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0171_second_step"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0170_board_vacancy_recovery"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -443,6 +445,7 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0160_education_sessions": 890,  # 16 history guards and 13 input, completeness and erasure checks.
                           "0161_circle_course_visibility": 890,  # Functions, two CHECK constraints and a partial unique index. No new triggers.
                           "0162_education_questions": 891,
+                          "0171_second_step": 930,  # Two empty credential tables, no trigger DDL.
                           "0170_board_vacancy_recovery": 930,  # Two function replacements only.
                           "0169_board_minimum_floor": 930,  # Replace only the Board makeup function.
                           "0168_reading_archive": 930,  # Replace one reason function only.

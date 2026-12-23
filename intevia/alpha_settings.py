@@ -60,19 +60,9 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 # value, or none, leaves the wake off and the Alpha running.
 INTEVIA_TIMED_EVENTS_WAKE = os.environ.get("INTEVIA_ALPHA_TIMED_EVENTS_WAKE") == "rehearsed"
 
-# Basis: commission section 3 point 1; the peek pattern. Only named operator Identities may
-# inspect the disposable outbox, and none is named unless the environment names one.
-INTEVIA_EMAIL_OUTBOX_PAGE = True
-INTEVIA_EMAIL_OPERATOR_IDENTITIES = tuple(
-    item.strip() for item in os.environ.get("INTEVIA_EMAIL_OPERATOR_IDENTITIES", "").split(",")
-    if item.strip()
-)
-
 # Basis: the Human Governor's ruling of 19 Nov 2026 (Q3 a: the local email path to the mail catcher
-# on this PC) and relay design v1.1 section 6. Only the Alpha selects the relay. It refuses to start,
-# before any message is claimed, unless the destination is 127.0.0.1 with no mail user, password,
-# TLS or SSL (email_foundation/loopback.py).
-EMAIL_BACKEND = "email_foundation.loopback.LoopbackRelayBackend"
+# on this PC). Django's own SMTP backend, with no mail user, password, TLS or SSL.
+EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 
 # Basis: the Human Governor's ruling of 19 Nov 2026, 12:12 (localhost on his PC only). The relay
 # accepts this literal and no other destination.
@@ -82,6 +72,10 @@ EMAIL_HOST = "127.0.0.1"
 # where D-3 starts it on 127.0.0.1. A wrong port is a refused connection, not a wrong destination.
 EMAIL_PORT = 1025
 
-# Basis: relay design v1.1 section 6. The worker holds the recipient's and the intent's row locks
-# across the send (email_foundation/worker.py, deliver), so a silent catcher is given five seconds.
+# A silent catcher is given five seconds.
 EMAIL_TIMEOUT = 5
+
+# Only this disposable settings module permits localhost links and the Mailpit walk.
+from .account_settings import switches as _account_switches
+
+INTEVIA_ACCOUNT_PAGES_ENABLED, INTEVIA_ACCOUNT_JOIN_ENABLED = _account_switches(walk=True)

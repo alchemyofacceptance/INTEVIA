@@ -15,7 +15,7 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, re_path
+from django.urls import include, path, re_path
 
 from core import education_pages as education
 from core import library_pages, reading_list_pages as reading, study_note_pages as notes
@@ -28,6 +28,7 @@ from core import application_entry, glossary, ilc_pages, policy_pages, policy_su
 from core import circle_birth, circle_join, discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, organisation_assistance, organisation_pages, views, ui_views
 
 urlpatterns = [
+    path("", include("core.accounts.urls")),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/<uuid:thread>/result/<uuid:result>/suggest-payment/',
          independent_pages.restart_payment, name='restart_payment'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/independent/<str:operation>/',
@@ -164,12 +165,3 @@ urlpatterns = [
     path('logout/', views.product_logout, name='logout'),
     path('admin/', admin.site.urls),
 ]
-
-# Register no operator route in the ordinary/production URL configuration.
-from django.conf import settings  # noqa: E402
-
-if (settings.SETTINGS_MODULE in {"intevia.peek_settings", "intevia.email_local_settings",
-                                 "intevia.alpha_settings"}
-        and settings.DEBUG and settings.INTEVIA_EMAIL_OUTBOX_PAGE):
-    from email_foundation.views import outbox
-    urlpatterns += [path("development/email-outbox/", outbox, name="ema-outbox")]

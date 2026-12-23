@@ -1,7 +1,6 @@
 """Condition witnesses use the production v1.0 authority reader and the real command routes."""
 
 from dataclasses import fields, replace
-from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from django.test import TransactionTestCase
@@ -328,34 +327,17 @@ class ConditionTests(TransactionTestCase):
             "A refused probation outcome must preserve membership.",
         )
 
-    def test_mail_refusal_is_saved_without_reversing_assignment(self):
-        # Supply a temporary local NOTICE registration so EM-a reaches its lock
-        # boundary with a real origin. No network or product registration.
-        from email_foundation import service as mail
-        from types import SimpleNamespace
-
-        template = SimpleNamespace(
-            category="NOTICE", path_prefix="/membership-conditions/"
-        )
-        with (
-            patch.object(
-                conditions,
-                "templates",
-                return_value={("c1.mentor_assignment", 1): template},
-            ),
-            patch.object(
-                mail, "templates", return_value={("c1.mentor_assignment", 1): template}
-            ),
-        ):
-            error, result = _attempt(lambda: self.service.record(self.command()))
+    def test_no_notice_is_recorded_without_reversing_assignment(self):
+        # No mentor notice is registered or sent in v1.0. The receipt says so and the assignment stands.
+        error, result = _attempt(lambda: self.service.record(self.command()))
         self.assertIsNone(
             error,
             f"A recipient's mail refusal must leave the governed assignment committed. Got {type(error).__name__}.",
         )
         self.assertEqual(
             result.notice,
-            "REFUSED",
-            "The originating receipt must distinguish a refused notice from a queued notice.",
+            "UNREGISTERED",
+            "The originating receipt must say that no notice was registered.",
         )
         self.assertTrue(
             models.MembershipCondition.objects.filter(

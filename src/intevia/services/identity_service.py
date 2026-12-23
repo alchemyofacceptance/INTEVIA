@@ -1425,6 +1425,34 @@ class CredentialService:
                 "is out of date because your account's security settings changed; "
                 "sign in again, then try again.",
             )
+        return cls._replace_password(
+            identity, new_password, correlation_id, occurred_at, "password-change",
+        )
+
+    @classmethod
+    @transaction.atomic
+    def recover_password(
+        cls, *, identity_id: UUID, proof: str, new_password: str, correlation_id: UUID,
+    ) -> IdentityTransition:
+        """Consume one live inbox proof under lock, without granting a session."""
+        from email_foundation.recovery import valid_proof
+
+        identity = Identity.objects.select_for_update().filter(identity_id=identity_id).first()
+        if identity is not None:
+            identity.credential = User.objects.select_for_update().get(pk=identity.credential_id)
+        if identity is None or not valid_proof(identity, proof):
+            raise CredentialServiceRefused(
+                "PASSWORD_RECOVERY_INVALID", "That link is invalid or has run out. Ask for another.",
+            )
+        return cls._replace_password(
+            identity, new_password, correlation_id, database_now(), "password-recovery",
+        )
+
+    @staticmethod
+    def _replace_password(identity, new_password, correlation_id, occurred_at, purpose):
+        """The caller has locked both records and proved the appropriate authority."""
+        from email_foundation.recovery import invalidate_links
+
         try:
             validate_password(new_password, user=identity.credential)
         except ValidationError as error:
@@ -1437,15 +1465,16 @@ class CredentialService:
         identity.credential.save(update_fields=("password",))
         identity.access_epoch += 1
         identity.save(update_fields=("access_epoch", "updated_at"))
+        invalidate_links(identity, database_now())
         return IdentityLifecycleService._transition(
             identity=identity,
             action=IdentityTransition.Action.REPLACE_CREDENTIAL,
             prior_state=identity.access_state,
             resulting_state=identity.access_state,
             requesting_actor=identity,
-            authority_reference="self-service:password-change",
+            authority_reference=f"self-service:{purpose}",
             technical_executor="identity-service",
-            evidence_reference=f"password-change:{correlation_id}",
+            evidence_reference=f"{purpose}:{correlation_id}",
             reason_category=IdentityTransition.ReasonCategory.CREDENTIAL_CHANGE,
             correlation_id=correlation_id,
             occurred_at=occurred_at,

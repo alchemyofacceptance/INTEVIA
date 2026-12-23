@@ -104,14 +104,14 @@ class RoutedFixTests(SimpleTestCase):
         self.assertEqual(declarations(sheet, ".record-section").get("padding-block-start"), "22px")
 
     def test_shared_action_buttons_keep_their_roles_and_spacing(self):
-        """Save appearance is primary, Confirm sign out is secondary, and paired commands keep their shared spacing."""
+        """Save appearance is primary, Sign out is secondary, and paired commands keep their shared spacing."""
         request = RequestFactory().get(reverse("f0-you"))
         request.resolver_match = resolve(request.path)
         request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
         page = Markup(render_to_string("core/you.html", {}, request))
         buttons = {b["text"].strip(): b["attrs"]["class"].split() for b in page.select("button")}
         self.assertIn("primary", buttons["Save appearance"])
-        self.assertIn("secondary", buttons["Confirm sign out"])
+        self.assertIn("secondary", buttons["Sign out"])
         sheet = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         self.assertEqual(declarations(sheet, ".button-row:has(>.button)").get("gap"), "2rem",
                          "Paired command buttons must retain the shared gap.")

@@ -11,10 +11,11 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from core import home_discussions
+from core.accounts.common import TOO_MANY_WRONG_PASSWORDS, count_wrong_password, wrong_passwords_held
 from core.cache import personal_response
 from core.forms import ProductAuthenticationForm
 from core.models import Identity
-from core.session import bind_identity_session
+from core.session import SESSION_SECOND_STEP_REQUIRED_KEY, bind_identity_session
 from src.intevia.services.event_read_service import (
 	EventNotVisible,
 	EventReadService,
@@ -90,7 +91,14 @@ def product_login(request: HttpRequest) -> HttpResponse:
 			if identity.access_state == Identity.AccessState.ACTIVE:
 				return application_entry.login_destination(request)
 
+	typed = request.POST.get("username", "") if request.method == "POST" else ""
+	if request.method == "POST" and wrong_passwords_held(request, typed):
+		# Too many failed sign-ins from this place. It is refused before any password is checked.
+		return render(request, "core/login.html", {
+			"form": ProductAuthenticationForm(request=request), "problem": TOO_MANY_WRONG_PASSWORDS,
+		}, status=429)
 	form = ProductAuthenticationForm(request=request, data=request.POST or None)
+	status = 200
 	if request.method == "POST" and form.is_valid():
 		credential = form.get_user()
 		try:
@@ -108,12 +116,33 @@ def product_login(request: HttpRequest) -> HttpResponse:
 					return application_entry.access_card(request)
 				form.add_error(None, SIGNIN_UNAVAILABLE)
 			else:
-				login(request, credential)
-				bind_identity_session(request, identity)
-				if identity.access_state == Identity.AccessState.RESTRICTED:
-					return redirect(reverse("restricted"))
-				return application_entry.login_destination(request)
-	return render(request, "core/login.html", {"form": form})
+				from core.accounts.second_step import sign_in
+
+				# With two-factor authentication on, no signed-in session is made here.
+				held = sign_in.after_password(request, identity, form.cleaned_data["password"])
+				if held is None:
+					login(request, credential)
+					bind_identity_session(request, identity)
+					if identity.access_state == Identity.AccessState.RESTRICTED:
+						return redirect(reverse("restricted"))
+					if sign_in.must_set_up(identity):
+						# An Organisation Coordinator sets it up before anything else.
+						request.session[SESSION_SECOND_STEP_REQUIRED_KEY] = True
+						return redirect(reverse("second-step-setup"))
+					return application_entry.login_destination(request)
+				if not isinstance(held, str):
+					return held
+				form.add_error(None, held or SIGNIN_UNAVAILABLE)
+				if held == sign_in.SLOW_DOWN:
+					# Too many tries. The words are the same; the answer says so to a program as well.
+					status = 429
+	if request.method == "POST" and any(
+		error.code in ("invalid_login", "inactive") for error in form.non_field_errors().as_data()
+	):
+		count_wrong_password(request, typed)
+	# A refusal carried from the code pages is shown once, as a refusal.
+	problem = request.session.pop("second_step_problem", None) if request.method == "GET" else None
+	return render(request, "core/login.html", {"form": form, "problem": problem}, status=status)
 
 
 @personal_response

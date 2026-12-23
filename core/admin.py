@@ -1,19 +1,33 @@
-from django.contrib import admin
-from django.contrib.admin.forms import AdminAuthenticationForm
+"""The admin site: staff alone, with two-factor authentication on, and the account records shown there."""
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
+from django.shortcuts import redirect
 
 from core.care_identity import CARE_ID, RESERVED_NAME, reserved_name
 from core.models import Identity
 
 
-class StaffLoginForm(AdminAuthenticationForm):
-    def confirm_login_allowed(self, user):
-        super().confirm_login_allowed(user)
-        if Identity.objects.filter(identity_id=CARE_ID, credential=user).exists():
-            raise self.get_invalid_login_error()
+def staff_passed(request):
+    """Staff who signed in on the site's own page and passed two-factor authentication."""
+    user = request.user
+    if not (user.is_active and user.is_staff):
+        return False
+    identity = getattr(request, "intevia_identity", None)
+    second = getattr(identity, "secondstep", None)
+    # The session middleware has already matched this session to the current tag.
+    return (identity is not None and identity.identity_id != CARE_ID
+            and second is not None and second.sealed is not None)
+
+
+def staff_sign_in(request, extra_context=None):
+    """Django's own sign-in form is gone. Staff sign in as everyone does."""
+    if request.user.is_authenticated:
+        messages.error(request, "The admin opens to staff who have turned on two-factor authentication.")
+        return redirect("f0-you")
+    return redirect("login")
 
 
 class AddUserForm(AdminUserCreationForm):
@@ -31,7 +45,8 @@ class EditUserForm(UserChangeForm):
         return name
 
 
-admin.site.login_form = StaffLoginForm
+admin.site.login = staff_sign_in
+admin.site.has_permission = staff_passed
 admin.site.unregister(User)
 
 

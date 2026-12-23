@@ -114,38 +114,52 @@ def source_bytes(directory):
 LIBRARY_DIRECTORY = Path(__file__).resolve().parents[3] / "docs/library"
 
 
-def library_pages(root):
-    # Verify all three sources before the first declaration or draft is written.
+def library_drafts(stop=refuse):
+    # Check every adopted source against its pin and build its draft. Nothing is written.
     drafts = {}
     for key, (title, filename, pin) in library_how_pages.PAGES.items():
         try:
             raw = (LIBRARY_DIRECTORY / filename).read_bytes()
         except OSError:
-            raise refuse(f"The adopted page {filename} is unavailable.", "Restore the issued Library sources.") from None
+            raise stop(f"The adopted page {filename} is unavailable.", "Restore the issued Library sources.") from None
         if sha256(raw).hexdigest() != pin:
-            raise refuse(f"The adopted page {filename} differs from its issued bytes.", "Restore the issued Library sources.")
+            raise stop(f"The adopted page {filename} differs from its issued bytes.", "Restore the issued Library sources.")
         drafts[key] = library_documents.root_guide_draft(title, raw.decode("utf-8"))
+    return drafts
+
+
+def publish_library_pages(root, drafts, *, declare, stop=refuse):
+    # The one set of publishing steps, shared by this command's library stage and by
+    # publish_library_help_pages: the adopted pages under their fixed keys, as the root's
+    # Founder Steward. With declare true, a missing standing declaration is recorded first
+    # for him; with it false, a missing one refuses. Running it again returns the same receipts.
     credential = root.founder.credential
     who = {"credential": credential, "organism_uuid": root.organism_uuid}
     existing = models.RootPublicationDeclaration.objects.filter(living_organism__organism_id=root.organism_uuid).first()
     if existing and existing.actor_id != root.founder_id:
-        raise refuse("The standing declaration belongs to another actor.", "Check the recorded Founder Steward.")
+        raise stop("The standing declaration belongs to another actor.", "Check the recorded Founder Steward.")
     receipts = []
     try:
         if existing is None:
-            if not fixture_terms_permitted("default"):
-                raise refuse("The Founder Steward's standing declaration is required.", "Ask him to record his own declaration.")
+            if not declare:
+                raise stop("The Founder Steward's standing declaration is required.", "Ask him to record his own declaration.")
             root_publication.declare(**who, request_uuid=scenario_id("library-standing"), accept_declaration=True,
                                      access_posture="PRIVATE_DECLARING_ACTOR")
         # Publish the children before the index so its reading links already work.
-        for key in (library_how_pages.LIBRARY, library_how_pages.SCRIPTS, library_how_pages.INDEX):
+        for key in (library_how_pages.LIBRARY, library_how_pages.SCRIPTS, library_how_pages.TWO_FACTOR,
+                    library_how_pages.INDEX):
             preview = library_documents.document(**who, root=True, action="add", draft=drafts[key], seed_key=key)
             receipt = library_documents.document(**who, root=True, action="publish", preview=preview, accept=True,
                                                  operation_uuid=scenario_id("publish:" + str(key)))
             receipts.append(f"{drafts[key].title}: {key} (publication {receipt.publication})")
     except (library_documents.DocumentRefused, root_publication.PublicationRefused) as error:
-        raise refuse(str(error), "Check the root authority, declaration and adopted pages, then rerun the library stage.") from None
+        raise stop(str(error), "Check the root authority, declaration and adopted pages, then run this again.") from None
     return receipts
+
+
+def library_pages(root):
+    # Verify every source before the first declaration or draft is written.
+    return publish_library_pages(root, library_drafts(), declare=fixture_terms_permitted("default"))
 
 
 def inputs_from(path):

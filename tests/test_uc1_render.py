@@ -69,7 +69,12 @@ class RenderedScreenTests(SimpleTestCase):
         request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
         page = Markup(render_to_string("core/you.html", {"colour_choices": Identity.ColourMode.choices}, request))
         cards = [node for node in page.nodes if "content-insets" in node["attrs"].get("class", "").split()]
-        self.assertEqual([page.select("h2", within=c)[0]["text"] for c in cards], ["Appearance", "Your activity"])
+        self.assertEqual([node["text"] for node in page.select("h1")], ["Your activity"])
+        self.assertEqual([node["text"] for node in page.select("h2")], ["Appearance"])
+        self.assertEqual(len(cards), 3)
+        for card in cards:
+            self.assertFalse(page.select("h1", within=card) or page.select("h2", within=card),
+                             "Section headings sit outside the inset cards.")
         sheet = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         self.assertEqual(declarations(sheet, ".content-insets").get("padding"), "24px")
         first = declarations(sheet, ".content-insets>:nth-child(1 of :not([type=hidden]))")
@@ -84,7 +89,7 @@ class RenderedScreenTests(SimpleTestCase):
         request.resolver_match = resolve(request.path)
         for name, context in (
             ("organisation_home", {"organisation": org, "organisation_chips": [org]}),
-            ("circle_page", {"organisation": org, "organisation_chips": [org], "circle": {"short_label": "Board"}}),
+            ("circle_page", {"organisation": org, "organisation_chips": [org], "circle": {"short_label": "Board", "full_name": "Board of Trustees"}}),
             ("office_page", {"record": {"office": {"organisation_short_label": "River"}},
                              "organisation_url": request.path}),
         ):
@@ -277,7 +282,10 @@ class RenderedScreenTests(SimpleTestCase):
                         self.assertEqual(len(headings), 1, "The requested page must have one heading.")
                         self.assertIs(headings[0]["parents"][-1], mains[0],
                                       "The page heading must start at the main content edge.")
-                        self.assertFalse(page.select("nav", within=column), "Frozen navigation must stay outside the column.")
+                        inside = page.select("nav", within=column)
+                        self.assertEqual([nav["attrs"].get("aria-label") for nav in inside],
+                                         ["Breadcrumb", "Your account"] if route == "f0-you" else [],
+                                         "Only the local trail and tabs may appear inside this column.")
 
         css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")
         column_style = declarations(css, ".page-column")
@@ -311,7 +319,7 @@ class RenderedScreenTests(SimpleTestCase):
                          "calc(var(--rail) + .5rem)", "The wide frame must add 8 px after the rail for a 24 px content gap.")
 
     def test_state_words_survive_both_colour_modes(self):
-        """Device, light and dark retain the selected appearance and You tab. All five personal domains link to their own explanatory page and say they arrive later."""
+        """Device, light and dark retain the selected appearance and You tab. Education is live. The other domain links still explain their availability."""
         factory = RequestFactory()
         expected = {"device": "Use device setting", "light": "Light", "dark": "Dark"}
         for mode in ("light", "dark"):
@@ -333,10 +341,11 @@ class RenderedScreenTests(SimpleTestCase):
                 domains = page.select("a", classes=("domain-item",))
                 expected_domains = ["Library", "Education", "Events", "Service", "Discussion"]
                 actual_urls = [node["attrs"].get("href") for node in domains]
-                expected_urls = [reverse("f0-domain", args=("you", name.lower())) for name in expected_domains]
-                self.assertCountEqual(actual_urls, expected_urls, f"Opening You in {mode} should link each domain to its own explanation. Got {actual_urls}.")
+                expected_urls = [reverse("education_home") if name == "Education" else
+                                 reverse("f0-domain", args=("you", name.lower())) for name in expected_domains]
+                self.assertCountEqual(actual_urls, expected_urls, f"Opening You in {mode} should link Education to Courses and the others to their explanations. Got {actual_urls}.")
                 self.assertCountEqual([" ".join(n["text"].split()) for n in domains],
-                                      [name + " — arrives later" for name in expected_domains],
+                                      [name if name == "Education" else name + " — arrives later" for name in expected_domains],
                                       "Every unavailable You domain must say in words that it arrives later.")
 
     def test_box_spacing_uses_the_directed_v3_declarations(self):

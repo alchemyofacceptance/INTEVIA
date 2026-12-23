@@ -182,26 +182,14 @@ INTEVIA_DESIGN_CATALOGUE = False
 INTEVIA_TIMED_EVENTS_WAKE = False
 INTEVIA_ORBIT_MAX_MEMBERS = 9
 
-# EM-a: capture only. Provider/DNS configuration belongs to first deployment.
+# Email is Django's own. Local work prints each message to the console; Django's test runner keeps
+# messages in memory. Only the Fly settings point Django's SMTP backend at a mail server.
 INSTALLED_APPS += ["email_foundation"]
-EMAIL_BACKEND = "email_foundation.backend.CaptureBackend"
-INTEVIA_EMAIL_ALLOW_EXTERNAL = False
-INTEVIA_EMAIL_TEMPLATES = ()
+EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+DEFAULT_FROM_EMAIL = "INTEVIA <accounts@localhost>"
 INTEVIA_SUPPORT_ADDRESS = os.environ.get("INTEVIA_SUPPORT_ADDRESS", "support@openintevia.org")
-INTEVIA_EMAIL_OUTBOX_PAGE = False
-INTEVIA_EMAIL_OPERATOR_IDENTITIES = ()
 INTEVIA_EMAIL_BASE_URL = "http://localhost:8000"
-INTEVIA_EMAIL_SENDERS = {
-    "ESSENTIAL": "essential@essential.mail.invalid",
-    "NOTICE": "notice@notice.mail.invalid",
-}
-# Disposable capture defaults, not a purchased provider quota or promise.
-INTEVIA_EMAIL_DAILY_CAPACITY = 1000
-INTEVIA_EMAIL_ESSENTIAL_RESERVE = 100
-INTEVIA_EMAIL_MAX_ATTEMPTS = 3
-INTEVIA_EMAIL_LEASE_SECONDS = 60
-INTEVIA_EMAIL_RETRY_SECONDS = 60
+# The confirmation link's life, and the limits on asking for another.
 INTEVIA_EMAIL_CHALLENGE_SECONDS = 1800
 INTEVIA_EMAIL_RESEND_SECONDS = 60
 INTEVIA_EMAIL_VERIFICATIONS_PER_DAY = 5
-INTEVIA_EMAIL_RETENTION_DAYS = 180

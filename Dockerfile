@@ -8,6 +8,7 @@ COPY core/ core/
 COPY intevia/ intevia/
 COPY email_foundation/ email_foundation/
 COPY src/ src/
+COPY docs/library/ docs/library/
 COPY manage.py ./
 COPY ops/fly/collect.py /app/collect.py
 RUN python collect.py && chmod -R a+rX /app

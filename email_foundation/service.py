@@ -1,4 +1,4 @@
-"""Transactional notice intent and inbox verification; no authority is conferred."""
+"""Inbox verification by a one-use link or code; no authority is conferred. Mail goes through mail.send."""
 
 import hmac
 import secrets
@@ -7,34 +7,37 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import connection, transaction
+from django.urls import reverse
 
 from core.models import Identity
 from src.intevia.services import clock
 
-from .contracts import (
-    MailRefused,
-    Origin,
-    address,
-    base_url,
-    context_path,
-    digest,
-    number,
-    qualify,
-    templates,
-)
-from .models import AddressRecord, Outbox, TemplateVersion
+from . import address_change, mail
+from .contracts import MailRefused, address, base_url, digest, number
+from .models import AddressRecord
 
-VERIFY_TEMPLATE = "ema.verify"
-VERIFY_VERSION = 1
 VERIFY_SUBJECT = "Verify your INTEVIA inbox"
 VERIFY_TEXT = "Use this code with your INTEVIA verification request. It proves inbox control only."
-VERIFY_DIGEST = digest({"subject": VERIFY_SUBJECT, "text": VERIFY_TEXT, "version": 1})
+
+
+LINK_SUBJECT = "Confirm your INTEVIA email address"
+LINK_TEXT = "Open this link and press Confirm. It works for 30 minutes."
+
+
+def account_link(route, fragment):
+    """The configured origin alone supplies the host. Proof never enters a request URL."""
+    origin = base_url()
+    walk = (settings.SETTINGS_MODULE == "intevia.alpha_settings"
+            and origin == "http://localhost:8000")
+    if not walk and not origin.startswith("https://"):
+        raise MailRefused("Account links require a trusted HTTPS origin.")
+    return origin + reverse(route) + "#" + fragment
 
 
 def database_now():
     if connection.vendor != "postgresql":
         raise MailRefused(
-            "Email work did not start: PostgreSQL is required. No email was queued or captured; use the configured PostgreSQL environment."
+            "Email work did not start: PostgreSQL is required. No email was sent; use the configured PostgreSQL environment."
         )
     return clock.database_now(connection.alias)
 
@@ -63,161 +66,12 @@ def _identity(credential):
     return identity
 
 
-def _template_version(name, version, fingerprint):
-    row, _ = TemplateVersion.objects.get_or_create(
-        name=name, version=version, defaults={"digest": fingerprint}
-    )
-    if row.digest != fingerprint:
-        raise MailRefused(
-            "Email was not requested: this template version has changed. No email was queued; the package owner must issue a new reviewed version."
-        )
-    return row
-
-
-def _enqueue(*, request_key, fingerprint, **values):
-    if not isinstance(request_key, str) or not 1 <= len(request_key) <= 160:
-        raise MailRefused(
-            "Email was not requested: its request reference is missing or too long. No email was queued; the calling package must supply its stable request key."
-        )
-    values["delivery_digest"] = digest(
-        {
-            "to": [values["to_address"]],
-            "from": values["sender"],
-            "subject": values["subject"],
-            "body": values["body"],
-        }
-    )
-    row, _ = Outbox.objects.get_or_create(
-        request_key=request_key, defaults={"fingerprint": fingerprint, **values}
-    )
-    if row.fingerprint != fingerprint:
-        raise MailRefused(
-            "Email was not requested: this request key already describes a different message. The original intent is unchanged; reuse its original request or supply a new key for a new act."
-        )
-    return row
-
-
-def request_message(
-    *, category, recipient, template, version, context, origin, request_key,
-    organism_lock_held=False,
-):
-    """Call inside the originating act's atomic block, after its persisted evidence.
-
-    organism_lock_held=True declares that the caller already holds an organism lock.
-    Until a recipient check that works under rule I-3 exists, such a request is
-    always refused before any recipient lock is taken.
-
-    The caller catches MailRefused per recipient inside its outer act transaction,
-    with a recipient savepoint, and records the notice refusal separately. An
-    uncaught refusal would roll back the outer act: it is not a supported caller.
-    Database commit failure remains a failure of the combined transaction.
-    Approved package adapters establish authority/audience from stored records;
-    there are no package templates in EM-a and no broadcast entry point.
-    """
-    if category not in {"ESSENTIAL", "NOTICE"}:
-        raise MailRefused(
-            "Email was not requested: marketing or an unknown category is unavailable in v1.0. No intent was created and the originating act is unchanged; use an approved service-notice template."
-        )
-    if not connection.in_atomic_block:
-        raise MailRefused(
-            "Email was not requested: it must be recorded inside its originating act's transaction. No intent was created; the calling package must use its atomic command route."
-        )
-    spec = templates().get((template, version))
-    if spec is None or spec.category != category:
-        raise MailRefused(
-            "Email was not requested: this template and category are not approved. No intent was created; the package owner must provide the reviewed notice adapter."
-        )
-    if (
-        not isinstance(origin, Origin)
-        or not isinstance(origin.reference, str)
-        or not 1 <= len(origin.reference) <= 255
-    ):
-        raise MailRefused(
-            "Email was not requested: the originating act reference is missing. No intent was created; the calling package must supply its recorded act."
-        )
-    if origin.organisation_id is not None and not isinstance(
-        origin.organisation_id, uuid.UUID
-    ):
-        raise MailRefused(
-            "Email was not requested: the organisation reference must be a UUID or absent. No intent was created; the calling package must supply its recorded organisation identifier."
-        )
-    path = context_path(context, spec)
-    if organism_lock_held:
-        # C1b has already acquired its LO lock. I-2/I-3 prohibit this recipient
-        # lock. Preserve EM-a's fence until a compatible adapter is qualified.
-        raise MailRefused(
-            "Email was not requested because the approved recipient check cannot run "
-            "inside this organisation act. No intent was created. The recorded act is available."
-        )
-    identity = Identity.objects.select_for_update().get(pk=recipient.pk)
-    if is_severed(identity):
-        raise MailRefused(
-            "Email was not requested: this identity reference has been severed. No intent was created; omit this recipient because this reference cannot be restored."
-        )
-    if identity.access_state == Identity.AccessState.DEACTIVATED or not qualify(
-        spec, origin, identity, context
-    ):
-        raise MailRefused(
-            "Email was not requested: the recorded act does not authorise this recipient in this organisation. No intent was created; use the act's authorised audience."
-        )
-    record = AddressRecord.objects.filter(identity=identity).first()
-    if record is None or not record.verified_address:
-        raise MailRefused(
-            "Email was not requested: this Identity has no verified inbox. The originating act is unchanged and no intent was created; verify an inbox before requesting the notice."
-        )
-    sender = address(settings.INTEVIA_EMAIL_SENDERS[category])
-    recipient_address = record.verified_address
-    payload = {
-        "recipient_id": identity.pk,
-        "template_name": template,
-        "version": version,
-        "template_digest": spec.digest(),
-        "category": category,
-        "origin": origin.reference,
-        "organisation": origin.organisation_id,
-        "record": context["record_id"],
-        "to": recipient_address,
-        "sender": sender,
-        "subject": spec.subject,
-        "body": spec.text + "\n\n" + base_url() + path,
-    }
-    template_row = _template_version(template, version, spec.digest())
-    return _enqueue(
-        request_key=request_key,
-        fingerprint=digest(payload),
-        recipient=identity,
-        template=template_row,
-        category=category,
-        origin_reference=origin.reference,
-        organisation_id=origin.organisation_id,
-        record_id=context["record_id"],
-        to_address=recipient_address,
-        sender=sender,
-        subject=spec.subject,
-        body=payload["body"],
-        ready_at=database_now(),
-    )
-
-
-def _suppress_verification(identity, now):
-    Outbox.objects.filter(
-        recipient=identity,
-        verification_challenge__isnull=False,
-        state__in=(Outbox.State.REQUESTED, Outbox.State.QUEUED),
-        lease_id__isnull=True,
-    ).update(
-        state=Outbox.State.SUPPRESSED,
-        last_code="CHALLENGE_ENDED",
-        terminal_at=now,
-    )
-
-
 @transaction.atomic
-def request_verification(*, credential, proposed_address, request_id):
+def request_verification(*, credential, proposed_address, request_id, web=False):
     """One address challenge per request; own-credential command intake required.
 
-    Returns intent metadata, never a plaintext token. Local operator capture is
-    the only inbox in this unit. No Identity access-state or authority changes.
+    Returns the address record, never a plaintext token.
+    No Identity access-state or authority changes.
     """
     identity = _identity(credential)
     proposed_address = address(proposed_address)
@@ -227,17 +81,6 @@ def request_verification(*, credential, proposed_address, request_id):
         raise MailRefused(
             "Inbox verification was not requested: the request reference is not a valid UUID. Nothing changed; the calling interface must supply a new request identifier."
         ) from exc
-    request_key = f"ema.verify:{identity.identity_id}:{request_uuid}"
-    fingerprint = digest(
-        {"identity": identity.pk, "address": proposed_address, "request": request_key}
-    )
-    existing = Outbox.objects.filter(request_key=request_key).first()
-    if existing:
-        if existing.fingerprint != fingerprint:
-            raise MailRefused(
-                "Inbox verification was not requested: this request key already names another address. Nothing changed; use a new request for a new address."
-            )
-        return existing
     now = database_now()
     record, _ = AddressRecord.objects.get_or_create(identity=identity)
     limit = number("INTEVIA_EMAIL_VERIFICATIONS_PER_DAY", 5)
@@ -249,7 +92,6 @@ def request_verification(*, credential, proposed_address, request_id):
         raise MailRefused(
             "Inbox verification was not requested: the resend limit has been reached. The existing challenge is unchanged; wait for the resend interval or next UTC day before requesting again."
         )
-    _suppress_verification(identity, now)
     token = secrets.token_urlsafe(32)
     challenge = uuid.uuid4()
     record.pending_address = proposed_address
@@ -264,21 +106,18 @@ def request_verification(*, credential, proposed_address, request_id):
     record.request_day = now.date()
     record.last_requested_at = now
     record.save()
-    template_row = _template_version(VERIFY_TEMPLATE, VERIFY_VERSION, VERIFY_DIGEST)
-    return _enqueue(
-        request_key=request_key,
-        fingerprint=fingerprint,
-        recipient=identity,
-        template=template_row,
-        category="ESSENTIAL",
-        origin_reference=f"email-verification:{challenge}",
-        verification_challenge=challenge,
-        to_address=proposed_address,
-        sender=address(settings.INTEVIA_EMAIL_SENDERS["ESSENTIAL"]),
-        subject=VERIFY_SUBJECT,
-        body=f"{VERIFY_TEXT}\n\nRequest: {challenge}\nCode: {token}\nExpires: {record.expires_at.isoformat()}\nIf you did not request this, ignore it.",
-        ready_at=now,
-    )
+    if web:
+        if record.verified_address and record.verified_address != proposed_address:
+            address_change.notify(address_change.ASKED, record, now)
+        subject = LINK_SUBJECT
+        link = account_link("account-confirm", f"{challenge}.{token}")
+        body = f"{LINK_TEXT}\n\n{link}\n\nIf you did not request this, ignore it."
+    else:
+        subject = VERIFY_SUBJECT
+        body = f"{VERIFY_TEXT}\n\nRequest: {challenge}\nCode: {token}\nExpires: {record.expires_at.isoformat()}\nIf you did not request this, ignore it."
+    # A new request replaces the one before it: the record keeps one live proof, so an earlier link is spent.
+    mail.send(proposed_address, subject, body)
+    return record
 
 
 @transaction.atomic
@@ -299,7 +138,9 @@ def verify_address(*, credential, challenge_id, token):
         raise MailRefused(
             "Inbox verification failed: the code is invalid, expired or already used. No address or authority changed; request a new code if needed."
         )
-    _suppress_verification(identity, now)
+    if record.verified_address and record.pending_address != record.verified_address:
+        # A confirmed address is being replaced: the address it replaces is told.
+        address_change.notify(address_change.DONE, record, now)
     record.verified_address = record.pending_address
     record.verified_at = now
     record.pending_address = ""
@@ -307,4 +148,5 @@ def verify_address(*, credential, challenge_id, token):
     record.challenge_id = None
     record.expires_at = None
     record.save()
+    # Reverification, even of the same inbox, changes the recovery proof's binding: older links are spent.
     return record

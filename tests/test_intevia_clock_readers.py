@@ -1,4 +1,4 @@
-"""Three readers of the INTEVIA Clock, each shown across a move.
+"""Two readers of the INTEVIA Clock, each shown across a move.
 
 The module is also the URL configuration for the session witness: one route that
 exists only here, added to the product's own routes, written as the front end
@@ -6,18 +6,15 @@ will write an LO-scoped page.
 
 Every fixture is this file's own, or a landed helper. Each test moves the clock
 through the owned test route, so CLK-05's code half reads this file and all it
-reaches. The amounts named MOVED and SHORT are test data. Every other period
-used here is the product's own and is read from the product: the lease from the
-row the worker wrote, the session's age limit from core.session.
+reaches. The amount named MOVED is test data. Every other period used here is
+the product's own and is read from the product: the session's age limit from
+core.session.
 """
 
-import io
 from datetime import timedelta
 from unittest import mock
 from uuid import uuid4
 
-from django.core.management import call_command
-from django.core.management.base import CommandError
 from django.db import connection, transaction
 from django.http import JsonResponse
 from django.test import Client, TransactionTestCase, override_settings
@@ -25,10 +22,6 @@ from django.urls import path
 
 from core import models
 from core.session import SESSION_ABSOLUTE_AGE_SECONDS
-from email_foundation.contracts import Origin, digest
-from email_foundation.models import AddressRecord, Outbox
-from email_foundation.service import request_message
-from email_foundation.worker import claim, recover
 from intevia.test_postgresql_backend import clock as owned_route
 from intevia.urls import urlpatterns as product_urlpatterns
 from src.intevia.services import cq
@@ -42,7 +35,6 @@ from tests import s015_0021_support as support
 from tests import test_law_acts as law
 
 MOVED = timedelta(days=2)  # test data: how far the intake witness moves the clock
-SHORT = timedelta(seconds=20)  # test data: how far short of a lease's end the mail witness first stops
 TEST_PASSWORD = "governed-test-password"  # the landed fixture's own test value; not a secret
 
 
@@ -137,72 +129,6 @@ class ClockReaderTests(TransactionTestCase):
             "earlier than the move allows, so the intake did not read the INTEVIA Clock.")
         self.assertLessEqual(later[1], support.database_now())
         self.assertNotEqual(later[2], received[2])
-
-    # -------------------------------------------------------------------- mail
-
-    @override_settings(
-        INTEVIA_TEST_CONTEXT=True,
-        EMAIL_BACKEND="email_foundation.backend.CaptureBackend",
-        INTEVIA_EMAIL_TEMPLATES=("tests.ema_support.NOTICE", "tests.ema_support.ESSENTIAL"),
-    )
-    def test_a_lease_ends_for_the_worker_and_for_the_operators_count_at_one_instant(self):
-        """The worker's lease, the reaper and the operator's count of stuck mail read one clock: all three turn at the lease's end."""
-        person = support.create_test_identity(
-            username="clock-mail-" + uuid4().hex, access_state=models.Identity.AccessState.ACTIVE)
-        AddressRecord.objects.create(
-            identity=person, verified_address="recipient@example.invalid", verified_at=support.database_now())
-        marker, organisation = uuid4().hex, uuid4()
-        act = models.OrganismCommandReceipt.objects.create(
-            actor=person, action="CLOCK_READER_FIXTURE", idempotency_key=marker,
-            request_reference="clock-reader-fixture:" + marker, payload_fingerprint=digest(marker),
-            authority_decision_reference="s015d1:" + digest(marker), lineage_reference="s015l1:" + digest(marker),
-            result_payload={"organisation": str(organisation), "recipient": person.pk, "outcome": "UNCHANGED_TEST_ACT"})
-        with transaction.atomic():
-            request_message(
-                category="NOTICE", recipient=person, template="fixture.notice", version=1,
-                context={"record_id": str(act.receipt_uuid)}, origin=Origin(act.lineage_reference, organisation),
-                request_key=str(act.receipt_uuid))
-
-        def operators_count():
-            out = io.StringIO()
-            try:
-                call_command("email_outbox", "check", stdout=out)
-            except CommandError:
-                pass
-            line = out.getvalue().strip()
-            prefix, suffix = "Email intents requiring operator attention: ", ". No message content printed."
-            self.assertTrue(line.startswith(prefix) and line.endswith(suffix), line)
-            return int(line[len(prefix):-len(suffix)])
-
-        claimed_at_or_after = support.database_now()
-        self.assertIsNotNone(claim(), "The committed notice must be claimable.")
-        row = Outbox.objects.get()
-        lease_end = row.lease_until
-        length = lease_end - claimed_at_or_after
-        self.assertGreater(length, SHORT)
-        self.assertEqual((operators_count(), recover()), (0, 0), "A lease just given is not stuck and is not reaped.")
-
-        owned_route.advance_to(lease_end - SHORT)
-        self.assertEqual(
-            (operators_count(), recover()), (0, 0),
-            "Just short of the lease's end, neither the operator's count nor the reaper may treat the lease as ended.")
-        self.assertLess(support.database_now(), lease_end, "The check just short of the lease's end ran too late to count.")
-
-        owned_route.advance_to(lease_end)
-        self.assertGreaterEqual(support.database_now(), lease_end)
-        counted = operators_count()
-        reaped = recover()
-        self.assertEqual(
-            (counted, reaped), (1, 1),
-            "The clock was moved to the end of a mail worker's lease. The operator's count of stuck mail and the "
-            "reaper must both see the lease as ended at that instant (expected one each). A difference means one of "
-            "them does not read the INTEVIA Clock.")
-
-        before = support.database_now()
-        self.assertIsNotNone(claim(), "A reaped claim must be claimable again.")
-        again = Outbox.objects.get().lease_until
-        self.assertGreaterEqual(again, lease_end, "A lease given after the move must run from the moved time.")
-        self.assertGreater(again, before)
 
     # ----------------------------------------------------------------- session
 

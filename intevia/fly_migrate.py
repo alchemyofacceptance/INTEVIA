@@ -15,7 +15,9 @@ def log_failure(stderr, env, fallback):
     """Keep the exception headline on the release Machine, without the trace or SQL."""
     text = (stderr or b"").decode("utf-8", "replace")
     for key in ("INTEVIA_POSTGRES_PASSWORD", "DJANGO_SECRET_KEY",
-                "INTEVIA_APPLICATION_LINK_SIGNING_KEY"):
+                "INTEVIA_APPLICATION_LINK_SIGNING_KEY", "INTEVIA_SECOND_STEP_KEY"):
+        if key == "INTEVIA_SECOND_STEP_KEY" and key not in env:
+            continue
         value = env[key]
         if not value:
             text = ""
@@ -23,6 +25,8 @@ def log_failure(stderr, env, fallback):
         variants = {value, repr(value)[1:-1], json.dumps(value)[1:-1],
                     quote(value, safe=""), quote_plus(value), value.replace("'", "''"),
                     value.replace(chr(92), chr(92) * 2).replace("'", chr(92) + "'")}
+        if key == "INTEVIA_SECOND_STEP_KEY":
+            variants.add(value.split(":", 1)[-1])
         for variant in sorted(variants, key=len, reverse=True):
             text = text.replace(variant, "[redacted]")
     # Ignore source, traceback frames, database detail, connection strings and context.
@@ -97,7 +101,10 @@ def main():
     if os.environ.get("FLY_REGION") != "lhr":
         raise SystemExit("Forward migration failed. Release region must be London.")
     if any(k in os.environ for k in ("DJANGO_SECRET_KEY", "INTEVIA_APPLICATION_LINK_SIGNING_KEY",
-                                     "INTEVIA_POSTGRES_PASSWORD")):
+                                     "INTEVIA_SECOND_STEP_KEY", "INTEVIA_SECOND_STEP_KEY_PREVIOUS",
+                                     "INTEVIA_POSTGRES_PASSWORD",
+                                     "INTEVIA_SES_TEST_USERNAME", "INTEVIA_SES_TEST_PASSWORD",
+                                     "INTEVIA_SES_PRODUCTION_USERNAME", "INTEVIA_SES_PRODUCTION_PASSWORD")):
         raise SystemExit("Forward migration failed. Unexpected app secrets on receiver.")
     if not re.fullmatch(r"migrate_[0-9]+", os.environ.get("INTEVIA_POSTGRES_USER", "")):
         raise SystemExit("Forward migration failed. Wrong migration login.")
@@ -109,6 +116,8 @@ def main():
     env.update(DJANGO_SETTINGS_MODULE="intevia.fly_settings",
                DJANGO_SECRET_KEY=secrets.token_urlsafe(64),
                INTEVIA_APPLICATION_LINK_SIGNING_KEY=secrets.token_urlsafe(64),
+               # Migration children import website settings but never receive app secrets.
+               INTEVIA_SECOND_STEP_KEY="1:" + secrets.token_hex(32),
                ALLOWED_HOSTS=app + ".fly.dev", CSRF_TRUSTED_ORIGINS="https://" + app + ".fly.dev",
                INTEVIA_POSTGRES_PASSWORD=receive())
     env.update(target.connection)

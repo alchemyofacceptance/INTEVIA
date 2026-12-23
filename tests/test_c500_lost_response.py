@@ -1,9 +1,9 @@
 """A trustee gets a verifiable answer when the connection fails during the save."""
 from contextlib import contextmanager
-from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+from django.core import mail as django_mail
 from django.db import IntegrityError, OperationalError, connection
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
@@ -21,16 +21,16 @@ from tests.test_uc2_pages import FIXTURE_HASHERS
 PRIVATE_ERROR = "unreleased wording in the simulated database diagnostic"
 
 
-class OperatorTransport:
-    capabilities = SimpleNamespace(local_capture=False)
+@contextmanager
+def mail_server(accepted):
+    """Django's backend is set as a mail server. Each message handed to it is kept, and is taken or refused."""
+    messages = []
 
-    def __init__(self, accepted):
-        self.accepted = accepted
-        self.messages = []
-
-    def send_messages(self, messages):
-        self.messages.extend(messages)
-        return int(self.accepted)
+    def send(message, fail_silently=False):
+        messages.append(message)
+        return int(accepted)
+    with override_settings(EMAIL_BACKEND=recovery.mail.SMTP), patch.object(recovery.mail.EmailMessage, "send", send):
+        yield messages
 
 
 @contextmanager
@@ -106,8 +106,7 @@ class LostResponseTests(TransactionTestCase):
 
     def test_rollback_repeat_records_one_separate_acknowledged_incident(self):
         scope, _, submit = self.open_form()
-        transport = OperatorTransport(True)
-        with settlement_trial(), patch.object(recovery.mail, "backend", return_value=transport):
+        with settlement_trial(), mail_server(True) as messages:
             for attempt in (1, 2):
                 with doubtful_commit(saved=False):
                     response = submit()
@@ -117,15 +116,17 @@ class LostResponseTests(TransactionTestCase):
         incident, = VoteResultIncident.objects.all()
         self.assertEqual((str(incident.reference), incident.acknowledged, incident.guard_class), (ref, True, "integrity"),
                          f"Recording the rollback should keep one acknowledged safe diagnostic; got {incident.reference}, {incident.acknowledged}, {incident.guard_class}.")
-        self.assertEqual(len(transport.messages), 1, f"Retrying the same failed vote should alert once; sent {len(transport.messages)}.")
-        message, = transport.messages
+        self.assertEqual(len(messages), 1, f"Retrying the same failed vote should alert once; sent {len(messages)}.")
+        message, = messages
+        self.assertEqual(message.to, ["board-support@example.invalid"], "The alert should go to the support address alone.")
         self.assertNotIn(PRIVATE_ERROR, message.body + message.subject, "Alerting support should omit the failed request diagnostic; found private words.")
         self.assertEqual(settle(scope), [], "Refusing a rolled-back vote should leave no result; found a settlement.")
 
     def test_failed_operator_delivery_keeps_the_contact_link_without_claiming_notice(self):
         _, _, submit = self.open_form()
-        with settlement_trial(), patch.object(recovery.mail, "backend", return_value=OperatorTransport(False)), doubtful_commit(saved=False):
+        with settlement_trial(), mail_server(False) as messages, doubtful_commit(saved=False):
             response = submit()
+        self.assertEqual(len(messages), 1, f"The alert should be tried once and refused; the mail server was handed {len(messages)}.")
         self.contact(response, unknown=False)
         self.assertNotContains(response, "Support has been told.", status_code=503,
                                msg_prefix="After a refused operator alert the rollback page must omit the acknowledgement.")
@@ -154,13 +155,12 @@ class LostResponseTests(TransactionTestCase):
 
 
     def test_local_capture_cannot_acknowledge_an_operator_alert(self):
-        transport = OperatorTransport(True)
-        transport.capabilities = SimpleNamespace(local_capture=True)
-        with patch.object(recovery.mail, "backend", return_value=transport):
-            self.assertFalse(recovery.deliver(None),
-                             "A local email capture should leave the operator unacknowledged; it claimed delivery.")
-        self.assertEqual(transport.messages, [],
-                         f"Local capture must not send an operator message; got {len(transport.messages)}.")
+        # Django's test backend keeps every message and is no mail server: nobody is told, so nothing may be claimed.
+        self.assertFalse(recovery.mail.delivers(), "The control: the test backend must not count as a mail server.")
+        self.assertFalse(recovery.deliver(None),
+                         "A local email capture should leave the operator unacknowledged; it claimed delivery.")
+        self.assertEqual(django_mail.outbox, [],
+                         f"Local capture must not send an operator message; got {len(django_mail.outbox)}.")
 
 
     def test_saved_answer_without_a_settlement_returns_to_the_open_vote(self):
@@ -189,8 +189,7 @@ class LostResponseTests(TransactionTestCase):
             with connection.wrap_database_errors:
                 raise connection.Database.InterfaceError(PRIVATE_ERROR)
 
-        with patch.object(cq, "answer", side_effect=closed_connection), patch.object(
-                recovery.mail, "backend", return_value=OperatorTransport(False)):
+        with patch.object(cq, "answer", side_effect=closed_connection), mail_server(False):
             response = submit()
         self.assertEqual(response.status_code, 503,
                          f"After a closed connection the trustee should get the recovery page; got HTTP {response.status_code}.")

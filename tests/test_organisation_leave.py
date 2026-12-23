@@ -22,6 +22,31 @@ from tests.test_uc1_office_page import assert_private, signed_in
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class LeavingTests(TransactionTestCase):
+    def test_two_holders_falling_to_one_is_a_shortage_and_not_a_vacancy(self):
+        """Where an office needs two and two hold it, the one who leaves is told of too few, and the other stays in office."""
+        fx = office.SROfficeActionTests()
+        fx._start_organism()
+        lo = fx.organism
+        url = reverse("organisation_leave", args=[lo.organism_id])
+        _, definition = fx._define()
+        leaver, _ = fx._appoint(definition)
+        stayer, _ = fx._appoint(definition)
+        models.EssentialCoverageRequirement.objects.create(
+            living_organism=lo, roster_version=1, responsibility_domain_code="TEST_TWO_HOLDERS",
+            qualifying_role_code=definition.code, scope=definition.scope, minimum_active_occupants=2,
+            effective_from=database_now())
+        client = signed_in(leaver.identity)
+        shown = client.get(url)
+        self.assertContains(shown, "There will be too few people to cover the office of ")
+        self.assertContains(shown, " until someone is appointed. That will be recorded.")
+        self.assertNotContains(shown, "will be vacant")
+        self.assertNotContains(shown, "only Organisation Coordinator")
+        response = client.post(url, {"word": "LEAVE", "command": shown.context["command"]})
+        self.assertRedirects(response, reverse("shell"), fetch_redirect_response=False)
+        self.assertTrue(models.ContextualRoleAssignment.objects.filter(
+            membership=stayer, role_definition__code=definition.code, state="ACTIVE").exists(),
+            "The other holder is still in office: the office was short, never vacant.")
+
     def test_office_and_last_member(self):
         """Only the member can review the vacancy, and only the final member sees and confirms closure."""
         fx = office.SROfficeActionTests()
@@ -38,12 +63,13 @@ class LeavingTests(TransactionTestCase):
             effective_from=database_now())
         client = signed_in(member.identity)
         shown = client.get(url)
-        self.assertContains(shown, "The office of ")
-        self.assertContains(shown, "will be vacant until someone is appointed.")
+        self.assertContains(shown, "There will be too few people to cover the office of ")
+        self.assertContains(shown, " until someone is appointed. That will be recorded.")
+        self.assertNotContains(shown, "will be vacant")
         self.assertNotContains(shown, "only Organisation Coordinator")
         self.assertNotContains(shown, "No other member of")
         self.assertContains(founder.get(url), "only Organisation Coordinator")
-        self.assertNotContains(founder.get(url), "The office of ")
+        self.assertNotContains(founder.get(url), "cover the office of ")
         response = client.post(url, {"word": "LEAVE", "command": shown.context["command"]})
         self.assertRedirects(response, reverse("shell"), fetch_redirect_response=False)
         assignment.refresh_from_db()
@@ -318,8 +344,10 @@ class LeavingWarningTests(SimpleTestCase):
         """The only Coordinator who alone holds another essential office is told of both vacancies, once each."""
         told = self.warning(True, (self.COORDINATOR, self.TREASURER))
         self.assertIn("only Organisation Coordinator", told)
-        self.assertIn("The office of Treasurer will be vacant", told)
-        self.assertNotIn("The office of Organisation Coordinator", told)
+        self.assertIn("There will be too few people to cover the office of Treasurer until someone is appointed. "
+                      "That will be recorded.", told)
+        self.assertNotIn("the office of Organisation Coordinator", told)
+        self.assertNotIn("will be vacant", told)
 
 
 class LeavingRefusalSentenceTests(SimpleTestCase):

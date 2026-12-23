@@ -1,0 +1,16 @@
+{% extends "core/base.html" %}
+{% block title %}I cannot get a code | INTEVIA{% endblock %}
+{% block content %}
+  <h1>I cannot get a code</h1>
+  <div class="panel content-insets">
+    <p>If you have a recovery code, use it.</p>
+    <p>If your app shows a code and INTEVIA refuses it, check that your phone sets its time automatically.</p>
+    <p>If you have neither your app nor a recovery code, write to <a href="mailto:support@openintevia.org">support@openintevia.org</a> from the email address on your INTEVIA account.</p>
+    <p>We will remove two-factor authentication after a wait of at least 24 hours, and tell you by email when we start.</p>
+    <p>If you cannot reach that email address either, we cannot let you in.</p>
+    <div class="button-row">
+      {% include 'core/components/button.html' with href=recovery_url label='Use a recovery code' only %}
+      {% include 'core/components/button.html' with href=code_url variant='secondary' label='Go back' only %}
+    </div>
+  </div>
+{% endblock %}

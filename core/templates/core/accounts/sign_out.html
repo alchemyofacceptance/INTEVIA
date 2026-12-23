@@ -1,0 +1,13 @@
+{% comment %}Sign out for a person held to set-up, who cannot open You. The same folded form as on You.{% endcomment %}
+{% if request.session.intevia_second_step_required %}
+<details class="record-section you-signout">
+  <summary class="record-heading">Sign out</summary>
+  <div class="card content-insets">
+    <p>Sign out of INTEVIA on this device.</p>
+    <form method="post" action="{% url 'logout' %}">
+      {% csrf_token %}
+      {% include 'core/components/button.html' with type='submit' variant='secondary' label='Sign out' only %}
+    </form>
+  </div>
+</details>
+{% endif %}

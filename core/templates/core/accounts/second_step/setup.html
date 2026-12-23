@@ -1,0 +1,43 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{% if on %}Two-factor authentication{% else %}Set up two-factor authentication{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'f0-you' as back %}
+{% include "core/accounts/path.html" with parent="You" current="Two-factor authentication" %}
+<h1 class="record-heading page-title">{% if on %}Two-factor authentication{% elif removed %}Set up two-factor authentication again{% else %}Set up two-factor authentication{% endif %}</h1>
+{% if problem %}{% include 'core/components/notice.html' with kind="refusal" message=problem only %}{% endif %}
+{% if required and not on %}{% include 'core/components/notice.html' with kind="warning" message="As an Organisation Coordinator you need two-factor authentication before you go on." only %}{% endif %}
+{% if on %}
+  <div class="card content-insets">
+    <p>Two-factor authentication is on.</p>
+    <p>After your password, sign-in asks for a code from your authenticator app.</p>
+    <div class="button-row">{% include 'core/components/button.html' with href=back variant='secondary' label='Go back' only %}</div>
+  </div>
+{% elif not confirmed %}
+  <div class="card content-insets">
+    <p>Confirm your email address first.</p>
+    <p>INTEVIA tells that address when two-factor authentication is turned on.</p>
+    <div class="button-row">
+      {% url 'account-check' as check %}
+      {% include 'core/components/button.html' with href=check label='Check your email' only %}
+      {% if not required %}{% include 'core/components/button.html' with href=back variant='secondary' label='Go back' only %}{% endif %}
+    </div>
+  </div>
+{% else %}
+  <form method="post" class="card field-stack">
+    {% csrf_token %}
+    {% if removed %}<p>Two-factor authentication was removed from your account on {{ removed|date:"j F Y" }}, at your request.</p>{% endif %}
+    <p>After your password, INTEVIA will ask for a 6-digit code from an authenticator app.</p>
+    <p>You need an authenticator app on your phone or computer.</p>
+    <p>Free authenticator apps are available.</p>
+    <p>INTEVIA never sends codes by text message.</p>
+    <p class="link-row"><a href="{{ help_url }}" target="_blank" rel="noopener noreferrer">How to set it up<span class="sr-only"> (opens in a new page)</span>{% pop_out_icon %}</a></p>
+    {% include "core/components/field.html" with field=form.password only %}
+    <div class="button-row">
+      {% include 'core/components/button.html' with type='submit' label='Continue' only %}
+      {% if not required %}{% include 'core/components/button.html' with href=back variant='secondary' label='Cancel' only %}{% endif %}
+    </div>
+  </form>
+{% endif %}
+{% include 'core/accounts/sign_out.html' %}
+{% endblock %}

@@ -121,10 +121,10 @@ class AlphaTrusteeSetupTests(TransactionTestCase):
             self.stage("library")
         self.assertEqual(models.LibraryDocument.objects.count(), 2)
         complete = self.stage("library")
-        self.assertEqual(self.stage("library"), complete, "A rerun returns the original three publication receipts.")
+        self.assertEqual(self.stage("library"), complete, "A rerun returns the original four publication receipts.")
         self.assertEqual(models.RootPublicationDeclaration.objects.get().actor_id, root.founder_id)
-        self.assertEqual(models.LibraryDocument.objects.count(), 3)
-        self.assertEqual(models.LibraryDocumentVersion.objects.count(), 3)
+        self.assertEqual(models.LibraryDocument.objects.count(), 4)
+        self.assertEqual(models.LibraryDocumentVersion.objects.count(), 4)
         for key, (title, filename, pin) in library_how_pages.PAGES.items():
             read = library_document_reads.read_document(document_key=key, version_number=1)
             self.assertEqual((read["title"], read["author_credit"], read["audience"]), (title, "INTEVIA", "Public"))
@@ -145,7 +145,7 @@ class AlphaTrusteeSetupTests(TransactionTestCase):
         self.assertEqual(index.status_code, 200)
         page = Markup(index.content.decode())
         body, = page.select("div", classes=("document-text",))
-        for child in (library_how_pages.LIBRARY, library_how_pages.SCRIPTS):
+        for child in (library_how_pages.LIBRARY, library_how_pages.SCRIPTS, library_how_pages.TWO_FACTOR):
             address = reverse("library_document", args=[child])
             link, = page.select("a", within=body, href=address)
             self.assertEqual(link["text"], library_how_pages.PAGES[child][0])

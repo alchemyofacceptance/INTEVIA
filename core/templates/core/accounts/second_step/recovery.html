@@ -1,0 +1,16 @@
+{% extends "core/base.html" %}
+{% block title %}Use a recovery code | INTEVIA{% endblock %}
+{% block content %}
+  <h1>Use a recovery code</h1>
+  <p class="lede">Enter one of the ten recovery codes you saved when you set up two-factor authentication.</p>
+  {% if problem %}{% include 'core/components/notice.html' with kind="refusal" message=problem only %}{% endif %}
+  <form method="post" class="panel content-insets" novalidate>
+    {% csrf_token %}
+    {% include 'core/components/field.html' with field=form.code only %}
+    <p class="help">Each code works once.</p>
+    <div class="button-row">
+      {% include 'core/components/button.html' with type='submit' label='Sign in' only %}
+      {% include 'core/components/button.html' with href=code_url variant='secondary' label='Go back' only %}
+    </div>
+  </form>
+{% endblock %}

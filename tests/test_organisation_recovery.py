@@ -67,6 +67,38 @@ class CoordinatorOfferTests(TransactionTestCase):
         self.assertEqual(seats.get(state="ACTIVE").membership, self.member)
         self.assertEqual(self.events.get(action="K2_RESTORED").predecessor, origin)
 
+    def test_a_volunteer_sets_up_two_factor_authentication_first(self):
+        """With the account pages open, a member without it gets set-up and no offer; the press records nothing."""
+        from core.accounts.second_step import coordinator_rule
+        from tests import second_step_support as second
+
+        self.depart()
+        seats = models.ContextualRoleAssignment.objects.filter(
+            membership__living_organism=self.lo, role_definition__code="COORDINATOR", circle=None)
+        before = seats.count()
+        offered = self.client.get(self.url).context["command"]
+        self.assertTrue(offered, "With the account pages closed the page offers as before.")
+        with self.settings(INTEVIA_ACCOUNT_PAGES_ENABLED=True):
+            shown = self.client.get(self.url)
+            self.assertIsNone(shown.context["command"])
+            self.assertNotContains(shown, 'name="command"')
+            self.assertContains(shown, coordinator_rule.BEFORE_VOLUNTEERING)
+            self.assertContains(shown, coordinator_rule.COMES_BACK)
+            self.assertContains(shown, 'href="%s"' % coordinator_rule.set_up_address(self.url))
+            with self.assertLogs("core.organisation_recovery", "WARNING") as heard:
+                refused = self.client.post(self.url, {"command": offered})
+            self.assertContains(refused, coordinator_rule.VOLUNTEER_REFUSED, status_code=403)
+            self.assertIn("Two-factor authentication is not on.", heard.output[0])
+            self.assertEqual(seats.count(), before)
+            self.assertFalse(self.events.filter(action="K2_RESTORED").exists())
+            _, _, tag = second.turn_on(self, self.member.identity, "governed-test-password")
+            second.pass_session(self.client, tag)
+            back = self.client.get(self.url)
+            self.assertNotContains(back, coordinator_rule.BEFORE_VOLUNTEERING)
+            done = self.client.post(self.url, {"command": back.context["command"]})
+            self.assertRedirects(done, self.home, fetch_redirect_response=False)
+        self.assertEqual(seats.get(state="ACTIVE").membership, self.member)
+
     def test_fresh_offer_in_second_window(self):
         """A late worker cannot extend the first window or stop a fresh volunteer reactivating the organisation."""
         origin = self.depart()

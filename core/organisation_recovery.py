@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
 from core import models
+from core.accounts.second_step import coordinator_rule
 from core.cache import personal_response
 from core.organisation_leave import _scope
 from src.intevia.services import member_navigation as navigation
@@ -48,7 +49,36 @@ class _OfferInProgress(Exception):
 
 
 def period(lo, at):
-    """Project the same half-open windows even before a late worker appends its event."""
+    """Describe the organisation's recovery period at an instant.
+
+    Read the governed head as known at that instant and project
+    its state at that same instant. The projection applies the
+    same half-open windows even before a late worker appends the
+    event that ends one: a window includes its start and excludes
+    its end.
+
+    Return an empty dict for INTEVIA's own organisation, for an
+    organisation with no head, and for one that is neither in a
+    recovery episode nor closed. A K2_DEACTIVATE head whose
+    opening event was not found also returns an empty dict until
+    it is closed.
+
+    While an episode is open, return four values. episode is the
+    UUID, as text, of the event that opened it. since is when
+    that event took effect. dormant is True in the second window
+    and False in the first. deadline is the end of the window the
+    organisation is in.
+
+    The first window ends at the head's deadline. The second ends
+    one recovery duration (720 hours) after that. A K2_DEACTIVATE
+    head already carries the second end as its own deadline.
+
+    Once the projected state is CLOSED, return closed alone: the
+    end of the second window when the opening event is known,
+    otherwise the time the head read took effect.
+
+    Write nothing. Read and comparison errors propagate.
+    """
     if lo.platform_root:
         return {}
     head = recovery.head_at("default", lo, at, at)
@@ -112,7 +142,31 @@ def home_offers(request):
 
 
 def restored_notice(lo, at):
-    """Follow the latest restoration to its own coverage assessment and self-appointment."""
+    """Describe a Coordinator restored by volunteering in the last 14 days.
+
+    Look at the organisation's K2_RESTORED events that took effect
+    later than 14 days before the instant and no later than it,
+    and were recorded no later than it. Follow each to its own
+    coverage assessment, and the assessment to the ASSIGN event
+    of an organisation-level Coordinator office that the member
+    entered for themself. Take the latest event that leads there.
+    A restoration made any other way is passed over; an earlier
+    self-appointment in the window can then be the one described.
+
+    The organisation's current head is not consulted. The notice
+    is still returned if the place has since become vacant again.
+
+    Return an empty dict when no such event is found. Otherwise
+    return two values. restoration is one sentence naming the
+    member and the local date the restoration took effect. The
+    name is the member's display name, or "A member" when it is
+    missing, blank or severed. confirmation is the module's
+    CONFIRMATION words when voting was enabled for the
+    organisation at that time, otherwise an empty string. Those
+    words are themselves empty on this version.
+
+    Write nothing. SQL errors propagate.
+    """
     with connection.cursor() as cursor:
         cursor.execute("""
             SELECT n.display_name, r.effective_at
@@ -252,15 +306,20 @@ def _trace(request, org, key):
 def _page(request, org, facts, error=None, status=200):
     name = facts.get("organisation", {}).get("full_name")
     title = "Organisation Coordinator"
-    command = None
+    command = two_factor = None
     if facts.get("holders"):
         title = f"{name} has an Organisation Coordinator"
     elif facts.get("reviewed"):
         title = f"{name} needs an Organisation Coordinator"
-        if facts["active"]:
+        if facts["active"] and coordinator_rule.met(request.intevia_identity):
             command = signing.dumps([_scope(request, org), facts["reviewed"], uuid4().hex], salt=_SALT)
+        elif facts["active"]:
+            # No offer is made here. Set-up returns to this page, where the offer is still open.
+            two_factor = dict(message=coordinator_rule.BEFORE_VOLUNTEERING, effect=coordinator_rule.COMES_BACK,
+                              url=coordinator_rule.set_up_address(request.path), label=coordinator_rule.SET_UP)
     return render(request, "core/organisation_recovery.html",
-                  dict(facts, title=title, command=command, error=error, library_org=org), status=status)
+                  dict(facts, title=title, command=command, two_factor=two_factor, error=error, library_org=org),
+                  status=status)
 
 
 def _respond(request, org, facts, *, offer=False, reviewed=None, trace=""):
@@ -306,6 +365,10 @@ def _submit(request, org, reviewed, key):
     refused = _respond(request, org, facts, offer=True, reviewed=reviewed, trace=_trace(request, org, key))
     if refused is not None:
         return refused
+    if not coordinator_rule.met(request.intevia_identity):
+        # Before the first command: nothing is proposed, so nothing is recorded.
+        log.warning("Volunteer refused. Two-factor authentication is not on.")
+        return _page(request, org, facts, coordinator_rule.VOLUNTEER_REFUSED, 403)
     try:
         _appoint(request, facts, key)
     except Exception as exc:

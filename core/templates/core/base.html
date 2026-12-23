@@ -1,4 +1,4 @@
-{% load static f0_ui %}{% ui_frame as ui %}<!doctype html>
+{% load static f0_ui account_links %}{% ui_frame as ui %}{% account_links as accounts %}<!doctype html>
 <html lang="en"{% if ui.colour_mode == "light" or ui.colour_mode == "dark" %} data-mode="{{ ui.colour_mode }}"{% endif %}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}INTEVIA{% endblock %}</title>
 <link rel="stylesheet" href="{% static 'core/f0.css' %}"><link rel="stylesheet" href="{% static 'core/education.css' %}"><link rel="icon" type="image/png" href="{% static 'core/brand/icon-32.png' %}"><link rel="apple-touch-icon" href="{% static 'core/brand/icon-192.png' %}"><script src="{% static 'core/f0.js' %}" defer></script></head>
 <body><a class="skip-link" href="#main-content">Skip to main content</a>
@@ -9,7 +9,10 @@
 <div class="page-frame">
 <div class="page-column">
 {% block organisation_navigation %}{% if organisation_chips %}{% include "core/components/organisation_chips.html" %}{% endif %}{% endblock %}
-<main id="main-content" tabindex="-1">{% if messages %}{% for message in messages %}{% include 'core/components/notice.html' with kind='info' message=message only %}{% endfor %}{% endif %}{% block content %}{% endblock %}</main>
+<main id="main-content" tabindex="-1">{% if messages %}{% for message in messages %}{% include 'core/components/notice.html' with kind='info' message=message only %}{% endfor %}{% endif %}{% if accounts.remind %}
+  {% url "account-check" as check_address %}
+  {% include "core/components/notice.html" with kind="info" message="Confirm your email address to recover a password." next_url=check_address next_label="Check your email" only %}
+{% endif %}{% block content %}{% endblock %}</main>
 </div>
 </div>
 {% if ui.show_domains %}{% include 'core/components/domains.html' %}{% endif %}</body></html>

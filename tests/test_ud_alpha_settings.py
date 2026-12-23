@@ -295,20 +295,7 @@ class AlphaSettingsTests(SimpleTestCase):
             )
             self.assertEqual(attempts, 0, "A missing key must be refused before any connection attempt.")
 
-        self.assertIs(
-            module.INTEVIA_EMAIL_OUTBOX_PAGE, True, "The Alpha switches the operator outbox page on."
-        )
         self.assertEqual(
-            module.INTEVIA_EMAIL_OPERATOR_IDENTITIES,
-            (),
-            "No operator is named unless the environment names one.",
-        )
-        named = self.assert_admitted(
-            environment(INTEVIA_EMAIL_OPERATOR_IDENTITIES=" first-id , second-id ,,"),
-            "A comma-separated operator list",
-        )
-        self.assertEqual(
-            named.INTEVIA_EMAIL_OPERATOR_IDENTITIES,
-            ("first-id", "second-id"),
-            "Operator Identities come from the environment, trimmed, with empty items dropped.",
+            module.EMAIL_BACKEND, "django.core.mail.backends.smtp.EmailBackend",
+            "The Alpha sends through Django's own SMTP backend, to the mail catcher on this PC.",
         )

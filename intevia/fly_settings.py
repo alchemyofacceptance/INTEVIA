@@ -7,6 +7,7 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
+from core.accounts.second_step.vault import check_keys as _check_second_step_keys
 from . import fly_database
 
 
@@ -40,6 +41,7 @@ for _key in ("DJANGO_SECRET_KEY", "INTEVIA_APPLICATION_LINK_SIGNING_KEY"):
 _check("INTEVIA_APPLICATION_LINK_SIGNING_KEY",
        _need("DJANGO_SECRET_KEY") != _need("INTEVIA_APPLICATION_LINK_SIGNING_KEY"),
        "Use different signing secrets.")
+_check_second_step_keys()
 for _key in ("INTEVIA_POSTGRES_USER", "INTEVIA_POSTGRES_PASSWORD"):
     _need(_key)
 _db = _need("INTEVIA_POSTGRES_DB")
@@ -81,7 +83,7 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_FLY_FORWARDED_PORT", "443")
 SECURE_SSL_REDIRECT = True
 SECURE_HSTS_SECONDS = 3600  # short trial, no parent policy or preload
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
-# Explicit direct libpq settings for every web, worker and management connection.
+# Explicit direct libpq settings for every web and management connection.
 _options = {"sslmode": _mode, "connect_timeout": 5, "gssencmode": "disable"}
 if _target.cluster:
     _options["sslrootcert"] = _ca
@@ -91,10 +93,6 @@ DATABASES["default"].update(NAME=_db, USER=_user, PASSWORD=_need("INTEVIA_POSTGR
 STATIC_ROOT = BASE_DIR / "static-collected"
 MIDDLEWARE = [MIDDLEWARE[0], "intevia.fly_warning.Warning", "intevia.fly_health.Readiness",
               "whitenoise.middleware.WhiteNoiseMiddleware", *MIDDLEWARE[1:]]
-# DA4, no external transport or operator outbox page until a separate release.
-EMAIL_BACKEND = "email_foundation.backend.CaptureBackend"
-INTEVIA_EMAIL_ALLOW_EXTERNAL = False
-INTEVIA_EMAIL_OUTBOX_PAGE = False
 # Same host-specific rehearsal marker as local Alpha. Absent means off.
 INTEVIA_TIMED_EVENTS_WAKE = os.environ.get("INTEVIA_ALPHA_TIMED_EVENTS_WAKE") == "rehearsed"
 
@@ -102,3 +100,23 @@ MIDDLEWARE.insert(MIDDLEWARE.index("django.middleware.csrf.CsrfViewMiddleware") 
                   "intevia.fly_drafts.Submission")
 TEMPLATES = deepcopy(TEMPLATES)
 TEMPLATES[0]["OPTIONS"]["context_processors"].append("intevia.fly_warning.presentation")
+
+# Email is Django's own SMTP backend, pointed at AWS in London and filled from this stage's secrets.
+# Nothing here stops the site: with a value missing or wrong, a send fails and is one line in the log.
+# INTEVIA_ACCOUNT_MAIL names the stage to switch sending on; anything else sends nothing.
+_mail_on = os.environ.get("INTEVIA_ACCOUNT_MAIL", "off") == _stage and not _release
+_mail = "INTEVIA_SES_" + _stage.upper() + "_"
+EMAIL_BACKEND = ("django.core.mail.backends.smtp.EmailBackend" if _mail_on
+                 else "django.core.mail.backends.dummy.EmailBackend")
+EMAIL_HOST = "email-smtp.eu-west-2.amazonaws.com"
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = os.environ.get(_mail + "USERNAME", "")
+EMAIL_HOST_PASSWORD = os.environ.get(_mail + "PASSWORD", "")
+EMAIL_TIMEOUT = 5
+DEFAULT_FROM_EMAIL = os.environ.get(_mail + "FROM", "") or DEFAULT_FROM_EMAIL
+
+from .account_settings import switches as _account_switches
+
+INTEVIA_ACCOUNT_FLY = True
+INTEVIA_ACCOUNT_PAGES_ENABLED, INTEVIA_ACCOUNT_JOIN_ENABLED = _account_switches(sending=_mail_on)

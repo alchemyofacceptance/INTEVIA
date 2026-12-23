@@ -174,16 +174,27 @@ class Departure:
     def finish(self, transition):
         """Finish a prepared departure after its membership transition.
 
-        First request cancellation for each reserved office, using its
-        key and the transition UUID. Then call the relationship-ending
-        helper with this departure and transition.
+        The steps run in this order.
 
-        With no closing head, call record_coverage. If recovery was
-        not planned, finish there. If planned, raise
-        S015MembershipEdgeRefused when the returned assessment lacks
-        a Coordinator vacancy. This refusal follows the coverage call.
-        With the vacancy confirmed, call start; it raises ValueError
-        for the platform root.
+        First, request cancellation for each reserved office, using
+        its key and the transition UUID.
+
+        Second, call the relationship-ending helper with this
+        departure and transition.
+
+        Third, where the transition's resulting state is ENDED,
+        withdraw the member's Course places in this organisation.
+        This is after the relationships end and before coverage is
+        recorded. A Course refusal is logged and refuses the
+        departure with S015MembershipEdgeRefused.
+
+        Fourth, settle the organisation. With no closing head, call
+        record_coverage. If recovery was not planned, finish there.
+        If planned, raise S015MembershipEdgeRefused when the
+        returned assessment lacks a Coordinator vacancy. This
+        refusal follows the coverage call. With the vacancy
+        confirmed, call start; it raises ValueError for the
+        platform root.
 
         With a closing head, skip coverage and recovery. Request a
         DISSOLVE event (CLOSED) after that head under C0:O-16:v1.2.
@@ -192,12 +203,9 @@ class Departure:
         Evidence is "membership-ending:" plus the transition UUID.
 
         It uses the prepared head and recovery flag as given. The
-        number of remaining members is not checked here. Where the
-        transition's resulting state is ENDED, the member's Course
-        places in this organisation are withdrawn first; a Course
-        refusal refuses the departure. Return None on success. SQL,
-        lookup and helper errors escape; the caller owns the
-        transaction.
+        number of remaining members is not checked here. Return
+        None on success. SQL, lookup and helper errors escape; the
+        caller owns the transaction.
         """
         if self.reserved_offices:
             with connections[self.roles._alias].cursor() as cursor:

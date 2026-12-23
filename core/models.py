@@ -7522,3 +7522,83 @@ class CourseDateObservation(models.Model):
             models.CheckConstraint(condition=Q(endpoint__in=("START", "END")), name="course_date_kind"),
             models.CheckConstraint(condition=Q(recorded_at__gte=models.F("effective_at")), name="course_date_order"),
         ]
+
+
+class SecondStep(models.Model):
+    """Mutable authenticator state, separate from the permanent Identity history."""
+    identity = models.OneToOneField(Identity, on_delete=models.CASCADE, primary_key=True)
+    key_version = models.PositiveIntegerField(null=True)
+    sealed = models.BinaryField(null=True)
+    last_step = models.BigIntegerField(null=True)
+    session_tag = models.UUIDField(null=True)
+    # A new password check supersedes this person's earlier unfinished sign-in.
+    challenge = models.UUIDField(null=True)
+    challenge_epoch = models.PositiveBigIntegerField(null=True)
+    challenge_until = models.DateTimeField(null=True)
+    challenge_misses = models.PositiveSmallIntegerField(default=0)
+    misses = models.JSONField(default=list)
+    blocked_until = models.DateTimeField(null=True)
+    # Blocks since the last good code. Each doubles the next block.
+    locks = models.PositiveSmallIntegerField(default=0)
+    # Set by the operator's request for a person with no phone and no codes. A good code clears it.
+    reset_requested_at = models.DateTimeField(null=True)
+    # A separate change can be abandoned without disabling the live authenticator.
+    pending = models.UUIDField(null=True)
+    pending_epoch = models.PositiveBigIntegerField(null=True)
+    pending_until = models.DateTimeField(null=True)
+    pending_version = models.PositiveIntegerField(null=True)
+    pending_sealed = models.BinaryField(null=True)
+    pending_step = models.BigIntegerField(null=True)
+    pending_misses = models.PositiveSmallIntegerField(default=0)
+    pending_digests = models.JSONField(default=list)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(sealed__isnull=True, key_version__isnull=True,
+                            last_step__isnull=True, session_tag__isnull=True)
+                | Q(sealed__isnull=False, key_version__isnull=False, key_version__gt=0,
+                    last_step__isnull=False, session_tag__isnull=False),
+                name="second_step_complete_authenticator",
+            ),
+            models.CheckConstraint(condition=Q(challenge_misses__lte=5, pending_misses__lte=5),
+                                   name="second_step_attempt_bounds"),
+        ]
+
+
+class SecondStepRecoveryCode(models.Model):
+    """Only unused recovery digests exist here."""
+    owner = models.ForeignKey(SecondStep, on_delete=models.CASCADE, related_name="recovery_codes")
+    digest = models.CharField(max_length=64, editable=False)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("owner", "digest"), name="second_step_unique_recovery"),
+        ]
+
+
+class SecondStepTransition(IdentityTransition):
+    """The six two-factor events, appended to the person's Identity history.
+
+    They change no access state and are not password changes.
+    """
+    class Event(models.TextChoices):
+        ENABLE = "second_step_enabled", "Second step enabled"
+        DISABLE = "second_step_disabled", "Second step disabled"
+        PHONE = "authenticator_replaced", "Authenticator replaced"
+        CODES = "recovery_codes_replaced", "Recovery codes replaced"
+        RECOVERY = "recovery_code_used", "Recovery code used"
+        RESET = "second_step_reset", "Second step removed by an operator's reset"
+
+    class Meta:
+        proxy = True
+        default_permissions = ()
+
+    def clean_fields(self, exclude=None):
+        # The parent choices describe the older lifecycle actions only. This writer
+        # accepts exactly its six events. Keep all other parent and chain checks.
+        if self.action not in self.Event.values:
+            raise ValidationError({"action": "Unknown second-step event"})
+        super().clean_fields(exclude={*(exclude or ()), "action"})
