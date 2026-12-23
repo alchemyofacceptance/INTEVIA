@@ -1,0 +1,362 @@
+name: Off-site backup
+run-name: Off-site backup · ${{ github.event_name == 'workflow_dispatch' && 'manual copy' || github.event.schedule }} · ${{ github.run_id }}-${{ github.run_attempt }}
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '32 3 * * *'
+    - cron: '32 9 * * *'
+permissions:
+  contents: read
+env:
+  # Until the backup is commissioned the two scheduled runs do nothing. Commissioning changes this
+  # one line to 'yes' by a reviewed commit (SETUP.md). No setting that can vanish ends the quiet time.
+  BACKUP_COMMISSIONED: 'no'
+  # A true fall in size is accepted here, by a person, on purpose: the full name of the smaller
+  # daily copy, under copies/daily/. Every run prints it. Empty when none is accepted.
+  ACCEPTED_SMALLER_COPY: ''
+jobs:
+  copy:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '32 3 * * *'
+    runs-on: ubuntu-24.04
+    environment: offsite-backup
+    timeout-minutes: 28
+    concurrency:
+      group: intevia-offsite-backup-copy
+      cancel-in-progress: false
+    env:
+      MODE: copy
+    steps: &backup_steps
+      - name: Check setup
+        id: setup
+        shell: bash
+        env:
+          BACKUP_ENABLED: ${{ vars.BACKUP_ENABLED }}
+          B2_BUCKET_ID: ${{ vars.B2_BUCKET_ID }}
+          B2_VERIFIER_ID: ${{ vars.B2_VERIFIER_ID }}
+          B2_VERIFIER_KEY: ${{ secrets.B2_VERIFIER_KEY != '' && 'present' || '' }}
+          BACKUP_MACHINE_ID: ${{ vars.BACKUP_MACHINE_ID }}
+          BACKUP_IMAGE_DIGEST: ${{ vars.BACKUP_IMAGE_DIGEST }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN != '' && 'present' || '' }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$BACKUP_COMMISSIONED" != yes ]]; then
+            echo 'Off-site backup is not commissioned. No work done.'
+            exit 0
+          fi
+          # Once commissioned, a morning with the switch off or the bucket gone is a fault, whatever else is set.
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$MODE" == check && ( "$BACKUP_ENABLED" != yes || -z "$B2_BUCKET_ID" ) ]]; then
+            echo 'Off-site backup is switched off or has no bucket. No copy is being made.'
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$BACKUP_ENABLED" != yes ]]; then
+            echo 'Off-site backup is switched off. No work done. The morning check reports it.'
+            exit 0
+          fi
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo 'Use main for off-site backups.'; exit 1; }
+          missing=()
+          [[ "$BACKUP_ENABLED" == yes ]] || missing+=(BACKUP_ENABLED)
+          keys=(B2_BUCKET_ID B2_VERIFIER_ID B2_VERIFIER_KEY)
+          if [[ "$MODE" == copy ]]; then keys+=(BACKUP_MACHINE_ID BACKUP_IMAGE_DIGEST FLY_API_TOKEN); fi
+          for key in "${keys[@]}"; do [[ -n "${!key}" ]] || missing+=("$key"); done
+          if (( ${#missing[@]} )); then echo "Check missing settings: ${missing[*]}"; exit 1; fi
+          echo 'ready=yes' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: steps.setup.outputs.ready == 'yes'
+        with:
+          persist-credentials: false
+          sparse-checkout: ops/backup
+      - name: Verify locked versions
+        if: steps.setup.outputs.ready == 'yes'
+        shell: bash
+        env:
+          B2_BUCKET_ID: ${{ vars.B2_BUCKET_ID }}
+          B2_VERIFIER_ID: ${{ vars.B2_VERIFIER_ID }}
+          B2_VERIFIER_KEY: ${{ secrets.B2_VERIFIER_KEY }}
+          BACKUP_MACHINE_ID: ${{ vars.BACKUP_MACHINE_ID }}
+          BACKUP_IMAGE_DIGEST: ${{ vars.BACKUP_IMAGE_DIGEST }}
+          FLY_API_TOKEN: ${{ env.MODE == 'copy' && secrets.FLY_API_TOKEN || '' }}
+        run: |
+          python3 -IB - <<'PY'
+          import datetime as dt
+          import http.client
+          import json
+          import os
+          import re
+          import sys
+          import time
+          sys.path.insert(0, "ops/backup")
+          from export import authorize, need, setting
+
+          DAY = 86400000
+          # Backblaze stamps an upload with its own clock. This runner's clock may lag it by a few minutes.
+          MARGIN = 5 * 60000
+          DAILY = "copies/daily/"
+          MONTHLY = "copies/monthly/"
+          ROOT = "/v1/apps/intevia-alpha-backup/machines"
+
+
+          def now():
+              return time.time_ns() // 1000000
+
+
+          def utc(ms):
+              return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc)
+
+
+          def versions(call, prefix):
+              # B2 returns the newest version of each name first, including hide markers.
+              cursor, rows, seen = {}, {}, set()
+              while True:
+                  page = call("b2_list_file_versions", prefix=prefix, maxFileCount=1000, **cursor)
+                  for row in page["files"]:
+                      name = row["fileName"]
+                      need(name.startswith(prefix), "B2 returned an unexpected prefix")
+                      # A number sent as text is read as a number, the retention date with the others.
+                      value = (row.get("fileRetention") or {}).get("value")
+                      for holder, field in ((row, "uploadTimestamp"), (row, "contentLength"), (value, "retainUntilTimestamp")):
+                          if isinstance(holder, dict) and isinstance(holder.get(field), str) and re.fullmatch("[0-9]{1,17}", holder[field]):
+                              holder[field] = int(holder[field])
+                      rows.setdefault(name, []).append(row)
+                  key = page["nextFileName"], page["nextFileId"]
+                  if key == (None, None):
+                      return rows
+                  need(all(key) and key not in seen and key[0].startswith(prefix), "Invalid B2 page cursor")
+                  seen.add(key)
+                  cursor = dict(startFileName=key[0], startFileId=key[1])
+
+
+          def valid_upload(row, instant, month=None):
+              stamp = row.get("uploadTimestamp")
+              size = row.get("contentLength")
+              lock = row.get("fileRetention") or {}
+              value = lock.get("value") or {}
+              end = value.get("retainUntilTimestamp")
+              name = row.get("fileName", "")
+              return (row.get("action") == "upload" and row.get("bucketId") == os.environ["B2_BUCKET_ID"]
+                      and re.fullmatch(r"copies/(daily|monthly)/[0-9]{4}-[0-9]{2}/[1-9][0-9]*-[1-9][0-9]*\.dump\.age", name)
+                      and re.fullmatch(r"[A-Za-z0-9_-]{1,512}", row.get("fileId") or "")
+                      and type(size) is int and size > 0 and type(stamp) is int and 0 < stamp <= instant + MARGIN
+                      and (not month or utc(stamp).strftime("%Y-%m") == month)
+                      and lock.get("isClientAuthorizedToRead") is True and value.get("mode") == "compliance"
+                      and type(end) is int and end >= stamp + 14 * DAY
+                      # A visible monthly copy still counts after its original lock expires.
+                      and (name.startswith(MONTHLY) or end > instant - MARGIN))
+
+
+          def monthly(rows, instant, month, daily=None):
+              # A monthly copy under half the size of the newest good daily copy is not this month's copy.
+              return max((v[0] for v in rows.values() if len(v) == 1 and valid_upload(v[0], instant, month)
+                          and (daily is None or v[0]["contentLength"] * 2 >= daily["contentLength"])),
+                         key=lambda r: r["uploadTimestamp"], default=None)
+
+
+          def accepted_from(days):
+              # The upload time of the daily copy a person accepted as smaller on purpose. None when no
+              # copy is named, or the named copy is no longer listed.
+              accepted = os.environ.get("ACCEPTED_SMALLER_COPY", "")
+              if not accepted:
+                  return None
+              need(re.fullmatch(r"copies/daily/[0-9]{4}-[0-9]{2}/[1-9][0-9]*-[1-9][0-9]*\.dump\.age", accepted),
+                   "ACCEPTED_SMALLER_COPY is not the name of a daily copy")
+              since = [r["uploadTimestamp"] for r in days.get(accepted, [])
+                       if r["action"] == "upload" and type(r.get("uploadTimestamp")) is int]
+              return min(since) if since else None
+
+
+          def say_accepted(days):
+              # Printed on every run while the line in the workflow file is filled.
+              accepted = os.environ.get("ACCEPTED_SMALLER_COPY", "")
+              if accepted:
+                  listed = accepted_from(days) is not None
+                  print("A smaller copy was accepted on purpose in the workflow file:", accepted + "." if listed else
+                        accepted + ". That copy is no longer listed, so the line changes nothing. Empty it.")
+
+
+          def whole(days, newest, months):
+              # Compare with every earlier copy still listed, not only the one before: two small copies in a
+              # row must not pass. This month's monthly copies count too, so a small daily copy cannot pass
+              # beside a full monthly one when no earlier daily copy is left.
+              earlier = [r for rows in list(days.values()) + list(months.values()) for r in rows
+                         if r["action"] == "upload" and r["fileId"] != newest["fileId"]
+                         and type(r.get("uploadTimestamp")) is int and r["uploadTimestamp"] <= newest["uploadTimestamp"]]
+              since = accepted_from(days)
+              if since is not None and since <= newest["uploadTimestamp"]:
+                  # Copies older than the accepted one no longer set the size to expect.
+                  earlier = [r for r in earlier if r["uploadTimestamp"] >= since]
+              return all(type(r.get("contentLength")) is int and newest["contentLength"] * 2 >= r["contentLength"]
+                         for r in earlier)
+
+
+          def not_collapsed(days, newest, months):
+              need(whole(days, newest, months), "Newest daily copy is under half the size of an earlier one")
+
+
+          def newest_good(days, months, instant):
+              # The newest daily copy that is listed once, validly locked and not under half of an earlier copy.
+              for row in sorted((v[0] for v in days.values() if len(v) == 1 and valid_upload(v[0], instant)),
+                                key=lambda r: r["uploadTimestamp"], reverse=True):
+                  if whole(days, row, months):
+                      return row
+              return None
+
+
+          def show(row):
+              expiry = row["fileRetention"]["value"]["retainUntilTimestamp"]
+              print(row["fileName"], row["contentLength"], row["fileId"], utc(expiry).isoformat())
+
+
+          def fly(path="", data=None):
+              conn = http.client.HTTPSConnection("api.machines.dev", timeout=30)
+              try:
+                  conn.request("GET" if data is None else "POST", ROOT + path,
+                               None if data is None else json.dumps(data).encode(),
+                               # Fly's token is the whole line: "FlyV1", one space, then the rest. All of it follows "Bearer".
+                               {"Authorization": "Bearer " + setting("FLY_API_TOKEN", r"FlyV1 \S+"),
+                                "Content-Type": "application/json"})
+                  result = conn.getresponse()
+                  need(200 <= result.status < 300, f"Fly Machines API HTTP {result.status}")
+                  raw = result.read()
+                  return json.loads(raw) if raw else {}
+              finally:
+                  conn.close()
+
+
+          def run_machine(inputs):
+              path = "/" + setting("BACKUP_MACHINE_ID", "[a-z0-9]+")
+              digest = setting("BACKUP_IMAGE_DIGEST", "sha256:[a-f0-9]{64}")
+              machines = fly()
+              need(len(machines) == 1 and machines[0]["id"] == path[1:], "Expected one configured backup Machine")
+
+              def inspect_machine():
+                  m = fly(path)
+                  c = m["config"]
+                  need(m["id"] == path[1:] and m["region"] == "lhr" and m["image_ref"]["digest"] == digest,
+                       "Check BACKUP_MACHINE_ID, London region and BACKUP_IMAGE_DIGEST")
+                  need(c["restart"]["policy"] == "no" and not c.get("auto_destroy") and not c.get("services")
+                       and not c.get("schedule"), "Check restart, auto-destroy, services and schedule")
+                  # The image is pinned. A changed start command, a mount or an added file would run it otherwise.
+                  init = c.get("init") or {}
+                  need(isinstance(init, dict) and not any(init.get(k) for k in ("exec", "entrypoint", "cmd"))
+                       and not c.get("mounts") and not c.get("files"),
+                       "Machine has a changed start command, a mount or an added file")
+                  return m
+
+              before = inspect_machine()
+              need(before["state"] in ("stopped", "created"), "Backup Machine is busy or suspended")
+              config = before["config"]
+              config["env"] = {**(config.get("env") or {}), **inputs}
+              config["image"] = "registry.fly.io/intevia-alpha-backup@" + digest
+              updated = fly(path, dict(config=config, current_version=before["instance_id"], skip_launch=True))
+              generation = updated["instance_id"]
+              def inspect_updated():
+                  m = inspect_machine()
+                  need(generation and m["instance_id"] == generation and
+                       inputs.items() <= m["config"]["env"].items(), "Machine version or run settings changed")
+                  return m
+
+              ready = inspect_updated()
+              need(ready["state"] in ("stopped", "created"), "Machine did not stay idle after update")
+              cutoff = max([0] + [e["timestamp"] for m in (before, ready) for e in m.get("events") or []])
+              start = now()
+              deadline = time.monotonic() + 22 * 60
+              fly(path + "/start", {})
+              while time.monotonic() < deadline:
+                  time.sleep(4)
+                  m = inspect_updated()
+                  need(m["state"] in ("created","starting","started","stopping","stopped"), "Unexpected Machine state")
+                  # Fly stamps its own events. Compare them only with Fly's earlier events, never with this runner's clock.
+                  fresh = [e for e in m.get("events") or [] if e["timestamp"] > cutoff]
+                  need(not any(e["type"] in ("stop","kill","oom","destroy","restart") for e in fresh),
+                       "Forced stop, restart or memory event")
+                  exits = [e for e in fresh if e["type"] == "exit"]
+                  if m["state"] != "stopped" or not exits:
+                      continue
+                  starts = [e for e in fresh if e["type"] == "start" and e.get("status") == "started"]
+                  need(len(starts) == len(exits) == 1 and starts[0]["timestamp"] <= exits[0]["timestamp"],
+                       "Ambiguous start or exit for this run")
+                  info = (exits[0].get("request") or {}).get("exit_event") or {}
+                  # Fly may send -1, zero or nothing for the signal of a clean exit. A positive whole
+                  # number is a signal that ended the program; anything else is not a reply to trust.
+                  signal = info.get("signal")
+                  need(not info.get("oom_killed") and not info.get("requested_stop") and
+                       (signal is None or (type(signal) is int and signal <= 0)) and
+                       type(info.get("exit_code")) is int and info["exit_code"] == 0,
+                       "Backup did not exit cleanly. Check Fly logs for the exporter refusal")
+                  return start
+              raise SystemExit("Timed out waiting for a fresh stopped Machine and exit")
+
+
+          def main():
+              call = authorize("VERIFIER", {"listFiles", "readFileRetentions"})
+              month = utc(now()).strftime("%Y-%m")
+              prefix = MONTHLY + month + "/"
+              months = versions(call, prefix)
+              if os.environ["MODE"] == "check":
+                  days = versions(call, DAILY)
+                  say_accepted(days)
+                  instant = now()
+                  # A new lifecycle hide for a 34-day-old name must never eclipse today's upload.
+                  uploads = [r for versions_for_name in days.values() for r in versions_for_name if r["action"] == "upload"]
+                  need(uploads, "No daily backup")
+                  newest = max(uploads, key=lambda r: r["uploadTimestamp"])
+                  need(days[newest["fileName"]][0] is newest, "Newest daily upload is hidden")
+                  need(len(days[newest["fileName"]]) == 1, "Duplicate daily version name")
+                  need(valid_upload(newest, instant), "Newest daily copy failed a check: wrong bucket, name or ID, empty, dated in the "
+                       "future, or without a readable Compliance lock of 14 days that is still running")
+                  need(instant - newest["uploadTimestamp"] <= 26 * 3600000 + MARGIN, "Newest daily upload older than 26 hours")
+                  not_collapsed(days, newest, months)
+                  good = monthly(months, instant, month, newest)
+                  need(good, "No visible monthly upload with 14 days of Compliance retention for this UTC month that is at "
+                       "least half the size of the newest daily copy. The next copy run makes one")
+                  need(good["fileId"] != newest["fileId"], "Daily and monthly IDs coincide")
+                  show(newest)
+                  show(good)
+                  return
+
+              need(os.environ["MODE"] == "copy", "Unknown operation")
+              run = setting("GITHUB_RUN_ID", "[1-9][0-9]*") + "-" + setting("GITHUB_RUN_ATTEMPT", "[1-9][0-9]*")
+              suffix = month + "/" + run + ".dump.age"
+              earlier = versions(call, DAILY)
+              say_accepted(earlier)
+              # A monthly copy made from a collapsed database does not count: this run makes a new one.
+              due = monthly(months, now(), month, newest_good(earlier, months, now())) is None
+              need(not versions(call, DAILY + suffix) and MONTHLY + suffix not in months, "Run name already used")
+              start = run_machine(dict(BACKUP_RUN=run, BACKUP_MONTH=month, BACKUP_MONTHLY=str(int(due))))
+              days = versions(call, DAILY + suffix)
+              months = versions(call, prefix)
+              instant = now()
+              need(utc(instant).strftime("%Y-%m") == month, "UTC month changed. Run again")
+              def matching(rows, name):
+                  entries = rows.get(name, [])
+                  need(len(entries) == 1 and valid_upload(entries[0], instant, month) and
+                       entries[0]["uploadTimestamp"] >= start - MARGIN, "Missing, duplicate, stale or invalid upload for " + name)
+                  return entries[0]
+
+              daily = matching(days, DAILY + suffix)
+              # The same size test as the morning check, at copy time, for scheduled and manual runs alike.
+              not_collapsed(versions(call, DAILY), daily, months)
+              if due:
+                  extra = matching(months, MONTHLY + suffix)
+                  need(extra["fileId"] != daily["fileId"] and extra["contentLength"] == daily["contentLength"]
+                       and re.fullmatch("[0-9a-f]{40}", daily.get("contentSha1") or "")
+                       and extra.get("contentSha1") == daily["contentSha1"], "Monthly version or ciphertext mismatch")
+              else:
+                  extra = monthly(months, instant, month, daily)
+                  need(extra, "This month's monthly copy is missing, invalid or under half the size of this copy. Run again to make one")
+                  need(extra["fileId"] != daily["fileId"], "Daily and monthly IDs coincide")
+              show(daily)
+              show(extra)
+
+
+          try:
+              main()
+          except Exception as exc:
+              raise SystemExit("Backup API, setting or evidence failure: " + type(exc).__name__) from None
+          PY
+  check:
+    if: github.event_name == 'schedule' && github.event.schedule == '32 9 * * *'
+    runs-on: ubuntu-24.04
+    environment: offsite-backup
+    timeout-minutes: 6
+    env:
+      MODE: check
+    steps: *backup_steps

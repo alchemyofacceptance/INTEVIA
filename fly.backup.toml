@@ -1,0 +1,23 @@
+app = "intevia-alpha-backup"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "ops/backup/Dockerfile"
+
+[env]
+  INTEVIA_FLY_STAGE = "production"
+  INTEVIA_DATABASE_ENGINE = "postgresql"
+  INTEVIA_POSTGRES_DB = "intevia"
+  INTEVIA_POSTGRES_USER = "intevia_backup"
+  INTEVIA_POSTGRES_PORT = "5432"
+  INTEVIA_POSTGRES_HOST = "direct.3x9jv028vzp06qp7.flympg.net"
+  INTEVIA_POSTGRES_SSLMODE = "verify-full"
+  INTEVIA_POSTGRES_SSLROOTCERT = "/etc/ssl/certs/ca-certificates.crt"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "1gb"
+
+[[restart]]
+  policy = "no"
