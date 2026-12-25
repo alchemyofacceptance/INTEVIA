@@ -1,0 +1,33 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}A seat on the Board | INTEVIA{% endblock %}
+{% block content %}
+{% record_breadcrumb "A seat on the Board" organisation.short_label|default:"Organisation" home %}
+<h1 class="record-heading page-title">A seat on the Board</h1>
+<p class="lede">{{ organisation.full_name }}</p>
+<article class="card" aria-labelledby="offer-heading"><h2 id="offer-heading">{{ by }} has offered you a seat</h2>
+  <dl class="record-facts">
+    <dt>Offered</dt><dd><time datetime="{{ offer.offered_at|date:'c' }}">{{ offer.offered_at|date:"j F Y" }}</time></dd>
+    {% if chosen %}<dt>How you were chosen</dt><dd>{{ chosen.by }} {% if chosen.url %}<a href="{{ chosen.url }}">{{ chosen.on|date:"j F Y" }}</a>{% else %}{{ chosen.on|date:"j F Y" }}{% endif %}.{% if chosen.why %} {{ chosen.why }}{% endif %}{% if chosen.until %} The place runs until the next members' meeting.{% endif %}</dd>{% endif %}
+    <dt>Your term</dt><dd>{{ term.text }}{% if not term.missing and not term.sentence %}.{% endif %}</dd>
+    <dt>The Board today</dt><dd>{{ headline }}</dd>
+  </dl>
+  <h3>What a trustee is here</h3>
+  {% for line in means %}<p>{{ line }}</p>{% endfor %}
+</article>
+{% if stands_no_more %}
+{% include "core/components/notice.html" with kind="warning" message=stands_no_more only %}
+{% if accepted %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=home variant="secondary" label="Back to the organisation" only %}</p>
+{% else %}<form class="discussion-actions" method="post">{% csrf_token %}<button class="button secondary" type="submit" name="answer" value="decline">Decline</button></form>{% endif %}
+{% elif accepted %}
+{% include "core/components/notice.html" with kind="success" message="You accepted this seat." effect="You are a trustee once the Organisation Coordinator confirms it." only %}
+<p class="discussion-actions link-row">{% include "core/components/button.html" with href=home variant="secondary" label="Back to the organisation" only %}</p>
+{% else %}
+<form class="discussion-actions" method="post">
+  {% csrf_token %}
+  <button class="button command primary" type="submit" name="answer" value="accept">Accept the seat</button>
+  <button class="button secondary" type="submit" name="answer" value="decline">Decline</button>
+</form>
+<p class="help">Accepting records your consent. It does not seat you: the Organisation Coordinator confirms it. Declining changes nothing else, and a seat can be offered to you again.</p>
+{% endif %}
+{% endblock %}

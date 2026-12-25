@@ -1,0 +1,78 @@
+{# On the Board's page: how full the Board is and, for the Organisation Coordinator, the offers of seats (direction 110). #}
+<section class="record-section" id="trustees" aria-labelledby="trustees-heading">
+  <h2 class="record-heading" id="trustees-heading">Trustees</h2>
+  {% if board.size_line %}{% include "core/components/notice.html" with kind="warning" message=board.size_line only %}{% endif %}
+  <div class="card">
+    <p>{{ board.headline }}</p>
+    {% for line in board.lines %}<p>{{ line }}</p>{% endfor %}
+    {% if board.by_vote %}<p>{{ board.by_vote }}</p>{% endif %}
+    {% for row in board.chosen %}<p><strong>{{ row.name }}</strong> · {{ row.by }} {% if row.url %}<a href="{{ row.url }}">{{ row.on|date:"j F Y" }}</a>{% else %}<time datetime="{{ row.on|date:'c' }}">{{ row.on|date:"j F Y" }}</time>{% endif %}.{% if row.why %} {{ row.why }}{% endif %}{% if row.until %} The place runs until the next members' meeting.{% endif %} Seated on the Organisation Coordinator's confirmation.</p>{% endfor %}
+    {% if board.press == "voting" %}<form method="post" action="{% url 'board_voting_on' board.org %}">{% csrf_token %}<input type="hidden" name="shown" value="{{ board.shown }}">
+      {% if board.counted %}<h3>How votes will be counted</h3>
+      {% for body in board.counted %}<p><strong>{{ body.body }}</strong>{% for line in body.lines %}<br>{{ line }}{% endfor %}</p>{% endfor %}{% endif %}
+      {% include "core/components/button.html" with type="submit" variant="primary" label="Switch voting on" only %}
+      <p class="help">{{ board.voting_all }} Then open the Board from this page.</p></form>
+    {% elif board.press == "open" %}<form method="post" action="{% url 'board_open' board.org %}">{% csrf_token %}
+      {% include "core/components/button.html" with type="submit" variant="primary" label="Open the Board" only %}</form>{% endif %}
+    {% if board.trustees %}<dl class="record-facts">
+      {% for row in board.trustees %}<dt>{{ row.name }}</dt>
+      <dd>{{ row.term.text }}{% if row.term.renewed %}<br><span class="meta">{{ row.term.renewed }}{% if row.term.chosen %} {{ row.term.chosen.by }} {% if row.term.chosen.url %}<a href="{{ row.term.chosen.url }}">{{ row.term.chosen.on|date:"j F Y" }}</a>{% else %}{{ row.term.chosen.on|date:"j F Y" }}{% endif %}.{% endif %}</span>{% elif row.term.changed %}<br><span class="meta">{{ row.term.changed }}</span>{% endif %}{% if row.leaves_on %}<br><strong>Leaves the Board after {{ row.leaves_on|date:"j F Y" }}.</strong>{% endif %}{% if row.url %} · <a href="{{ row.url }}">{% if row.term.missing %}Add the term's end{% else %}{{ row.change_label|default:"Change" }}{% endif %}</a>{% endif %}{% if row.renew_url %} · <a href="{{ row.renew_url }}">{{ row.renew_label|default:"Renew" }}</a>{% endif %}{% if row.end_url %} · <a href="{{ row.end_url }}">{{ row.end_label|default:"End this seat" }}</a>{% endif %}{% if row.notice_url and not row.end_url %} · <a href="{{ row.notice_url }}">Give notice to leave my seat</a>{% endif %}</dd>{% endfor %}
+    </dl>{% endif %}
+    {% if board.served %}<h3 id="served-before">Served before</h3>
+    <dl class="record-facts" aria-labelledby="served-before">
+      {% for row in board.served %}<dt>{{ row.name }}</dt>
+      <dd><time datetime="{{ row.since|date:'c' }}">{{ row.since|date:"j F Y" }}</time> to <time datetime="{{ row.until|date:'c' }}">{{ row.until|date:"j F Y" }}</time>{% if row.why %}<br><span class="meta">{% if row.url %}<a href="{{ row.url }}">{{ row.why }}</a>{% else %}{{ row.why }}{% endif %}</span>{% endif %}</dd>{% endfor %}
+    </dl>{% endif %}
+    {% if board.offers %}
+    <ul class="result-tests with-status" aria-labelledby="trustees-heading">
+      {% for row in board.offers %}
+      <li>{% if row.accepted_at %}<span class="answer consented">✓ Accepted</span>{% else %}<span class="answer answered">Waiting</span>{% endif %}
+        <div><p><strong>{{ row.name }}</strong> · offered a seat on <time datetime="{{ row.offered_at|date:'c' }}">{{ row.offered_at|date:"j F Y" }}</time>{% if row.accepted_at %}<br>Accepted on <time datetime="{{ row.accepted_at|date:'c' }}">{{ row.accepted_at|date:"j F Y" }}</time>.{% if not row.stuck %} Not a trustee until you confirm.{% endif %}{% elif not row.stuck %}<br>Not a trustee until they accept and you confirm.{% endif %}{% if row.stuck %}<br>This offer was made before the Board could vote, so nobody can be seated on it now. Withdraw it, and the seat can be filled again.{% endif %}<br>{{ row.term.text }}{% if not row.term.missing and not row.term.sentence %}.{% endif %}{% if row.chosen %}<br>{{ row.chosen.by }} {% if row.chosen.url %}<a href="{{ row.chosen.url }}">{{ row.chosen.on|date:"j F Y" }}</a>{% else %}{{ row.chosen.on|date:"j F Y" }}{% endif %}.{% if row.chosen.why %} {{ row.chosen.why }}{% endif %}{% if row.chosen.until %} The place runs until the next members' meeting.{% endif %}{% endif %}</p>
+        <form class="field-stack" method="post" action="{% url 'board_seat_confirm' board.org row.offer %}">{% csrf_token %}
+          <div class="button-row">{% if row.accepted_at and not row.stuck %}{% include "core/components/button.html" with type="submit" variant="primary" label="Seat this trustee" only %}{% endif %}
+          <button class="button command secondary" type="submit" name="press" value="withdraw">Withdraw this offer</button></div>
+          {% if row.used_vote %}<p class="help">The Board's vote is used once the offer is made. After you withdraw it, the seat needs a new vote.</p>{% endif %}</form></div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% for row in board.declined %}<p class="meta">{% if row.withdrawn %}The offer of a seat to {{ row.name }} was withdrawn on{% else %}{{ row.name }} declined a seat on{% endif %} <time datetime="{{ row.on|date:'c' }}">{{ row.on|date:"j F Y" }}</time>. It can be offered again.</p>{% endfor %}
+  </div>
+  {% for row in board.ready %}
+  <form class="discussion-form field-stack" method="post" action="{% url 'board_seat_offer_make' board.org %}">
+    {% csrf_token %}<input type="hidden" name="member" value="{{ row.member }}"><input type="hidden" name="decision" value="{{ row.result }}">
+    <h3>The Board chose {{ row.name }}</h3>
+    <p>The Board's vote carried on <a href="{{ row.url }}">{{ row.decided_at|date:"j F Y" }}</a>. {{ row.term }}</p>
+    <div class="field"><label><input type="checkbox" name="until_next_meeting" value="yes"> <span>Our constitution lets the trustees fill this place only until the next members' meeting</span></label></div>
+    <div class="discussion-actions"><button class="button command primary" type="submit">Offer the seat to {{ row.name }}</button></div>
+    <p class="help">{{ row.name }} is told on their home page, and is a trustee once they accept and you confirm.</p>
+  </form>
+  {% endfor %}
+  {% if board.coordinator and not board.full %}
+  <form class="discussion-form field-stack" method="post" action="{% url 'board_seat_offer_make' board.org %}">
+    {% csrf_token %}
+    <h3>{% if board.ask %}Choose the next trustee{% elif board.placing %}Place a trustee{% else %}Offer a seat{% endif %}</h3>
+    {% if board.placing %}<p>{{ board.placing }}</p>{% endif %}
+    {% if board.spoken %}<p>{{ board.spoken }}</p>{% endif %}
+    {% if board.people %}
+    <div class="field"><label><span>Member</span><select name="member" required>
+      {% for person in board.people %}<option value="{{ person.membership }}">{{ person.name }}</option>{% endfor %}</select></label>
+    <p class="help">{% if board.ask %}The Board votes on this person. Once the vote carries, you offer them the seat here.{% else %}The person is told on their home page. They are a trustee once they accept and you confirm.{% endif %}</p></div>
+    <div class="field"><label><span>When does their term end?</span><input type="date" name="term_ends_on" value="{{ board.term.value }}"></label>
+    <p class="help">{% if board.term %}{{ board.term.source }} Change it if it is wrong.{% else %}INTEVIA holds no term from your constitution, so give the date.{% endif %}</p>
+    <label class="button-row"><input type="checkbox" name="no_term" value="yes"> Our constitution sets no term</label></div>
+    {% if board.by_vote %}
+    <div class="field"><label><span>Where the members choose: the date of their meeting</span><input type="date" name="members_chose_on"></label>
+    <p class="help">Fill this in only where your constitution says the members choose the trustees. Then press "Offer a seat".</p></div>
+    {% else %}
+    <div class="field"><label><span>Chosen by your members on (optional)</span><input type="date" name="members_chose_on"></label>
+    <p class="help">Fill this in only where your constitution says the members choose the trustees. The page then says the members chose this person, and when.</p></div>
+    {% endif %}
+    <div class="discussion-actions">{% if board.ask %}<button class="button command primary" type="submit" name="start_vote" value="yes">{{ board.ask }}</button>
+      {% include "core/components/button.html" with type="submit" variant="secondary" label="Offer a seat" only %}{% else %}{% include "core/components/button.html" with type="submit" variant="primary" label="Offer a seat" only %}{% endif %}</div>
+    {% if board.ask %}<p class="help">"{{ board.ask }}" starts the Board's vote, with its words written: who, which seat and the term.</p>{% endif %}
+    {% else %}<p>Every member is already seated or offered a seat.</p>{% endif %}
+    <p class="help">Someone who has not joined yet joins first. <a href="{{ board.apply_url }}">Share your Apply link</a>, then accept their application.</p>
+  </form>
+  {% elif board.coordinator %}<p class="meta">Every seat is filled or offered.</p>{% endif %}
+</section>

@@ -1,0 +1,47 @@
+<div class="edu-grid">
+  <article class="card" aria-labelledby="copy-heading">
+    <h2 id="copy-heading">INTEVIA's copy</h2>
+    {% if article.left_out_note %}
+    <p class="meta">Left out of the constitution's words when the copy was approved</p>
+    <dl class="record-facts"><dt>The reason given</dt><dd>{{ article.left_out_note }}</dd></dl>
+    <p class="meta">The words that were left out</p>
+    <div class="office-clause">{{ article.words }}</div>
+    {% else %}
+    <p class="meta">In force now, as it was entered</p>
+    {% for row in rows %}
+    <p class="meta">{{ row.label|capfirst }}</p>
+    <div class="office-clause">{{ row.words }}</div>
+    <input type="hidden" name="wrong_{{ row.key }}" value="{% if row.wrong %}1{% endif %}">
+    {% if row.wrong %}
+    <div class="notice warning" role="status"><p>You have marked {{ row.label }} as copied wrongly.</p></div>
+    <div class="field"><label for="right-{{ row.key }}">The right words for {{ row.label }}, as your document has them</label>
+      <textarea id="right-{{ row.key }}" name="right_{{ row.key }}" rows="4">{{ row.right }}</textarea>
+      <p class="help">Type them exactly as the original says. The Board votes on every correction.</p></div>
+    <div class="discussion-actions"><button class="button secondary" name="mark" value="right:{{ row.key }}">This clause is right after all</button></div>
+    {% else %}
+    <div class="discussion-actions"><button class="button secondary" name="mark" value="wrong:{{ row.key }}">Copied wrongly</button></div>
+    {% endif %}
+    {% endfor %}
+    {% endif %}
+  </article>
+  <article class="card" aria-labelledby="original-heading">
+    <h2 id="original-heading">Your original document</h2>
+    <dl class="record-facts"><dt>File</dt><dd>{{ file_name }}</dd>
+    {% if article.page %}<dt>{{ name }} starts on</dt><dd>Page {{ article.page }}</dd>{% endif %}</dl>
+    <p>Open the original and read {{ name }} there yourself.</p>
+    <p>INTEVIA read these words from that file, and one person checked them.</p>
+    <p>Either could be wrong.</p>
+    <div class="discussion-actions"><a class="button secondary" href="{{ original_url }}">Open the original</a></div>
+    <p class="help">The file is downloaded to your device. INTEVIA does not show it inside a page.</p>
+  </article>
+</div>
+{% if article.left_out_note %}
+<fieldset><legend>Was it right to leave this out of the constitution's words?</legend>
+  <label class="button-row"><input type="radio" name="left_out_right" value="yes"{% if result.left_out_right == True %} checked{% endif %}> <span>Yes. It is not part of the rules.</span></label>
+  <label class="button-row"><input type="radio" name="left_out_right" value="no"{% if result.left_out_right == False %} checked{% endif %}> <span>No. It should be in the constitution's words.</span></label>
+</fieldset>
+<div class="field"><label for="left-out-reason">If no, say why in a few words</label>
+  <textarea id="left-out-reason" name="reason" rows="3">{{ result.reason }}</textarea>
+  <p class="help">The Board reads this in its closing vote. Putting the words back is a separate step.</p></div>
+{% endif %}
+<div class="field policy-declaration"><label><input type="checkbox" name="looked"{% if result.looked %} checked{% endif %}> <span>I have looked at the original document myself. {% if article.left_out_note %}What I have said above is what I found there.{% else %}Apart from what I have marked, INTEVIA's copy of {{ name }} says what the original says.{% endif %}</span></label></div>

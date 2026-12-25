@@ -1,0 +1,48 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Approve INTEVIA's copy | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% url "founding-constitution-list" journey.organism_uuid as list_url %}
+{% record_breadcrumb "Approve" "Home" home_url "Check your constitution" list_url %}
+<h1 class="record-heading page-title">Approve INTEVIA's copy</h1>
+<p class="meta">{% if copy.title %}{{ copy.title }} · {% endif %}read from {{ copy.file.name }}</p>
+{% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+{% if copy.could_not %}<aside class="notice" role="status">
+  {% for line in copy.could_not %}<p>{{ line }}</p>{% endfor %}
+</aside>{% endif %}
+<article class="card"><h2>What you checked</h2>
+  <p>{{ summary.clauses }} clause{{ summary.clauses|pluralize }}{% if summary.unchecked %}, {{ summary.unchecked }} still to check{% else %}, all checked{% endif %}.</p>
+  {% if summary.added %}<p>You added: clause{{ summary.added|pluralize }} {{ summary.added|join:", " }}.</p>{% endif %}
+  {% if summary.changed %}<p>You changed INTEVIA's copy of the words in: clause{{ summary.changed|pluralize }} {{ summary.changed|join:", " }}.</p>{% endif %}
+  <p>You confirmed {{ summary.confirmed }} thing{{ summary.confirmed|pluralize }} INTEVIA found. You entered {{ summary.entered }} yourself.</p>
+  {% if summary.left_out %}{% for number, note in summary.left_out %}<p>Left out: clause {{ number }}. Your note: {{ note }}</p>{% endfor %}{% else %}<p>No clause is left out.</p>{% endif %}
+</article>
+<article class="card"><h2>What happens when you approve</h2>
+  {% if not journey.late %}<p>Step 2 of Birthing is filled in from what you confirmed. You read it there and press Germinate yourself.</p>
+  <p>At Birth, INTEVIA's copy is recorded as your constitution, and your file is kept as the original.</p>
+  {% elif journey.next == "BORN" %}<p>INTEVIA's copy is recorded as your constitution now, and your file is kept as the original.</p>
+  <p>The answers you gave at step 2 stay as you gave them.</p>
+  {% else %}<p>At Birth, INTEVIA's copy is recorded as your constitution, and your file is kept as the original.</p>
+  <p>The answers you gave at step 2 stay as you gave them.</p>{% endif %}
+  <p>INTEVIA follows only the rules its forms hold. The rest is kept for your members to read.</p>
+</article>
+<form method="post" class="field-stack">
+  {% csrf_token %}
+  <input type="hidden" name="revision" value="{{ revision }}">
+  {% for fact in whole %}
+  <fieldset><legend>{{ fact.label }}</legend>
+    <p>INTEVIA found: <strong>{{ fact.found }}</strong></p>
+    <div class="field">
+      <label><input type="radio" name="fact-{{ fact.pk }}" value="yes"{% if fact.confirmed %} checked{% endif %}><span>Yes, that is what it says</span></label>
+      <label><input type="radio" name="fact-{{ fact.pk }}" value="no"{% if fact.confirmed is False %} checked{% endif %}><span>No, I will enter it myself</span></label>
+    </div>
+    <div class="field"><label for="entered-{{ fact.pk }}">What your document says, if INTEVIA has it wrong</label>
+      <input type="text" id="entered-{{ fact.pk }}" name="entered-{{ fact.pk }}" value="{{ fact.entered }}"></div>
+  </fieldset>
+  {% endfor %}
+  <div class="field policy-declaration"><label><input type="checkbox" name="checked" value="yes" required> <span>{{ statement }}</span></label></div>
+  <div class="button-row"><button class="button command primary" type="submit">Approve this copy</button>
+    <a class="button secondary" href="{{ list_url }}">Back to the list</a></div>
+</form>
+{% endblock %}

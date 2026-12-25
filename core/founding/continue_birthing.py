@@ -11,11 +11,15 @@ from django.views.decorators.http import require_http_methods
 
 from core import models
 from core.cache import personal_response
-from core.founding import birth, conceive, entry, germinate, governing_document, press, progress
+from src.intevia.services import library_policy
+from core.founding import (answers, birth, conceive, constitution_import, constitution_words, entry, germinate,
+                           governing_document, press, progress)
 
 log = logging.getLogger(__name__)
 _SALT = "founding.continue"
 
+
+STALE = "This page was open too long or in another session. Nothing has changed. Press Continue again."
 
 def _unavailable(request, cause):
     log.warning("Continue birthing refused. %s", cause)
@@ -56,7 +60,10 @@ def _open(request, org, organisation):
             if binding != [conceive._scope(request), str(org)] or type(key) is not str:
                 raise ValueError("another session")
         except (signing.BadSignature, ValueError, TypeError):
-            return _unavailable(request, "Confirmation missing, old or from another session.")
+            # The organisation is here and is this person's. The page is opened afresh with the other steps' words.
+            log.warning("Continue birthing refused. Confirmation missing, old or from another session.")
+            messages.warning(request, STALE)
+            return redirect("founding-continue", org=org)
         if journey["next"] == progress.FINISH_CONCEIVE:
             try:
                 conceive.germinating(request, organisation.organism_id, key)
@@ -98,9 +105,21 @@ def _open(request, org, organisation):
     if journey["next"] == progress.BORN:
         try:
             document_owed = governing_document.owed(request.user, organisation)
+            if not document_owed:
+                # Read, and on the record: what an earlier press could not confirm is now known.
+                governing_document.carry_unconfirmed(request, organisation, False)
         except Exception as exc:
             # Say nothing false: without the read, the page does not claim the document is recorded or missing.
             log.error("Continue birthing could not read the governing document. %s", type(exc).__name__)
+    # The constitution's copy: still to check and approve after Germinate, or approved and not recorded at Birth.
+    copy_waiting = journey["next"] in (progress.BIRTH, progress.BORN) and constitution_import.open_reading(
+        organisation) is not None
+    copy_owed = False
+    if journey["next"] == progress.BORN and not copy_waiting:
+        try:
+            copy_owed = constitution_words.owed(request.user, organisation)
+        except Exception as exc:
+            log.error("Continue birthing could not read the constitution's words. %s", type(exc).__name__)
     shown = {}
     if stranded:
         # An earlier press may have left "Choose Continue to finish it". This page offers no Continue, so that
@@ -108,6 +127,12 @@ def _open(request, org, organisation):
         shown["messages"] = [note for note in messages.get_messages(request) if "Choose Continue" not in note.message]
     return render(request, "core/founding/continue.html", {
         **shown,
+        "copy_waiting": copy_waiting and constitution_import.WAITING, "copy_owed": copy_owed,
+        "ask_agreed": document_owed and answers.unanswered(organisation),
+        "agreed_choices": list(library_policy.AGREED_BY.items()), "declaration": library_policy.OWN_DOCUMENT,
+        "copy_not_recorded": constitution_words.NOT_RECORDED, "copy_button": constitution_words.BUTTON,
         "journey": journey, "command": command, "document_owed": document_owed, "stopped_effect": stopped_effect,
         "stranded": stranded,
+        "document_unconfirmed": (document_owed and governing_document.carried_unconfirmed(request, organisation)
+                                 and governing_document.STILL_UNCONFIRMED),
         "document_not_recorded": governing_document.NOT_RECORDED, "document_button": governing_document.BUTTON})

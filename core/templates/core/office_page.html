@@ -20,9 +20,11 @@
   {% for term in record.tenure %}
     {% if term.state == "vacant" %}
       <p>Vacant</p>
+      {% if vacancy %}{% include "core/components/office_vacancy.html" with vacancy=vacancy only %}{% endif %}
     {% else %}
       <p>{% if term.state == "ongoing" %}Current term{% else %}Former term{% endif %}{% if term.holder_name %} · {{ term.holder_name }}{% endif %}</p>
-      <p class="meta">From <time datetime="{{ term.starts_at|date:'c' }}">{{ term.starts_at|date:"j F Y" }}</time>{% if term.ends_at %} · {% if term.state == "ongoing" %}Scheduled to finish{% else %}Ended{% endif %} <time datetime="{{ term.ends_at|date:'c' }}">{{ term.ends_at|date:"j F Y" }}</time>{% endif %}</p>
+      {% if term.state == "ongoing" and appointed_before %}<p>{{ appointed_before }}</p>{% endif %}
+      <p class="meta">{% if term.state == "ongoing" and appointed_before %}Recorded in INTEVIA on{% else %}From{% endif %} <time datetime="{{ term.starts_at|date:'c' }}">{{ term.starts_at|date:"j F Y" }}</time>{% if term.ends_at %} · {% if term.state == "ongoing" %}Scheduled to finish{% else %}Ended{% endif %} <time datetime="{{ term.ends_at|date:'c' }}">{{ term.ends_at|date:"j F Y" }}</time>{% endif %}</p>
     {% endif %}
   {% endfor %}
 </section>

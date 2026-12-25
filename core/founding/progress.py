@@ -107,8 +107,8 @@ def read(organisation, at=None):
 
 def _conceived_on_the_page(person):
     # The Conceive page's own founding leaves the founder a receipt whose reference begins "birth:".
-    # An operator's command leaves another ("alpha-trustee:", "dec-school:", "found_intevia:"), and its
-    # organisation owes these pages no step.
+    # An operator's command leaves another ("alpha-trustee:", "dec-school:"), and its organisation owes
+    # these pages no step. INTEVIA's own organisation is the one exception (_intevias_own).
     found = set()
     receipts = models.OrganismCommandReceipt.objects.filter(
         actor=person, action="FOUND_LIVING_ORGANISM", request_reference__startswith="birth:")
@@ -118,9 +118,16 @@ def _conceived_on_the_page(person):
     return found
 
 
+def _intevias_own(person):
+    # INTEVIA's own organisation is founded by an operator's command (found_intevia) and stands at step 1
+    # until its founder walks these pages, as every founder does (direction 164). Listed for its founder alone.
+    return {str(organism) for organism in models.LivingOrganism.objects.filter(
+        founder_identity=person, platform_root=True).values_list("organism_id", flat=True)}
+
+
 def unfinished(person, at=None):
     # For Home: every organisation this person conceived on the page that is not yet born, oldest first.
-    ours = _conceived_on_the_page(person)
+    ours = _conceived_on_the_page(person) | _intevias_own(person)
     if not ours:
         return []
     at = at or database_now()

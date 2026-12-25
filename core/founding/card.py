@@ -6,7 +6,8 @@ from django.db import transaction
 from django.urls import get_script_prefix, reverse
 
 from core import models
-from core.founding import answers, governing_document
+from core.founding import answers, constitution_import, constitution_words, governing_document
+from src.intevia.services import library_policy
 
 log = logging.getLogger(__name__)
 # "Replace link" belongs to the Apply link's own box. Its place on the card is kept under this name.
@@ -44,6 +45,11 @@ def read(request, org, name):
         with transaction.atomic():
             kept = answers.kept_for(person, organisation)
             document_owed = governing_document.owed(request.user, organisation)
+            if not document_owed:
+                # Read, and on the record: what an earlier press could not confirm is now known.
+                governing_document.carry_unconfirmed(request, organisation, False)
+            constitution_waiting = constitution_import.open_reading(organisation) is not None
+            constitution_owed = not constitution_waiting and constitution_words.owed(request.user, organisation)
             opened, intent = _apply_link(request, org)
             accepted = models.ApplicationDecision.objects.filter(
                 application__living_organism=organisation, outcome="ACCEPT").count()
@@ -60,15 +66,30 @@ def read(request, org, name):
         # The home page stands without the card. Driver errors can contain private parameters.
         log.error("Birthing card unavailable. %s", type(exc).__name__)
         return None
-    if not document_owed and opened and accepted and (board is None or board_open):
+    # An accepted application means applications were opened once. Closing them later does not undo the step,
+    # so the card does not come back (direction 139, box 3).
+    applications_done = bool(opened or accepted)
+    if (not document_owed and not constitution_waiting and not constitution_owed and applications_done and accepted
+            and (board is None or board_open)):
         return None
     return {
         "name": name, "org": org, "ticks": ["Conceived", "Germinated", "Birthed"],
         "document_owed": document_owed, "document_button": governing_document.BUTTON,
         "document_not_recorded": governing_document.NOT_RECORDED,
-        "applications_open": opened, "copy_intent": intent,
+        # The same note in the session that the Continue page reads, so Home agrees with Birth (direction 166).
+        "document_unconfirmed": (document_owed and governing_document.carried_unconfirmed(request, organisation)
+                                 and governing_document.STILL_UNCONFIRMED),
+        "ask_agreed": document_owed and answers.unanswered(organisation),
+        "agreed_choices": list(library_policy.AGREED_BY.items()), "declaration": library_policy.OWN_DOCUMENT,
+        "constitution_waiting": constitution_waiting and constitution_import.WAITING,
+        "constitution_check_url": reverse("founding-constitution-list", args=[org]),
+        "constitution_owed": constitution_owed, "constitution_button": constitution_words.BUTTON,
+        "constitution_not_recorded": constitution_words.NOT_RECORDED,
+        "applications_open": opened, "applications_done": applications_done, "copy_intent": intent,
         "settings_url": reverse("application_settings", args=[org]), "replace_link_url": _replace_link_url(org),
         "accepted": accepted,
         "accepted_words": "1 application accepted" if accepted == 1 else f"{accepted} applications accepted",
         "board": board is not None, "board_open": board_open, "seated": seated, "minimum": minimum,
+        "seated_enough": bool(minimum and seated is not None and seated >= minimum),
+        "board_url": reverse("circle_page", args=[org, board.circle_uuid]) + "#trustees" if board else None,
     }

@@ -1,0 +1,60 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Ending a seat | INTEVIA{% endblock %}
+{% block content %}
+{% with title=name|add:"'s seat" %}{% record_breadcrumb title organisation.short_label|default:"Organisation" back %}
+<h1 class="record-heading page-title">{{ title }}</h1>{% endwith %}
+<p class="lede">{% if holder and not coordinator %}Give notice to leave your seat on the Board{% else %}End this trustee's seat on the Board{% endif %}</p>
+{% if below %}{% include "core/components/notice.html" with kind="warning" message=below only %}{% endif %}
+<article class="card"><p>The seat ends on the last day you give. The record keeps who served, from when to when, and why the seat ended.</p>
+  <p>{% if offices %}These Board offices end with the seat: {{ offices|join:", " }}.{% else %}{{ name }} holds no Board office that ends with the seat.{% endif %}</p>
+  <p class="meta">If the last day is today, the seat ends now. A later day is counted to its end, in UTC. Nobody is removed without a person pressing.</p></article>
+<section class="record-section" aria-labelledby="end-notice">
+  <h2 class="record-heading" id="end-notice">Their own notice</h2>
+  {% if holder %}
+  <form class="discussion-form field-stack" method="post">
+    {% csrf_token %}<input type="hidden" name="reason" value="notice">
+    <div class="field"><label><span>Your last day as a trustee</span><input type="date" name="last_day" value="{{ today }}" min="{{ today }}" required></label>
+    <p class="help">Your notice is your own act, and INTEVIA records it under your name. Where your constitution says when a notice takes effect, that is followed.</p></div>
+    <div class="discussion-actions">{% include "core/components/button.html" with type="submit" variant="primary" label="Give my notice" only %}
+      {% include "core/components/button.html" with href=back variant="secondary" label="Cancel" only %}</div>
+  </form>
+  {% else %}<p>{{ name }} gives it themselves: on the Board's page, on their own line, "Give notice to leave my seat". INTEVIA cannot give it for them.</p>{% endif %}
+</section>
+{% if coordinator %}
+<section class="record-section" aria-labelledby="end-term">
+  <h2 class="record-heading" id="end-term">{% if term_over %}The term has ended{% else %}At the end of the term{% endif %}</h2>
+  <p>{{ term.text }}{% if not term.sentence %}.{% endif %}</p>
+  {% if term_over %}
+  <form class="discussion-form field-stack" method="post">
+    {% csrf_token %}<input type="hidden" name="reason" value="term">
+    <div class="field"><label><span>Their last day as a trustee</span><input type="date" name="last_day" value="{{ today }}" min="{{ today }}" required></label>
+    <p class="help">Today or later. INTEVIA does not end a seat on a day already past.</p></div>
+    <div class="discussion-actions">{% include "core/components/button.html" with href=renew_url variant="secondary" label="Renew the term" only %}
+      {% include "core/components/button.html" with type="submit" variant="danger" label="End this seat: the term has ended" only %}</div>
+  </form>
+  {% else %}<p class="meta">{% if term.missing %}Record the term's end first. {% endif %}You can end the seat for this reason from the day the recorded term ends.</p>{% endif %}
+</section>
+<section class="record-section" aria-labelledby="end-decision">
+  <h2 class="record-heading" id="end-decision">The Board's decision</h2>
+  {% if open_board and ready %}
+  <p>The Board's vote to end this seat carried on <a href="{{ ready.url }}">{{ ready.decided_at|date:"j F Y" }}</a>. Their last day is {{ ready.last_day|date:"j F Y" }}, or today if that day has passed.</p>
+  <form class="discussion-form field-stack" method="post">
+    {% csrf_token %}<input type="hidden" name="reason" value="decision"><input type="hidden" name="decision" value="{{ ready.result }}">
+    <div class="discussion-actions">{% include "core/components/button.html" with href=back variant="secondary" label="Cancel" only %}
+      {% include "core/components/button.html" with type="submit" variant="danger" label="End this seat: the Board decided" only %}</div>
+    <p class="help">This records what the Board decided. Only this vote can end this seat, and only once.</p>
+  </form>
+  {% elif open_board and ask %}
+  <form class="discussion-form field-stack" method="post">
+    {% csrf_token %}<input type="hidden" name="reason" value="decision">
+    <div class="field"><label><span>Their last day as a trustee</span><input type="date" name="last_day" value="{{ today }}" min="{{ today }}" required></label>
+    <p class="help">The trustees vote on ending this seat on this day. The vote's words are written for you: who, which seat and the last day.</p></div>
+    <div class="discussion-actions"><button class="button command primary" type="submit" name="start_vote" value="yes">{{ ask }}</button></div>
+  </form>
+  {% elif open_board %}<p class="meta">{{ size_line }}</p>
+  {% else %}<p class="meta">Your Board is not open, so it has carried no decision. Open the Board on its page first.</p>{% endif %}
+</section>
+<p class="discussion-actions link-row">{% include "core/components/button.html" with href=back variant="secondary" label="Back to the Board" only %}</p>
+{% endif %}
+{% endblock %}

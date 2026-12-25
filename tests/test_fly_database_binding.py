@@ -353,7 +353,7 @@ class DatabaseBindingTests(SimpleTestCase):
                 env.update(GITHUB_EVENT_NAME="workflow_dispatch", FLY_OPERATION=r.warning.PROMOTE, HG_ID="1",
                            GITHUB_TRIGGERING_ACTOR="example", EVERY_ROW="no", WARNING_SIGNING_KEY="fixture",
                            MPG_CLUSTER_ID=cluster, MPG_USERS_TOKEN="fixture", MPG_BACKUP_TOKEN="fixture")
-                slot = dict(target=target, cutoff=target+300)
+                slot = dict(target=target, cutoff=target+300, kind="migration")
                 (root/"admission.json").write_text(json.dumps(slot))
                 use(patch.object(r.windows, "admission", return_value=slot))
                 use(patch.object(r.windows, "actual"))
@@ -415,16 +415,19 @@ class DatabaseBindingTests(SimpleTestCase):
                 return dict(id=ident, type="full", status="completed", size_bytes=18,
                             started_at=start.isoformat(), finished_at=(start+timedelta(seconds=1)).isoformat())
 
-            rows = [backup("old", -60)] if prod else []
+            rows, reads = [backup("old", -60)] if prod else [], []
 
             def api(url, token, method="GET", data=None, statuses=(), *, dated=False):
                 if prod and url == r.API+"/postgres/"+cluster+"/backups":
                     self.assertEqual(token, "MPG_BACKUP_TOKEN")
                     if method == "POST":
                         self.assertEqual(data, {"type": "full"})
-                        rows.append(backup("new", 2))
+                        # It begins after the latest moment the list made on the shut site can have been made.
+                        rows.append(backup("new", 16))
                         return None, anchor
-                    return {"data": list(rows)}, anchor+timedelta(seconds=8)
+                    if rows[-1:] and rows[-1]["id"] == "new":
+                        reads.append(True)  # Each answer after the request is dated later than the one before.
+                    return {"data": list(rows)}, anchor+timedelta(seconds=40+len(reads) if reads else 8)
                 if not prod and token == "TEST_SNAPSHOT_TOKEN":
                     base = r.API+"/apps/intevia-test-db/"
                     if url == base+"machines":

@@ -1,0 +1,60 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Your Board's offices | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% record_breadcrumb "Your Board's offices" organisation.short_label home board_name board_url %}
+<h1 class="record-heading page-title">Your Board's offices</h1>
+<p class="lede">The Board elects each of these offices.</p>
+<section class="record-section" aria-labelledby="offices" id="offices-section">
+  <h2 class="record-heading" id="offices">Offices</h2>
+  {% if offices %}<ul class="circle-list board-office-list">
+    {% for office in offices %}<li><a href="{% url 'office_page' organisation.organism_uuid office.role %}"><span><strong>{{ office.label }}</strong>
+      <small>Created by clause {{ office.cited }} of your constitution · {{ office.who }} elects it</small></span><span aria-hidden="true">›</span></a>
+      {% if office.corrected %}<p class="board-office-holder link-row"><a href="{{ office.corrected.url }}">{{ office.corrected.line }}</a></p>{% endif %}
+      {% if office.step %}<p class="board-office-holder">{{ office.step.words }}</p>
+      {% if office.step.url %}<p class="link-row"><a class="button secondary" href="{{ office.step.url }}">{{ office.step.label }}</a></p>{% endif %}{% endif %}
+      {% if office.holder %}{% if office.holder.words %}<p class="board-office-holder">{{ office.holder.words }}</p>{% endif %}
+      {% if office.holder.url %}<p class="link-row"><a class="button secondary" href="{{ office.holder.url }}">{{ office.holder.label }}</a></p>{% endif %}{% endif %}</li>{% endfor %}
+  </ul>
+  {% if rules_url %}<p class="help">You can state the rules for all of these offices on one page. The Board then adopts them by one vote.</p>
+  <p class="link-row"><a class="button primary" href="{{ rules_url }}">State the election rules together</a></p>{% endif %}
+  {% else %}<p>Your Board has no offices yet.</p>{% endif %}
+</section>
+{% if found %}
+<section class="record-section" aria-labelledby="from-constitution">
+  <h2 class="record-heading" id="from-constitution">What your constitution says</h2>
+  {% if found_problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=found_problem only %}{% endif %}
+  {% for row in found %}<article class="card form-width office-provision"><p class="eyebrow">Clause {{ row.part }}</p><h3>{{ row.label }}</h3>
+    <p>{{ row.words }}</p>
+    {% if row.term %}<p>{{ row.term }}</p>{% endif %}
+    <details><summary>Show the words of clause {{ row.part }}</summary><p>{{ row.quote }}</p></details>
+    {% if can_tick and row.kind != "members" %}<div class="field policy-declaration"><label><input type="checkbox" form="found-offices" name="yes_{{ row.code }}" value="yes"{% if row.code in ticked %} checked{% endif %}> <span>Is this right? Yes, add the {{ row.label }}.</span></label></div>
+    {% if row.only_if %}<p class="help">{{ row.only_if }}</p>{% endif %}{% endif %}
+  </article>{% endfor %}
+  <form class="field-stack edu-stack" id="found-offices" method="post" action="{{ action }}">{% csrf_token %}
+  <input type="hidden" name="found_key" value="{{ found_key }}">
+  {% if can_tick %}<p class="help">Each office you add cites its clause. Its election rule comes next, and the Board adopts that rule by its own vote.</p>
+  <div class="button-row"><button class="button primary" name="do" value="found">Add the offices I ticked</button></div>
+  {% elif not can_add %}<p class="meta">Only an Organisation Coordinator can add an office.</p>{% endif %}
+  </form>
+  {% for label, where in mentioned %}<p class="meta">Clause {{ where }} speaks of a {{ label }}. INTEVIA found no clause that creates that office.</p>{% endfor %}
+  {% for line in cannot %}<p class="meta">{{ line }}</p>{% endfor %}
+</section>
+{% endif %}
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
+{% if no_document %}{% include "core/components/notice.html" with kind="info" form_width=True message=no_document only %}{% endif %}
+{% if form %}
+<section class="record-section" aria-labelledby="add-office">
+  <h2 class="record-heading" id="add-office">{% if found %}Add another office{% else %}Add an office{% endif %}</h2>
+  <form class="field-stack edu-stack" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+  {% for field in form %}{% if field.is_hidden %}{{ field }}{% else %}<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
+    {% if field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}
+    {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+    {{ field.errors }}
+  </div>{% endif %}{% endfor %}
+  <p class="help">After you add it, state its election rule. The Board then votes to record the rule.</p>
+  <div class="button-row"><button class="button primary">Add this office</button></div></form>
+</section>
+{% elif not can_add and not found %}<p class="meta">Only an Organisation Coordinator can add an office.</p>{% endif %}
+<div class="discussion-actions">{% include "core/components/button.html" with href=board_url variant="secondary" label="Back to the Board" only %}</div>
+{% endblock %}

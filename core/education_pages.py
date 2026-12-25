@@ -109,6 +109,10 @@ class Page:
             return address(self.org, "ownership")
         if self.task == "visibility":
             return self.url("visibility")
+        if self.task == "enrol":
+            return address(self.org, "join")
+        if self.q.get("release") and self.task in ("offer", "withdraw-offer", "appoint", "schedule", "class", "class-dates"):
+            return self.url("teaching", release=self.q["release"])
         if self.task in ("start", "rename", "order"):
             return address(self.org, "manage", circle=self.circle)
         if self.course and self.task != "delete":
@@ -140,7 +144,7 @@ class Page:
     def page(self, title, lead="", **values):
         if values.get("reapply") and title == "Compare versions":
             self.button("Compare versions", "#comparison")
-        if self.task != "guide":
+        if self.task not in ("guide", "join", "enrol"):
             section = self.context.get("section") or {"delete": "H8", "visibility": "H5", "ownership": "H6",
                 "transfer": "H6", "start": "H2", "options": "H2", "clear": "H1", "write": "H1",
                 "reseat": "H7"}.get(self.task)
@@ -181,7 +185,7 @@ class Page:
 def entry(request):
     if not request.user.is_authenticated:
         return render(request, "core/education.html", dict(title="Education",
-            lead="Sign in to see courses in your organisations.",
+            lead="Sign in to see your courses.",
             actions=[("Sign in", reverse("login") + "?next=" + reverse(HOME), "primary")], exit=reverse("shell")))
     choices = [dict(title=name, url=address(key)) for key, name in access.memberships(request.user)]
     if len(choices) == 1:
@@ -201,6 +205,8 @@ def screen(request, org=None, task="courses"):
     from core.education_lessons import LESSONS
     from core.education_collections import COLLECTIONS
     from core.education_contacts import CONTACTS
+    from core.education_classes import CLASSES
+    from core.education_enrolment import ENROLMENT
     page = None
     try:
         with transaction.atomic():
@@ -209,15 +215,15 @@ def screen(request, org=None, task="courses"):
             if not request.user.is_authenticated:
                 return refuse(request, 2)
             page = Page(request, org, task)
-            handler = (COURSES | LESSONS | COLLECTIONS | CONTACTS)[task]
+            handler = (COURSES | LESSONS | COLLECTIONS | CONTACTS | CLASSES | ENROLMENT)[task]
             if task in {"course", "release", "published", "ask", "ask-use", "edit", "delete", "versions",
-                        *LESSONS, *COLLECTIONS}:
+                        *LESSONS, *COLLECTIONS, *CLASSES}:
                 require(page.course)
             if task in {"rename", "order"}:
                 require(page.group)
             if task == "visibility":
                 require(page.circle and page.circle in page.circles)
-            if task not in ("guide", "contact", "choose", "reseat", "educator", "courses", "manage", "ownership", "transfer", "options", "questions", "question",
+            if task not in ("join", "enrol", "guide", "contact", "choose", "reseat", "educator", "courses", "manage", "ownership", "transfer", "options", "questions", "question",
                             "course", "release", "published", "ask", "usage", "ask-use", "visibility"):
                 if (not page.scope and page.data is not None and page.state.get("writer")
                         and page.course and page.latest and not page.working):

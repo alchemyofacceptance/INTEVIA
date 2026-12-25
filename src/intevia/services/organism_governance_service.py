@@ -392,9 +392,9 @@ def _active_governance_circle_seating_refusal(
 ) -> str:
     """Build the explanation referring to a previously active GOVERNANCE Circle.
 
-    The text says that LO-Coordinator appointment is available in this release
-    only while the GOVERNANCE Circle has never been active, and directs later
-    admission to the Circle's own GOVERNANCE route.
+    The text says that once the Board has opened a Coordinator can seat only a
+    person the Board or the members chose, as a standing offer records, and
+    directs the Coordinator to offer the seat first.
 
     Selected here when authority qualification denies a
     GOVERNANCE_CONSTITUTIONAL decision with SBG_SEAT_ROUTE_UNAVAILABLE.
@@ -409,10 +409,10 @@ def _active_governance_circle_seating_refusal(
     """
     message = (
         f"Nobody was seated{opening_end} Seat {seat_id} is filled by appointment by the LO "
-        "Coordinators, which this release can use only while the LO's GOVERNANCE Circle has never "
-        "been active, and this Circle has been active before. A Circle that has been active admits "
-        "new participants through its own GOVERNANCE route, which arrives with a later release. "
-        "The LO's Coordinators continue to govern until then."
+        "Coordinators. Once the Board has opened, a Coordinator can seat only a person the Board "
+        "chose by its own carried decision, or the members chose, as an offer of the seat records. "
+        "No such offer stands for this person and seat, or the Board is not open now. "
+        "Offer the seat from the Board's page first, choosing the Board's decision."
     )
     return f"{message} {tail}" if tail else message
 

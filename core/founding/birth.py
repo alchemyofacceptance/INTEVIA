@@ -11,11 +11,12 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
-from core import models
+from core import models, voting_rules
 from core.cache import personal_response
-from core.founding import answers, conceive, drafts, entry, governing_document, press, progress
+from core.founding import (answers, conceive, constitution_import, constitution_words, drafts, entry,
+                           governing_document, press, progress)
 from core.organism_contract import OrganismAction as Action
-from src.intevia.services import care_assistance
+from src.intevia.services import care_assistance, library_policy
 from src.intevia.services import organism_application_service as applications
 from src.intevia.services import organism_formation_service as formation
 from src.intevia.services.clock import database_now
@@ -28,6 +29,10 @@ QUESTION = "Why would you like to join?"
 PLANS = {"free": ("FREE", "Free"), "beta": ("COMPLIMENTARY_BETA", "Complimentary Beta")}
 PLAN = "Choose your plan."
 ACCEPT = "Tick the box to accept the plan's terms."
+# INTEVIA's own organisation opens ten Circles at once (root_circles.INVENTORY), and the plan chosen at Birth
+# is recorded for good.
+ROOT_PLAN = ("INTEVIA's own organisation opens ten Circles, more than the Free plan holds. "
+             "Choose Complimentary Beta. Nothing has changed.")
 NO_TERMS = "INTEVIA's plan terms are not published yet. Nothing has changed. Please try again later."
 TERMS_CHANGED = "The plan's terms have changed. Nothing has changed for your organisation. Read the new version and tick the box again."
 TERMS_CHANGED_LATE = ("The plan's terms changed before {name} could be born. It is not born. "
@@ -139,8 +144,28 @@ def _page(request, organisation, journey, choices, errors=(), status=200):
     return render(request, "core/founding/birth.html", {
         "journey": journey, "choices": choices, "errors": list(errors), "command": command, "terms": terms,
         "no_terms": NO_TERMS if terms is None else "", "check": check(organisation, request.intevia_identity),
-        "recorded": state,
+        "recorded": state, "voting": _voting(organisation),
+        # A copy of the constitution still open: it can be checked now, or after the organisation is born.
+        "copy_waiting": constitution_import.open_reading(organisation) is not None and constitution_import.WAITING,
+        # Answers kept before Germinate asked who agreed the document: the founder is asked here, once.
+        "ask_agreed": answers.unanswered(organisation),
+        "agreed_choices": list(library_policy.AGREED_BY.items()), "declaration": library_policy.OWN_DOCUMENT, "agreed": request.POST.get("agreed", ""),
     }, status=status)
+
+
+def _voting(organisation):
+    # How the organisation will vote, as the founder's answers about the constitution have it. Birth never waits on it.
+    try:
+        shown = voting_rules.for_organisation(organisation)
+        if constitution_import.open_reading(organisation) is not None:
+            shown["correct_url"] = reverse("founding-constitution-list", args=[organisation.organism_id])
+        elif constitution_import.approved(organisation) is not None:
+            # An approved copy cannot be edited, so no link is offered that leads nowhere (direction 212).
+            shown["correct_later"] = constitution_import.PUT_RIGHT_LATER
+        return shown
+    except Exception as exc:
+        log.error("Birth could not read how the organisation votes. %s", type(exc).__name__)
+        return None
 
 
 def _refused(request, organisation, journey, choices, cause, words, status=400):
@@ -282,6 +307,8 @@ def complete(request, organisation, key, chosen):
     try:
         if answers.kept(organisation) is not None:
             governing_document.record(request.user, request.intevia_identity, organisation)
+        # The founder's approved copy of the constitution, where there is one. Birth never waits on it.
+        constitution_words.record_quietly(request.user, request.intevia_identity, organisation)
         messages.success(request, f"{name} is born.")
     except Exception as exc:
         # Birth stands. The reply can be lost just after the document is adopted, so the record is read
@@ -292,7 +319,12 @@ def complete(request, organisation, key, chosen):
         except Exception as unread:
             log.error("Born; the governing document could not be read back. %s", type(unread).__name__)
             owed = None
-        if owed is None:
+        # Adopted and not read back is said as "could not confirm": the adoption answered yes, so "not recorded yet"
+        # would be untrue (direction 139, box 3).
+        unconfirmed = isinstance(exc, governing_document.DocumentRefused) and str(exc) == governing_document.UNCONFIRMED
+        if owed is None or (owed and unconfirmed):
+            # The next page reads the record again. It is told what this one knew, so the two agree (direction 155).
+            governing_document.carry_unconfirmed(request, organisation, True)
             messages.warning(request, BORN_DOCUMENT_UNREAD.format(name=name))
         elif owed:
             messages.warning(request, BORN_DOCUMENT_OWED.format(name=name))
@@ -335,11 +367,10 @@ def _open(request, org, organisation):
     if waiting:
         for step in waiting:
             log.warning("Birth refused. %s", step["cause"])
-        if request.method == "POST":
-            # Each step that is not met is named by its own sentence: an unconfirmed address is not a missing set-up.
-            for step in waiting:
-                messages.error(request, f'{step["message"]} {NOTHING_CHANGED}')
-        return render(request, "core/founding/before_you_start.html", {"steps": waiting}, status=403)
+        # Each step that is not met is named once, by its own card on the page. A press is also told, once and
+        # in red, that nothing changed (direction 139, box 4).
+        return render(request, "core/founding/before_you_start.html", {
+            "steps": waiting, "error": NOTHING_CHANGED if request.method == "POST" else None}, status=403)
     if request.method != "POST":
         # Choices held from an earlier form are shown again. The agreement is never carried over.
         return _page(request, organisation, journey, _choices({}, held(request, organisation)))
@@ -351,6 +382,11 @@ def _open(request, org, organisation):
             raise ValueError("another session")
     except (signing.BadSignature, ValueError, TypeError):
         return _refused(request, organisation, journey, choices, "Confirmation missing, old or from another session.", STALE)
+    try:
+        # The founder's choices about the voting rules are kept as they were pressed, whatever Birth then does.
+        voting_rules.keep(organisation, request.intevia_identity, request.POST)
+    except Exception as exc:
+        log.error("Birth could not keep the choice of voting rules. %s", type(exc).__name__)
     terms = terms_in_force()
     if terms is None:
         log.error("Birth refused. No plan terms are recorded.")
@@ -365,8 +401,16 @@ def _open(request, org, organisation):
                         "Plan terms changed after the page was shown.", TERMS_CHANGED, 409)
     if not choices["plan"]:
         return _refused(request, organisation, journey, choices, "No plan chosen.", PLAN)
+    if organisation.platform_root and choices["plan"] != "beta":
+        return _refused(request, organisation, journey, dict(choices, plan=""),
+                        "INTEVIA's own organisation needs the Complimentary Beta plan.", ROOT_PLAN)
     if not choices["accept"]:
         return _refused(request, organisation, journey, choices, "Plan terms not accepted.", ACCEPT)
+    if answers.unanswered(organisation):
+        try:
+            answers.say_who_agreed(request.intevia_identity, organisation, request.POST.get("agreed", ""))
+        except answers.AnswersRefused as exc:
+            return _refused(request, organisation, journey, choices, "Who agreed it unanswered.", str(exc))
     chosen = {"applications": choices["applications"], "directory": choices["directory"], "care": choices["care"],
               "plan": choices["plan"], "offering": PLANS[choices["plan"]][0], "policy_version": version,
               "policy_digest": digest}

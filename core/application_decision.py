@@ -57,8 +57,8 @@ def _receipt(request, org, case, outcome, source):
                            kind="success" if accepted else "warning", status=200)
 
 
-def _stale(request, org):
-    return actions.message(request, "Application to join", office.parents(org, "Organisation"),
+def _stale(request, org, name="Organisation"):
+    return actions.message(request, "Application to join", office.parents(org, name),
                            "This application is no longer waiting for your decision.",
                            "Back to applications", office.queue_url(org))
 
@@ -76,12 +76,12 @@ def _decide(request, org, case, outcome):
         try:
             row = review.live(source, org, person, case)
         except reads.S015ApplicationNotFound:
-            return _receipt(request, org, case, outcome, source) or _stale(request, org)
+            return _receipt(request, org, case, outcome, source) or _stale(request, org, review.known(org))
         if row.status != "CLAIMED" or not row.held_by_me or not row.due_at:
-            return _stale(request, org)
+            return _stale(request, org, review.known(org))
         pin = _pin(org, case)
         if not pin:
-            return _stale(request, org)
+            return _stale(request, org, review.known(org))
         name = office.org_name(org)
         source._coordinator_settings(org, person)
     except reads.S015ApplicationRefused:
@@ -121,7 +121,7 @@ def _decide(request, org, case, outcome):
         if refused:
             current = review.live(source, org, person, case)
             if current.status != "CLAIMED" or not current.held_by_me or _pin(org, case) != pin:
-                return _stale(request, org)
+                return _stale(request, org, name)
             text = ("We could not accept this application. The applicant could not be admitted. " if accepted else
                     "We could not decline this application. We could not confirm your authority. ")
             return actions.message(request, "Application to join", parents, text +
@@ -129,12 +129,12 @@ def _decide(request, org, case, outcome):
                                    "If this continues, ask another Organisation Coordinator for help.",
                                    "Check application", review.case_url(org, case))
     except reads.S015ApplicationNotFound:
-        return _stale(request, org)
+        return _stale(request, org, name)
     except reads.S015ApplicationRefused:
         return office.denied(request)
     except (DatabaseError, InterfaceError) as exc:
         actions.log.warning("Decision evidence unavailable. %s", type(exc).__name__)
-    return review.uncertain(request, org, verb)
+    return review.uncertain(request, org, verb, name)
 
 
 @personal_response

@@ -10,6 +10,7 @@
 {% endwith %}
 <p><strong>Step 3 of 3: Birth.</strong> Choose how people join and what help you want. Then check it and birth it.</p>
 {% if no_terms %}{% include 'core/components/notice.html' with kind='refusal' message=no_terms only %}{% endif %}
+{% if copy_waiting %}{% url 'founding-constitution-list' journey.organism_uuid as check_url %}{% include 'core/components/notice.html' with message=copy_waiting effect="You can check it now, or after your organisation is born." next_url=check_url next_label='Check and approve it' only %}{% endif %}
 {% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
 <form method="post" action="{% url 'founding-birth' journey.organism_uuid %}" novalidate>
   {% csrf_token %}
@@ -31,6 +32,7 @@
     {% else %}
       <fieldset>
         <legend>CARE assistance</legend>
+        <p class="help">CARE can draw attention to a rule or a gap in a proposal. People decide what to do.</p>
         <div class="field">
           <label><input type="radio" name="care" value="on"{% if choices.care %} checked{% endif %}><span>On</span></label>
           <label><input type="radio" name="care" value="off"{% if not choices.care %} checked{% endif %}><span>Off</span></label>
@@ -64,12 +66,20 @@
       {% if check.vision %}<dt>Vision</dt><dd>{{ check.vision|linebreaksbr }}</dd>{% endif %}
       {% for label, value in check.rows %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
     </dl>
+    <h2>How your organisation votes</h2>
+    {% if voting.from_constitution or voting.gaps %}<p>Read from your constitution, as you confirmed it. Check each line against your document.</p>
+    {% else %}<p>INTEVIA found no voting rule in what you confirmed, so its usual rules are shown.</p>{% endif %}
+    {% include 'core/voting_rules_lines.html' with voting=voting only %}
+    {% include 'core/voting_rules_choose.html' with voting=voting only %}
+    <p class="help">These are recorded when you switch voting on. {% if voting.correct_url %}<a href="{{ voting.correct_url }}">Correct what INTEVIA read</a>{% endif %}</p>
+    {% if voting.correct_later %}<p class="help">{{ voting.correct_later }}</p>{% endif %}
     <p class="help">Once {{ journey.name }} is born, Organisation settings lets you change CARE assistance, whether you accept applications, and whether {{ journey.name }} is displayed in the directory.</p>
+    {% if ask_agreed %}{% include 'core/founding/who_agreed.html' with agreed_choices=agreed_choices declaration=declaration agreed=agreed only %}{% endif %}
     <div class="button-row">
       {% if terms %}<button class="button command primary" type="submit">Birth this organisation</button>{% endif %}
       {% include 'core/components/button.html' with href=back_url variant='secondary' label='Go back' only %}
     </div>
   </div>
 </form>
-<p class="help">You can leave after any step. Home will show Continue birthing {{ journey.name }}.</p>
+<p class="help">You can leave before you press Birth this organisation. Home will show Continue birthing {{ journey.name }}.</p>
 {% endblock %}

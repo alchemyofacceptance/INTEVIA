@@ -1,0 +1,40 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}A trustee's term | INTEVIA{% endblock %}
+{% block content %}
+{% with title=name|add:"'s term" %}{% record_breadcrumb title organisation.short_label|default:"Organisation" back %}
+<h1 class="record-heading page-title">{{ title }}</h1>{% endwith %}
+<p class="lede">{% if renewing %}Renew this trustee's term{% else %}When this trustee's term ends{% endif %}</p>
+<article class="card"><dl class="record-facts"><dt>On the record now</dt><dd>{{ now.text }}{% if now.changed %}<br><span class="meta">{{ now.changed }}</span>{% endif %}</dd></dl>
+  <p class="meta">INTEVIA reminds you from 90 days before the term ends. It removes nobody: on the day it says the term has ended.</p></article>
+{% if term_by_vote %}{% include "core/components/notice.html" with kind="info" message=term_by_vote only %}{% endif %}
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+{% if by_vote and ready %}
+<form class="discussion-form field-stack" method="post">
+  {% csrf_token %}<input type="hidden" name="shown" value="{{ shown }}">{% if renewing %}<input type="hidden" name="renew" value="yes">{% endif %}<input type="hidden" name="decision" value="{{ ready.result }}">
+  <p>The Board's vote to {% if renewing %}renew this term{% else %}change this date{% endif %} carried on <a href="{{ ready.url }}">{{ ready.decided_at|date:"j F Y" }}</a>. {{ ready.term }}</p>
+  <div class="discussion-actions">{% if renewing %}{% include "core/components/button.html" with type="submit" variant="primary" label="Renew the term: the Board decided" only %}{% else %}{% include "core/components/button.html" with type="submit" variant="primary" label="Change the date: the Board decided" only %}{% endif %}
+    {% include "core/components/button.html" with href=back variant="secondary" label="Cancel" only %}</div>
+  <p class="help">This records what the Board decided. Only this vote can {% if renewing %}renew this term{% else %}change this date{% endif %}, and only once.</p>
+</form>
+{% else %}
+{% if by_vote and not ask and size_line %}{% include "core/components/notice.html" with kind="warning" message=size_line only %}{% endif %}
+{% if term_by_vote and not ask %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=back variant="secondary" label="Back to the Board" only %}</p>
+{% else %}
+<form class="discussion-form field-stack" method="post">
+  {% csrf_token %}<input type="hidden" name="shown" value="{{ shown }}">{% if renewing %}<input type="hidden" name="renew" value="yes">{% endif %}
+  <div class="field"><label><span>{% if renewing %}When does the new term end?{% elif term_by_vote %}When should their term end?{% else %}When does their term end?{% endif %}</span><input type="date" name="term_ends_on" value="{% if now.missing %}{{ suggested.value }}{% endif %}"{% if earliest %} min="{{ earliest }}"{% endif %}></label>
+  {% if suggested and now.missing %}<p class="help">{{ suggested.source }} Count it from the day they took the seat if that was earlier.</p>{% endif %}
+  {% if earliest %}<p class="help">Give today or a later day. Once a date is recorded, only a vote of the Board changes it.</p>{% endif %}
+  <label class="button-row"><input type="checkbox" name="no_term" value="yes"> Our constitution sets no term</label></div>
+  {% if renewing %}<div class="field"><label><span>{% if by_vote %}Where the members choose: the date of their meeting{% else %}Chosen again by your members on (optional){% endif %}</span><input type="date" name="members_chose_on"></label></div>{% endif %}
+  <div class="discussion-actions">
+    {% if renewing and ask %}<button class="button command primary" type="submit" name="ask_board" value="yes">{{ ask }}</button>
+    {% include "core/components/button.html" with type="submit" variant="secondary" label="Renew the term" only %}{% elif renewing %}{% include "core/components/button.html" with type="submit" variant="primary" label="Renew the term" only %}{% elif ask %}<button class="button command primary" type="submit" name="ask_board" value="yes">{{ ask }}</button>{% else %}{% include "core/components/button.html" with type="submit" variant="primary" label="Record the term's end" only %}{% endif %}
+    {% include "core/components/button.html" with href=back variant="secondary" label="Cancel" only %}
+  </div>
+  <p class="help">{% if renewing and ask %}"{{ ask }}" starts the Board's vote on this term, with its words written. "Renew the term" is for the members' choice, with its date. {% elif term_by_vote %}This starts the Board's vote, with its words written: who, the date now and the date you give. {% endif %}A change keeps the earlier date, and shows who changed it and when.</p>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

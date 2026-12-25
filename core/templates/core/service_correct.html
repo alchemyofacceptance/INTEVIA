@@ -1,0 +1,33 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Correct {{ name }} | INTEVIA{% endblock %}
+{% block content %}
+{% with up=crumbs|last %}{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=up.0 parent_url=up.1 current="Correct" only %}{% endwith %}
+<h1 class="record-heading page-title">Correct this Service Project</h1>
+<p>Put right anything that was entered wrongly.</p>
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+<form class="field-stack" method="post" action="{{ action }}" novalidate>{% csrf_token %}<input type="hidden" name="leader_was" value="{{ leader_was }}">
+  {% for field in form %}<div class="field">
+    {{ field.label_tag }}{{ field }}
+    {% if field.help_text %}<p class="help">{{ field.help_text }}</p>{% endif %}{{ field.errors }}
+  </div>{% endfor %}
+  {% if activities %}<h2 class="record-heading">Activities nobody has completed</h2>
+  {% for one, title in activities %}<div class="field"><label for="title-{{ one.pk }}">Activity {{ one.position }}</label>
+    <input id="title-{{ one.pk }}" name="title_{{ one.pk }}" maxlength="300" value="{{ title }}"></div>
+  {% endfor %}
+  <p class="help">A completed activity keeps the name it was completed under.</p>{% endif %}
+  <div class="button-row">
+    <button class="button primary command">Save the corrections</button>
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the project' only %}
+  </div>
+</form>
+<section class="record-section" aria-labelledby="end-heading">
+  <h2 class="record-heading" id="end-heading">{% if taken %}Stop this Service Project{% else %}Remove this Service Project{% endif %}</h2>
+  {% if taken %}<p>Someone has taken an activity, so work was done under this project.</p>
+  <p>It can be stopped.</p>
+  <p>It then stays in the list as Stopped, with your name and your reason.</p>
+  {% else %}<p>Nobody has taken any of its activities, so it can be removed.</p>{% endif %}
+  <p>You are asked once more before anything happens.</p>
+  <div class="button-row"><a class="button danger" href="{{ remove_url }}">{% if taken %}Stop this Service Project{% else %}Remove this Service Project{% endif %}</a></div>
+</section>
+{% endblock %}

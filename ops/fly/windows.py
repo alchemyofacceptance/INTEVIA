@@ -16,6 +16,29 @@ WRONG = PREFIX + "This commit is not the one approved for today's slot." + SAFE
 SETTING = "Check the reviewed backup setting and measured closure bounds."
 CLOCK = "The backup evidence arrived late or the provider clock is uncertain."
 PHASES = ("close", "copies", "login", "forward", "cleanup", "check", "live")
+# The longest a migration may take from sending the login to seeing its end: 120 seconds to receive
+# the login, 95 to check it, 1,260 to migrate (the receiver's three limits, intevia/fly_migrate.py)
+# and 25 to look for the end. The runner waits this long and no longer (FORWARD_SECONDS in
+# ops/fly/release.py). An approved window for a migration must give "forward" at least this.
+FORWARD = 1500
+# A release with no migration runs none. It still sends the login and waits for the end: 120 seconds to
+# receive, 95 to check, 95 to read the plan across every app and find it empty (PLAN_SECONDS in
+# intevia/fly_migrate.py; its time is loading the application, as the check's is) and 25 to look for the
+# end. The runner waits this long and no longer for such a release.
+CODE_FORWARD = 335
+# Closing down after a release that went well, read to the ends of both actions in ops/fly/release.py.
+# Removing the release Machine: one list and one delete (15 seconds each), then up to ten looks two seconds
+# apart (170). Retiring the login: three tries, each a delete and a list (40 seconds each) and a pause of 3
+# (249). Together 449. Each figure is the whole of its call, first byte to last: CALL_SECONDS for a call
+# to Fly, and the command's own limit in cli. A release that failed keeps the site shut for a person, and
+# is not held here.
+CLEANUP = 450
+# What an approved window must give, by the kind of release. The check is in calculate, at admission.
+LIMITS = {"migration": {"forward": FORWARD, "cleanup": CLEANUP}, "code": {"forward": CODE_FORWARD, "cleanup": CLEANUP}}
+LIMIT_WORDS = {"migration": ("a migration", {"forward": "to send the login, check it, migrate and see the end",
+                                             "cleanup": "to remove the release Machine and retire its login"}),
+               "code": ("a release without a migration", {"forward": "to send the login, check it and see the end",
+                                                          "cleanup": "to remove the release Machine and retire its login"})}
 SHA = r"[0-9a-f]{40}"
 
 
@@ -142,6 +165,13 @@ def calculate(env, now, t, announced_cutoff, kind, preparing, log):
     start, end = slot
     cutoff = min(t + 300, end - d)
     require(t + d < end, refusal("room", t, t, end, cutoff))
+    # Room to finish. Every later check of the time left counts the approved phases, so the phases
+    # must hold the release's own limits. Said here, before anything closes.
+    for phase, needed in LIMITS[kind].items():
+        require(phases[phase] >= needed,
+                PREFIX + f"The approved window is too short for {LIMIT_WORDS[kind][0]}. It gives {phases[phase]} "
+                f"seconds {LIMIT_WORDS[kind][1][phase]}. The release needs {needed} seconds." + SAFE
+                + " Approve a longer window and start again.")
     require(cutoff + d <= w["expires"])
     require(whole(w["reserve"]) and w["dispatch_ms"] < (cutoff - t) * 1000,
             "The measured dispatch margin cannot fit before the cutoff.")

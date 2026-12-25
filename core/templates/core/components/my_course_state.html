@@ -1,0 +1,10 @@
+{% comment %}What the learner may know about one of their own takings: its state and its day, never who decided or why.{% endcomment %}
+{% if card.status == 'Live' %}
+<aside class="notice info" role="status"><h2>Live</h2><p>You are taking this Course.</p></aside>
+{% elif card.status == 'Withdrawn' %}
+<aside class="notice info" role="status"><h2>Withdrawn</h2><p>You withdrew from this Course.</p><p>You can review your own record.</p></aside>
+{% else %}
+<aside class="notice info" role="status"><h2>Ended</h2><p>This enrolment has ended.</p><p>You can review your own record.</p></aside>
+{% endif %}
+<p>{% if card.organisation %}{{ card.organisation }}{% endif %}{% if card.detail %} · {{ card.detail }}{% endif %}</p>
+{% if card.day %}<p>{{ card.when }} {{ card.day|date:"j F Y" }} (UTC)</p>{% else %}<p>The dates for this enrolment are unknown.</p>{% endif %}

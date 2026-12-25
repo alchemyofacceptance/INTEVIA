@@ -64,7 +64,7 @@ class PostBylinePageTests(TransactionTestCase):
 
 
     def test_pb1_06_a_severed_author_is_no_longer_named(self):
-        """Capture AM1. Once an author's identity link is severed their posts say "Member"; other authors keep their names."""
+        """Capture AM1, direction 139. A severed author's posts say "Former member"; other authors keep their names."""
         owner, board, founder, coordinator, trustee = seated_board()
         support = post_support.DiscussionPostTests()
         hers, his = support.board(owner, coordinator, board), support.board(owner, trustee, board)
@@ -86,7 +86,7 @@ class PostBylinePageTests(TransactionTestCase):
             cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [trustee.pk])
             cursor.execute("SELECT EXISTS (SELECT FROM public.core_identityresolutionsevered WHERE identity_id=%s)", [trustee.pk])
             self.assertTrue(cursor.fetchone()[0], "The database must witness the severance before the final read.")
-        self.assertEqual(authors(), [coordinator.display_name, "Member"],
+        self.assertEqual(authors(), [coordinator.display_name, "Former member"],
                          "A severed author's posts must stop showing the name; another author's name must stay.")
 
 

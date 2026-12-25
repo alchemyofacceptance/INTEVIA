@@ -339,6 +339,51 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0179_root_founding_by_an_existing_account"] =
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0177_apply_link_replacement"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0180_root_founding_with_no_successor_named"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0179_root_founding_by_an_existing_account"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0184_election_term_notice_and_citation"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0180_root_founding_with_no_successor_named"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0186_constitution_templates"] = {
+    **MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0184_election_term_notice_and_citation"], "core_constitutiontemplate": 1,
+}
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0187_constitution_import"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0186_constitution_templates"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0188_own_document_origin"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0187_constitution_import"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0190_board_seat_offer"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0188_own_document_origin"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0191_first_law_by_one_vote"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0190_board_seat_offer"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0193_election_second_and_nomination_days"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0191_first_law_by_one_vote"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0194_board_smallest_size"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0193_election_second_and_nomination_days"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0195_office_holder_record"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0194_board_smallest_size"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0196_service_projects"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0195_office_holder_record"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0199_one_vote_one_change"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0196_service_projects"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0200_board_smallest_at_every_decision"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0199_one_vote_one_change"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0203_agreed_resolution"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0200_board_smallest_at_every_decision"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0204_service_project_correct_and_stop"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0203_agreed_resolution"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0205_intevias_own_circles_can_open"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0204_service_project_correct_and_stop"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0206_voting_rule_choice"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0204_service_project_correct_and_stop"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0207_board_corrects_its_own_copied_number"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0206_voting_rule_choice"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0219_quorum_number_or_share"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0207_board_corrects_its_own_copied_number"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0220_voting_rule_choice_rounding"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0219_quorum_number_or_share"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0234_voting_rule_check"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0220_voting_rule_choice_rounding"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0240_what_the_board_was_asked_to_confirm"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0234_voting_rule_check"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0241_own_quorum_and_withdrawn_offer"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0240_what_the_board_was_asked_to_confirm"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -461,6 +506,28 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0160_education_sessions": 890,  # 16 history guards and 13 input, completeness and erasure checks.
                           "0161_circle_course_visibility": 890,  # Functions, two CHECK constraints and a partial unique index. No new triggers.
                           "0162_education_questions": 891,
+                          "0241_own_quorum_and_withdrawn_offer": 930,  # One column of plain data and two function edits, no trigger DDL.
+                          "0240_what_the_board_was_asked_to_confirm": 930,  # 0240 adds one ordinary table; no trigger or seed row
+                          "0234_voting_rule_check": 930,  # One empty table of plain data and two CHECK constraints, no trigger DDL.
+                          "0220_voting_rule_choice_rounding": 930,  # One column of plain data and one CHECK constraint, no trigger DDL.
+                          "0219_quorum_number_or_share": 930,  # Two function edits, no trigger DDL.
+                          "0207_board_corrects_its_own_copied_number": 930,  # One table of plain data, one new function and three function edits, no trigger DDL.
+                          "0206_voting_rule_choice": 930,  # One empty table of plain data, no function and no trigger DDL.
+                          "0205_intevias_own_circles_can_open": 930,  # One function edit, no trigger DDL.
+                          "0204_service_project_correct_and_stop": 930,  # Three columns and two CHECK constraints, no trigger DDL.
+                          "0203_agreed_resolution": 930,  # Two columns and one CHECK constraint, no trigger DDL.
+                          "0200_board_smallest_at_every_decision": 930,  # One function edit, no trigger DDL.
+                          "0199_one_vote_one_change": 930,  # Two partial unique indexes, no trigger DDL.
+                          "0196_service_projects": 930,  # Two empty tables of Service Projects, no trigger DDL.
+                          "0195_office_holder_record": 930,  # One empty table of plain data, no function and no trigger DDL.
+                          "0194_board_smallest_size": 930,  # One empty table, three functions and one function edit, no trigger DDL.
+                          "0193_election_second_and_nomination_days": 930,  # Function edits and one check constraint, no trigger DDL.
+                          "0191_first_law_by_one_vote": 930,  # One empty table and one function edit, no trigger DDL.
+                          "0190_board_seat_offer": 930,  # One empty table of seat offers, no trigger DDL.
+                          "0188_own_document_origin": 930,  # One column and one function edit, no trigger DDL.
+                          "0187_constitution_import": 930,  # Four empty tables, no trigger DDL.
+                          "0186_constitution_templates": 930,  # One table with one seeded row, no trigger DDL.
+                          "0184_election_term_notice_and_citation": 930,  # Function edits only.
                           "0180_root_founding_with_no_successor_named": 930,  # One column made optional and two function edits.
                           "0179_root_founding_by_an_existing_account": 930,  # One function edit only.
                           "0177_apply_link_replacement": 930,  # One empty table of link replacements, no trigger DDL.

@@ -1,7 +1,7 @@
 {% extends "core/study_note_base.html" %}
 {% block note_content %}
 {% if reason %}
-<aside class="notice refusal" role="alert" tabindex="-1" autofocus>
+<aside class="notice refusal form-width" role="alert" tabindex="-1" autofocus>
   {% if reason == "WORDS" %}<p>Your Study Note is too long. The word limit was exceeded. No changes were saved. Shorten your note and choose Preview. If you still need help, contact support.</p>
   {% elif reason == "EMPTY" %}<p>Your Study Note is empty. There are no words to save. No changes were saved. Enter your words and choose Preview. If you still need help, contact support.</p>
   {% elif reason == "TEXT" %}<p>Your Study Note could not be read. Some text is invalid. No changes were saved. Check your words and choose Preview. If you still need help, contact support.</p>

@@ -1,0 +1,199 @@
+"""What the election pages read: the rule a constitution gives for a Board office, its open vacancy and call."""
+
+import json
+from datetime import timedelta
+
+from django.db import IntegrityError, transaction
+
+from src.intevia.services import cq, elections
+from src.intevia.services import discussion as disc
+
+OPEN_PHASES = ("PREPARATION", "CLARITY", "VOTING")
+
+
+@transaction.atomic
+def office_rules(*, credential, organism_uuid, code, section="elections"):
+    actor = disc._actor(credential)
+    owner = cq._read_owner(actor, organism_uuid)
+    return disc._rows("""SELECT l.binding AS binding_uuid,v.id AS version_id,v.version_number,j.key AS provision,j.value AS rule
+        FROM public.core_livingorganism lo
+        CROSS JOIN LATERAL public.l_laws_at(lo.organism_id,public.intevia_clock_statement(),public.intevia_clock_statement()) l
+        JOIN public.core_libraryresourceversion v ON v.id=l.version
+        CROSS JOIN LATERAL (SELECT public.elect_document(v.content)->%s AS entries) d
+        CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(d.entries)='object' THEN d.entries ELSE '{}'::jsonb END) j
+        WHERE lo.id=%s AND NOT l.inherited AND l.class_name IN ('ARTICLE','BYLAW')
+        AND jsonb_typeof(j.value)='object' AND j.value->>'type'='OFFICE' AND j.value->>'place'=%s
+        ORDER BY l.binding,j.key""", [section, owner, code])
+
+
+def vacancy_rules(*, credential, organism_uuid, code):
+    """What the constitution in force says about filling a vacancy in this office, clause by clause."""
+    return office_rules(credential=credential, organism_uuid=organism_uuid, code=code, section="vacancies")
+
+
+@transaction.atomic
+def open_call(*, credential, organism_uuid, code):
+    """The Topic of an election for this office that is still in nominations, Clarity or voting, or None."""
+    actor = disc._actor(credential)
+    owner = cq._read_owner(actor, organism_uuid)
+    rows = disc._rows("""SELECT i.thread_uuid,i.effective_at FROM public.core_cqact i
+        WHERE i.organism_id=%s AND i.operation='INITIATE' AND i.request->'attachment'->>'kind'='ELECTION'
+        AND i.request->'attachment'->'spec'->>'place'=%s
+        AND EXISTS(SELECT FROM public.cq_phases h WHERE h.thread_uuid=i.thread_uuid AND h.phase=ANY(%s))
+        ORDER BY i.ordinal DESC LIMIT 1""", [owner, code, list(OPEN_PHASES)])
+    return rows[0] if rows else None
+
+
+def open_vacancy(*, credential, organism_uuid, code):
+    """The latest recorded vacancy of this office that nobody has yet filled, or None."""
+    rows = [row for row in elections.vacancies(credential=credential, organism_uuid=organism_uuid)
+            if row["kind"] == "OFFICE" and row["place"] == code and row["filled_by"] is None]
+    return rows[-1] if rows else None
+
+
+@transaction.atomic
+def plan(*, credential, organism_uuid, circle_uuid, proposal):
+    """Ask the election's own planner what this call would be, and read the voting settings it will use.
+
+    Nothing is written. A plan carrying ``code`` is a refusal, with its sentence in ``reason``.
+    """
+    actor = disc._actor(credential)
+    owner = cq._read_owner(actor, organism_uuid)
+    try:
+        with transaction.atomic():
+            rows = disc._rows("""SELECT public.elect_plan(b.organism_id,b.board_uuid,%s::jsonb,public.intevia_clock_statement()) AS plan,
+                public.cq_settings(b.organism_id) AS settings
+                FROM public.core_discboard b JOIN public.core_circle c ON c.id=b.circle_id
+                WHERE b.organism_id=%s AND c.circle_uuid=%s""", [json.dumps(proposal), owner, circle_uuid])
+    except IntegrityError as error:
+        cq.translate_refusal(error)
+    if not rows:
+        raise disc.DiscussionUnavailable()
+    return rows[0]
+
+
+@transaction.atomic
+def nominations(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
+    """Every nomination in this election's Topic, the reader's own standing in it, and who may be nominated.
+
+    A reader who cannot read the Topic gets DiscussionUnavailable. A Topic that carries no election gets None.
+    """
+    from src.intevia.services import cq_reads
+    from src.intevia.services.person_names import shown_name_sql
+
+    actor = disc._actor(credential)
+    admission = cq_reads._scope(actor, organism_uuid, circle_uuid, thread_uuid, discussion_read=True)
+    if not admission["thread_audience"]:
+        raise disc.DiscussionUnavailable()
+    head = disc._rows("""SELECT i.organism_id,b.circle_id,
+          public.elect_plan(i.organism_id,i.board_uuid,i.request->'attachment',public.intevia_clock_statement()) AS plan,
+          (SELECT h.phase FROM public.cq_phases h WHERE h.thread_uuid=i.thread_uuid LIMIT 1) AS phase,
+          (SELECT h.deadline FROM public.cq_phases h WHERE h.thread_uuid=i.thread_uuid LIMIT 1) AS deadline,
+          public.cq_settings(i.organism_id) AS settings,i.effective_at AS called_at,public.intevia_clock_statement() AS now,
+          public.disc_office(i.organism_id,b.circle_id,%s,public.intevia_clock_statement()) IS NOT NULL AS holds_office,
+          (SELECT identity_id FROM public.core_identity WHERE id=%s) AS reader
+        FROM public.core_cqact i JOIN public.core_discboard b ON b.board_uuid=i.board_uuid
+        WHERE i.operation='INITIATE' AND i.thread_uuid=%s AND i.board_uuid=%s
+        AND i.request->'attachment'->>'kind'='ELECTION'""", [actor.pk, actor.pk, thread_uuid, admission["board_uuid"]])
+    if not head:
+        return None
+    election = head[0]
+    plan = election["plan"]
+    # The phase can lag behind the clock: once the deadline has passed main takes no nomination (migration 0193).
+    election["open"] = election["phase"] == "PREPARATION" and election["now"] < election["deadline"]
+    # Main opens no vote before the rule's notice has run from the call (migration 0184).
+    notice = election["called_at"] + timedelta(days=plan["notice_days"]) if plan.get("notice_days") else None
+    election["voting_from"] = notice if notice and election["phase"] in ("PREPARATION", "CLARITY") else None
+    election["rows"] = disc._rows(f"""SELECT n.act_uuid AS nomination,(n.facts->>'person')::uuid AS person,
+          n.facts->>'statement' AS statement,(n.facts->>'assignment')::uuid AS assignment,
+          coalesce((n.facts->>'self_consent')::boolean,false) AS stood,n.effective_at,
+          {shown_name_sql("p.id")} AS name,{shown_name_sql("n.actor_id")} AS nominated_by,
+          EXISTS(SELECT FROM public.core_cqact c WHERE c.operation='ELECT_CONSENT'
+                 AND c.request->>'nomination'=n.act_uuid::text) AS accepted,
+          EXISTS(SELECT FROM public.core_cqact w WHERE w.operation='ELECT_WITHDRAW'
+                 AND w.request->>'nomination'=n.act_uuid::text) AS withdrawn,
+          (SELECT identity_id FROM public.core_identity WHERE id=n.actor_id) AS nominator,
+          (SELECT {shown_name_sql("s.actor_id")} FROM public.core_cqact s WHERE s.operation='ELECT_SECOND'
+            AND s.request->>'nomination'=n.act_uuid::text ORDER BY s.ordinal LIMIT 1) AS seconded_by
+        FROM public.core_cqact n JOIN public.core_organismmembership m ON m.id=(n.facts->>'member')::bigint
+        JOIN public.core_identity p ON p.id=m.identity_id
+        WHERE n.thread_uuid=%s AND n.operation='ELECT_NOMINATE' ORDER BY n.ordinal""", [thread_uuid])
+    election["on_body"] = plan.get("route") != "CQ_GOVERNANCE_CIRCLE" or bool(disc._rows(
+        """SELECT 1 FROM public.core_circleparticipation t JOIN public.core_organismmembership m ON m.id=t.membership_id
+            WHERE t.circle_id=%s AND m.identity_id=%s AND t.effective_at<=public.intevia_clock_statement()
+            AND NOT EXISTS(SELECT FROM public.core_circleparticipationend e WHERE e.participation_id=t.id
+              AND e.effective_at<=public.intevia_clock_statement())""", [plan.get("circle"), actor.pk]))
+    election["people"] = []
+    election["role"] = None
+    if "code" not in plan:
+        election["people"] = disc._rows(f"""SELECT p.identity_id AS person,m.membership_uuid,{shown_name_sql("p.id")} AS name
+            FROM public.core_organismmembership m JOIN public.core_identity p ON p.id=m.identity_id
+            WHERE m.living_organism_id=%s
+            AND public.disc_member_state(m.living_organism_id,p.id,public.intevia_clock_statement())='ACTIVE'
+            AND (NOT %s OR EXISTS(SELECT FROM public.core_circleparticipation t WHERE t.circle_id=%s AND t.membership_id=m.id
+              AND t.effective_at<=public.intevia_clock_statement() AND NOT EXISTS(
+                SELECT FROM public.core_circleparticipationend e WHERE e.participation_id=t.id
+                AND e.effective_at<=public.intevia_clock_statement())))
+            ORDER BY 3,1""", [election["organism_id"], bool(plan.get("participation_required")), plan.get("circle")])
+        if plan.get("role_id") is not None:
+            role = disc._rows("SELECT role_uuid FROM public.core_organismroledefinition WHERE id=%s", [plan["role_id"]])
+            election["role"] = role[0]["role_uuid"] if role else None
+    return election
+
+
+def _may_vote(owner, board_uuid, thread, actor, ballot_uuid, choice):
+    """Ask the writer's own checks whether this reader's vote would be taken now. Nothing is written."""
+    from uuid import uuid4
+
+    scope = [owner, board_uuid, thread, "ANSWER"]
+    args = json.dumps({"ballot": str(ballot_uuid), "choice": choice})
+    try:
+        with transaction.atomic():
+            disc._rows(
+                "SELECT public.cq_source(%s,%s,%s,%s,%s,public.intevia_clock_statement()) IS NOT NULL AND "
+                "public.cq_ballot_facts(%s,%s,%s,%s,%s,%s::jsonb,%s,public.intevia_clock_statement()) IS NOT NULL AS allowed",
+                scope + [actor.pk] + scope + [uuid4(), args, actor.pk])
+    except IntegrityError as error:
+        code = getattr(getattr(error.__cause__, "diag", None), "message_primary", None)
+        if code not in cq.MESSAGES and code not in disc.MESSAGES:
+            raise
+        return False
+    return True
+
+
+@transaction.atomic
+def ballot(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
+    """This Topic's election ballot: its candidates, whether the reader has voted or may, and its result.
+
+    No choice and no voter's name is read: an election's receipts carry neither (ELECT-04). None before a ballot.
+    """
+    from src.intevia.services import cq_reads
+
+    actor = disc._actor(credential)
+    scope = dict(credential=credential, organism_uuid=organism_uuid, thread_uuid=thread_uuid, circle_uuid=circle_uuid)
+    try:
+        status = cq_reads.vote_status(**scope)
+    except disc.DiscussionUnavailable:
+        return None
+    if status.get("ballot") is None:
+        return {"phase": status["phase"], "result": status.get("result"), "slate": [], "effect": None}
+    if status.get("event_kind") != "ELECTION":
+        return None
+    status["slate"] = elections.slate(**scope)
+    facts = disc._rows("""SELECT o.organism_id,o.board_uuid,o.facts->'rules' AS rule,
+        coalesce((o.facts->'rules'->>'abstention')::boolean,false) AS abstention
+        FROM public.core_cqact o WHERE o.act_uuid=%s""", [status["ballot"]])[0]
+    status["abstention"] = facts["abstention"]
+    status["rule"] = facts["rule"]
+    status["may_vote"] = False
+    status["effect"] = None
+    if status["phase"] == "VOTING" and status.get("own_receipt") is None and status["slate"]:
+        choice = str(status["slate"][0]["person"]) if len(status["slate"]) > 1 else "QUALIFIED"
+        status["may_vote"] = _may_vote(facts["organism_id"], facts["board_uuid"], thread_uuid, actor, status["ballot"], choice)
+    if status.get("result_uuid") is not None:
+        record = cq_reads.implementation_record(**scope, result_uuid=status["result_uuid"])
+        effect = (record or {}).get("effect")
+        if effect and effect.get("implementation"):
+            status["effect"] = elections.authorising_result(credential=credential, organism_uuid=organism_uuid,
+                                                            event_uuid=effect["implementation"])
+    return status

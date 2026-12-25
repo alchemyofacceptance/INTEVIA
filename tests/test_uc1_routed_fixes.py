@@ -41,7 +41,7 @@ class RoutedFixTests(SimpleTestCase):
             if has_board:
                 facts["board_short_label"] = "Board"
             with self.subTest(allowed=allowed, board=has_board), patch(
-                "src.intevia.services.office_record.office_record", return_value={"office": facts}
+                "src.intevia.services.office_record.office_record", return_value={"office": facts, "tenure": []}
             ), patch.object(member_navigation, "member_navigation", return_value=released,
                             side_effect=member_navigation.NavigationUnavailable() if released is None else None):
                 result = request.resolver_match.func(request, **request.resolver_match.kwargs)
@@ -67,7 +67,7 @@ class RoutedFixTests(SimpleTestCase):
     def test_record_heading_preserves_governed_names(self):
         """S03. Governed case, one teal page title and the history section's own name."""
         owner = {"full_name": "Alder BeCk Trust", "short_label": "Alder", "organism_uuid": uuid4()}
-        circle = {"full_name": "Board of TruStees", "short_label": "Board", "kind": "GOVERNANCE"}
+        circle = {"full_name": "Board of TruStees", "short_label": "Board", "kind": "GOVERNANCE", "circle_uuid": uuid4()}
         for template, context, expected in (
             ("organisation_home", {"organisation": owner}, owner["full_name"]),
             ("circle_page", {"organisation": owner, "circle": circle}, circle["full_name"]),

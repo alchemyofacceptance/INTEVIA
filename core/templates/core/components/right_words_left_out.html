@@ -1,0 +1,7 @@
+<p class="meta">Clause “{{ clause.number }}”{% if clause.heading %} · {{ clause.heading }}{% endif %}</p>
+<div class="office-clause">Left out of this copy when it was entered. The note: {{ clause.note }}</div>
+<aside class="notice success" role="note">
+  <p class="link-row"><a href="{{ right.url }}">The right words, confirmed by the Board on {{ right.on }}</a></p>
+  <div class="office-clause">{{ clause.words }}</div>
+  <p class="meta">The Board found that this clause should not have been left out{% if clause.reason %}: {{ clause.reason }}{% endif %}</p>
+</aside>

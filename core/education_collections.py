@@ -101,7 +101,7 @@ def readings(p):
         key = str(UUID(p.action[5:]))
         require(document(p, key), "Document unavailable.")
         if any(row[0] == key for row in items):
-            p.notice("This reading is already on the list.", "Each document can appear only once.",
+            p.notice("This reading is already on the list", "Each document can appear only once.",
                      "The list hasn’t changed.", "Open the existing reading to change how it’s used.",
                      "Your Circle Coordinator can help you choose where it belongs.", tone="error")
             p.button("Open existing reading", "#step-" + str(next(i for i,r in enumerate(items) if r[0] == key)))
@@ -216,7 +216,7 @@ def release(p):
         p.cancel = address(p.org, circle=p.q.get("filter"), page=p.q.get("from_page"),
                            size=p.q.get("from_size")) + "#course-" + p.course
     if p.latest.number != data["number"]:
-        p.notice("You're reading an earlier release.")
+        p.notice("You're reading an earlier release")
     courses.details(p, data["text"], True)
     for i, lesson in enumerate(data["sessions"], 1):
         p.card(lesson["text"]["title"], f"Version {lesson['number']}",
@@ -225,6 +225,8 @@ def release(p):
         session = next((s["text"]["title"] for s in data["sessions"] if item["session"] == s["session"]), None)
         reading_card(p, i, item["document"], item["level"], session)
     if p.scope:
+        if p.writes:
+            p.button("Teaching and classes", p.url("teaching", release=data["release"]))
         p.button("Releases", p.url("releases"))
     else:
         if p.q.get("origin") != "courses":

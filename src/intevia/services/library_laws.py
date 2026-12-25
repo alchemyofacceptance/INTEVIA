@@ -1,6 +1,8 @@
 """D1 law-only member disclosure at the governing exact version; D2 act times."""
 
+import json
 import re
+from datetime import date
 from uuid import NAMESPACE_URL, uuid5
 
 from django.db import connections, transaction
@@ -229,17 +231,95 @@ def law_heading(content):
     return None, content
 
 
+def governing_document(content):
+    # The founding document is recorded as title, date and Board size. Anything else is not one.
+    try:
+        document = json.loads(content)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(document, dict) or not isinstance(document.get("title"), str) or not document["title"].strip():
+        return None
+    return document
+
+
+def document_day(document):
+    try:
+        day = date.fromisoformat(document.get("date"))
+    except (TypeError, ValueError):
+        return None
+    return f"{day.day} {day:%B %Y}"
+
+
+def document_summary(document):
+    words = []
+    if day := document_day(document):
+        words.append("Dated " + day)
+    limits = document.get("board_makeup")
+    low, high = (limits.get("minimum"), limits.get("maximum")) if isinstance(limits, dict) else (None, None)
+    if all(type(n) is int and n > 0 for n in (low, high)) and low <= high:
+        words.append(f"Board of {high} trustees" if low == high else f"Board of {low} to {high} trustees")
+    return " · ".join(words)
+
+
+_FIRST_LINE = re.compile(r"\A\ufeff?([^\r\n]{1,200})(?:\r\n|\r|\n)[ \t]*(?:\r\n|\r|\n)")
+
+
+# The code INTEVIA makes up for a law entered or written here: its class, then 32 characters nobody typed.
+_MADE_UP = re.compile(r"[a-z_]+-[0-9a-f]{32}")
+
+
+def _own_title(content, certain=False):
+    # The title a rule recorded in INTEVIA carries, or the first line where an empty line sets it apart as a title.
+    document = governing_document(content)
+    if document:
+        return document["title"].strip()
+    line = _FIRST_LINE.match(content)
+    words = line[1].strip() if line else ""
+    # Where nothing says that a title was typed, a line that ends as a sentence does is not taken for one.
+    return "" if re.match(r"#+[ \t]|\[#", words) or not certain and words.endswith((".", ";", ":", ",")) else words
+
+
+def recorded_titles(wanted, database_alias="default"):
+    """The titles of laws entered or written in INTEVIA: {(reference, version number): title} (direction 213).
+
+    They are the laws kept under a code INTEVIA made up. Such a law keeps its title as the first line of its own words, with no mark before it. A later version that no
+    longer begins with a title keeps the first version's. No recorded word is changed: this is only what it is called."""
+    wanted = [(reference, number) for reference, number in wanted if _MADE_UP.fullmatch(reference or "")]
+    if not wanted:
+        return {}
+    with connections[database_alias].cursor() as cursor:
+        cursor.execute("""
+            SELECT r.resource_id, v.version_number, v.content, f.content, p.resource_id IS NOT NULL
+              FROM public.core_libraryresource r LEFT JOIN public.core_lawparticulars p ON p.resource_id=r.id
+              JOIN public.core_libraryresourceversion v ON v.resource_id=r.id
+              JOIN public.core_libraryresourceversion f ON f.resource_id=r.id AND f.version_number=1
+             WHERE r.resource_id=ANY(%s)
+        """, [sorted({reference for reference, _ in wanted})])
+        rows = cursor.fetchall()
+    named = {(reference, number): _own_title(words) or _own_title(first, certain)
+             for reference, number, words, first, certain in rows}
+    return {key: named[key] for key in wanted if named.get(key)}
+
+
 def law_display_rows(organism_uuid, released, database_alias="default"):
     """Name already released laws from film provenance, opening text, then class."""
     titles = film_law_titles(organism_uuid, released, database_alias)
+    recorded = recorded_titles([(row["library_reference"], row["version_number"]) for row in released
+                                if law_heading(row["content"])[0] is None], database_alias)
     rows = []
     for row in released:
         reference = row["library_reference"]
         film = titles.get(row["binding"])
         heading, _ = law_heading(row["content"])
-        title = film or (heading if heading != reference else None) or row["display_class"] or row["class_name"]
+        document = governing_document(row["content"])
+        own = recorded.get((reference, row["version_number"]))
+        title = (film or (heading if heading != reference else None) or (document and document["title"].strip()) or own
+                 or row["display_class"] or row["class_name"])
         rows.append({
+            "words": document_summary(document) if document else "",
             "binding": row["binding"], "version_number": row["version_number"], "reference": reference,
+            # A law named by its recorded title is never shown by the code it is kept under.
+            "recorded": bool(own),
             "title": title, "family": film_law_family(film, row["class_name"]),
             "class_name": row["class_name"], "display_class": row["display_class"],
         })

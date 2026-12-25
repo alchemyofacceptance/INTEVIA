@@ -1,0 +1,12 @@
+{# The clause's own words beside the answers, and each difference in one sentence. It never says that the two agree. #}
+<article class="card form-width"><h2>What your constitution says</h2>
+{% for clause in beside %}<h3>Clause {{ clause.number }}</h3>
+<p class="meta">{{ clause.what|join:" · " }}</p>
+{% if clause.words %}<blockquote class="office-clause">{{ clause.words }}</blockquote>
+{% else %}<p>INTEVIA cannot show this clause from your organisation's copy. Read it in your constitution.</p>{% endif %}{% endfor %}</article>
+{% if follows_lines %}<article class="card form-width"><h2>How your organisation votes now</h2>
+<p>An election under this rule is counted in this way.</p>
+<dl class="record-facts">{% for line in follows_lines %}<dt>{{ line.label }}</dt><dd>{{ line.words }}</dd>{% endfor %}</dl></article>{% endif %}
+{% if differs %}<aside class="notice warning form-width" role="status"><h2>Your answers differ from your constitution</h2>
+{% for line in differs %}<p>{{ line }}</p>{% endfor %}
+<p>INTEVIA does not decide which is right. Change your answers, or put these to the Board. The Board reads each difference too.</p></aside>{% endif %}

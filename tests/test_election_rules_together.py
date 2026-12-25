@@ -1,0 +1,62 @@
+"""Election rules for your Board's offices: one page, one Bylaw and one vote for every office ticked."""
+# The second test replaces direction 134's refusal of two offices from one clause, which direction 139 removed.
+from types import SimpleNamespace
+
+from django.test import SimpleTestCase
+
+from core import election_rule, election_rules
+from src.intevia.services import constitution_reader as reader
+from tests import test_election_rule_form as rule_form
+
+
+def office(code, label, cited):
+    return {"code": code, "label": label, "body": "GOVERNANCE", "who": "The Board",
+            "nomination": election_rule.NOMINATION["C"], "cited": cited}
+
+
+CHAIR, TREASURER, SECRETARY = office("CHAIR", "Chair", "14"), office("TREASURER", "Treasurer", "15"), office(
+    "SECRETARY", "Secretary", "15")
+ANSWERS = {name: value for name, value in rule_form.ANSWERS.items() if name not in ("clause", "office")}
+
+
+def filled(waiting, ticked):
+    return election_rules.ElectionRulesForm(ANSWERS | {"offices": ticked}, waiting=waiting)
+
+
+class OneBylawForSeveralOfficesTests(SimpleTestCase):
+    def test_two_offices_are_filed_in_one_bylaw_each_under_the_clause_it_cites(self):
+        """Ruling WC10: one Bylaw holds the Chair under clause 14 and the Treasurer under clause 15, in every section."""
+        form = filled([CHAIR, TREASURER], ["CHAIR", "TREASURER"])
+        self.assertTrue(form.is_valid(), form.errors.as_text())
+        wording = election_rules.bylaw(form.cleaned_data)
+        self.assertEqual(wording["title"], "Election of the Board's officers")
+        self.assertEqual({section: {name: entry["place"] for name, entry in wording[section].items()}
+                          for section in ("elections", "recognitions", "vacancies")},
+                         dict.fromkeys(("elections", "recognitions", "vacancies"), {"14": "CHAIR", "15": "TREASURER"}))
+        self.assertIn("The Board elects each of these offices: Chair and Treasurer.", election_rules.words(form.cleaned_data))
+
+    def test_offices_one_clause_creates_share_the_bylaw_each_under_the_clause_and_the_office(self):
+        """Direction 139 box 1: the Treasurer and Secretary of clause 15 go in one Bylaw; the Chair keeps its plain clause."""
+        form = filled([CHAIR, TREASURER, SECRETARY], ["CHAIR", "TREASURER", "SECRETARY"])
+        self.assertTrue(form.is_valid(), form.errors.as_text())
+        wording = election_rules.bylaw(form.cleaned_data)
+        names = {"14": "CHAIR", "15 · TREASURER": "TREASURER", "15 · SECRETARY": "SECRETARY"}
+        self.assertEqual({section: {name: entry["place"] for name, entry in wording[section].items()}
+                          for section in ("elections", "recognitions", "vacancies")},
+                         dict.fromkeys(("elections", "recognitions", "vacancies"), names))
+        self.assertEqual(wording["clause"], "14, 15")
+
+    def test_one_office_alone_gives_the_same_bylaw_as_its_own_page(self):
+        """Direction 134 box 2: with one office ticked the Bylaw is word for word the single form's."""
+        form = filled([CHAIR, TREASURER], ["TREASURER"])
+        self.assertTrue(form.is_valid(), form.errors.as_text())
+        alone = rule_form.cleaned(clause="15")
+        self.assertEqual(election_rules.bylaw(form.cleaned_data), election_rule.bylaw(alone, TREASURER))
+
+    def test_a_term_every_office_shares_is_offered_with_its_clause(self):
+        """Direction 134 box 2: one year for both offices is filled in and marked as read from clause 14.3."""
+        read = reader.offices([SimpleNamespace(number="14", heading="Officers", kind="", page=None, words=(
+            "14.2 The trustees shall elect from among their number a Chair and a Treasurer.\n"
+            "14.3 The officers hold office for a term of one year."))])
+        initial, sources = election_rules.start([CHAIR, TREASURER], None, read, {})
+        self.assertEqual((initial["term_length"], initial["term_unit"], sources["term_length"]), (1, "years", "14.3"))

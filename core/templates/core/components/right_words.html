@@ -1,0 +1,11 @@
+{% comment %}The right words the Board has confirmed, shown after the clause as recorded (ruling WF1). The recorded words above are not altered.{% endcomment %}
+{% if first %}{% for clause in right.left_out %}{% if clause.after == None %}{% include "core/components/right_words_left_out.html" with clause=clause right=right only %}{% endif %}{% endfor %}{% endif %}
+{% for mark, found in right.by_clause %}{% if mark == locator %}{% for one in found %}
+<aside class="notice success" role="note">
+  <p class="link-row"><a href="{{ right.url }}">The right words, confirmed by the Board on {{ right.on }}</a></p>
+  <p class="meta">{{ one.label|capfirst }}</p>
+  <div class="office-clause">{{ one.right }}</div>
+  <p class="meta">Recorded above as: “{{ one.entered }}”</p>
+</aside>
+{% endfor %}{% endif %}{% endfor %}
+{% for clause in right.left_out %}{% if clause.after == locator %}{% include "core/components/right_words_left_out.html" with clause=clause right=right only %}{% endif %}{% endfor %}

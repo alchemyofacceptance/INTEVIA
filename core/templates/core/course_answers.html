@@ -1,0 +1,38 @@
+{% extends 'core/base.html' %}
+{% load tz %}
+{% block title %}What learners said{% if title %} · {{ title }}{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+{% if refused %}
+<h1 class="record-heading page-title">What learners said</h1>
+{% include 'core/components/private_page.html' only %}
+{% else %}
+{% url 'education_org' organisation_key as education_url %}
+<nav class="record-crumb" aria-label="Breadcrumb">
+  <span class="wide-path"><a href="{{ education_url }}">Education</a> <span aria-hidden="true">›</span> <span>{{ title }}</span> <span aria-hidden="true">›</span> <span aria-current="page">What learners said</span></span>
+  <span class="phone-path"><span class="sr-only">Full path: Education › {{ title }} › What learners said. </span><a href="{{ education_url }}"><span aria-hidden="true">‹</span> Education</a></span>
+</nav>
+<h1 class="record-heading page-title">What learners said</h1>
+<p>{{ title }} · Release {{ number }} · {{ organisation }}</p>
+<p>Each learner was asked once, when their Course ended: “What helped your learning most in this Course, and what would make it better?”</p>
+<aside class="notice info" role="status">
+  <p>No learner is named here.</p>
+  <p>In a small class the words alone may point to one person. Please respect that.</p>
+</aside>
+<section class="record-section" id="answers" aria-labelledby="answers-heading">
+  <h2 id="answers-heading" class="record-heading">Answers</h2>
+  {% if paging.rows %}
+  <div class="education edu-stack">
+    {% for saved_at, answer in paging.rows %}
+    <article class="card"><p class="eyebrow"><time datetime="{{ saved_at|utc|date:'Y-m-d' }}">{{ saved_at|utc|date:"j F Y" }}</time></p><div class="edu-line">{{ answer }}</div></article>
+    {% endfor %}
+  </div>
+  {% include "core/components/list_paging.html" with paging=paging part="links" only %}
+  {% else %}
+  <p>No learner has answered yet.</p>
+  {% endif %}
+</section>
+<div class="button-row">
+  {% include 'core/components/button.html' with href=education_url variant='secondary' label='Back to Education' only %}
+</div>
+{% endif %}
+{% endblock %}

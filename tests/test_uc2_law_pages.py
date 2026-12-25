@@ -12,7 +12,7 @@ from uuid import uuid4
 from django.test import Client, RequestFactory, SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import resolve, reverse
 
-from core import law_pages, models
+from core import board_confirmation, law_pages, models
 from src.intevia.services import library_laws
 from tests.test_f0_ui import Markup
 
@@ -31,6 +31,16 @@ class Headings(HTMLParser):
 
 
 class LawMarkupTests(SimpleTestCase):
+    def setUp(self):
+        # These pages are drawn with no database, so what is read beside the law is answered here.
+        for owner, name, answer in ((law_pages, "_add_policy", None), (law_pages.first_laws, "proposed", []),
+                                    (law_pages.first_laws, "line_for_binding", None), (board_confirmation, "status", None),
+                                    # A later version's line is read from the database too (core/law_pages.py).
+                                    (board_confirmation, "corrected", None), (board_confirmation, "wrong_here", None)):
+            stand_in = patch.object(owner, name, return_value=answer)
+            stand_in.start()
+            self.addCleanup(stand_in.stop)
+
     def test_marked_and_unmarked_text_on_every_law_page(self):
         """Both law pages keep the current Organisation tab, date boundary, heading order, clause labels, versions and adoption facts in both modes."""
         org, binding = uuid4(), uuid4()
@@ -242,6 +252,8 @@ class LawMarkupTests(SimpleTestCase):
                 with self.subTest(text=text[:20], path=path):
                     request = RequestFactory().get(path)
                     request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
+                    # The law's page reads who is asking, for the Board's review (core/law_pages.py).
+                    request.intevia_identity = SimpleNamespace(colour_mode="light", display_name="Reader")
                     match = request.resolver_match = resolve(path)
                     with patch.object(law_pages.transaction, "atomic", return_value=nullcontext()), \
                          patch.object(law_pages.member_navigation, "member_organisation_name", return_value=owner), \

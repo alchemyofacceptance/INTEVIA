@@ -54,12 +54,13 @@ def gateway():
     return service.OrganismApplicationService(clock=database_now)
 
 
-def message(request, heading, ancestors, text, label, url, *, kind="refusal", status=409, effect=None):
-    if kind == "refusal":
+def message(request, heading, ancestors, text, label, url, *, kind="refusal", status=409, effect=None,
+            lines=None, logged=True):
+    if kind == "refusal" and logged:
         log.warning("Application action refused. %s", text)
     return render(request, "core/application_message.html", {
         "heading": heading, "ancestors": ancestors, "message": text, "label": label,
-        "url": url, "kind": kind, "effect": effect,
+        "url": url, "kind": kind, "effect": effect, "lines": lines,
     }, status=status)
 
 

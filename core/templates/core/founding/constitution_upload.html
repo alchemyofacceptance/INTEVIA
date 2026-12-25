@@ -1,0 +1,47 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Read your constitution | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% url "founding-germinate" journey.organism_uuid as germinate_url %}
+{% with birthing="Birthing "|add:journey.name %}
+{% record_breadcrumb "Read your constitution" "Home" home_url birthing germinate_url %}
+{% endwith %}
+<h1 class="record-heading page-title">Read your constitution</h1>
+{% if refusal %}
+<aside class="notice refusal" role="alert"><h2>INTEVIA could not read this file</h2>
+  <p>{{ refusal }}</p>
+  <p>Nothing was saved.</p>
+  <p>You can choose another file below, or type the answers yourself.</p></aside>
+{% endif %}
+{% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+<form method="post" enctype="multipart/form-data" class="field-stack">
+  {% csrf_token %}
+  <div class="field">
+    <label for="constitution-place">{{ question }}</label>
+    <select id="constitution-place" name="place" required>
+      <option value=""{% if not place %} selected{% endif %}>Choose a place</option>
+      {% for code, label in places %}<option value="{{ code }}"{% if code == place %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <details class="field-guidance"><summary><span class="read-more">Read more</span><span class="read-less">Read less</span></summary>
+      <p class="help">INTEVIA knows the usual clauses of a constitution in each place it lists.</p>
+      <p class="help">{{ elsewhere_words }}</p>
+      <p class="help">To ask for your place to be added, write to <a href="mailto:{{ support }}?subject=Please%20add%20my%20place%20to%20the%20constitution%20reader">{{ support }}</a>.</p>
+    </details>
+  </div>
+  <div class="field">
+    <label for="constitution-file">Your constitution, as a PDF or Word file</label>
+    <input type="file" id="constitution-file" name="file" accept=".pdf,.docx,application/pdf" required>
+    <p class="help">Up to 10 MB and 200 pages.</p>
+  </div>
+  <aside class="notice info" role="status">
+    <p>INTEVIA lists the clauses it finds and fills in what it can.</p>
+    <p>You check every clause against your own document.</p>
+    <p>Nothing becomes a rule here until you approve it.</p>
+  </aside>
+  <div class="button-row">
+    <button class="button command primary" type="submit">Read this file</button>
+    <a class="button secondary" href="{{ germinate_url }}">Type the answers instead</a>
+  </div>
+</form>
+{% endblock %}

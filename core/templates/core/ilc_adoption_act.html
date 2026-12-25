@@ -12,6 +12,7 @@
     <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=event.effective_at only %}</dd>
     <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=event.recorded_at only %}</dd>
   </dl>
+  {% if how_agreed %}{% include "core/components/how_agreed.html" with how=how_agreed only %}{% endif %}
   <details><summary>Record details</summary><dl class="record-facts">
     {% for role, value in event.roles.items %}<dt>{{ role }}</dt><dd>{{ value }}</dd>{% endfor %}
   </dl></details>

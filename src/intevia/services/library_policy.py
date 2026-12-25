@@ -1,5 +1,6 @@
 """LIB's bounded Policy journey. Authorship, release authority and adoption are distinct."""
 from contextlib import contextmanager
+from datetime import date, timezone
 from hashlib import sha256
 import json
 from uuid import UUID, uuid4, uuid5
@@ -17,6 +18,18 @@ from src.intevia.services.organism_command_support import _lock_actor, _lock_reg
 
 AUTHOR_DECLARATION = "I declare my authorship of this exact version and confirm its recorded author list is complete."
 CARRIED_ATTRIBUTION = "Attribution carried from the cited predecessor declaration; no new declaration by that author."
+# An organisation's own document, such as its constitution: the person records it and does not claim to have written it.
+OWN_DOCUMENT = ("This is our organisation's own document. I am recording it; I do not claim to have written it. "
+                "To the best of my knowledge it was agreed as I say here.")
+AUTHORED, OWN = "AUTHORED", "OWN_DOCUMENT"
+# Who agreed an own document, as the person recording it declares. The body did not act in INTEVIA: the actor
+# in the record is the person who pressed the button. No past trustee is named.
+UNKNOWN = "UNKNOWN"
+AGREED_BY = {"BOARD": "the Board of trustees", "MEMBERS": "the members, at a meeting",
+             "FIRST_TRUSTEES": "the first trustees, when it was founded", UNKNOWN: "We do not know"}
+# On a page the body carries the organisation's own name: "the Board of Trustees of Willow Lane Food Bank".
+_NAMED = {"BOARD": "the Board of Trustees of {name}", "MEMBERS": "the members of {name}, at a meeting",
+          "FIRST_TRUSTEES": "the first trustees of {name}, when it was founded"}
 
 
 class PolicyRefused(ValueError):
@@ -155,17 +168,18 @@ def _authors(identities):
     return sorted(rows)
 
 
-def _claim(version_id, author_id, actor, received, inherited_from=None):
+def _claim(version_id, author_id, actor, received, inherited_from=None, own=False):
     key = uuid4()
     _rows('INSERT INTO public.core_libauthorclaim(claim_uuid,version_id,author_id,actor_id,actor_epoch,inherited_from,declaration,received_at) '
           'VALUES(%s,%s,%s,%s,%s,%s,%s,%s)',
           [key, version_id, author_id, actor.pk, actor.access_epoch, inherited_from,
-           AUTHOR_DECLARATION if inherited_from is None else CARRIED_ATTRIBUTION, received])
+           CARRIED_ATTRIBUTION if inherited_from is not None else OWN_DOCUMENT if own else AUTHOR_DECLARATION, received])
     return key
 
 
 def draft_policy(*, credential, organism_uuid, resource_reference, content, authors,
-                 request_uuid, declare_own_authorship=False, predecessor_version_id=None, route=None):
+                 request_uuid, declare_own_authorship=False, predecessor_version_id=None, route=None,
+                 origin=AUTHORED, agreed_by=None, agreed_on=None, agreed_resolution=None):
     """Create/revise under office authority; explicit authorship supplies no capability.
 
     ``authors`` is the complete author list being recorded, not a permission list.
@@ -179,10 +193,23 @@ def draft_policy(*, credential, organism_uuid, resource_reference, content, auth
         raise PolicyRefused("Write the Policy text before saving it.")
     content = content.strip()
     digest = sha256(content.encode()).hexdigest()
+    # Only draft_own_document passes OWN. It is a first version with one name on it, the person recording it.
+    own = origin == OWN
+    if origin not in (AUTHORED, OWN) or (own and (predecessor_version_id is not None or not declare_own_authorship)):
+        raise PolicyRefused("Record your organisation's own document once, as its first version.")
+    if (agreed_by not in AGREED_BY if own else agreed_by is not None) or (
+            agreed_on is not None and (not own or type(agreed_on) is not date)):
+        raise PolicyRefused("Say who agreed this document and on what date, or that you do not know.")
+    # Which resolution, as the organisation's minutes name it: an own document's alone, and never required.
+    agreed_resolution = (agreed_resolution or "").strip() or None
+    if agreed_resolution is not None and (not own or len(agreed_resolution) > 300):
+        raise PolicyRefused("Name the resolution in 300 characters or fewer.")
     with _context(credential, organism_uuid, predecessor_version_id) as (lo, actor, received):
         route = route or ('ROOT_EXCEPTION' if lo.platform_root else 'COORDINATOR_ROUTE')
         source = _source(lo, actor, route, received)
         author_ids = _authors(authors)
+        if own and author_ids != [actor.pk]:
+            raise PolicyRefused("Record your organisation's own document in your own name alone.")
         if declare_own_authorship and actor.pk not in author_ids:
             raise PolicyRefused("Your own declaration must appear in the recorded author list.")
         prior = _rows('SELECT p.*,v.predecessor_id,r.resource_id FROM public.core_libpolicyversion p '
@@ -191,8 +218,10 @@ def draft_policy(*, credential, organism_uuid, resource_reference, content, auth
         if prior:
             old = prior[0]
             if (old['actor_id'], old['organism_id'], old['resource_id'], old['content_sha256'], old['author_ids'],
-                old['predecessor_id'], old['declared_self'], _decoded_authority_source(old['authority_source'])['route']) != (
-                actor.pk, lo.pk, resource_reference, digest, author_ids, predecessor_version_id, declare_own_authorship, route):
+                old['predecessor_id'], old['declared_self'], _decoded_authority_source(old['authority_source'])['route'],
+                old['origin'], old['agreed_by'], old['agreed_on'], old['agreed_resolution']) != (
+                actor.pk, lo.pk, resource_reference, digest, author_ids, predecessor_version_id, declare_own_authorship, route,
+                origin, agreed_by, agreed_on, agreed_resolution):
                 raise PolicyRefused("This request already records different Policy content or authorship.", code="LIB_REQUEST_CONFLICT")
             return models.LibraryResourceVersion.objects.get(pk=old['version_id'])
         library = LibraryService(authority=_PolicyAuthority(lo, actor, route, received, resource_reference))
@@ -216,15 +245,78 @@ def draft_policy(*, credential, organism_uuid, resource_reference, content, auth
                 raise PolicyRefused("Retain every prior contributor and complete the predecessor's authorship evidence first.")
             version = library.create_successor_version(identity=credential, resource_id=resource_reference, content=content,
                 evidence_reference='lib-policy-draft:' + str(request_uuid), occurred_at=received)
-        _rows('INSERT INTO public.core_libpolicyversion(version_id,organism_id,request_uuid,actor_id,actor_epoch,authority_source,author_ids,content_sha256,received_at,declared_self) '
-              'VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)',
-              [version.pk, lo.pk, request_uuid, actor.pk, actor.access_epoch, source, author_ids, digest, received, declare_own_authorship])
+        _rows('INSERT INTO public.core_libpolicyversion(version_id,organism_id,request_uuid,actor_id,actor_epoch,authority_source,author_ids,content_sha256,received_at,declared_self,origin,agreed_by,agreed_on,agreed_resolution) '
+              'VALUES(%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s,%s,%s)',
+              [version.pk, lo.pk, request_uuid, actor.pk, actor.access_epoch, source, author_ids, digest, received,
+               declare_own_authorship, origin, agreed_by, agreed_on, agreed_resolution])
         for claim in inherited:
             if not (claim['author_id'] == actor.pk and declare_own_authorship):
                 _claim(version.pk, claim['author_id'], actor, received, claim['claim_uuid'])
         if declare_own_authorship:
-            _claim(version.pk, actor.pk, actor, received)
+            _claim(version.pk, actor.pk, actor, received, own=own)
         return version
+
+
+def draft_own_document(*, credential, organism_uuid, resource_reference, content, request_uuid, agreed_by, agreed_on,
+                       route=None, agreed_resolution=None):
+    # The one door for a document the organisation already has. The form asks who agreed it (a key of AGREED_BY)
+    # and on what date (a date, or None for "We do not know the date"), and shows the person OWN_DOCUMENT, which
+    # they declare by pressing. The person recording it is the only name on it and the actor in the record.
+    # Publish and adopt it as any other.
+    person = models.Identity.objects.get(credential=credential)
+    return draft_policy(
+        credential=credential, organism_uuid=organism_uuid, resource_reference=resource_reference, content=content,
+        authors=[person.identity_id], request_uuid=request_uuid, declare_own_authorship=True, route=route, origin=OWN,
+        agreed_by=agreed_by, agreed_on=agreed_on, agreed_resolution=agreed_resolution)
+
+
+def how_agreed(row, organisation=""):
+    # The lines of "How it was agreed" on a constitution's page: what the person recording it declared, and who
+    # entered it and when. INTEVIA does not check the declaration.
+    def day(value):
+        return f"{value.day} {value:%B %Y}"
+
+    body = _NAMED[row["agreed_by"]].format(name=organisation) if organisation and row["agreed_by"] in _NAMED else (
+        AGREED_BY.get(row["agreed_by"], ""))
+    return [("Agreed by", "We do not know" if row["agreed_by"] == UNKNOWN else body[:1].upper() + body[1:]),
+            ("On", day(row["agreed_on"]) if row["agreed_on"] else "We do not know the date"),
+            ("Resolution", row.get("agreed_resolution") or "Not given"),
+            ("Entered in INTEVIA", f"{day(row['at'].astimezone(timezone.utc))}, by {row['name'] or 'a former member'}")]
+
+
+def agreed_and_entered(agreed_by, agreed_on, name, entered, organisation=""):
+    # The page's two sentences, for example: "Agreed by the Board of Trustees of Willow Lane Food Bank on
+    # 5 March 2024. Entered in INTEVIA by Amara Mensah on 23 December 2026." The body is named; it is not the
+    # actor in the record.
+    def day(value):
+        return f"{value.day} {value:%B %Y}"
+
+    if agreed_by == UNKNOWN:
+        agreed = f"Agreed on {day(agreed_on)}. We do not know who agreed it." if agreed_on else (
+            "We do not know who agreed it, or when.")
+    else:
+        body = _NAMED[agreed_by].format(name=organisation) if organisation else AGREED_BY[agreed_by]
+        agreed = f"Agreed by {body} on {day(agreed_on)}." if agreed_on else (
+            f"Agreed by {body}. We do not know the date.")
+    return f"{agreed} Entered in INTEVIA by {name or 'a former member'} on {day(entered)}."
+
+
+def recorded_as_own(version_id, organisation=""):
+    # For a page: who recorded this version as the organisation's own document and when, or None for any other.
+    # ``organisation`` is the organisation's full name, as the page already shows it.
+    rows = _rows("SELECT i.display_name AS name, c.recorded_at AS at, c.declaration AS words, "
+                 "m.agreed_by, m.agreed_on, m.agreed_resolution "
+                 "FROM public.core_libpolicyversion m "
+                 "JOIN public.core_libauthorclaim c ON c.version_id=m.version_id AND c.inherited_from IS NULL "
+                 "JOIN public.core_identity i ON i.id=c.author_id "
+                 "WHERE m.version_id=%s AND m.origin='OWN_DOCUMENT'", [version_id])
+    if not rows:
+        return None
+    row = rows[0]
+    row["facts"] = agreed_and_entered(row["agreed_by"], row["agreed_on"], row["name"],
+                                      row["at"].astimezone(timezone.utc), organisation)
+    row["how"] = how_agreed(row, organisation)
+    return row
 
 
 def declare_authorship(*, credential, version_id, content_sha256, authors, affirm):
@@ -243,10 +335,15 @@ def declare_authorship(*, credential, version_id, content_sha256, authors, affir
 
 def _check_policy_route(lo, version_id, route, received):
     reason = _rows(
-        "SELECT coalesce(public.cq3_policy_problem(%s,v.resource_id,%s,%s,%s),"
-        " public.cq3_policy_problem(%s,v.resource_id,%s,public.intevia_clock_statement(),public.intevia_clock_statement())) AS reason"
+        # Release and publication alone take the first-version allowance (migration 0191, cq3_first_publication).
+        "SELECT coalesce(CASE WHEN NOT public.cq3_first_publication(%s,v.resource_id,%s,%s,%s)"
+        " THEN public.cq3_policy_problem(%s,v.resource_id,%s,%s,%s) END,"
+        " CASE WHEN NOT public.cq3_first_publication(%s,v.resource_id,%s,"
+        "public.intevia_clock_statement(),public.intevia_clock_statement())"
+        " THEN public.cq3_policy_problem(%s,v.resource_id,%s,"
+        "public.intevia_clock_statement(),public.intevia_clock_statement()) END) AS reason"
         " FROM public.core_libraryresourceversion v WHERE v.id=%s",
-        [lo.pk, route, received, received, lo.pk, route, version_id],
+        [lo.pk, route, received, received, lo.pk, route, received, received, lo.pk, route, lo.pk, route, version_id],
     )[0]["reason"]
     if reason:
         raise PolicyRefused(public_reason(reason), code="LIB_BOARD_DECISION_REQUIRED")

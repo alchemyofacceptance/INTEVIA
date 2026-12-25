@@ -1,0 +1,7 @@
+<article class="card">
+  <h3><a href="{{ project.url }}">{{ project.name }}</a></h3>
+  <p>{{ project.count }}</p>
+  <p class="meta">{% if project.led_by %}Led by {{ project.led_by }} · {% endif %}{% if project.started_at %}Started {{ project.started_at|date:"j F Y" }}{% else %}Not started{% endif %} · {% if project.due_at %}Due {{ project.due_at|date:"j F Y" }}{% else %}No deadline{% endif %}</p>
+  {% if project.stopped_at %}<p class="meta">Stopped by {{ project.stopped_by|default:"a member" }} on {{ project.stopped_at|date:"j F Y" }}</p>{% endif %}
+  <p><span class="tag {{ project.tag }}">{{ project.status }}</span></p>
+</article>

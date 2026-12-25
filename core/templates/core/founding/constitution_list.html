@@ -1,0 +1,41 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Check your constitution | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% with birthing="Birthing "|add:journey.name %}
+{% record_breadcrumb "Check your constitution" "Home" home_url birthing journey.back_url %}
+{% endwith %}
+<h1 class="record-heading page-title">Check your constitution</h1>
+<p class="meta">{% if copy.title %}{{ copy.title }} · {% endif %}read from {{ copy.file.name }}{% if copy.pages %}, {{ copy.pages }} page{{ copy.pages|pluralize }}{% endif %} · {{ place }}</p>
+{% if rows %}<p>INTEVIA found {{ rows|length }} clause{{ rows|length|pluralize }}. Open each one and check it against your own document.</p>
+{% else %}<p>INTEVIA found no numbered clauses in this file.</p>{% endif %}
+{% if copy.could_not or elsewhere %}
+<aside class="notice" role="status">
+  {% for line in copy.could_not %}<p>{{ line }}</p>{% endfor %}
+  {% if elsewhere %}<p>{{ elsewhere_words }}</p>
+  <p>To ask for your place to be added, write to <a href="mailto:{{ support }}?subject=Please%20add%20my%20place%20to%20the%20constitution%20reader">{{ support }}</a>.</p>{% endif %}
+</aside>
+{% endif %}
+<section class="record-section" aria-labelledby="clauses">
+  <h2 id="clauses" class="record-heading">Clauses</h2>
+  <p class="meta">Checked {{ checked }} of {{ rows|length }}</p>
+  <ul class="circle-list">
+    {% for row in rows %}<li><a href="{% url 'founding-constitution-clause' journey.organism_uuid row.clause.position %}">
+      <span><strong>{{ row.clause.number }} {{ row.clause.heading }}</strong><small>{{ row.first_words }}</small>
+      <small>{% if row.clause.added_by_person %}Added by you · {% endif %}{% if row.clause.page %}Page {{ row.clause.page }} · {% endif %}{% if row.state == check %}<span class="tag neutral">{{ row.state }}</span>{% else %}{{ row.state }}{% endif %}{% if row.clause.checked %} · Checked{% endif %}{% for doubt in row.clause.unsure %} · INTEVIA is not sure: {{ doubt }}{% endfor %}</small></span><span aria-hidden="true">›</span>
+    </a></li>{% endfor %}
+  </ul>
+  <div class="discussion-actions"><a class="button secondary" href="{% url 'founding-constitution-add' journey.organism_uuid %}">Add a clause INTEVIA missed</a></div>
+</section>
+<section class="record-section" aria-labelledby="states">
+  <h2 id="states" class="record-heading">What the labels mean</h2>
+  <p><span class="tag neutral">{{ check }}</span> INTEVIA found something here that can fill a form. You confirm it.</p>
+  <p>{{ reading }}. INTEVIA stores these words for your members to read. It does not act on them.</p>
+</section>
+<div class="discussion-actions"><a class="button primary" href="{% url 'founding-constitution-approve' journey.organism_uuid %}">Go to approval</a><a class="button secondary" href="{{ journey.back_url }}">{{ journey.back_label }}</a></div>
+{% if not journey.late %}<form method="post" class="discussion-actions">{% csrf_token %}
+  <button class="button danger" type="submit" name="act" value="start_again">Start again with another file</button>
+</form>
+<p class="help">Starting again sets this copy aside. Your file is kept.</p>{% endif %}
+{% endblock %}

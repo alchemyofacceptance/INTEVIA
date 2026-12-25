@@ -1,0 +1,39 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{% if checking %}Check the election rule{% else %}State an election rule{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+{% if checking %}{% record_breadcrumb "Check the election rule" organisation.short_label home "Organisation laws" laws %}
+<h1 class="record-heading page-title">Check the election rule</h1>
+<aside class="notice form-width"><h2>Compare each sentence with clause {{ clause }}</h2><p>These are your answers, in INTEVIA's words. The clause's own words are beside them.</p><p>It comes into force only if the Board adopts it.</p></aside>
+{% include "core/election_clauses.html" %}
+<article class="card form-width office-provision"><p class="eyebrow">Clause {{ clause }}</p><h2>{{ title }}</h2>
+{% for line in lines %}<p>{{ line }}</p>{% endfor %}
+{% if office.cited %}<p class="meta">The office of {{ office.label }} already cites “{{ office.cited }}”. This Bylaw records the rule under that name, so one vote of the Board is enough.</p>{% endif %}
+<details><summary>Show recorded wording</summary><p>{{ recorded }}</p></details></article>
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
+{% if no_vote %}{% include "core/components/notice.html" with kind="info" form_width=True message=no_vote only %}{% endif %}
+<form class="field-stack edu-stack" method="post" action="{{ action }}">{% csrf_token %}
+{% for field in form %}{{ field.as_hidden }}{% endfor %}<input type="hidden" name="key" value="{{ key }}">{% if shown %}<input type="hidden" name="shown" value="{{ shown }}">{% endif %}
+<div class="button-row">{% if can_send %}<button class="button primary" name="do" value="vote">{% if differs %}This is what we want the Board to vote on{% else %}Put it to the Board's vote{% endif %}</button>{% endif %}<button class="button secondary" name="do" value="edit">{% if differs %}Change it{% else %}Edit{% endif %}</button>
+<a class="button secondary" href="{{ laws }}">Cancel</a></div></form>
+{% else %}{% record_breadcrumb "State an election rule" organisation.short_label home "Organisation laws" laws %}
+<h1 class="record-heading page-title">State an election rule</h1>
+{% if not offices %}
+{% include "core/components/notice.html" with kind="refusal" form_width=True message="Your organisation has no Board office that INTEVIA can hold an election for. An Organisation Coordinator adds the office first. What you have filled in here is kept." only %}
+<p class="link-row"><a class="button primary" href="{{ offices_url }}">Add your Board's offices</a> <a class="button secondary" href="{{ laws }}">Back to the organisation's laws</a></p>
+{% else %}
+<aside class="notice form-width"><h2>Copy in what your constitution already says</h2><p>You are not writing a new rule here.</p><p>Answer from the clause in your own constitution.</p><p>The Board then votes to record it.</p></aside>
+<article class="card form-width"><h2>What INTEVIA already knows</h2>
+<dl class="record-facts">{% for office in offices %}<dt>{{ office.label }}</dt><dd>{{ office.who }} elects this office. {{ office.nomination }}</dd>{% endfor %}</dl>
+<p class="meta">These come from each office's record. They cannot be changed here. <a href="{% url 'board_offices' organisation.organism_uuid %}">Your Board's offices</a></p></article>
+<form class="field-stack edu-stack" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+{% for field in form.usual %}<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
+  {% if field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}
+  {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+  {{ field.errors }}
+</div>{% endfor %}
+{% include "core/election_counting.html" %}
+<div class="button-row"><button class="button primary" name="do" value="check">Check the rule</button>
+<a class="button secondary" href="{{ laws }}">Cancel</a></div></form>
+{% endif %}{% endif %}
+{% endblock %}

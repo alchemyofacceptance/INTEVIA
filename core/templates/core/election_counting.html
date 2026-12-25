@@ -1,0 +1,13 @@
+{# How the vote is counted: the organisation's own rules, and the four questions only where the office's clause differs. #}
+<article class="card form-width"><h2>How the vote is counted</h2>
+<p>An election follows how your organisation votes. You do not answer it again here.</p>
+{% if voting_lines %}<dl class="record-facts">{% for line in voting_lines %}<dt>{{ line.label }}</dt><dd>{{ line.words }} <span class="meta">{% if line.clause %}Constitution, clause {{ line.clause }}{% else %}{{ line.source }}{% endif %}</span>{% if line.corrected and line.corrected.counted %}{% include 'core/components/notice.html' with kind='warning' message=line.corrected.counted next_url=line.corrected.url next_label='See the right words' only %}{% elif line.corrected %} <span class="meta">{{ line.corrected.line }}, and votes are counted by the right words. <a href="{{ line.corrected.url }}">See the right words</a></span>{% endif %}</dd>{% endfor %}</dl>{% endif %}
+{% if voting_url %}<p class="meta link-row"><a href="{{ voting_url }}">How your organisation votes</a></p>{% endif %}</article>
+<fieldset class="edu-field"><legend>Only if this office's clause says something different</legend>
+{% for field in form.differing %}<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
+  {% if field.name == "different" %}<label>{{ field }}<span>{{ field.label }}</span></label>
+  {% elif field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}
+  {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+  {{ field.errors }}
+</div>{% endfor %}
+</fieldset>

@@ -31,3 +31,27 @@ def shown_name_sql(person):
         " ELSE coalesce((SELECT nullif(btrim(name_.display_name),'') FROM public.core_identityresolution name_"
         f" WHERE name_.identity_id={person}),'{UNNAMED_MEMBER}') END)"
     )
+
+
+def seat_name_sql(person, membership):
+    """Return SQL for the name shown on a Board's own record of its seats.
+
+    A trustee serves in public (Human Governor, 23 December 2026, ruling VZ2), so a person
+    who holds or has held a seat on their organisation's Board keeps their name on that
+    Board's record of its seats after their name row is cut. ``membership`` is a fixed
+    column reference to that person's ``core_organismmembership.id`` in the organisation.
+    The kept name is the one on ``core_identity``, which the cut leaves in place. Anyone
+    who never held a seat there reads as ``shown_name_sql`` reads them. Only the Board's
+    seat readers ask here; every other reader still shows "Former member".
+    """
+    if not isinstance(membership, str) or not _COLUMN.fullmatch(membership):
+        raise ValueError("seat_name_sql needs a column reference such as m.id")
+    plain = shown_name_sql(person)
+    return (
+        "(SELECT CASE WHEN EXISTS (SELECT 1 FROM public.core_identityresolutionsevered seatcut_"
+        f" WHERE seatcut_.identity_id={person}) AND EXISTS (SELECT 1 FROM public.core_circleparticipation seat_"
+        " JOIN public.core_circle board_ ON board_.id=seat_.circle_id"
+        f" WHERE seat_.membership_id={membership} AND board_.kind='GOVERNANCE' AND seat_.seat_id IS NOT NULL)"
+        " THEN coalesce((SELECT nullif(btrim(kept_.display_name),'') FROM public.core_identity kept_"
+        f" WHERE kept_.id={person}),'{FORMER_MEMBER}') ELSE {plain} END)"
+    )

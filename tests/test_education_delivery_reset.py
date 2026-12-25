@@ -155,8 +155,99 @@ class DeliveryResetTests(TransactionTestCase):
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[no_successor], state.REQUIRED_TRIGGER_COUNT[root_road])
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[no_successor],
                          state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[root_road])
+        election_terms = "0184_election_term_notice_and_citation"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[election_terms], state.REQUIRED_TRIGGER_COUNT[no_successor])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[election_terms],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[no_successor])
+        places_read = "0186_constitution_templates"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[places_read], state.REQUIRED_TRIGGER_COUNT[election_terms])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[places_read],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[election_terms] | {"core_constitutiontemplate": 1})
+        imports = "0187_constitution_import"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[imports], state.REQUIRED_TRIGGER_COUNT[places_read])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[imports],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[places_read])
+        origin = "0188_own_document_origin"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[origin], state.REQUIRED_TRIGGER_COUNT[imports])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[origin],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[imports])
+        seat_offers = "0190_board_seat_offer"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[seat_offers], state.REQUIRED_TRIGGER_COUNT[origin])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[seat_offers],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[origin])
+        first_law = "0191_first_law_by_one_vote"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[first_law], state.REQUIRED_TRIGGER_COUNT[seat_offers])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[first_law],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[seat_offers])
+        seconded = "0193_election_second_and_nomination_days"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[seconded], state.REQUIRED_TRIGGER_COUNT[first_law])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[seconded],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[first_law])
+        smallest = "0194_board_smallest_size"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[smallest], state.REQUIRED_TRIGGER_COUNT[seconded])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[smallest],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[seconded])
+        holders = "0195_office_holder_record"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[holders], state.REQUIRED_TRIGGER_COUNT[smallest])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[holders],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[smallest])
+        projects = "0196_service_projects"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[projects], state.REQUIRED_TRIGGER_COUNT[holders])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[projects],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[holders])
+        once = "0199_one_vote_one_change"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[once], state.REQUIRED_TRIGGER_COUNT[projects])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[once],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[projects])
+        every = "0200_board_smallest_at_every_decision"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[every], state.REQUIRED_TRIGGER_COUNT[once])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[every],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[once])
+        resolution = "0203_agreed_resolution"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[resolution], state.REQUIRED_TRIGGER_COUNT[every])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[resolution],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[every])
+        stopping = "0204_service_project_correct_and_stop"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[stopping], state.REQUIRED_TRIGGER_COUNT[resolution])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[stopping],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[resolution])
+        opened = "0205_intevias_own_circles_can_open"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[opened], state.REQUIRED_TRIGGER_COUNT[stopping])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[opened],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[stopping])
+        choice = "0206_voting_rule_choice"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[choice], state.REQUIRED_TRIGGER_COUNT[stopping])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[choice],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[stopping])
+        copied = "0207_board_corrects_its_own_copied_number"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[copied], state.REQUIRED_TRIGGER_COUNT[choice])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[copied],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[choice])
+        greater = "0219_quorum_number_or_share"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[greater], state.REQUIRED_TRIGGER_COUNT[copied])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[greater],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[copied])
+        rounding = "0220_voting_rule_choice_rounding"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[rounding], state.REQUIRED_TRIGGER_COUNT[greater])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[rounding],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[greater])
+        check = "0234_voting_rule_check"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[check], state.REQUIRED_TRIGGER_COUNT[rounding])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[check],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[rounding])
+        asked_to_confirm = "0240_what_the_board_was_asked_to_confirm"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[asked_to_confirm], state.REQUIRED_TRIGGER_COUNT[check])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[asked_to_confirm],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[rounding])
+        own_quorum = "0241_own_quorum_and_withdrawn_offer"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[own_quorum], state.REQUIRED_TRIGGER_COUNT[asked_to_confirm])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[own_quorum],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[asked_to_confirm])
         if live_head in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
-                         post_keys, document_keys, link_replacements, root_road, no_successor):
+                         post_keys, document_keys, link_replacements, root_road, no_successor,
+                         election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
+                         holders, projects, once, every, resolution, stopping, opened, choice,
+                         copied, greater, rounding, check, asked_to_confirm, own_quorum):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -172,7 +263,10 @@ class DeliveryResetTests(TransactionTestCase):
                 ("core_deliveryreadingitem", "education_reading_item_use"),
             }
             if live_head in (places, reading, floor, recovery, second, answers, votes, names, post_keys,
-                             document_keys, link_replacements, root_road, no_successor):
+                             document_keys, link_replacements, root_road, no_successor,
+                         election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
+                         holders, projects, once, every, resolution, stopping, opened, choice,
+                         copied, greater, rounding, check, asked_to_confirm, own_quorum):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})

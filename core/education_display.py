@@ -1,5 +1,7 @@
 """View formatting. All admission and numeric comparisons precede rounding."""
 
+import re
+
 from decimal import Decimal, ROUND_HALF_UP
 
 
@@ -56,7 +58,8 @@ def measure(label, amount, limit, *, byte_count=False, institutional=False, ask=
     else:
         tone, line = "error", f"Above the {basis} by {delta}. None remaining."
     return dict(card, tone=tone, note=line, value=_number(value),
-                percent="under 0.1%" if 0 < ratio < Decimal(".1") else _number(percent) + "%",
+                # The ring has room for a short figure. The exact amounts stand beside it.
+                percent="under 0.1%" if 0 < ratio < Decimal(".1") else "over 999%" if percent > 999 else _number(percent) + "%",
                 arc=str(min(100, max(Decimal(".1"), percent))) if amount else "0",
                 ask=ask if side > 0 else None)
 
@@ -69,3 +72,12 @@ def compare(current, proposed):
         return {key: n for n, (key, _) in enumerate(rows, 1)}
     return (column(current, positions(proposed), "Current position"),
             column(proposed, positions(current), "Proposed position"))
+
+
+def summary(text, limit=180):
+    # CY3: plain words, cut at the last whole word within the limit.
+    words = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text or "")
+    words = " ".join(re.sub(r"[#*_`>]+", " ", words).split())
+    if len(words) <= limit:
+        return words
+    return words[:limit + 1].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"

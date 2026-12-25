@@ -316,6 +316,8 @@ html {
 /* Every radio button, on any form: the size of the ruled ballot render, on a row a finger can hit. */
 input[type=radio]{inline-size:22px;block-size:22px;min-block-size:0;flex:none;margin:0;padding:0;accent-color:var(--color-primary)}
 label:has(>input[type=radio]),label:has(>input[type=checkbox]){display:flex;align-items:center;gap:var(--space-md);min-block-size:var(--touch)}
+/* A link inside a label's sentence sits in the sentence: the label's own row is the touch height (direction 139). */
+main label:has(>input) a:not(.button):not(.nav-item):not(.domain-item){display:inline;min-height:0;padding-block:0}
 
 .org-strip {
  display:flex; flex-wrap:wrap; gap:var(--space-sm); padding-block:24px var(--space-sm);
@@ -351,11 +353,13 @@ label:has(>input[type=radio]),label:has(>input[type=checkbox]){display:flex;alig
 html{@variant dark-page {
  & :is(.tag.ok,.board-office-state:not(.vacant)){color:var(--color-on-button);background:var(--color-success)}
 }}
-.board-office-holder {
+.board-office-holder,.board-office-step {
  margin:0; padding:var(--space-md) var(--space-md) var(--space-lg); font-size:var(--text-sm);
  color:var(--color-muted); overflow-wrap:anywhere;
 }
 .board-office-holder > span { margin-inline-start:var(--space-md); color:var(--color-primary) }
+/* A button inside an office's row keeps the row's own inner spacing on every side, at phone width too (HG capture WE6). */
+.board-office-list > li > .link-row { margin:0; padding:0 var(--space-md) var(--space-lg) }
 @media(max-width:40rem) {
  .board-office-list > li:not(:last-child) > a:last-child { margin-block-end:var(--space-xl) }
 }
@@ -653,6 +657,8 @@ svg.pop-out-icon {
 /* Shared rhythm for authoring and other stacked forms. */
 .field-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-lg); max-width:48rem; margin-block:var(--space-lg) }
 .field-stack > :is(.notice,p,.button-row,.record-facts,.record-heading,.field-guidance) { margin:0 }
+/* A notice above a form takes the form's width (C1-1008). */
+.notice.form-width, .card.form-width { max-width:48rem }
 .library-add-form > .library-shared-fields { margin:0 }
 .field-stack label:has(> input[type=checkbox]) { margin-block:0 }
 .field-stack > noscript > .notice { margin:0 }
@@ -924,3 +930,26 @@ main:has(> .founding-title) label:has(> input:disabled) { color:var(--color-mute
 .inherited-laws > p { margin:0; padding:0 var(--space-md) var(--space-md) }
 .inherited-laws > .circle-list { border:0; border-block-start:var(--stroke) solid var(--color-line);
  border-radius:0; background:none; box-shadow:none }
+/* Measure cards: a figure, its note and, where there is one, a ring. A row of them is one .measures, and its
+   cards share a height (practice item 374). SERVICE and Education both read this rule (practice item 278). */
+.measures{display:grid;gap:24px;grid-template-columns:minmax(0,1fr);align-items:stretch;overflow-wrap:anywhere}
+@media(min-width:48rem){.measures{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* The ring stands beside the name and the figure alone. The note runs the card's whole width below them, and so
+   does everything in a card with no ring (direction 213). */
+.measures>.card.measure{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;align-content:start;column-gap:1rem;margin-block:0;min-inline-size:0}
+.measure>.measure-note{grid-column:1/-1}
+.measure :is(h3,p){margin-block:0}
+.measure .participation-ring{--ring:5rem;margin:0}
+.measure .ring-centre{color:var(--color-primary)}
+.measure .ring-segment.success{stroke:var(--color-success)}
+.measure .ring-segment.warning{stroke:var(--color-warning)}
+.measure .ring-segment.error{stroke:var(--color-danger)}
+.measure .notice{margin-block:16px 8px;padding:8px}
+/* A form whose own cards sit side by side takes the page's width, not the width of a column of fields. */
+.field-stack.page-width{max-width:none}
+.field-stack.page-width>:is(.field,.help,.notice){max-width:48rem}
+.field-stack.page-width fieldset>label.button-row{flex-wrap:nowrap}
+/* A list whose rows each open with a status chip: the chip stands above its row's words, so that every row's words
+   and buttons start at the same left edge, on a phone and on a computer. */
+.result-tests.with-status>li{display:grid;grid-template-columns:minmax(0,1fr)}
+.result-tests.with-status>li>.answer{justify-self:start}

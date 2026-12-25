@@ -1,0 +1,69 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Check your constitution | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% url "founding-constitution-list" journey.organism_uuid as list_url %}
+{% if do == "add" %}{% record_breadcrumb "Add a clause" "Home" home_url "Check your constitution" list_url %}
+<h1 class="record-heading page-title">Add a clause INTEVIA missed</h1>
+{% elif do == "join" %}{% record_breadcrumb "Join two clauses" "Home" home_url "Check your constitution" list_url %}
+<h1 class="record-heading page-title">Join clause {{ one.number }} to clause {{ above.number }}</h1>
+{% elif do == "split" %}{% record_breadcrumb "Split a clause" "Home" home_url "Check your constitution" list_url %}
+<h1 class="record-heading page-title">Split clause {{ one.number }} in two</h1>
+{% elif do == "leave-out" %}{% record_breadcrumb "Leave a clause out" "Home" home_url "Check your constitution" list_url %}
+<h1 class="record-heading page-title">Leave clause {{ one.number }} out</h1>
+{% else %}{% record_breadcrumb "Put a clause back" "Home" home_url "Check your constitution" list_url %}
+<h1 class="record-heading page-title">Put clause {{ one.number }} back</h1>
+{% endif %}
+{% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+<form method="post" class="field-stack">
+  {% csrf_token %}
+  <input type="hidden" name="shown" value="{{ shown }}">
+  {% if do == "add" %}
+    <div class="field"><label for="add-number">Number</label>
+      <input type="text" id="add-number" name="number" maxlength="40" value="{{ given.number }}" required></div>
+    <div class="field"><label for="add-heading">Heading</label>
+      <input type="text" id="add-heading" name="heading" maxlength="300" value="{{ given.heading }}"></div>
+    <div class="field"><label for="add-words">The words of the clause, copied from your document</label>
+      <textarea id="add-words" name="words" rows="10" required>{{ given.words }}</textarea></div>
+    <div class="field"><label for="add-after">Where it stands</label>
+      <select id="add-after" name="after">
+        <option value="0">First, before every clause</option>
+        {% for row in rows %}<option value="{{ row.position }}"{% if forloop.last %} selected{% endif %}>After clause {{ row.number }} {{ row.heading }}</option>{% endfor %}
+      </select></div>
+    <div class="button-row"><button class="button command primary" type="submit">Add this clause</button>
+      <a class="button secondary" href="{{ list_url }}">Cancel</a></div>
+  {% elif do == "join" %}
+    <p>The number, heading and words of clause {{ one.number }} are added to the end of clause {{ above.number }}{% if above.heading %}, {{ above.heading }}{% endif %}.</p>
+    <p>No words are lost. You then check the joined clause.</p>
+    <div class="button-row"><button class="button command primary" type="submit">Join the two clauses</button>
+      <a class="button secondary" href="{% url 'founding-constitution-clause' journey.organism_uuid one.position %}">Cancel</a></div>
+  {% elif do == "split" %}
+    {% if parts|length > 1 %}
+    <fieldset><legend>Where does the second clause start?</legend>
+      <div class="field">{% for index, words in parts %}{% if index > 0 %}
+        <label><input type="radio" name="at" value="{{ index }}"{% if given.at == index|stringformat:"s" %} checked{% endif %}><span>{{ words|truncatechars:160 }}</span></label>{% endif %}{% endfor %}
+      </div></fieldset>
+    <div class="field"><label for="split-number">Number of the second clause</label>
+      <input type="text" id="split-number" name="number" maxlength="40" value="{{ given.number }}" required></div>
+    <div class="field"><label for="split-heading">Heading of the second clause</label>
+      <input type="text" id="split-heading" name="heading" maxlength="300" value="{{ given.heading }}"></div>
+    <div class="button-row"><button class="button command primary" type="submit">Split the clause</button>
+      <a class="button secondary" href="{% url 'founding-constitution-clause' journey.organism_uuid one.position %}">Cancel</a></div>
+    {% else %}
+    <p>This clause is one sentence, so there is nowhere to split it.</p>
+    <div class="button-row"><a class="button secondary" href="{% url 'founding-constitution-clause' journey.organism_uuid one.position %}">Back to the clause</a></div>
+    {% endif %}
+  {% elif do == "leave-out" %}
+    <p>The clause stays in your original document. It is left out of INTEVIA's copy, and your note is kept with the record.</p>
+    <div class="field"><label for="leave-note">Why this clause is left out</label>
+      <textarea id="leave-note" name="note" rows="3" required>{{ given.note }}</textarea></div>
+    <div class="button-row"><a class="button secondary" href="{% url 'founding-constitution-clause' journey.organism_uuid one.position %}">Cancel</a>
+      <button class="button danger" type="submit">Leave this clause out</button></div>
+  {% else %}
+    <p>The clause returns to INTEVIA's copy. Your note is removed. You then check the clause.</p>
+    <div class="button-row"><button class="button command primary" type="submit">Put this clause back</button>
+      <a class="button secondary" href="{{ list_url }}">Cancel</a></div>
+  {% endif %}
+</form>
+{% endblock %}

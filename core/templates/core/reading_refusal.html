@@ -4,12 +4,17 @@
 {% block content %}
 {% url 'f0-you' as you %}
 {% if not missing and not ended %}{% record_breadcrumb "My Reading List" "You" you %}{% endif %}
-<h1 class="record-heading page-title">{% if ended %}Sign in{% elif missing %}Item unavailable{% else %}My Reading List{% endif %}</h1>
+{% if ended or not missing %}<h1 class="record-heading page-title">{% if ended %}Sign in{% else %}My Reading List{% endif %}</h1>{% endif %}
 <aside class="notice refusal" role="alert" tabindex="-1" autofocus>
   {% if ended %}
     <p>Your request could not be completed. Your sign-in could not be verified. Nothing was changed. Sign in again and check your list or notes. If you still need help, contact support.</p>
   {% elif missing %}
-    <p>This item is unavailable. This address cannot show an item you can open. Nothing was changed. Return to You and check your list or notes. If you still need help, contact support.</p>
+    <h1 class="record-heading page-title">Item unavailable</h1>
+    <p>This item is unavailable.</p>
+    <p>This address cannot show an item you can open.</p>
+    <p>Nothing was changed.</p>
+    <p>Return to You and check your list or notes.</p>
+    <p>If you still need help, contact support.</p>
   {% elif uncertain %}
     <p>We could not confirm the change. The database did not return a result. Your Reading List may already have changed. Check My Reading List before trying again. If you still need help, contact support.</p>
   {% elif cause == "SOURCE" %}

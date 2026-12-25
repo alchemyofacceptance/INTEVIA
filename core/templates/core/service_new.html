@@ -1,0 +1,22 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}New Service Project · {{ circle.short_label }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent="Service Projects" parent_url=up_url current="New Service Project" only %}
+<h1 class="record-heading page-title">New Service Project</h1>
+<p>A Service Project is a piece of work {{ circle.full_name }} shares out.</p>
+<p>It has a leader, a list of activities, and a count of how many are complete.</p>
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+<form class="field-stack" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+  {% for field in form %}{% if field.is_hidden %}{{ field }}{% else %}<div class="field">
+    {{ field.label_tag }}{{ field }}
+    {% if field.help_text %}<p class="help">{{ field.help_text }}</p>{% endif %}{{ field.errors }}
+  </div>{% endif %}{% endfor %}
+  <p class="help">Everyone in {{ organisation.full_name }} who can see this Circle can see the project.</p>
+  <p class="help">Only people with a place in the Circle can take its activities.</p>
+  <div class="button-row">
+    <button class="button primary command">Start this Service Project</button>
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to Service Projects' only %}
+  </div>
+</form>
+{% endblock %}

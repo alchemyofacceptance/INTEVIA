@@ -52,13 +52,6 @@
 .education .document-text { white-space:normal; }
 .education .edu-invalid { border-inline-start:3px solid var(--color-danger); padding-inline-start:8px; }
 .edu-tick.button { border-radius:50%; inline-size:44px; block-size:44px; min-inline-size:44px; justify-self:end; }
-.education .card.edu-measure { grid-template-columns:minmax(0,1fr) 5rem; align-items:center; gap:1rem; }
-.edu-measure .participation-ring { --ring:5rem; }
-.edu-measure .ring-centre { color:var(--color-primary); }
-.edu-measure .ring-segment.success { stroke:var(--color-success); }
-.edu-measure .ring-segment.warning { stroke:var(--color-warning); }
-.edu-measure .ring-segment.error { stroke:var(--color-danger); }
-.edu-measure .notice { margin-block:24px 8px; padding:8px; }
 .education .list-pages { display:flex; gap:32px; justify-content:center; align-items:center; margin-block-start:16px; }
 .education label { display:block; }
 .education :is(select,textarea,input:not([type=checkbox],[type=radio])) { max-inline-size:100%; }

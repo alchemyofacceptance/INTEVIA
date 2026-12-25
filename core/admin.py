@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import redirect
 
 from core.care_identity import CARE_ID, RESERVED_NAME, reserved_name
-from core.models import Identity
+from core.models import ConstitutionTemplate, Identity
 
 
 def staff_passed(request):
@@ -60,3 +60,14 @@ class GovernedUserAdmin(UserAdmin):
         if obj is not None and Identity.objects.filter(identity_id=CARE_ID, credential=obj).exists():
             return (*fields, "username")
         return fields
+
+
+@admin.register(ConstitutionTemplate)
+class ConstitutionTemplateAdmin(admin.ModelAdmin):
+    # The INTEVIA Operations Circle keeps these (capture VP4). A change in the law is a new version
+    # with its own date of effect; an earlier version stays, because imports name the version that read them.
+    list_display = ("label", "jurisdiction", "version", "in_effect_from", "in_effect_until", "offered")
+    list_filter = ("offered", "jurisdiction")
+
+    def has_delete_permission(self, request, obj=None):
+        return False

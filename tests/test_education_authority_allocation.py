@@ -249,7 +249,7 @@ class EducationAuthorityTests(AllocationFixture, TransactionTestCase):
                          "The loser must leave no decision or grant.")
         self.assertFalse(models.Curriculum.objects.filter(organisation=self.lo).exists(),
                          "A grant must not create an empty curriculum.")
-        with self.assertRaisesRegex(CourseRefused, "one delivering Circle",
+        with self.assertRaisesRegex(CourseRefused, "one teaching Circle",
                                     msg="A second free grant was admitted before first save."):
             self.decide(self.other, authority.prepare_decision(self.other, self.grant), other_result)
         head = self.draft()

@@ -11,7 +11,9 @@
 <p><strong>Step 2 of 3: Germinate.</strong> Say how you will make decisions. Your answers set up the rules INTEVIA will keep for you.</p>
 {% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
 {% if saved_without %}{% include 'core/components/notice.html' with kind='info' message=saved_without only %}{% endif %}
+{% if size_differs %}{% include 'core/components/notice.html' with kind='warning' message=size_differs effect="Change the numbers, or press Germinate again to go on." only %}{% endif %}
 <form method="post" action="{% url 'founding-germinate' journey.organism_uuid %}" novalidate>
+  {% if size_seen %}<input type="hidden" name="size_seen" value="{{ size_seen }}">{% endif %}
   {% csrf_token %}
   <input type="hidden" name="command" value="{{ command }}">
   {% if state.start_without %}<input type="hidden" name="start_without" value="1">{% endif %}
@@ -27,15 +29,40 @@
       </div>
     </fieldset>
     {% if state.ask_board %}
+      <aside class="notice info" role="status">
+        <p>INTEVIA can read your constitution from its file and fill in what it finds.</p>
+        <p>You check every clause before anything is used.</p>
+        <p class="next-action link-row"><a class="button secondary" href="{% url 'founding-constitution' journey.organism_uuid %}">Read it from its file</a></p>
+      </aside>
       <div class="field">
         <label for="germinate-title">Title of your governing document</label>
         <input type="text" id="germinate-title" name="title" maxlength="200" value="{{ state.title }}">
+        {% if sources.title %}<p class="help">{{ sources.title }}</p>{% endif %}
       </div>
       <div class="field">
-        <label for="germinate-date">Date it was adopted or last changed</label>
+        <label for="germinate-date">Date this version was agreed</label>
         <input type="date" id="germinate-date" name="date" value="{{ state.date }}">
+        {% if sources.date %}<p class="help">{{ sources.date }}</p>{% endif %}
         <p class="help">Use the date on the document. The date you were registered or incorporated may be different.</p>
       </div>
+      <fieldset>
+        <legend>Who agreed it?</legend>
+        <div class="field">
+          {% for key, label in agreed_choices %}<label><input type="radio" name="agreed" value="{{ key }}"{% if state.agreed == key %} checked{% endif %}><span>{{ label|capfirst }}</span></label>
+          {% endfor %}
+        </div>
+        <p class="help">INTEVIA does not ask for the names of the people who agreed it.</p>
+      </fieldset>
+      <div class="field">
+        <label for="germinate-resolution">Which resolution?</label>
+        <input type="text" id="germinate-resolution" name="resolution" maxlength="300" value="{{ state.resolution }}">
+        <p class="help">As your minutes name it. Leave this empty if you do not know.</p>
+        <p class="help">Do not enter anyone's name.</p>
+      </div>
+      <aside class="notice info" role="status">
+        <p>When your organisation is born, your governing document is recorded in your name, with this declaration.</p>
+        <p>“{{ declaration }}”</p>
+      </aside>
     {% elif state.guidance %}
       <aside class="notice info" role="status">
         <p><strong>Do you need one?</strong></p>
@@ -73,11 +100,13 @@
       <div class="field">
         <label for="germinate-smallest">The smallest Board your document allows</label>
         <input type="text" inputmode="numeric" id="germinate-smallest" name="smallest" maxlength="5" value="{{ state.smallest }}">
+        {% if sources.smallest %}<p class="help">{{ sources.smallest }}</p>{% endif %}
         <p class="help">A whole number.</p>
       </div>
       <div class="field">
         <label for="germinate-seats">Seats on your Board</label>
         <input type="text" inputmode="numeric" id="germinate-seats" name="seats" maxlength="5" value="{{ state.seats }}">
+        {% if sources.seats %}<p class="help">{{ sources.seats }}</p>{% endif %}
         <p class="help">A whole number, at least the number above.</p>
       </div>
       <aside class="notice info" role="status">

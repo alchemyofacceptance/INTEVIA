@@ -22,7 +22,7 @@ from .education_taking_dates import DEFAULT_POLICY, _record_due, acceptance_date
 
 
 _log = logging.getLogger(__name__)
-CONSENT = "You won’t be assessed on this Course. You can give feedback if you wish."
+CONSENT = "This Course ends with one evaluation question."
 _UNAVAILABLE = "This Course is unavailable. Check the offer again."
 _CONFLICT = "This request was already used. Go back to the Course and start again."
 _REVIEW = "The Course dates need review. Ask the Circle Coordinator."

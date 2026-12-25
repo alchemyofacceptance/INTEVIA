@@ -1,0 +1,19 @@
+{% extends 'core/base.html' %}
+{% block title %}{{ title }} · {{ card.title }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'my_course' card.taking as course_url %}
+<nav class="record-crumb" aria-label="Breadcrumb">
+  <span class="wide-path"><a href="{{ courses_url }}">My Courses</a> <span aria-hidden="true">›</span> <a href="{{ course_url }}">{{ card.title }}</a> <span aria-hidden="true">›</span> <span aria-current="page">{{ title }}</span></span>
+  <span class="phone-path"><span class="sr-only">Full path: My Courses › {{ card.title }} › {{ title }}. </span><a href="{{ course_url }}"><span aria-hidden="true">‹</span> {{ card.title }}</a></span>
+</nav>
+<h1 class="record-heading page-title">{{ title }}</h1>
+<div class="education">
+<p>Session {{ position }} · Version {{ number }}</p>
+<div class="edu-stack">
+  {% for label, value in parts %}<article class="card"><h2>{{ label }}</h2><div class="edu-line">{{ value }}</div></article>{% endfor %}
+</div>
+<div class="button-row">
+  {% include 'core/components/button.html' with href=course_url variant='secondary' label='Back to the Course' only %}
+</div>
+</div>
+{% endblock %}

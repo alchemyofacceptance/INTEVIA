@@ -39,7 +39,7 @@ def usage(p):
     try:
         totals = figures(p)
     except Error:
-        p.notice("We couldn’t show Education use.", "The figures aren’t available just now.", "You can keep working.",
+        p.notice("We couldn’t show Education use", "The figures aren’t available just now.", "You can keep working.",
                  "Try again or go back to Manage courses.", "If this continues, contact INTEVIA support.", tone="error")
         p.button("Try again", p.request.get_full_path())
         return p.page("Education use", back="Back to Manage courses")

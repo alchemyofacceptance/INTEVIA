@@ -112,6 +112,8 @@ class ReaderBoundaries(SimpleTestCase):
         org, binding = uuid4(), uuid4()
         request = RequestFactory().get("/")
         request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
+        # A signed-in request carries the reader, as the session's middleware gives it.
+        request.intevia_identity = SimpleNamespace(pk=None, display_name="Reader")
         request.resolver_match = None
         owner = dict(organism_uuid=org, short_label="River Trust")
         body = "[1] The trustees decide together.\n[ ] Record the vote.\n{Organisation name} keeps the record."
@@ -124,7 +126,17 @@ class ReaderBoundaries(SimpleTestCase):
              patch.object(law_pages.policy_work, "revision_access", return_value=None), \
              patch.object(law_pages, "adoption_disclosure", return_value=None), \
              patch.object(law_pages, "board_publication", return_value=None), \
-             patch.object(law_pages, "office_return", return_value=None):
+             patch.object(law_pages, "office_return", return_value=None), \
+             patch("core.service_project_review.law_page", return_value=None), \
+             patch.object(law_pages, "_add_policy", return_value=None), \
+             patch("core.founding.constitution_words.lineage", return_value=None), \
+             patch("core.founding.constitution_words.for_founder", return_value=None), \
+             patch("core.board_confirmation.status", return_value=None), \
+             patch("core.board_confirmation.wrong_here", return_value=None), \
+             patch("core.board_confirmation.corrected", return_value=None), \
+             patch.object(law_pages.first_laws, "line_for_binding", return_value=None):
+            # A Policy that is no constitution: no review, no Board confirmation, no lineage, and a reader who
+            # records no Policy. Each is what the page reads for such a law.
             response = law_pages.law_version(request, org, binding, 1)
         self.assertContains(response, body)
         self.assertContains(response, '<h1 class="record-heading page-title">Policy: Decisions</h1>', html=True)

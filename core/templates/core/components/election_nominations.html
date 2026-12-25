@@ -1,0 +1,80 @@
+{# The candidates of an election, on its Topic, and the forms of nominations (unit 19, capture VL, picture 2). #}
+<section class="record-section" id="candidates" aria-labelledby="slate-heading">
+  {% for row in election.rows %}{% if row.accept_url %}
+  <aside class="notice info" role="status"><p><strong>{{ row.nominated_by }} nominated you for {{ election.office }}.</strong> You are a candidate only if you accept.</p>
+    <form class="discussion-actions" method="post" action="{{ row.accept_url }}">
+      {% csrf_token %}<input type="hidden" name="command" value="{{ row.command }}">
+      {% include "core/components/button.html" with type="submit" variant="primary" label="Accept nomination" only %}
+      <button class="button secondary" type="submit" formaction="{{ row.decline_url }}">Decline</button>
+    </form>
+  </aside>{% endif %}{% endfor %}
+  <div class="card vote-card">
+    <h3 id="slate-heading">Candidates</h3>
+    {% if election.refused %}<div class="notice refusal" role="status"><p>{{ election.refused }}</p></div>{% endif %}
+    {% if election.rows %}
+    <ul class="result-tests with-status" aria-labelledby="slate-heading">
+      {% for row in election.rows %}
+      <li>{% if row.state == "accepted" %}<span class="answer consented">✓ Accepted</span>{% elif row.state == "withdrawn" %}<span class="answer declined">Withdrawn</span>{% else %}<span class="answer answered">Waiting</span>{% endif %}
+        <p><strong>{{ row.name }}</strong> · {% if row.stood %}stood{% else %}nominated by {{ row.nominated_by }}{% endif %} on <time datetime="{{ row.at|date:'c' }}">{{ row.at|date:"j F Y" }}</time>{% if row.statement %}<br>“{{ row.statement }}”{% endif %}{% if row.state == "waiting" %}<br>Not a candidate until they accept.{% endif %}{% if row.second == "given" %}<br>Seconded by {{ row.seconded_by }}{% elif row.second == "needed" %}<br>Needs a second{% elif row.second == "missing" %}<br>Not seconded{% endif %}</p>
+        {% if row.second_url %}<form method="post" action="{{ row.second_url }}">{% csrf_token %}<input type="hidden" name="command" value="{{ row.second_command }}">
+          {% include "core/components/button.html" with type="submit" variant="secondary" label="Second this nomination" only %}</form>{% endif %}
+        {% if row.withdraw_url %}<form method="post" action="{{ row.withdraw_url }}">{% csrf_token %}<input type="hidden" name="command" value="{{ row.command }}">
+          {% include "core/components/button.html" with type="submit" variant="secondary" label="Withdraw my name" only %}</form>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p>Nobody has been nominated yet.</p>{% endif %}
+    {% if election.open %}<div class="notice vote-feedback"><p>{% if election.voting_from %}Nominations close on <time datetime="{{ election.deadline|date:'c' }}">{{ election.deadline|date:"j F Y" }}</time>.</p><p>Your rule asks for notice, so voting can open from <time datetime="{{ election.voting_from|date:'c' }}">{{ election.voting_from|date:"j F Y" }}</time>, with{% else %}Voting opens when nominations close{% if election.deadline %}, on <time datetime="{{ election.deadline|date:'c' }}">{{ election.deadline|date:"j F Y" }}</time>{% endif %}, with{% endif %} the candidates who have accepted{% if election.second %} and been seconded{% endif %}. If nobody has{% if election.second %}, {% else %} accepted, {% endif %}the election returns to nominations.</p></div>{% endif %}
+    {% if election.waiting_to_vote %}<div class="notice vote-feedback"><p>Nominations have closed.</p>{% if election.voting_from %}<p>Your rule asks for notice, so voting can open from <time datetime="{{ election.voting_from|date:'c' }}">{{ election.voting_from|date:"j F Y" }}</time>.</p>{% endif %}</div>{% endif %}
+    {% if election.not_seconded %}<div class="notice vote-feedback"><p>{{ election.not_seconded }}</p></div>{% endif %}
+  </div>
+  {% if election.voting %}
+  <div class="card vote-card" id="election-ballot">
+    <p class="meta">{{ election.voting.count }}</p>
+    {% if election.voting.voted %}<div class="notice success" id="own-answer" role="status"><p>Your vote is recorded. {{ election.voting.secret }}</p></div>
+    {% else %}<div class="notice vote-feedback"><p>{{ election.voting.secret }}</p></div>{% endif %}
+    {% if election.voting.facts %}<h3 id="election-rule-heading">How this election will be decided</h3>
+    <dl class="record-facts" aria-labelledby="election-rule-heading">{% for name, words in election.voting.facts %}<dt>{{ name }}</dt><dd>{{ words }}</dd>{% endfor %}</dl>{% endif %}
+  </div>
+  {% if election.voting.options %}
+  <form id="ballot-form" tabindex="-1" method="post" action="{{ election.voting.url }}">
+    {% csrf_token %}<input type="hidden" name="command" value="{{ election.voting.command }}">
+    <fieldset class="appearance-options">
+      <legend>{{ election.voting.legend }}</legend>
+      {% for value, label in election.voting.options %}
+      <label class="button-row"><input type="radio" name="choice" value="{{ value }}" required> {{ label }}</label>
+      {% endfor %}
+    </fieldset>
+    <div class="discussion-actions">{% include "core/components/button.html" with type="submit" variant="primary" label="Submit my vote" only %}</div>
+  </form>
+  {% endif %}
+  {% endif %}
+  {% if election.result %}
+  <article class="card" id="election-result" aria-labelledby="election-result-heading"><h3 id="election-result-heading">Election result</h3>
+    {% if election.result.valid %}
+    <dl class="record-facts">
+      <dt>Outcome</dt><dd>{{ election.result.outcome }}</dd>
+      {% if election.result.term_start %}<dt>Term</dt><dd>From <time datetime="{{ election.result.term_start|date:'c' }}">{{ election.result.term_start|date:"j F Y" }}</time>{% if election.result.term_end %} to <time datetime="{{ election.result.term_end|date:'c' }}">{{ election.result.term_end|date:"j F Y" }}</time>{% else %}. The rule gives no end date.{% endif %}</dd>{% endif %}
+    </dl>
+    {% else %}
+    <div class="notice refusal" role="status"><p><strong>{{ election.result.lead }}</strong> {{ election.result.outcome }}</p></div>
+    {% endif %}
+    {% if election.result.totals %}<h4 id="election-totals-heading">Totals</h4>
+    <ul class="circle-list" aria-labelledby="election-totals-heading">{% for line in election.result.totals %}<li class="content-insets"><span>{{ line }}</span></li>{% endfor %}</ul>{% endif %}
+    {% if election.result.took_part %}<p class="meta">{{ election.result.took_part }} The totals show no names.</p>{% endif %}
+    {% if election.result.office_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=election.result.office_url variant="secondary" label="View the office record" only %}</p>{% endif %}
+  </article>
+  {% endif %}
+  {% if election.cannot_nominate %}<p class="meta">{{ election.cannot_nominate }}</p>{% endif %}
+  {% if election.choices %}
+  <form class="discussion-form field-stack" method="post" action="{{ election.nominate_url }}">
+    {% csrf_token %}<input type="hidden" name="command" value="{{ election.command }}">
+    <h3>{{ election.heading }}</h3>
+    <div class="field"><label><span>Who</span><select name="person" required>
+      {% for value, label in election.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label></div>
+    <div class="field"><label><span>Statement (optional)</span><textarea name="statement" rows="3" maxlength="600"></textarea></label>
+    <p class="help">Voters read this before they vote. It is kept with the election.</p></div>
+    <div class="discussion-actions">{% include "core/components/button.html" with type="submit" variant="primary" label="Nominate" only %}</div>
+  </form>
+  {% endif %}
+</section>

@@ -12,7 +12,7 @@
       <h3 id="law-class-{{ forloop.counter }}">{{ group.label }}{% if group.family %} · {{ group.family }}{% endif %}</h3>
       <ul class="circle-list">
         {% for law in group.rows %}<li><a href="{% url 'organisation_law_version' organisation.organism_uuid law.binding law.version_number %}">
-          <span><strong>{{ law.title }}</strong><small>{{ law.reference }} · Version {{ law.version_number }} · In force now</small></span><span aria-hidden="true">›</span>
+          <span><strong>{{ law.title }}</strong><small>{% if law.words %}{{ law.words }} · {% elif not law.recorded %}{{ law.reference }} · {% endif %}Version {{ law.version_number }} · In force now</small></span><span aria-hidden="true">›</span>
         </a></li>{% endfor %}
       </ul>
     </section>
@@ -26,11 +26,15 @@
     <p>These laws apply to every organisation on INTEVIA.</p>
     <ul class="circle-list">
       {% for law in inherited %}<li><a href="{% url 'organisation_law_version' organisation.organism_uuid law.binding law.version_number %}">
-        <span><strong>{{ law.title }}</strong><small>{{ law.reference }} · Version {{ law.version_number }} · In force now</small></span><span aria-hidden="true">›</span>
+        <span><strong>{{ law.title }}</strong><small>{% if law.words %}{{ law.words }} · {% elif not law.recorded %}{{ law.reference }} · {% endif %}Version {{ law.version_number }} · In force now</small></span><span aria-hidden="true">›</span>
       </a></li>{% endfor %}
     </ul>
   </details>
 </section>
 {% endif %}
+{% if proposed %}<section class="record-section" aria-labelledby="proposed-laws"><h2 id="proposed-laws" class="record-heading">Proposed</h2>
+<ul class="circle-list">{% for law in proposed %}<li><a href="{% url 'law_proposed' organisation.organism_uuid law.reference %}"><span><strong>{{ law.title }}</strong><small>{{ law.class_label }} · {{ law.label }}</small></span><span aria-hidden="true">›</span></a></li>{% endfor %}</ul></section>{% endif %}
+{% if add_policy %}<section class="record-section"><p>{{ add_policy.why }}</p>
+<div class="discussion-actions"><a class="button primary" href="{% url 'policy_add' organisation.organism_uuid %}">{{ add_policy.label }}</a></div></section>{% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=home variant="secondary" label="Back to organisation" only %}</div>
 {% endblock %}

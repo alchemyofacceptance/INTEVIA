@@ -1,0 +1,114 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Check how your organisation votes | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as home %}
+{% record_breadcrumb "Check how your organisation votes" organisation.short_label home "How your organisation votes" back %}
+<h1 class="record-heading page-title">Check how your organisation votes</h1>
+{% if closed %}{% include "core/components/notice.html" with kind="info" message=closed next_url=back next_label="How your organisation votes" only %}
+{% else %}
+<p class="lede">INTEVIA read these rules from your constitution.</p>
+<p class="lede">It follows a rule only after you say it is right.</p>
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+{% for row in settle %}
+<article class="card" id="settle-{{ forloop.counter }}">
+  <h2>Two rules for one vote: {{ row.label }}</h2>
+  <p class="meta">{{ row.votes }}</p>
+  <h3>The rule you said is right</h3>
+  <p><strong>{{ row.said_words }}.</strong></p>
+  <p class="meta">Checked by {{ row.by }} on {{ row.at|date:"j F Y" }}.</p>
+  <h3>The rule INTEVIA holds, recorded by hand</h3>
+  <p><strong>{{ row.used_words }}.</strong></p>
+  {% if row.example %}<p>INTEVIA would count by this one. {{ row.example }}</p>{% endif %}
+  <p>Which is right? Voting is not switched on until you say.</p>
+  <form method="post" class="button-row">{% csrf_token %}<input type="hidden" name="settle" value="{{ row.id }}"><input type="hidden" name="mark" value="{{ row.mark }}">
+    <button class="button command secondary" type="submit" name="right" value="said">The rule I said is right</button>
+    <button class="button command secondary" type="submit" name="right" value="hand">The rule recorded by hand is right</button>
+  </form>
+  <p class="help">A rule with no clause is one rule for the Board's votes and the members' votes. If this changes both, INTEVIA asks about the other too.</p>
+</article>
+{% endfor %}
+{% for card in cards %}
+<article class="card" id="{{ card.anchor }}">
+  <h2>{{ card.heading }}</h2>
+  <p class="meta">{{ card.votes }}</p>
+  {% if card.problem %}{% include "core/components/notice.html" with kind="refusal" message=card.problem only %}{% endif %}
+  <h3>What your constitution says</h3>
+  {% for clause in card.clauses %}<blockquote class="office-clause">{% if card.clauses|length > 1 %}<strong>Clause {{ clause.number }}</strong>
+{% endif %}{{ clause.words }}</blockquote>
+  {% empty %}<p>INTEVIA found nothing in your constitution about this.</p>{% endfor %}
+  {% if card.checked %}
+  {% if card.checked.beside %}<blockquote class="office-clause"><strong>Clause {{ card.checked.clause }}</strong>
+{{ card.checked.beside }}</blockquote>{% endif %}
+  <h3>What you said</h3>
+  <p><strong>{{ card.checked.words }}.</strong></p>
+  {% if card.checked.example %}<p>{{ card.checked.example }}</p>{% endif %}
+  <p class="meta">Checked by {{ card.checked.by }} on {{ card.checked.at|date:"j F Y" }}{% if card.checked.clause %}, beside clause {{ card.checked.clause }} as it reads above{% endif %}.</p>
+  {% else %}
+  <h3>What INTEVIA would do</h3>
+  {% if card.waiting %}<p><strong>You said your rule is something else.</strong> {{ support }}</p>
+  {% elif card.ask %}<p><strong>{{ card.ask }}</strong></p>
+  {% elif card.found %}<p><strong>{{ card.words }}.</strong></p>
+  {% else %}<p><strong>Its usual rule: {{ card.words|lower }}.</strong> Is that right?</p>{% endif %}
+  {% if card.example %}<p>{{ card.example }}</p>{% endif %}
+  {% if card.larger %}<p>{{ card.larger }}</p>{% endif %}
+  {% endif %}
+  {% if not card.open %}
+  <form method="post" class="button-row">{% csrf_token %}<input type="hidden" name="line" value="{{ card.id }}"><input type="hidden" name="mark" value="{{ card.mark }}">
+    {% if card.rule and not card.checked %}<button class="button command primary" type="submit" name="say" value="yes">Yes, this is our rule</button>{% endif %}
+    <a class="button secondary" href="{{ card.change_url }}">Change it</a>
+  </form>
+  {% else %}
+  {% if card.read %}<form method="post" class="field-stack edu-stack">{% csrf_token %}<input type="hidden" name="line" value="{{ card.id }}"><input type="hidden" name="mark" value="{{ card.mark }}">
+    <p>INTEVIA read this: <strong>{{ card.read_words }}.</strong></p>
+    {% if card.read_example %}<p>{{ card.read_example }}</p>{% endif %}
+    {% if card.ask_whose %}<div class="edu-field"><label for="{{ card.anchor }}-read-whose">Whose vote is this rule for?</label>
+      <select id="{{ card.anchor }}-read-whose" name="whose"><option value="">Choose</option>{% for key, words in bodies %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>{% endif %}
+    <div class="button-row"><button class="button command secondary" type="submit" name="say" value="read">What INTEVIA read is our rule</button></div>
+    <p>If it is not, say your rule below.</p>
+  </form>{% endif %}
+  <form method="post" class="field-stack edu-stack" novalidate>{% csrf_token %}<input type="hidden" name="line" value="{{ card.id }}"><input type="hidden" name="mark" value="{{ card.mark }}">
+    {% if card.ask_whose %}<div class="edu-field"><label for="{{ card.anchor }}-whose">Whose vote is this rule for?</label>
+      <select id="{{ card.anchor }}-whose" name="whose"><option value="">Choose</option>{% for key, words in bodies %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>{% endif %}
+    {% if card.name_clause %}<div class="edu-field"><label for="{{ card.anchor }}-clause">Which clause gives this rule?</label>
+      <select id="{{ card.anchor }}-clause" name="clause"><option value="">No clause gives one</option>{% for clause in card.name_clause %}<option value="{{ clause.pk }}">Clause {{ clause.number }}{% if clause.heading %}: {{ clause.heading|truncatechars:60 }}{% endif %}</option>{% endfor %}</select>
+      <p class="help">A rule that is not INTEVIA's usual one is kept beside the clause that gives it.</p></div>{% endif %}
+    {% if card.clauses|length > 1 %}<div class="edu-field"><label for="{{ card.anchor }}-clause">Which clause does this rule come from?</label>
+      <select id="{{ card.anchor }}-clause" name="clause"><option value="">Choose</option>{% for clause in card.clauses %}<option value="{{ clause.pk }}">Clause {{ clause.number }}</option>{% endfor %}</select></div>{% endif %}
+    {% if card.line == "take_part" %}
+    <div class="edu-field"><label for="{{ card.anchor }}-tp">For a vote in Discussion, how many must take part?</label>
+      <select id="{{ card.anchor }}-tp" name="tp"><option value="">Choose</option>{% for key, words in take_part %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>
+    <div class="edu-field"><label for="{{ card.anchor }}-tp-value">That number or percentage</label>
+      <input id="{{ card.anchor }}-tp-value" name="tp_value" type="number" min="1" max="999" inputmode="numeric">
+      <p class="help">Leave this empty for more than half.</p></div>
+    <fieldset class="field-stack"><legend>Only for a number or a share, whichever is greater</legend>
+      <div class="edu-field"><label for="{{ card.anchor }}-share">The share of those who may vote</label>
+        <select id="{{ card.anchor }}-share" name="tp_share"><option value="">Choose</option>{% for key, words in shares %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>
+      <div class="edu-field"><label for="{{ card.anchor }}-share-percent">Another percentage, from 1 to 99</label>
+        <input id="{{ card.anchor }}-share-percent" name="tp_share_percent" type="number" min="1" max="99" inputmode="numeric"></div>
+      <div class="edu-field"><label for="{{ card.anchor }}-round">How is the share made a whole number of people?</label>
+        <select id="{{ card.anchor }}-round" name="tp_round"><option value="">Choose</option>{% for key, words in roundings %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>
+    </fieldset>
+    {% else %}
+    <div class="edu-field"><label for="{{ card.anchor }}-agree">For a vote in Discussion, how many must agree?</label>
+      <select id="{{ card.anchor }}-agree" name="agree"><option value="">Choose</option>{% for key, words in agree %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>
+    <div class="edu-field"><label for="{{ card.anchor }}-percent">Another percentage, from 51 to 100</label>
+      <input id="{{ card.anchor }}-percent" name="agree_percent" type="number" min="51" max="100" inputmode="numeric">
+      <p class="help">Only where you chose another percentage.</p></div>
+    <div class="edu-field"><label for="{{ card.anchor }}-base">Of whom?</label>
+      <select id="{{ card.anchor }}-base" name="base"><option value="">Choose</option>{% for key, words in bases %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>
+    {% endif %}
+    <p class="help">If your rule is none of these, choose “Our rule is something else”. INTEVIA does not hold it yet, and voting waits for this line.</p>
+    <div class="button-row"><button class="button command primary" type="submit" name="say" value="change">Save this as our rule</button>{% if card.rule or card.checked %}
+      <a class="button secondary" href="?#{{ card.anchor }}">Cancel</a>{% endif %}</div>
+  </form>
+  {% endif %}
+</article>
+{% endfor %}
+<aside class="notice {% if all_checked %}success{% else %}info{% endif %}" role="status"><h2>{{ done }} of {{ total }} rules checked</h2>
+{% if all_checked %}<p>Every rule here is checked. Voting can now be switched on.</p>
+{% if board_url %}<p class="next-action link-row">{% include "core/components/button.html" with href=board_url label="Go to your Board" variant="secondary" only %}</p>{% endif %}
+{% elif settle %}<p>Voting can be switched on once you have said which of the two rules above is right.</p>
+{% else %}<p>Voting can be switched on once every rule here is checked.</p>{% endif %}</aside>
+{% endif %}
+{% endblock %}

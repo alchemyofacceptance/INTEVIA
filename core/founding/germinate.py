@@ -13,8 +13,9 @@ from django.views.decorators.http import require_http_methods
 
 from core import models
 from core.cache import personal_response
-from core.founding import answers, conceive, drafts, presets, press, progress
+from core.founding import answers, conceive, constitution_import, drafts, presets, press, progress
 from core.organism_contract import OrganismAction as Action
+from src.intevia.services import library_policy
 from src.intevia.services import organism_application_service as applications
 from src.intevia.services.clock import database_now
 from src.intevia.services.organism_application_authority import ProductionApplicationAuthorityProvider
@@ -59,13 +60,16 @@ def _state(data, kept):
         "constitution": data.get("constitution", ""), "start_without": data.get("start_without") == "1",
         "title": (data.get("title") or "").strip(), "date": (data.get("date") or "").strip(),
         "board": data.get("board", ""), "votes": data.get("votes", ""),
+        "agreed": data.get("agreed", "") if data.get("agreed", "") in library_policy.AGREED_BY else "",
+        "resolution": (data.get("resolution") or "").strip(),
         "smallest": (data.get("smallest") or "").strip(), "seats": (data.get("seats") or "").strip(),
     }
     if state["constitution"] not in (YES, NOT_YET, NOT_SURE, NO):
         state["constitution"] = ""
     if kept and not data:
         # Answers kept by an earlier press are shown again, never asked afresh.
-        state.update(constitution=YES, title=kept.document_title, date=kept.document_date.isoformat())
+        state.update(constitution=YES, title=kept.document_title, date=kept.document_date.isoformat(),
+                     agreed=kept.agreed_by, resolution=kept.agreed_resolution)
         if kept.smallest_board is not None:
             state.update(board=YES, smallest=str(kept.smallest_board), seats=str(kept.board_seats))
         else:
@@ -97,12 +101,26 @@ def _adopted_on(text):
     return None
 
 
-def _page(request, organisation, journey, state, errors=(), status=200, saved_without=""):
+def _page(request, organisation, journey, state, errors=(), status=200, saved_without="", sources=None):
     command = signing.dumps([[conceive._scope(request), str(organisation.organism_id)], uuid4().hex], salt=_SALT)
+    differs = constitution_import.size_differs(organisation, state.get("smallest", ""), state.get("seats", ""))
     return render(request, "core/founding/germinate.html", {
+        "size_differs": differs, "size_seen": f'{state.get("smallest", "")}-{state.get("seats", "")}' if differs else "",
         "journey": journey, "state": state, "errors": list(errors), "command": command,
         "voting_later": VOTING_LATER, "too_small": TOO_SMALL, "saved_without": saved_without,
+        "sources": sources or {}, "agreed_choices": list(library_policy.AGREED_BY.items()),
+        "declaration": library_policy.OWN_DOCUMENT,
     }, status=status)
+
+
+def _agreed(organisation, state):
+    # Answers already kept are never asked afresh. A row kept before this question existed has no answer to it,
+    # and keeps none: the record then says it is not known.
+    kept = answers.kept(organisation)
+    if kept is not None:
+        state["agreed"], state["resolution"] = kept.agreed_by, kept.agreed_resolution
+        return True
+    return bool(state["agreed"])
 
 
 def _refused(request, organisation, journey, state, cause, words, status=400):
@@ -274,11 +292,19 @@ def _germinate_with_board(request, organisation, journey, state, key):
         return _refused(request, organisation, journey, state, "No title.", answers.TITLE)
     if adopted_on is None:
         return _refused(request, organisation, journey, state, "No usable date.", answers.DATE)
+    if not _agreed(organisation, state):
+        return _refused(request, organisation, journey, state, "Who agreed it unanswered.", answers.AGREED)
+    if (answers.kept(organisation) is None and constitution_import.size_differs(organisation, smallest, seats)
+            and request.POST.get("size_seen") != f"{smallest}-{seats}"):
+        # The founder is shown the difference once, with both numbers, and presses again to go on with it.
+        log.info("Germinate paused. The Board size entered differs from the constitution's clause.")
+        return _page(request, organisation, journey, state)
     if _other_route_saved(organisation, True):
         return _route_refused(request, organisation, journey, state, True)
     try:
         answers.keep(request.intevia_identity, organisation, title=state["title"], adopted_on=adopted_on,
-                     smallest_board=smallest, board_seats=seats)
+                     smallest_board=smallest, board_seats=seats, agreed_by=state["agreed"],
+                     agreed_resolution=state["resolution"])
     except answers.AnswersRefused as exc:
         if str(exc) == answers.ALREADY:
             return _mismatch(request, organisation, journey)
@@ -309,6 +335,8 @@ def _germinate_without_board(request, organisation, journey, state, key):
             return _refused(request, organisation, journey, state, "No title.", answers.TITLE)
         if adopted_on is None:
             return _refused(request, organisation, journey, state, "No usable date.", answers.DATE)
+        if not _agreed(organisation, state):
+            return _refused(request, organisation, journey, state, "Who agreed it unanswered.", answers.AGREED)
     if state["votes"] != NO:
         return _refused(request, organisation, journey, state, "Vote question unanswered.", UNANSWERED)
     if _other_route_saved(organisation, False):
@@ -322,7 +350,8 @@ def _germinate_without_board(request, organisation, journey, state, key):
             small = state["too_small"] and _number(state["seats"]) is not None
             answers.keep(request.intevia_identity, organisation, title=state["title"], adopted_on=adopted_on,
                          smallest_board=state["minimum"] if small else None,
-                         board_seats=_number(state["seats"]) if small else None)
+                         board_seats=_number(state["seats"]) if small else None, agreed_by=state["agreed"],
+                         agreed_resolution=state["resolution"])
     except answers.AnswersRefused as exc:
         if str(exc) == answers.ALREADY:
             return _mismatch(request, organisation, journey)
@@ -382,12 +411,21 @@ def _open(request, org, organisation):
         return redirect("founding-continue", org=org)
     if request.method != "POST":
         state = _state({}, kept)
+        sources = {}
+        if kept is None:
+            # What the founder confirmed while checking their constitution is shown filled in, each with its
+            # source. They still read it here and press Germinate themselves.
+            found, sources = constitution_import.filled(organisation)
+            if found:
+                state = _state(found, None)
         saved = stopped_without_board(organisation)
         if saved and kept is not None:
             # The saved route answered the vote question too; it is shown again with the kept answers.
             state = _state({"constitution": YES, "title": state["title"], "date": state["date"], "board": state["board"],
+                            "agreed": state["agreed"], "resolution": state["resolution"],
                             "smallest": state["smallest"], "seats": state["seats"], "votes": NO}, None)
-        return _page(request, organisation, journey, state, saved_without=ROUTE_SAVED_WITHOUT if saved else "")
+        return _page(request, organisation, journey, state, saved_without=ROUTE_SAVED_WITHOUT if saved else "",
+                     sources=sources)
     state = _state(request.POST, None)
     try:
         binding, key = signing.loads(request.POST.get("command", ""), salt=_SALT, max_age=6 * 3600)

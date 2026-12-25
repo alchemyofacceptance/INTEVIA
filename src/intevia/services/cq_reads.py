@@ -17,6 +17,8 @@ RESULT_LABELS = {
     "NOT_QUALIFIED_TIE": "Not carried. The vote was tied.",
     "NOT_QUALIFIED_INSUFFICIENT_PARTICIPATION": "Insufficient participation. No decision was reached.",
     "NO_DECISION_FEWER_THAN_THREE": "Fewer than three eligible members remained. No decision was reached.",
+    "NO_DECISION_BOARD_BELOW_SMALLEST": "Not counted as a decision. When this vote closed, the Board had fewer "
+                                        "trustees than its constitution asks for.",
 }
 
 
@@ -135,6 +137,10 @@ def _present(row):
         f"{RESULT_LABELS[count['kind']]} {count['participated']} of "
         f"{count['eligible']} eligible took part. {count['required']} required."
     )
+    if count["kind"] == "NO_DECISION_BOARD_BELOW_SMALLEST" and count.get("board_smallest"):
+        seated = count["board_seated"]
+        row["markdown"] += (f" The Board had {seated} trustee{'' if seated == 1 else 's'}. Its constitution asks "
+                            f"for at least {count['board_smallest']}.")
     if row["event_kind"] == "ELECTION":
         row.pop("participants", None)
         row["reporting_link_label"] = "Election ballot privacy"

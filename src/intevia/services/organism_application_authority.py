@@ -3266,7 +3266,9 @@ class ProductionApplicationAuthorityProvider:
         or DECLINE, or the seat request it names is not a fact
         (_governance_request_matches_target). Then a state event taking the
         circle to ACTIVE, cut on effective_at and recorded_at, refuses
-        SBG_SEAT_ROUTE_UNAVAILABLE.
+        SBG_SEAT_ROUTE_UNAVAILABLE, unless the Board is ACTIVE at that moment
+        and a standing offer carries the Board's result or the members' date
+        (_open_board_offer_stands).
 
         Qualified facts: "kind" GOVERNANCE, "route" GOVERNANCE_CONSTITUTIONAL,
         "constitutional_route" APPOINTMENT, and "c", "r", "s" and "q" as for
@@ -3294,7 +3296,7 @@ class ProductionApplicationAuthorityProvider:
             resulting_state="ACTIVE",
             effective_at__lte=request.effective_at,
             recorded_at__lte=request.evaluated_at,
-        ).exists():
+        ).exists() and not self._open_board_offer_stands(request, organism, target):
             return self._refuse(
                 request,
                 S015AuthorityRefusalCode.SBG_SEAT_ROUTE_UNAVAILABLE,
@@ -3308,6 +3310,57 @@ class ProductionApplicationAuthorityProvider:
             "s": target["seat_id"],
             "q": target["request_uuid"],
         })
+
+    def _open_board_offer_stands(
+        self,
+        request: S015PostFoundingAuthorityRequest,
+        organism: LivingOrganism,
+        target: dict[str, object],
+    ) -> bool:
+        """True when the Board is ACTIVE at this moment and a standing offer
+        names this member, this rule and this seat with the Board's result or
+        the members' date.
+
+        The same condition, in the same words, as the database's guard on the
+        seat request (migration 0190, sbg_guard_circlejoinrequest): the Circle
+        folds ACTIVE at effective_at and evaluated_at, and an offer row for the
+        request's member, seat rule and seat is not declined, carries
+        board_result_uuid or members_chose_on, and was offered by evaluated_at.
+        A Board that was once ACTIVE and no longer is, or an offer that carries
+        neither, is False: the refusal stands. An offer is spent once a request
+        made on it has been decided; a later request on the same offer is False
+        (direction 132, point 2). An offer marked as the Coordinator's placement
+        (placed_with) also stands while fewer than three trustees are seated at
+        evaluated_at, as in the guard after migration 0194 (direction 136). Reads only.
+        """
+        with connections[self.database_alias].cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT public.s015_fold_effective_state('core_circle', c.id, %s, %s)
+                           IS NOT DISTINCT FROM 'ACTIVE'
+                   AND EXISTS(
+                     SELECT FROM public.core_circlejoinrequest q
+                     JOIN public.core_boardseatoffer o ON o.membership_id=q.membership_id
+                     WHERE q.request_uuid=%s AND q.circle_id=c.id
+                       AND o.living_organism_id=c.parent_organism_id
+                       AND o.seat_rule_uuid=q.seat_rule_uuid AND o.seat_id=q.seat_id
+                       AND o.declined_at IS NULL
+                       AND (o.board_result_uuid IS NOT NULL OR o.members_chose_on IS NOT NULL
+                            OR (o.placed_with IS NOT NULL AND public.board_seated(c.id,%s)<3))
+                       AND o.offered_at<=%s
+                       AND NOT EXISTS(SELECT FROM public.core_circlejoinrequest spent
+                         JOIN public.core_circleadmissiondecision decided ON decided.request_id=spent.id
+                         WHERE spent.id<>q.id AND spent.circle_id=q.circle_id
+                           AND spent.membership_id=q.membership_id AND spent.seat_rule_uuid=q.seat_rule_uuid
+                           AND spent.seat_id=q.seat_id AND spent.recorded_at>=o.offered_at))
+                FROM public.core_circle c
+                WHERE c.parent_organism_id=%s AND c.circle_uuid=%s AND c.kind='GOVERNANCE'
+                """,
+                [request.effective_at, request.evaluated_at, target["request_uuid"],
+                 request.evaluated_at, request.evaluated_at, organism.pk, target["circle_uuid"]],
+            )
+            row = cursor.fetchone()
+        return bool(row and row[0])
 
     def _sbg_governance_readiness(
         self,

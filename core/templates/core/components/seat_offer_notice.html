@@ -1,0 +1,6 @@
+{# On the organisation's home page: the reader has been offered a seat on the Board (direction 110). #}
+<aside class="notice info" role="status">
+  {% if offer.accepted %}<p><strong>You accepted a seat on the Board.</strong> You are a trustee once the Organisation Coordinator confirms it.</p>
+  {% else %}<p><strong>{{ offer.by }} has offered you a seat on the Board.</strong> You are a trustee only if you accept.</p>
+  <p class="next-action link-row">{% include "core/components/button.html" with href=offer.url variant="secondary" label="Read the offer" only %}</p>{% endif %}
+</aside>

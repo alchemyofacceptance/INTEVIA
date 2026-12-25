@@ -1,0 +1,45 @@
+{% extends 'core/base.html' %}
+{% load tz %}
+{% block title %}Evaluation · {{ card.title }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'my_course' card.taking as course_url %}
+<nav class="record-crumb" aria-label="Breadcrumb">
+  <span class="wide-path"><a href="{{ courses_url }}">My Courses</a> <span aria-hidden="true">›</span> <a href="{{ course_url }}">{{ card.title }}</a> <span aria-hidden="true">›</span> <span aria-current="page">Evaluation</span></span>
+  <span class="phone-path"><span class="sr-only">Full path: My Courses › {{ card.title }} › Evaluation. </span><a href="{{ course_url }}"><span aria-hidden="true">‹</span> {{ card.title }}</a></span>
+</nav>
+<h1 class="record-heading page-title">One question about this Course</h1>
+<div class="education">
+{% if refusal %}<aside class="notice refusal" role="alert">{% for line in refusal %}<p>{{ line }}</p>{% endfor %}</aside>{% endif %}
+{% if answer %}
+<article class="card"><h2>{{ question }}</h2><div class="edu-line">{{ answer.answer }}</div></article>
+<p class="help">You submitted this on {{ answer.saved_at|utc|date:"j F Y" }}. It can’t be changed.</p>
+<div class="button-row">{% include 'core/components/button.html' with href=course_url variant='secondary' label='Back to the Course' only %}</div>
+{% elif not open %}
+<aside class="notice info" role="status"><p>You can answer this question once your Course has ended.</p></aside>
+<div class="button-row">{% include 'core/components/button.html' with href=course_url variant='secondary' label='Back to the Course' only %}</div>
+{% elif not readers and not typed %}
+{% include 'core/components/notice.html' with kind='refusal' message='INTEVIA could not read who would see your answer, so the question is not shown.' effect='Nothing has changed. Try again later.' next_url=course_url next_label='Back to the Course' only %}
+{% else %}
+<form method="post" class="edu-stack">
+  {% csrf_token %}
+  <input type="hidden" name="readers" value="{{ readers.circle }}">
+  <div class="edu-field">
+    <label for="answer">{{ question }}</label>
+    <textarea id="answer" name="answer" rows="7" maxlength="{{ limit }}" aria-describedby="answer-help">{{ typed }}</textarea>
+    <div id="answer-help">
+    <p class="help">The people who teach this Course can read your answer.</p>
+    <p class="help">So can every member of {% if readers %}{{ readers.name }}, {% endif %}the Circle that owns this Course.</p>
+    <p class="help">If the Course moves to another Circle, its members can read your answer too.</p>
+    <p class="help">Your name is not shown. In a small class, your words alone may point to you.</p>
+    <p class="help">You don’t have to answer. You can come back to this later.</p>
+    </div>
+  </div>
+  <p><strong>Once you submit your answer, you can’t edit it later.</strong></p>
+  <div class="button-row">
+    <button class="button command primary" type="submit">Submit my answer</button>
+    <a class="button secondary" href="{{ course_url }}">Answer later</a>
+  </div>
+</form>
+{% endif %}
+</div>
+{% endblock %}

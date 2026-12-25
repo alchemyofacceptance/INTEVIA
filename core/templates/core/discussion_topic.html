@@ -35,7 +35,17 @@
 <p class="link-row"><a href="{{ alternative_url }}">Suggest different words</a></p>
 {% if withdraw_review %}<form method="post" action="{% url 'withdraw_policy_suggestion' board_org board_circle topic.thread_uuid %}">{% csrf_token %}
 <input type="hidden" name="review" value="{{ withdraw_review }}"><button class="button secondary" type="submit">Withdraw my Suggestion</button></form>{% endif %}</article>{% endif %}
+{% if confirms %}<section class="record-section" aria-labelledby="confirms-heading">
+{% if confirms_nothing %}<h2 class="record-heading" id="confirms-heading">This vote confirms no document</h2>
+<p>{{ confirms_nothing }}</p>
+<p>INTEVIA had asked the Board to confirm these documents. Each document's page says whether the Board has confirmed it since.</p>
+{% else %}<h2 class="record-heading" id="confirms-heading">The documents this vote confirms</h2>
+<p>A vote in favour confirms these documents, in these versions, and no other.</p>{% endif %}
+<ul class="version-list">{% for one in confirms %}<li class="link-row"><a href="{{ one.url }}">{{ one.title }}, version {{ one.version }}</a>{% if one.same_title %}<span class="meta"> · Entered on {{ one.entered|date:"j F Y" }}</span>{% endif %}{% if one.first_url %}<span class="meta"> · As the Board corrected it. </span><a href="{{ one.first_url }}">Version 1, as first entered</a>{% endif %}</li>{% endfor %}</ul>
+</section>{% endif %}
+{% if seat_outcome %}{% include 'core/components/notice.html' with kind='info' lines=seat_outcome only %}{% endif %}
 {% if vote %}{% include 'core/components/board_vote.html' %}{% endif %}
+{% if election %}{% include 'core/components/election_nominations.html' %}{% endif %}
 <section class="record-section" aria-labelledby="replies-heading">
   <h2 class="record-heading" id="replies-heading">Replies</h2>
   {% for post in posts|slice:"1:" %}

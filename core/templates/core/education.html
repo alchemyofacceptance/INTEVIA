@@ -12,7 +12,7 @@
 {% include "core/components/education_blocked.html" %}
 {% if not error or error.0 != title %}<h1 class="record-heading page-title">{{ title }}</h1>{% endif %}
 {% if error %}
-<section class="notice refusal" role="alert">
+<section class="notice refusal{% if form %} form-width{% endif %}" role="alert">
   {% if title == error.0 %}<h1 tabindex="-1" autofocus>{{ error.0 }}</h1>{% else %}<h2 tabindex="-1" autofocus>{{ error.0 }}</h2>{% endif %}
   {% for sentence in error|slice:"1:" %}<p>{{ sentence }}</p>{% endfor %}
   {% for field in form %}{% for line in field.errors %}<p class="link-row"><a href="#{{ field.id_for_label }}">{{ line }}</a></p>{% endfor %}{% endfor %}
@@ -21,10 +21,13 @@
 </section>
 {% endif %}
 {% if guide and not error %}<a href="{{ guide }}" target="_blank" rel="noopener noreferrer">How courses are owned</a>{% endif %}
+{% if education_chips %}<nav class="org-strip" aria-label="Organisations">
+  {% for chip in education_chips %}<a class="org-chip" href="{{ chip.url }}"{% if chip.current %} aria-current="true"{% endif %}>{{ chip.name }}</a>{% endfor %}
+</nav>{% endif %}
 {% if lead %}<p class="lede">{{ lead }}</p>{% endif %}
 {% if introduction %}<p>{{ introduction }}</p>{% endif %}
 {% for tone, heading, lines in notices %}
-<aside class="notice {{ tone }}"><h2>{{ heading }}</h2>{% for line in lines %}<p>{{ line }}</p>{% endfor %}</aside>
+<aside class="notice {{ tone }}{% if form %} form-width{% endif %}"><h2>{{ heading }}</h2>{% for line in lines %}<p>{{ line }}</p>{% endfor %}</aside>
 {% endfor %}
 {% if about %}<dl class="card record-facts">{% if about.0 %}<dt>Discussion title</dt><dd>{{ about.0 }}</dd>{% endif %}<dt>About</dt><dd>{% if about.2 %}<a href="{{ about.2 }}">{{ about.1 }}</a>{% else %}{{ about.1 }}{% endif %}</dd></dl>{% endif %}
 {% if measures %}
@@ -47,13 +50,15 @@
 {% if cards %}
 <div {% if reapply %}id="comparison" tabindex="-1"{% endif %} class="{% if grid %}edu-grid{% else %}edu-stack{% endif %}">
 {% for item in cards %}
-<article class="card"{% if item.anchor %} id="{{ item.anchor }}"{% elif item.focus %} id="course-{{ item.focus }}"{% endif %}>
+<article class="card{% if fields_hidden %} form-width{% endif %}"{% if item.anchor %} id="{{ item.anchor }}"{% elif item.focus %} id="course-{{ item.focus }}"{% endif %}>
   {% if item.label %}<p class="eyebrow">{{ item.label }}</p>{% endif %}
   <h2>{% if item.url %}<a href="{{ item.url }}"{% if item.tick %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.title }}{% if item.tick %} ↗{% endif %}</a>{% else %}{{ item.title }}{% endif %}</h2>
+  {% if item.about %}<p>{{ item.about }}</p>{% endif %}
   {% if item.line %}<div class="edu-line">{{ item.line }}</div>{% endif %}
   {% if item.detail %}<p>{{ item.detail }}</p>{% endif %}
+  {% if item.chip %}<p><span class="tag ok">{{ item.chip }}</span></p>{% endif %}
   {% if item.tick %}<a class="button primary edu-tick" href="{{ item.tick }}" aria-label="Choose {{ item.title }}">✓</a>{% endif %}
-  {% if item.pause %}<p class="edu-paused"><strong>Paused:</strong> {{ item.pause }}</p>{% endif %}
+  {% if item.pause %}<p class="edu-paused"><strong>Paused:</strong> {{ item.pause }}</p><p>You can still read these courses.</p>{% endif %}
   {% for label, url in item.links %}<p class="link-row"><a href="{{ url }}">{{ label }}</a></p>{% endfor %}
 </article>
 {% endfor %}</div>
@@ -77,7 +82,7 @@
 <form {% if form_action %}action="{{ form_action }}"{% endif %}id="education-task" method="post" class="field-stack edu-stack" novalidate>
 {% csrf_token %}<input type="hidden" name="ticket" value="{{ ticket }}">
 {% include "core/components/education_order.html" %}
-{% for field in form %}
+{% for field in form %}{% if fields_hidden %}{{ field.as_hidden }}{% else %}
 <div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
   {% if field.name == "educator" %}
   <fieldset><legend>{{ field.label }}</legend>{{ field.as_hidden }}
@@ -104,12 +109,12 @@
   {% endif %}
   {{ field.errors }}
 </div>
-{% endfor %}
+{% endif %}{% endfor %}
 {% if evaluation %}<p>Evaluation · Feedback</p>{% endif %}
 {% if voting %}<label>Choose the vote<select name="vote">{% for option in votes %}<option value="{{ option.vote.result }}">{{ option.title }} · {{ option.decided_at|utc|date:"j M Y" }}</option>{% endfor %}<option value="new">Put to a vote</option></select></label>{% endif %}
 {% if help %}<p class="help edu-action-help">{{ help }}</p>{% endif %}
 <div class="button-row">
-{% if carry %}<button class="button primary" name="do" value="carry">Start a curriculum for {{ circle.full_name }}</button>{% endif %}
+{% if carry %}<button class="button primary" name="do" value="carry">Create a curriculum for {{ circle.full_name }}</button>{% endif %}
 {% if reapply %}<button class="button secondary" name="do" value="edit">Edit again</button>{% endif %}
 {% if save and not danger %}<button class="button primary" name="do" value="{% if confirm %}confirm{% else %}save{% endif %}">{{ save }}</button>{% endif %}
 {% if preview %}<button class="button secondary" name="do" value="preview">Preview</button>{% endif %}

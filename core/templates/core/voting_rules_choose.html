@@ -1,0 +1,22 @@
+{# Step 3: the founder says whose rule a clause is where INTEVIA is not sure. #}
+{% for entry in voting.unsure %}
+<fieldset>
+  <legend>Whose rule is clause {{ entry.clause }}?</legend>
+  <p class="help">{{ entry.label }}: "{{ entry.said }}". INTEVIA could not tell from the clause.</p>
+  <div class="field">
+    <label><input type="radio" name="whose-{{ entry.fact }}" value="BOARD"{% if entry.body == "BOARD" %} checked{% endif %}><span>The Board's</span></label>
+    <label><input type="radio" name="whose-{{ entry.fact }}" value="MEMBERS"{% if entry.body == "MEMBERS" %} checked{% endif %}><span>The members'</span></label>
+  </div>
+</fieldset>
+{% endfor %}
+{# A number or a share, whichever is greater: how the share is rounded, where the clause does not say. INTEVIA never chooses it. #}
+{% for entry in voting.ask_rounding %}
+<fieldset>
+  <legend>How is the share in clause {{ entry.clause }} rounded?</legend>
+  <p class="help">"{{ entry.said }}". Read your constitution and say what it means. INTEVIA does not choose for you, and does not count by this clause until you say.</p>
+  <div class="field">
+    {% for way, label in entry.ways %}<label><input type="radio" name="round-{{ entry.fact }}" value="{{ way }}"><span>{{ label }}</span></label>
+    {% endfor %}
+  </div>
+</fieldset>
+{% endfor %}

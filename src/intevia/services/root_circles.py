@@ -182,32 +182,8 @@ def inventory_receipt(*, credential, organism_uuid, request_uuid: UUID, alias="d
         return prior
 
 
-def _rehearsal(alias):
-    # BR remains held, including on the kept Alpha. Do not take a caller's
-    # flag as permission. Match the test backend and the actual connection.
-    db = connections[alias]
-    name = db.settings_dict.get("NAME")
-    if db.settings_dict.get("S015_TEST_ROUTE") != "LIVING_ORGANISM_TEST_LIFECYCLE":
-        return False
-    if type(name) is not str or not re.fullmatch(r"test_intevia_living_organism_[a-z0-9_]+", name):
-        return False
-    with db.cursor() as cur:
-        cur.execute("SELECT current_database()")
-        return cur.fetchone() == (name,)
-
-
 def _preflight(alias, lo, at):
-    if not _rehearsal(alias):
-        message = (
-            "INTEVIA's own Circles can't be set up yet. "
-            "Two of them, Finance and Operations, need the special Circle route, "
-            "which is still being built. Nothing was recorded. "
-            "Set up INTEVIA's Circles once that route is in place."
-        )
-        address = (getattr(settings, "INTEVIA_SUPPORT_ADDRESS", "") or "").strip()
-        if address:
-            message += f" If you need help, contact INTEVIA Support at {address}."
-        raise circles.CircleAccessRefused(message)
+    # The hold to disposable test databases ended with migration 0205 (direction 158). The checks below stay.
     if not models.LivingOrganismEvent.objects.using(alias).filter(
         living_organism=lo, action="BIRTHING", effective_at__lte=at, recorded_at__lte=at,
     ).exists():

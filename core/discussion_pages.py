@@ -285,6 +285,15 @@ def _page(request, org, circle, thread=None):
                 return render(request, "core/discussion_unavailable.html",
                               {"back_organisation": _back_organisation(request.user, org)}, status=404)
             _closed_vote_ring(context)
+            from core import board_seats
+            context["seat_outcome"] = board_seats.outcome(org, thread)
+            if (context["vote"] or {}).get("election"):
+                from core import election_pages
+                context["election"] = election_pages.nominations_panel(request, org, circle, thread)
+            # An asking to confirm what was entered: the documents it listed, each linked (direction 201).
+            from core import board_confirmation
+            context["confirms"] = board_confirmation.panel(org, thread)
+            context["confirms_nothing"] = context["confirms"] and board_confirmation.confirms_nothing(thread)
         if reply_gate(context) is None:
             context["reply_command"] = issue_form(request, "reply", org, circle, thread=thread)
         from core import discussion_edit
@@ -402,6 +411,10 @@ def discussion_result(request, org, circle, thread, result):
     from core.independent_pages import settlement_card
     from core.office_journey import office_return
     context = {"result": record, "office_return": office_return(request, org), **_result_context(record)}
+    if record.get("event_kind") == "ELECTION":
+        # An election is never "Carried": its own words say who was elected, or that nobody was.
+        from core import election_pages
+        context.update(is_election=True, election_result=election_pages.result_page(request, org, circle, thread, result))
     context["settlement"] = settlement_card(request, org, circle, thread, result, record.get("settled_policy"))
     try:
         nav = member_navigation.member_navigation(**scope, include_offices=False)
