@@ -6,23 +6,62 @@
 {% url 'organisation_laws' organisation.organism_uuid as list_url %}
 {% record_breadcrumb title organisation.short_label home "Organisation laws" list_url %}
 <h1 class="record-heading page-title">{{ title }}</h1>
-<p class="meta">{{ mark.reference }}{% if mark.family %} · {{ mark.family }}{% endif %} · Version {{ version }} · {{ status }}</p>
+<p class="meta">{% if not mark.words and not mark.recorded %}{{ mark.reference }}{% if mark.family %} · {% endif %}{% endif %}{% if mark.family %}{{ mark.family }}{% endif %}{% if mark.family or not mark.words and not mark.recorded %} · {% endif %}Version {{ version }} · {{ status }}</p>
 {% if applies_from %}<p class="meta">Inherited from INTEVIA. {% if is_current %}Applies to this organisation from {{ applies_from|utc|date:"j F Y" }}.{% else %}Applied to this organisation from {{ applies_from|utc|date:"j F Y" }} to {{ applied_until|utc|date:"j F Y" }}.{% endif %}</p>{% endif %}
+{% if recorded_as_own %}<section aria-labelledby="how-agreed"><h2 class="record-heading" id="how-agreed">How it was agreed</h2>
+<dl class="record-facts">{% for label, value in recorded_as_own.how %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+{% if review %}<dt>The Board's check</dt><dd>{{ review.line }} <a href="{{ review.url }}">{{ review.link }}</a></dd>
+{% elif confirmation %}<dt>The Board's check</dt><dd>{{ confirmation.line }}{% if confirmation.url %} <a href="{{ confirmation.url }}">See the vote</a>{% endif %}</dd>{% endif %}</dl>
+<p class="meta">This is what the person who entered it declared. INTEVIA does not check it.</p></section>
+<p class="meta">{{ recorded_as_own.name|default:"A former member" }} declared: “{{ recorded_as_own.words }}”</p>{% endif %}
+{% if corrected %}<p class="meta">{{ corrected.line }}{% if adoption.result_address %} {% include "core/components/vote_result_link.html" with address=adoption.result_address office_return=office_return only %}{% endif %}</p>{% endif %}
+{% if review and not recorded_as_own %}<p class="meta">{{ review.line }}</p>
+<p class="link-row"><a href="{{ review.url }}">{{ review.link }}</a></p>{% endif %}
+{% if confirmation %}{% if not recorded_as_own %}<p class="meta">{{ confirmation.line }}</p>
+{% if confirmation.url %}<p class="link-row"><a href="{{ confirmation.url }}">{{ confirmation.link }}</a></p>{% endif %}{% endif %}
+{% if confirmation.ask_url %}<form method="post" action="{{ confirmation.ask_url }}" class="discussion-actions">{% csrf_token %}
+  {% include 'core/components/button.html' with type='submit' label=confirmation.button only %}
+</form>
+<p class="help">One vote covers every document entered from before INTEVIA. It changes no law.</p>{% endif %}{% endif %}
+{% if copy_needs %}{% include 'core/components/notice.html' with message=copy_needs.words next_url=copy_needs.url next_label=copy_needs.label only %}{% endif %}
+{% if lineage %}
+<aside class="notice" role="status">
+  <p>This is INTEVIA's copy of your constitution{% if lineage.edition %}, edition of {{ lineage.edition }}{% endif %}.</p>
+  <p>{{ lineage.approved_by }} checked it against the document and approved it on {{ lineage.approved_at|utc|date:"j F Y" }}.</p>
+  <p>INTEVIA acts only on the clauses marked “INTEVIA follows this”. The rest is kept for reading.</p>
+  {% if lineage.size_differs %}<p>{{ lineage.size_differs }}</p>{% endif %}
+  <p class="next-action link-row"><a class="button secondary" href="{{ lineage.document_url }}">Open the original document</a></p>
+</aside>
+{% endif %}
 {% if current_version %}
 <aside class="notice"><p>This is an earlier version. {% url 'organisation_law_version' organisation.organism_uuid current_version.binding current_version.version_number as target %}<a href="{% office_onward target office_return %}">Current version: Version {{ current_version.version_number }}</a></p></aside>
 {% endif %}
 <article class="card office-provision">
   {% if version_words %}
-    <p>{{ version_words }}</p>
+    {% for line in version_lines %}<p>{{ line }}</p>{% endfor %}
     <details><summary>Show recorded wording</summary>
   {% elif version_words == False %}
     <p>INTEVIA cannot show all of this law in plain words. Read the recorded wording below.</p>
   {% endif %}
-  {% include "core/components/law_text.html" with parts=parts linkable_clauses=True office_return=office_return only %}
+  {% include "core/components/law_text.html" with parts=parts linkable_clauses=True office_return=office_return right=review.right only %}
   {% if version_words %}</details>{% endif %}
   {% include "core/components/board_publication.html" with publication=publication office_return=office_return only %}
   {% include "core/components/adoption_record.html" with adoption=adoption office_return=office_return only %}
 </article>
+{% if particulars %}<p class="meta">{{ particulars }}</p>{% endif %}
+{% if lineage %}
+<section class="record-section" aria-labelledby="where-from">
+  <h2 class="record-heading" id="where-from">Where each clause came from</h2>
+  <ul class="version-list">{% for row in lineage.rows %}
+    <li><a href="#clause-{{ row.mark }}">Clause {{ row.number }}</a><span class="meta"> · From your constitution{% if lineage.edition %}, edition of {{ lineage.edition }}{% endif %}, clause {{ row.number }}{% if row.page %}, page {{ row.page }}{% endif %}{% if row.added %} · added by {{ lineage.approved_by }}, not read by INTEVIA{% elif row.changed %} · {{ lineage.approved_by }} corrected INTEVIA's copy before approving{% endif %}</span>
+    {% if row.follows %}<span class="tag ok">INTEVIA follows this</span> <a href="{{ lineage.rule_url }}">See the Board size rule</a>{% else %}<span class="meta"> · Kept for reading</span>{% endif %}
+    {% if row.rule_url %}<p class="link-row"><a href="{{ row.rule_url }}">State this clause as your election rule</a></p>{% endif %}</li>{% endfor %}
+  </ul>
+  {% for number, note in lineage.left_out %}<p class="meta">Clause {{ number }} of the document is left out of this copy. The note: {{ note }}</p>{% endfor %}
+  <p class="link-row"><a href="{{ lineage.document_url }}">Open the original document, {{ lineage.file_name }}</a></p>
+</section>
+{% endif %}
+{% include "core/components/wrong_entry.html" with wrong_here=wrong_here only %}
 {% if suggest_url %}<div class="discussion-actions">{% include "core/components/button.html" with href=suggest_url label="Suggest a Policy revision" only %}</div>{% endif %}
 {% if revision_blocked %}<aside class="notice"><p>Revising this Policy here is not yet available.</p>
 {% if known_successor %}<p>Version {{ version }} still governs. Version {{ known_successor }} has not been adopted.</p>{% endif %}</aside>{% endif %}

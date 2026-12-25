@@ -1,0 +1,54 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Clause {{ one.number }} | Check your constitution | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% url "founding-constitution-list" journey.organism_uuid as list_url %}
+{% with clause_title="Clause "|add:one.number %}
+{% record_breadcrumb clause_title "Home" home_url "Check your constitution" list_url %}
+{% endwith %}
+<h1 class="record-heading page-title">Clause {{ one.number }}{% if one.heading %}: {{ one.heading }}{% endif %}</h1>
+<p class="meta">{% if one.page %}Page {{ one.page }} of your document · {% endif %}{% if facts %}<span class="tag neutral">{{ state }}</span>{% else %}{{ state }}{% endif %}</p>
+{% for doubt in one.unsure %}{% include 'core/components/notice.html' with kind='info' message=doubt only %}{% endfor %}
+{% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+<form method="post" class="field-stack">
+  {% csrf_token %}
+  <input type="hidden" name="shown" value="{{ shown }}">
+  <div class="field"><label for="clause-number">Number</label>
+    <input type="text" id="clause-number" name="number" maxlength="40" value="{{ given.number }}" required></div>
+  <div class="field"><label for="clause-heading">Heading</label>
+    <input type="text" id="clause-heading" name="heading" maxlength="300" value="{{ given.heading }}"></div>
+  <div class="field"><label for="clause-words">INTEVIA's copy of the words</label>
+    <textarea id="clause-words" name="words" rows="10" required>{{ given.words }}</textarea>
+    <p class="help">{% if one.page %}Compare this with page {{ one.page }} of your document.{% else %}Compare this with your document.{% endif %} Correct anything INTEVIA copied wrongly.</p></div>
+  {% if facts %}
+  <div class="card field-stack"><h2>What INTEVIA found in this clause</h2>
+    {% for fact in facts %}
+    <fieldset><legend>{{ fact.label }}</legend>
+      <p>INTEVIA found: <strong>{{ fact.found }}</strong></p>
+      {% if fact.quote and fact.quote != fact.found %}<p class="meta">From “{{ fact.quote }}”</p>{% endif %}
+      <div class="field">
+        <label><input type="radio" name="fact-{{ fact.pk }}" value="yes"{% if fact.confirmed %} checked{% endif %}><span>Yes, that is what it says</span></label>
+        <label><input type="radio" name="fact-{{ fact.pk }}" value="no"{% if fact.confirmed is False %} checked{% endif %}><span>No, I will enter it myself</span></label>
+      </div>
+      <div class="field"><label for="entered-{{ fact.pk }}">What your document says, if INTEVIA has it wrong</label>
+        <input type="text" id="entered-{{ fact.pk }}" name="entered-{{ fact.pk }}" value="{{ fact.entered }}"></div>
+    </fieldset>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="button-row">
+    <button class="button command primary" type="submit">Save this clause as checked</button>
+    <a class="button secondary" href="{{ list_url }}">Back to the list</a>
+  </div>
+</form>
+<section class="record-section" aria-labelledby="divide">
+  <h2 id="divide" class="record-heading">If the clause is divided wrongly</h2>
+  {% if one.position > 1 %}<p class="link-row"><a href="{% url 'founding-constitution-divide' journey.organism_uuid one.position 'join' %}">Join this clause to the one above</a></p>{% endif %}
+  <p class="link-row"><a href="{% url 'founding-constitution-divide' journey.organism_uuid one.position 'split' %}">Split this clause in two</a></p>
+  {% if one.left_out_note %}<p>This clause is left out. Your note: {{ one.left_out_note }}</p>
+  <p class="link-row"><a href="{% url 'founding-constitution-divide' journey.organism_uuid one.position 'put-back' %}">Put this clause back</a></p>
+  {% else %}<div class="discussion-actions"><a class="button danger" href="{% url 'founding-constitution-divide' journey.organism_uuid one.position 'leave-out' %}">Leave this clause out</a></div>
+  <p class="help">INTEVIA asks you for a short note saying why. The note is kept.</p>{% endif %}
+</section>
+{% endblock %}

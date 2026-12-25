@@ -13,6 +13,8 @@
 {% for departure in departures %}
   {% include 'core/components/notice.html' with kind='info' message=departure only %}
 {% endfor %}
+{% for notice in seat_terms %}{% include "core/components/notice.html" with kind=notice.kind message=notice.message next_url=notice.url next_label="Open the Board" only %}{% endfor %}
+{% if seat_offer %}{% include "core/components/seat_offer_notice.html" with offer=seat_offer only %}{% endif %}
 {% if birthing %}{% include "core/founding/birthing_card.html" with card=birthing only %}{% endif %}
 <a href="{% url "education_org" organisation.organism_uuid %}">Courses</a>
 {% if work %}

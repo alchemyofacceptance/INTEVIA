@@ -19,10 +19,42 @@
     <ul class="circle-list"><li><a id="study-notes-link" href="{% url 'my_study_notes' %}"><span><strong>My Study Notes</strong><small>Your notes, including those on documents you can no longer open.</small></span><span aria-hidden="true">›</span></a></li></ul>
 </div>
 {% elif you_tab == 'education' %}
-<h1 class="record-heading page-title">Courses</h1>
+<h1 class="record-heading page-title">My Courses</h1>
+<div class="education">
+{% if my_courses is None %}
+<aside class="notice refusal" role="alert">
+  <h2>My Courses could not load</h2>
+  <p>We couldn’t check your enrolments.</p>
+  <p>Try opening My Courses again later.</p>
+</aside>
+{% elif not my_courses %}
+<p>You haven’t enrolled in a Course yet.</p>
+{% endif %}
+{% for group in my_courses %}
+<details class="forum-group" id="{{ group.anchor }}" open>
+  <summary aria-label="{{ group.label }}, {{ group.count }}"><h3><span>{{ group.label }} <small>({{ group.count }})</small></span></h3></summary>
+  <div class="forum-group-body edu-grid">
+    {% for card in group.cards %}
+    <article class="card">
+      <p class="eyebrow">{{ card.status }}</p>
+      {% if card.shown %}
+      <h4><a href="{% url 'my_course' card.taking %}">{{ card.title }}</a></h4>
+      {% if card.day %}<p>{{ card.when }} {{ card.day|date:"j F Y" }}</p>{% else %}<p>The dates for this enrolment are unknown.</p>{% endif %}
+      {% if card.detail %}<p>{{ card.detail }}</p>{% endif %}
+      {% else %}
+      <h4>{{ card.title }}</h4>
+      <p>We can’t show this enrolment.</p>
+      <p>Contact support so we can put it right.</p>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</details>
+{% endfor %}
 <ul class="circle-list">
-  <li><a href="{% url 'education_home' %}"><span><strong>Courses</strong><small>Courses in your organisations.</small></span><span aria-hidden="true">›</span></a></li>
+  <li><a href="{% url 'education_home' %}"><span><strong>Find a Course</strong><small>Courses in your organisations.</small></span><span aria-hidden="true">›</span></a></li>
 </ul>
+</div>
 {% else %}
 {% if accounts.two_factor == 'Off' %}
 <aside class="notice warning" aria-labelledby="protect-heading">

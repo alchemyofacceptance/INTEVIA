@@ -1,0 +1,1104 @@
+"""How an organisation votes: what its constitution says, in the words main's own voting settings hold.
+
+Main holds the settings (migration 0074): how many must take part (CQPT), what counts as carried (CQT), what it
+is counted from (BASE) and whether a person may abstain (ABSTENTION). A provision ties a setting to the clause it
+comes from, for one body. This module reads the founder's answers about the constitution into those settings and
+says each in plain words. It records nothing itself: cq.change_settings does, by main's own rules.
+"""
+import json
+import re
+from hashlib import sha256
+
+from core import models, one_press
+from core.founding import answers, constitution_import, constitution_words
+from src.intevia.services import constitution_reader as reader, library_laws
+
+USUAL = "INTEVIA's usual rule"
+LABELS = (("take_part", "How many must take part"), ("carried", "What counts as carried"),
+          ("base", "What it is counted from"), ("abstain", "May a person abstain"))
+BODIES = {"BOARD": "Your Board", "MEMBERS": "Your members"}
+USUAL_VALUES = {"quorum_form": "MAJORITY", "quorum_value": None, "threshold": "MAJORITY", "numerator": None,
+                "denominator": None, "threshold_base": "VOTES_CAST", "abstention": False}
+SHARES = {"2/3": (2, 3), "3/4": (3, 4), "3/5": (3, 5)}
+FRACTION_WORDS = {(2, 3): "two thirds", (3, 4): "three quarters", (3, 5): "three fifths"}
+BASE_WORDS = {"VOTES_CAST": "The votes cast", "PARTICIPANTS": "Everyone who takes part, abstentions included",
+              "ELIGIBLE": "Everyone who may vote"}
+# What main cannot hold is said, never changed to something near (direction 141).
+GAP_PART = ("It says whichever is greater, and INTEVIA could read only one of the two. "
+            "Nothing is counted by one part alone.")
+# A number or a share, whichever is greater (direction 172). Main holds the share as its own provision of the
+# same clause (migration 0219), and never chooses how it is rounded.
+ASK_ROUNDING = ("Your constitution does not say how the share is rounded to a whole person. INTEVIA does not choose "
+                "for you. Say how it is rounded, below, and INTEVIA will count by it.")
+ASK_ROUNDING_HALF = ("“Nearest” can fall exactly between two whole people with this share. INTEVIA does not choose "
+                     "which way a half goes. Say whether it is rounded up or down, below.")
+SHARE_KEYS = ("quorum_share_numerator", "quorum_share_denominator", "quorum_share_rounding")
+ROUNDINGS = {"UP": "rounded up", "DOWN": "rounded down", "NEAREST": "to the nearest whole person"}
+SHARE_WORDS = {(1, 3): "one third", (1, 2): "one half", (1, 4): "one quarter", (1, 5): "one fifth", (2, 3): "two thirds",
+               (1, 10): "one tenth"}
+_GREATER = re.compile(r"whichever is (?:the )?(?:greater|larger|higher|more)", re.IGNORECASE)
+GAP_THIRD_MEMBERS = ("INTEVIA does not count by this for your members. It holds one third as 33%, which is one third "
+                     "only for fewer than 100 people, and a membership can pass 100.")
+NO_MEETING_VOTE = "INTEVIA cannot hold a vote at a meeting yet."
+LASTS = "How long a vote lasts"
+USUAL_VOTE_DAYS = 7
+THIRD = "One third, counted up to a whole person. INTEVIA holds it as 33%, which gives the same number for fewer than 100 people."
+NEEDS_RECORD = ("Voting is not switched on. Your constitution's words are not on INTEVIA's record yet, so its voting "
+                "rules cannot name their clauses. Record your constitution first, from Home. Or open How your "
+                "organisation votes, under Organisation settings, to record the rules by hand.")
+GAP_SMALL = "INTEVIA asks for at least three people, or at least 51%, to take part."
+GAP_UNREAD = "INTEVIA could not read a number or a share in it."
+GAP_WHOLE = "INTEVIA could not read the whole of this rule. It does not follow a part of one."
+GAP_KIND = "It is for one kind of decision. INTEVIA holds one rule for every decision a body makes."
+GAP_SEVERAL = "Your constitution gives more than one. INTEVIA holds one for each body."
+GAP_BASE = ("INTEVIA could not read what this is counted from. It does not count by the share alone, "
+            "which would be a different rule.")
+BASE_NOT_SAID = "Clause {clause} does not say what it is counted from. INTEVIA's usual rule"
+# "of the trustees present", "of those attending": a base is named. Where INTEVIA reads neither everyone who may
+# vote nor the votes cast in it, that is a gap and never a guess (direction 166).
+_NAMED = re.compile(r"\bof\s+(?:all\s+)?(?:of\s+)?(?:the|those)\b|\bpresent\b|\battending\b", re.IGNORECASE)
+_MEMBERS = re.compile(r"general meeting|annual general|\bagm\b|members[’']? meeting|meeting of (?:the )?members", re.IGNORECASE)
+_SPECIAL = re.compile(r"amend|alter|dissol|wind(?:ing)?[- ]up|remov|expel|merg", re.IGNORECASE)
+# Two kinds of vote (his ruling WK): a vote in Discussion follows the rule for decisions outside a meeting; the
+# meeting's rule is kept for votes at a meeting. Both are read and shown.
+_OUTSIDE = re.compile(r"in writing|written resolution|electronic|by e-?mail|without a meeting|outside (?:of )?a meeting", re.IGNORECASE)
+_ALL = re.compile(r"of all (?:of )?the|of the (?:charity )?(?:trustees|directors|members)\b(?! (?:present|voting))|entitled to vote|eligible", re.IGNORECASE)
+_CAST = re.compile(r"votes cast|those voting|present and voting|who vote|(?:trustees|directors|members) voting", re.IGNORECASE)
+WHERE = {"OUTSIDE": "for decisions outside a meeting", "MEETING": "at a meeting"}
+
+
+class NeedsRecord(Exception):
+    """The constitution's rules cannot be sent to main until its words are law."""
+
+
+def sent_words(patch, board_uuid):
+    """The rules in a patch, each as one sentence a Coordinator can check against the constitution."""
+    said = []
+    for law in patch.get("provisions", []):
+        if law.get("setting") in ("CQPT", "CQT", "BASE") and law.get("decision") == "ALL_DECISIONS":
+            values = dict(USUAL_VALUES, **{key: value for key, value in law["value"].items() if key != "waive_minimum"})
+            line = {"CQPT": "take_part", "CQT": "carried", "BASE": "base"}[law["setting"]]
+            body = "the Board" if law["body"] == str(board_uuid) else "the members"
+            said.append(f'Clause {law["provision"]}, for {body}: {dict(LABELS)[line].lower()}, {words(values)[line].lower()}.')
+    return said
+
+
+def as_an_election_counts(settings, board_uuid, counting=None):
+    """The settings an election's ballot will use, from the organisation's settings as they stand. Nothing is read here.
+
+    It follows main's own steps (migration 0074, cq_applicable and cq_scoped_settings; migration 0079 l.128 to 146):
+    the Board's clauses for the vote are laid over the general settings; what counts as winning and what it is
+    counted from come only from such a clause, and are otherwise more than half of the votes cast; the election
+    rule's own counting is laid over last. The call for an election and both rule forms read this one answer.
+    """
+    applied = [law for law in settings.get("provisions", [])
+               if law.get("stage") == "VOTE" and law.get("body") in ("ALL_BOARDS", str(board_uuid))
+               and law.get("decision") == "ALL_DECISIONS"]
+    counted = {key: value for key, value in settings.items() if key != "provisions"}
+    for law in applied:
+        counted.update(law.get("value") or {})
+    kinds = {law.get("setting") for law in applied}
+    if "BASE" not in kinds:
+        counted["threshold_base"] = "VOTES_CAST"
+    if "CQT" not in kinds:
+        counted.update(threshold="MAJORITY", numerator=None, denominator=None)
+    counted.update({key: value for key, value in (counting or {}).items() if key != "method"})
+    return counted
+
+
+def refused_alone(organisation_pk, current, patch):
+    """The rules of a refused patch that main's own check refuses when each is sent alone. Nothing is written.
+
+    Main's cq4_checked is the check its settings guard runs (migration 0077); it reads and never writes. Each
+    rule is put to it with the rules already recorded, inside its own savepoint, since a refusal ends the statement.
+    """
+    from django.db import IntegrityError, transaction
+    from src.intevia.services import discussion
+
+    ours = patch.get("provisions", [])
+    kept = [law for law in ours if law in current["settings"].get("provisions", [])]
+    stopped = []
+    for law in ours:
+        if law in kept:
+            continue
+        alone = {"predecessor": str(current["version"]) if current["version"] else None,
+                 "changes": {"enabled": True, "provisions": kept + [law]}}
+        try:
+            with transaction.atomic():
+                discussion._rows("SELECT public.cq4_checked(%s,NULL,%s::jsonb,public.intevia_clock_statement())",
+                                 [organisation_pk, json.dumps(alone)])
+        except IntegrityError:
+            stopped.append(law)
+    return {"provisions": stopped} if stopped else {}
+
+
+def share_words(values):
+    """A share as a person says it: "one third of them, to the nearest whole person"."""
+    part = (values["quorum_share_numerator"], values["quorum_share_denominator"])
+    said = SHARE_WORDS.get(part) or (f"{part[0]}%" if part[1] == 100 else f"{part[0]} in every {part[1]}")
+    return f"{said} of them, {ROUNDINGS[values['quorum_share_rounding']]}"
+
+
+def needed(values, size):
+    """How many must take part for a body of this size, by a number or a share, whichever is greater."""
+    exact = size * values["quorum_share_numerator"] / values["quorum_share_denominator"]
+    way = values["quorum_share_rounding"]
+    share = -(-size * values["quorum_share_numerator"] // values["quorum_share_denominator"]) if way == "UP" else (
+        int(exact) if way == "DOWN" else int(exact + 0.5))
+    return max(values["quorum_value"], share)
+
+
+def take_part_words(values, who="people", size=None):
+    form, number = values["quorum_form"], values.get("quorum_value")
+    if form == "ABSOLUTE" and values.get("quorum_share_denominator"):
+        said = f"At least {number} {who}, or {share_words(values)}, whichever is greater."
+        return said + (f" With {size} {who} that is {needed(values, size)}." if size else "")
+    return {"MAJORITY": "More than half of those who may vote", "PERCENT": f"At least {number}% of those who may vote",
+            "ABSOLUTE": f"At least {number} people", "NO_FLOOR": "Any number of people"}[form]
+
+
+def carried_words(values):
+    if values["threshold"] == "MAJORITY":
+        return "More than half"
+    share = (values["numerator"], values["denominator"])
+    if share == (1, 1):
+        return "Everyone"  # "Agreed by all the trustees" (addition A to direction 196).
+    if share[1] == 100:
+        return f"At least {share[0]}%"
+    return "At least " + FRACTION_WORDS.get(share, f"{share[0]} in every {share[1]}")
+
+
+def words(values, who="people", size=None):
+    """The four lines for one set of main's values, in the order of LABELS."""
+    return {"take_part": take_part_words(values, who, size), "carried": carried_words(values),
+            "base": BASE_WORDS[values["threshold_base"]], "abstain": "Yes" if values["abstention"] else "No"}
+
+
+def _body(fact):
+    """Whose rule the reader takes a fact to be, and whether it is sure. Unsure is the Board's until the founder says."""
+    heading = fact.clause.heading
+    told = f"{heading} {fact.quote} {fact.found} {fact.entered}"
+    board = re.search(r"trustees|directors|board|committee", heading, re.IGNORECASE)
+    if _MEMBERS.search(told) and not board:
+        return "MEMBERS", True
+    return "BOARD", bool(board or re.search(r"trustees|directors", told, re.IGNORECASE))
+
+
+# A quorum is read whole or not at all (commissions 176, 186 and 189). The reader used to look for a number and leave
+# the other words aside, and each word left aside changed a rule: "more than two", "one in three", "two (3)". Every
+# word now has a place in the few sentences below. A sentence with any other word is a gap, and the founder is asked.
+_WORDS = "|".join(sorted(reader._NUMBER_WORDS, key=len, reverse=True))
+_ONE_REF = (r"(?:sub-?)?(?:clause|article|paragraph|para|section|rule|regulation|by-?law|schedule|part|appendix)s? "
+            rf"(?:\d+(?:\.\d+)*|{_WORDS})(?: ?\(\w{{1,4}}\))*(?: above| below)?")
+_REFS = _ONE_REF + rf"(?: (?:and|or) (?:{_ONE_REF}|\d+(?:\.\d+)*(?: ?\(\w{{1,4}}\))*))*"
+_BODY = (r"(?:charity trustees|trustees|directors|board members|members of the board|members|membership|people|persons)")
+_MEET = rf"(?:(?:the|a|any|all|every) )?(?:(?:general|board|trustees[’']?|directors[’']?|members[’']?) )?meetings?(?: of the (?:board|{_BODY}))?"
+_ELSE = r"decisions? (?:(?:made|taken) )?(?:in writing|electronically|by e-?mail|without a meeting|outside (?:of )?a meeting)"
+_HEAD = (r"(?:\(\w{1,4}\) |\d+(?:\.\d+)+\.? |\d+\. )?"
+         rf"(?:(?:subject to|under|in accordance with|unless otherwise resolved under) {_REFS} )?"
+         rf"(?:(?:at|for) {_MEET} )?"
+         rf"(?:(?:the |a )?(?:necessary )?quorum(?: (?:for|at|of) (?:{_MEET}|{_ELSE}|the (?:board|{_BODY})))? ?"
+         r"(?:shall be|must be|will be|should be|is|:)?:? ?)?")
+_FLOOR = r"(?:(?:at least|not less than|not fewer than|no less than|no fewer than|a minimum of) )"
+_THERE = (r"(?:(?: who are| must be| being)?(?: personally)? present(?: in person(?: or by proxy)?)?(?: at the meeting)?"
+          r"(?: and entitled to vote(?: (?:up)?on the business to be conducted at the meeting)?)?"
+          r"| entitled to vote| in person or by proxy)")
+_COUNT = (rf"{_FLOOR}?(?P<count>\d{{1,3}}|{_WORDS})(?: ?\((?P<again>\d{{1,3}}|{_WORDS})\))?(?: {_BODY})?{_THERE}?")
+_UP = r"round(?:ed|ing) up(?: to the (?:next|nearest) whole (?:number|person))?|(?:to )?the next (?:higher |highest )?whole number"
+_DOWN = r"round(?:ed|ing) down(?: to the (?:next|nearest) whole (?:number|person))?|(?:disregarding|ignoring) (?:any )?fractions?"
+_NEAR = r"(?:round(?:ed|ing) )?to the nearest whole (?:number|person)"
+
+
+def _rounded(name):
+    return rf"(?: \(?(?:(?P<up{name}>{_UP})|(?P<down{name}>{_DOWN})|(?P<near{name}>{_NEAR}))\)?)?"
+
+
+_PART = (rf"{_FLOOR}?(?P<nearest>the number nearest to )?(?:(?P<percent>\d{{1,3}}) ?%|(?P<part>one[- ]third|(?:one[- ])?half"
+         r"|one[- ]quarter|one[- ]fifth|two[- ]thirds|one[- ]tenth))"
+         rf"(?: of (?:all (?:of )?)?(?:the )?(?:total )?(?:number of )?(?:the )?(?:{_BODY}|them)"
+         r"(?: for the time being| at the time| (?:then |currently )?in office)?(?: entitled to vote)?)?" + _rounded("a"))
+_MOST = rf"(?:a |the )?(?:simple )?(?:majority|more than half)(?: of (?:all (?:of )?)?(?:the )?{_BODY}(?: (?:then )?in office| for the time being)?)?"
+# A larger number the trustees may set later is not a second rule today: what is written holds until they set it.
+_TAIL = (r"(?: at any one meeting)?(?: or such (?:larger|greater|higher) number as (?:the (?:charity )?(?:trustees|directors) may "
+         r"(?:decide|determine)|may be (?:decided|determined))(?: from time to time)?(?: by the (?:charity )?(?:trustees|directors))?)?")
+_WHICH = r" whichever is (?:the )?(?:greater|larger|higher|more)(?: number)?"
+_ALONE = re.compile(rf"{_HEAD}(?:{_COUNT}|{_PART}|(?P<most>{_MOST})){_TAIL}", re.IGNORECASE)
+_BOTH = [re.compile(rf"{_HEAD}{body}{_rounded('b')}{_TAIL}", re.IGNORECASE) for body in (
+    rf"{_COUNT} or {_PART}{_WHICH}", rf"{_PART} or {_COUNT}{_WHICH}",
+    rf"the (?:greater|larger|higher) of {_COUNT} (?:and|or) {_PART}", rf"the (?:greater|larger|higher) of {_PART} (?:and|or) {_COUNT}")]
+_PART_OF = {"third": (1, 3), "half": (1, 2), "quarter": (1, 4), "fifth": (1, 5), "tenth": (1, 10)}
+
+
+def _number(match):
+    """The number a sentence gives, or nothing where it is said twice and the two differ, or is no number of people."""
+    count, again = int(reader._count(match["count"])), match["again"]
+    return count if count >= 1 and (again is None or int(reader._count(again)) == count) else None
+
+
+def _share_of(match):
+    if match["percent"]:
+        return (int(match["percent"]), 100) if 1 <= int(match["percent"]) <= 100 else None
+    said = match["part"].lower()
+    return (2, 3) if said.startswith("two") else _PART_OF[re.split(r"[- ]", said)[-1]]
+
+
+def _ways(match, places):
+    """How the clause says its share is rounded. Two different ways are two answers, and neither is taken."""
+    return {way for way, name in (("UP", "up"), ("DOWN", "down"), ("NEAREST", "near")) for place in places if match[name + place]} | (
+        {"NEAREST"} if match["nearest"] else set())
+
+
+def _greater(count, part, said, rounding):
+    """A number or a share, whichever is greater: main's number, with the share and how it is rounded beside it."""
+    # The clause's own word is followed. Where it gives none, or more than one, the founder's answer is.
+    way = next(iter(said)) if len(said) == 1 else rounding
+    if way == "NEAREST" and part[1] % 2 == 0:
+        way = rounding if rounding in ("UP", "DOWN") else None
+        if way is None:
+            return None, ASK_ROUNDING_HALF
+    if way not in ROUNDINGS:
+        return None, ASK_ROUNDING
+    return {"quorum_form": "ABSOLUTE", "quorum_value": count, "waive_minimum": count < 3,
+            "share": {"quorum_share_numerator": part[0], "quorum_share_denominator": part[1],
+                      "quorum_share_rounding": way}}, ""
+
+
+def _quorum(value, rounding=None):
+    """A quorum's setting, from a sentence INTEVIA understands to its last word; otherwise nothing, and why."""
+    said = _plain(value)
+    if re.search(r"\b(?:trustees?|directors?)\b", said, re.IGNORECASE) and re.search(
+            r"(?<!board )\bmembers(?:hip)?\b(?! of the board)", said, re.IGNORECASE):
+        return None, GAP_WHOLE  # The number is of one body and the share, or the meeting, of another.
+    both = next(filter(None, (form.fullmatch(said) for form in _BOTH)), None)
+    if both:
+        count, part = _number(both), _share_of(both)
+        return _greater(count, part, _ways(both, "ab"), rounding) if count and part else (None, GAP_PART)
+    alone = _ALONE.fullmatch(said)
+    if alone is None:
+        return None, GAP_PART if _GREATER.search(value) else GAP_WHOLE
+    if alone["most"]:
+        return {"quorum_form": "MAJORITY", "quorum_value": None, "waive_minimum": False}, ""
+    if alone["count"]:
+        count = _number(alone)
+        return ({"quorum_form": "ABSOLUTE", "quorum_value": count, "waive_minimum": count < 3}, "") if count else (None, GAP_WHOLE)
+    part = _share_of(alone)
+    if part is None or _ways(alone, "a") - {"UP"}:
+        # Main counts a share alone up to a whole person. A clause that rounds it another way is another rule.
+        return None, GAP_WHOLE
+    if part == (1, 3):
+        # One third, counted up to a whole person. Main's 33% gives the same number for any body of fewer than 100.
+        return {"quorum_form": "PERCENT", "quorum_value": 33, "waive_minimum": True, "third": True}, ""
+    if part[1] == 100:
+        # Main takes a share below 51% for a clause's quorum (0074 l.114), and counts fewer than three people only
+        # with its own waive_minimum (0075 l.71 and the line after).
+        return {"quorum_form": "PERCENT", "quorum_value": part[0], "waive_minimum": part[0] < 51}, ""
+    return None, GAP_WHOLE
+
+
+# What counts as carried is read the same way. "More than two thirds", "and the consent of the Chair" and "or, on a
+# second vote, a simple majority" were each once read as the share alone.
+_MATTER = (rf"(?:(?:at|for) {_MEET} )?(?:(?:a|an|any|each|every|all|the) )?(?:issues?|questions?|matters?|decisions?|resolutions?|motions?)"
+           rf"(?: arising| put to the vote)?(?: in writing| at {_MEET}| of the (?:board|{_BODY}))*")
+_LEAD = (rf"(?:{_MATTER} (?:(?:shall|may|must|will) )?(?:(?:be|is|are) )?(?:(?:decided|made|taken|passed|determined|carried|agreed)"
+         rf"(?: in writing| at {_MEET})? by|needs?|requires?|is|are) )?")
+_OF = (rf"(?: of (?:all (?:of )?)?(?:the )?(?:total )?(?:number of )?(?:votes(?: cast(?: by the {_BODY})?(?: at {_MEET})?)?|those"
+       rf"|(?:the )?{_BODY})(?: present and voting| present| voting| who vote| entitled to vote| (?:then )?in office)?)?")
+_CARRIED = re.compile(
+    rf"(?:\(\w{{1,4}}\) |\d+(?:\.\d+)+\.? |\d+\. )?(?:(?:subject to|under|in accordance with) {_REFS} )?{_LEAD}{_FLOOR}?(?:a |the )?"
+    r"(?:(?P<most>simple majority|majority|more than half|50 ?% ?(?:\+|plus) ?(?:1|one)|half plus one)"
+    r"|(?P<share>two[- ]thirds|three[- ]quarters|three[- ]fifths|75 ?%|60 ?%)(?: majority)?)"
+    rf"{_OF}(?: at {_MEET})?(?: in writing(?: or (?:in )?electronic form)?| by e-?mail)?", re.IGNORECASE)
+_SHARE_OF = {"two": (2, 3), "three quarters": (3, 4), "75": (3, 4), "three fifths": (3, 5), "60": (3, 5)}
+
+
+def _plain(value):
+    """A sentence without its commas, its last stop and its line breaks, and with "per cent" as a sign."""
+    said = re.sub(r"\s*\bper\s?cent\b", "%", value, flags=re.IGNORECASE)
+    return " ".join(re.sub(r"[.\s]+$", "", re.sub(r"\s*[,;]\s*", " ", said)).split())
+
+
+def _majority(value):
+    """What counts as carried, from a sentence INTEVIA understands to its last word; otherwise nothing, and why."""
+    match = _CARRIED.fullmatch(_plain(value))
+    if match is None:
+        return None, GAP_WHOLE
+    if match["most"]:
+        # "50% + 1" and "half plus one" mean more than half: with eleven people that is six.
+        return {"threshold": "MAJORITY", "numerator": None, "denominator": None}, ""
+    said = match["share"].lower().replace("-", " ").rstrip("% ")
+    part = _SHARE_OF["two" if said.startswith("two") else said]
+    return {"threshold": "FRACTION", "numerator": part[0], "denominator": part[1]}, ""
+
+
+def _sentence(fact, value):
+    """The whole sentence a confirmed majority stands in, or the words the founder entered."""
+    quote = getattr(fact, "quote", "") or ""
+    return quote if fact.confirmed and value.lower() in " ".join(quote.split()).lower() else value
+
+
+def _whole(fact, value):
+    """A majority with what it is counted from, as the one confirmed sentence gives them.
+
+    The reader once kept "two-thirds majority" and dropped "of all the trustees" (direction 166). For a fact
+    kept that way, the rest is read from the sentence the founder confirmed, which is kept beside it.
+    """
+    quote = getattr(fact, "quote", "") or ""
+    if fact.confirmed and quote:
+        kept = re.search(reader.MAJORITY, quote, re.IGNORECASE)
+        if kept and kept[0].lower().startswith(value.lower()):
+            return kept[0].strip()
+    return value
+
+
+def _base(value):
+    """What a majority is counted from: main's base, or nothing where the words say nothing, or a gap."""
+    every, cast = bool(_ALL.search(value)), bool(_CAST.search(value))
+    if every != cast:
+        return ("ELIGIBLE" if every else "VOTES_CAST"), ""
+    return None, (GAP_BASE if every or _NAMED.search(value) else "")
+
+
+def read(said, chosen=None):
+    """From the founder's answered facts: what each body's votes follow, and what main cannot hold.
+
+    Returns ``found`` (what a vote in Discussion follows, by body and line), ``meeting`` (the meeting's rule, kept
+    and shown), ``gaps`` and ``unsure``. A found line carries the clause, the words as answered, main's setting and
+    its value. A gap carries the clause, the words and why, and changes nothing.
+    """
+    chosen = chosen or {}
+    whose = chosen.get("whose", {})
+    rounding = chosen.get("rounding", {})
+    found, gaps, seen = {}, [], {}
+    for fact in said:
+        if fact.key not in ("quorum", "majority") or fact.clause is None or fact.clause.left_out_note:
+            continue
+        value = (fact.found if fact.confirmed else fact.entered).strip()
+        if not value:
+            continue
+        line = "take_part" if fact.key == "quorum" else "carried"
+        base, unread_base = (None, "")
+        if fact.key == "majority":
+            # The share and its base come from the same confirmed sentence, together.
+            value = _whole(fact, value)
+            base, unread_base = _base(value)
+        fact_id = getattr(fact, "pk", None)
+        body, sure = _body(fact)
+        entry = {"clause": fact.clause.number, "said": value, "body": whose.get(fact_id, body), "line": line,
+                 "fact": fact_id, "unsure": not sure, "label": dict(LABELS)[line],
+                 "where": "OUTSIDE" if _OUTSIDE.search(f"{fact.clause.heading} {fact.quote} {value}") else "MEETING"}
+        special = fact.key == "majority" and _SPECIAL.search(f"{fact.clause.heading} {fact.quote}")
+        setting, why = (None, GAP_KIND) if special else (
+            _quorum(value, rounding.get(fact_id)) if fact.key == "quorum" else _majority(_sentence(fact, value)))
+        if why in (ASK_ROUNDING, ASK_ROUNDING_HALF):
+            entry["ask_rounding"] = ("UP", "DOWN") if why == ASK_ROUNDING_HALF else ("NEAREST", "UP", "DOWN")
+        if special:
+            # A majority for one kind of decision is no body's general rule, at a meeting or outside one.
+            gaps.append(dict(entry, why=why))
+            continue
+        if setting is not None and unread_base:
+            # The share was read and its base was not. The share alone would be a rule near the true one.
+            setting, why = None, unread_base
+        if setting is None:
+            seen.setdefault((entry["body"], line), []).append(dict(entry, why=why))
+            continue
+        share = setting.pop("share", None)
+        entry.update(setting="CQPT" if fact.key == "quorum" else "CQT", third=bool(setting.pop("third", False)), value=setting)
+        if share:
+            # Kept on the number's own entry for its words, and as its own entry for main's second provision.
+            entry["share"] = share
+            seen.setdefault((entry["body"], "share"), []).append(dict(entry, line="share", setting="CQPT_SHARE", value=share))
+        seen.setdefault((entry["body"], line), []).append(entry)
+        if base:
+            # "Of all the trustees" is main's ELIGIBLE base; "of the votes cast" is VOTES_CAST.
+            seen.setdefault((entry["body"], "base"), []).append(dict(
+                entry, line="base", label=dict(LABELS)["base"], setting="BASE", value={"threshold_base": base}))
+    meeting = {}
+    for key, entries in seen.items():
+        # Two kinds of vote (direction 150, his ruling WK). A vote in Discussion follows the rule for decisions
+        # outside a meeting. The meeting's rule is kept and shown for votes at a meeting, which INTEVIA cannot
+        # hold yet. Where the constitution gives the meeting's rule alone, Discussion uses the meeting's numbers.
+        outside = [entry for entry in entries if entry["where"] == "OUTSIDE"]
+        held = [entry for entry in entries if entry["where"] == "MEETING"]
+        if held:
+            meeting[key] = held
+        # The meeting's numbers are borrowed only where INTEVIA can hold every meeting rule the body has for this line.
+        borrowed = held if all(entry.get("value") is not None for entry in held) else []
+        followed = outside or [dict(entry, from_meeting=True) for entry in borrowed]
+        if not outside and not borrowed:
+            # No rule for decisions outside a meeting, and a meeting rule INTEVIA cannot hold: the usual rule is
+            # used, and that is said. It was dropped silently before (direction 174). The same lines serve the
+            # quorum and the majority.
+            gaps += [entry for entry in held if entry.get("value") is None]
+        # One third of a membership can pass 100 people, where main's 33% is no longer one third: a gap, never sent.
+        small = [entry for entry in followed if entry.get("third") and key[0] == "MEMBERS"]
+        gaps += [dict(entry, why=GAP_THIRD_MEMBERS) for entry in small]
+        followed = [entry for entry in followed if entry not in small]
+        usable = [entry for entry in followed if entry.get("value") is not None]
+        gaps += [entry for entry in followed if entry.get("value") is None]
+        if len({str(sorted(entry["value"].items(), key=str)) for entry in usable}) > 1:
+            gaps += [dict(entry, why=GAP_SEVERAL) for entry in usable]
+        elif usable and len(usable) == len(followed):
+            found[key] = usable[0]
+        elif usable:
+            # One rule INTEVIA can hold beside one it cannot, for the same body: neither is taken silently.
+            gaps += [dict(entry, why=GAP_SEVERAL) for entry in usable]
+    for body in BODIES:
+        # The share is never followed without the number of the same clause, and the number never without its share.
+        number, share = found.get((body, "take_part")), found.get((body, "share"))
+        if share is not None and (number is None or number.get("fact") != share.get("fact") or not number.get("share")):
+            del found[(body, "share")]
+        if number is not None and number.get("share") and (body, "share") not in found:
+            gaps.append(dict(found.pop((body, "take_part")), why=GAP_SEVERAL))
+    gaps = [gap for gap in gaps if gap["line"] != "share"]
+    unsure = [entry for entries in seen.values() for entry in entries
+              if entry["unsure"] and entry["line"] not in ("base", "share")]
+    asked = [entry for entries in seen.values() for entry in entries if entry.get("ask_rounding") and entry["line"] == "take_part"]
+    return {"found": found, "gaps": gaps, "meeting": meeting, "unsure": unsure, "ask_rounding": asked}
+
+
+def _source(entry):
+    if entry.get("from_meeting"):
+        return (f'Clause {entry["clause"]}, the rule for meetings. Your constitution gives no rule for decisions outside '
+                "a meeting, so votes in Discussion use the meeting's numbers")
+    return f'Clause {entry["clause"]}, {WHERE[entry["where"]]}'
+
+
+WHO = {"BOARD": "trustees", "MEMBERS": "members"}
+
+
+def lines(reading, body="BOARD", usual=USUAL_VALUES, vote_days=USUAL_VOTE_DAYS, size=None):
+    """The lines a person reads for one body's votes in Discussion: the words, and the clause or INTEVIA's usual rule."""
+    values = dict(usual)
+    for line in ("take_part", "carried", "base", "share"):
+        if (body, line) in reading["found"]:
+            values.update(reading["found"][(body, line)]["value"])
+    said = words(values, WHO[body], size)
+    third = (reading["found"].get((body, "take_part")) or {}).get("third")
+    if third:
+        said["take_part"] = "At least one third of those who may vote"
+    made = [{"key": key, "label": label, "words": said[key], "note": THIRD if third and key == "take_part" else "",
+             "source": _source(reading["found"][(body, key)]) if (body, key) in reading["found"] else USUAL}
+            for key, label in LABELS]
+    if (body, "carried") in reading["found"] and (body, "base") not in reading["found"]:
+        # The sentence gives a share and says nothing of what it is counted from: the page says so, and uses main's.
+        for row in made:
+            if row["key"] == "base":
+                row["source"] = BASE_NOT_SAID.format(clause=reading["found"][(body, "carried")]["clause"])
+    return made + [{"key": "lasts", "label": LASTS, "words": lasts_words(vote_days), "note": "", "source": USUAL}]
+
+
+def lasts_words(vote_days):
+    return f"{vote_days} day{'' if vote_days == 1 else 's'}. It is counted sooner when everyone has answered."
+
+
+def meeting_lines(reading, body="BOARD"):
+    """The meeting's rule for one body, kept and shown. INTEVIA does not count by it: it cannot hold a vote at a meeting yet."""
+    made = []
+    for line, label in LABELS:
+        for entry in reading["meeting"].get((body, line), []):
+            if line == "base":
+                continue
+            said = None
+            if entry.get("value") is not None:
+                values = dict(USUAL_VALUES, **{key: value for key, value in entry["value"].items() if key != "waive_minimum"},
+                              **entry.get("share", {}))
+                said = "At least one third of those who may vote" if entry.get("third") else words(values, WHO[body])[line]
+            made.append({"label": label, "words": said, "said": entry["said"], "clause": entry["clause"],
+                         "why": entry.get("why", "")})
+    return made
+
+
+def answered(organisation):
+    copy = constitution_import.approved(organisation)
+    if copy is None:
+        return []
+    return list(copy.facts.select_related("clause").filter(confirmed__isnull=False, clause__isnull=False))
+
+
+def chosen(organisation):
+    """What the founder said at Step 3: whose rule a clause is, where the reader was not sure."""
+    rows = models.VotingRuleChoice.objects.filter(fact__reading__living_organism=organisation)
+    return {"whose": {row.fact_id: row.whose for row in rows if row.whose},
+            "rounding": {row.fact_id: row.rounding for row in rows if row.rounding}}
+
+
+def keep(organisation, person, sent):
+    """Keep what the founder said at Step 3. Only an answer the page asked for is taken; nothing else is read."""
+    reading = read(answered(organisation), chosen(organisation))
+    for entry in reading["unsure"]:
+        whose = sent.get(f"whose-{entry['fact']}")
+        if whose in BODIES:
+            models.VotingRuleChoice.objects.update_or_create(fact_id=entry["fact"], defaults={"whose": whose, "chosen_by": person})
+    for entry in reading["ask_rounding"]:
+        # How a share is rounded, where the clause does not say. Only a way the page offered for that clause is taken.
+        way = sent.get(f"round-{entry['fact']}")
+        if way in entry["ask_rounding"]:
+            models.VotingRuleChoice.objects.update_or_create(fact_id=entry["fact"], defaults={"rounding": way, "chosen_by": person})
+
+
+def chosen_lines(organisation):
+    """For "How your organisation votes": whose rule the founder said a clause is, with who said it and when."""
+    rows = models.VotingRuleChoice.objects.filter(fact__reading__living_organism=organisation).exclude(whose="").select_related(
+        "fact__clause", "chosen_by__credential").order_by("fact_id")
+    said = []
+    for row in rows:
+        name = row.chosen_by.credential.get_full_name() or row.chosen_by.credential.get_username()
+        said.append(f"Clause {row.fact.clause.number} ({row.fact.label.lower()}) is taken as "
+                    f"{'the members’' if row.whose == 'MEMBERS' else 'the Board’s'} rule. "
+                    f"Said by {name} on {row.chosen_at.day} {row.chosen_at:%B %Y}.")
+    rounded = models.VotingRuleChoice.objects.filter(fact__reading__living_organism=organisation).exclude(
+        rounding="").select_related("fact__clause", "chosen_by__credential").order_by("fact_id")
+    for row in rounded:
+        name = row.chosen_by.credential.get_full_name() or row.chosen_by.credential.get_username()
+        said.append(f"Clause {row.fact.clause.number}: the share is {ROUNDINGS[row.rounding]}. "
+                    f"Said by {name} on {row.chosen_at.day} {row.chosen_at:%B %Y}.")
+    return said
+
+
+HEADINGS = {"BOARD": ("When the Board votes in Discussion", "When the Board votes at a meeting"),
+            "MEMBERS": ("When the members vote in Discussion", "When the members vote at a meeting")}
+
+
+def meeting_cards(reading):
+    """Each body's meeting rule as a card for a page, in the Board's then the members' order. Empty where none."""
+    return [{"heading": HEADINGS[body][1], "lines": shown} for body in BODIES
+            for shown in [meeting_lines(reading, body)] if shown]
+
+
+def for_organisation(organisation):
+    """What Birthing shows: each body's votes in Discussion, its meeting rule kept beside them, and the gaps."""
+    reading = read(answered(organisation), chosen(organisation))
+    seats = getattr(answers.kept(organisation), "board_seats", None)
+    shown = []
+    for body in BODIES:
+        at_meeting = meeting_lines(reading, body)
+        if body == "BOARD" or at_meeting or any(found_body == body for found_body, _ in reading["found"]):
+            shown.append({"body": HEADINGS[body][0], "lines": lines(reading, body, size=seats if body == "BOARD" else None),
+                          "meeting": HEADINGS[body][1] if at_meeting else "", "meeting_lines": at_meeting})
+    for gap in reading["gaps"]:
+        gap["shown"] = f'{BODIES[gap["body"]]}: {gap["label"].lower()}, clause {gap["clause"]}, {WHERE[gap["where"]]}: "{gap["said"]}"'
+    half = (f"With {seats} people on your Board, more than half is {seats // 2 + 1}." if seats else "")
+    return {"bodies": shown, "gaps": reading["gaps"], "half": half, "reading": reading, "unsure": reading["unsure"],
+            "ask_rounding": [dict(entry, ways=[(way, ROUNDINGS[way].capitalize()) for way in entry["ask_rounding"]])
+                             for entry in reading["ask_rounding"]],
+            "from_constitution": bool(reading["found"] or reading["meeting"]), "no_meeting_vote": NO_MEETING_VOTE}
+
+
+# The founder says the rule is right (direction 196, capture XF; ruling XF1: the reader's grammar is not repaired).
+# INTEVIA reads, and its reading is a suggestion. What main is sent is what a named person said, beside the whole
+# clause, and nothing else. Two lines are checked for each body: how many must take part (with its share, where
+# the rule is a number or a share), and what counts as carried (with what it is counted from).
+CHECKED_LINES = ("take_part", "carried")
+REQUIRED = tuple((body, line) for body in BODIES for line in CHECKED_LINES)
+ASK_SEVERAL = "INTEVIA found more than one rule here, so it asks you."
+ASK_UNREAD = "INTEVIA could not read this rule, so it asks you."
+ASK_WHOSE = "INTEVIA could not tell whose rule this is, so it asks you."
+ASK_BASE = "INTEVIA could not read what this is counted from, so it asks you."
+NOT_FOUND = "INTEVIA found nothing in your constitution about this."
+NO_CLAUSE = ("A rule that differs from INTEVIA's usual rule is said beside the clause it comes from. "
+             "Choose the clause, or record your organisation's own rules by hand.")
+NOT_CHECKED = ("Voting is not switched on. INTEVIA follows a rule only after a person who knows your constitution "
+               "says it is right. Still to be checked: {lines}. Check them from How your organisation votes.")
+SOMETHING_ELSE = ("INTEVIA does not hold this rule yet. Voting waits for this line. Ask INTEVIA Support, who can "
+                  "say when it will.")
+# How many must agree, as a person chooses it (addition A to direction 196): the words, then main's own share.
+AGREE = (("MAJORITY", "More than half", None), ("3/5", "At least three fifths (60%)", (3, 5)),
+         ("2/3", "At least two thirds", (2, 3)), ("3/4", "At least three quarters (75%)", (3, 4)),
+         ("ALL", "Everyone", (1, 1)), ("PERCENT", "Another percentage", None),
+         ("OTHER", "Our rule is something else", None))
+_ABOUT = re.compile(r"quorum|majorit|\bvot(?:e|es|ed|ing)\b|\bdecisions?\b|\bresolutions?\b|\bcounted\b|\bagreed\b",
+                    re.IGNORECASE)
+_OF_BOARD = re.compile(r"trustees?|directors?|\bboard\b|committee", re.IGNORECASE)
+_OF_MEMBERS = re.compile(r"(?<!board )\bmembers(?:hip)?\b(?! of the (?:board|committee))", re.IGNORECASE)
+_RULE_KEYS = {"take_part": ("quorum_form", "quorum_value"), "carried": ("threshold", "numerator", "denominator", "threshold_base")}
+
+
+def clause_words(clause):
+    """The whole clause's exact words as they stand on the approved copy: every sentence of it."""
+    return (clause.words or "").strip()
+
+
+def about(clause):
+    """The sentences of a clause that speak of a quorum, a majority, a vote or how it is counted."""
+    return [part.strip() for part in re.split(r"(?<=[.;:])\s+|\n+", clause_words(clause)) if _ABOUT.search(part)]
+
+
+def usual_rule(line):
+    """INTEVIA's usual rule for one line, in main's own values."""
+    return {key: USUAL_VALUES[key] for key in _RULE_KEYS[line]}
+
+
+def rule_of(line, sent):
+    """Main's own values for one line, from what a person said. ValueError where INTEVIA does not hold it.
+
+    The kinds are those the page for rules by hand has, with addition A's choices for how many must agree, and
+    a number or a share, whichever is greater, which main holds for a clause (migration 0219).
+    """
+    if line == "take_part":
+        form, value = sent.get("quorum_form"), sent.get("quorum_value")
+        share = {key: sent.get(key) for key in SHARE_KEYS if sent.get(key) is not None}
+        if form == "MAJORITY" and value is None and not share:
+            return {"quorum_form": "MAJORITY", "quorum_value": None}
+        if type(value) is not int or form not in ("ABSOLUTE", "PERCENT") or not 1 <= value <= (100 if form == "PERCENT" else 999):
+            raise ValueError("How many must take part is more than half, a number of people or a percentage.")
+        if not share:
+            return {"quorum_form": form, "quorum_value": value}
+        top, bottom, way = (share.get(key) for key in SHARE_KEYS)
+        if (form != "ABSOLUTE" or type(top) is not int or type(bottom) is not int or not 1 <= top < bottom <= 100
+                or way not in ROUNDINGS or (way == "NEAREST" and bottom % 2 == 0)):
+            raise ValueError("A number or a share needs a number of people, a share, and how the share is rounded.")
+        return {"quorum_form": form, "quorum_value": value, **dict(zip(SHARE_KEYS, (top, bottom, way)))}
+    if line == "carried":
+        part = (sent.get("numerator"), sent.get("denominator"))
+        if sent.get("threshold_base") not in BASE_WORDS:
+            raise ValueError("Say what it is counted from.")
+        if sent.get("threshold") == "MAJORITY" and part == (None, None):
+            return {"threshold": "MAJORITY", "numerator": None, "denominator": None, "threshold_base": sent["threshold_base"]}
+        named = part in [share for _, _, share in AGREE if share]
+        percent = type(part[0]) is int and part[1] == 100 and 51 <= part[0] <= 100
+        if sent.get("threshold") != "FRACTION" or not (named or percent):
+            raise ValueError(SOMETHING_ELSE)
+        return {"threshold": "FRACTION", "numerator": part[0], "denominator": part[1], "threshold_base": sent["threshold_base"]}
+    raise ValueError("Unknown line.")
+
+
+def provisions_of(line, rule):
+    """Main's settings for one checked rule: each is one provision of a clause."""
+    if line == "take_part":
+        form, value = rule["quorum_form"], rule["quorum_value"]
+        # Main counts fewer than three people, or a share below 51%, only for a clause and only with its own
+        # waive_minimum (0074 l.114, 0075 l.71). His rulings WV2 and WV3 stand: main still asks for three.
+        waive = (form == "ABSOLUTE" and value < 3) or (form == "PERCENT" and value < 51)
+        # The order main's record already has for rules sent before direction 196: the share, then its number.
+        share = [("CQPT_SHARE", {key: rule[key] for key in SHARE_KEYS})] if rule.get(SHARE_KEYS[1]) else []
+        return share + [("CQPT", {"quorum_form": form, "quorum_value": value, "waive_minimum": waive})]
+    return [("BASE", {"threshold_base": rule["threshold_base"]}),
+            ("CQT", {key: rule[key] for key in ("threshold", "numerator", "denominator")})]
+
+
+def _read_rule(reading, body, line):
+    # What INTEVIA read for one line, as main's values: the suggestion. None where it read no whole rule.
+    entry = reading["found"].get((body, line))
+    if entry is None:
+        return None
+    rule = {key: value for key, value in entry["value"].items() if key in _RULE_KEYS[line]}
+    if line == "take_part":
+        rule.update((reading["found"].get((body, "share")) or {}).get("value") or {})
+    else:
+        base = reading["found"].get((body, "base"))
+        if base is None:
+            return None  # A share with nothing read of what it is counted from is asked, never filled in.
+        rule.update(base["value"])
+    try:
+        return rule_of(line, rule)
+    except ValueError:
+        return None
+
+
+def clauses_to_name(organisation):
+    """Every clause of the approved copy a rule can be said beside, in the copy's order."""
+    copy = constitution_import.approved(organisation)
+    return [] if copy is None else [clause for clause in copy.clauses.order_by("position")
+                                    if clause_words(clause) and not clause.left_out_note]
+
+
+def suggested(organisation):
+    """For each body and line: the clauses that speak of it, whole, and what INTEVIA would do. Never sent.
+
+    ``rule`` is the suggestion, or None where the person is asked with nothing chosen: a clause with more than
+    one sentence about a quorum, a majority or a vote; a rule INTEVIA could not read whole; a clause of one
+    body under another body's heading; more than one clause for the line. ``ask`` says which. ``read`` is what
+    INTEVIA read all the same, with its clause, for the page to say and the person to choose. Where INTEVIA
+    found nothing, ``clauses`` is empty and the suggestion is its usual rule, so a rule the reader missed is seen.
+    """
+    said = answered(organisation)
+    reading = read(said, chosen(organisation))
+    clause_of = {fact.pk: fact.clause for fact in said}
+    made = {}
+    for body, line in REQUIRED:
+        lines = (line, "share") if line == "take_part" else (line, "base")
+        entries = [entry for (found_body, found_line), entry in reading["found"].items()
+                   if found_body == body and found_line in lines]
+        entries += [entry for entry in reading["gaps"] + reading["unsure"] if entry["body"] == body and entry["line"] in lines]
+        entries += [entry for key in lines for entry in reading["meeting"].get((body, key), [])]
+        clauses = list({clause.pk: clause for clause in (clause_of.get(entry.get("fact")) for entry in entries)
+                        if clause is not None}.values())
+        if not clauses:
+            made[(body, line)] = {"clauses": [], "rule": usual_rule(line), "ask": "", "found": False, "read": None, "read_clause": None}
+            continue
+        rule = _read_rule(reading, body, line)
+        ask = ""
+        if len(clauses) > 1 or any(len(about(clause)) > 1 for clause in clauses):
+            ask = ASK_SEVERAL
+        elif any(_OF_BOARD.search(f"{clause.heading} {clause_words(clause)}")
+                 and _OF_MEMBERS.search(f"{clause.heading} {clause_words(clause)}") for clause in clauses) or any(
+                entry.get("unsure") for entry in entries):
+            ask = ASK_WHOSE
+        elif rule is None:
+            ask = ASK_BASE if line == "carried" and (body, "carried") in reading["found"] else ASK_UNREAD
+        source = clause_of.get((reading["found"].get((body, line)) or {}).get("fact"))
+        made[(body, line)] = {"clauses": clauses, "rule": None if ask else rule, "ask": ask, "found": True,
+                              "read": rule if ask and source is not None else None, "read_clause": source}
+    return made
+
+
+TURN_TAKEN = ("Someone is changing how your organisation votes, or switching voting on, at this moment. "
+              "Nothing was changed. Read the page again, then press.")
+
+
+def taking_turns(organisation):
+    """One press at a time on how an organisation votes: saying a rule is right, and switching voting on.
+
+    Main's settings command is a transaction of its own and cannot run inside another, so this is a lock of the
+    connection, by the organisation, held from the first read to main's answer (core/one_press.py). It is tried
+    once and never waited for: a press that finds it taken changes nothing. A holder may take it again.
+    """
+    return one_press.hold("voting-rules:" + str(organisation.organism_id), TurnTaken)
+
+
+class TurnTaken(Exception):
+    """Another press on how this organisation votes is not finished."""
+
+
+def _write_check(organisation, **said):
+    with taking_turns(organisation):
+        return models.VotingRuleCheck.objects.create(living_organism=organisation, **said)
+
+
+def shown_before_on(organisation, board_uuid, settings):
+    """How votes will be counted once voting is on, as the Board's page says it beside the press, and its mark.
+
+    The press sends the mark back: voting goes on by what the person was shown, or not at all (direction 209).
+    """
+    left = to_check(organisation)
+    held, shown = as_switched_on(organisation, board_uuid, settings), []
+    for body in () if left else BODIES:
+        rule, who = main_counts_by(held, body, board_uuid), WHO[body]
+        shown.append({"body": BODIES[body], "lines": [
+            f"{label}: {part_words(part, rule, who)}." for part, label in LABELS if part != "base"]})
+    return shown, sha256(repr((shown, left)).encode()).hexdigest()[:24]
+
+
+def say(organisation, person, body, line, rule, clause=None):
+    """Keep that a named person says this is the rule, beside the whole clause as it stands. Returns the check.
+
+    The rule is the person's, whether they pressed "Yes, this is our rule" on INTEVIA's suggestion or changed it.
+    With no clause, only INTEVIA's usual rule can be said right: "INTEVIA found nothing. Its usual rule is more
+    than half. Is that right?"
+    """
+    if (body, line) not in REQUIRED or person is None:
+        raise ValueError("Unknown rule.")
+    rule = rule_of(line, rule)
+    if clause is None and rule != usual_rule(line):
+        raise ValueError(NO_CLAUSE)
+    if clause is not None:
+        copy = constitution_import.approved(organisation)
+        if copy is None or clause.reading_id != copy.pk or clause.left_out_note or not clause_words(clause):
+            raise ValueError("That clause is not in your organisation's approved copy.")
+    return _write_check(
+        organisation, body=body, line=line, clause=clause, rule=rule, checked_by=person,
+        clause_number=clause.number if clause else "", clause_words=clause_words(clause) if clause else "")
+
+
+def say_something_else(organisation, person, body, line, clause=None):
+    """Keep that a person says their rule is one INTEVIA does not hold. Voting then waits for that line."""
+    if (body, line) not in REQUIRED or person is None:
+        raise ValueError("Unknown rule.")
+    return _write_check(
+        organisation, body=body, line=line, clause=clause, rule={"something_else": True}, checked_by=person,
+        clause_number=clause.number if clause else "", clause_words=clause_words(clause) if clause else "")
+
+
+def review_marks(organisation, carried=True):
+    """What the Board's review of the copy marked as copied wrongly: the review, and each clause's parts by its key.
+
+    With ``carried`` only a review whose vote has carried is given: until then the copy's words stand (WF1).
+    """
+    from core import service_project_review as review
+
+    project = models.ServiceProject.objects.filter(
+        living_organism=organisation, template_key=review.ConstitutionReview.key).select_related("circle").order_by("-pk").first()
+    if project is None:
+        return None, {}
+    asked = review.latest(project)
+    if carried and not (asked and asked["result"] and asked["result"]["carried"]):
+        return project, {}
+    return project, {row.about_id: list(row.answers["clauses"].values())
+                     for row in project.activities.all() if (row.answers or {}).get("clauses")}
+
+
+def corrected_words(clause, parts):
+    """The whole clause as the Board corrected it: each part marked as copied wrongly, with its right words."""
+    words = clause_words(clause)
+    for part in parts or ():
+        entered, right = (part.get("entered") or "").strip(), (part.get("right") or "").strip()
+        words = words.replace(entered, right) if entered and entered in words else "\n".join(filter(None, (words, right)))
+    return words
+
+
+def _by_the_boards_vote(organisation, project, right):
+    """Where the Board's own vote corrected a clause and carried its rule to main, that vote is the check (WF1).
+
+    The rule is the one the vote carried (core/corrected_rules.py, migration 0207), said in the Topic the Board
+    read beside the corrected words. Nothing is written here: the check is given as it stands on main's record.
+    """
+    vote = project.rule_votes.order_by("-pk").first() if project is not None and right else None
+    if vote is None:
+        return {}
+    board, made = str(project.circle.circle_uuid), {}
+    for clause in models.ConstitutionClause.objects.filter(pk__in=right):
+        held = {law["setting"]: law["value"] for law in (vote.patch.get("changes") or {}).get("provisions", [])
+                if law.get("provision") == clause.number and law.get("body") == board and law.get("decision") == "ALL_DECISIONS"}
+        for line, rule in (("take_part", {**held.get("CQPT", {}), **held.get("CQPT_SHARE", {})}),
+                           ("carried", {**held.get("CQT", {}), **held.get("BASE", {"threshold_base": "VOTES_CAST"})})):
+            if (line == "take_part" and "CQPT" in held) or (line == "carried" and "CQT" in held):
+                try:
+                    said = rule_of(line, rule)
+                except ValueError:
+                    continue
+                check = models.VotingRuleCheck(living_organism=organisation, body="BOARD", line=line, clause=clause, rule=said,
+                                               clause_number=clause.number, clause_words=corrected_words(clause, right[clause.pk]),
+                                               checked_at=vote.sent_at)
+                check.by_vote = True
+                made[("BOARD", line)] = check
+    return made
+
+
+def _newest(organisation):
+    newest = {}
+    for row in models.VotingRuleCheck.objects.filter(living_organism=organisation).select_related(
+            "clause", "checked_by__credential").order_by("pk"):
+        newest[(row.body, row.line)] = row
+    return newest
+
+
+def checked(organisation):
+    """The check that stands for each body and line: the newest, unless its clause's words have changed since.
+
+    A check falls away, and the rule is asked again, when the clause it was said beside reads differently now,
+    is left out, or belongs to a copy that is no longer the approved one. A line whose newest word is "our rule
+    is something else" has no check that stands: voting waits for it.
+    """
+    copy = constitution_import.approved(organisation)
+    # A clause the Board has corrected reads as its right words from the day that vote carried (WF1). A check said
+    # beside the copied words falls away with them, and the Board's own vote is then the check.
+    project, right = review_marks(organisation)
+    standing = {key: row for key, row in _newest(organisation).items() if not row.rule.get("something_else") and (
+        row.clause_id is None or (copy is not None and row.clause.reading_id == copy.pk and not row.clause.left_out_note
+                                  and corrected_words(row.clause, right.get(row.clause_id)) == row.clause_words))}
+    return {**_by_the_boards_vote(organisation, project, right), **standing}
+
+
+def waiting(organisation):
+    """The lines whose newest word is that the rule is something else. INTEVIA does not hold it; Support is offered."""
+    return [key for key, row in _newest(organisation).items() if row.rule.get("something_else")]
+
+
+def to_check(organisation):
+    """The lines still to be checked before voting can be switched on. Empty where INTEVIA read no constitution.
+
+    An organisation with no approved copy has nothing INTEVIA read: its rules are INTEVIA's usual ones or the
+    Organisation Coordinator's own, recorded by hand, which are a person's word already.
+    """
+    if constitution_import.approved(organisation) is None:
+        return []
+    standing = checked(organisation)
+    return [key for key in REQUIRED if key not in standing]
+
+
+def not_checked_words(left):
+    return NOT_CHECKED.format(lines="; ".join(f"{BODIES[body]}, {dict(LABELS)[line].lower()}" for body, line in left))
+
+
+# What a person said and what main counts by are one rule (direction 206). One comparison, by everything main counts
+# by (public.cq_count_decision, migrations 0075 and 0219), for both roads that switch voting on, for the page a
+# member reads and for an election rule.
+COUNTED = {"take_part": ("quorum_form", "quorum_value", *SHARE_KEYS), "carried": ("threshold", "numerator", "denominator"),
+           "base": ("threshold_base",), "abstain": ("abstention",)}
+TWO_RULES = "Voting is not switched on. INTEVIA holds two different rules for one vote. Say which is right."
+
+
+def main_counts_by(settings, body, board_uuid):
+    """The rule main would really use for one body's votes: every clause for that body, laid over the general settings.
+
+    Main's own steps (cq_applicable and cq_scoped_settings, migration 0074). A clause for all boards is for the
+    members' votes too: main lays it over both.
+    """
+    bodies = ("ALL_BOARDS", str(board_uuid) if body == "BOARD" else "LO")
+    values = {**USUAL_VALUES, **dict.fromkeys(SHARE_KEYS), **{key: settings[key] for key in USUAL_VALUES if key in settings}}
+    for law in settings.get("provisions", []):
+        if law.get("stage") == "VOTE" and law.get("decision") == "ALL_DECISIONS" and law.get("body") in bodies:
+            values.update({key: value for key, value in law["value"].items() if key in values})
+    return values
+
+
+def rules_differ(one, other):
+    """Which parts of two rules count a vote differently: "take_part", "carried", "base", "abstain".
+
+    A part is compared where both hold it. Three quarters and 75 in 100 are the same share.
+    """
+    apart = []
+    for part, keys in COUNTED.items():
+        if keys[0] not in one or keys[0] not in other:
+            continue
+        a, b = ([rule.get(key) for key in keys] for rule in (one, other))
+        same = a == b or (part == "carried" and a[0] == b[0] == "FRACTION" and a[1] * b[2] == b[1] * a[2])
+        if not same:
+            apart.append(part)
+    return apart
+
+
+def said_rule(check):
+    """A check as main counts by it. What a person never said about abstaining is INTEVIA's usual rule."""
+    return check.rule if check.line == "take_part" else {"abstention": USUAL_VALUES["abstention"], **check.rule}
+
+
+def as_switched_on(organisation, board_uuid, settings):
+    """The settings main would hold once voting is on: these, with each checked rule laid over its own body."""
+    said = [(key, row) for key, row in sorted(checked(organisation).items()) if row.clause_id is not None]
+    return {**settings, "provisions": _kept(settings, board_uuid) + _cited(said, board_uuid, {})}
+
+
+def differences(organisation, board_uuid, settings):
+    """Where main, by these settings, would count a vote by a rule other than the one a person said is right.
+
+    One row for each body and each part that differs: "take_part", "carried" (with what it is counted from) or
+    "abstain". Empty where nobody has said a rule, as where there is no approved copy: rules by hand are then
+    themselves the person's word.
+    """
+    rows = []
+    standing = checked(organisation)
+    for body, line in REQUIRED:
+        check = standing.get((body, line))
+        if check is None:
+            continue
+        said, used = said_rule(check), main_counts_by(settings, body, board_uuid)
+        apart = rules_differ(said, used)
+        for part in ("take_part", "carried", "abstain"):
+            if part in apart or (part == "carried" and "base" in apart):
+                rows.append({"body": body, "line": line, "part": part, "said": said, "used": used, "check": check})
+    return rows
+
+
+def part_words(part, rule, who="people"):
+    """One part of a rule as a person says it."""
+    if part == "abstain":
+        return words({**USUAL_VALUES, "abstention": rule["abstention"]})["abstain"].rstrip(".")
+    return rule_words(part, rule, who).rstrip(".")
+
+
+def say_recorded(organisation, person, check, part, rule):
+    """Keep that a named person says the rule recorded by hand is the right one, in place of an earlier check.
+
+    A rule by hand has no clause: it is main's general setting, and nothing is cited for it. Where only
+    abstaining differs, the check keeps its rule and its clause.
+    """
+    if part == "abstain":
+        kept, clause = {**check.rule, "abstention": rule["abstention"]}, check.clause
+    else:
+        keys = COUNTED["take_part"] if part == "take_part" else COUNTED["carried"] + COUNTED["base"]
+        kept = {key: rule.get(key) for key in keys if key not in SHARE_KEYS or rule.get(key) is not None}
+        clause = None
+        if part == "carried":
+            kept["abstention"] = said_rule(check)["abstention"]
+    return _write_check(
+        organisation, body=check.body, line=check.line, clause=clause, rule=kept, checked_by=person,
+        clause_number=check.clause_number if clause else "", clause_words=check.clause_words if clause else "")
+
+
+def rule_words(line, rule, who="people"):
+    """One checked or suggested rule as a person says it, with what a majority is counted from beside it."""
+    if line == "take_part":
+        return take_part_words({**USUAL_VALUES, **{key: None for key in SHARE_KEYS}, **rule}, who)
+    return f"{carried_words(rule)}, counted from: {BASE_WORDS[rule['threshold_base']].lower()}"
+
+
+def example(line, rule, size, who="trustees"):
+    """A worked example for a body of this size, by main's own counting and no second sum here.
+
+    Every number comes from public.cq_count_decision, the function that settles a ballot (migration 0075, as
+    0219 left it). Where main asks for three people to take part and the rule alone gives fewer, both are said.
+    """
+    from src.intevia.services import discussion
+
+    if not size:
+        return ""
+    if size < 3:
+        return f"With {size} {who}, INTEVIA holds no vote. It asks for at least three people who can vote."
+    if line == "take_part":
+        rules = dict(USUAL_VALUES)
+        for _, value in provisions_of(line, rule):
+            rules.update(value)
+        row = discussion._rows(
+            "SELECT (public.cq_count_decision(%s::jsonb,%s,%s,0,0)->>'required')::int AS asked,"
+            " (public.cq_count_decision(%s::jsonb,%s,%s,0,0)->>'required')::int AS own",
+            [json.dumps(rules), size, size, json.dumps(dict(rules, waive_minimum=True)), size, size])[0]
+        said = f"With your {size} {who}, {row['asked']} must take part."
+        if row["asked"] != row["own"]:
+            said += (f" Your rule alone gives {row['own']}. INTEVIA asks for at least three people to take part, "
+                     f"so it uses {row['asked']}.")
+        return said
+    rules = dict(USUAL_VALUES, quorum_form="NO_FLOOR", waive_minimum=True, **rule)
+    row = discussion._rows(
+        "SELECT min(y) AS agree FROM generate_series(0,%s) y"
+        " WHERE public.cq_count_decision(%s::jsonb,%s,y,%s-y,0)->>'kind'='QUALIFIED'",
+        [size, json.dumps(rules), size, size])[0]
+    if row["agree"] is None:
+        return ""
+    voting = "" if rule["threshold_base"] == "ELIGIBLE" else f"if all {size} vote, "
+    return f"With your {size} {who}, {voting}{row['agree']} must agree."
+
+
+def used_example(line, rule, used, size, who="trustees"):
+    """The worked example beside a rule, always by the rule main would really use, and saying so where that is another."""
+    if "take_part" in rules_differ(rule, used) if line == "take_part" else {"carried", "base"} & set(rules_differ(rule, used)):
+        return " ".join(filter(None, (f"INTEVIA would count by another rule, recorded by hand: {part_words(line, used, who)}.",
+                                      example(line, _own(line, used), size, who))))
+    return example(line, _own(line, rule), size, who)
+
+
+def _own(line, rule):
+    return {key: rule.get(key) for key in _RULE_KEYS[line] + (SHARE_KEYS if line == "take_part" else ()) if key in rule}
+
+
+def _law(credential, org):
+    # The constitution's own words as law, where they are on the record: main cites a clause of a law in force.
+    binding = constitution_words.names(org)["binding"]
+    rows = library_laws.our_laws(credential=credential, organism_uuid=org)["laws"]
+    row = next((law for law in rows if not law["inherited"] and str(law["binding"]) == str(binding)), None)
+    return {"binding": str(binding), "version": row["version"]} if row else None
+
+
+def _kept(current, board_uuid):
+    # The clauses main holds that are not the checked lines' own.
+    ours = {(setting, body) for setting in ("CQPT", "CQPT_SHARE", "CQT", "BASE") for body in ("LO", str(board_uuid))}
+    return [row for row in current.get("provisions", []) if (row.get("setting"), row.get("body")) not in ours
+            or row.get("decision") != "ALL_DECISIONS"]
+
+
+def _cited(said, board_uuid, law):
+    return [{**law, "provision": row.clause_number, "body": str(board_uuid) if body == "BOARD" else "LO",
+             "decision": "ALL_DECISIONS", "stage": "VOTE",
+             "denominator": "Those who may vote on the Board" if body == "BOARD" else "Members who may vote",
+             "setting": setting, "value": value}
+            for (body, line), row in said for setting, value in provisions_of(line, row.rule)]
+
+
+def changes(credential, organisation, board_uuid, current):
+    """The patch for cq.change_settings that makes main's settings follow the rules a person has said are right.
+    Empty where nothing differs.
+
+    Each checked rule is one of main's provisions citing its clause, for its own body. Main cites a clause of a law in
+    force, so the constitution's words must be on the record first: without them NeedsRecord is raised and
+    nothing is sent (direction 148).
+    """
+    # What is sent is what a named person said, never what INTEVIA read (direction 196, capture XF). Nothing
+    # is read here: the reading only fills in the suggestion a person checks (suggested, above).
+    said = [(key, row) for key, row in sorted(checked(organisation).items()) if row.clause_id is not None]
+    kept, cited = _kept(current, board_uuid), []
+    if said:
+        law = _law(credential, organisation.organism_id)
+        if law is None:
+            raise NeedsRecord(NEEDS_RECORD)
+        cited = _cited(said, board_uuid, law)
+    return {} if kept + cited == current.get("provisions", []) else {"provisions": kept + cited}

@@ -100,6 +100,15 @@ def _gate(context, post, state, *, saving=False):
     if (context.get("pair") or context.get("independent") or context.get("division")) and post["post_number"] == 1:
         return "CQ_VOTE_LOCKED"
     if _kind(context, post) == "wording":
+        if discussion_posts.seat_vote_words(post["thread_uuid"], post["post_uuid"]):
+            # Direction 140: a seat vote's words are INTEVIA's. The edit service refuses them too.
+            return "BOARD_SEAT_WORDS"
+        if discussion_posts.review_vote_words(post["thread_uuid"], post["post_uuid"]):
+            # Direction 153: a review's closing vote is of the words INTEVIA sent. The edit service refuses them too.
+            return "REVIEW_VOTE_WORDS"
+        if discussion_posts.law_vote_words(post["thread_uuid"], post["post_uuid"]):
+            # Direction 209: the vote puts its attached law in force, whatever its words are edited to say.
+            return "LAW_VOTE_WORDS"
         if saving:
             return None
         vote = context.get("vote")

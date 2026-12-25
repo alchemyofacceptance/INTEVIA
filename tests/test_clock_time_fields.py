@@ -1,6 +1,6 @@
 """CLK-10 and CLK-11: the automatic time fields read the INTEVIA Clock.
 
-Thirty-three model fields that Django used to fill from the web server's clock
+The model fields that Django used to fill from the web server's clock
 (``auto_now_add`` and ``auto_now``) are ``core.clock_fields.ClockDateTimeField``. These tests
 show that the value written, and the value the caller then holds, is the one the Clock's
 Python door gave, on the connection the row was written to; that Django's own rules for when
@@ -116,7 +116,8 @@ class ClockTimeFieldTests(TestCase):
         own = sorted(name for name in automatic if name.split(".")[0] in ("core", "email_foundation"))
         self.assertEqual(left, [], "CLK-11: each of these fields is still filled from the web server's clock; make it a "
                                    "core.clock_fields.ClockDateTimeField.")
-        self.assertEqual(len(own), 33, "CLK-11: the product's models hold 33 automatic time fields; found %d: %s" % (len(own), own))
+        self.assertGreaterEqual(len(own), 42, "CLK-11: the product's models held 42 automatic time fields on 25 December 2026, and "
+                                "a new one passes by being the Clock's; found %d: %s" % (len(own), own))
 
         class Elsewhere:
             """The connection in use, under another name: what a second database would look like to the field."""

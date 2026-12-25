@@ -9,6 +9,7 @@ from core import application_office as office
 from core.cache import personal_response
 from core.founding import press
 from core.organism_contract import OrganismAction
+from django.core import signing
 from django.db import DatabaseError, InterfaceError
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -41,6 +42,9 @@ _REPLACE_UNKNOWN = "We could not confirm whether the Apply link was replaced."
 _REPLACE_CHECK = "Check the latest settings before you share a link."
 _REPLACED_CLOSED = "Applications are closed, so there is no link to share until you open them."
 _REPLACED_ALREADY = "This Apply link has already been replaced."
+_OUT_OF_DATE = "This page is out of date."
+_OUT_OF_DATE_KEPT = "Nothing has changed."
+_AFRESH = "Open this page again"
 _NO_CHANGE = "This request made no change."
 _STATUS = {
     "CLOSED": "Applications are closed.",
@@ -277,6 +281,15 @@ def link(request, org):
                            "Try again" if reason == _LINK_FAILED else _REVIEW, back)
 
 
+def _drawn_with(request, org):
+    # The link's serial that this session's own page was drawn with. None where the form is not this session's.
+    try:
+        _, place, serial = signing.loads(request.POST.get("intent", ""), salt=actions._salt(request, "replace-link"))
+    except (signing.BadSignature, ValueError, TypeError):
+        return None
+    return serial if place == str(org) else None
+
+
 @personal_response
 @require_http_methods(["GET", "HEAD", "POST"])
 def replace_link(request, org):
@@ -311,7 +324,10 @@ def replace_link(request, org):
     if not actions.confirmed(request, "replace-link", org, serial):
         # A stale page, a second press, or a form from another session. Nothing is written.
         actions.log.warning("Apply link not replaced. The page is out of date.")
-        return already()
+        if _drawn_with(request, org) not in (None, str(serial)):
+            # This session's own page, drawn for a link that has since been replaced.
+            return already()
+        return actions.message(request, _REPLACE, parents, _OUT_OF_DATE, _AFRESH, request.path, effect=_OUT_OF_DATE_KEPT)
     try:
         token = source.replace_application_link(org, person, expected=serial)
         _, latest, _ = source._coordinator_settings(org, person)

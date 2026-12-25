@@ -11,12 +11,29 @@ from core.cache import personal_response
 from core.office_journey import office_return
 from src.intevia.services.care_assistance import SettingRefused
 from src.intevia.services.discussion import DiscussionUnavailable
-from src.intevia.services import care_assistance, library_laws
+from src.intevia.services import care_assistance, library_laws, library_policy
 from src.intevia.services.library_laws import LawReadUnavailable
 from src.intevia.services.member_navigation import NavigationUnavailable
 from src.intevia.services.ilc_entry_read import ilc_entry_read, known_entry
 from src.intevia.services.ilc_roles import released_event
 from src.intevia.services.ilc_sources import OfficeSourceAddress, lock_adoption_owners, resolve_office_source
+
+
+def _declared(version_id):
+    # Who agreed an organisation's own document, when and by which resolution, as the person entering it declared.
+    # Read from the version's own record: the lineage entry is not changed and carries no new fact (direction 148).
+    own = version_id and library_policy.recorded_as_own(version_id)
+    return own["how"] if own else None
+
+
+def how_agreed(credential, org, binding, version_number):
+    """The same lines for a lineage entry, under the reader's own grant to the law. None where it is not theirs to read."""
+    try:
+        law, _ = library_laws.our_law_version(credential=credential, organism_uuid=org, binding=binding,
+                                               version_number=version_number)
+        return _declared(law.get("version"))
+    except (LawReadUnavailable, NavigationUnavailable, DiscussionUnavailable, DatabaseError):
+        return None
 
 
 @personal_response
@@ -39,7 +56,10 @@ def office_entry(request, org, office, kind, key):
         return render(request, template, {"outage": True}, status=503)
     if entry is None:
         return render(request, template, status=404)
-    return render(request, template, {"entry": entry, "library_org": source_org, "org": source_org, "office": source_office,
+    how = None
+    if entry.get("act"):
+        how = how_agreed(request.user, source_org, entry["act"]["binding"], entry["act"]["version"])
+    return render(request, template, {"entry": entry, "how_agreed": how, "library_org": source_org, "org": source_org, "office": source_office,
                                       "office_return": origin})
 
 
@@ -77,7 +97,8 @@ def adoption_act(request, org, office, binding, version_number):
                     raise LawReadUnavailable
                 template = "core/ilc_adoption_act.html"
                 context = {"key": law["act"], "kind": source["kind_name"], "act": act, "event": event,
-                           "issuer_name": source.get("issuer_name")}
+                           "issuer_name": source.get("issuer_name"),
+                           "how_agreed": event and _declared(law.get("version"))}
             elif (source and source["state"] == "known" and source.get("issuer_name")
                   and source["version_address"] == (org, binding, version_number)):
                 context = {"entry": known_entry(source)}

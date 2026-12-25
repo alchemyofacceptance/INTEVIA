@@ -232,6 +232,7 @@ def _receipt(request, org, reference, version_number, *, submitted):
         context["review"] = issue_form(request, "declare_policy", org, reference, thread=version_number,
                                        confirmation=target)
     context["parts"] = policy_display_parts(request.user, org, work["content"])
+    context["title"] = library_laws.recorded_titles([(reference, version_number)]).get((reference, version_number), "")
     if not context.get("error"):
         context["library_org"] = org
     return render(request, "core/policy_receipt.html", context, status=400 if context.get("error") else 200)

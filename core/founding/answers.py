@@ -6,11 +6,14 @@ from datetime import date
 from django.db import IntegrityError, transaction
 
 from core.models import FoundingAnswers, LivingOrganism, LivingOrganismEvent
+from src.intevia.services import library_policy
 
 log = logging.getLogger(__name__)
 TITLE = "Give the title of your governing document."
 DATE = "Give its date."
 WHOLE = "Enter a whole number."
+AGREED = "Say who agreed it. If nobody knows, choose “We do not know”."
+RESOLUTION = "Name the resolution in 300 characters or fewer."
 ALREADY = "Different answers are already kept for this organisation. Nothing has changed."
 NOT_FOUNDER = "Only the founder can save these answers. Nothing has changed."
 NOT_GERMINATING = "These answers can be saved only at step 2, Germinate. Nothing has changed."
@@ -43,6 +46,22 @@ def kept_for(person, organisation):
     return kept(organisation)
 
 
+def unanswered(organisation):
+    # Answers kept before Germinate asked who agreed the document. The founder is asked at Birth, or when they
+    # record the document; INTEVIA never answers for them.
+    row = kept(organisation)
+    return row is not None and row.agreed_by == ""
+
+
+def say_who_agreed(person, organisation, agreed_by):
+    # The one answer a kept row can still gain, once. Every other kept answer stays as it was given.
+    if organisation.founder_identity_id != person.pk:
+        _refuse(NOT_FOUNDER)
+    if agreed_by not in library_policy.AGREED_BY:
+        _refuse(AGREED)
+    FoundingAnswers.objects.filter(living_organism=organisation, agreed_by="").update(agreed_by=agreed_by)
+
+
 def _germinating(organisation):
     # The phase as main reads it: the newest phase move's evidence names it; a birth ends the journey.
     events = LivingOrganismEvent.objects.filter(living_organism=organisation)
@@ -54,9 +73,12 @@ def _germinating(organisation):
     return newest is not None and newest.rsplit(":", 1)[-1].split("->", 1)[-1] == "GERMINATING"
 
 
-def keep(person, organisation, *, title, adopted_on, smallest_board=None, board_seats=None):
+def keep(person, organisation, *, title, adopted_on, smallest_board=None, board_seats=None, agreed_by="",
+         agreed_resolution=""):
     if organisation.founder_identity_id != person.pk:
         _refuse(NOT_FOUNDER)
+    if agreed_by and agreed_by not in library_policy.AGREED_BY:
+        _refuse(AGREED)
     title = (title or "").strip() if isinstance(title, str) else ""
     if not title or len(title) > 200:
         _refuse(TITLE)
@@ -68,8 +90,11 @@ def keep(person, organisation, *, title, adopted_on, smallest_board=None, board_
         _whole(smallest_board)
         if _whole(board_seats) < smallest_board:
             _refuse(f"Seats must be at least {smallest_board}.")
+    agreed_resolution = (agreed_resolution or "").strip()
+    if len(agreed_resolution) > 300:
+        _refuse(RESOLUTION)
     wanted = dict(document_title=title, document_date=adopted_on, smallest_board=smallest_board,
-                  board_seats=board_seats)
+                  board_seats=board_seats, agreed_by=agreed_by, agreed_resolution=agreed_resolution)
     try:
         with transaction.atomic():
             # The founder and the phase are read again under the organisation's own lock.

@@ -1,0 +1,114 @@
+{% extends 'core/base.html' %}
+{% load tz %}
+{% block title %}{% if card %}{{ card.title }} · {% endif %}My Courses | INTEVIA{% endblock %}
+{% block content %}
+<nav class="record-crumb" aria-label="Breadcrumb">
+  <span class="wide-path"><a href="{{ courses_url }}">My Courses</a> <span aria-hidden="true">›</span> <span aria-current="page">{% if card %}{{ card.title }}{% else %}Enrolment{% endif %}</span></span>
+  <span class="phone-path"><span class="sr-only">Full path: My Courses › {% if card %}{{ card.title }}{% else %}Enrolment{% endif %}. </span><a href="{{ courses_url }}"><span aria-hidden="true">‹</span> My Courses</a></span>
+</nav>
+{% if missing %}
+<h1 class="record-heading page-title">Enrolment unavailable</h1>
+<div class="education">
+<aside class="notice refusal" role="alert">
+  <p>We can’t open this enrolment.</p>
+  <p>Choose a Course from My Courses.</p>
+</aside>
+</div>
+{% elif failed %}
+<h1 class="record-heading page-title">Enrolment could not load</h1>
+<div class="education">
+<aside class="notice refusal" role="alert">
+  <p>We couldn’t check your enrolment.</p>
+  <p>Try opening My Courses again later.</p>
+</aside>
+</div>
+{% else %}
+<h1 class="record-heading page-title">{{ card.title }}</h1>
+{% include 'core/components/my_course_state.html' with card=card only %}
+{% if answer %}
+<section class="record-section" aria-labelledby="evaluation-heading">
+  <h2 id="evaluation-heading" class="record-heading">Your evaluation</h2>
+  <div class="education"><article class="card"><h3>{{ question }}</h3><div class="edu-line">{{ answer.answer }}</div></article></div>
+  <p class="help">You submitted this on {{ answer.saved_at|utc|date:"j F Y" }}. It can’t be changed.</p>
+</section>
+{% elif card.status == 'Ended' %}
+<section class="record-section" aria-labelledby="evaluation-heading">
+  <h2 id="evaluation-heading" class="record-heading">One question about this Course</h2>
+  <p>{{ question }}</p>
+  <p>You can answer in your own time, or not at all.</p>
+  <div class="button-row"><a class="button primary" href="{% url 'my_course_evaluation' card.taking %}">Answer the question</a></div>
+</section>
+{% endif %}
+{% if text %}
+<section class="record-section" aria-labelledby="about-heading">
+  <h2 id="about-heading" class="record-heading">The Course</h2>
+  <div class="education edu-stack">
+    {% for label, value in about %}<article class="card"><h3>{{ label }}</h3><div class="edu-line">{{ value }}</div></article>{% endfor %}
+  </div>
+</section>
+<section class="record-section" aria-labelledby="sessions-heading">
+  <h2 id="sessions-heading" class="record-heading">Sessions</h2>
+  <div class="education edu-grid">
+    {% for item in sessions %}
+    <article class="card"><p class="eyebrow">Session {{ item.position }}</p><h3><a href="{% url 'my_course_session' card.taking item.position %}">{{ item.title }}</a></h3><div class="edu-line">Version {{ item.number }}</div></article>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<aside class="notice refusal" role="alert">
+  <h2>Course text unavailable</h2>
+  <p>We can’t show the text of this Course now.</p>
+  <p>You can still read your notes.</p>
+</aside>
+{% endif %}
+<section class="record-section" aria-labelledby="reading-heading">
+  <h2 id="reading-heading" class="record-heading">Your reading</h2>
+  {% if reading %}
+  <p>This is the reading list you signed up for.</p>
+  <div class="education edu-grid">
+    {% for item in reading %}
+    <article class="card"><p class="eyebrow">{{ item.level }} · {{ item.where }}</p>
+      {% if item.title %}<h3><a href="{% url 'library_document_version' item.key item.number %}">{{ item.title }}</a></h3><div class="edu-line">Version {{ item.number }}</div>
+      {% else %}<h3>Document unavailable</h3><div class="edu-line">You can’t open this document now.</div>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p>This Course has no reading list.</p>
+  {% endif %}
+  <p class="link-row"><a href="{% url 'my_study_notes' %}">My Study Notes</a></p>
+</section>
+{% if choices %}
+<section class="record-section" aria-labelledby="dates-heading">
+  <h2 id="dates-heading" class="record-heading">Your dates</h2>
+  {% if state.mode == 'SELF_DELIVERED' %}
+  {% if state.phase == 'FIXED' %}<p>You chose your final day. It can’t be moved again.</p>
+  {% elif state.phase == 'NOTICE' %}<p>Your expected end has passed. Your enrolment ends on {{ state.final_on|date:"j F Y" }} unless you choose another final day.</p>
+  {% else %}<p>You can move your expected end as you learn. The latest day you can choose is {{ state.outer_day|date:"j F Y" }}.</p>{% endif %}
+  {% else %}<p>This Course runs on its class dates. They are the same for everyone in the class.</p>{% endif %}
+  <div class="button-row">
+    {% if choices.move %}<a class="button secondary" href="{% url 'my_course_change' card.taking 'move' %}">Move my expected end</a>{% endif %}
+    {% if choices.final %}<a class="button secondary" href="{% url 'my_course_change' card.taking 'final' %}">Choose my final day</a>{% endif %}
+    {% if choices.finish %}<a class="button primary" href="{% url 'my_course_change' card.taking 'finish' %}">Mark this Course finished</a>{% endif %}
+    {% if choices.withdraw %}<a class="button danger" href="{% url 'my_course_change' card.taking 'withdraw' %}">Withdraw from this Course</a>{% endif %}
+  </div>
+</section>
+{% elif again %}
+<p class="link-row"><a href="{% url 'education_task' organisation_key 'join' %}">Find this Course again in {{ card.organisation }}</a></p>
+{% endif %}
+<section class="record-section" aria-labelledby="accepted-heading">
+  <h2 id="accepted-heading" class="record-heading">What you accepted</h2>
+  <p>{{ accepted }}</p>
+  <p class="help">Custom course evaluations come in INTEVIA v1.1.</p>
+</section>
+<section class="record-section" aria-labelledby="steps-heading">
+  <h2 id="steps-heading" class="record-heading">Path here</h2>
+  <ol class="office-timeline">
+    {% for at, words in steps %}<li><div class="office-entry-number">{{ words }}</div><time datetime="{{ at|utc|date:'c' }}">{{ at|utc|date:"j M Y, H:i" }} UTC</time></li>{% endfor %}
+  </ol>
+</section>
+{% endif %}
+<div class="button-row">
+  {% include 'core/components/button.html' with href=courses_url variant='secondary' label='Back to My Courses' only %}
+</div>
+{% endblock %}

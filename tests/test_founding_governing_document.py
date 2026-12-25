@@ -26,7 +26,7 @@ class RecordGoverningDocumentTests(TransactionTestCase):
         # The answers' own door is shut after Birth, so the row is placed as Germinate would have left it.
         models.FoundingAnswers.objects.create(
             living_organism=lo, document_title="Alder Beck Constitution", document_date=date(2026, 12, 1),
-            smallest_board=3 if board else None, board_seats=3 if board else None)
+            smallest_board=3 if board else None, board_seats=3 if board else None, agreed_by="BOARD")
         return lo, founder
 
     def local_laws(self, lo, founder):

@@ -1,0 +1,12 @@
+{# How an organisation votes: each body's votes in Discussion, its meeting rule kept beside them, then what INTEVIA cannot hold. #}
+{% for body in voting.bodies %}
+<h3 class="record-heading">{{ body.body }}</h3>
+<dl class="record-facts founding-check">
+  {% for line in body.lines %}<dt>{{ line.label }}</dt><dd>{{ line.words }} <span class="meta">{{ line.source }}{% if line.note %}. {{ line.note }}{% endif %}</span></dd>{% endfor %}
+</dl>
+{% if body.meeting %}{% include 'core/voting_rules_meeting.html' with heading=body.meeting lines=body.meeting_lines no_meeting_vote=voting.no_meeting_vote only %}{% endif %}
+{% endfor %}
+{% if voting.half %}<p class="help">{{ voting.half }}</p>{% endif %}
+{% for gap in voting.gaps %}
+  {% include 'core/components/notice.html' with kind='warning' title="INTEVIA cannot hold this as your constitution says it" message=gap.shown effect=gap.why retained="INTEVIA's usual rule is used for it until this is settled. Nothing is changed to something near." only %}
+{% endfor %}

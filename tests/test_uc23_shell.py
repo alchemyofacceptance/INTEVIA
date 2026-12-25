@@ -249,7 +249,10 @@ class ScopeAndShellTests(TransactionTestCase):
 
 @contextmanager
 def projected_forms(*, office_id=None):
-    """One signed browser session and released read projections; no database access or created rows."""
+    """One signed browser session and released read projections; no database access or created rows.
+
+    The Topic is no vote on a Board seat, so the page's seat outcome is None, as it is for any other Topic.
+    It asks the Board to confirm no entered document either, so the page's list of them is None."""
     org, circle, category, thread = (uuid4() for _ in range(4))
     row = dict(category_uuid=category, name="Discussion", can_start_topic=True, can_reply=True, retired=False)
     context = dict(board_org=org, board_circle=circle, circle={"short_label": "Board", "circle_uuid": circle},
@@ -264,6 +267,8 @@ def projected_forms(*, office_id=None):
     with override_settings(SESSION_ENGINE="django.contrib.sessions.backends.signed_cookies", ALLOWED_HOSTS=["testserver"]), \
          mock.patch.object(discussion_forms, "atomic", nullcontext), \
          mock.patch.object(discussion_forms, "_occupied", return_value=True), \
+         mock.patch("core.board_seats.outcome", return_value=None), \
+         mock.patch("core.board_confirmation.panel", return_value=None), \
          mock.patch("django.contrib.auth.middleware.get_user", return_value=user), \
          mock.patch("core.session.IdentityAccessMiddleware._valid_identity", return_value=identity), \
          mock.patch.object(discussion_forms, "_board_listing", return_value={"categories": [row], "reads_without_board_place": False, "circle_kind": "GOVERNANCE"}), \
@@ -1166,7 +1171,9 @@ class TopicClarityFocusTests(SimpleTestCase):
         request.user = AnonymousUser()
         request.session = SimpleNamespace(session_key="fixture")
         with mock.patch.object(discussion_pages, "_read_page", return_value=("core/discussion_topic.html", context)), \
-             mock.patch.object(discussion_vote.cq, "board_topic_vote", return_value=facts):
+             mock.patch.object(discussion_vote.cq, "board_topic_vote", return_value=facts), \
+             mock.patch("core.board_confirmation.panel", return_value=None), \
+             mock.patch("core.board_seats.outcome", return_value=None):  # No vote on a Board seat, as for any Topic.
             response = discussion_pages._page(request, *self.ids)
         return Markup(response.content.decode())
 

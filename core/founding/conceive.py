@@ -178,10 +178,9 @@ def conceive(request):
     if earlier:
         return redirect("founding-continue", org=earlier)
     if shown != str(terms.terms_version_uuid):
-        # Keep the answers, clear the tick, and ask for the version now in force to be read and accepted.
-        kept = request.POST.copy()
-        kept.pop("terms", None)
-        return _refused(request, ConceiveForm(kept, label_suffix=""), terms,
+        # Keep the answers and ask for the version now in force to be read and accepted. The form goes as it was
+        # sent: the page judges it before it clears the tick, so a founder who ticked is not told they never did.
+        return _refused(request, form, terms,
                         "The terms shown are no longer in force.", NEW_TERMS.format(version=terms.version_label), 409)
     if not form.is_valid():
         for field, errors in form.errors.items():

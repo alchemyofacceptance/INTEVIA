@@ -2,7 +2,7 @@
 {% block title %}Policy draft · Version {{ work.number }} | INTEVIA{% endblock %}
 {% block content %}
 <h1 class="record-heading page-title">Policy draft · Version {{ work.number }}</h1>
-<p class="meta">{{ work.reference }} · Draft</p>
+<p class="meta">{{ title|default:work.reference }} · Draft</p>
 <aside class="notice"><p>Version {{ work.number }} is a draft. Version {{ work.version_number }} still governs.</p></aside>
 <article class="card office-provision">{% include "core/components/law_text.html" with parts=parts only %}</article>
 <h2 class="record-heading">Authors</h2>

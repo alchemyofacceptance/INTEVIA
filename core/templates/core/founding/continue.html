@@ -33,15 +33,30 @@
       {% if journey.next_url %}<div class="button-row">{% include 'core/components/button.html' with href=journey.next_url label='Continue' only %}</div>{% else %}<p>This step is not open yet.</p>{% endif %}
     {% elif document_owed %}
       <p><strong>{{ journey.name }} is born.</strong></p>
-      {% include 'core/components/notice.html' with kind='refusal' message=document_not_recorded only %}
+      {% if document_unconfirmed %}{% include 'core/components/notice.html' with kind='warning' message=document_unconfirmed only %}{% else %}{% include 'core/components/notice.html' with kind='refusal' message=document_not_recorded only %}{% endif %}
       <form method="post" action="{% url 'founding-record-document' journey.organism_uuid %}">
         {% csrf_token %}
+        {% if ask_agreed %}{% include 'core/founding/who_agreed.html' with agreed_choices=agreed_choices declaration=declaration only %}{% endif %}
         <div class="button-row">{% include 'core/components/button.html' with type='submit' label=document_button only %}</div>
       </form>
     {% else %}
       <p><strong>{{ journey.name }} is born.</strong></p>
     {% endif %}
   </div>
+  {% if copy_waiting %}
+  <div class="card field-stack">
+    {% url 'founding-constitution-list' journey.organism_uuid as check_url %}
+    {% include 'core/components/notice.html' with message=copy_waiting next_url=check_url next_label='Check and approve it' only %}
+  </div>
+  {% elif copy_owed %}
+  <div class="card field-stack">
+    {% include 'core/components/notice.html' with kind='refusal' message=copy_not_recorded only %}
+    <form method="post" action="{% url 'founding-record-constitution' journey.organism_uuid %}">
+      {% csrf_token %}
+      <div class="button-row">{% include 'core/components/button.html' with type='submit' label=copy_button only %}</div>
+    </form>
+  </div>
+  {% endif %}
 {% else %}
   <h1 class="record-heading page-title founding-title">Birth an organisation</h1>
   {% if error %}{% include 'core/components/notice.html' with kind='refusal' message=error only %}{% endif %}

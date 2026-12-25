@@ -139,6 +139,18 @@ class ApplyLinkReplaceTests(TransactionTestCase):
             self.reader.replace_application_link(self.org, self.owner, expected=0)
         self.assertEqual(ApplyLinkReplacement.objects.count(), 1)
 
+    def test_a_page_from_another_session_is_out_of_date_and_is_not_called_replaced(self):
+        """Direction 139, box 4: a press that is not this session's offers the page afresh. Direction 213: it says only that nothing has changed, because this page cannot know that the link works."""
+        client = signed_in(self.owner)
+        url = reverse("application_link_replace", args=[self.org])
+        stale = client.post(url, {"intent": "from-another-session"})
+        self.assertContains(stale, "This page is out of date.", status_code=409)
+        self.assertContains(stale, "Nothing has changed.", status_code=409)
+        self.assertNotContains(stale, "still works", status_code=409)
+        self.assertContains(stale, f'href="{url}"', status_code=409)
+        self.assertNotContains(stale, "already been replaced", status_code=409)
+        self.assertFalse(ApplyLinkReplacement.objects.exists())
+
     def test_a_link_can_be_replaced_while_applications_are_closed(self):
         """Closed applications offer no link, and the link shared before is dead when they reopen."""
         client = signed_in(self.owner)

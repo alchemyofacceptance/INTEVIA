@@ -8,10 +8,11 @@ from core.office_journey import office_return
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.shortcuts import render
+from django.urls import reverse
 from django.views.decorators.http import require_safe
 
 from core.cache import personal_response
-from src.intevia.services import library_laws, member_navigation, policy_work
+from src.intevia.services import first_laws, library_laws, library_policy, member_navigation, policy_work
 from src.intevia.services.office_record import adoption_disclosure
 from src.intevia.services.policy_provenance import board_publication
 
@@ -63,8 +64,14 @@ def _version_words(source, parts):
         return False
     try:
         document = json.loads(source, object_pairs_hook=_distinct_fields, parse_int=Decimal, parse_float=Decimal)
-        if not isinstance(document, dict) or document.keys() != {"board_makeup"}:
+        if (not isinstance(document, dict) or "board_makeup" not in document
+                or document.keys() - {"title", "date", "board_makeup"}):
             return False
+        dated = library_laws.document_day(document) if "date" in document else None
+        if ("title" in document and library_laws.governing_document(source) is None) or (
+                "date" in document and dated is None):
+            return False
+        opening = f"This document is dated {dated}.\n" if dated else ""
         limits = document["board_makeup"]
         if not isinstance(limits, dict) or not limits or limits.keys() - {"minimum", "maximum"}:
             return False
@@ -78,11 +85,11 @@ def _version_words(source, parts):
         count = int(high or low)
         trustees = "trustee" if count == 1 else "trustees"
         if low == high:
-            return f"This version sets the Board size at {count} {trustees}."
+            return opening + f"This version sets the Board size at {count} {trustees}."
         if low and high:
-            return f"This version sets a minimum of {int(low)} and a maximum of {count} {trustees} for the Board."
+            return opening + f"This version sets a minimum of {int(low)} and a maximum of {count} {trustees} for the Board."
         bound = "minimum" if low else "maximum"
-        return f"This version sets a {bound} of {count} {trustees} for the Board."
+        return opening + f"This version sets a {bound} of {count} {trustees} for the Board."
     except (ValueError, InvalidOperation, OverflowError, RecursionError):
         return False
 
@@ -140,6 +147,40 @@ def _unavailable(request, *, refused_submission=False):
 @personal_response
 @login_required(login_url="login")
 @require_safe
+def law_proposed(request, org, reference):
+    try:
+        owner = member_navigation.member_organisation_name(credential=request.user, organism_uuid=org)
+        rows = first_laws.proposed(org, reference)
+    except member_navigation.NavigationUnavailable:
+        rows = []
+    if not rows:
+        return _unavailable(request)
+    from core import board_confirmation
+    row = rows[0]
+    words = row["content"].split("\n", 1)[1].strip() if "\n" in row["content"] else ""
+    return render(request, "core/law_proposed.html", {
+        "organisation": owner, "home": reverse("organisation_home", args=(org,)),
+        "laws": reverse("organisation_laws", args=(org,)), "law": row, "particulars": first_laws.line(row["id"]),
+        "paragraphs": [part.strip() for part in words.split("\n\n") if part.strip()],
+        "vote_url": reverse("discussion_topic", args=(org, row["vote"]["circle"], row["vote"]["thread"])) + "#vote"
+        if row["vote"] else None,
+        # The button stands only where its press can work (direction 213): the Board is open and this person may ask.
+        "can_again": first_laws.can_put_again(row) and board_confirmation.may_ask(request.user, org)})
+
+
+def _add_policy(credential, org):
+    from core import policy_add
+    place = policy_add.standing(credential, org)
+    if place is None or (place["open"] and policy_add.board_place(credential, org) is None):
+        return None
+    if place["open"]:
+        return {"why": policy_add.OPEN, "label": "Write a Policy"}
+    return {"why": policy_add.NOT_OPEN if place["board"] else policy_add.NO_BOARD, "label": "Add a Policy you already have"}
+
+
+@personal_response
+@login_required(login_url="login")
+@require_safe
 def law_list(request, org):
     """Show released laws in the law engine's class order."""
     scope = dict(credential=request.user, organism_uuid=org)
@@ -149,7 +190,11 @@ def law_list(request, org):
             rows = library_laws.law_display_rows(org, release["laws"])
             # The same test the law's own page uses to say "Inherited from INTEVIA".
             foreign = {law["binding"] for law in release["laws"] if law.get("issuer", org) != org}
-            groups = library_laws.law_class_groups([row for row in rows if row["binding"] not in foreign])
+            from core.founding import constitution_words
+            # A constitution read from its file is listed once, by its own words (direction 112, answer 1).
+            once = constitution_words.shown_once(org, [law["binding"] for law in release["laws"]])
+            groups = library_laws.law_class_groups(
+                [row for row in rows if row["binding"] not in foreign and str(row["binding"]) not in once])
             # One list in the register's own rank order, for the one card that holds them.
             inherited = [row for group in library_laws.law_class_groups(
                 [row for row in rows if row["binding"] in foreign]) for row in group["rows"]]
@@ -158,6 +203,7 @@ def law_list(request, org):
         return _unavailable(request)
     return render(request, "core/organisation_laws.html", {
         "organisation": owner, "library_org": org, "groups": groups, "catalogue_domains": True,
+        "add_policy": _add_policy(request.user, org), "proposed": first_laws.proposed(org),
         "inherited": inherited,
     })
 
@@ -191,12 +237,29 @@ def law_version(request, org, binding, version_number):
     named = mark["title"] != class_label or (heading == class_label and heading != mark["reference"])
     page_title = f'{class_label}: {mark["title"]}' if named else class_label
     version_words = _version_words(row["content"], parts)
+    from core import board_confirmation
+    from core.founding import constitution_words
+    from core import service_project_review
+    review = service_project_review.law_page(org, binding, request.intevia_identity)
     return render(request, "core/organisation_law_version.html", {
+        # The Organisation Coordinator is offered the clause on officers as the start of the election rule.
+        "lineage": constitution_words.lineage(org, binding, rule_start=(
+            constitution_words.election_rule_start(org) if _add_policy(request.user, org) else None)),
+        "recorded_as_own": row.get("version") and library_policy.recorded_as_own(row["version"], owner["full_name"]),
+        "copy_needs": constitution_words.for_founder(request, org, binding),
+        # Where the Board's own review has reached its vote, that vote is what the page reports.
+        "review": review,
+        "confirmation": None if review and review["replaces"] else board_confirmation.status(
+            org, binding, lambda: board_confirmation.may_ask(request.user, org)),
+        "wrong_here": board_confirmation.wrong_here(org, binding, entry.get("suggest_url")),
+        "corrected": board_confirmation.corrected(org, binding),
         **entry, "library_org": org, "office_return": office_return(request, org),
         "organisation": owner, "catalogue_domains": True, "mark": mark, "earlier": page["earlier"],
         "title": page_title, "version": row["version_number"],
         "is_current": page["status"] == "In force now", "status": page["status"],
         "current_version": page["current_version"], "adoption": adoption, "publication": publication,
         "parts": parts, "version_words": version_words,
+        "version_lines": version_words.split("\n") if version_words else [],
         "applies_from": applies_from, "applied_until": page["end_at"],
+        "particulars": first_laws.line_for_binding(binding),
     })

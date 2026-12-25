@@ -4,5 +4,6 @@
   {% else %}
     {% if locator %}<p class="meta"{% if linkable_clauses %} id="clause-{{ locator }}"{% endif %}>Clause “{{ locator }}”</p>{% endif %}
     <div class="office-clause">{% if locator %}{{ words.lstrip }}{% else %}{{ words }}{% endif %}</div>
+    {% if right %}{% include "core/components/right_words.html" with right=right locator=locator first=forloop.first only %}{% endif %}
   {% endif %}
 {% endfor %}

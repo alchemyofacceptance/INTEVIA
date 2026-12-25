@@ -6,6 +6,10 @@
 {% record_breadcrumb "Organisation settings" organisation.short_label home %}
 <h1 class="record-heading page-title">Organisation settings</h1>
 <a href="{% url "education_task" organisation.organism_uuid "ownership" %}">Course ownership</a>
+<section class="record-section" aria-labelledby="voting-heading">
+  <h2 class="record-heading" id="voting-heading">Voting</h2>
+  <ul class="circle-list"><li><a href="{% url 'voting_rules' organisation.organism_uuid %}"><span><strong>How your organisation votes</strong><small>The rules every vote follows, and the clause each comes from</small></span><span aria-hidden="true">›</span></a></li></ul>
+</section>
 {% if application_settings_offered %}
 <section class="record-section" aria-labelledby="applications-heading">
   <h2 class="record-heading" id="applications-heading">Applications</h2>

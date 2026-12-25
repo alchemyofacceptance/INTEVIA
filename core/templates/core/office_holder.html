@@ -1,0 +1,43 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Who holds this office today? | {{ office.label }} | INTEVIA{% endblock %}
+{% block content %}
+{% record_breadcrumb "Who holds this office today?" organisation.short_label home "Your Board's offices" offices_url %}
+<h1 class="record-heading page-title">Who holds this office today?</h1>
+<p class="lede">{{ office.label }}</p>
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
+{% if recorded %}{% include "core/components/notice.html" with kind="success" form_width=True message=recorded only %}{% endif %}
+{% if waiting %}
+<article class="card form-width office-provision"><p class="eyebrow">{{ office.label }}</p><h2>{{ holder_name }}</h2>
+  <p>{{ sentence }}</p>
+  <dl class="record-facts"><dt>Written down in</dt><dd>{{ waiting.evidence }}</dd><dt>Term started</dt><dd>{{ waiting.term_started|date:"j F Y" }}</dd></dl>
+  {% if waiting.confirmed_at %}<p>{{ holder_name }} confirmed this on {{ waiting.confirmed_at|date:"j F Y" }}.</p>
+  {% else %}<p>{{ holder_name }} has not confirmed this yet. They confirm it from Your Board's offices, signed in as themselves.</p>{% endif %}
+</article>
+{% if waiting.confirmed_at and can_record %}
+<form class="field-stack edu-stack" method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="shown" value="{{ shown }}">
+  <p class="help">This puts it on your organisation's record: {{ holder_name }} holds the office of {{ office.label }}, appointed before INTEVIA. INTEVIA held no election.</p>
+  <div class="button-row"><button class="button primary" name="do" value="record">Record that {{ holder_name }} holds this office</button>
+  <a class="button secondary" href="{{ offices_url }}">Back to your Board's offices</a></div></form>
+{% else %}<p class="link-row"><a class="button secondary" href="{{ offices_url }}">Back to your Board's offices</a></p>{% endif %}
+<form class="field-stack edu-stack" method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="shown" value="{{ shown }}">
+  <p class="help">If something here is wrong, set it aside and enter it again. Nothing has been put on the record yet.</p>
+  <div class="button-row"><button class="button danger" name="do" value="aside">Set this entry aside</button></div></form>
+{% elif recorded %}
+<article class="card form-width office-provision"><p class="eyebrow">{{ office.label }}</p><p>{{ sentence }}</p></article>
+<p class="link-row"><a class="button secondary" href="{{ offices_url }}">Back to your Board's offices</a></p>
+{% elif blocked %}
+{% include "core/components/notice.html" with kind="info" form_width=True message=blocked only %}
+<p class="link-row">{% if next.url %}<a class="button primary" href="{{ next.url }}">{{ next.label }}</a> {% endif %}<a class="button secondary" href="{{ offices_url }}">Back to your Board's offices</a></p>
+{% elif form %}
+<aside class="notice form-width"><h2>Record what was already decided</h2><p>This is for an office someone held before your organisation came to INTEVIA.</p><p>The person you name confirms it themselves. Then you record it.</p><p>INTEVIA will say "appointed before INTEVIA", never "elected".</p></aside>
+<form class="field-stack edu-stack" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+{% for field in form %}{% if field.is_hidden %}{{ field }}{% else %}<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
+  {{ field.label_tag }}{{ field }}
+  {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+  {{ field.errors }}
+</div>{% endif %}{% endfor %}
+<div class="button-row"><button class="button primary">Ask them to confirm</button>
+<a class="button secondary" href="{{ offices_url }}">Cancel</a></div></form>
+{% endif %}
+{% endblock %}

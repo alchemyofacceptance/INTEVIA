@@ -47,9 +47,20 @@ CHANNEL = "/tmp/intevia-release.sock"
 # Each limit leaves three times the worst on record. Loading the application took up to 30.3 seconds
 # on a Machine of this size, and migrating an empty database took 418.9 (20 and 23 December 2026).
 # The three together stay under the runner's wait, FORWARD_SECONDS in ops/fly/release.py.
+# RECEIVE_SECONDS is one limit for the whole wait for the login, from listening to the last byte.
 RECEIVE_SECONDS = 120
+# The sender's whole limit, under the 40 seconds the runner gives its command (cli in ops/fly/release.py).
+DELIVER_SECONDS = 30
 CHECK_SECONDS = 95
 MIGRATE_SECONDS = 1260
+# A release without a migration runs no migration. It reads the plan across every app and stops if the plan
+# holds anything. Its time is loading the application, as the check's is.
+PLAN_SECONDS = 95
+KIND = "INTEVIA_RELEASE_KIND"
+PLAN = ("import django; django.setup(); from django.db import connection; "
+        "from django.db.migrations.executor import MigrationExecutor; e=MigrationExecutor(connection); "
+        "import sys; e.migration_plan(e.loader.graph.leaf_nodes()) and "
+        "sys.exit('PlanError: This release holds a migration, and it was approved as a release without one.')")
 
 
 def deliver():
@@ -57,9 +68,12 @@ def deliver():
     data = json.loads(sys.stdin.buffer.readline(8192)).encode()
     if not 0 < len(data) <= 4096:
         raise SystemExit(1)
+    end = time.monotonic() + DELIVER_SECONDS
     for _ in range(30):
+        if time.monotonic() >= end:
+            break
         with socket.socket(socket.AF_UNIX) as client:
-            client.settimeout(10)
+            client.settimeout(min(10, max(.1, end - time.monotonic())))
             try:
                 client.connect(CHANNEL)
             except (FileNotFoundError, ConnectionRefusedError):
@@ -74,18 +88,33 @@ def deliver():
 
 
 def receive():
+    end = time.monotonic() + RECEIVE_SECONDS
+
+    def left(most):
+        # One limit from start to end. A single quiet wait still ends after ten seconds.
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("The login did not arrive within the limit.")
+        return min(most, remaining)
+
     os.umask(0o077)
     with socket.socket(socket.AF_UNIX) as server:
-        server.settimeout(RECEIVE_SECONDS)
         server.bind(CHANNEL)
         server.listen(1)
+        server.settimeout(left(RECEIVE_SECONDS))
         conn, _ = server.accept()
         os.unlink(CHANNEL)
         with conn:
-            conn.settimeout(10)
-            data = conn.makefile("rb").read(4097)
+            data = b""
+            while len(data) <= 4096:
+                conn.settimeout(left(10))
+                part = conn.recv(4097 - len(data))
+                if not part:
+                    break
+                data += part
             if not 0 < len(data) <= 4096:
                 raise SystemExit(1)
+            conn.settimeout(left(10))
             conn.sendall(b"1")
             return data.decode()
 
@@ -108,6 +137,10 @@ def main():
         raise SystemExit("Forward migration failed. Unexpected app secrets on receiver.")
     if not re.fullmatch(r"migrate_[0-9]+", os.environ.get("INTEVIA_POSTGRES_USER", "")):
         raise SystemExit("Forward migration failed. Wrong migration login.")
+    # The runner says which kind of release was approved. An older runner says nothing, and migrates as before.
+    kind = os.environ.get(KIND, "migration")
+    if kind not in ("code", "migration"):
+        raise SystemExit("Forward migration failed. Unknown kind of release.")
     try:
         target = fly_database.checked(os.environ)
     except ValueError as error:
@@ -130,10 +163,16 @@ def main():
         timeout_message = f"Migration preflight exceeded the {CHECK_SECONDS}-second limit."
         subprocess.run([sys.executable, "-c", preflight], env=env, timeout=CHECK_SECONDS, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        timeout_message = f"Migration exceeded the {MIGRATE_SECONDS}-second limit."
-        subprocess.run([sys.executable, "manage.py", "migrate", "--noinput", "--verbosity", "0"],
-                       env=env, timeout=MIGRATE_SECONDS, check=True, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.PIPE)
+        if kind == "code":
+            # Approved as a release without a migration: nothing is migrated. The plan is read, and must be empty.
+            timeout_message = f"Reading the migration plan exceeded the {PLAN_SECONDS}-second limit."
+            subprocess.run([sys.executable, "-c", PLAN], env=env, timeout=PLAN_SECONDS, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        else:
+            timeout_message = f"Migration exceeded the {MIGRATE_SECONDS}-second limit."
+            subprocess.run([sys.executable, "manage.py", "migrate", "--noinput", "--verbosity", "0"],
+                           env=env, timeout=MIGRATE_SECONDS, check=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE)
     except subprocess.CalledProcessError as error:
         log_failure(error.stderr, env, f"Migration process exited with status {error.returncode}.")
     except subprocess.TimeoutExpired:

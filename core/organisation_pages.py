@@ -204,6 +204,13 @@ def _member_page(request, org, circle=None):
     context = {"organisation": owner, "library_org": org, "organisation_chips": _chips(request.user, memberships, owner)}
     if circle is None:
         context.update(notices)
+        try:
+            with transaction.atomic():
+                from core import board_seats
+                context["seat_offer"] = board_seats.waiting(request, org)
+                context["seat_terms"] = board_seats.term_notices(request, org)
+        except Exception as exc:
+            log.error("Seat offer notice unavailable. %s", type(exc).__name__)
         context.update(application_entry_status=application_entry.access_status(request),
                        circles=page["circles"], show_settings=page.get("show_settings", False),
                        show_circle_birth=page.get("show_circle_birth", False))
@@ -219,6 +226,23 @@ def _member_page(request, org, circle=None):
         return render(request, "core/organisation_home.html", context)
     if selected["kind"] == "GOVERNANCE":
         context["board_offices"] = page["board_offices"]
+        from core import corrected_clauses
+        context["board_corrected"] = corrected_clauses.size_and_term(org)
+        try:
+            # The Board page stands without this: every vacant office then shows Nominate, as before.
+            with transaction.atomic():
+                from core import board_offices
+                context["board_offices"], context["board_offices_named"] = board_offices.for_board_page(
+                    request.user, org, page["board_offices"])
+        except Exception as exc:
+            log.error("Board office steps unavailable. %s", type(exc).__name__)
+        try:
+            # The Board page stands without this card if its read fails.
+            with transaction.atomic():
+                from core import board_seats
+                context["board_seats"] = board_seats.panel(request, org)
+        except Exception as exc:
+            log.error("Board seats unavailable. %s", type(exc).__name__)
     # Every Circle links to its discussion once it has one and this reader may read it.
     context["discussion_available"] = page.get("discussion_available", False)
     context["discussion_topic_count"] = page.get("discussion_topic_count")

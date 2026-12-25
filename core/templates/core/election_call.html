@@ -1,0 +1,31 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Call an election | INTEVIA{% endblock %}
+{% block content %}
+{% record_breadcrumb "Call an election" office.organisation_short_label|default:"Organisation" organisation_url office.label office_url %}
+<h1 class="record-heading page-title">Call an election</h1>
+<p class="lede">{{ office.label }} · {{ office.organisation_full_name }}</p>
+{% if refused %}
+  <div class="notice refusal" role="alert"><p><strong>This election cannot be called yet.</strong> {{ refused }}</p></div>
+  <p class="discussion-actions link-row">{% include "core/components/button.html" with href=office_url variant="secondary" label="Back to the office" only %}</p>
+{% else %}
+<article class="card" aria-labelledby="rule-heading"><h2 id="rule-heading">What your constitution says</h2>
+  <dl class="record-facts">
+    <dt>Office</dt><dd>{{ office.label }}</dd>
+    {% for name, words in facts %}<dt>{{ name }}</dt><dd>{{ words }}</dd>{% endfor %}
+  </dl>
+  <p class="meta">INTEVIA read these from your constitution and your voting settings. They cannot be changed here.</p>
+</article>
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+<form class="discussion-form field-stack" method="post" action="{% url 'election_call' office_org office_uuid %}">
+  {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
+  <div class="field"><label><span>Title</span><input name="title" maxlength="90" value="{{ title }}" required></label></div>
+  <div class="field"><label><span>Text</span><textarea name="markdown" rows="4" required>{{ markdown }}</textarea></label>
+  <p class="help">Say why the office is empty. This opens a Topic in the Board discussion. Nominations are made there.</p></div>
+  <div class="discussion-actions">
+    {% include "core/components/button.html" with type="submit" variant="primary" label="Call the election" only %}
+    {% include "core/components/button.html" with href=office_url variant="secondary" label="Cancel" only %}
+  </div>
+</form>
+{% endif %}
+{% endblock %}

@@ -32,7 +32,7 @@ T = stamp()
 
 def settings(t=T, kind="code", duration=600, *, initial=False, widths=None):
     phases = dict.fromkeys(w.PHASES, 80)
-    phases["forward"] += duration - 600
+    phases["check"] += duration - 600
     schedule = dict(setting="T-23477", version="synthetic", measured=True, approved=True,
                     exceeded=False, valid_from=t-90000, expires=t+90000,
                     reserve=40, dispatch_ms=20, code=phases, migration=phases,
@@ -43,6 +43,27 @@ def settings(t=T, kind="code", duration=600, *, initial=False, widths=None):
     return dict(GITHUB_SHA=SHA, PREVIOUS_PRODUCTION_DIGEST=digest, RELEASE_KIND=kind,
                 EVERY_ROW="no", WINDOW_CONFIRMED="true", BACKUP_WINDOWS=json.dumps(schedule),
                 WARNING_PLAN="|".join((SHA, digest, str(t), str(cutoff), "empty-proved" if initial else "live")))
+
+
+# The sample windows in this module give every phase 80 seconds, and every number in its tests hangs on that.
+# A real window must give far more (ops/fly/windows.py LIMITS), so these tests run with the limits set to the
+# samples' own 80 seconds. The real limits are tried in tests/test_fly_room_to_finish.py.
+SAMPLE_LIMITS = {kind: {"forward": 80, "cleanup": 80} for kind in ("code", "migration")}
+
+
+def sample_limits():
+    return patch.object(w, "LIMITS", SAMPLE_LIMITS)
+
+
+_sample = sample_limits()
+
+
+def setUpModule():
+    _sample.start()
+
+
+def tearDownModule():
+    _sample.stop()
 
 
 def change(env, key, **updates):
@@ -190,7 +211,9 @@ class WindowTests(SimpleTestCase):
     def test_whole_provider_second_transit_stale_and_backwards(self):
         """Allow for provider timestamp precision and reject stale or reversed time."""
         slot = w.admission(settings(), T-1400)
-        for offset, transit, accepted in ((0, .1, True), (178, .2, True), (179, .2, False), (180, 0, False)):
+        # The Date may be behind by the one allowance, so the last second that still leaves room is five earlier.
+        late = 178 - r.FLY_DATE_BEHIND_SECONDS
+        for offset, transit, accepted in ((0, .1, True), (late, .2, True), (late + 1, .2, False), (180, 0, False)):
             with patch("ops.fly.release.time.time", return_value=T+offset+.2), \
                     patch("ops.fly.release.time.monotonic", return_value=100):
                 timer = r.Timing(dict(slot=slot))
@@ -200,11 +223,43 @@ class WindowTests(SimpleTestCase):
                 else:
                     with self.assertRaises(SystemExit):
                         timer.dispatch()
-                for invalid in (T+offset-3, T+offset+1):
+                for invalid in (T+offset-2-r.FLY_DATE_BEHIND_SECONDS, T+offset+1):
                     with self.assertRaises(SystemExit):
                         timer.dated(datetime.fromtimestamp(invalid, timezone.utc), 99.9)
                 with self.assertRaises(SystemExit):
                     timer.dated(datetime.fromtimestamp(T+offset, timezone.utc), 89)
+
+    def test_flys_measured_dates_pass_and_a_refusal_keeps_its_figures(self):
+        """Fly's five measured replies, 1.4 to 2.3 seconds behind, pass; a Date too far behind or ahead is refused with its figures kept."""
+        first = datetime(2026, 12, 23, 17, 19, 21, tzinfo=timezone.utc).timestamp()
+        # Seconds after the first Date, seconds the Date was behind the runner at the reply, round trip.
+        replies = ((0, 1.81, 1.01), (3, 2.31, .44), (7, 2.25, .93), (12, 1.45, 1.20), (16, 1.41, .95))
+        record = {}
+        with patch.object(r.time, "time", return_value=first) as wall, \
+                patch.object(r.time, "monotonic", return_value=100) as tick:
+            timer = r.Timing(record)
+
+            def reply(second, behind, trip):
+                wall.return_value, tick.return_value = first + second + behind, 100 + second + behind
+                date = datetime.fromtimestamp(first + second, timezone.utc)
+                return date, lambda: timer.dated(date, tick.return_value - trip)
+
+            self.assertEqual(r.FLY_DATE_BEHIND_SECONDS, 5)
+            for second, behind, trip in replies:
+                with self.subTest(second=second):
+                    self.assertEqual(behind >= 1 + trip, second in (3, 7), "Reads 2 and 3 are the two the one-second rule refused.")
+                    date, read = reply(second, behind, trip)
+                    read()
+                    self.assertEqual((record["provider_at"], record["runner_at"]), (date.isoformat(), wall.return_value))
+                    self.assertAlmostEqual(record["transit"], trip, places=5)
+            for second, behind, trip in ((20, 6.5, .5), (30, -.2, .5)):
+                with self.subTest(second=second):
+                    date, read = reply(second, behind, trip)
+                    with self.assertRaisesRegex(SystemExit, "provider clock is uncertain"):
+                        read()
+                    self.assertEqual((record["provider_at"], record["runner_at"]), (date.isoformat(), wall.return_value),
+                                     "A refused reply must leave its Date and the runner's time in the record.")
+                    self.assertAlmostEqual(record["transit"], trip, places=5)
 
     def test_phase_exceeded_blocks_next_action(self):
         """Stop the next action when the current phase exceeds its budget."""
@@ -351,23 +406,28 @@ class RunnerEvidenceTests(SimpleTestCase):
         body = promotion.split("<<'ADMISSION'\n", 1)[1].split("          ADMISSION\n", 1)[0]
         self.assertEqual(textwrap.dedent(body), Path(w.__file__).read_text(encoding="utf-8"))
 
-    def backup_path(self, events, *, consume=False):
-        """Exercise the production reader, identity checks and re-observation with a fake transport."""
+    def backup_path(self, events, *, consume=False, early=False, reply=None, doubtful=0, dated=None):
+        """Exercise the production reader, identity checks and re-observation with a fake transport.
+
+        Lists read before the request are dated T+10 and those after it T+40. reply is what Fly answers to
+        the request. doubtful is how many of the first reads carry a Date the clock rule refuses.
+        Each list after the request is dated a second later than the one before, from T+40, unless dated gives
+        the seconds after T for each of them in turn."""
         record = dict(stage="production", database_target="production:" + r.LEGACY_PRODUCTION, run="22", site="before")
         timer = Mock(slot=w.admission(settings(), T-1200))
         timer.now.return_value = T
-        date = datetime.fromtimestamp(T, timezone.utc)
         done = dict(id="old", type="diff", status="completed", size_bytes=2,
                     started_at="2026-12-18T12:00:00Z", finished_at="2026-12-18T12:01:00Z")
-        full = dict(done, id="new", type="full", started_at="2026-12-18T20:45:01Z",
-                    finished_at="2026-12-18T20:45:03Z")
+        # The site is certainly shut by T+16: the last list before the request, dated T+10, plus the allowance.
+        full = dict(done, id="new", type="full", started_at="2026-12-18T20:45:20Z",
+                    finished_at="2026-12-18T20:45:22Z")
         rows = dict(base=dict(data=[done]), ambiguous=dict(data=[done, done]), incomplete={},
                     pending=dict(data=[done, dict(full, status="pending")]),
                     competing=dict(data=[done, full, dict(full, id="other")]),
                     changed=dict(data=[dict(done, size_bytes=5), full]), conflict=dict(data=[done, full]),
                     failed=dict(data=[done, dict(full, status="failed")]),
                     size=dict(data=[done, dict(full, size_bytes=0)]),
-                    early=dict(data=[done, dict(full, started_at="2026-12-18T20:45:00Z")]),
+                    early=dict(data=[done, dict(full, started_at="2026-12-18T20:45:16Z")]),
                     good=dict(data=[done, full]), switch=dict(data=[done, dict(full, id="other")]),
                     altered=dict(data=[done, dict(full, size_bytes=5)]),
                     bad_start=dict(data=[done, dict(full, status="failed", started_at=None)]))
@@ -376,8 +436,13 @@ class RunnerEvidenceTests(SimpleTestCase):
         def api(url, token, method="GET", *args, **kwargs):
             calls.append(method)
             if method == "POST":
-                return None, date
-            return rows[next(schedule)], datetime.fromtimestamp(T+10, timezone.utc)
+                return reply
+            after = calls.count("GET") - calls.index("POST") - 1 if "POST" in calls else None
+            at = 10 if after is None else dated[after] if dated else 40 + after
+            return rows[next(schedule)], datetime.fromtimestamp(T+at, timezone.utc)
+
+        if doubtful:
+            timer.dated.side_effect = [SystemExit(w.CLOCK)]*doubtful + [None]*40
 
         def close(deadline, fresh):
             fresh()
@@ -386,7 +451,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         with patch.object(r, "api", side_effect=api), patch.object(r.time, "sleep"), \
                 patch.object(r.warning, "bounded", side_effect=lambda items, op, end: [op(items[0])]):
             try:
-                check = r.named_backup(record, Mock(), close, timer)
+                check = r.named_backup(record, Mock(), close, timer, early=early)
                 if consume:
                     check("before_login")
                     check("before_send")
@@ -400,6 +465,21 @@ class RunnerEvidenceTests(SimpleTestCase):
         self.assertEqual(calls, ["GET"]*4+["POST"]+["GET"]*4)
         self.assertEqual(record["backup"]["id"], "new")
         self.assertIn("before_send", record)
+
+    def test_early_reading_stops_a_faulty_list_and_keeps_nothing(self):
+        """Before the wait one reading stops a faulty backup list; a good or busy list passes, asks for nothing and keeps nothing."""
+        for event in ("base", "pending"):
+            with self.subTest(event=event):
+                record, calls = self.backup_path([event], early=True)
+                self.assertEqual((calls, record["site"]), (["GET"], "before"), "The early reading must read once and close nothing.")
+                self.assertFalse({"errors", "backup", "baseline_at", "_pending", "busy_observed"} & record.keys(),
+                                 "The early reading must bind nothing for the closing time.")
+        for event, cause in (("ambiguous", "Ambiguous backup listing"), ("incomplete", "incomplete backup list"),
+                             ("bad_start", "Backup times or size missing or invalid")):
+            with self.subTest(event=event):
+                record, calls = self.backup_path([event], early=True)
+                self.assertEqual(calls, ["GET"])
+                self.assertIn(cause, record["errors"][0])
 
     def test_new_blocker_and_idle_reset_on_activity(self):
         """Reset idle evidence after activity and stop if a new blocker appears."""
@@ -821,7 +901,7 @@ class RunnerEvidenceTests(SimpleTestCase):
             timer = r.Timing(record)
             timer.dated(datetime.fromtimestamp(T, timezone.utc), 100-transit)
             timer.dispatch()
-        latest = T + 1 + transit + slot["dispatch_ms"]/1000 + r.RUNNER_LAG_SECONDS
+        latest = r.fly_latest(T) + transit + slot["dispatch_ms"]/1000 + r.RUNNER_LAG_SECONDS
         self.assertAlmostEqual(record["close_clock"]["slack"], slot["cutoff"]-latest, places=5)
         self.assertAlmostEqual(record["remaining_slack"], slot["end"]-latest-slot["D"], places=5)
 

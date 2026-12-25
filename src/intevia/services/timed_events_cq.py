@@ -31,7 +31,7 @@ ACTS = {
 # passes over an item refused with one of these; so does the engine (read at source,
 # services/cq.py, catch_up).
 BLOCKED_ELECTION = frozenset(cq.ELECTION_METHOD_MESSAGES) | {
-    "ELECT_EMPTY", "ELECT_CHANGED", "ELECT_CITATION", "ELECT_OCCUPIED", "ELECT_TERM", "ELECT_HANDOVER",
+    "ELECT_EMPTY", "ELECT_NOTICE", "ELECT_CHANGED", "ELECT_CITATION", "ELECT_OCCUPIED", "ELECT_TERM", "ELECT_HANDOVER",
     "ELECT_HANDOVER_UNKNOWN", "ELECT_GOVERNANCE", "ELECT_VACANCY_BOARD", "ELECT_VACANCY_LINK",
     "ELECT_VACANCY_NOMINEE", "ELECT_VACANCY_ROUTE", "ELECT_VACANCY_HOLD"}
 # Refusals the landed CQ writer and its completeness check give for a rule act.

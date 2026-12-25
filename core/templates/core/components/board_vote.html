@@ -1,5 +1,5 @@
 <section class="record-section" id="vote" aria-labelledby="vote-heading">
-  <h2 class="record-heading" id="vote-heading">Board vote</h2>
+  <h2 class="record-heading" id="vote-heading">{% if vote.election %}Board election{% else %}Board vote{% endif %}</h2>
   {% if vote.phase %}
     {# Layout C (HG captures AQ1 and AR1 of 24 Nov 2026): the danger card, then one vote card, then the wording's own card. #}
     {% if vote.danger %}<div class="notice refusal" id="vote-danger" role="status"><p><strong>{{ vote.danger.lead }}</strong> {{ vote.danger.rest }}</p>{% if vote.danger.counts %}<p>{{ vote.danger.counts }}</p>{% endif %}</div>{% endif %}
@@ -34,7 +34,7 @@
     {% if vote.policy_kind %}
       <article class="card office-provision" aria-labelledby="vote-policy-heading">
         <h3 class="card-heading" id="vote-policy-heading">{% if vote.policy_kind == "PUBLISH_POLICY" %}Policy proposed for publication{% else %}Policy proposed for adoption{% endif %} · Version {{ vote.policy_version }}</h3>
-        <p class="meta">{{ vote.policy_reference }}</p>
+        <p class="meta">{{ vote.policy_title|default:vote.policy_reference }}</p>
         {% include "core/components/law_text.html" with parts=vote.instrument_parts only %}
       </article>
     {% endif %}
@@ -153,8 +153,8 @@
           <div class="field"><label for="publication-choice"><span>What are you putting to a vote?</span>
           <select id="publication-choice" name="vote_command">
             <option value="{{ vote.command }}" selected>Proposal only</option>
-            {% for item in vote.publications %}<option value="{{ item.token }}">Publish a Policy version · {{ item.title }} · {{ item.reference }} · Version {{ item.version_number }}</option>{% endfor %}
-            {% for item in vote.adoptions %}<option value="{{ item.token }}">Adopt a published Policy version · {{ item.title }} · {{ item.reference }} · Version {{ item.version_number }}</option>{% endfor %}
+            {% for item in vote.publications %}<option value="{{ item.token }}">Publish a Policy version · {{ item.title }}{% if not item.recorded %} · {{ item.reference }}{% endif %} · Version {{ item.version_number }}</option>{% endfor %}
+            {% for item in vote.adoptions %}<option value="{{ item.token }}">Adopt a published Policy version · {{ item.title }}{% if not item.recorded %} · {{ item.reference }}{% endif %} · Version {{ item.version_number }}</option>{% endfor %}
           </select></label>
           <p>Proposal only puts the motion to a vote now. Choose a Policy to review its wording first.</p></div>
         {% else %}<input type="hidden" name="vote_command" value="{{ vote.command }}">{% endif %}

@@ -30,9 +30,15 @@ class ReviewTests(SimpleTestCase):
         ):
             def target(request, org, circle, thread, post, context):
                 context.update(topic={"topic_type": "SUGGESTION"}, vote=vote)
-                return {"post_uuid": post, "post_number": 1, "hidden": hidden}, {"own": {post} if own else set()}
+                return ({"post_uuid": post, "post_number": 1, "hidden": hidden, "thread_uuid": thread},
+                        {"own": {post} if own else set()})
 
-            with self.subTest(case=case), patch.object(discussion_edit, "_target", target), patch.object(discussion_edit.forms, "issue_form", return_value="reviewed"):
+            # A real post carries its Topic. This payment is no vote on a seat and no review's closing vote.
+            with self.subTest(case=case), patch.object(discussion_edit, "_target", target), \
+                    patch.object(discussion_edit.discussion_posts, "seat_vote_words", return_value=False), \
+                    patch.object(discussion_edit.discussion_posts, "review_vote_words", return_value=False), \
+                    patch.object(discussion_edit.discussion_posts, "law_vote_words", return_value=False), \
+                    patch.object(discussion_edit.forms, "issue_form", return_value="reviewed"):
                 link = discussion_edit.payment_edit_link(request, org, circle, thread, post, None, None)
                 self.assertEqual(bool(link), case == "open", f"Opening the Policy form for the {case} payment should offer Edit wording only when its editor admits it. Got {link!r}.")
 

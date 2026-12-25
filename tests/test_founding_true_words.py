@@ -38,7 +38,7 @@ class BornRecordTests(TransactionTestCase):
 
     def test_a_reply_lost_after_the_document_is_adopted_is_read_from_the_record(self):
         """When recording the governing document succeeds and its reply is lost, the founder is not told it is unrecorded."""
-        births.BirthTests.germinated(self, constitution="yes", title="Trust deed", date="2019-03-04", board="yes",
+        births.BirthTests.germinated(self, constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes",
                               smallest="3", seats="3")
         record = document.record
 
@@ -55,7 +55,7 @@ class BornRecordTests(TransactionTestCase):
 
     def test_the_check_says_voting_needs_its_own_switch(self):
         """With a Board, the check before Birth says voting has its own switch as well as the Board's opening."""
-        births.BirthTests.germinated(self, constitution="yes", title="Trust deed", date="2019-03-04", board="yes",
+        births.BirthTests.germinated(self, constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes",
                               smallest="3", seats="3")
         opened = self.client.get(self.url)
         self.assertIn(birth.VOTING_WITH_BOARD[progress.voting_switch(self.lo)], shown(opened))
@@ -111,7 +111,7 @@ class StoppedWithoutBoardTests(TransactionTestCase):
 
     def test_after_a_stop_kept_answers_are_not_called_unsaved_and_a_finished_step_is_said_finished(self):
         """Answers kept and the choice unsaved are told apart. Then the choice is put in force, its reply lost, and the step is finished."""
-        answer = {"constitution": "yes", "title": "Rules of the practice", "date": "2020-05-01", "board": "no",
+        answer = {"constitution": "yes", "agreed": "BOARD", "title": "Rules of the practice", "date": "2020-05-01", "board": "no",
                   "votes": "no", "act": "germinate"}
         first = self.client.get(self.germinate).context["command"]
         with mock.patch.object(drafts.applications.OrganismApplicationService, "save_gateway_draft",

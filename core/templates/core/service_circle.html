@@ -1,0 +1,39 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Service Projects · {{ circle.short_label }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as organisation_url %}
+{% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
+{% record_breadcrumb "Service Projects" organisation.short_label organisation_url circle.short_label circle_url %}
+<h1 class="record-heading page-title">Service Projects</h1>
+<p>Work {{ circle.full_name }} has taken on, who leads it and how far it has got.</p>
+{% if new_url %}<div class="button-row">{% include 'core/components/button.html' with href=new_url label='New Service Project' only %}</div>{% endif %}
+{% if not open and not done and not stopped %}
+<section class="record-section" aria-labelledby="none-yet">
+  <h2 class="record-heading" id="none-yet">Nothing has started yet</h2>
+  {% for sentence in what_it_is %}<p>{{ sentence }}</p>
+  {% endfor %}
+  <p>{{ none_yet }}</p>
+  {% for sentence in waiting %}<p>{{ sentence }}</p>
+  {% endfor %}
+</section>
+{% else %}
+<section class="record-section" aria-labelledby="open-projects">
+  <h2 class="record-heading" id="open-projects">In progress</h2>
+  {% for project in open %}{% include "core/components/service_project_card.html" with project=project only %}
+  {% empty %}<p>No Service Project is in progress.</p>{% endfor %}
+  {% for sentence in waiting %}<p>{{ sentence }}</p>
+  {% endfor %}
+</section>
+<section class="record-section" aria-labelledby="done-projects">
+  <h2 class="record-heading" id="done-projects">Complete</h2>
+  {% for project in done %}{% include "core/components/service_project_card.html" with project=project only %}
+  {% empty %}<p>No Service Project is complete yet.</p>{% endfor %}
+</section>
+{% if stopped %}<section class="record-section" aria-labelledby="stopped-projects">
+  <h2 class="record-heading" id="stopped-projects">Stopped</h2>
+  {% for project in stopped %}{% include "core/components/service_project_card.html" with project=project only %}{% endfor %}
+</section>{% endif %}
+{% endif %}
+<div class="button-row">{% include 'core/components/button.html' with href=circle_url variant='secondary' label='Back to the Circle' only %}</div>
+{% endblock %}

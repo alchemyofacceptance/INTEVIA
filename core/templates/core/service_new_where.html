@@ -1,0 +1,14 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}New Service Project | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as organisation_url %}
+{% record_breadcrumb "New Service Project" organisation.short_label organisation_url "Service Projects" up_url %}
+<h1 class="record-heading page-title">New Service Project</h1>
+<p>Which Circle is the work for?</p>
+<p>You can start a Service Project in each of these.</p>
+<ul class="circle-list">
+  {% for circle, url in circles %}<li><a href="{{ url }}"><span><strong>{{ circle.full_name }}</strong></span><span aria-hidden="true">›</span></a></li>{% endfor %}
+</ul>
+<div class="button-row">{% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to Service Projects' only %}</div>
+{% endblock %}

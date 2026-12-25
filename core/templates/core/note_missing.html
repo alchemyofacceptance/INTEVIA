@@ -16,8 +16,14 @@
     {% else %}<p>Your list or notes could not be opened. The database did not return them. Nothing was changed. Return to You and try again. If you still need help, contact support.</p>{% endif %}
   </aside>
 {% else %}
-  <h1 class="record-heading page-title" tabindex="-1">Item unavailable</h1>
-  <p>This item is unavailable. This address cannot show an item you can open. Nothing was changed. Return to You and check your list or notes. If you still need help, contact support.</p>
+  <aside class="notice refusal" role="alert" tabindex="-1">
+    <h1 class="record-heading page-title">Item unavailable</h1>
+    <p>This item is unavailable.</p>
+    <p>This address cannot show an item you can open.</p>
+    <p>Nothing was changed.</p>
+    <p>Return to You and check your list or notes.</p>
+    <p>If you still need help, contact support.</p>
+  </aside>
 {% endif %}
 <div class="button-row">
   {% if source_missing or uncertain or invalid %}

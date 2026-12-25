@@ -1,0 +1,69 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ project.name }} | INTEVIA{% endblock %}
+{% block content %}
+{% with up=crumbs|last %}{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=up.0 parent_url=up.1 current=project.name only %}{% endwith %}
+<h1 class="record-heading page-title">{{ project.name }}</h1>
+<p class="meta">{{ circle.full_name }} · {% if project.leader_left %}Nobody leads this now · {% elif project.led_by %}Led by {{ project.led_by }} · {% endif %}{% if project.due_at %}Due {{ project.due_at|date:"j F Y" }}{% else %}No deadline{% endif %} · <span class="tag {{ project.tag }}">{{ project.status }}</span></p>
+{% if project.stopped_at %}
+<aside class="notice warning" role="status">
+  <p>This Service Project was stopped by {{ project.stopped_by|default:"a member" }} on {{ project.stopped_at|date:"j F Y" }}.</p>
+  <p>The reason given: {{ project.stopped_why }}</p>
+  <p>It is kept because work was done under it. Nothing more can be taken or completed.</p>
+</aside>
+{% endif %}
+{% if instructions %}
+<section class="card" aria-labelledby="what-this-is">
+  <h2 id="what-this-is">What this is</h2>
+  {% for sentence in instructions %}<p>{{ sentence }}</p>
+  {% endfor %}
+</section>
+{% endif %}
+{% if figures %}
+<section class="record-section" aria-labelledby="progress">
+  <h2 class="record-heading" id="progress">How far it has got</h2>
+  {% include "core/components/education_measures.html" with figures=figures only %}
+</section>
+{% endif %}
+<section class="record-section" aria-labelledby="people">
+  <h2 class="record-heading" id="people">Who is taking part</h2>
+  <dl class="record-facts">
+    <dt>Leads the work</dt><dd>{% if project.leader_left %}{{ project.leader }} has no place in this Circle now, so nobody leads this work{% elif project.led_by %}{{ project.led_by }}{% else %}Nobody leads this yet{% endif %}</dd>
+    <dt>Can take part</dt><dd>{% if people %}{{ people|join:", " }}{% else %}The members of {{ circle.full_name }}{% endif %}</dd>
+    <dt>Started by</dt><dd>{{ project.started_by }} on {{ project.created_at|date:"j F Y" }}</dd>
+  </dl>
+</section>
+<section class="record-section" id="activities" aria-labelledby="activities-heading">
+  <h2 class="record-heading" id="activities-heading">{{ paging.label|capfirst }}</h2>
+  {% include "core/components/list_paging.html" with part="size" paging=paging only %}
+  {% for row in paging.rows %}
+  <article class="card">
+    <h3>{% if row.url %}<a href="{{ row.url }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</h3>
+    <p class="meta">{{ row.line }}</p>
+    <p><span class="tag {{ row.tag }}">{{ row.state }}</span></p>
+  </article>
+  {% empty %}<p>This Service Project has no {{ paging.label }} yet.</p>{% endfor %}
+  {% include "core/components/list_paging.html" with part="links" paging=paging only %}
+  {% if add_url %}<form method="post" action="{{ add_url }}" class="field-stack">{% csrf_token %}<input type="hidden" name="key" value="{{ add_key }}">
+    <div class="field"><label for="new-activity">Add an activity</label>
+      <input id="new-activity" name="title" maxlength="300" required>
+      <p class="help">A few words that say what is to be done. Anyone in this Circle can then take it.</p></div>
+    <div class="button-row"><button class="button secondary" name="do" value="add">Add this activity</button></div>
+  </form>{% endif %}
+</section>
+{% if closing %}
+<section class="record-section" id="closing" aria-labelledby="closing-heading">
+  <h2 class="record-heading" id="closing-heading">{{ closing.heading }}</h2>
+  {% for line in closing.lines %}<p>{{ line }}</p>
+  {% endfor %}
+  {% if closing.link_url %}<p class="link-row"><a href="{{ closing.link_url }}">{{ closing.link_label }}</a></p>{% endif %}
+  {% if closing.button %}<form method="post" action="{{ send_url }}" class="discussion-actions">{% csrf_token %}
+    {% include 'core/components/button.html' with type='submit' label=closing.button disabled=closing.not_ready only %}
+  </form>{% endif %}
+</section>
+{% endif %}
+<div class="button-row">
+  {% if correct_url %}{% include 'core/components/button.html' with href=correct_url variant='secondary' label='Correct this Service Project' only %}{% endif %}
+  {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to Service Projects' only %}
+</div>
+{% endblock %}

@@ -17,6 +17,7 @@
     <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=entry.effective_at only %}</dd>
     <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=entry.recorded_at only %}</dd>
   </dl>
+  {% if how_agreed %}{% include "core/components/how_agreed.html" with how=how_agreed only %}{% endif %}
   {% if entry.result_address or entry.act %}<div class="record-links">{% if entry.result_address %}{% include "core/components/vote_result_link.html" with address=entry.result_address office_return=office_return only %}{% endif %}{% if entry.act %}{% url 'office_adoption_act' org office entry.act.binding entry.act.version as target %}<a href="{% office_onward target office_return %}">View adoption act</a>{% endif %}</div>{% endif %}
   {% if entry.roles %}<details>
     <summary>{{ entry.role_heading|default:"Authority and record details" }}</summary>

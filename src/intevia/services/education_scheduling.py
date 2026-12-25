@@ -82,7 +82,7 @@ def _plan(plan):
         require(policy == "PINNED", "Keep this class on its scheduled Release.")
         require(type(plan.educator) is UUID, _MEMBER)
     else:
-        require(plan.educator is None, "A self-delivered course has no Educator. Check the delivery type.")
+        require(plan.educator is None, "A self-led Course has no Educator. Check the delivery type.")
     dates.seat_limit(plan.seat_cap)
     label = plan.cohort_ref
     require(

@@ -1,0 +1,29 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Service Projects | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as organisation_url %}
+{% record_breadcrumb "Service Projects" organisation.short_label organisation_url %}
+<h1 class="record-heading page-title">Service Projects</h1>
+{% for sentence in what_it_is %}<p>{{ sentence }}</p>
+{% endfor %}
+{% if new_url %}<div class="button-row">{% include 'core/components/button.html' with href=new_url label='New Service Project' only %}</div>{% endif %}
+{% if not any_project %}
+<section class="record-section" aria-labelledby="none-yet">
+  <h2 class="record-heading" id="none-yet">Nothing has started yet</h2>
+  <p>No Service Project has started in {{ organisation.full_name }} yet.</p>
+  {% for group in groups %}{% for sentence in group.waiting %}<p>{{ sentence }}</p>
+  {% endfor %}{% endfor %}
+</section>
+{% else %}
+{% for group in groups %}{% if group.projects or group.waiting %}
+<section class="record-section" aria-labelledby="circle-{{ forloop.counter }}">
+  <h2 class="record-heading" id="circle-{{ forloop.counter }}">{{ group.circle.full_name }}</h2>
+  {% for project in group.projects %}{% include "core/components/service_project_card.html" with project=project only %}{% endfor %}
+  {% for sentence in group.waiting %}<p>{{ sentence }}</p>{% endfor %}
+  <p class="link-row"><a href="{{ group.url }}">All Service Projects of {{ group.circle.full_name }}</a></p>
+</section>
+{% endif %}{% endfor %}
+{% endif %}
+<div class="button-row">{% include 'core/components/button.html' with href=organisation_url variant='secondary' label='Back to the organisation' only %}</div>
+{% endblock %}

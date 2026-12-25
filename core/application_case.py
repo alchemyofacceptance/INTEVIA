@@ -27,8 +27,16 @@ def live(source, org, person, case):
             raise reads.S015ApplicationNotFound("No current office case")
 
 
-def ended(request, org):
-    return actions.message(request, "Application to join", office.parents(org, "Organisation"),
+def known(org):
+    # Call only after the Coordinator check has passed. A failed lookup must not hide the message.
+    try:
+        return office.org_name(org)
+    except (DatabaseError, InterfaceError):
+        return "Organisation"
+
+
+def ended(request, org, name="Organisation"):
+    return actions.message(request, "Application to join", office.parents(org, name),
                            "This application is no longer waiting for a decision.",
                            "Back to applications", office.queue_url(org), kind="warning", status=404)
 
@@ -42,12 +50,13 @@ def unavailable(request, org, name, row):
                            "Back to applications", office.queue_url(org), kind="warning")
 
 
-def uncertain(request, org, verb):
-    return actions.message(request, "Applications to join", office.parents(org, "Organisation")[:1],
-                           f"We could not confirm whether the application was {verb}. We lost contact before "
-                           "we could check the result. It may have been recorded. Check applications before "
-                           "trying again. If you need help, ask another Organisation Coordinator.",
-                           "Check applications", office.queue_url(org), kind="warning", status=503)
+def uncertain(request, org, verb, name="Organisation"):
+    lines = [f"We could not confirm whether the application was {verb}.",
+             "We lost contact before we could check the result.", "It may have been recorded.",
+             "Check applications before trying again.", "If you need help, ask another Organisation Coordinator."]
+    return actions.message(request, "Applications to join", office.parents(org, name)[:1], " ".join(lines),
+                           "Check applications", office.queue_url(org), kind="refusal", status=503,
+                           lines=lines, logged=False)
 
 
 @personal_response
@@ -58,16 +67,17 @@ def detail(request, org, case):
         return entry.access_card(request, status)
     person = request.intevia_identity
     source = office.reader()
+    name = None
     try:
         owner, _, _ = source._coordinator_settings(org, person)
-        live(source, org, person, case)
         name = office.org_name(org)
+        live(source, org, person, case)
         application = source.read_application(case, person)
         if application.living_organism_id != owner.pk or application.answer is None:
-            return ended(request, org)
+            return ended(request, org, name)
         row = live(source, org, person, case)
     except reads.S015ApplicationNotFound:
-        return ended(request, org)
+        return ended(request, org, name or "Organisation")
     except reads.S015ApplicationRefused:
         return office.denied(request)
     except (DatabaseError, InterfaceError) as exc:
@@ -92,6 +102,7 @@ def claim(request, org, case):
         return entry.access_card(request, status)
     person = request.intevia_identity
     source = office.reader()
+    name = None
     try:
         source._coordinator_settings(org, person)
         name = office.org_name(org)
@@ -101,7 +112,7 @@ def claim(request, org, case):
                 return redirect(case_url(org, case))
             return unavailable(request, org, name, row)
     except reads.S015ApplicationNotFound:
-        return ended(request, org)
+        return ended(request, org, name or "Organisation")
     except reads.S015ApplicationRefused:
         return office.denied(request)
     except (DatabaseError, InterfaceError) as exc:
@@ -127,7 +138,7 @@ def claim(request, org, case):
         try:
             current = live(source, org, person, case)
         except reads.S015ApplicationNotFound:
-            return ended(request, org)
+            return ended(request, org, name)
         except reads.S015ApplicationRefused:
             return office.denied(request)
         except (DatabaseError, InterfaceError) as error:
@@ -140,5 +151,5 @@ def claim(request, org, case):
                                "Organisation Coordinator.", "Check applications", office.queue_url(org))
     except Exception as exc:
         actions.log.warning("Claim result unknown. %s", type(exc).__name__)
-        return uncertain(request, org, "claimed")
+        return uncertain(request, org, "claimed", name)
     return redirect(case_url(org, case))

@@ -90,7 +90,7 @@ def lesson(p):
     key = str(row.session.session_uuid)
     recent = latest(p)[key]
     if recent.pk != row.pk:
-        p.notice(f"You're reading version {row.version_number}.")
+        p.notice(f"You're reading version {row.version_number}")
     elif p.q.get("saved") and row.actor_id == p.actor.pk and str(row.request) == p.q["saved"]:
         p.notice("Session saved", f"Version {row.version_number} was saved. Going back opens a new edit of the latest version.", tone="success")
     sections(p, source, ask=p.url("ask", version=row.reference))
@@ -197,7 +197,7 @@ def published(p):
     lesson = next((item for item in data["sessions"] if str(item["version"]) == p.q["version"]), None)
     require(lesson)
     if p.latest.number != data["number"]:
-        p.notice("You're reading an earlier release.")
+        p.notice("You're reading an earlier release")
     p.context["board_outside"] = outside_board(p)
     ask = None if p.context["board_outside"] else p.url("ask", release=data["release"], version=lesson["version"])
     sections(p, lesson["text"], True, ask)

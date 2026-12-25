@@ -12,6 +12,20 @@
 </div>{% endif %}
 <section class="record-section" aria-labelledby="documents">
   <h2 id="documents" class="record-heading">Documents</h2>
+  {% if constitution %}
+    <ul class="circle-list">
+      <li><a href="{{ constitution.clauses_url }}">
+        <span><strong>{{ constitution.title }}</strong><small>Our constitution · Read its clauses</small></span>
+        <span aria-hidden="true">›</span>
+      </a></li>
+    </ul>
+    {% if constitution.origin %}<p class="meta">{{ constitution.origin.facts }}</p>
+    <p class="meta">{{ constitution.origin.name|default:"A former member" }} declared: “{{ constitution.origin.words }}”</p>{% endif %}
+    {% if constitution_right %}<p class="meta">The Board confirmed this copy on {{ constitution_right.on }}.</p>
+    {% if constitution_right.count %}<p class="meta">{{ constitution_right.count }} clause{{ constitution_right.count|pluralize:" was,s were" }} copied wrongly.</p>
+    <p class="link-row"><a href="{{ constitution.clauses_url }}">Read each clause as recorded, and then its right words</a></p>{% endif %}{% endif %}
+    <p class="link-row"><a href="{{ constitution.document_url }}">Open the original document, {{ constitution.file_name }}</a></p>
+  {% endif %}
   {% if paging.total %}
     <div class="office-history-bar">
       <span>Showing documents {{ paging.start|add:1 }} to {{ paging.last }} of {{ paging.total }}, newest first</span>
@@ -26,6 +40,6 @@
       {% endfor %}
     </ul>
     {% include "core/components/list_paging.html" with paging=paging part="links" only %}
-  {% else %}<p>There are no published documents here yet.</p>{% endif %}
+  {% else %}<p>There are no {% if constitution %}other {% endif %}published documents here yet.</p>{% endif %}
 </section>
 {% endblock %}

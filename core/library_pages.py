@@ -1,6 +1,7 @@
 """Display the admitted organisation Library and its published documents."""
 
 import json
+import logging
 from hashlib import sha256
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
@@ -22,6 +23,8 @@ from src.intevia.services import library_document_reads as reads
 from src.intevia.services import library_documents as documents
 from src.intevia.services.text_display import render_document
 
+log = logging.getLogger(__name__)
+
 
 @personal_response
 @require_safe
@@ -34,6 +37,17 @@ def home(request, org):
         context["add_url"] = reverse("library_document_add", args=[org])
     for row in context["paging"]["rows"]:
         row["address"] = reverse("library_document", args=[row["document_key"]])
+    if context.get("member") and not context.get("public_root"):
+        from core.founding import constitution_words
+        try:
+            context["constitution"] = constitution_words.library_entry(
+                request.user, org, context["organisation"]["full_name"])
+            if context["constitution"]:
+                from core import service_project_review
+                context["constitution_right"] = service_project_review.right_words(org)
+        except Exception as exc:
+            # The Library stands without the row. Driver errors can contain private parameters.
+            log.error("Library could not list the constitution. %s", type(exc).__name__)
     return render(request, "core/organisation_library.html", context)
 
 

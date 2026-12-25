@@ -89,7 +89,7 @@ class RenderedScreenTests(SimpleTestCase):
         request.resolver_match = resolve(request.path)
         for name, context in (
             ("organisation_home", {"organisation": org, "organisation_chips": [org]}),
-            ("circle_page", {"organisation": org, "organisation_chips": [org], "circle": {"short_label": "Board", "full_name": "Board of Trustees"}}),
+            ("circle_page", {"organisation": org, "organisation_chips": [org], "circle": {"short_label": "Board", "full_name": "Board of Trustees", "circle_uuid": uuid4()}}),
             ("office_page", {"record": {"office": {"organisation_short_label": "River"}},
                              "organisation_url": request.path}),
         ):

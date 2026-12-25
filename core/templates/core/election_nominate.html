@@ -1,0 +1,38 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}Nominate for {{ office.label }} | INTEVIA{% endblock %}
+{% block content %}
+{% record_breadcrumb "Nominate" office.organisation_short_label|default:organisation.short_label home "Board" board_url %}
+<h1 class="record-heading page-title">Nominate for {{ office.label }}</h1>
+<p class="lede">A trustee is nominated here, and the Board then votes.</p>
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
+<article class="card form-width" id="nominated" aria-labelledby="nominated-heading"><h2 id="nominated-heading">Nominated so far</h2>
+{% if rows %}<dl class="record-facts">{% for row in rows %}<dt>{{ row.name }}</dt><dd>{{ row.standing }}{% if not row.stood %} · Nominated by {{ row.nominated_by }}{% endif %}{% if row.second == "given" %} · Seconded by {{ row.seconded_by }}{% elif row.second == "needed" %} · Needs a second{% elif row.second == "missing" %} · Not seconded{% endif %}</dd>{% endfor %}</dl>
+{# A row's own buttons stand under the list, at the card's left edge, as buttons do on every page. #}
+{% for row in rows %}{% if row.accept_url %}<p>You are a candidate only if you accept.</p>
+<form class="discussion-actions" method="post" action="{{ row.accept_url }}">{% csrf_token %}<input type="hidden" name="command" value="{{ row.command }}">{% include "core/components/button.html" with type="submit" variant="primary" label="Accept nomination" only %} <button class="button secondary" type="submit" formaction="{{ row.decline_url }}">Decline</button></form>{% endif %}
+{% if row.second_url %}<p>{{ row.name }} needs a second.</p>
+<form class="discussion-actions" method="post" action="{{ row.second_url }}">{% csrf_token %}<input type="hidden" name="command" value="{{ row.second_command }}">{% include "core/components/button.html" with type="submit" variant="secondary" label="Second this nomination" only %}</form>{% endif %}{% endfor %}
+{% else %}<p>Nobody yet. The first nomination opens the election.</p>{% endif %}
+{% if second %}<p class="meta">Your election rule asks for a second. Another trustee supports each nomination before it goes to the vote.</p>{% endif %}
+{% if closes %}<p class="meta">Nominations close on {{ closes|utc|date:"j F Y" }}.</p>{% elif closed %}<p class="meta">Nominations have closed.{% if not_seconded %} {{ not_seconded }}{% endif %}</p>{% endif %}
+{% if topic_url %}<p class="link-row"><a href="{{ topic_url }}">Go to the election in the Board's discussion</a></p>{% endif %}</article>
+{% if not closed and cannot %}
+<article class="card form-width" aria-labelledby="who-can-heading"><h2 id="who-can-heading">Who can nominate</h2>
+{% for line in cannot %}<p>{{ line }}</p>{% endfor %}</article>
+<div class="discussion-actions">{% include "core/components/button.html" with href=board_url variant="secondary" label="Back to the Board" only %}</div>
+{% elif not closed and not people %}
+<p class="form-width">Everybody you can nominate is on the list already.</p>
+<div class="discussion-actions">{% include "core/components/button.html" with href=board_url variant="secondary" label="Back to the Board" only %}</div>
+{% elif not closed %}
+<form class="field-stack edu-stack" method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}">
+<div class="edu-field"><label for="nominee">Who do you nominate?</label>
+<select id="nominee" name="person" required>{% for person in people %}<option value="{{ person.person }}"{% if person.person|stringformat:"s" == chosen %} selected{% endif %}>{{ person.name }}</option>{% endfor %}</select>
+<p class="help">{% if own_name_only %}You can put your own name forward. The Board's Coordinator nominates anybody else.{% else %}Someone you name is a candidate only once they accept. If you choose yourself, you are a candidate at once.{% endif %}</p></div>
+<div class="edu-field"><label for="statement">A few words for the Board</label>
+<textarea id="statement" name="statement" rows="3">{{ statement }}</textarea>
+<p class="help">You can leave this empty.</p></div>
+<div class="button-row"><button class="button primary">Nominate for {{ office.label }}</button>
+<a class="button secondary" href="{{ board_url }}">Back to the Board</a></div></form>
+{% else %}<div class="discussion-actions">{% include "core/components/button.html" with href=board_url variant="secondary" label="Back to the Board" only %}</div>{% endif %}
+{% endblock %}

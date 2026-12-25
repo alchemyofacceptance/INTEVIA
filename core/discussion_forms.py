@@ -127,6 +127,12 @@ EDIT_REASONS = {
     "DISC_REQUEST_CONFLICT": (409, "This form already saved a different version."),
     "CQ_VOTE_LOCKED": (409, "This wording is locked because voting has opened."),
     "CQ_LOCKED": (409, "This wording is locked because the Board reached clarity on it."),
+    "REVIEW_VOTE_WORDS": (409, "INTEVIA wrote these words from the Board's review of its constitution, and the Board "
+                               "votes on exactly these words. They cannot be edited."),
+    "LAW_VOTE_WORDS": (409, "If this vote carries, the attached Bylaw or Policy comes into force. "
+                            "So the words of this vote can't be changed."),
+    "BOARD_SEAT_WORDS": (409, "INTEVIA wrote these words from the seat, the person and the dates, so that the vote "
+                              "changes exactly that seat. They cannot be edited."),
     "CQ_WINDOW_LOCKED": (409, "The Clarity period has ended, so this wording can no longer change."),
     "CQ_EDIT_DUE": (409, "The time for responding to Clarity has ended, so this wording can no longer change."),
     "CQ_CLOSED_LOCKED": (409, "This Suggestion closed without a vote, so its wording can no longer change."),
@@ -138,6 +144,9 @@ EDIT_ACTIONS = {
     "DISC_REQUEST_CONFLICT": "Go back to the Topic to read the saved version, then open the edit page again.",
     "CQ_VOTE_LOCKED": "To change the wording, start a new Suggestion.",
     "CQ_LOCKED": "To change the wording, start a new Suggestion.",
+    "LAW_VOTE_WORDS": "To ask the Board something different, start a new Suggestion.",
+    "BOARD_SEAT_WORDS": "To ask the Board something different, start a new vote from the Board's page.",
+    "REVIEW_VOTE_WORDS": "To ask the Board something different, reopen an article in the review and send it again.",
     "CQ_WINDOW_LOCKED": "To change the wording, start a new Suggestion.",
     "CQ_EDIT_DUE": "To change the wording, start a new Suggestion.",
     "CQ_CLOSED_LOCKED": "To change the wording, start a new Suggestion.",
@@ -357,7 +366,8 @@ def refusal(request, code, context=None, entered=None, swept=False):
         effect, action = "This request started no vote.", "Back to Topic" if context.get("topic") else None
     subject = "access"
     if edit and code in ("CQ_VOTE_LOCKED", "CQ_LOCKED", "CQ_WINDOW_LOCKED", "CQ_EDIT_DUE",
-                         "CQ_CLOSED_LOCKED", "edit_wording_ended"):
+                         "CQ_CLOSED_LOCKED", "edit_wording_ended", "BOARD_SEAT_WORDS", "REVIEW_VOTE_WORDS",
+                         "LAW_VOTE_WORDS"):
         subject = "decision"
     if vote and code not in _PARTICIPATION:
         subject = "Policy" if context.get("policy_vote_intent") in ("adopt", "publish") else "decision"
@@ -489,6 +499,9 @@ def start_form(request, org, circle):
     office = context["office"]
     context["command"] = issue_form(request, "start", org, circle,
                                     office=office["office_definition_uuid"] if office else None)
+    if request.GET.get("title") and "entered" not in context:
+        # A page that sends a person here may suggest the title. It is a suggestion: the person can change it.
+        context["entered"] = {"title": request.GET["title"][:90]}
     return render(request, "core/discussion_start.html", dict(context, library_org=org))
 
 

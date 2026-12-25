@@ -18,7 +18,7 @@ from tests.test_founding_conceive import PASSWORD, founder_with_terms
 from tests.test_founding_germinate import germinating
 from tests.test_uc1_office_page import signed_in
 
-WITH_BOARD = dict(act="germinate", constitution="yes", title="Trust deed", date="2019-03-04", board="yes",
+WITH_BOARD = dict(act="germinate", constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes",
                   smallest="3", seats="5")
 WITHOUT = dict(act="germinate", constitution="no", votes="no")
 

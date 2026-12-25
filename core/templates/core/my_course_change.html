@@ -1,0 +1,64 @@
+{% extends 'core/base.html' %}
+{% block title %}{{ title }} · {{ card.title }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'my_course' card.taking as course_url %}
+<nav class="record-crumb" aria-label="Breadcrumb">
+  <span class="wide-path"><a href="{{ courses_url }}">My Courses</a> <span aria-hidden="true">›</span> <a href="{{ course_url }}">{{ card.title }}</a> <span aria-hidden="true">›</span> <span aria-current="page">{{ title }}</span></span>
+  <span class="phone-path"><span class="sr-only">Full path: My Courses › {{ card.title }} › {{ title }}. </span><a href="{{ course_url }}"><span aria-hidden="true">‹</span> {{ card.title }}</a></span>
+</nav>
+<h1 class="record-heading page-title">{{ title }}</h1>
+<div class="education">
+{% if refusal %}
+<aside class="notice refusal" role="alert"><p>{{ refusal }}</p></aside>
+{% endif %}
+{% if not allowed %}
+<aside class="notice refusal" role="alert">
+  <p>You can’t do this for this Course now.</p>
+  <p>Go back to the Course to see what you can do.</p>
+</aside>
+{% else %}
+<form method="post" class="edu-stack">
+  {% csrf_token %}
+  <input type="hidden" name="request" value="{{ request_key }}">
+  <input type="hidden" name="phase" value="{{ state.phase }}">
+  <input type="hidden" name="day" value="{{ state.prior_day|date:'Y-m-d' }}">
+  {% if action == 'move' or action == 'final' %}
+  {% if action == 'move' %}
+  <p>Your expected end is {{ state.expected_on|date:"j F Y" }}.</p>
+  <p>Choose a later day if you need more time.</p>
+  {% else %}
+  <p>Your enrolment ends on {{ state.final_on|date:"j F Y" }}.</p>
+  <p>You can choose your final day once. After that it can’t be moved.</p>
+  {% endif %}
+  <div class="edu-field">
+    <label for="chosen-on">{% if action == 'move' %}New expected end{% else %}Final day{% endif %}</label>
+    <input type="date" id="chosen-on" name="chosen_on" min="{{ state.earliest_on|date:'Y-m-d' }}" max="{{ state.latest_on|date:'Y-m-d' }}" required aria-describedby="chosen-on-help">
+    <p class="help" id="chosen-on-help">From {{ state.earliest_on|date:"j F Y" }} to {{ state.latest_on|date:"j F Y" }}.</p>
+  </div>
+  {% if action == 'final' %}
+  <label class="button-row"><input type="checkbox" name="sooner" value="yes"> I know that a day before {{ state.final_on|date:"j F Y" }} ends my enrolment sooner.</label>
+  {% endif %}
+  {% elif action == 'finish' %}
+  <p>You are telling us that you have finished this Course.</p>
+  <p>Your enrolment ends today. You can’t undo this.</p>
+  <p>You will then be asked one question about the Course. You can answer it in your own time.</p>
+  <label class="button-row"><input type="checkbox" name="confirm" value="yes" required> I have finished this Course.</label>
+  {% else %}
+  <p>You are leaving this Course before the end.</p>
+  <p>Your enrolment ends today. You can’t undo this.</p>
+  <p>Your notes stay with you.</p>
+  <label class="button-row"><input type="checkbox" name="confirm" value="yes" required> I want to withdraw from this Course.</label>
+  {% endif %}
+  <div class="button-row">
+    <button class="button {% if danger %}danger{% else %}command primary{% endif %}" type="submit">{{ label }}</button>
+    <a class="button secondary" href="{{ course_url }}">Cancel</a>
+  </div>
+</form>
+{% endif %}
+{% if not allowed %}
+<div class="button-row">
+  {% include 'core/components/button.html' with href=course_url variant='secondary' label='Back to the Course' only %}
+</div>
+{% endif %}
+</div>
+{% endblock %}

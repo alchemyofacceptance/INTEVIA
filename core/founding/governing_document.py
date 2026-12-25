@@ -23,7 +23,27 @@ FAILURE = "We could not record the governing document. Nothing is lost. Please t
 # Said when the record could not be read after the adoption was tried. Recorded or not is never guessed.
 UNCONFIRMED = ("We could not confirm whether your governing document is recorded. Nothing is lost. "
                "Go back to see what is recorded before you press again.")
+# After Birth or a press, the adoption answered yes and the record could not be read back. The next page is told,
+# so that it does not say "not recorded yet" straight after "could not confirm" (direction 155).
+STILL_UNCONFIRMED = ("We could not confirm whether its governing document is recorded. Nothing is lost. "
+                     "The button checks first, and records the document only if it is missing.")
 FLOOR = 3
+
+
+def _unsure_key(organisation):
+    return f"governing-document-unconfirmed:{organisation.organism_id}"
+
+
+def carry_unconfirmed(request, organisation, unsure):
+    """Keep, or clear, what the last press knew: the document may be recorded, and INTEVIA could not confirm it."""
+    if unsure:
+        request.session[_unsure_key(organisation)] = True
+    else:
+        request.session.pop(_unsure_key(organisation), None)
+
+
+def carried_unconfirmed(request, organisation):
+    return bool(request.session.get(_unsure_key(organisation)))
 
 
 class DocumentRefused(Exception):
@@ -69,13 +89,17 @@ def record(credential, person, organisation):
         raise DocumentRefused(BEFORE_BIRTH)
     if recorded(credential, organisation):
         return False
+    if not kept.agreed_by:
+        # Kept before Germinate asked who agreed it. The founder says so first; it is never answered for them.
+        raise DocumentRefused(answers.AGREED)
     names = _names(organisation)
     scope = dict(credential=credential, organism_uuid=organisation.organism_id)
     board = (kept.smallest_board is not None and kept.smallest_board >= FLOOR and models.Circle.objects.filter(
         parent_organism=organisation, kind="GOVERNANCE").exists())
-    version = library_policy.draft_policy(
+    version = library_policy.draft_own_document(
         **scope, route="COORDINATOR_ROUTE", request_uuid=names["draft"], resource_reference=names["reference"],
-        content=wording(kept, board), authors=[person.identity_id], declare_own_authorship=True)
+        content=wording(kept, board), agreed_by=kept.agreed_by, agreed_on=kept.document_date,
+        agreed_resolution=kept.agreed_resolution)
     library_policy.publish_policy(**scope, route="COORDINATOR_ROUTE", version_id=version.pk,
                                   request_uuid=names["publication"])
     receipt = law_acts.OrganismLawService().adopt_law(law_acts.AdoptLawCommand(
@@ -114,11 +138,20 @@ def record_document(request, org):
 
 def _press(request, organisation):
     try:
-        if record(request.user, request.intevia_identity, organisation):
+        if answers.unanswered(organisation) and request.POST.get("agreed"):
+            answers.say_who_agreed(request.intevia_identity, organisation, request.POST["agreed"])
+        made = record(request.user, request.intevia_identity, organisation)
+        carry_unconfirmed(request, organisation, False)
+        if made:
             messages.success(request, "Your governing document is recorded.")
+        from core.founding import constitution_words
+        constitution_words.record_quietly(request.user, request.intevia_identity, organisation)
+    except answers.AnswersRefused as exc:
+        messages.error(request, str(exc))
     except DocumentRefused as exc:
         log.warning("Record governing document refused. %s", exc)
         if str(exc) == UNCONFIRMED:
+            carry_unconfirmed(request, organisation, True)
             messages.warning(request, UNCONFIRMED)
         else:
             messages.error(request, str(exc))

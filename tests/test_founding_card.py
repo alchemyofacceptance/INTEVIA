@@ -48,7 +48,7 @@ class BirthingCardTests(TransactionTestCase):
 
     def test_card_with_a_board_carries_the_document_and_the_seats(self):
         """With a Board and the document owed, the card holds its button, the seats so far and the opening step with no button."""
-        births.BirthTests.germinated(self, constitution="yes", title="Trust deed", date="2019-03-04", board="yes",
+        births.BirthTests.germinated(self, constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes",
                               smallest="3", seats="5")
         with mock.patch.object(page.governing_document, "record", side_effect=RuntimeError("stopped")):
             self.client.post(self.url, births.BirthTests.press(self))

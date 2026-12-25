@@ -6,12 +6,13 @@ An outer-transaction caller translates deferred commit errors with
 import hashlib
 import json
 from datetime import timedelta
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from django.db import IntegrityError, transaction
 
 from src.intevia.services import cq_reads
 from src.intevia.services import discussion as disc
+from src.intevia.services.person_names import shown_name_sql
 
 
 def _text_bytes(markdown):
@@ -107,11 +108,68 @@ _KEEP_QUOTE = object()
 def edit_post(*, credential, organism_uuid, category_uuid, thread_uuid, post_uuid, predecessor,
               request_uuid, markdown, quote_version=_KEEP_QUOTE, circle_uuid=None):
     """Omit quote_version to retain it; pass None to remove it explicitly."""
+    if seat_vote_words(thread_uuid, post_uuid):
+        raise disc.DiscussionRefused(code="BOARD_SEAT_WORDS")
+    if review_vote_words(thread_uuid, post_uuid):
+        raise disc.DiscussionRefused(code="REVIEW_VOTE_WORDS")
+    if law_vote_words(thread_uuid, post_uuid):
+        raise disc.DiscussionRefused(code="LAW_VOTE_WORDS")
     quote = {} if quote_version is _KEEP_QUOTE else {"quote": disc._uuid(quote_version) if quote_version is not None else None}
     return _command(credential=credential, organism_uuid=organism_uuid, category_uuid=category_uuid,
                     thread_uuid=thread_uuid, post_uuid=post_uuid, request_uuid=request_uuid, operation="EDIT",
                     circle_uuid=circle_uuid, markdown=markdown, predecessor=disc._uuid(predecessor),
                     **quote)
+
+
+def seat_vote_words(thread_uuid, post_uuid):
+    """Whether this post is the wording of a Board vote about a seat. INTEVIA writes those words, so nobody edits them."""
+    return bool(disc._rows("""SELECT 1 FROM public.core_boardvotesubject s
+        JOIN public.core_discpost p ON p.thread_uuid=s.thread_uuid AND p.post_number=1
+        WHERE s.thread_uuid=%s AND p.post_uuid=%s""", [disc._uuid(thread_uuid), disc._uuid(post_uuid)]))
+
+
+# The closing vote of a constitution review (direction 153). INTEVIA writes its words from the review, and
+# the Board votes on them, so nobody edits them. A review keeps no table of its votes: each asking's Topic is
+# found again from the project and its number, here and in core/service_project_review.py.
+REVIEW_TEMPLATE = "constitution-review"
+
+
+def review_vote_thread(project_uuid, number):
+    return uuid5(project_uuid, f"constitution-review-vote:{number}")
+
+
+def law_vote_words(thread_uuid, post_uuid):
+    """Whether this post is the wording of a vote that puts a first Bylaw or Policy in force (first_laws.put).
+
+    The law is attached to the vote and does not change with the Topic's words. So the words the trustees read
+    stay the ones that say it: a Topic edited to "let us postpone this" would still put the law in force
+    (direction 209).
+    """
+    return bool(disc._rows("""SELECT 1 AS found FROM public.core_discpost p
+        JOIN public.core_cqact i ON i.thread_uuid=p.thread_uuid AND i.operation='INITIATE'
+             AND i.request#>>'{attachment,kind}'='LAW' AND i.request#>>'{attachment,spec,version}'='1'
+        JOIN public.core_libraryresource r ON r.resource_id=i.request#>>'{attachment,spec,resource}'
+        JOIN public.core_lawparticulars l ON l.resource_id=r.id AND l.organism_id=i.organism_id
+        WHERE p.thread_uuid=%s AND p.post_uuid=%s AND p.post_number=1 LIMIT 1""",
+                                [disc._uuid(thread_uuid), disc._uuid(post_uuid)]))
+
+
+def review_vote_words(thread_uuid, post_uuid):
+    """Whether this post is the wording of a review's closing vote. INTEVIA wrote those words, so nobody edits them."""
+    thread = disc._uuid(thread_uuid)  # Text, for the query. Refuses anything that is not a UUID.
+    # Each asking of a review has the next number, so none is higher than the number of Topics on its board.
+    rows = disc._rows("""SELECT s.project_uuid, (SELECT count(*) FROM public.core_discthread o
+            JOIN public.core_disccategory k ON k.category_uuid=o.category_uuid WHERE k.board_uuid=b.board_uuid) AS topics
+        FROM public.core_discpost p
+        JOIN public.core_discthread t ON t.thread_uuid=p.thread_uuid
+        JOIN public.core_disccategory c ON c.category_uuid=t.category_uuid
+        JOIN public.core_discboard b ON b.board_uuid=c.board_uuid
+        JOIN public.core_serviceproject s ON s.living_organism_id=b.organism_id AND s.template_key=%s
+        WHERE p.thread_uuid=%s AND p.post_uuid=%s AND p.post_number=1""",
+                      [REVIEW_TEMPLATE, thread, disc._uuid(post_uuid)])
+    # Compare UUID with UUID: `thread` above is text, and a UUID is never equal to its text (direction 167).
+    return any(review_vote_thread(UUID(str(row["project_uuid"])), number) == thread_uuid
+               for row in rows for number in range(1, row["topics"] + 1))
 
 
 def moderate_thread(*, credential, organism_uuid, category_uuid, thread_uuid, request_uuid, operation, circle_uuid=None):
@@ -261,21 +319,18 @@ POST_SELECT = """SELECT p.post_uuid,p.thread_uuid,p.author_id,p.post_number,
 
 
 def _name_authors(posts):
-    """Give each readable post its author's name by the office record's name read.
+    """Give each readable post its author's name, as person_names shows it.
 
     The Human Governor's ruling of 24 Nov 2026 (capture AM1): the name is the person's current
-    identity resolution, and it is dropped once that link is severed, as on the office record
-    (office_record._office_setting). An author with no name to show (severed, or a blank name) is
-    "Member", the Group Gaze's word. A post whose text is withheld names no one.
+    identity resolution, and it is dropped once that link is severed. By direction 139 a severed
+    author reads "Former member", as the vote on the same page does; "Member", the Group Gaze's
+    word, stays for a person with no name to show. A post whose text is withheld names no one.
     """
     authors = sorted({post["author_id"] for post in posts if post["markdown"] is not None})
     names = {}
     if authors:
-        rows = disc._rows("""SELECT i.id, coalesce(nullif(btrim(r.display_name),''),'Member') AS name
-            FROM public.core_identity i
-            LEFT JOIN public.core_identityresolution r ON r.identity_id=i.id AND NOT EXISTS (
-                 SELECT 1 FROM public.core_identityresolutionsevered z WHERE z.identity_id=i.id)
-            WHERE i.id = ANY(%s)""", [authors])
+        rows = disc._rows(
+            f"SELECT i.id, {shown_name_sql('i.id')} AS name FROM public.core_identity i WHERE i.id = ANY(%s)", [authors])
         names = {row["id"]: row["name"] for row in rows}
     for post in posts:
         post["author_name"] = names.get(post["author_id"]) if post["markdown"] is not None else None

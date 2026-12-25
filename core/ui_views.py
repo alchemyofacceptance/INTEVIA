@@ -10,6 +10,7 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods
+from core import my_courses
 from core.cache import personal_response
 from core.models import Identity
 from core.ui import DOMAINS, participation
@@ -92,8 +93,24 @@ def office_page(request, org, office):
                 if pin and any(row["office_definition_uuid"] == pin for row in destinations["board_offices"]):
                     from core.discussion_forms import office_start_url
                     start_topic_url = office_start_url(request.user, org, office_board, pin)
+    vacancy = None
+    if any(term["state"] == "vacant" for term in page["tenure"]):
+        from core.election_pages import office_vacancy
+        vacancy = office_vacancy(request.user, org, office, facts, office_board, bool(start_topic_url))
+    appointed_before = ""
+    try:
+        # The office page stands without this sentence if its read fails.
+        from core import office_holders
+        from src.intevia.services.clock import database_now
+        holding = next((term for term in page["tenure"] if term["state"] == "ongoing"), {})
+        appointed_before = office_holders.shown(org, [office, facts.get("current_definition")],
+                                                holding.get("holder_name"), database_now().date())
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).error("Office holder sentence unavailable. %s", type(exc).__name__)
     return render(request, "core/office_page.html", {
         "library_org": org, "office_org": org, "office_board": office_board, "start_topic_url": start_topic_url,
+        "vacancy": vacancy, "appointed_before": appointed_before,
         "organisation_url": organisation_url, "board_url": board_url,
         "record": page,
     })
@@ -108,6 +125,8 @@ def you(request):
         "you_tab": tab if tab in ("library", "education") else "you",
         "colour_choices": Identity.ColourMode.choices,
     }
+    if context["you_tab"] == "education":
+        context["my_courses"] = my_courses.listing(request)
     if request.method == "POST":
         submitted = request.POST.getlist("colour_mode")
         if len(submitted) != 1 or submitted[0] not in Identity.ColourMode.values:

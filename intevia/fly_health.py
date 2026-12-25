@@ -60,7 +60,9 @@ class Readiness:
                 cause = "could not confirm the applied core migrations"
                 head = os.environ["T1_SCHEMA"]
                 cursor.execute("SELECT name FROM django_migrations WHERE app=%s", ["core"])
-                if not head or not set(head.split(",")).issubset({r[0] for r in cursor.fetchall()}):
+                # The last part is the fingerprint of every app (intevia/fly_process.py), and names no migration.
+                core = [name for name in head.split(",") if not name.startswith("every_app_")]
+                if not core or not set(core).issubset({r[0] for r in cursor.fetchall()}):
                     raise RuntimeError
             response = HttpResponse("ready", content_type="text/plain")
             response["X-Intevia-Core-Applied"] = head

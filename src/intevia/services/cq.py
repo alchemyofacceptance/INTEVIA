@@ -30,6 +30,10 @@ ELECTION_METHOD_MESSAGES = {
     "ELECT_METHOD_COUNT": "This counting method is unsupported. Hold the election before opening.",
     "ELECT_METHOD_NOMINATION": "The cited nomination route is unsupported. Review who may nominate for this place.",
     "ELECT_METHOD_TERM": "Review the term. Supply an end and any start with a time zone, with the end after the start or current time.",
+    "ELECT_METHOD_LENGTH": "Review the term. Give its length as a whole number of months.",
+    "ELECT_METHOD_NOTICE": "Review the notice. Give it as a whole number of days.",
+    "ELECT_METHOD_SECOND": "Review the second. Say whether a nomination needs one: yes or no.",
+    "ELECT_METHOD_DAYS": "Review how long nominations stay open. Give it as a whole number of days.",
     "ELECT_METHOD_VALUE": "A value in the cited provision cannot be read. Check the representation of the provision and its dates.",
     "ELECT_METHOD_WAIVER": "The electoral minimum-participation waiver must be true or false.",
     "ELECT_METHOD_ABSTENTION": "The electoral abstention rule must be true or false.",
@@ -157,6 +161,11 @@ MESSAGES = {
     "CQ_QUESTION_REPEAT": "You have already recorded a question about this wording.",
     "CQ_CLARITY_PERIOD": "Clarity has ended for this vote.",
     "CQ_THREE": "Fewer than three eligible members remain. Voting cannot open.",
+    "BOARD_SEAT_VOTE": "Only the Board's own carried vote to end this trustee's seat can end it, on the last day "
+                       "that vote names, and only once.",
+    "CQ_BOARD_SMALLEST": "The Board has fewer trustees than its constitution asks for, so it can vote only to bring "
+                         "in a new trustee. Nothing was changed. Ask an Organisation Coordinator to start that vote "
+                         "from the Board's page.",
     "CQ_WINDOW": "The clarity period has not ended and not everyone is clear.",
     "CQ_CDPT": "The required clarity confirmations have not been reached.",
     "CQ_WITHDRAW_AUTHOR": "Only this Suggestion's eligible author may withdraw it.",
@@ -190,7 +199,11 @@ MESSAGES = {
     "ELECT_SLATE_LOCKED": "The nomination window for this act has closed. Check the current election phase.",
     "ELECT_OWN": "Only the nominee can consent to or withdraw this nomination.",
     "ELECT_DUPLICATE": "This nomination or response is already recorded.",
+    "ELECT_SECOND_NOT_ASKED": "This election's rule does not ask for a second. The nomination stands as it is.",
+    "ELECT_SECOND_OTHER": "Someone else must second this nomination. The person nominated, and the person who nominated them, cannot.",
+    "ELECT_SECOND_BODY": "Only a member of the body holding this election can second a nomination.",
     "ELECT_EMPTY": "No eligible candidate has consented. Return to nominations.",
+    "ELECT_NOTICE": "This election's rule asks for notice before voting. Voting can open once that notice has run.",
     "ELECT_CHANGED": "The list changed. Review the slate and call a fresh election.",
     "ELECT_CHOICE": "Choose a candidate on this ballot, or use a permitted confirmation or abstention.",
     "ELECT_OCCUPIED": "This place is occupied. Review its recorded term before calling another election.",
@@ -692,7 +705,7 @@ def catch_up(*, credential):
                             )
                     except IntegrityError as error:
                         code = getattr(getattr(error.__cause__, "diag", None), "message_primary", None)
-                        if code in ELECTION_METHOD_MESSAGES or code in {"ELECT_EMPTY", "ELECT_CHANGED", "ELECT_CITATION",
+                        if code in ELECTION_METHOD_MESSAGES or code in {"ELECT_EMPTY", "ELECT_NOTICE", "ELECT_CHANGED", "ELECT_CITATION",
                                     "ELECT_OCCUPIED", "ELECT_TERM", "ELECT_HANDOVER", "ELECT_HANDOVER_UNKNOWN", "ELECT_GOVERNANCE", "ELECT_VACANCY_BOARD",
                                     "ELECT_VACANCY_LINK", "ELECT_VACANCY_NOMINEE", "ELECT_VACANCY_ROUTE", "ELECT_VACANCY_HOLD"}:
                             continue

@@ -158,7 +158,7 @@ def courses(p):
                     buttons.append(("Change order", address(p.org, "order", origin="manage", filter=p.circle, from_page=p.q.get("page"), from_size=p.q.get("size"), **loc)))
             line = paused.get(circle, "")
             p.card(working.name, working.description, detail=owner, links=buttons, focus=group,
-                   pause=line + " You can still read these courses." if line else "")
+                   pause=line)
         else:
             for key, (name, _, latest) in rows.items():
                 group_name = working.name if working and len(groups) > 1 else ""
@@ -169,7 +169,7 @@ def courses(p):
                         status += " · Draft changes"
                 p.card(name, "Offered by " + owner, address(p.org, "course", course=key, origin="courses",
                     filter=p.circle, from_page=p.q.get("page"), from_size=p.q.get("size"), **loc),
-                       label=group_name, detail=status, focus=key)
+                       label=group_name, detail=status, focus=key, release=latest.reference if latest else None)
             if circle in writers and len(rows) > 1:
                 p.button("Change order" + (" · " + working.name if len(groups) > 1 else ""),
                          address(p.org, "order", filter=p.circle, from_page=p.q.get("page"), from_size=p.q.get("size"), **loc))
@@ -202,14 +202,23 @@ def courses(p):
     if writers:
         p.button("Add a course", address(p.org, "add" if len(writers) == 1 else "choose",
                                          circle=writers[0] if len(writers) == 1 else None), "primary")
+    p.button("Courses you can join", address(p.org, "join"), "secondary" if writers else "primary")
     if choices or settings_access(p):
         p.button("Manage courses", address(p.org, "manage", circle=p.circle))
     p.button("Questions", address(p.org, "questions"))
-    if len(list(access.memberships(p.user))) > 1:
-        p.button("Change organisation", reverse("education_home"))
+    others = list(access.memberships(p.user))
+    if len(others) > 1:
+        p.context["education_chips"] = [dict(name=name, url=address(key), current=str(key) == str(p.org))
+                                        for key, name in others]
     p.cancel = reverse("circle_page", args=[p.org, p.circle]) if p.circle else reverse("organisation_home", args=[p.org])
     p.paginate()
-    return p.page("Courses", "Offered by " + p.provider if p.circle else f"Courses you can see in {p.name}.",
+    from src.intevia.services import education_release_reads as released
+    for card in p.context["cards"]:
+        if card.get("release"):
+            exact = released.read_release(credential=p.user, course=UUID(card["focus"]), release=card["release"])
+            if exact:
+                card["about"] = display.summary(exact["text"]["description"])
+    return p.page("Courses", "Offered by " + p.provider if p.circle else "",
                   back="Back to " + (p.provider if p.circle else p.name))
 
 
@@ -355,10 +364,10 @@ def course(p):
         return versions(p)
     vacancy(p, p.drafts, True)
     if record.title != p.title or record.number != definitions(p).filter(detail__isnull=False).first().version_number:
-        p.notice(f"You're reading version {record.number}.")
+        p.notice(f"You're reading version {record.number}")
     details(p, vars(record))
     detail = definitions(p).get(lineage_reference=record.version).detail
-    p.card("How people learn", mode.LABELS.get(detail.delivery_mode, "To decide"))
+    p.card("How people learn", mode.LABELS.get(detail.delivery_mode, "Decide later"))
     if detail.estimated_duration_days is not None:
         p.card("Estimated duration in days", str(detail.estimated_duration_days))
     p.card("Educator", record.educator or ("Member" if record.educator_chosen else "No educator chosen"))
@@ -426,7 +435,7 @@ def write(p):
     if values and not stale:
         if p.action == "preview":
             details(p, values)
-            p.card("How people learn", mode.LABELS.get(values["delivery_mode"], "To decide"))
+            p.card("How people learn", mode.LABELS.get(values["delivery_mode"], "Decide later"))
             if values["estimated_duration_days"] is not None:
                 p.card("Estimated duration in days", str(values["estimated_duration_days"]))
             p.card("Educator", dict(names).get(values["educator"], "No educator chosen"))

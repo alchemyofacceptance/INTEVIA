@@ -1,0 +1,21 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Confirm your office | {{ office.label }} | INTEVIA{% endblock %}
+{% block content %}
+{% record_breadcrumb "Confirm your office" organisation.short_label home "Your Board's offices" offices_url %}
+<h1 class="record-heading page-title">Confirm your office</h1>
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
+<article class="card form-width office-provision"><p class="eyebrow">{{ office.label }}</p><h2>You hold the office of {{ office.label }}</h2>
+  <p>{{ sentence }}</p>
+  <dl class="record-facts"><dt>Written down in</dt><dd>{{ record.evidence }}</dd><dt>Term started</dt><dd>{{ record.term_started|date:"j F Y" }}</dd><dt>Entered by</dt><dd>{{ entered_by }}</dd></dl>
+</article>
+{% if done %}
+{% include "core/components/notice.html" with kind="success" form_width=True message="You have confirmed this. An Organisation Coordinator records it next." only %}
+<p class="link-row"><a class="button secondary" href="{{ offices_url }}">Back to your Board's offices</a></p>
+{% else %}
+<form class="field-stack edu-stack" method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="shown" value="{{ shown }}">
+  <p class="help">Confirm only if every line is right. If one is wrong, ask {{ entered_by }} to set it aside and enter it again.</p>
+  <div class="button-row"><button class="button primary">Confirm that I hold this office</button>
+  <a class="button secondary" href="{{ offices_url }}">Not now</a></div></form>
+{% endif %}
+{% endblock %}

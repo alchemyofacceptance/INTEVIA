@@ -1,0 +1,406 @@
+"""The Board confirms, by one ordinary vote, what was entered from before INTEVIA. It changes no law."""
+import json
+import logging
+from datetime import datetime
+from uuid import uuid5
+
+from django.contrib.auth.decorators import login_required
+from django.db import DatabaseError, IntegrityError, transaction
+from django.http import HttpResponseRedirect
+from django.urls import reverse
+from django.views.decorators.http import require_http_methods
+
+from core import discussion_forms as forms
+from src.intevia.services import cq, discussion, discussion_posts, first_laws, library_policy, member_navigation
+
+log = logging.getLogger(__name__)
+BUTTON = "Ask the Board to confirm"
+HEADING = "Confirm what was entered from before INTEVIA"
+
+
+def _thread(org, number):
+    # Each asking has its own Topic, found again by its number. No table is kept: the Topic and its vote are the record.
+    return uuid5(org, f"board-confirms:{number}")
+
+
+def _day(stamp):
+    if not isinstance(stamp, datetime):
+        stamp = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    return f"{stamp.day} {stamp:%B %Y}"
+
+
+def documents(org):
+    # Every law in this organisation whose first version was entered as agreed before INTEVIA: recorded as the
+    # organisation's own document, or as a Policy with the date it was agreed.
+    return discussion._rows("""
+        SELECT r.id, r.resource_id AS reference, b.binding_uuid AS binding, v.id AS version, v.content,
+               e.recorded_at AS entered_at, i.display_name AS entered_by, m.origin, m.agreed_by, m.agreed_on,
+               (SELECT array_agg(x.binding_uuid::text) FROM public.core_organismlawbinding x
+                 WHERE x.resource_id=r.id) AS bindings,
+               (SELECT jsonb_agg(jsonb_build_object('binding', x.binding_uuid, 'version', x.version_id,
+                                                    'number', xv.version_number,
+                                                    'content', xv.content) ORDER BY xv.version_number)
+                  FROM public.core_organismlawbinding x
+                  JOIN public.core_libraryresourceversion xv ON xv.id=x.version_id
+                 WHERE x.resource_id=r.id) AS versions,
+               (SELECT xv.content FROM public.core_organismlawbinding x
+                  JOIN public.core_libraryresourceversion xv ON xv.id=x.version_id
+                 WHERE x.resource_id=r.id ORDER BY xv.version_number DESC LIMIT 1) AS current_content,
+               (SELECT max(xe.recorded_at) FROM public.core_organismlawbinding x
+                  JOIN public.core_libraryresourceversion xv ON xv.id=x.version_id AND xv.version_number>1
+                  JOIN public.core_livingorganismevent xe ON xe.id=x.adoption_event_id
+                 WHERE x.resource_id=r.id) AS corrected_at,
+               (SELECT c.circle_uuid FROM public.core_circle c
+                 WHERE c.parent_organism_id=lo.id AND c.kind='GOVERNANCE' LIMIT 1) AS board,
+               EXISTS(SELECT FROM public.core_circle c WHERE c.parent_organism_id=lo.id AND c.kind='GOVERNANCE'
+                      AND c.state='ACTIVE') AS board_open
+          FROM public.core_libpolicyversion m
+          JOIN public.core_libraryresourceversion v ON v.id=m.version_id AND v.version_number=1
+          JOIN public.core_libraryresource r ON r.id=v.resource_id
+          JOIN public.core_organismlawbinding b ON b.version_id=v.id
+          JOIN public.core_livingorganismevent e ON e.id=b.adoption_event_id
+          JOIN public.core_livingorganism lo ON lo.id=m.organism_id
+          JOIN public.core_identity i ON i.id=m.actor_id
+          LEFT JOIN public.core_lawparticulars p ON p.resource_id=r.id
+         WHERE lo.organism_id=%s AND (m.origin='OWN_DOCUMENT' OR p.agreed_on IS NOT NULL)
+         ORDER BY e.recorded_at, r.id""", [org])
+
+
+# Said wherever a vote that was not on the words INTEVIA sent would otherwise read as a confirmation. The Board's
+# review of the constitution says the same words, by the same rule (directions 153 and 209).
+OTHER_WORDS = "The Board's vote was not on the words INTEVIA sent, so nothing is confirmed."
+OTHER_WORDS_NOW = "The words put to the Board were changed after INTEVIA sent them, so that vote will confirm nothing."
+
+
+def rounds_of(threads):
+    """Each time the Board was asked in these Topics, oldest first: when, how its vote ended if it has, and whether
+    the words are still those INTEVIA sent.
+
+    INTEVIA sent the first version of each Topic's words. A vote on any other version, or a vote in favour whose
+    version cannot be read, is not the Board's answer to what INTEVIA asked: nothing is confirmed (direction 153).
+
+    A question can also end with no vote: its author withdraws it, or the Board's Coordinator closes it. Main records
+    no count then, so the act itself is read (direction 213): the question has ended, and nothing was confirmed."""
+    rows = discussion._rows("""
+        SELECT i.thread_uuid AS thread, min(i.effective_at) AS asked,
+               (SELECT max(v.version_number) FROM public.core_discpost p
+                  JOIN public.core_discpostversion v ON v.post_uuid=p.post_uuid
+                 WHERE p.thread_uuid=i.thread_uuid AND p.post_number=1) AS words,
+               (SELECT jsonb_build_object('at', x.effective_at, 'carried', false, 'stopped', x.operation)
+                  FROM public.core_cqact x WHERE x.thread_uuid=i.thread_uuid AND x.operation IN ('WITHDRAW','CLOSE')
+                 ORDER BY x.effective_at LIMIT 1) AS stopped,
+               (SELECT jsonb_build_object('at', x.effective_at, 'carried', public.cq3_qualified(x.facts->'count'->>'kind'),
+                         'kind', x.facts->'count'->>'kind',
+                         'voted', (SELECT v.version_number FROM public.core_cqact ballot
+                              JOIN public.core_discpostversion v ON v.version_uuid=(ballot.facts->>'version')::uuid
+                              JOIN public.core_discpost p ON p.post_uuid=v.post_uuid AND p.thread_uuid=x.thread_uuid
+                                   AND p.post_number=1
+                             WHERE ballot.act_uuid=(x.facts->>'ballot')::uuid AND ballot.thread_uuid=x.thread_uuid))
+                  FROM public.core_cqact x WHERE x.thread_uuid=i.thread_uuid AND x.facts->'count'->>'kind' IS NOT NULL
+                 ORDER BY x.effective_at LIMIT 1) AS result
+          FROM public.core_cqact i WHERE i.operation='INITIATE' AND i.thread_uuid=ANY(%s)
+         GROUP BY i.thread_uuid ORDER BY min(i.effective_at)""", [threads])
+    for row in rows:
+        result, stopped = (json.loads(one) if isinstance(one, str) else one for one in (row["result"], row.pop("stopped")))
+        row["result"] = result = result if isinstance(result, dict) else stopped if isinstance(stopped, dict) else None
+        if result and result.get("stopped"):
+            row["altered"] = False
+            continue
+        voted = row["words"]
+        if result:
+            voted = result["voted"] or (None if result["carried"] else row["words"])
+        row["altered"] = voted != 1
+        if result and row["altered"]:
+            result.update(carried=False, altered=True)
+    return rows
+
+
+def every_round(thread_of):
+    """Every asking there is, however many. Each has the next number, so the first number with no asking ends them."""
+    size = 16
+    while True:
+        rows = rounds_of([thread_of(number) for number in range(1, size + 1)])
+        if len(rows) < size:
+            return rows
+        size *= 2
+
+
+def askings(org):
+    # Each time the Board was asked to confirm what was entered, each in its own Topic.
+    return every_round(lambda number: _thread(org, number))
+
+
+def _stamp(value):
+    return value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def _versions(row):
+    """Each version of a document that is law here, oldest first: its binding, its record number and its number."""
+    found = row.get("versions")
+    if isinstance(found, str):
+        found = json.loads(found)
+    return found or [{"binding": str(row["binding"]), "version": row["version"], "number": 1, "content": row["content"]}]
+
+
+def lists(org):
+    """What each asking listed: {the asking's Topic: {a version's record number: its document's}}.
+
+    An asking made before lists were kept is not in it, and keeps its earlier reading."""
+    from core import models
+    found = {}
+    for item in models.BoardConfirmationItem.objects.filter(living_organism__organism_id=org):
+        found.setdefault(str(item.thread_uuid), {})[item.version_id] = item.resource_id
+    return found
+
+
+def _lists_it(row, asking, listed):
+    # An asking speaks for the documents it listed. One made before lists were kept speaks for those entered before it.
+    on_list = (listed or {}).get(str(asking["thread"]))
+    return asking["asked"] > row["entered_at"] if on_list is None else row["id"] in on_list.values()
+
+
+def _asked_in(row, rounds, listed=None):
+    # The asking that speaks for a document now: one still with the Board, or one the Board carried. It speaks for
+    # what it listed, by its exact version. An asking made before lists were kept covers the documents entered
+    # before it, as it always did. An asking the Board did not carry, or that ended with no vote, stops covering
+    # what it listed: the Board can be asked again (direction 213). An asking whose words were changed asked the
+    # Board something else: it covers nothing (direction 209).
+    for asking in rounds:
+        if asking.get("altered") or not _lists_it(row, asking, listed) or (
+                asking["result"] and not asking["result"]["carried"]):
+            continue
+        return asking
+    return None
+
+
+def ended_words(result):
+    """One sentence for a question that has ended and confirmed nothing: withdrawn, closed, not carried or undecided."""
+    day, kind = _day(result["at"]), result.get("kind") or ""
+    if result.get("stopped") == "WITHDRAW":
+        return f"The question was withdrawn on {day}, before the Board voted."
+    if result.get("stopped"):
+        return f"The question was closed on {day}, without a vote."
+    if kind == "NOT_QUALIFIED_INSUFFICIENT_PARTICIPATION":
+        return f"Too few trustees took part in the vote that ended on {day}, so nothing was decided."
+    if kind and not kind.startswith("NOT_QUALIFIED_"):
+        return f"The question ended on {day} with no decision."
+    return "The Board did not confirm this."
+
+
+def waiting(org):
+    """The documents no asking covers yet, where the Board is open."""
+    rounds, listed = askings(org), lists(org)
+    return [row for row in documents(org) if row["board_open"] and _asked_in(row, rounds, listed) is None]
+
+
+def may_ask(credential, org):
+    from core import policy_add
+    place = policy_add.standing(credential, org)
+    return bool(place and place["open"] and policy_add.board_place(credential, org))
+
+
+def status(org, binding, coordinator):
+    """What a document's page says about the Board's confirmation, or None where there is nothing to say.
+
+    ``coordinator`` is called only where the button could show: whether this reader may ask the Board.
+    """
+    rows = documents(org)
+    row = next((one for one in rows if str(binding) in (one.get("bindings") or [str(one["binding"])])), None)
+    if row is None:
+        return None
+    listed, rounds = lists(org), askings(org)
+    asking = _asked_in(row, rounds, listed)
+    name = row["entered_by"] or "a former member"
+    if asking is None:
+        ask = {"ask_url": reverse("board_confirmation_ask", args=[org]) if row["board_open"] and coordinator() else "",
+               "button": BUTTON}
+        last = next((one for one in reversed(rounds) if _lists_it(row, one, listed)), None)
+        ended = last and last["result"]
+        corrected = row.get("corrected_at")
+        # A correction the Board has carried since is newer than the vote before it, and is said below instead.
+        if last is not None and (last.get("altered") or not (corrected and corrected > _stamp(ended["at"]))):
+            on_list = listed.get(str(last["thread"])) or {}
+            versions = _versions(row)
+            here = next((one for one in versions if str(one["binding"]) == str(binding)), None)
+            put = next((one for one in reversed(versions) if one["version"] in on_list), None)
+            said = ((OTHER_WORDS if ended else OTHER_WORDS_NOW) if last.get("altered") else
+                    f"The Board did not confirm version {put['number']} of this document."
+                    if here and put and here["version"] != put["version"] else ended_words(ended))
+            return ask | {"line": said if said == "The Board did not confirm this." else f"Entered by {name}. {said}",
+                          "url": reverse("discussion_topic", args=(org, row["board"], last["thread"])) + "#vote",
+                          "link": "See the Board's vote"}
+        if not row["board_open"]:
+            return None
+        mended = f" Replaced by the Board's vote on {_day(row['corrected_at'])}." if row.get("corrected_at") else ""
+        return ask | {"line": f"Entered by {name}.{mended} Not yet confirmed by the Board."}
+    link = reverse("discussion_topic", args=(org, row["board"], asking["thread"])) + "#vote"
+    result = asking["result"]
+    on_list = listed.get(str(asking["thread"]))
+    if on_list is not None:
+        # The vote speaks for the version it listed, and for no other version of this document.
+        versions = _versions(row)
+        here = next((one for one in versions if str(one["binding"]) == str(binding)), None)
+        asked = next((one for one in reversed(versions) if one["version"] in on_list), None)
+        if here is not None and asked is not None and here["version"] != asked["version"]:
+            words = ("The Board has been asked to confirm version {n} of this document, and not this version."
+                     if result is None else
+                     "The Board confirmed version {n} of this document on {day}. It did not confirm this version.")
+            return {"line": words.format(n=asked["number"], day=_day(result["at"]) if result else ""),
+                    "url": link, "link": "See the Board's vote"}
+    if result is None:
+        return {"line": f"Entered by {name}. The Board has been asked to confirm it.", "url": link,
+                "link": "See the Board's vote"}
+    return {"line": f"Confirmed by the Board on {_day(result['at'])}.", "url": link, "link": "See the Board's vote"}
+
+
+def wrong_here(org, binding, suggest_url):
+    # The way to put a wrong entry right, on the current page of a Policy entered from before INTEVIA.
+    if not suggest_url or not any(str(binding) in (row.get("bindings") or [str(row["binding"])]) for row in documents(org)):
+        return None
+    return {"copy_wrong_url": suggest_url}
+
+
+def corrected(org, binding):
+    # On a later version of a document entered from before INTEVIA: who wrote it and when the Board carried it.
+    rows = discussion._rows("""
+        SELECT v.version_number, e.recorded_at AS carried_at,
+               (SELECT a.display_name FROM public.core_identity a WHERE a.id=m.author_ids[1]) AS corrected_by
+          FROM public.core_organismlawbinding b
+          JOIN public.core_libraryresourceversion v ON v.id=b.version_id AND v.version_number>1
+          JOIN public.core_libpolicyversion m ON m.version_id=v.id
+          JOIN public.core_livingorganismevent e ON e.id=b.adoption_event_id
+         WHERE b.binding_uuid=%s""", [binding])
+    if not rows or not any(str(binding) in (row.get("bindings") or []) for row in documents(org)):
+        return None
+    row = rows[0]
+    return {"line": f"This version replaces what was first entered. Written by {row['corrected_by'] or 'a former member'}. "
+                    f"The Board carried it on {_day(row['carried_at'])}. Version 1, as first entered, stays on the record."}
+
+
+def _title(content):
+    return first_laws.title(content).lstrip("# ").strip()
+
+
+def _listed(rows, organisation, org):
+    """One line for each document, as it stands now, with a link to it.
+
+    The constitution's two records carry one title and are one line. Two Policies with one title are two documents
+    and two lines, told apart by the day each was entered. A document the Board has corrected is listed and linked
+    in the corrected version, with a link to the version first entered, which stays on the record."""
+    from core.founding import constitution_words
+    # The constitution is held as two records: its words, and the Article that holds the Board's size.
+    constitution = {str(constitution_words.names(org)["binding"]), str(constitution_words.rule_binding(org))}
+    found, constitution_listed = [], False
+    for row in rows:
+        title = _title(row.get("current_content") or row["content"])
+        own = library_policy.recorded_as_own(row["version"], organisation)
+        if constitution & {str(one["binding"]) for one in _versions(row)}:
+            if constitution_listed:
+                continue
+            constitution_listed = True
+        found.append((row, title, own))
+    count = {}
+    for _, title, _ in found:
+        count[title] = count.get(title, 0) + 1
+    lines = []
+    for row, title, own in found:
+        versions = _versions(row)
+        now, first = versions[-1], versions[0]
+        line = f"- {title}"  # A Topic's words are plain text, so no mark is written round a title.
+        if count[title] > 1:
+            line += f", entered on {_day(row['entered_at'])}"
+        line += ". " + (own["facts"] if own else first_laws.line(row["id"]))
+        if now["number"] > 1:
+            line += (f" This is version {now['number']}, as the Board corrected it on {_day(row['corrected_at'])}."
+                     " Version 1, as first entered, stays on the record.")
+        lines.append(line)
+    return lines
+
+
+def panel(org, thread):
+    """The documents one asking listed, each with a link to the exact version listed: what that vote confirms.
+
+    A Topic's own words are plain text and carry no link, so the links are drawn here, from the list kept with the
+    asking. None for a Topic that is no asking, or an asking made before lists were kept."""
+    on_list = lists(org).get(str(thread))
+    if not on_list:
+        return None
+    rows, shown, titles = documents(org), [], {}
+    for row in rows:
+        versions = _versions(row)
+        asked = next((one for one in versions if one["version"] in on_list), None)
+        if asked is None:
+            continue
+        title = _title(asked["content"])  # The listed version's own title, whichever version it is.
+        titles[title] = titles.get(title, 0) + 1
+        address = lambda one: reverse("organisation_law_version", args=[org, one["binding"], one["number"]])
+        shown.append({"title": title, "entered": _stamp(row["entered_at"]), "version": asked["number"], "url": address(asked),
+                      "first_url": address(versions[0]) if asked["number"] > 1 else ""})
+    for one in shown:
+        one["same_title"] = titles[one["title"]] > 1
+    return shown or None
+
+
+def confirms_nothing(thread):
+    """Why an asking's vote confirms no document, in one sentence, or "" where it still can: its words were changed
+    after INTEVIA sent them, or the question ended with no vote."""
+    for row in rounds_of([thread]):
+        if row["altered"]:
+            return "The words of this Topic were changed after INTEVIA sent them."
+        if row["result"] and row["result"].get("stopped"):
+            return ended_words(row["result"])
+    return ""
+
+
+def open_vote(credential, org, board):
+    """Open main's own Topic in the Board's discussion, listing every waiting document, with an ordinary vote.
+
+    ``board`` is the Board's Circle and the category a Topic may start in. Returns the Topic, or None where
+    nothing waits. Main decides who may start the Topic and put it to the vote.
+    """
+    rows = waiting(org)
+    number = len(askings(org)) + 1
+    if not rows:
+        return None
+    thread = _thread(org, number)
+    name = member_navigation.member_organisation_name(credential=credential, organism_uuid=org)["full_name"]
+    markdown = "\n".join([
+        "These documents were agreed before this organisation used INTEVIA, and were entered here as shown.",
+        "", *_listed(rows, name, org), "",
+        "A vote in favour confirms that each was entered correctly. It changes no law: they are in force already.",
+        "", "It confirms the documents listed here, in the versions linked below, and no other.",
+    ])
+    from core import models
+    from src.intevia.services.clock import database_now
+    with transaction.atomic():
+        scope = dict(credential=credential, organism_uuid=org, circle_uuid=board[0], thread_uuid=thread)
+        topic = discussion_posts.start_topic(
+            **scope, category_uuid=board[1], post_uuid=uuid5(thread, "post"), request_uuid=uuid5(thread, "topic"),
+            title=HEADING, markdown=markdown, topic_type="SUGGESTION")
+        cq.put_forward(**scope, version_uuid=topic["version"], request_uuid=uuid5(thread, "vote"))
+        # What went into this asking, by exact version: the vote confirms these and no other.
+        at, owner = database_now(), models.LivingOrganism.objects.get(organism_id=org)
+        models.BoardConfirmationItem.objects.bulk_create([
+            models.BoardConfirmationItem(thread_uuid=thread, living_organism=owner, resource_id=row["id"],
+                                         version_id=_versions(row)[-1]["version"], at=at) for row in rows])
+    return thread
+
+
+@login_required(login_url="login")
+@require_http_methods(["POST"])
+def ask(request, org):
+    """One press by the Organisation Coordinator."""
+    from core import policy_add
+    place = policy_add.standing(request.user, org)
+    board = policy_add.board_place(request.user, org) if place and place["open"] else None
+    try:
+        thread = open_vote(request.user, org, board) if board else None
+    except (IntegrityError, DatabaseError, discussion.DiscussionRefused, library_policy.PolicyRefused,
+            member_navigation.NavigationUnavailable) as refused:
+        log.warning("Board not asked to confirm. %s", type(refused).__name__)
+        thread = None
+    if thread is None:
+        return forms._unavailable(request, org, refused_submission=True)
+    response = HttpResponseRedirect(reverse("discussion_topic", args=(org, board[0], thread)) + "#vote")
+    response.status_code = 303
+    return response

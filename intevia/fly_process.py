@@ -1,6 +1,8 @@
 """Start the website alone. Its own process sends account mail. No second program is started."""
 
 
+import hashlib
+import json
 import os
 import signal
 import subprocess
@@ -8,6 +10,17 @@ import sys
 import time
 
 PYTHON = sys.executable
+# The last part of what the website reports as its schema. No core migration is named like it.
+EVERY_APP = "every_app_"
+
+
+def schema_evidence(leaves):
+    """What the website reports as its schema: the newest core migration by name, then one fingerprint of
+    the newest migration of every app. Two images that report the same hold the same migrations in every
+    app, so the release's comparisons of this value catch a migration wherever it is."""
+    leaves = sorted(tuple(leaf) for leaf in leaves)
+    every = hashlib.sha256(json.dumps(leaves, separators=(",", ":")).encode()).hexdigest()[:32]
+    return ",".join([name for app, name in leaves if app == "core"] + [EVERY_APP + every])
 
 
 def maintenance():
@@ -37,7 +50,7 @@ def web():
     leaves = sorted(executor.loader.graph.leaf_nodes())
     if executor.migration_plan(leaves):
         raise SystemExit("Pending schema changes. Check the release step.")
-    os.environ["T1_SCHEMA"] = ",".join(name for app, name in leaves if app == "core")
+    os.environ["T1_SCHEMA"] = schema_evidence(leaves)
     connection.close()
     serve(application, host="0.0.0.0", port=8080, threads=4, expose_tracebacks=False)
 

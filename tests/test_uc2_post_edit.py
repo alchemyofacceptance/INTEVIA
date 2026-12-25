@@ -301,14 +301,18 @@ class NoPanelNoEditWordingTests(SimpleTestCase):
                     "organisation": {"organism_uuid": org, "short_label": "Alder Beck"},
                     "circle": {"circle_uuid": circle, "short_label": "Board"},
                     "posts": [{"post_uuid": post, "post_number": 1, "hidden": False, "markdown": "Approve one payment.",
-                               "version_uuid": uuid4(), "version_number": 1}],
+                               "version_uuid": uuid4(), "version_number": 1, "thread_uuid": thread}],
                     "edit_state": {"own": {post}, "read_at": None}}
 
         from core import discussion_vote
         with patch.object(discussion_vote.cq, "board_topic_vote", **vote_read) as read, \
              patch.object(discussion_edit.forms, "_read_page", side_effect=lambda *a: ("core/discussion_topic.html", released())), \
              patch.object(discussion_edit.forms, "issue_form", return_value="signed"), \
+             patch.object(discussion_edit.discussion_posts, "seat_vote_words", return_value=False), \
+             patch.object(discussion_edit.discussion_posts, "review_vote_words", return_value=False), \
+             patch.object(discussion_edit.discussion_posts, "law_vote_words", return_value=False), \
              patch.object(discussion_edit, "atomic", return_value=nullcontext()):
+            # A real post carries its Topic. This Suggestion is no vote on a seat and no review's closing vote.
             on_topic = released()
             on_topic["vote"] = discussion_vote.panel(request, org, circle, thread)
             discussion_edit.offer(request, on_topic, org, circle, thread)

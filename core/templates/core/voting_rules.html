@@ -1,0 +1,54 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}How your organisation votes | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as home %}
+{% record_breadcrumb "How your organisation votes" organisation.short_label home "Organisation settings" settings_url %}
+<h1 class="record-heading page-title">How your organisation votes</h1>
+<p>{% if on %}Every vote in {{ organisation.short_label }} follows these rules.{% else %}Voting is not switched on yet. When it is, every vote in {{ organisation.short_label }} follows these rules.{% endif %}</p>
+<aside class="notice info" role="status">
+  <h2>Who decides changes here</h2>
+  {% if cited %}<p>Your constitution sets the rules marked with a clause.</p>
+  <p>They change when the constitution changes.</p>
+  <p>The others are decided by vote.</p>
+  {% elif on %}<p>These rules are decided by vote.</p>
+  {% else %}<p>The Organisation Coordinator switches voting on. After that, these rules are decided by vote.</p>{% endif %}
+</aside>
+{% if differs %}
+<aside class="notice warning" role="status">
+  <h2>Votes are counted by another rule than the one checked</h2>
+  {% for row in differs %}<h3>{{ row.line }}</h3>
+  <p>The rule checked: <strong>{{ row.said }}.</strong></p>
+  <p>Votes are counted by: <strong>{{ row.used }}.</strong></p>{% endfor %}
+  <p>Which is right? Nothing changes by itself. To change the rule votes are counted by, put a Suggestion to the Board.</p>
+  {% if board_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=board_url label="Go to your Board" variant='secondary' only %}</p>{% endif %}
+</aside>
+{% endif %}
+{% for body in bodies %}
+<section class="card field-stack">
+  <h2>{{ body.heading }}</h2>
+  <dl class="record-facts founding-check">
+    {% for line in body.lines %}<dt>{{ line.label }}</dt>
+    <dd><strong>{{ line.words }}</strong><br>
+      {% if line.clause %}{% if line.url %}<a href="{{ line.url }}">Constitution, clause {{ line.clause }}</a>{% else %}Constitution, clause {{ line.clause }}{% endif %}
+      <span class="meta">{{ line.locked }}</span>{% if line.corrected and line.corrected.counted %}{% include 'core/components/notice.html' with kind='warning' message=line.corrected.counted next_url=line.corrected.url next_label='See the right words' only %}{% elif line.corrected %} <span class="meta">{{ line.corrected.line }}, and votes are counted by the right words. <a href="{{ line.corrected.url }}">See the right words</a></span>{% endif %}{% else %}<span class="meta">{{ line.source }}</span>{% endif %}</dd>{% endfor %}
+  </dl>
+</section>
+{% endfor %}
+{% for card in meetings %}<section class="card field-stack">
+{% include 'core/voting_rules_meeting.html' with heading=card.heading lines=card.lines no_meeting_vote=no_meeting_vote only %}
+</section>{% endfor %}
+{% if chose %}<section aria-labelledby="founder-chose"><h2 class="record-heading" id="founder-chose">What the founder said at Birthing</h2>
+{% for line in chose %}<p>{{ line }}</p>{% endfor %}</section>{% endif %}
+{% if check_url %}{% include 'core/components/notice.html' with kind='warning' message="Voting is not switched on. INTEVIA follows a rule only after you say it is right." next_url=check_url next_label="Check how your organisation votes" only %}{% endif %}
+{% if by_hand_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=by_hand_url label="Record the rules by hand" variant='secondary' only %}</p>
+<p class="help">Use this if INTEVIA could not record a rule from your constitution. Voting stays off until its rules are recorded.</p>{% endif %}
+{% if board_url and on %}<p class="next-action link-row">{% include 'core/components/button.html' with href=board_url label="Suggest a change" only %}</p>
+<p class="help">A change is a Suggestion in your Board's discussion, decided by its vote.</p>{% endif %}
+<section><h2>Path here</h2>
+{% if steps %}<ol class="office-timeline">
+{% for item in steps %}<li><div class="office-entry-number">{{ item.title }}</div>
+<time>{{ item.date|utc|date:"j M Y, H:i" }} UTC</time>{% if item.line %}<p>{{ item.line }}</p>{% endif %}{% if item.detail %}<p>{{ item.detail }}</p>{% endif %}{% if item.clauses %}<p>{{ item.clauses }}</p>{% endif %}</li>{% endfor %}
+</ol>{% else %}<p>No one has changed these rules. They are INTEVIA's usual rules.</p>{% endif %}
+</section>
+{% endblock %}

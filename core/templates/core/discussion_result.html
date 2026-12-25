@@ -1,21 +1,26 @@
 {% extends "core/base.html" %}
 {% load f0_ui %}
-{% block title %}Vote result | INTEVIA{% endblock %}
+{% block title %}{% if is_election %}Election result{% else %}Vote result{% endif %} | INTEVIA{% endblock %}
 {% block content %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
 {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
-{% record_breadcrumb "Vote result" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
-<h1 class="page-title record-heading">Vote result</h1>
+{% if is_election %}{% record_breadcrumb "Election result" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
+<h1 class="page-title record-heading">Election result</h1>{% else %}{% record_breadcrumb "Vote result" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
+<h1 class="page-title record-heading">Vote result</h1>{% endif %}
 {% if topic_url and topic_title %}<p class="lede discussion-office" id="result-topic">Topic: {% if settlement.applied == False and not settlement.law_url %}{{ topic_title }}{% else %}<a href="{{ topic_url }}">{{ topic_title }}</a>{% endif %}</p>{% endif %}
 {% if danger %}<div class="notice refusal" id="vote-danger" role="status"><p><strong>{{ danger.lead }}</strong> {{ danger.rest }}</p>{% if danger.counts %}<p>{{ danger.counts }}</p>{% endif %}</div>{% endif %}
 <article class="card"><h2>Decision</h2>
   <dl class="record-facts">
     <dt>Deciding body</dt><dd>{{ result.deciding_body.full_name }}{% if organisation %} · {{ organisation.full_name }}{% endif %}</dd>
-    <dt>Outcome</dt><dd>{% if outcome_word %}{{ outcome_word }}{% elif danger %}No decision{% else %}{{ result.markdown }}{% endif %}</dd>
+    <dt>Outcome</dt><dd>{% if is_election %}{% if election_result %}{% if election_result.lead %}<strong>{{ election_result.lead }}</strong> {% endif %}{{ election_result.outcome }}{% else %}Open the election's Topic to read its result.{% endif %}{% elif outcome_word %}{{ outcome_word }}{% elif danger %}No decision{% else %}{{ result.markdown }}{% endif %}</dd>
     <dt>{{ time_word }}</dt><dd>{% include "core/components/office_time.html" with stamp=times.took_effect only %}</dd>
     {% if times.voting_closed %}<dt>Voting closed</dt><dd>{% include "core/components/office_time.html" with stamp=times.voting_closed only %}</dd>{% endif %}
     {% if times.result_recorded %}<dt>Result recorded</dt><dd>{% include "core/components/office_time.html" with stamp=times.result_recorded only %}</dd>{% endif %}
   </dl>
+  {% if election_result.totals %}<h3 id="election-totals-heading">Totals</h3>
+  <ul class="circle-list" aria-labelledby="election-totals-heading">{% for line in election_result.totals %}<li class="content-insets"><span>{{ line }}</span></li>{% endfor %}</ul>{% endif %}
+  {% if election_result.took_part %}<p class="meta">{{ election_result.took_part }} The totals show no names.</p>{% endif %}
+  {% if election_result.office_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=election_result.office_url variant="secondary" label="View the office record" only %}</p>{% endif %}
   {% if tests %}<h3 id="result-tests-heading">How this result was reached</h3>
   {% include "core/components/vote_tests.html" with tests=tests heading="result-tests-heading" only %}{% endif %}
   {% if ring %}{% include "core/components/vote_ring.html" with ring=ring only %}{% endif %}

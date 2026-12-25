@@ -7633,6 +7633,10 @@ class FoundingAnswers(models.Model):
     document_date = models.DateField()
     smallest_board = models.PositiveSmallIntegerField(null=True)
     board_seats = models.PositiveSmallIntegerField(null=True)
+    # Who agreed the document, as the founder says at Germinate. Empty on a row kept before the question was asked.
+    agreed_by = models.CharField(max_length=20, blank=True, default="", db_default="")
+    # Which resolution agreed it, as the founder's minutes name it. Empty where the founder does not know.
+    agreed_resolution = models.CharField(max_length=300, blank=True, default="", db_default="")
 
     class Meta:
         default_permissions = ()
@@ -7645,6 +7649,95 @@ class FoundingAnswers(models.Model):
                     smallest_board__gte=1, board_seats__gte=models.F("smallest_board")),
                 name="founding_answers_board_numbers"),
         ]
+
+
+class BoardSeatOffer(models.Model):
+    # One row each time an Organisation Coordinator offers a member a seat on the Board: to whom, which
+    # seat, by whom and when, and the member's own "no" if they give one. Plain application data, as an
+    # invitation is (capture TU5): it seats nobody. The seat is main's own request and decision.
+    offer_uuid = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    membership = models.ForeignKey(OrganismMembership, on_delete=models.PROTECT, related_name="+")
+    seat_rule_uuid = models.UUIDField()
+    seat_id = models.CharField(max_length=64)
+    offered_at = models.DateTimeField()
+    offered_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    declined_at = models.DateTimeField(null=True, blank=True)
+    # Who took the offer back, where the Organisation Coordinator withdrew it. Then declined_at is the day it
+    # closed, and the member declined nothing (migration 0241).
+    withdrawn_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    # Where the constitution says the members choose trustees: the day they chose this person.
+    members_chose_on = models.DateField(null=True, blank=True)
+    # Once the Board can vote: the Board's carried decision that chose this person, its Topic and its day.
+    board_result_uuid = models.UUIDField(null=True, blank=True)
+    board_thread_uuid = models.UUIDField(null=True, blank=True)
+    board_decided_at = models.DateTimeField(null=True, blank=True)
+    # The trustees filled a place the members will fill at their next meeting.
+    until_next_meeting = models.BooleanField(default=False)
+    # The Organisation Coordinator placed this person because the Board had too few trustees to vote:
+    # how many trustees were seated when the offer was made. Empty for every other offer.
+    placed_with = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        # One vote, one offer, ever: a declined offer has used its vote (direction 140, migration 0199).
+        constraints = [models.UniqueConstraint(fields=["board_result_uuid"], condition=Q(board_result_uuid__isnull=False),
+                                               name="board_seat_offer_one_per_vote")]
+
+
+class BoardSeatTerm(models.Model):
+    # When a trustee's term ends, as an Organisation Coordinator recorded it: one row each time it is set
+    # or changed, never edited, so the earlier date, who changed it and when are kept. The newest row for a
+    # person and seat is the one shown. Plain application data: it tells and reminds, and removes nobody.
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    membership = models.ForeignKey(OrganismMembership, on_delete=models.PROTECT, related_name="+")
+    seat_rule_uuid = models.UUIDField()
+    seat_id = models.CharField(max_length=64)
+    ends_on = models.DateField(null=True, blank=True)
+    # The Coordinator said the constitution sets no term. Then there is no date.
+    no_term = models.BooleanField(default=False)
+    recorded_at = models.DateTimeField()
+    recorded_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    # A renewal is a new term for the same person in the same seat, and says how they were chosen again,
+    # as an offer does: by the Board's carried decision, or by the members on a day.
+    renewal = models.BooleanField(default=False)
+    board_result_uuid = models.UUIDField(null=True, blank=True)
+    board_thread_uuid = models.UUIDField(null=True, blank=True)
+    board_decided_at = models.DateTimeField(null=True, blank=True)
+    members_chose_on = models.DateField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(ends_on__isnull=False, no_term=False) | Q(ends_on__isnull=True, no_term=True),
+                                   name="board_seat_term_date_or_none"),
+            # One vote, one renewal (direction 140, migration 0199).
+            models.UniqueConstraint(fields=["board_result_uuid"], condition=Q(board_result_uuid__isnull=False),
+                                    name="board_seat_term_one_per_vote"),
+        ]
+
+
+class BoardVoteSubject(models.Model):
+    # What a Board vote about a seat is about, kept when its Topic is started and never edited: the act
+    # (fill, renew or end), the seat, the person, and the last day or the term. The words the trustees vote
+    # on are written from it and kept here. Plain application data, as a seat offer is (direction 129).
+    thread_uuid = models.UUIDField(unique=True)
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    act = models.CharField(max_length=8)
+    seat_rule_uuid = models.UUIDField()
+    seat_id = models.CharField(max_length=64)
+    membership = models.ForeignKey(OrganismMembership, on_delete=models.PROTECT, related_name="+")
+    last_day = models.DateField(null=True, blank=True)
+    term_ends_on = models.DateField(null=True, blank=True)
+    no_term = models.BooleanField(default=False)
+    words = models.TextField()
+    started_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    started_at = ClockDateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.CheckConstraint(condition=Q(act__in=["fill", "renew", "end"]),
+                                              name="board_vote_subject_act")]
 
 
 class ApplyLinkReplacement(models.Model):
@@ -7662,3 +7755,359 @@ class ApplyLinkReplacement(models.Model):
             models.UniqueConstraint(fields=["living_organism", "serial"], name="apply_link_replacement_serial_once"),
             models.CheckConstraint(condition=Q(serial__gte=1), name="apply_link_replacement_serial_from_one"),
         ]
+
+
+class ConstitutionTemplate(models.Model):
+    # What INTEVIA knows of one jurisdiction's usual constitution: its clauses in order with their
+    # other headings, what each clause may tell INTEVIA, and its words for a trustee, a bylaw and an
+    # annual meeting. Plain data, edited by the INTEVIA Operations Circle's Coordinator in the admin
+    # with no release (captures VO3, VP4). Versioned with dates of effect, as a tax table is: a change
+    # is a new row, and an import remembers the row that read it.
+    jurisdiction = models.CharField(max_length=40)
+    label = models.CharField(max_length=80)
+    version = models.PositiveIntegerField()
+    in_effect_from = models.DateField()
+    in_effect_until = models.DateField(null=True, blank=True)
+    offered = models.BooleanField(default=False, db_default=False)
+    content = models.JSONField()
+    note = models.TextField(blank=True, default="", db_default="")
+
+    class Meta:
+        ordering = ("label", "-version")
+        constraints = [
+            models.UniqueConstraint(fields=["jurisdiction", "version"], name="constitution_template_version_once"),
+            models.CheckConstraint(condition=Q(version__gte=1), name="constitution_template_version_from_one"),
+            models.CheckConstraint(
+                condition=Q(in_effect_until__isnull=True) | Q(in_effect_until__gte=models.F("in_effect_from")),
+                name="constitution_template_dates_in_order"),
+        ]
+
+    def __str__(self):
+        return f"{self.label}, version {self.version}"
+
+
+class ConstitutionFile(models.Model):
+    # The founder's own file, kept as the original from the moment INTEVIA reads it, and never
+    # changed afterwards. Its bytes live in the database so that the one backup covers them (capture VN7).
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    sha256 = models.CharField(max_length=64)
+    name = models.CharField(max_length=200)
+    kind = models.CharField(max_length=4)
+    size = models.PositiveIntegerField()
+    content = models.BinaryField()
+    added_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    added_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["living_organism", "sha256"], name="constitution_file_once"),
+            models.CheckConstraint(condition=Q(kind__in=("pdf", "docx")), name="constitution_file_kind"),
+            models.CheckConstraint(condition=Q(size__gte=1, size__lte=10485760), name="constitution_file_size"),
+        ]
+
+
+class ConstitutionImport(models.Model):
+    # One reading of one file: INTEVIA's copy, which the founder checks and then approves. Plain
+    # application data until Birth records it as law. It names the template version that read it.
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    file = models.ForeignKey(ConstitutionFile, on_delete=models.PROTECT, related_name="+")
+    jurisdiction = models.CharField(max_length=40)
+    template = models.ForeignKey(ConstitutionTemplate, on_delete=models.PROTECT, related_name="+", null=True)
+    title = models.CharField(max_length=200, blank=True, default="", db_default="")
+    pages = models.PositiveIntegerField(null=True)
+    before_the_first_clause = models.TextField(blank=True, default="", db_default="")
+    could_not = models.JSONField(default=list)
+    read_at = models.DateTimeField()
+    approved_at = models.DateTimeField(null=True)
+    approved_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True)
+    statement = models.TextField(blank=True, default="", db_default="")
+    set_aside_at = models.DateTimeField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            # One copy being checked at a time for an organisation.
+            models.UniqueConstraint(fields=["living_organism"],
+                                    condition=Q(approved_at__isnull=True, set_aside_at__isnull=True),
+                                    name="constitution_import_one_open"),
+            models.CheckConstraint(condition=Q(approved_at__isnull=True) | Q(approved_by__isnull=False),
+                                   name="constitution_import_approved_by_someone"),
+        ]
+
+
+class ConstitutionClause(models.Model):
+    # One clause of INTEVIA's copy. The words as read are kept beside the words as they now stand,
+    # so the record can always say whether a person changed them.
+    reading = models.ForeignKey(ConstitutionImport, on_delete=models.PROTECT, related_name="clauses")
+    position = models.PositiveIntegerField()
+    number = models.CharField(max_length=40)
+    heading = models.CharField(max_length=300, blank=True, default="", db_default="")
+    page = models.PositiveIntegerField(null=True)
+    kind = models.CharField(max_length=40, blank=True, default="", db_default="")
+    words_read = models.TextField(blank=True, default="", db_default="")
+    words = models.TextField(blank=True, default="", db_default="")
+    unsure = models.JSONField(default=list)
+    checked = models.BooleanField(default=False, db_default=False)
+    added_by_person = models.BooleanField(default=False, db_default=False)
+    left_out_note = models.TextField(blank=True, default="", db_default="")
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("position",)
+        constraints = [
+            models.UniqueConstraint(fields=["reading", "position"], name="constitution_clause_position_once"),
+        ]
+
+
+class ConstitutionFact(models.Model):
+    # One thing INTEVIA found, with the sentence it was read from. A suggestion until a person
+    # answers it: confirmed is empty until then, and no form is ever filled from an unanswered one.
+    reading = models.ForeignKey(ConstitutionImport, on_delete=models.PROTECT, related_name="facts")
+    clause = models.ForeignKey(ConstitutionClause, on_delete=models.PROTECT, related_name="facts", null=True)
+    key = models.CharField(max_length=40)
+    label = models.CharField(max_length=80)
+    found = models.TextField()
+    quote = models.TextField(blank=True, default="", db_default="")
+    confirmed = models.BooleanField(null=True)
+    entered = models.TextField(blank=True, default="", db_default="")
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("id",)
+
+
+class VotingRuleChoice(models.Model):
+    """What the founder chose at Step 3 about one thing read from the constitution. Plain data, with no guard.
+
+    Whose rule it is, the Board's or the members', where the reader was not sure (directions 148 and 150).
+    """
+
+    fact = models.OneToOneField(ConstitutionFact, on_delete=models.PROTECT, primary_key=True, related_name="choice")
+    whose = models.CharField(max_length=8, blank=True, default="", db_default="")
+    # How a share is rounded to a whole person, where the clause gives a number or a share, whichever is greater,
+    # and does not say (direction 172). INTEVIA never chooses it.
+    rounding = models.CharField(max_length=8, blank=True, default="", db_default="")
+    chosen_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    chosen_at = ClockDateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.CheckConstraint(condition=Q(whose__in=["", "BOARD", "MEMBERS"]),
+                                              name="voting_rule_choice_whose"),
+                       models.CheckConstraint(condition=Q(rounding__in=["", "UP", "DOWN", "NEAREST"]),
+                                              name="voting_rule_choice_rounding")]
+
+
+class VotingRuleCheck(models.Model):
+    """A voting rule that a named person has said is right, beside the whole clause (direction 196, capture XF).
+
+    INTEVIA follows a rule of a constitution only after a person who knows the constitution says it is right.
+    Each row is one such saying, for one body and one line: who, when, the rule in main's own values, and the
+    clause's exact words as they stood. The newest row of a body and line is the one that stands, and it falls
+    away when its clause's words change (core/voting_rules.py, checked). A row with no clause says that INTEVIA
+    found nothing in the constitution and that its usual rule is right. Plain application data, with no guard
+    (rule KQ1): what main is sent is still decided by main's own check.
+    """
+
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    body = models.CharField(max_length=8)
+    line = models.CharField(max_length=12)
+    clause = models.ForeignKey(ConstitutionClause, on_delete=models.PROTECT, related_name="+", null=True)
+    clause_number = models.CharField(max_length=40, blank=True, default="", db_default="")
+    clause_words = models.TextField(blank=True, default="", db_default="")
+    rule = models.JSONField()
+    checked_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    checked_at = ClockDateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("id",)
+        constraints = [models.CheckConstraint(condition=Q(body__in=["BOARD", "MEMBERS"]), name="voting_rule_check_body"),
+                       models.CheckConstraint(condition=Q(line__in=["take_part", "carried"]), name="voting_rule_check_line")]
+
+
+class LawParticulars(models.Model):
+    """What a law's record needs and its words must not carry: plain data, with no guard (direction 117)."""
+
+    resource = models.OneToOneField(LibraryResource, on_delete=models.PROTECT, primary_key=True,
+                                    related_name="particulars")
+    organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    law_class = models.CharField(max_length=16)
+    family = models.CharField(max_length=16, blank=True)
+    agreed_on = models.DateField(null=True, blank=True)
+    entered_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    entered_at = ClockDateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class OfficeHolderRecord(models.Model):
+    """Who held a Board office before INTEVIA, as it travels from the Coordinator's entry to main's recognition."""
+
+    # Plain application data, with no guard. The record itself is main's: the holder's confirmation and the
+    # recognition are acts on the organisation's record, named here by their identifiers once they exist.
+    record_uuid = models.UUIDField(unique=True, default=uuid.uuid4)
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    office_uuid = models.UUIDField()
+    code = models.CharField(max_length=64)
+    holder = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    original_body = models.CharField(max_length=120)
+    original_date = models.DateField()
+    evidence = models.CharField(max_length=200)
+    term_started = models.DateField()
+    term_ends = models.DateField()
+    entered_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    entered_at = ClockDateTimeField(auto_now_add=True)
+    # Set when the holder confirms: the exact record main was given, word for word, and main's two identifiers.
+    claim = models.JSONField(null=True, blank=True)
+    consent_uuid = models.UUIDField(null=True, blank=True)
+    confirmed_at = ClockDateTimeField(null=True, blank=True)
+    # Set when the Organisation Coordinator records it.
+    recognised_uuid = models.UUIDField(null=True, blank=True)
+    recognised_at = ClockDateTimeField(null=True, blank=True)
+    # A wrong entry is set aside, never edited, and a new one is made.
+    set_aside_at = ClockDateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["living_organism", "office_uuid"],
+                                    condition=Q(recognised_at__isnull=True, set_aside_at__isnull=True),
+                                    name="office_holder_record_one_open"),
+        ]
+
+
+class ServiceProject(models.Model):
+    """A piece of shared work a Circle owns, made from a template: its leader, its dates and its state.
+
+    Plain application data, with no guard (rule KQ1, direction 135). Whatever a project decides is recorded
+    where decisions are: in a vote, or in main's governed records. core/service_projects.py is its only writer.
+    """
+
+    class Status(models.TextChoices):
+        NOT_STARTED = "NOT_STARTED", "Not started"
+        IN_PROGRESS = "IN_PROGRESS", "In progress"
+        COMPLETE = "COMPLETE", "Complete"
+        # Ended by a person before its work was done, and kept because work was done under it (ruling WH1).
+        STOPPED = "STOPPED", "Stopped"
+
+    class CompletedBy(models.TextChoices):
+        PERSON = "PERSON", "A person"
+        VOTE = "VOTE", "A vote"
+        INTEVIA = "INTEVIA", "INTEVIA"
+
+    project_uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    circle = models.ForeignKey(Circle, on_delete=models.PROTECT, related_name="service_projects")
+    # The template that made it, and the one thing it is about. Together with the Circle they are the
+    # project's fixed name: two people who look at the same moment make one project.
+    template_key = models.CharField(max_length=60)
+    template_version = models.PositiveSmallIntegerField()
+    subject = models.CharField(max_length=120, blank=True, default="", db_default="")
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True, default="", db_default="")
+    # Who leads: a named person, or whoever holds an office (the work follows the office, capture AL).
+    leader = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    leader_office = models.CharField(max_length=64, blank=True, default="", db_default="")
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.NOT_STARTED,
+                              db_default=Status.NOT_STARTED)
+    created_at = ClockDateTimeField(auto_now_add=True)
+    # Empty when INTEVIA started it on someone's first look.
+    created_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    due_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    completed_how = models.CharField(max_length=8, choices=CompletedBy.choices, blank=True, default="", db_default="")
+    completed_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    stopped_at = models.DateTimeField(null=True, blank=True)
+    stopped_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    stopped_why = models.TextField(blank=True, default="", db_default="")
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("created_at", "id")
+        constraints = [
+            models.UniqueConstraint(fields=["circle", "template_key", "subject"], name="service_project_started_once"),
+            models.CheckConstraint(condition=Q(status__in=["NOT_STARTED", "IN_PROGRESS", "COMPLETE", "STOPPED"]),
+                                   name="service_project_state"),
+            models.CheckConstraint(condition=~Q(status="STOPPED") | Q(stopped_by__isnull=False),
+                                   name="service_project_stopped_by_someone"),
+        ]
+
+
+class ReviewRuleVote(models.Model):
+    """The corrected voting rules a review of the constitution sent to the Board with its vote, and in which Topic.
+
+    Plain application data, with no guard (rule KQ1). core/corrected_rules.py writes it when the Chair sends the
+    review, in the same transaction as the Topic. Main reads it (migration 0207): a Board's vote may carry a
+    corrected number only where it is this Topic's vote and this very change.
+    """
+
+    project = models.ForeignKey(ServiceProject, on_delete=models.PROTECT, related_name="rule_votes")
+    thread_uuid = models.UUIDField(unique=True)
+    patch = models.JSONField()
+    sent_at = ClockDateTimeField(auto_now_add=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class ServiceProjectActivity(models.Model):
+    """One piece of a Service Project: one holder, who alone edits it (capture AH), and what they found.
+
+    Plain application data, as its project is. `about_kind` and `about_id` name the one thing the activity
+    is about, such as a clause of a constitution; a template reads them and the engine does not.
+    """
+
+    class Status(models.TextChoices):
+        NOT_STARTED = "NOT_STARTED", "Not started"
+        IN_PROGRESS = "IN_PROGRESS", "In progress"
+        COMPLETE = "COMPLETE", "Complete"
+
+    activity_uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    project = models.ForeignKey(ServiceProject, on_delete=models.PROTECT, related_name="activities")
+    position = models.PositiveIntegerField()
+    title = models.CharField(max_length=300)
+    about_kind = models.CharField(max_length=40, blank=True, default="", db_default="")
+    about_id = models.BigIntegerField(null=True, blank=True)
+    holder = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.NOT_STARTED,
+                              db_default=Status.NOT_STARTED)
+    # The answers to the template's form, and the earlier answers kept each time the activity is reopened.
+    answers = models.JSONField(default=dict)
+    earlier = models.JSONField(default=list)
+    started_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    completed_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    created_at = ClockDateTimeField(auto_now_add=True)
+    modified_at = ClockDateTimeField(auto_now=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("position",)
+        constraints = [
+            models.UniqueConstraint(fields=["project", "position"], name="service_project_activity_position_once"),
+            models.CheckConstraint(condition=Q(status__in=["NOT_STARTED", "IN_PROGRESS", "COMPLETE"]),
+                                   name="service_project_activity_status"),
+        ]
+
+
+class BoardConfirmationItem(models.Model):
+    """One document the Board was asked to confirm in one asking, by its exact version (direction 201, box 1).
+
+    The Topic and its vote are still the record of the asking. This says which documents went into it: a document
+    is confirmed only if it was on the list of a vote that carried. An asking made before this table has no rows
+    here and keeps its earlier reading. An ordinary application record, with no database guard."""
+
+    thread_uuid = models.UUIDField(db_index=True)
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    resource = models.ForeignKey(LibraryResource, on_delete=models.PROTECT, related_name="+")
+    version = models.ForeignKey(LibraryResourceVersion, on_delete=models.PROTECT, related_name="+")
+    at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("pk",)
+        constraints = [models.UniqueConstraint(fields=["thread_uuid", "version"], name="board_confirmation_item_once")]

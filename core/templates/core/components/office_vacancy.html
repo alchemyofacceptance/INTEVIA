@@ -1,0 +1,19 @@
+{# Under "Vacant" on the office page: how this office is to be filled, and the way to begin (unit 19, capture VL). #}
+{% if vacancy.since %}<p class="meta">Since <time datetime="{{ vacancy.since|date:'c' }}">{{ vacancy.since|date:"j F Y" }}</time></p>{% endif %}
+{% if vacancy.state == "called" %}
+  <p>An election has been called{% if vacancy.called_at %} on <time datetime="{{ vacancy.called_at|date:'c' }}">{{ vacancy.called_at|date:"j F Y" }}</time>{% endif %}.</p>
+  {% if vacancy.url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=vacancy.url variant="secondary" label="View the election" only %}</p>{% endif %}
+{% elif vacancy.state == "appointment" %}
+  <p>{{ vacancy.message }}{% if vacancy.rule_url %} <a href="{{ vacancy.rule_url }}">{{ vacancy.rule }}</a>{% endif %}</p>
+{% elif vacancy.state == "rule" %}
+  {% if vacancy.members %}<p>{{ vacancy.message }}</p>
+  {% else %}
+    <p>Your constitution says the Board elects this office. {% if vacancy.rule_url %}<a href="{{ vacancy.rule_url }}">{{ vacancy.rule }}</a>{% else %}{{ vacancy.rule }}{% endif %}</p>
+    {% if vacancy.url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=vacancy.url variant="primary" label="Call an election" only %}</p>
+    {% else %}<p class="meta">A Board member who can start a Topic in the Board discussion can call the election from this page.</p>{% endif %}
+  {% endif %}
+{% else %}
+  <aside class="notice info" role="status"><p>{{ vacancy.message }}</p>
+  {% if vacancy.url %}<p>Add the rule to your bylaws. Then this page offers the election.</p>
+  <p class="next-action link-row">{% include "core/components/button.html" with href=vacancy.url variant="secondary" label=vacancy.url_label only %}</p>{% endif %}</aside>
+{% endif %}

@@ -138,9 +138,9 @@ def _preview(scope, proposal, lo, actor, circle, at):
         places = 1
     if taking and places > 1:
         if tier == "FREE":
-            refusal = "The free plan covers one delivering Circle. " + _SUBSCRIBE
+            refusal = "The free plan covers one teaching Circle. " + _SUBSCRIBE
         elif tier == "BETA" and places > len(grants):
-            warning = (f"This would authorise {places} delivering Circles. The free plan covers one. "
+            warning = (f"This would authorise {places} teaching Circles. The free plan covers one. "
                        "Additional Circles are included during Beta.")
     return DecisionPreview(scope.identity, scope.epoch, words, json.dumps(state, sort_keys=True),
                            office, chair_office, places, warning, refusal)

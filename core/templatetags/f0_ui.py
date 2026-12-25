@@ -154,6 +154,10 @@ def _library_url(request, memberships, admitted_org):
     return reverse("organisation_library", args=[admitted_org])
 
 
+# The pages that refuse a read of an organisation or an office. They must look the same to every reader.
+REFUSED_PAGES = {"core/organisation_unavailable.html", "core/office_unavailable.html"}
+
+
 @register.simple_tag(takes_context=True)
 def ui_frame(context):
     request = context["request"]
@@ -185,6 +189,7 @@ def ui_frame(context):
         "library_document_edit": "organisation", "library_document_review": "organisation", "library_document_add": "organisation", "organisation_library": "organisation", "organisation_laws": "organisation", "organisation_law_version": "organisation",
         "policy_revise": "organisation", "policy_draft_receipt": "organisation",
         "circle_page": "organisation", "circle_birth": "organisation", "library_entry": "organisation",
+        "service_org": "organisation", "service_circle": "organisation", "service_project": "organisation", "service_activity": "organisation", "service_new": "organisation", "service_new_where": "organisation", "service_project_correct": "organisation", "service_project_remove": "organisation",
     }.get(current, "")
     # Personal Library pages sit under You and show the bottom bar (HG capture AA of 13 Dec 2026).
     personal_library = current in {"my_reading_list", "reading_list_add", "reading_status",
@@ -197,6 +202,7 @@ def ui_frame(context):
     if document_route:
         active = "organisation"
     restricted_page = current == "restricted"
+    refused_page = getattr(context, "template_name", None) in REFUSED_PAGES
     memberships = [] if restricted or context.get("hide_membership_navigation") else _frame_memberships(identity)
     tabs = [
         {"id":"home", "label":"Home", "icon":"home", "url":reverse("shell")},
@@ -230,6 +236,7 @@ def ui_frame(context):
         "f0-explore", "organisation_directory", "my_applications", "organisation_apply",
         "f0-organisation", "f0-you", "glossary", "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
         "library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
+        "service_org", "service_circle", "service_project", "service_activity", "service_new", "service_new_where", "service_project_correct", "service_project_remove",
     } or (current == "circle_birth" and context.get("library_org") is not None) or context.get("catalogue_domains", False)
     if current == "f0-domain":
         scope = request.resolver_match.kwargs.get("scope", "organisation")
@@ -246,6 +253,16 @@ def ui_frame(context):
                                 current=current.startswith("education_") if current else False,
                                 url=reverse("education_org", args=[org]) if org else reverse("education_home")))
             continue
+        if slug == "service" and signed_in and not restricted and scope == "organisation" and not refused_page:
+            # Service opens the Service Projects of the organisation the page is in, or of a member's one organisation.
+            # A refused page shows the placeholder to everybody, as the Library does: the link would otherwise say
+            # which organisation the reader belongs to (U2B-09).
+            org = context.get("library_org") or (memberships[0] if len(memberships) == 1 else None)
+            if org is not None and org in memberships:
+                domains.append({"slug": slug, "label": label, "enabled": True,
+                                "current": bool(current) and current.startswith("service_"),
+                                "url": reverse("service_org", args=[org])})
+                continue
         if slug == "library" and (personal_library or current == "library_entry") and signed_in and not restricted:
             # The member's Library, or "Choose a Library" for a member of several organisations (capture X).
             # Unlike f0-you, whose Library stays a placeholder, personal Library pages open it (capture AA).

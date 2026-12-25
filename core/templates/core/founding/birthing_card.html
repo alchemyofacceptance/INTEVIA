@@ -5,16 +5,32 @@
     {% for label in card.ticks %}<li class="done"><span class="founding-tick" aria-hidden="true">✓</span> <strong>{{ label }}</strong> <span class="meta">Done</span></li>{% endfor %}
     {% if card.document_owed %}
     <li>
-      <span class="founding-tick" aria-hidden="true">·</span> <strong>{{ card.document_button }}</strong>
-      {% include 'core/components/notice.html' with kind='refusal' message=card.document_not_recorded only %}
+      <span class="founding-tick" aria-hidden="true">·</span> <strong>{{ card.document_button }}</strong> <span class="meta">Not yet</span>
+      {% if card.document_unconfirmed %}{% include 'core/components/notice.html' with kind='warning' message=card.document_unconfirmed only %}{% else %}{% include 'core/components/notice.html' with kind='refusal' message=card.document_not_recorded only %}{% endif %}
       <form method="post" action="{% url 'founding-record-document' card.org %}">
         {% csrf_token %}
+        {% if card.ask_agreed %}{% include 'core/founding/who_agreed.html' with agreed_choices=card.agreed_choices declaration=card.declaration only %}{% endif %}
         <div class="button-row">{% include 'core/components/button.html' with type='submit' label=card.document_button only %}</div>
       </form>
     </li>
     {% endif %}
+    {% if card.constitution_waiting %}
     <li>
-      <span class="founding-tick" aria-hidden="true">{% if card.applications_open %}✓{% else %}·{% endif %}</span> <strong>Open applications and share your Apply link</strong>
+      <span class="founding-tick" aria-hidden="true">·</span> <strong>Check and approve your constitution</strong> <span class="meta">Not yet</span>
+      {% include 'core/components/notice.html' with message=card.constitution_waiting next_url=card.constitution_check_url next_label='Check and approve it' only %}
+    </li>
+    {% elif card.constitution_owed %}
+    <li>
+      <span class="founding-tick" aria-hidden="true">·</span> <strong>{{ card.constitution_button }}</strong> <span class="meta">Not yet</span>
+      {% include 'core/components/notice.html' with kind='refusal' message=card.constitution_not_recorded only %}
+      <form method="post" action="{% url 'founding-record-constitution' card.org %}">
+        {% csrf_token %}
+        <div class="button-row">{% include 'core/components/button.html' with type='submit' label=card.constitution_button only %}</div>
+      </form>
+    </li>
+    {% endif %}
+    <li>
+      <span class="founding-tick" aria-hidden="true">{% if card.applications_done %}✓{% else %}·{% endif %}</span> <strong>Open applications and share your Apply link</strong> <span class="meta">{% if card.applications_done %}Done{% else %}Not yet{% endif %}</span>
       {% if card.copy_intent %}
         <form method="post" id="application-link" action="{% url 'application_link' card.org %}" data-review="{{ card.settings_url }}">
           {% csrf_token %}<input type="hidden" name="intent" value="{{ card.copy_intent }}">
@@ -33,12 +49,13 @@
     </li>
     <li>
       <span class="founding-tick" aria-hidden="true">{% if card.accepted %}✓{% else %}·{% endif %}</span> <strong>Accept applications</strong>
-      <span class="meta">{{ card.accepted_words }}</span>
+      <span class="meta">{% if card.accepted %}Done{% else %}Not yet{% endif %}. {{ card.accepted_words }}</span>
     </li>
     {% if card.board %}
     <li>
-      <span class="founding-tick" aria-hidden="true">·</span> <strong>Seat your Board</strong>
-      <span class="meta">{{ card.seated }} of {{ card.minimum }} people seated. Enough people seated lets the Board be opened. It does not open it.</span>
+      <span class="founding-tick" aria-hidden="true">{% if card.seated_enough %}✓{% else %}·{% endif %}</span> <strong>Seat your Board</strong>
+      <span class="meta">{% if card.seated_enough %}Done{% else %}Not yet{% endif %}. {{ card.seated }} of {{ card.minimum }} people seated. Enough people seated lets the Board be opened. It does not open it.</span>
+      {% if card.board_url %}<div class="button-row">{% include 'core/components/button.html' with href=card.board_url variant='secondary' label='Offer seats on your Board' only %}</div>{% endif %}
     </li>
     <li>
       <span class="founding-tick" aria-hidden="true">{% if card.board_open %}✓{% else %}·{% endif %}</span> <strong>Switch voting on and open the Board</strong>

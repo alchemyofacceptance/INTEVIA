@@ -383,56 +383,17 @@ class RootOrganismTests(TransactionTestCase):
         self.assertEqual(self.inventory_counts(), before, "Replay cannot repeat an opening.")
 
 
-    def test_fresh_root_inventory_is_held(self):
-        """I08: keep the fresh command closed outside the admitted rehearsal route."""
-        from django.test import override_settings
-        from src.intevia.services import root_circles, circle_commands
-        from src.intevia.services.organism_entitlement_service import check_allowance
-
+    def test_a_root_not_yet_born_opens_no_circles(self):
+        """I08: the hold to test databases ended with migration 0205. What stays: the inventory owns its transaction, and a founded root that is not born opens nothing."""
         lo = self.successful(support.command())
         founder = models.RootGenesis.objects.get(organism_uuid=lo.organism_id).founder
         args = dict(credential=founder.credential, organism_uuid=lo.organism_id, request_uuid=uuid4())
         with transaction.atomic(), self.assertRaisesRegex(
-            circle_commands.CircleAccessRefused, "outside an existing transaction",
+            circles.CircleAccessRefused, "outside an existing transaction",
             msg="The inventory must still own its transaction.",
         ):
             root_circles.birth_inventory(**args)
-        expected = (
-            "INTEVIA's own Circles can't be set up yet. Two of them, Finance and Operations, "
-            "need the special Circle route, which is still being built. Nothing was recorded. "
-            "Set up INTEVIA's Circles once that route is in place."
-        )
-        tables = (models.Circle, models.CircleStateEvent, models.CircleBirthDescription,
-                  models.CircleParticipation, models.ContextualRoleAssignment, models.RootCircleBatch)
-        attempts = []
-
-        def observe(execute, sql, params, many, context):
-            action = str(sql).lstrip().split(None, 1)[0].upper()
-            if action in {"INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE"}:
-                attempts.append(action)
-            return execute(sql, params, many, context)
-
-        for address, mismatch in (
-            ("", {"S015_TEST_ROUTE": ""}),
-            ("root-help@example.invalid", {"NAME": "test_intevia_living_organism_" + uuid4().hex}),
-            ("", {"NAME": "kept"}),
-        ):
-            if address:
-                support.prepare_root_beta(lo, founder)
-                self.assertEqual(check_allowance(lo.organism_id, "circles", 10, fixtures.database_now()).status,
-                                 "within", "The second refusal must be independent of capacity.")
-            before = tuple(table.objects.count() for table in tables)
-            with (override_settings(INTEVIA_SUPPORT_ADDRESS=address), connection.execute_wrapper(observe),
-                  patch.dict(connection.settings_dict, mismatch)):
-                with self.assertRaises(circle_commands.CircleAccessRefused,
-                                       msg="A fresh root inventory must wait.") as denied:
-                    root_circles.birth_inventory(**args)
-            help_line = " If you need help, contact INTEVIA Support at root-help@example.invalid." if address else ""
-            self.assertEqual(str(denied.exception), expected + help_line,
-                             "Explain the hold and offer only the configured support route.")
-            self.assertEqual(attempts, [], "Even a subsequently rolled-back write is too early.")
-            self.assertEqual(tuple(table.objects.count() for table in tables), before,
-                             "No birth, office, place, description or receipt may be added.")
+        self.quiet_inventory(args)
         self.guards()
 
     def quiet_inventory(self, args, route=root_circles.birth_inventory):

@@ -1,0 +1,12 @@
+<fieldset>
+  <legend>Who agreed your governing document?</legend>
+  <div class="field">
+    {% for key, label in agreed_choices %}<label><input type="radio" name="agreed" value="{{ key }}"{% if agreed == key %} checked{% endif %}><span>{{ label|capfirst }}</span></label>
+    {% endfor %}
+  </div>
+  <p class="help">INTEVIA does not ask for the names of the people who agreed it.</p>
+</fieldset>
+<aside class="notice info" role="status">
+  <p>Your governing document is recorded in your name, with this declaration.</p>
+  <p>“{{ declaration }}”</p>
+</aside>

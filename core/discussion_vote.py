@@ -18,7 +18,7 @@ from core.law_pages import policy_display_parts
 from core.vote_tests import progress_line, vote_rule_rows
 from core.ui import INSUFFICIENT_PARTICIPATION, ballot_choice_labels, count_ring, danger_card, own_answer_card, vote_status_line
 from core.ui_views import is_prefetch
-from src.intevia.services import committee_refresh, cq, cq_reads, discussion, discussion_posts
+from src.intevia.services import committee_refresh, cq, cq_reads, discussion, discussion_posts, library_laws
 
 
 def _utc(value):
@@ -310,11 +310,17 @@ def panel(request, org, circle, thread):
         if vote and vote.get("held_words"):
             vote["held_clauses"] = policy_display_parts(request.user, org, vote.pop("held_words"))
         if vote and vote.get("policy_kind"):
+            named = (vote["policy_reference"], int(vote["policy_version"]))
+            vote["policy_title"] = library_laws.recorded_titles([named]).get(named, "")
             vote["instrument_parts"] = policy_display_parts(request.user, org, vote.pop("instrument_text"))
     except DatabaseError:
         return None
     if vote and vote.get("phase"):
         vote["line"], vote["wording_heading"], vote["editable_wording"] = _vote_card(vote)
+        if vote.get("election"):
+            # An election's preparation is its nominations. The stage and its times are unchanged.
+            vote["line"] = vote["line"].replace("Preparation deadline passed", "Nominations closed").replace(
+                "Preparation · Deadline", "Nominations · Close")
         if vote.get("outcome") == INSUFFICIENT_PARTICIPATION and not vote.get("election"):
             # The page adds the counts from the result post once it has read it (discussion_pages._closed_vote_ring).
             # An election never takes the red card (HG capture BW of 25 Nov 2026, BW3).

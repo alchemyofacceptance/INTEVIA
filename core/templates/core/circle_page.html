@@ -6,6 +6,7 @@
 {% record_breadcrumb circle.short_label organisation.short_label organisation_url short_current=True %}
 <h1 class="record-heading page-title">{{ circle.page_heading|default:circle.full_name }}</h1>
 <section class="card"><h2>Courses</h2><p>Courses offered by {{ circle.full_name }}.</p><a href="{% url "education_org" organisation.organism_uuid %}?circle={{ circle.circle_uuid }}">View all courses</a></section>
+<section class="card"><h2>Service Projects</h2><p>Work {{ circle.full_name }} has taken on, who leads it and how far it has got.</p><a href="{% url "service_circle" organisation.organism_uuid circle.circle_uuid %}">View Service Projects</a></section>
 <p class="eyebrow">{{ circle.kind|circle_kind_label }}</p>
 <section class="card" aria-labelledby="description-heading">
   <h2 id="description-heading">Purpose</h2>
@@ -20,10 +21,15 @@
   {% else %}<p>No description is available.</p>{% endif %}
 </section>
 {% if people %}{% include "core/components/circle_people.html" with people=people only %}{% endif %}
+{% if board_seats %}{% include "core/components/board_seats.html" with board=board_seats only %}{% endif %}
+{% for found in board_corrected %}<p class="meta">{{ found.words }} <a href="{{ found.url }}">See the right words</a></p>{% endfor %}
 {% if applications or parts %}{% include "core/components/circle_applications.html" %}{% endif %}
 {% if board_offices != None %}
 <section class="record-section" aria-labelledby="board-offices-heading">
   <h2 class="record-heading" id="board-offices-heading">Board offices</h2>
+  <p class="link-row"><a href="{% url 'board_offices' organisation.organism_uuid %}">Your Board's offices</a></p>
+  {% if board_offices_named %}<p>{{ board_offices_named }} An Organisation Coordinator checks each one and adds it.</p>
+  <p class="link-row"><a class="button secondary" href="{% url 'board_offices' organisation.organism_uuid %}">Check your Board's offices</a></p>{% endif %}
   {% if board_offices %}<ul class="circle-list board-office-list">
     {% for office in board_offices %}
     <li><a href="{% url 'office_page' organisation.organism_uuid office.office_definition_uuid %}"
@@ -34,8 +40,12 @@
       </span>
       <span aria-hidden="true">›</span>
     </a>
+    {% if office.vacant and office.step %}<p class="board-office-step">{{ office.step.words }}</p>
+    {% if office.step.url %}<p class="link-row"><a class="button secondary" href="{{ office.step.url }}">{{ office.step.label }}</a></p>{% endif %}
+    {% elif office.vacant %}<p class="link-row"><a class="button secondary" href="{% url 'election_nominate' organisation.organism_uuid office.office_definition_uuid %}">Nominate for {{ office.label }}</a></p>{% endif %}
     {% if office.holder_name %}
       <p class="board-office-holder">Held by <span>{{ office.holder_name }}</span></p>
+      {% if office.appointed %}<p class="board-office-holder">{{ office.appointed }}</p>{% endif %}
     {% endif %}
     </li>
     {% endfor %}

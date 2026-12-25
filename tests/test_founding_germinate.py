@@ -79,10 +79,10 @@ class GerminateWithoutBoardTests(TransactionTestCase):
     def test_a_constitution_with_no_board_keeps_its_title_and_date(self):
         """With a constitution and no Board, the title and date are kept for Birth and governance stays off."""
         command = self.client.get(self.url).context["command"]
-        given = dict(constitution="yes", board="no", votes="no", act="germinate")
+        given = dict(constitution="yes", agreed="BOARD", board="no", votes="no", act="germinate")
         self.assertContains(self.press(command, **given, title=" ", date="2020-05-01"), answers.TITLE, status_code=400)
         self.assertContains(self.press(command, **given, title="Rules", date="soon"), answers.DATE, status_code=400)
-        asked = self.press(command, constitution="yes", act="answer")
+        asked = self.press(command, constitution="yes", agreed="BOARD", act="answer")
         self.assertContains(asked, "Will a Board govern the organisation?")
         self.assertFalse(self.settings.exists())
         self.assertIsNone(answers.kept(self.lo))
@@ -103,7 +103,7 @@ class GerminateWithBoardTests(TransactionTestCase):
         self.url = reverse("founding-germinate", args=[self.lo.organism_id])
         self.back = reverse("founding-continue", args=[self.lo.organism_id])
         self.client = signed_in(self.person)
-        self.given = dict(constitution="yes", title="Trust deed", date="2019-03-04", board="yes")
+        self.given = dict(constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes")
 
     def recorded(self):
         circles = models.Circle.objects.filter(parent_organism=self.lo, kind="GOVERNANCE")
@@ -213,7 +213,7 @@ class GerminateWithBoardTests(TransactionTestCase):
         self.assertEqual((answers.kept(self.lo).smallest_board, answers.kept(self.lo).board_seats), (3, 5))
         for other in (dict(constitution="no", votes="no"),
                       dict(constitution="not_sure", start_without="1", votes="no"),
-                      dict(constitution="yes", title="Trust deed", date="2019-03-04", board="no", votes="no"),
+                      dict(constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="no", votes="no"),
                       dict(self.given, title="Another deed", smallest="3", seats="5"),
                       dict(self.given, smallest="3", seats="6")):
             refused = self.client.post(self.url, {"command": command, "act": "germinate", **other})

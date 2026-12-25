@@ -9,7 +9,7 @@
   </article>
   <article class="card office-provision">
     <h2 class="card-heading">{{ title }}</h2>
-    <p class="meta">{{ organisation.full_name }} · {{ reference }} · Version {{ number }} · Draft</p>
+    <p class="meta">{{ organisation.full_name }}{% if not recorded %} · {{ reference }}{% endif %} · Version {{ number }} · Draft</p>
     {% include "core/components/law_text.html" with parts=parts only %}
   </article>
 </div>

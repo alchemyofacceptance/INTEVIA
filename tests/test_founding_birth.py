@@ -102,7 +102,7 @@ class BirthTests(TransactionTestCase):
 
     def test_a_board_is_born_and_its_document_follows(self):
         """With a Board, Birth stands even when the governing document fails; the red card's button then records it."""
-        self.germinated(constitution="yes", title="Trust deed", date="2019-03-04", board="yes", smallest="3", seats="3")
+        self.germinated(constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes", smallest="3", seats="3")
         opened = self.client.get(self.url)
         self.assertContains(opened, "3 seats. The Board can be opened once voting is on and 3 people are seated.")
         self.assertContains(opened, "Trust deed, 4 March 2019. Recorded when you birth it.")
@@ -124,11 +124,14 @@ class BirthTests(TransactionTestCase):
             card = self.client.get(self.url)
             self.assertContains(card, "Set up two-factor authentication", status_code=403)
             refused = self.client.post(self.url, data)
-        self.assertContains(refused, page.entry.TWO_FACTOR + " Nothing has changed.", status_code=403)
+        # Direction 139, box 4: the unmet step is named once, on its own card; "Nothing has changed." is said in red.
+        self.assertContains(refused, page.entry.TWO_FACTOR, count=1, status_code=403)
+        self.assertContains(refused, "Nothing has changed.", status_code=403)
         self.assertNotContains(refused, page.entry.ADDRESS, status_code=403)
         with mock.patch.object(page.entry, "is_address_confirmed", return_value=False):
             unconfirmed = self.client.post(self.url, data)
-        self.assertContains(unconfirmed, page.entry.ADDRESS + " Nothing has changed.", status_code=403)
+        self.assertContains(unconfirmed, page.entry.ADDRESS, count=1, status_code=403)
+        self.assertContains(unconfirmed, "Nothing has changed.", status_code=403)
         self.assertNotContains(unconfirmed, page.entry.TWO_FACTOR, status_code=403)
         self.assertEqual(self.counts(), (0, 0, 0, 0))
         outsider, _ = founder_with_terms()

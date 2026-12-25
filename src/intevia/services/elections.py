@@ -61,6 +61,10 @@ def consent(*, nomination_uuid, **scope):
     return cq._command(operation="ELECT_CONSENT", nomination=nomination_uuid, **scope)
 
 
+def second(*, nomination_uuid, **scope):
+    return cq._command(operation="ELECT_SECOND", nomination=nomination_uuid, **scope)
+
+
 def withdraw(*, nomination_uuid, **scope):
     """The nominee declines or withdraws their own nomination."""
     return cq._command(operation="ELECT_WITHDRAW", nomination=nomination_uuid, **scope)

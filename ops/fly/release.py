@@ -6,12 +6,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import tomllib
 from urllib.error import HTTPError
@@ -489,6 +491,34 @@ def _volume_snapshot(record, save, volume, close_site, listings):
 
 # Provisional ceiling for small runner lag pending T2. Always reserve the full amount.
 RUNNER_LAG_SECONDS = 0.100
+# Fly's Date header is behind the moment of its reply: 1.4 to 2.3 seconds, measured 23 December 2026.
+# This is the one allowance for it. Every rule that sets a time from Fly beside another reads it through
+# fly_latest, from the first reading to the last check.
+FLY_DATE_BEHIND_SECONDS = 5
+
+
+def fly_latest(date):
+    """The latest moment a reply could have been made, given the Date it carries (seconds, or a datetime).
+
+    The Date is a whole second and may be behind by the allowance, so the reply was made at or after the
+    Date and before this moment. The earliest moment is the Date itself."""
+    if isinstance(date, datetime):
+        return date + timedelta(seconds=1 + FLY_DATE_BEHIND_SECONDS)
+    return date + 1 + FLY_DATE_BEHIND_SECONDS
+
+
+# How many times one of the last backup checks may read before it has an answer dated later than the last
+# one accepted. Fly's Date can stand still for up to the allowance, so a few more reads than that.
+FRESH_READS = 2 + FLY_DATE_BEHIND_SECONDS + 1
+
+
+def backup_name(reply):
+    """The new backup's own ID, where Fly's reply to the request is that backup's row; otherwise None."""
+    row = reply.get("data") if type(reply) is dict and type(reply.get("data")) is dict else reply
+    if (type(row) is dict and row.get("type") == "full" and type(row.get("id")) is str
+            and re.fullmatch(SAFE, row["id"])):
+        return row["id"]
+    return None
 
 
 class Timing:
@@ -512,12 +542,15 @@ class Timing:
         received = time.monotonic()
         start = date.timestamp()
         transit = received - sent
+        # Recorded first, so a refusal here shows the three figures it was made on.
+        self.record.update(provider_at=date.isoformat(), runner_at=observed, transit=transit)
+        # A later reply may carry an earlier Date, because the Date's lag varies inside the allowance.
+        # It may not be so early that it must have been made before the last one.
         windows.require(0 <= transit < 10 and observed + RUNNER_LAG_SECONDS >= start
-                        and observed < start + 1 + transit
-                        and (self.previous is None or start >= self.previous), windows.CLOCK)
+                        and observed < fly_latest(start) + transit
+                        and (self.previous is None or fly_latest(start) > self.previous), windows.CLOCK)
         self.previous = start
         self.sample = (start, sent, received)
-        self.record.update(provider_at=date.isoformat(), runner_at=observed, transit=transit)
 
     def dispatch(self, *, preview=False):
         windows.require(self.sample is not None, windows.CLOCK)
@@ -526,11 +559,11 @@ class Timing:
         tick = time.monotonic()
         windows.require(0 <= tick - sent < 10, windows.CLOCK)
         margin = self.slot["dispatch_ms"] / 1000
-        # Date represents [start,start+1). Allow the entire round trip and
+        # The reply was made between its Date and fly_latest of it. Allow the entire round trip and
         # elapsed inspection time. The runner reading is an independent point.
         windows.actual(self.slot, now)
         windows.actual(self.slot, start)
-        upper = start + 1 + (tick - sent) + margin
+        upper = fly_latest(start) + (tick - sent) + margin
         cutoff = self.slot["cutoff"]
         worst = max(upper, now + margin)
         windows.require(upper + RUNNER_LAG_SECONDS <= cutoff and now + margin + RUNNER_LAG_SECONDS < cutoff
@@ -584,7 +617,7 @@ class Timing:
             raise SystemExit("The reviewed closure budget was exceeded. Stop new actions and report the incident.")
 
 
-def named_backup(record, save, close_site, timing):
+def named_backup(record, save, close_site, timing, *, early=False):
     """DB7a. Bind one new completed full backup to this promotion by evidence."""
     cluster = bound(record).cluster
     need(STAGE == record["stage"] == "production" and cluster,
@@ -597,6 +630,8 @@ def named_backup(record, save, close_site, timing):
     busy_ids = set()
 
     def check_wait():
+        if early:
+            return need(time.monotonic() < deadline, windows.CLOCK)
         if preparing:
             need(time.monotonic() < deadline,
                  "No stable idle backup inventory within 10 minutes. Site closure not attempted.")
@@ -610,17 +645,29 @@ def named_backup(record, save, close_site, timing):
         timing.dated(instant, sent)
 
     def listing():
-        check_wait()
-        sent = time.monotonic()
-        try:
-            limit = min(deadline, sent + cutoff - timing.now(latest=True)) if preparing else timing.limit(deadline)
-            pair, = warning.bounded(["backup inventory"],
-                                    lambda _: api(url, "MPG_BACKUP_TOKEN", dated=True), limit)
-            page, instant = pair
-        except warning.Temporary:
+        tries = 0
+        while True:
             check_wait()
-            raise SystemExit(windows.CLOCK) from None
-        clock(instant, sent)
+            sent = time.monotonic()
+            try:
+                limit = min(deadline, sent + cutoff - timing.now(latest=True)) if preparing else timing.limit(deadline)
+                pair, = warning.bounded(["backup inventory"],
+                                        lambda _: api(url, "MPG_BACKUP_TOKEN", dated=True), limit)
+                page, instant = pair
+            except warning.Temporary:
+                check_wait()
+                raise SystemExit(windows.CLOCK) from None
+            try:
+                clock(instant, sent)
+                break
+            except SystemExit as doubt:
+                # A read whose Date is doubtful is read again, inside the same time limit, at most twice
+                # more. Only a read is ever repeated: the request for a backup is sent once.
+                tries += 1
+                if str(doubt) != windows.CLOCK or tries >= 3 or time.monotonic() + 1 >= limit:
+                    raise
+                record["doubtful_reads"] = record.get("doubtful_reads", 0) + 1
+                time.sleep(1)
         need(type(page) is dict and set(page) == {"data"} and type(page["data"]) is list,
              "Fly returned an incomplete backup list.")
         rows = {}
@@ -632,6 +679,8 @@ def named_backup(record, save, close_site, timing):
                  "Ambiguous backup listing. Site closure not attempted." if preparing
                  else "Ambiguous backup listing.")
             rows[row["id"]] = row
+        if early:
+            return rows, instant
         if preparing:
             active = {k for k in rows if BACKUP_STATUSES[rows[k]["status"]] == "active"}
             proved = bool(active & busy_ids) and instant.timestamp() >= cutoff
@@ -648,6 +697,15 @@ def named_backup(record, save, close_site, timing):
         else:
             check_wait()
         return rows, instant
+
+    if early:
+        # One reading before the wait for the closing time. It keeps and binds nothing: the reading at closing decides.
+        rows, _ = listing()
+        need(all(started(row) for row in rows.values() if BACKUP_STATUSES[row["status"]] != "active")
+             and any(measured(row) for row in rows.values()),
+             "Backup times or size missing or invalid. Site closure not attempted.")
+        timing.previous = timing.sample = None
+        return
 
     def unchanged(rows, instant):
         # Keep every original ID excluded, even after retention removes a row.
@@ -698,13 +756,20 @@ def named_backup(record, save, close_site, timing):
          and not any(current[k]["type"] == "full" or current[k]["status"] == "pending"
                      for k in current.keys() - before.keys()),
          "Backup history changed or another full appeared during closure. Check Fly.")
+    # The site is shut, and this list, made after it was shut, shows no new full. So a full that begins
+    # after the latest moment this list could have been made began after the site was shut. That is the
+    # proof, whoever's request began it. The request waits until that moment, and one whole second more
+    # for a start time Fly may give to the second, have certainly passed, so its own full cannot fall short.
+    shut = fly_latest(listed)
+    seen_at = time.monotonic()
     save("requesting full backup")
     deadline = time.monotonic() + 600
+    time.sleep(max(0, seen_at + 2 + FLY_DATE_BEHIND_SECONDS + RUNNER_LAG_SECONDS - time.monotonic()))
     timing.guard()
-    sent = time.monotonic()
-    _, accepted = api(url, "MPG_BACKUP_TOKEN", "POST", {"type": "full"}, (202,), dated=True)
-    clock(accepted, sent)
-    record["backup_accepted_at"] = accepted.isoformat()
+    # Sent once, never again. Its reply's Date is not read: nothing rests on it.
+    named = backup_name(api(url, "MPG_BACKUP_TOKEN", "POST", {"type": "full"}, (202,)))
+    need(named not in before, "Fly named an earlier backup in its reply.")
+    record.update(backup_requested_at=now().isoformat(), backup_after=shut.isoformat(), backup_named=named is not None)
     save("waiting for one completed full backup")
     seen = None
 
@@ -720,6 +785,7 @@ def named_backup(record, save, close_site, timing):
         key, = new
         row = rows[key]
         need(row["type"] == "full" and seen in (None, key), "The full backup identity changed after the request.")
+        need(named in (None, key), "The full backup is not the one Fly named in its reply.")
         seen = key
         if BACKUP_STATUSES[row["status"]] != "complete":
             need(BACKUP_STATUSES[row["status"]] == "active", "The full backup failed or its status is unknown.")
@@ -727,15 +793,17 @@ def named_backup(record, save, close_site, timing):
         fields = measured(row)
         need(fields is not None, "New backup's times or size missing or invalid.")
         began, end, size = fields
-        # Date has second precision. Reject even a subsecond start in the acceptance second.
-        need(accepted + timedelta(seconds=1) <= began and end < instant + timedelta(seconds=1),
+        # It began after the site was shut, and ended before the latest moment this reading could have been made.
+        need(shut < began and end < fly_latest(instant),
              "New backup's times fall outside the request.")
+        # accepted_at is the moment the backup had to begin after. The way back reads it by this name.
         return dict(id=key, label="intevia-before-" + record["run"], cluster=cluster,
-                    accepted_at=accepted.isoformat(), started_at=began.isoformat(),
+                    accepted_at=shut.isoformat(), started_at=began.isoformat(),
                     finished_at=end.isoformat(), size_bytes=size, type=row["type"], status=row["status"]), instant
 
+    latest = None
     while time.monotonic() < deadline:
-        proof, _ = observe()
+        proof, latest = observe()
         if proof:
             break
         time.sleep(min(5, max(0, deadline - time.monotonic())))
@@ -743,9 +811,21 @@ def named_backup(record, save, close_site, timing):
         raise SystemExit("No completed full backup was confirmed within the time limit.")
 
     def recheck(point):
-        current, instant = observe()
+        # Each check rests on an answer dated later than the last one accepted (direction 154), so the same
+        # answer sent again cannot pass twice. A read that is not later is asked again, a second apart, a few
+        # times inside the same time limits every read keeps. Only reads repeat: the backup was asked for once.
+        nonlocal latest
+        for _ in range(FRESH_READS):
+            current, instant = observe()
+            if instant > latest:
+                break
+            record["stale_reads"] = record.get("stale_reads", 0) + 1
+            time.sleep(1)
+        else:
+            raise SystemExit(windows.CLOCK)
         need(current == proof,
              "The verified full backup could not be confirmed again.")
+        latest = instant
         record[point] = instant.isoformat()
 
     time.sleep(min(5, max(0, deadline - time.monotonic())))
@@ -782,7 +862,11 @@ def cli(args, token, payload=None, timeout=40):
 READ_SECONDS = 150
 # The receiver ends first: 120 seconds for the login, then its check, then the migration
 # (intevia/fly_migrate.py). From empty, 165 core migrations took 418.9 seconds on test.
-FORWARD_SECONDS = 1500
+# One figure: the window check holds an approved migration window to the same limit.
+FORWARD_SECONDS = windows.FORWARD
+# What the release Machine is told: "migration", or "code" for a release approved as holding none
+# (KIND in intevia/fly_migrate.py reads the same name).
+RELEASE_KIND = "INTEVIA_RELEASE_KIND"
 
 
 def console_read(args, token, payload):
@@ -1025,6 +1109,32 @@ def issue(record, save, timing):
     return password
 
 
+# One call to Fly while closing down, from its first byte sent to its last byte read. The 15 seconds in api
+# end a silence, and an answer that kept arriving a little at a time could outlast them.
+CALL_SECONDS = 15
+
+
+def ended(seconds, call):
+    """Make one call and stop waiting for it when the whole of it has taken this long. The call is left
+    behind on its own thread, which ends with the program; its answer, if one comes, is not used."""
+    answer = queue.SimpleQueue()
+
+    def work():
+        try:
+            answer.put((True, call()))
+        except BaseException as error:
+            answer.put((False, error))
+
+    threading.Thread(target=work, daemon=True).start()
+    try:
+        done, value = answer.get(timeout=seconds)
+    except queue.Empty:
+        raise TimeoutError(f"Fly did not finish answering within {seconds} seconds.") from None
+    if done:
+        return value
+    raise value
+
+
 def retire(record, save):
     name = record["login"]
     selected = bound(record)
@@ -1091,12 +1201,27 @@ def exit_details(machine):
     return details[0], None
 
 
+# All of stopping an interrupted receiver: one look, one stop request and ten looks two seconds apart.
+STOP_SECONDS = 60
+
+
+def within(deadline, call, limit=CALL_SECONDS):
+    """Make one call to Fly that ends within the time that is left: the smaller of its own limit and what
+    remains before the deadline. With nothing left, no call is made."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("No time is left for this call to Fly.")
+    return ended(min(limit, left), call)
+
+
 def stopped_exit(ident, record, save):
-    """Stop an interrupted receiver before taking its final diagnostic."""
+    """Stop an interrupted receiver before taking its final diagnostic. Every call ends within STOP_SECONDS
+    of the start: a slow answer from Fly cannot make this last longer (direction 173)."""
     url = MACHINES + "/" + ident
+    deadline = time.monotonic() + STOP_SECONDS
 
     def inspect():
-        machine = api(url, "RELEASE_TOKEN")
+        machine = within(deadline, lambda: api(url, "RELEASE_TOKEN"))
         need(machine["id"] == ident and machine["image_ref"]["digest"] == record["digest"],
              "Release Machine changed during cleanup.")
         return machine
@@ -1106,16 +1231,19 @@ def stopped_exit(ident, record, save):
         record["stop_attempt"] = now().isoformat()
         save("stopping interrupted release Machine")
         try:
-            api(url + "/stop", "RELEASE_TOKEN", "POST", {}, (200, 202, 204))
+            within(deadline, lambda: api(url + "/stop", "RELEASE_TOKEN", "POST", {}, (200, 202, 204)))
             record["stop_acknowledged"] = True
         except Exception as error:
             # An exit can race the stop request. Require independent confirmation.
             remember(record, save, "stop request", error, note=True)
     for _ in range(10):
-        if machine["state"] == "stopped":
+        if machine["state"] == "stopped" or time.monotonic() >= deadline:
             break
-        time.sleep(2)
-        machine = inspect()
+        time.sleep(min(2, max(0, deadline - time.monotonic())))
+        try:
+            machine = inspect()
+        except TimeoutError:
+            break  # The time is spent. The stop is unconfirmed, and the next line says so.
     need(machine["state"] == "stopped", "URGENT. Release Machine stop unconfirmed.")
     record["stopped_at"] = now().isoformat()
     info, reason = exit_details(machine)
@@ -1139,7 +1267,7 @@ def hold(record, save, reason):
 
 def remove(record, save):
     name = record["machine_name"]
-    matches = [m for m in machines() if m["name"] == name]
+    matches = [m for m in ended(CALL_SECONDS, machines) if m["name"] == name]
     need(len(matches) <= 1, "Ambiguous release Machine.")
     if matches:
         ident = matches[0]["id"]
@@ -1165,9 +1293,10 @@ def remove(record, save):
                     hold(record, save, "missing diagnostic after independent exit")
                 record["migration_cause"] = "no failure line: timeout or interruption"
                 save("no failure line: timeout or interruption")
-        api(MACHINES + "/" + ident + "?force=true", "RELEASE_TOKEN", "DELETE", statuses=(200, 202, 204))
+        ended(CALL_SECONDS, lambda: api(MACHINES + "/" + ident + "?force=true", "RELEASE_TOKEN", "DELETE",
+                                        statuses=(200, 202, 204)))
     for _ in range(10):
-        if not machines():
+        if not ended(CALL_SECONDS, machines):
             record["machine_removed"] = now().isoformat()
             save("release app empty")
             return
@@ -1350,6 +1479,64 @@ def cleanup_actions(record, save):
         report(record)
 
 
+# All of starting the release Machine: every start request, every look at its state and every pause between.
+START_SECONDS = 90
+
+
+def phase_end(timing, seconds):
+    """When a wait must end, on the runner's steady clock: this many seconds from now, and on Production no
+    later than the end of the phase under way. Test has no closure clock and keeps the seconds alone."""
+    normal = time.monotonic() + seconds
+    return timing.limit(normal) if timing else normal
+
+
+def create_receiver(record, name, config, until):
+    """Ask Fly for the release Machine once, and stop waiting when the time is spent.
+
+    A creation that ran out of time may still have made a Machine, and its id was never read. Its name was
+    saved in the record before the request, so closing down finds it by that name and removes it (remove),
+    and the next release refuses to begin while any Machine is left in the release app."""
+    try:
+        return within(until, lambda: api(MACHINES, "RELEASE_TOKEN", "POST",
+                                         dict(name=name, region="lhr", config=config, skip_launch=True),
+                                         (200, 201)))
+    except TimeoutError:
+        record["creation_unconfirmed"] = name
+        raise SystemExit("Fly did not answer the request for the release Machine in time. One may exist under "
+                         f"the name {name}. Closing down looks for it by that name and removes it.") from None
+
+
+def start_receiver(url, ident, record, save, until):
+    """Start the release Machine, with one end for the whole of it.
+
+    Fly can refuse a start while the new Machine is still being prepared, so a refusal is tried again and
+    its status code recorded. A start that was sent and not answered in time may have worked: before a start
+    is sent again the Machine's state is read, and one that has started is not started twice."""
+    sent = False
+    while True:
+        try:
+            if sent:
+                machine = within(until, lambda: api(url, "RELEASE_TOKEN"), CALL_SECONDS)
+                need(machine.get("id") == ident, "Release Machine changed.")
+                if machine["state"] in ("starting", "started"):
+                    return
+                need(machine["state"] == "created", "The release Machine left its first state without a "
+                                                    "confirmed start. It was not started again.")
+            sent = True
+            within(until, lambda: api(url + "/start", "RELEASE_TOKEN", "POST", {}, (200, 202)), CALL_SECONDS)
+            return
+        except HTTPError as error:
+            record.setdefault("start_refusals", []).append(error.code)
+            save("starting isolated receiver")
+            need(error.code not in (401, 403, 404) and time.monotonic() < until,
+                 f"Release receiver refused to start (HTTP {error.code}).")
+        except TimeoutError:
+            record.setdefault("start_refusals", []).append("no answer in time")
+            save("starting isolated receiver")
+            need(time.monotonic() < until, "Release receiver did not start in time.")
+        time.sleep(min(3, max(0, until - time.monotonic())))
+
+
 def migrate(record, save, recheck, timing):
     need(not machines(), "Inspect the prior release Machine first.")
     stage = record["stage"]
@@ -1360,6 +1547,8 @@ def migrate(record, save, recheck, timing):
             timing.enter("login")
             recheck("before_login")
             timing.guard()
+        # Only an approved Production window can say "without a migration". Every other release migrates.
+        kind = record["slot"]["kind"] if stage == "production" else "migration"
         password = issue(record, save, timing)
         if timing:
             timing.guard()
@@ -1367,14 +1556,13 @@ def migrate(record, save, recheck, timing):
         config = dict(image=IMAGE + "@" + record["digest"], processes=[proc], restart={"policy": "no"},
                       guest={"cpu_kind": "shared", "cpus": 1, "memory_mb": 1024},
                       env={**selected.connection, db.APPROVAL: selected.binding,
-                           "INTEVIA_POSTGRES_USER": record["login"]})
+                           "INTEVIA_POSTGRES_USER": record["login"], RELEASE_KIND: kind})
         name = "migration-" + record["run"]
         record["machine_name"] = name
         save("preparing release Machine")
         if timing:
             timing.guard()
-        m = api(MACHINES, "RELEASE_TOKEN", "POST",
-                dict(name=name, region="lhr", config=config, skip_launch=True), (200, 201))
+        m = create_receiver(record, name, config, phase_end(timing, CALL_SECONDS))
         ident = m["id"]
         need(re.fullmatch("[a-f0-9]+", ident) and m["name"] == name and m["region"] == "lhr"
              and m["state"] == "created" and not m["config"].get("services")
@@ -1384,24 +1572,17 @@ def migrate(record, save, recheck, timing):
         save("starting isolated receiver")
         if timing:
             timing.guard()
-        # Fly can refuse a start while the new Machine is still being
-        # prepared. Retry for a bounded time and record status codes only.
-        start_until = time.monotonic() + 90
-        while True:
-            try:
-                api(url + "/start", "RELEASE_TOKEN", "POST", {}, (200, 202))
-                break
-            except HTTPError as error:
-                record.setdefault("start_refusals", []).append(error.code)
-                save("starting isolated receiver")
-                need(error.code not in (401, 403, 404) and time.monotonic() < start_until,
-                     f"Release receiver refused to start (HTTP {error.code}).")
-                time.sleep(3)
+        start_receiver(url, ident, record, save, phase_end(timing, START_SECONDS))
+        started_until = phase_end(timing, 60)
+        machine = {"state": None, "image_ref": {"digest": None}}
         for _ in range(45):
-            machine = api(url, "RELEASE_TOKEN")
+            try:
+                machine = within(started_until, lambda: api(url, "RELEASE_TOKEN"))
+            except TimeoutError:
+                break  # The wait is over. The check below refuses a receiver that has not started.
             if machine["state"] == "started":
                 break
-            time.sleep(1)
+            time.sleep(min(1, max(0, started_until - time.monotonic())))
         need(machine["state"] == "started" and machine["image_ref"]["digest"] == record["digest"],
              "Release receiver unavailable.")
         need(machine.get("id") == ident and machine.get("region") == "lhr",
@@ -1425,12 +1606,16 @@ def migrate(record, save, recheck, timing):
             "RELEASE_TOKEN", json.dumps(password).encode() + b"\n")
         del password
         save("forward migration started")
-        deadline = time.monotonic() + FORWARD_SECONDS
+        deadline = time.monotonic() + (windows.CODE_FORWARD if kind == "code" else FORWARD_SECONDS)
         while time.monotonic() < deadline:
             if timing:
                 # On Production the closure's own clock ends the wait, never the longer limit.
                 timing.guard()
-            machine = api(url, "RELEASE_TOKEN")
+            try:
+                # A status read ends within what is left of the wait, so a slow answer cannot lengthen it.
+                machine = within(deadline, lambda: api(url, "RELEASE_TOKEN"))
+            except TimeoutError:
+                continue  # Time remaining is read again above; when none is left the wait ends as timed out.
             need(machine["id"] == ident and machine["image_ref"]["digest"] == record["digest"],
                  "Release Machine changed.")
             if machine["state"] == "stopped":
@@ -1445,7 +1630,7 @@ def migrate(record, save, recheck, timing):
                 record["migration_exit"] = code
                 break
             need(machine["state"] in ("created", "starting", "started", "stopping"), "Unexpected Machine state.")
-            time.sleep(3)
+            time.sleep(min(3, max(0, deadline - time.monotonic())))
         else:
             raise SystemExit("Forward migration timed out.")
         if timing:
@@ -1537,6 +1722,19 @@ def deploy(record, save, config, digest, mode, operator):
     save("verified " + mode)
     record[mode + "_verification_ms"] = int((time.monotonic() - started) * 1000)
     return head
+
+
+CODE_ONLY = ("This release holds a migration, and the approved window is for a release without one. "
+             "Nothing was sent and the site remains open. Approve a migration window and start again.")
+
+
+def code_only_holds_no_migration(record, prior_head):
+    """Before anything closes or is sent: under a code-only window, the schema this image was tested to
+    must be the schema Production already has. A difference is a migration, which needs its own window.
+    Each side is what its website reports (schema_evidence in intevia/fly_process.py): the newest core
+    migration and a fingerprint of the newest migration of every app. So a migration in any app differs.
+    An image from before the fingerprint reports core alone, and differs too: it needs a migration window."""
+    need(record["slot"]["kind"] != "code" or prior_head == record["tested_schema"], CODE_ONLY)
 
 
 def plan(record, production, test):
@@ -1746,6 +1944,8 @@ def release(production, *, rehearsal=False):
                      "Database predecessor changed before capture. Site remains open.")
                 note = read_site(app, prior_generation[0], selected)
                 record["predecessor"] = dict(note, digest=prior_digest, schema_head=prior_head)
+                if production:
+                    code_only_holds_no_migration(record, prior_head)
                 print(f"Predecessor image={prior_digest} head={prior_head} database={selected.binding} "
                       f"migrations={note['count']} sha256={note['sha256']}", flush=True)
             save(record["phase"])
@@ -1787,6 +1987,9 @@ def release(production, *, rehearsal=False):
                 need(time.monotonic() >= operator.earliest, "The full 15-minute warning was not proved.")
 
             operator.authorise = authorise
+            if production:
+                # A fault in the backup list stops the release now, not after the wait.
+                named_backup(record, save, None, timing, early=True)
             save("waiting for the announced closure")
             warning.wait(operator, clock.now)
 

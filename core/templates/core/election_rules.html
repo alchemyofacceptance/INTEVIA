@@ -1,0 +1,37 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{% if checking %}Check the election rules{% else %}Election rules for your Board's offices{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+{% if checking %}{% record_breadcrumb "Check the election rules" organisation.short_label home "Your Board's offices" offices_url %}
+<h1 class="record-heading page-title">Check the election rules</h1>
+<aside class="notice form-width"><h2>Compare each sentence with your constitution</h2><p>These are your answers, in INTEVIA's words. Each clause's own words are beside them.</p><p>It comes into force only if the Board adopts it. One vote covers every office named here.</p></aside>
+{% include "core/election_clauses.html" %}
+<article class="card form-width office-provision"><p class="eyebrow">{% for office in covered %}{{ office.label }}{% if not forloop.last %} · {% endif %}{% endfor %}</p><h2>{{ title }}</h2>
+{% for line in lines %}<p>{{ line }}</p>{% endfor %}
+<details><summary>Show recorded wording</summary><p>{{ recorded }}</p></details></article>
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
+{% if no_vote %}{% include "core/components/notice.html" with kind="info" form_width=True message=no_vote only %}{% endif %}
+<form class="field-stack edu-stack" method="post" action="{{ action }}">{% csrf_token %}
+{% for field in form %}{{ field.as_hidden }}{% endfor %}<input type="hidden" name="key" value="{{ key }}">{% if shown %}<input type="hidden" name="shown" value="{{ shown }}">{% endif %}
+<div class="button-row">{% if can_send %}<button class="button primary" name="do" value="vote">{% if differs %}This is what we want the Board to vote on{% else %}Put them to the Board's vote{% endif %}</button>{% endif %}<button class="button secondary" name="do" value="edit">{% if differs %}Change it{% else %}Edit{% endif %}</button>
+<a class="button secondary" href="{{ offices_url }}">Cancel</a></div></form>
+{% else %}{% record_breadcrumb "Election rules for your Board's offices" organisation.short_label home "Your Board's offices" offices_url %}
+<h1 class="record-heading page-title">Election rules for your Board's offices</h1>
+{% if not waiting %}
+{% include "core/components/notice.html" with kind="info" form_width=True message="No office is waiting for an election rule." only %}
+<p class="link-row"><a class="button secondary" href="{{ offices_url }}">Back to your Board's offices</a></p>
+{% else %}
+<aside class="notice form-width"><h2>Copy in what your constitution already says</h2><p>You are not writing a new rule here.</p><p>Answer once, from your own constitution.</p><p>The Board then adopts the rules for all of these offices by one vote.</p></aside>
+<form class="field-stack edu-stack" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+{% for field in form.usual %}<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
+  {% if field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}
+  {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+  {{ field.errors }}
+</div>{% endfor %}
+{% include "core/election_counting.html" %}
+{% for found in corrected_offices %}<p class="meta">{{ found.label }}, clause {{ found.clause }}: <a href="{{ found.url }}">{{ found.line }}</a>. Check your answers against the right words.</p>{% endfor %}
+<p class="help">If one office has a different rule, untick it here and state its rule on its own.</p>
+<div class="button-row"><button class="button primary" name="do" value="check">Check the rules</button>
+<a class="button secondary" href="{{ offices_url }}">Cancel</a></div></form>
+{% endif %}{% endif %}
+{% endblock %}

@@ -9,7 +9,7 @@
 <div class="page-frame">
 <div class="page-column">
 {% block organisation_navigation %}{% if organisation_chips %}{% include "core/components/organisation_chips.html" %}{% endif %}{% endblock %}
-<main id="main-content" tabindex="-1">{% if messages %}{% for message in messages %}{% include 'core/components/notice.html' with kind='info' message=message only %}{% endfor %}{% endif %}{% if accounts.remind %}
+<main id="main-content" tabindex="-1">{% if messages %}{% for message in messages %}{% include 'core/components/notice.html' with kind=message.level_tag|default:'info' message=message only %}{% endfor %}{% endif %}{% if accounts.remind %}
   {% url "account-check" as check_address %}
   {% include "core/components/notice.html" with kind="info" message="Confirm your email address to start an organisation or recover a password." next_url=check_address next_label="Check your email" only %}
 {% endif %}{% block content %}{% endblock %}</main>

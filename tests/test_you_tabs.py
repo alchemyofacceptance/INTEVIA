@@ -16,7 +16,7 @@ class YouTabTests(SimpleTestCase):
         destinations = [
             ("Your activity", ["event-list"]),
             ("Reading and notes", ["my_reading_list", "my_study_notes"]),
-            ("Courses", ["education_home"]),
+            ("My Courses", ["education_home"]),
         ]
         for index, address in enumerate(urls):
             with self.subTest(address=address):
