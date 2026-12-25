@@ -1,6 +1,9 @@
 """Prove run identity, conversion and admission with synthetic box evidence."""
 import hashlib
 import json
+import re
+import subprocess
+import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
@@ -202,3 +205,127 @@ class RunChecks(unittest.TestCase):
         result = calculate(json.dumps(_policy()), json.dumps(_seed(1000)), [A, B],
                            {"test_alpha": 1}, 1, measured_us=times)
         self.assertEqual(result["charges"][B]["charge_ms"], 200, "Incorrect calibrated charge")
+
+
+PINS = dict(run.PRICE_ONLY)
+MAIN = "1" * 40
+MAIN_TREE = "2" * 40
+CANDIDATE = "c" * 40
+
+
+class PriceOnlyChecks(unittest.TestCase):
+    """Landing A's one case: timings measured on main's tree price its direct child, and nothing else."""
+
+    def setUp(self):
+        self.raw = json.dumps({"tests." + k: v for k, v in _controls().items()}).encode()
+        self.summary = self._summary(self.raw)
+        self.facts = {"head_tree": CANDIDATE, "parents": [MAIN], "parent_tree": MAIN_TREE,
+                      "changed": ["verification/ci_scope.json", "verification/ci_scope.py"]}
+        pins = dict(parent=MAIN, tree=MAIN_TREE, summary_sha256=_digest(self.summary),
+                    timings_sha256=_digest(self.raw))
+        patcher = patch.dict(run.PRICE_ONLY, pins)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _summary(self, raw, tree=MAIN_TREE):
+        count = len(json.loads(raw))
+        return json.dumps({**SUMMARY, "candidate_tree": tree, "timings_sha256": _digest(raw),
+                           "tests": {"ran": count, "listed": count}}).encode()
+
+    def _measure(self, *, summary=None, raw=None, tree=CANDIDATE, digests=None, facts=None):
+        summary = self.summary if summary is None else summary
+        raw = self.raw if raw is None else raw
+        timing_hash, summary_hash = digests or (_digest(raw), _digest(summary))
+        with patch.object(Path, "read_bytes", side_effect=[summary, raw]), \
+                patch.object(run, "_facts", return_value=self.facts if facts is None else facts), \
+                patch("builtins.print"):
+            return run.measured([tree, "out", timing_hash, "summary", summary_hash], set(_controls()), REFS)
+
+    def test_accepted(self):
+        """Main's own timings price the one direct child that changes only the named files."""
+        times, zeros = self._measure()
+        self.assertEqual((sorted(times), zeros), (sorted(_controls()), 0), "The approved evidence was not read")
+
+    def test_ordinary_evidence_never_reads_git(self):
+        """Evidence for the candidate's own tree follows the ordinary rule and needs no exception."""
+        own = self._summary(self.raw, CANDIDATE)
+        with patch.object(Path, "read_bytes", side_effect=[own, self.raw]), \
+                patch.object(run, "_facts", side_effect=AssertionError("Git was consulted")):
+            times, _ = run.measured([CANDIDATE, "out", _digest(self.raw), "summary", _digest(own)],
+                                    set(_controls()), REFS)
+        self.assertEqual(sorted(times), sorted(_controls()))
+
+    def test_another_parent(self):
+        """A later main, a merge or an orphan commit is refused: the allowance ended when main moved."""
+        for parents in ([CANDIDATE], [MAIN, CANDIDATE], []):
+            with self.subTest(parents=parents), self.assertRaisesRegex(BudgetError, "only parent must be main"):
+                self._measure(facts={**self.facts, "parents": parents})
+
+    def test_another_tree(self):
+        """Evidence from any other tree, a main with another tree, or a different checkout is refused."""
+        with self.subTest("evidence"), self.assertRaisesRegex(BudgetError, "different candidate"):
+            self._measure(summary=self._summary(self.raw, "b" * 40))
+        with self.subTest("main"), self.assertRaisesRegex(BudgetError, "that main has another tree"):
+            self._measure(facts={**self.facts, "parent_tree": "b" * 40})
+        with self.subTest("checkout"), self.assertRaisesRegex(BudgetError, "not the candidate tree"):
+            self._measure(facts={**self.facts, "head_tree": "b" * 40})
+
+    def test_one_changed_byte(self):
+        """One changed byte in either evidence file is refused, whichever digest the operator then supplies."""
+        approved = (_digest(self.raw), _digest(self.summary))
+        summary = self.summary.replace(b"PASS", b"PASS ")
+        raw = self.raw.replace(b"1.217", b"1.218", 1)
+        self.assertNotEqual((summary, raw), (self.summary, self.raw))
+        cases = (("summary", dict(summary=summary)), ("timings", dict(raw=raw, summary=self._summary(raw))),
+                 ("timings alone", dict(raw=raw)))
+        for label, files in cases:
+            with self.subTest(label, digests="true"), self.assertRaisesRegex(
+                    BudgetError, "two approved evidence files|bind these timings"):
+                self._measure(**files)
+            with self.subTest(label, digests="approved"), self.assertRaisesRegex(BudgetError, "digest mismatch"):
+                self._measure(**files, digests=approved)
+
+    def test_one_more_changed_file(self):
+        """Any path beyond the named files is refused and named, the timing inventory included."""
+        for path in ("core/models.py", "tests/test_added.py", "verification/ci_timings.json",
+                     ".github/workflows/s015-verification.yml"):
+            with self.subTest(path=path), self.assertRaisesRegex(BudgetError, "also changes " + re.escape(path)):
+                self._measure(facts={**self.facts, "changed": self.facts["changed"] + [path]})
+
+    def test_named_files(self):
+        """The allowance names the approved main, its tree, the two evidence files and the five files of landing A."""
+        self.assertEqual(PINS, {
+            "parent": "737e4f43cdbfb3de8c5937b752b314a4fec55af9",
+            "tree": "9c2e15d2e64cd1235eee90e9b80e35639c8c5dca",
+            "summary_sha256": "36bb279978b3d5ce25f358c2220338496c9ac43ac0c9861b6c89f2d3a5976144",
+            "timings_sha256": "7d035e843c20a431807a5edcd4b87733c35967dbc951e734db59d35a365ab86a",
+            "paths": ("tests/test_ci_scope.py", "verification/ci_budget_run.py",
+                      "verification/ci_budget_run_checks.py", "verification/ci_scope.json",
+                      "verification/ci_scope.py")})
+
+    def test_git_facts(self):
+        """The facts come from Git itself: tree, sole parent and every changed path of the commit priced."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-C", folder, "-c", "user.name=check", "-c", "user.email=check@example.invalid",
+                     "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args], check=True,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode().strip()
+
+            git("init", "-q")
+            (root / "kept.txt").write_bytes(b"one\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "main")
+            main = git("rev-parse", "HEAD")
+            (root / "sub").mkdir()
+            (root / "sub" / "new file.txt").write_bytes(b"two\n")
+            (root / "kept.txt").write_bytes(b"three\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "candidate")
+            with patch.object(run, "ROOT", root), patch.dict(run.PRICE_ONLY, parent=main):
+                facts = run._facts()
+            self.assertEqual(facts, {"head_tree": git("rev-parse", "HEAD^{tree}"), "parents": [main],
+                                     "parent_tree": git("rev-parse", main + "^{tree}"),
+                                     "changed": ["kept.txt", "sub/new file.txt"]})
