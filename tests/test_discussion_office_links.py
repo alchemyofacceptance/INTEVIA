@@ -213,6 +213,8 @@ class DiscussionOfficeStartTests(TransactionTestCase):
         founder, moderator, author = people
         office = record_office(owner, founder, office_basis(owner, founder))
         version = models.OrganismRoleDefinition.objects.get(role_uuid=office).definition_version
+        # The person seated acts for the Board once they are its Chair, not before (ruling XC3).
+        cq_authority_support.appoint_board_chairs(owner, founder, moderator)
         election_support.enable_voting(scope)
         circle_commands.activate(**scope, circle_uuid=circle.circle_uuid, request_uuid=uuid4())
         cq_authority_support.appoint_board_coordinator(owner, circle, founder, moderator)

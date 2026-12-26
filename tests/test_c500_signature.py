@@ -53,6 +53,8 @@ class SignatureTests(TransactionTestCase):
         version, binding, _ = a1_adopt_policy(
             owner, founder, "repairs-" + uuid4().hex, "[#approval] The Board approves repairs."
         )
+        # The person seated acts for the Board once they are its Chair, not before (ruling XC3).
+        seats.appoint_board_chairs(owner, founder, coordinator)
         activate_trustees(scope, board)
         seats.appoint_board_coordinator(owner, board, founder, coordinator)
         _, _, ordinary = topic_at(owner, board, coordinator, kind="SUGGESTION")

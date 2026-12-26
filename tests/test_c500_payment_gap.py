@@ -33,6 +33,8 @@ class PaymentGapTests(TransactionTestCase):
         self.office = record_office(self.owner, self.founder, definition)
         self.secretary = record_office(self.owner, self.founder, replace(definition, code="SECRETARY"))
         self.trustee, self.circle = trustee, board
+        # The Chair is the Board's Coordinator (XC3). Without a Chair the founder would stand in, and this trustee's seat would not act.
+        seats.appoint_board_chairs(self.owner, self.founder, trustee)
         activate_trustees(scope, board)
         seats.appoint_board_coordinator(self.owner, board, self.founder, trustee)
         self.scope = dict(scope, circle_uuid=board.circle_uuid, credential=trustee.credential)

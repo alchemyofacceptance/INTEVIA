@@ -465,6 +465,9 @@ def discussion_result(request, org, circle, thread, result):
             voted["policy_title"], body = law_heading(policy)
             voted["parts"] = law_display_parts(request.user, org, body)
         context["voted_instrument"] = voted
+    if (record.get("count") or {}).get("kind") == "NOT_QUALIFIED_TIE":
+        from core.discussion_vote import casting_note
+        context["casting_note"] = casting_note(org)
     if context.get("topic_url") and (record.get("count") or {}).get("kind") in ("QUALIFIED", "NOT_QUALIFIED_VOTE", "NOT_QUALIFIED_TIE"):
         from core.policy_suggestions import entry_url
         context["suggest_url"] = entry_url(request.user, org, circle=circle, thread=thread, result=result)

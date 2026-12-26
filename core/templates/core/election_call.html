@@ -6,7 +6,7 @@
 <h1 class="record-heading page-title">Call an election</h1>
 <p class="lede">{{ office.label }} · {{ office.organisation_full_name }}</p>
 {% if refused %}
-  <div class="notice refusal" role="alert"><p><strong>This election cannot be called yet.</strong> {{ refused }}</p></div>
+  {% include 'core/components/notice.html' with kind='refusal' title='This election cannot be called yet' message=refused only %}
   <p class="discussion-actions link-row">{% include "core/components/button.html" with href=office_url variant="secondary" label="Back to the office" only %}</p>
 {% else %}
 <article class="card" aria-labelledby="rule-heading"><h2 id="rule-heading">What your constitution says</h2>

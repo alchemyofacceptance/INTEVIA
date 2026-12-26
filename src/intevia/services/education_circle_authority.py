@@ -63,9 +63,30 @@ def people(alias, lo, circle, at, actor=None):
         return row[0] if row else None
 
 
+def coordinated(alias, circle, at):
+    """Whether this Circle counts as having a Coordinator, which its work on Courses needs. For any Circle: somebody
+    is seated as its Coordinator. For a Board with nobody seated: somebody may act for it, its Chair or a stand-in
+    (ruling XC3). Where somebody is seated on a Board, it does not ask whether anybody can act. It names nobody and
+    gives nobody an office."""
+    # A Board's Chair, or an Organisation Coordinator standing in, is its Coordinator with nobody seated (ruling XC3).
+    if coordinator_memberships(alias, circle, at, at):
+        return True
+    if circle.kind != "GOVERNANCE":
+        return False
+    with connections[alias].cursor() as cursor:
+        cursor.execute("""SELECT EXISTS (SELECT FROM public.core_circleparticipation p
+                JOIN public.core_organismmembership m ON m.id=p.membership_id
+                WHERE p.circle_id=%s
+                  AND public.disc_office(m.living_organism_id,p.circle_id,m.identity_id,%s) IS NOT NULL)""",
+                       [circle.pk, at])
+        return cursor.fetchone()[0]
+
+
 def operating(alias, lo, circle, at):
+    """Refuses with CourseRefused unless the Circle belongs to this organisation, is active and counts as having a
+    Coordinator (``coordinated``)."""
     require(circle.parent_organism_id == lo.pk and active(alias, "core_circle", circle, at))
-    require(coordinator_memberships(alias, circle, at, at))
+    require(coordinated(alias, circle, at))
 
 
 def participation(alias, lo, actor, circle, at):

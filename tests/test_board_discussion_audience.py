@@ -87,7 +87,7 @@ class BoardDiscussionAudienceTests(TransactionTestCase):
 
     def test_unseated_member_reads_but_has_no_posting_source(self):
         """Remy and a trustee see the Board; only the trustee has a posting source."""
-        owner, board, founder, coordinator, trustee = seated_board()
+        owner, board, founder, coordinator, trustee = seated_board(chair_indices=(1,))
         remy = add_member(owner)
         self.assertFalse(CircleParticipation.objects.filter(circle=board, membership__identity=remy).exists(),
                          "The reader must belong to the organisation without ever holding this Board place.")
@@ -106,7 +106,8 @@ class BoardDiscussionAudienceTests(TransactionTestCase):
                 self.assertEqual(post_source(remy, site, op), (True, None), "Reading does not give Remy a Board posting source.")
 
     def test_restricted_and_suspended_members_read_without_a_source(self):
-        owner, board, founder, _, _ = seated_board()
+        """TAR-1: a restricted or suspended member can read what the Board opens to members and cannot post there."""
+        owner, board, founder, _, _ = seated_board(chair_indices=(1,))
         site = topic_at(owner, board, founder)
         for state in (OrganismMembership.State.RESTRICTED, OrganismMembership.State.SUSPENDED):
             with self.subTest(state=state):
@@ -119,7 +120,9 @@ class BoardDiscussionAudienceTests(TransactionTestCase):
                     self.assertEqual(post_source(reader, site, op), (True, None), "A limited member has no Board posting source.")
 
     def test_board_welcome_read_needs_both_switch_and_local_opening(self):
-        owner, board, founder, coordinator, _ = seated_board()
+        """TAR-1: a member on probation reads the Board's welcome category only while the organisation allows it and
+        the Board has opened it."""
+        owner, board, founder, coordinator, _ = seated_board(chair_indices=(1,))
         reader = add_member(owner)
         fixture_membership_state(owner, founder, reader, OrganismMembership.State.PROBATIONARY)
         lo = {"credential": founder.credential, "organism_uuid": owner.organism_id}
@@ -133,7 +136,7 @@ class BoardDiscussionAudienceTests(TransactionTestCase):
 
     def test_probationary_welcome_read_has_no_board_posting_source(self):
         """PLACE. The old category gate admits the reader, so only the Board place gate refuses."""
-        owner, board, founder, coordinator, _ = seated_board()
+        owner, board, founder, coordinator, _ = seated_board(chair_indices=(1,))
         reader = add_member(owner)
         fixture_membership_state(owner, founder, reader, OrganismMembership.State.PROBATIONARY)
         discussion.set_probation_access(credential=founder.credential, organism_uuid=owner.organism_id,
@@ -178,7 +181,9 @@ class BoardDiscussionAudienceTests(TransactionTestCase):
                              "The ordinary Circle's existing Welcome posting permission must survive.")
 
     def test_foreign_ended_proposed_and_inactive_are_denied(self):
-        owner, board, founder, _, _ = seated_board()
+        """TAR-1: somebody from another organisation, a former member, an applicant and a member whose account is
+        closed read nothing of the Board's discussion."""
+        owner, board, founder, _, _ = seated_board(chair_indices=(1,))
         foreign, other_founder = ordinary_birth()
         self.assert_levels(owner, board, other_founder, member=False, welcome=False)
         self.assert_levels(foreign, board, other_founder, member=False, welcome=False)
@@ -236,7 +241,9 @@ class BoardDiscussionAudienceTests(TransactionTestCase):
                          (True, False), "The old cut keeps the place and the current cut sees its recorded end.")
 
     def test_reading_does_not_enrol_remy_or_authorise_a_ballot_answer(self):
-        owner, board, founder, _, _ = seated_board()
+        """TAR-1: a member who may read the Board's discussion is not among its voters, and the database refuses their
+        answer to its ballot."""
+        owner, board, founder, _, _ = seated_board(chair_indices=(1,))
         remy = add_member(owner)
         board_uuid, _, topic = topic_at(owner, board, founder, kind="SUGGESTION")
         member_scope = scope(owner, founder, board) | {"thread_uuid": topic["thread"]}
@@ -292,6 +299,12 @@ class BoardDiscussionAudienceTests(TransactionTestCase):
                            [AUDIENCE, AUDIENCE.replace("public.", "pg_temp.", 1)])
             installed, reference, temporary_schema = cursor.fetchone()
             expected = reference.replace("FUNCTION pg_temp.disc_audience(", original, 1)
+            # Migration 0254 changed one line, and narrows it: an Organisation Coordinator who stands in as the
+            # Board's Coordinator and has no place on the Board reads no category kept for Coordinators.
+            changed = import_module("core.migrations.0254_any_trustee_opens_an_election").RULES[1]
+            self.assertEqual(expected.count(changed[2]), 1, "Locate the one line migration 0254 changed.")
+            expected = expected.replace(changed[2], changed[3])
             self.assertEqual(installed, expected,
-                             "The complete installed disc_audience definition must equal its 0118 definition with 0246's one edit.")
+                             "The complete installed disc_audience definition must equal its 0118 definition, with 0246's one edit "
+                             "and 0254's one line.")
             transaction.set_rollback(True)

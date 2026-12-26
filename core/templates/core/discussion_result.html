@@ -23,6 +23,7 @@
   {% if election_result.office_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=election_result.office_url variant="secondary" label="View the office record" only %}</p>{% endif %}
   {% if tests %}<h3 id="result-tests-heading">How this result was reached</h3>
   {% include "core/components/vote_tests.html" with tests=tests heading="result-tests-heading" only %}{% endif %}
+  {% if casting_note %}{% include "core/components/notice.html" with kind="warning" message=casting_note only %}{% endif %}
   {% if ring %}{% include "core/components/vote_ring.html" with ring=ring only %}{% endif %}
   {% if own_answer_card %}<div class="notice {{ own_answer_card.kind }}" id="own-answer" role="status"><p>{{ own_answer_card.text }}</p></div>{% endif %}
 </article>

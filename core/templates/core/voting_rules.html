@@ -24,6 +24,15 @@
   {% if board_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=board_url label="Go to your Board" variant='secondary' only %}</p>{% endif %}
 </aside>
 {% endif %}
+{% if ask_rounding %}
+<section id="rounding" aria-labelledby="rounding-heading">
+{% if may_round %}<form method="post" action="{{ rounding_url }}" class="card field-stack">{% csrf_token %}
+  <h2 id="rounding-heading">Your constitution does not say how to round a share</h2>
+  {% include 'core/voting_rules_choose.html' with voting=rounding only %}
+  {% include 'core/components/button.html' with type='submit' label='Record the rounding' only %}
+</form>{% else %}{% include 'core/components/notice.html' with kind='warning' title='Your constitution does not say how to round a share' lines=ask_coordinator only %}{% endif %}
+</section>
+{% endif %}
 {% for body in bodies %}
 <section class="card field-stack">
   <h2>{{ body.heading }}</h2>
@@ -38,7 +47,7 @@
 {% for card in meetings %}<section class="card field-stack">
 {% include 'core/voting_rules_meeting.html' with heading=card.heading lines=card.lines no_meeting_vote=no_meeting_vote only %}
 </section>{% endfor %}
-{% if chose %}<section aria-labelledby="founder-chose"><h2 class="record-heading" id="founder-chose">What the founder said at Birthing</h2>
+{% if chose %}<section aria-labelledby="founder-chose"><h2 class="record-heading" id="founder-chose">What has been said about a clause</h2>
 {% for line in chose %}<p>{{ line }}</p>{% endfor %}</section>{% endif %}
 {% if check_url %}{% include 'core/components/notice.html' with kind='warning' message="Voting is not switched on. INTEVIA follows a rule only after you say it is right." next_url=check_url next_label="Check how your organisation votes" only %}{% endif %}
 {% if by_hand_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=by_hand_url label="Record the rules by hand" variant='secondary' only %}</p>

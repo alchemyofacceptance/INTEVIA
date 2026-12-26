@@ -1201,6 +1201,8 @@ class OfficeRecordTests(TransactionTestCase):
         first, binding, receipt = a1_adopt_policy(owner, founder, resource, DUTIES_TEXT)
         self.assertEqual(receipt.status, "ADOPT", "The office fixture needs a recorded initial duties Policy.")
         office = record_office(owner, founder, a1_definition(resource, first.version_number))
+        # The person seated acts for the Board once they are its Chair, not before (ruling XC3).
+        boards.appoint_board_chairs(owner, founder, officer)
         cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False},
                            request_uuid=uuid4())
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())

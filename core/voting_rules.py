@@ -8,6 +8,7 @@ says each in plain words. It records nothing itself: cq.change_settings does, by
 import json
 import re
 from hashlib import sha256
+from math import gcd
 
 from core import models, one_press
 from core.founding import answers, constitution_import, constitution_words
@@ -29,9 +30,14 @@ GAP_PART = ("It says whichever is greater, and INTEVIA could read only one of th
 # A number or a share, whichever is greater (direction 172). Main holds the share as its own provision of the
 # same clause (migration 0219), and never chooses how it is rounded.
 ASK_ROUNDING = ("Your constitution does not say how the share is rounded to a whole person. INTEVIA does not choose "
-                "for you. Say how it is rounded, below, and INTEVIA will count by it.")
+                "for you. Say how it is rounded, and INTEVIA will count by it.")
 ASK_ROUNDING_HALF = ("“Nearest” can fall exactly between two whole people with this share. INTEVIA does not choose "
-                     "which way a half goes. Say whether it is rounded up or down, below.")
+                     "which way a half goes. Say whether it is rounded up or down.")
+# Why "nearest" is not offered (finding 75). Main holds a percentage out of 100, and takes "nearest" for no even number.
+NO_NEAREST_HALF = "“Nearest” is not offered, because this share can fall on exactly half a person."
+NO_NEAREST_PERCENT = "“Nearest” is not offered, because INTEVIA cannot count by it for this percentage."
+ASK_ROUNDING_PERCENT = ("INTEVIA cannot count “nearest” for this percentage, and does not choose for you. "
+                        "Say whether it is rounded up or down.")
 SHARE_KEYS = ("quorum_share_numerator", "quorum_share_denominator", "quorum_share_rounding")
 ROUNDINGS = {"UP": "rounded up", "DOWN": "rounded down", "NEAREST": "to the nearest whole person"}
 SHARE_WORDS = {(1, 3): "one third", (1, 2): "one half", (1, 4): "one quarter", (1, 5): "one fifth", (2, 3): "two thirds",
@@ -252,10 +258,11 @@ def _greater(count, part, said, rounding):
     """A number or a share, whichever is greater: main's number, with the share and how it is rounded beside it."""
     # The clause's own word is followed. Where it gives none, or more than one, the founder's answer is.
     way = next(iter(said)) if len(said) == 1 else rounding
-    if way == "NEAREST" and part[1] % 2 == 0:
+    if part[1] % 2 == 0 and way not in ("UP", "DOWN"):
+        # "Nearest" is no whole answer for such a share, so it is never asked for as one (finding 75).
         way = rounding if rounding in ("UP", "DOWN") else None
         if way is None:
-            return None, ASK_ROUNDING_HALF
+            return None, ASK_ROUNDING_HALF if part[1] // gcd(*part) % 2 == 0 else ASK_ROUNDING_PERCENT
     if way not in ROUNDINGS:
         return None, ASK_ROUNDING
     return {"quorum_form": "ABSOLUTE", "quorum_value": count, "waive_minimum": count < 3,
@@ -359,12 +366,12 @@ def _base(value):
 
 
 def read(said, chosen=None):
-    """From the founder's answered facts: what each body's votes follow, and what main cannot hold.
+    """What the constitution's answered facts mean for voting, body by body.
 
-    Returns ``found`` (what a vote in Discussion follows, by body and line), ``meeting`` (the meeting's rule, kept
-    and shown), ``gaps`` and ``unsure``. A found line carries the clause, the words as answered, main's setting and
-    its value. A gap carries the clause, the words and why, and changes nothing.
-    """
+    ``found``: the rule a vote in Discussion follows, by body and line, with its clause, the words as answered and the
+    setting. ``meeting``: the rules for votes at a meeting, which are kept and shown. ``gaps``: what INTEVIA cannot
+    follow, with the reason. ``unsure``: rules whose body the reader could not tell. ``ask_rounding``: shares that
+    nobody has said how to round. ``chosen`` holds the answers given so far. Nothing is written."""
     chosen = chosen or {}
     whose = chosen.get("whose", {})
     rounding = chosen.get("rounding", {})
@@ -389,8 +396,9 @@ def read(said, chosen=None):
         special = fact.key == "majority" and _SPECIAL.search(f"{fact.clause.heading} {fact.quote}")
         setting, why = (None, GAP_KIND) if special else (
             _quorum(value, rounding.get(fact_id)) if fact.key == "quorum" else _majority(_sentence(fact, value)))
-        if why in (ASK_ROUNDING, ASK_ROUNDING_HALF):
-            entry["ask_rounding"] = ("UP", "DOWN") if why == ASK_ROUNDING_HALF else ("NEAREST", "UP", "DOWN")
+        if why in (ASK_ROUNDING, ASK_ROUNDING_HALF, ASK_ROUNDING_PERCENT):
+            entry["ask_rounding"] = ("NEAREST", "UP", "DOWN") if why == ASK_ROUNDING else ("UP", "DOWN")
+            entry["no_nearest"] = {ASK_ROUNDING_HALF: NO_NEAREST_HALF, ASK_ROUNDING_PERCENT: NO_NEAREST_PERCENT}.get(why, "")
         if special:
             # A majority for one kind of decision is no body's general rule, at a meeting or outside one.
             gaps.append(dict(entry, why=why))
@@ -522,36 +530,142 @@ def chosen(organisation):
             "rounding": {row.fact_id: row.rounding for row in rows if row.rounding}}
 
 
+def _keep_answer(fact, answer, value, person):
+    """One answer about a clause, with its own person and its own moment. The clause's other answer is not touched."""
+    from src.intevia.services.clock import database_now
+    models.VotingRuleChoice.objects.update_or_create(
+        fact_id=fact, defaults={answer: value, f"{answer}_by": person, f"{answer}_at": database_now(),
+                                f"{answer}_unnamed": False})
+
+
 def keep(organisation, person, sent):
     """Keep what the founder said at Step 3. Only an answer the page asked for is taken; nothing else is read."""
     reading = read(answered(organisation), chosen(organisation))
     for entry in reading["unsure"]:
         whose = sent.get(f"whose-{entry['fact']}")
         if whose in BODIES:
-            models.VotingRuleChoice.objects.update_or_create(fact_id=entry["fact"], defaults={"whose": whose, "chosen_by": person})
+            _keep_answer(entry["fact"], "whose", whose, person)
     for entry in reading["ask_rounding"]:
         # How a share is rounded, where the clause does not say. Only a way the page offered for that clause is taken.
         way = sent.get(f"round-{entry['fact']}")
         if way in entry["ask_rounding"]:
-            models.VotingRuleChoice.objects.update_or_create(fact_id=entry["fact"], defaults={"rounding": way, "chosen_by": person})
+            _keep_answer(entry["fact"], "rounding", way, person)
+
+
+ROUNDING_KEPT = "Recorded. INTEVIA now reads clause {clause} with the share {way}."
+ROUNDING_NOT_KEPT = "Choose how the share is rounded. Nothing was recorded."
+ROUNDING_ASK_COORDINATOR = ("Your constitution does not say how the share in clause {clause} is rounded to a whole person. "
+                            "INTEVIA does not choose, and does not count by this clause until it is said. "
+                            "Your Organisation Coordinator can say, on this page.")
+
+
+def rounding_asked(organisation):
+    """The shares that a person should still be asked how to round (C1-1835), each with the ``ways`` that can be
+    chosen and the ``mark`` of any answer on the record. Left out: a meeting's rule where the same body has a rule for
+    decisions outside a meeting, and a clause whose whole rule a person has already confirmed."""
+    said = answered(organisation)
+    reading = read(said, chosen(organisation))
+    # A rule for meetings that stands beside the same body's rule for decisions outside one is kept and shown. Discussion
+    # does not count by it, so its rounding is not asked here: an answer would change nothing INTEVIA does today.
+    outside = {entry["body"] for entry in (*reading["found"].values(), *reading["gaps"], *reading["ask_rounding"])
+               if entry["line"] == "take_part" and entry["where"] == "OUTSIDE"}
+    asked = [entry for entry in reading["ask_rounding"] if entry["where"] == "OUTSIDE" or entry["body"] not in outside]
+    if asked:
+        # Where a person has said the whole rule beside that very clause, its rounding is said already.
+        clause_of, standing = {fact.pk: fact.clause_id for fact in said}, checked(organisation)
+        asked = [entry for entry in asked if clause_of.get(entry["fact"]) is None or getattr(
+            standing.get((entry["body"], "take_part")), "clause_id", None) != clause_of[entry["fact"]]]
+    marks = {row.pk: _mark(row) for row in _rounded(organisation)} if asked else {}
+    return [dict(entry, ways=[(way, ROUNDINGS[way].capitalize()) for way in entry["ask_rounding"]],
+                 mark=marks.get(entry["fact"], "")) for entry in asked]
+
+
+def _rounded(organisation):
+    return models.VotingRuleChoice.objects.filter(fact__reading__living_organism=organisation).exclude(
+        rounding="").select_related("fact__clause").order_by("fact_id")
+
+
+def _mark(row):
+    # The answer on the record when a page is drawn. A form sends it back, and is only ever compared by it.
+    return row.rounding_at.isoformat()
+
+
+ROUNDING_SAID_ALREADY = "Nothing was recorded, because {who} that the share in clause {clause} is {way}."
+ROUNDING_NOT_NEAREST = "{why} Nothing was recorded."
+
+
+def rounding_refused(organisation, sent):
+    """The answers in this press that are not to be recorded, each as a sentence under the fact it answers: one that
+    would write over an answer given since the page was drawn, and "nearest" for a share that INTEVIA cannot count by
+    it. Nothing is written."""
+    # What a press on the rounding may not do, each as a sentence, with the clauses it is about: write over an answer
+    # that went on the record after the page was drawn, or give an answer INTEVIA cannot count by (finding 75).
+    rows = [row for row in _rounded(organisation)
+            if sent.get(f"round-{row.pk}") and sent.get(f"seen-{row.pk}", "") != _mark(row)]
+    said, refused = _speakers(rows), {}
+    for row in rows:
+        name, day = said(row, "rounding")
+        refused[row.pk] = ROUNDING_SAID_ALREADY.format(who=f"{name} said on {day}" if name else "it was said before",
+                                                       clause=row.fact.clause.number, way=ROUNDINGS[row.rounding])
+    for entry in rounding_asked(organisation):
+        if sent.get(f"round-{entry['fact']}") == "NEAREST" and entry["no_nearest"]:
+            refused.setdefault(entry["fact"], ROUNDING_NOT_NEAREST.format(why=entry["no_nearest"]))
+    return refused
+
+
+def keep_rounding(organisation, person, sent):
+    """Records how each share is rounded, as this person has just said, and gives a sentence for each one recorded.
+    Only a way that INTEVIA offers for that share is taken. What ``rounding_refused`` names is passed over, and where
+    nothing was chosen nothing is written."""
+    kept, refused = [], rounding_refused(organisation, sent)
+    for entry in rounding_asked(organisation):
+        if entry["fact"] in refused:
+            continue
+        way = sent.get(f"round-{entry['fact']}")
+        if way in entry["ask_rounding"]:
+            _keep_answer(entry["fact"], "rounding", way, person)
+            kept.append(ROUNDING_KEPT.format(clause=entry["clause"], way=ROUNDINGS[way]))
+    return kept
+
+
+SAID_BEFORE_NAMES = "This was said before INTEVIA kept a name for each answer."
 
 
 def chosen_lines(organisation):
-    """For "How your organisation votes": whose rule the founder said a clause is, with who said it and when."""
-    rows = models.VotingRuleChoice.objects.filter(fact__reading__living_organism=organisation).exclude(whose="").select_related(
-        "fact__clause", "chosen_by__credential").order_by("fact_id")
-    said = []
-    for row in rows:
-        name = row.chosen_by.credential.get_full_name() or row.chosen_by.credential.get_username()
-        said.append(f"Clause {row.fact.clause.number} ({row.fact.label.lower()}) is taken as "
-                    f"{'the members’' if row.whose == 'MEMBERS' else 'the Board’s'} rule. "
-                    f"Said by {name} on {row.chosen_at.day} {row.chosen_at:%B %Y}.")
-    rounded = models.VotingRuleChoice.objects.filter(fact__reading__living_organism=organisation).exclude(
-        rounding="").select_related("fact__clause", "chosen_by__credential").order_by("fact_id")
-    for row in rounded:
-        name = row.chosen_by.credential.get_full_name() or row.chosen_by.credential.get_username()
-        said.append(f"Clause {row.fact.clause.number}: the share is {ROUNDINGS[row.rounding]}. "
-                    f"Said by {name} on {row.chosen_at.day} {row.chosen_at:%B %Y}.")
+    """The sentences on "How your organisation votes" for what people have said about a clause: whose rule it is, and
+    how its share is rounded. Each gives the person and the day, or says that it was said before INTEVIA kept a name
+    for each answer."""
+    rows = list(models.VotingRuleChoice.objects.filter(fact__reading__living_organism=organisation).select_related(
+        "fact__clause").order_by("fact_id"))
+    said = _speakers(rows)
+
+    def said_by(row, answer):
+        name, day = said(row, answer)
+        return f"Said by {name} on {day}." if name else SAID_BEFORE_NAMES
+
+    return [f"Clause {row.fact.clause.number} ({row.fact.label.lower()}) is taken as "
+            f"{'the members’' if row.whose == 'MEMBERS' else 'the Board’s'} rule. {said_by(row, 'whose')}"
+            for row in rows if row.whose] + [
+        f"Clause {row.fact.clause.number}: the share is {ROUNDINGS[row.rounding]}. {said_by(row, 'rounding')}"
+        for row in rows if row.rounding]
+
+
+def _speakers(rows):
+    # Who gave an answer, and on which day, by the one reader of names: a name that was cut stays cut (finding 72).
+    # ("", "") where the row was kept before each answer had a name of its own.
+    from src.intevia.services import discussion
+    from src.intevia.services.person_names import shown_name_sql
+
+    people = sorted({person for row in rows for person in (row.whose_by_id, row.rounding_by_id) if person})
+    names = {row["id"]: row["name"] for row in discussion._rows(
+        f"SELECT p.id, {shown_name_sql('p.id')} AS name FROM public.core_identity p WHERE p.id=ANY(%s)", [people])} if people else {}
+
+    def said(row, answer):
+        if getattr(row, f"{answer}_unnamed"):
+            return "", ""
+        at = getattr(row, f"{answer}_at")
+        return names[getattr(row, f"{answer}_by_id")], f"{at.day} {at:%B %Y}"
+
     return said
 
 
@@ -834,6 +948,26 @@ def corrected_words(clause, parts):
         entered, right = (part.get("entered") or "").strip(), (part.get("right") or "").strip()
         words = words.replace(entered, right) if entered and entered in words else "\n".join(filter(None, (words, right)))
     return words
+
+
+_CASTING = re.compile(r"\b(?:casting|deciding|second)\s+vote\b", re.IGNORECASE)
+
+
+def casting_note(organism_uuid):
+    """For equal votes: names the clauses in the approved copy of the constitution that speak of a casting vote, and
+    says that INTEVIA used none. It looks for the words and does not judge what they allow. "" where there is no such
+    copy or no such clause."""
+    organisation = models.LivingOrganism.objects.filter(organism_id=organism_uuid).first()
+    copy = constitution_import.approved(organisation) if organisation else None
+    if copy is None:
+        return ""
+    right = review_marks(organisation)[1]
+    found = [clause.number for clause in copy.clauses.order_by("position") if _CASTING.search(corrected_words(clause, right.get(clause.pk)))]
+    if not found:
+        return ""
+    named = ", ".join(found[:-1]) + (" and " if len(found) > 1 else "") + found[-1]
+    return (f"Clause{'' if len(found) == 1 else 's'} {named} of your constitution {'speaks' if len(found) == 1 else 'speak'} of a casting "
+            "vote. INTEVIA cannot use one yet, and used none here.")
 
 
 def _by_the_boards_vote(organisation, project, right):

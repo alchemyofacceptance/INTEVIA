@@ -153,7 +153,7 @@ class BoardTopicCountTests(TransactionTestCase):
         from tests.test_uc2_pages import path, read_counts, seated_board
         from src.intevia.services import discussion
 
-        owner, board, _, coordinator, trustee = seated_board()
+        owner, board, _, coordinator, trustee = seated_board(chair_indices=(1,))
         member = signed_in(add_member(owner))
         reader, steward = signed_in(trustee), signed_in(coordinator)
         index = path(owner, board)
