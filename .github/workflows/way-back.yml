@@ -75,3 +75,30 @@ jobs:
           path: ${{ runner.temp }}/${{ job.status == 'success' && 'way-back' || 'failed' }}.json
           if-no-files-found: error
           retention-days: 90
+  # Only for a way back that did not end well. No environment, no secret, and nothing here can change how it ended.
+  evidence:
+    name: Write the evidence
+    needs: [recovery]
+    if: always() && (needs.recovery.result == 'failure' || needs.recovery.result == 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 3
+        with: {persist-credentials: false}
+      - name: Fetch the record, where one was kept
+        id: record
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with: {name: "way-back-failed-${{ github.run_id }}", path: "${{ runner.temp }}/record"}
+      - name: Write the page
+        timeout-minutes: 1
+        env:
+          FULL_DOWNLOAD: ${{ steps.record.outcome }}
+          STAGE: ${{ inputs.stage }}
+        run: python3 -I ops/fly/evidence.py way-back "$RUNNER_TEMP/record"
+      - name: Keep the page and the file
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: {name: "evidence-${{ github.run_id }}", path: "${{ runner.temp }}/evidence", if-no-files-found: error, retention-days: 90}

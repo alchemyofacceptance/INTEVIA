@@ -223,6 +223,9 @@ class WayBackTests(SimpleTestCase):
         """Return on the same database or a new approved one using only the failed release and latest hold."""
         for route, target in (("code", S), ("data", N)):
             self.start(route=route)
+            # A failed plan check made no change. An interrupted migration needs the restored route.
+            kind = "code" if route == "code" else "migration"
+            self.file.write_text(json.dumps(dict(self.body, sent="yes", slot=dict(kind=kind))))
             self.assertGreaterEqual(self.hold()["warning_seconds"], 900)
             if route == "data":
                 self.now += 7200
@@ -312,11 +315,21 @@ class WayBackTests(SimpleTestCase):
             self.refused("TimeoutError during looking for the release Machine")
         self.assertFalse(self.deploys)
 
+    def test_one_empty_list_does_not_let_the_way_back_go_on(self):
+        """TAR-1: direction 354, B. The way back looks a second time before it calls the release app empty."""
+        self.start("test", mode="closed")
+        self.unsure()
+        with patch.object(r, "machines", side_effect=[[], [dict(name="migration-201", state="stopped")]]), \
+                patch.object(back.time, "sleep") as pause:
+            self.refused("migration-201 was made after all and is still there")
+        pause.assert_called_once_with(2)
+        self.assertFalse(self.deploys)
+
     def test_a_fresh_look_never_settles_a_login_or_a_migration(self):
         """326, S2. Only the unconfirmed Machine is looked at afresh. A login not proved gone, a login sent, or a
         name that is not this release's is refused as before, and Fly is not asked."""
         self.start("test", mode="closed")
-        for change in (dict(absent=None), dict(sent="yes"), dict(machine_id="abc"), dict(machine_hold="held"),
+        for change in (dict(absent=None), dict(sent="yes"), dict(machine_hold="held"),
                        dict(creation_unconfirmed="migration-199"), dict(release_app="other"), dict(creation_unconfirmed=None)):
             self.unsure()
             self.file.write_text(json.dumps(dict(json.loads(self.file.read_bytes()), **change)))
@@ -337,7 +350,7 @@ class WayBackTests(SimpleTestCase):
     def test_a_cancelled_release_that_is_not_clean_is_refused_and_the_words_say_why(self):
         """326 box 2, row 9, the guard. No clean record, no record, or any other ending: refused before any action."""
         self.start("test", mode="closed")
-        for ending in ("timed_out", "skipped", "neutral", "action_required", "stale", "startup_failure", None):
+        for ending in ("skipped", "neutral", "action_required", "stale", "startup_failure", None):
             self.ending = ending
             self.refused("Unconfirmed release run")
         self.ending = "cancelled"
@@ -345,7 +358,7 @@ class WayBackTests(SimpleTestCase):
             body = dict(self.body, **lie)
             del body["cleanup_verified"]
             self.file.write_text(json.dumps(body))
-            self.refused("was cancelled, and its record does not show that its Machine and its login are gone")
+            self.refused("was cancelled or timed out, and its record does not show that its Machine and its login are gone")
         self.file.unlink()
         self.refused("Missing or expired release record")
         self.file.write_text(json.dumps(self.body))
@@ -353,6 +366,111 @@ class WayBackTests(SimpleTestCase):
         with patch.object(r, "github", side_effect=lambda path: dict(
                 self.github(path), **(dict(conclusion="cancelled") if path.endswith("/301") else {}))):
             self.refused("Unconfirmed hold run")
+        self.assertFalse(self.deploys)
+
+    def test_a_timed_out_release_is_taken_on_the_same_proof_as_a_cancelled_one(self):
+        """TAR-1: direction 354, N5. GitHub's "timed_out" opens a clean record and refuses one that is not."""
+        self.start("test", mode="closed")
+        self.ending = "timed_out"
+        clean = self.file.read_bytes()
+        body = dict(self.body)
+        del body["cleanup_verified"]
+        self.file.write_text(json.dumps(body))
+        self.refused("was cancelled or timed out, and its record does not show")
+        self.assertFalse(self.deploys)
+        self.file.write_bytes(clean)
+        self.hold()
+        self.dispatch()
+        self.assertEqual([d[0] for d in self.deploys], ["check", "live"])
+
+    def test_a_machine_that_was_read_and_is_gone_does_not_shut_the_way_back(self):
+        """TAR-1: direction 354, row 7 of return 326. Removal unconfirmed, nothing sent: the way back asks Fly."""
+        self.start("test", mode="closed")
+        body = dict(self.body, release_app=r.RELEASE, machine_name="migration-201", machine_id="abc", absent="yes")
+        del body["cleanup_verified"]
+        self.file.write_text(json.dumps(body))
+        there = [dict(name="migration-201", state="stopped")]
+        with patch.object(r, "machines", return_value=there):
+            self.refused("is still there. No login was sent to it")
+        self.hold()
+        self.calls.clear()
+        self.dispatch()
+        self.assertEqual(self.calls[:2], [r.MACHINES, r.MACHINES])
+        self.assertEqual([d[0] for d in self.deploys], ["check", "live"])
+
+    def test_a_record_too_large_to_read_is_refused_in_its_own_words(self):
+        """TAR-1: direction 354, C1-2241. A record over the limit is not called missing or expired."""
+        self.start("test", mode="closed")
+        self.file.write_text(json.dumps(self.body).ljust(16384))
+        self.refused("release record is too large to read .16384 bytes or more")
+        self.assertFalse(self.deploys)
+
+    def test_the_record_of_a_failed_production_release_is_small_enough_to_go_back_with(self):
+        """TAR-1: direction 359, F4. A failed Production release writes about 9,000 bytes. The way back reads it."""
+        self.start("production", mode="closed")
+        self.body["phase_times"] = [dict(phase="waiting for one completed full backup", started_at="2026-12-26T00:00:00.000Z",
+                                         ended_at="2026-12-26T00:00:00.000Z")] * 64
+        self.file.write_text(json.dumps(self.body))
+        self.assertGreater(self.file.stat().st_size, 9000)
+        self.hold()
+        self.dispatch()
+        self.assertEqual([d[0] for d in self.deploys], ["check", "live"])
+
+    def test_a_held_machine_does_not_shut_the_way_back_to_the_backup(self):
+        """378. An unproved end holds the Machine, so that release is never "verified". The backup is still the way back."""
+        for change in (dict(machine_hold="no exit event"), dict(machine_hold="out of memory"), dict(migration_exit=0)):
+            with self.subTest(change=change):
+                self.start(route="data")
+                body = dict(self.body, sent="yes", release_app=r.RELEASE, machine_name="migration-201", machine_id="abc",
+                            absent="yes", **change)
+                del body["cleanup_verified"]
+                self.file.write_text(json.dumps(body))
+                with patch.object(r, "machines", return_value=[dict(name="migration-201", state="stopped")]):
+                    self.refused("held for inspection, or its removal was not confirmed")
+                self.hold()
+                self.env["MPG_CLUSTER_ID"] = N
+                self.hold("303", 9)
+                self.dispatch()
+                self.assertEqual(self.deploys[-1], ("live", D, "production:"+N))
+                self.file.write_text(json.dumps(dict(body, absent=None)))
+                self.refused("Release, image or cleanup differs")
+                self.start()
+                self.file.write_text(json.dumps(body))
+                self.refused("Release, image or cleanup differs")
+                self.assertFalse(self.deploys)
+
+    def test_well_ended_change_and_unknown_end_are_distinct(self):
+        """RS-14. Cleanup alone cannot settle a migration, but a clean exit with unchanged history can."""
+        self.start("test", mode="closed")
+        for code in (None, 1, False):
+            self.file.write_text(json.dumps(dict(self.body, sent="yes", migration_exit=code)))
+            self.refused("Migration end unproved")
+            self.assertFalse(self.deploys)
+        self.file.write_text(json.dumps(dict(self.body, sent="yes", migration_exit=0)))
+        self.hold()
+        self.dispatch()
+        self.assertEqual([d[0] for d in self.deploys], ["check", "live"])
+
+    def test_history_changes_during_the_last_blocker_check(self):
+        """Check the database after the last slow blocker check, before deploying live."""
+        self.start("test", mode="closed")
+        self.hold()
+        blockers = r.check_blockers
+
+        def check(*args, **kwargs):
+            blockers(*args, **kwargs)
+            if self.deploys:
+                self.later = "replace"
+
+        with patch.object(r, "check_blockers", side_effect=check):
+            self.refused("Migration history changed. Do not open")
+        self.assertEqual([d[0] for d in self.deploys], ["check"])
+
+    def test_wrong_stage_is_named(self):
+        """RS-15. A wrong-stage file gets a separate reason before any deployment."""
+        self.start("test", mode="closed")
+        self.file.write_text(json.dumps(dict(self.body, stage="production")))
+        self.refused("Wrong stage for release record")
         self.assertFalse(self.deploys)
 
     def test_history_and_restored_target(self):

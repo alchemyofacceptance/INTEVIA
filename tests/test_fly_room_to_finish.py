@@ -1,6 +1,7 @@
 """Direction 136, box 3: room to finish. The approved window holds the release's own limits, and the wait for the login has one limit from start to end. Offline."""
 
 import http.client
+import json
 import os
 import re
 import sys
@@ -190,6 +191,8 @@ class RoomToFinishTests(SimpleTestCase):
                 if len(self.posts) <= 2:
                     raise r.HTTPError(url, 412, "preparing", {}, None)
                 self.assertEqual(len(self.posts), 3)
+                if isinstance(accepted, BaseException):
+                    raise accepted
                 return accepted
             self.assertEqual(url, r.MACHINES + "/abc")
             if self.deliveries:
@@ -209,7 +212,7 @@ class RoomToFinishTests(SimpleTestCase):
     def test_accepted_start_can_still_read_stopped_before_started(self):
         """218 v1.1. Two 412s, created then stopped, acceptance without a state, stopped then started."""
         self.receiver_after_two_refusals({}, [dict(state="stopped"), dict(state="started")])
-        self.assertAlmostEqual(self.observed[2], 6.6)
+        self.assertAlmostEqual(self.observed[2], 8.6)  # Two seconds between the two looks before the Machine.
         self.assertEqual(self.record["start_states"], ["created", "created", "stopped", "stopped", "started"])
         self.assertEqual(self.record["start_refusals"], [412, 412])
         self.assertEqual(len(self.posts), 3)
@@ -227,7 +230,7 @@ class RoomToFinishTests(SimpleTestCase):
         """218 v1.1. A bare stopped reading cannot prove readiness. All polls share the first deadline."""
         with self.assertRaisesRegex(r.ReportedError, "did not start in time .*last state stopped"):
             self.receiver_after_two_refusals({}, [])
-        self.assertAlmostEqual(self.tick, r.START_SECONDS)
+        self.assertAlmostEqual(self.tick, r.START_SECONDS + 2)  # The pause before the Machine comes first.
         self.assertEqual(len(self.posts), 3)
         self.assertFalse(self.deliveries)
         self.assertNotIn("sent", self.record)
@@ -261,10 +264,10 @@ class RoomToFinishTests(SimpleTestCase):
         replies = [TimeoutError(), r.HTTPError("u", 503, "busy", {}, None), dict(id="abc", state="stopped")]
         record = {}
         with patch.object(r, "api", side_effect=replies) as api, patch.object(r.time, "sleep"), \
-                self.assertRaisesRegex(SystemExit, "last state stopped"):
+                self.assertRaisesRegex(SystemExit, "No second start"):
             r.start_receiver("u", "abc", record, Mock(), r.time.monotonic() + 90)
         self.assertEqual(record["start_refusals"], ["no answer in time"])
-        self.assertEqual([c.args[0] for c in api.call_args_list], ["u/start", "u", "u"])
+        self.assertEqual([c.args[0] for c in api.call_args_list], ["u/start"])
 
     def test_start_cannot_accept_a_late_success(self):
         """218. A positive reply at the deadline cannot turn a timeout into a pass."""
@@ -272,7 +275,7 @@ class RoomToFinishTests(SimpleTestCase):
             def late(*args):
                 clock.return_value = 90
                 return {}
-            with patch.object(r, "api", side_effect=late) as api, self.assertRaisesRegex(SystemExit, "last state"):
+            with patch.object(r, "api", side_effect=late) as api, self.assertRaisesRegex(SystemExit, "No second start"):
                 r.start_receiver("u", "abc", {}, Mock(), 90)
             api.assert_called_once()
 
@@ -332,7 +335,7 @@ class RoomToFinishTests(SimpleTestCase):
         """326, S1. A dropped connection, a busy or failing Fly and an answer cut short are looked at again."""
         for bad in (URLError(ConnectionResetError()), ConnectionResetError(), TimeoutError(),
                     *(r.HTTPError("u", code, "x", {}, None) for code in (429, 500, 502, 503, 504)),
-                    http.client.HTTPException(), ValueError(), self.a_202()):
+                    http.client.HTTPException(), ValueError(), self.a_202(), dict(image_ref={}), dict(state=None)):
             with self.subTest(bad=repr(bad)):
                 self.watched(dict(state="started"), bad, dict(state="started"), self.ended_with(0))
                 self.assertEqual(self.record["migration_exit"], 0)
@@ -341,7 +344,7 @@ class RoomToFinishTests(SimpleTestCase):
         """326, S1. Fly failing to the end is a time-out at the old limit, and never a pass."""
         with self.assertRaisesRegex(r.ReportedError, "Forward migration timed out"):
             self.watched(dict(state="started"), r.HTTPError("u", 502, "x", {}, None))
-        self.assertAlmostEqual(self.tick, r.FORWARD_SECONDS, delta=1)
+        self.assertAlmostEqual(self.tick, r.FORWARD_SECONDS + 2, delta=1)  # And the pause before the Machine.
         self.assertNotIn("migration_exit", self.record)
 
     def test_another_machine_or_image_stops_the_release_even_after_a_bad_look(self):
@@ -361,11 +364,16 @@ class RoomToFinishTests(SimpleTestCase):
         self.assertNotIn("migration_exit", self.record)
 
     def test_an_exit_that_is_never_listed_is_a_failure_after_a_short_while(self):
-        """326, S1. The second look has an end. Without an exit there is no pass."""
-        with self.assertRaisesRegex(r.ReportedError, "Forward migration failed: no exit event"):
+        """326, S1. The second look has an end. Without an exit there is no pass. An exit listed late still counts (378)."""
+        for looks in ([dict(state="stopped")] * 15, [TimeoutError()] * 12 + [dict(state="stopped", events=None)]):
+            self.watched(dict(state="stopped"), *looks, self.ended_with(0))
+            self.assertGreater(self.tick, 38)
+            self.assertEqual(self.record["migration_exit"], 0)
+        with self.assertRaisesRegex(r.ReportedError, "did not say how it ended: no exit event"):
             self.watched(dict(state="stopped"))
-        self.assertGreater(self.tick, 30)
-        self.assertLess(self.tick, 40)
+        self.assertGreater(self.tick, 120)
+        self.assertLess(self.tick, 125)
+        self.assertNotIn("migration_exit", self.record)
         self.assertEqual(self.record["exit_problem"], "no exit event")
 
     def closing_down(self, looks=(), removals=(), **change):
@@ -470,9 +478,9 @@ class RoomToFinishTests(SimpleTestCase):
         """326 box 2, row 1, the guard. What Fly says clearly is not looked away from, and a held Machine is kept."""
         mine, other = (dict(id=i, name=n, state="stopped") for i, n in (("abc", "migration-7"), ("def", "migration-6")))
         for looks, removals, change, message in (
-                ([r.HTTPError("u", 403, "x", {}, None)], (), {}, "HTTPError"),
-                ((), [(False, r.HTTPError("u", 403, "x", {}, None))], {}, "HTTPError"),
-                ((), [(False, r.HTTPError("u", 422, "x", {}, None))], {}, "HTTPError"),
+                ([r.HTTPError("u", 403, "x", {}, None)], (), {}, "removal unconfirmed.*HTTP 403"),
+                ((), [(False, r.HTTPError("u", 403, "x", {}, None))], {}, "removal unconfirmed.*HTTP"),
+                ((), [(False, r.HTTPError("u", 422, "x", {}, None))], {}, "removal unconfirmed.*HTTP"),
                 ([[mine], [other]], (), {}, "Another release Machine is there"),
                 ([[other]], (), {}, "Another release Machine is there"),
                 ([[mine], [dict(mine, id="def")]], (), {}, "identity changed"),
@@ -560,14 +568,14 @@ class RoomToFinishTests(SimpleTestCase):
         env = dict(selected.connection, FLY_APP_NAME="intevia-alpha-release-test", FLY_REGION="lhr", PATH=".",
                    INTEVIA_DATABASE_TARGET=selected.binding, INTEVIA_POSTGRES_USER="migrate_5")
         env[fly_migrate.KIND] = "code"
-        failure = fly_migrate.subprocess.CalledProcessError(1, "plan", stderr=b"PlanError: Plan not empty.")
+        failure = fly_migrate.subprocess.CalledProcessError(1, "plan", stderr=b"PlanError: This release holds a migration, and it was approved as a release without one.")
         with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["runner"]), \
                 patch.object(fly_migrate, "receive", return_value="synthetic"), patch("builtins.print") as log, \
                 patch.object(fly_migrate.subprocess, "run", side_effect=[None, failure]), \
                 self.assertRaisesRegex(SystemExit, "Release check failed") as stop:
             fly_migrate.main()
         line = log.call_args.args[0]
-        self.assertEqual(line, "Release check failed. PlanError: Plan not empty.")
+        self.assertEqual(line, "Release check failed. PlanError: This release holds a migration, and it was approved as a release without one.")
         rows = "\n".join(r.json.dumps(dict(message=m)) for m in (line, str(stop.exception)))
         record = {}
         with patch.object(r, "cli", return_value=rows.encode()), patch.object(r.time, "sleep"):
@@ -622,35 +630,18 @@ class RoomToFinishTests(SimpleTestCase):
         self.assertNotIn("demonstration_check", record)
 
     def test_a_start_that_is_never_answered_ends_at_its_limit_and_a_started_machine_is_not_started_twice(self):
-        """TAR-1: Alpha-9's case, direction 184. A start whose answer kept arriving stretched a wait of 90 seconds to 700 with the site closed. The whole of starting now has one end; and a start that was sent and not answered is not sent again once the Machine has started."""
+        """ACC1. A slow start ends at the call limit without a second request or a poll."""
         import time
-        stuck, record, sent = threading.Event(), {}, []
-
-        def fly(state):
-            def api(url, key, method="GET", data=None, statuses=(200,)):
-                sent.append(method)
-                if method == "POST" and sent.count("POST") == 1:
-                    stuck.wait()
-                return {"id": "abc123", "state": state}
-            return api
-
+        stuck = threading.Event()
         try:
-            with patch.object(r, "CALL_SECONDS", 0.05), patch.object(r.time, "sleep"):
-                with patch.object(r, "api", fly("started")):
-                    r.start_receiver("u", "abc123", record, Mock(), time.monotonic() + 5)
-                self.assertEqual(sent, ["POST", "GET"], "A Machine that has started must not be started twice.")
-                sent.clear()
-                with patch.object(r, "api", fly("created")):
-                    r.start_receiver("u", "abc123", record, Mock(), time.monotonic() + 5)
-                self.assertEqual(sent, ["POST", "GET", "POST"], "A Machine still waiting is started again.")
+            with patch.object(r, "CALL_SECONDS", 0.05), patch.object(r, "api", side_effect=lambda *a: stuck.wait()) as api:
                 began = time.monotonic()
-                with patch.object(r, "api", side_effect=lambda *a, **k: stuck.wait()), \
-                        self.assertRaisesRegex(SystemExit, "did not start in time"):
-                    r.start_receiver("u", "abc123", record, Mock(), time.monotonic() + 0.2)
-                self.assertLess(time.monotonic() - began, 2, "Starting must end when its time is spent.")
+                with self.assertRaisesRegex(SystemExit, "No second start"):
+                    r.start_receiver("u", "abc123", {}, Mock(), began + 5)
+                self.assertLess(time.monotonic() - began, 2)
+                api.assert_called_once()
         finally:
             stuck.set()
-        self.assertEqual(record["start_refusals"][0], "no answer in time")
 
     def test_a_machine_asked_for_and_never_confirmed_is_named_and_closing_down_removes_it_by_that_name(self):
         """TAR-1: direction 184. A request for the release Machine that ran out of time may still have made one. The refusal names it, and closing down finds it by its name and removes it."""
@@ -663,9 +654,368 @@ class RoomToFinishTests(SimpleTestCase):
         finally:
             stuck.set()
         self.assertEqual(record["creation_unconfirmed"], "migration-7")
-        listed = iter([[{"name": "migration-7", "id": "abc123", "state": "created"}], []])
+        listed = iter([[{"name": "migration-7", "id": "abc123", "state": "created"}], [], []])
         with patch.object(r, "machines", side_effect=lambda: next(listed)), \
                 patch.object(r, "api", side_effect=lambda url, *a, **k: calls.append((url, a[1]))):
             r.remove(record, Mock())
         self.assertEqual(calls, [(r.MACHINES + "/abc123?force=true", "DELETE")])
         self.assertIn("machine_removed", record)
+
+    def test_one_table_says_which_answers_settle_nothing_for_each_thing_asked(self):
+        """TAR-1: direction 354. Contract test for the classification table. An unclear start can still require a stop."""
+        def no(asked):
+            return [c for c in (302, 403, 404, 408, 409, 412, 422, 429, 500, 503)
+                    if r.clear_no(asked, r.HTTPError("u", c, "x", {}, None))]
+        self.assertEqual([no(a) for a in ("look", "create", "start", "remove")],
+                         [[302, 403, 404, 409, 412, 422], [403, 404, 409, 412, 422, 429],
+                          [302, 403, 404, 422], [302, 403, 422]])
+        self.assertFalse(any(r.clear_no(a, TimeoutError()) for a in r.NOT_CLEAR))
+
+    def test_a_machine_that_shows_only_at_a_later_look_is_asked_to_go(self):
+        """TAR-1: direction 354, E1. A first list that is wrongly empty does not stop the removal being asked."""
+        self.closing_down([[], "real"])
+        self.assertEqual((len(self.asked), bool(self.record["cleanup_verified"])), (1, True))
+
+    def test_an_unreadable_answer_to_a_start_or_its_looks_is_asked_again(self):
+        """TAR-1: direction 354, E2. ACC1. An unanswered start ends the release. A dropped look may be repeated."""
+        for bad in (http.client.IncompleteRead(b""), ValueError(),
+                    *(r.HTTPError("u", code, "x", {}, None) for code in (408, 502, 504, 522, 524))):
+            with self.subTest(bad=repr(bad)):
+                record = {}
+                replies = [bad, dict(id="abc", state="created"), {}]
+                with patch.object(r, "api", side_effect=replies) as api, patch.object(r.time, "sleep"):
+                    with self.assertRaisesRegex(SystemExit, "No second start"):
+                        r.start_receiver("u", "abc", record, Mock(), r.time.monotonic() + 90)
+                self.assertEqual(api.call_count, 1)
+                replies = [r.HTTPError("u", 412, "x", {}, None), bad, dict(id="abc", state="created"), {}]
+                with patch.object(r, "api", side_effect=replies) as api, patch.object(r.time, "sleep"):
+                    r.start_receiver("u", "abc", record, Mock(), r.time.monotonic() + 90)
+                self.assertEqual(api.call_count, 4)
+
+    def test_a_list_with_a_broken_row_is_not_clear_and_not_the_end(self):
+        """TAR-1: direction 354, E4. A broken row is looked at again, and the removal goes on."""
+        for broken in ([{}], [None], [dict(state="stopped")]):
+            with self.subTest(broken=broken):
+                self.closing_down([broken, "real"])
+                self.assertTrue(self.record["cleanup_verified"])
+
+    def test_one_empty_list_does_not_prove_the_machine_gone(self):
+        """TAR-1: direction 354, B. A wrongly empty list after a removal that did not take is not believed."""
+        self.closing_down(["real", [], "real"], [(False, TimeoutError()), (True, {})])
+        self.assertTrue(self.record["cleanup_verified"])
+        self.assertGreater(self.tick, 3, "The Machine was still seen after the one empty list.")
+
+    def test_one_login_list_without_the_name_does_not_prove_the_login_gone(self):
+        """TAR-1: direction 354, B. The login is gone only when two lists in a row, a pause apart, lack it."""
+        record = dict(stage="test", login="migrate_7")
+        seen = [set(), {"migrate_7"}, set(), {"migrate_7"}]
+        with patch.object(r, "bound", return_value=fly_database.target("test")), \
+                patch.object(r, "test_role") as role, patch.object(r.time, "sleep") as pause, \
+                patch.object(r, "accounts", side_effect=seen[:]), self.assertRaisesRegex(SystemExit, "URGENT"):
+            r.retire(record, Mock())
+        self.assertNotIn("absent", record)
+        with patch.object(r, "bound", return_value=fly_database.target("test")), \
+                patch.object(r, "test_role") as role, patch.object(r.time, "sleep") as pause, \
+                patch.object(r, "accounts", return_value=set()) as looks:
+            r.retire(record, Mock())
+        self.assertEqual((looks.call_count, role.call_count, pause.call_count), (2, 1, 1))
+        self.assertIn("absent", record)
+
+    def test_after_a_503_to_the_start_a_machine_resting_at_stopped_is_asked_again(self):
+        """TAR-1: direction 354, O2 of return 323. A failed start is asked again within its time."""
+        replies = [r.HTTPError("u", 503, "x", {}, None), dict(id="abc", state="stopped"), {}]
+        with patch.object(r, "api", side_effect=replies) as api, patch.object(r.time, "sleep"):
+            r.start_receiver("u", "abc", {}, Mock(), r.time.monotonic() + 90)
+        self.assertEqual(sum(len(c.args) > 2 for c in api.call_args_list), 2)
+
+    def test_after_a_503_a_listed_exit_still_refuses_the_machine(self):
+        """TAR-1: direction 354, guard. A Machine that ran and ended is not started a second time."""
+        exited = dict(id="abc", state="stopped", events=[dict(type="exit")])
+        with patch.object(r, "api", side_effect=[r.HTTPError("u", 503, "x", {}, None), exited]) as api, \
+                patch.object(r.time, "sleep"), self.assertRaisesRegex(SystemExit, "exited before login"):
+            r.start_receiver("u", "abc", {}, Mock(), r.time.monotonic() + 90)
+        self.assertEqual(api.call_count, 2)
+
+    def test_a_removal_refused_to_the_end_names_the_last_number(self):
+        """TAR-1: direction 354, O3 of return 336. Message and record carry the status number alone."""
+        with self.assertRaisesRegex(r.ReportedError, "removal unconfirmed. Fly last refused with HTTP 412"):
+            self.closing_down(removals=[(False, r.HTTPError("u", 412, "private body", {}, None))])
+        self.assertEqual(self.record["removal_last_status"], 412)
+        self.assertNotIn("private", str(self.record))
+
+    def test_a_start_refused_to_the_end_names_the_last_number(self):
+        """TAR-1: direction 354, O3 of return 336. The start's time-out says what Fly last answered."""
+        record, clock = {}, [0]
+        with patch.object(r, "api", side_effect=r.HTTPError("u", 412, "private", {}, None)), \
+                patch.object(r.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(r.time, "sleep", side_effect=lambda n: clock.__setitem__(0, clock[0] + n)), \
+                patch.object(r, "read_start", side_effect=lambda *a: clock.__setitem__(0, 90)), \
+                self.assertRaisesRegex(SystemExit, "did not start in time .*Fly last refused with HTTP 412"):
+            r.start_receiver("u", "abc", record, Mock(), 90)
+        self.assertEqual(record["start_last_status"], 412)
+
+    def test_one_dropped_first_look_does_not_keep_the_stop_order_from_being_sent(self):
+        """TAR-1: direction 354, N4. The look before the stop order is made again."""
+        running = dict(id="abc", state="started", image_ref=dict(digest="image"))
+        stopped = dict(running, state="stopped", events=[dict(type="exit", request=dict(exit_event=dict(
+            exit_code=137, requested_stop=True)))])
+        replies = [http.client.IncompleteRead(b""), running, {}, stopped]
+        record = dict(digest="image")
+        with patch.object(r, "api", side_effect=replies) as api, patch.object(r.time, "sleep"):
+            self.assertEqual(r.stopped_exit("abc", record, Mock()), (True, None))
+        self.assertEqual(sum(c.args[0].endswith("/stop") for c in api.call_args_list), 1)
+
+    def test_a_long_start_keeps_each_change_and_a_bounded_list(self):
+        """TAR-1: direction 354, C1-2241. Repeats go first, their number is kept, and the last state stays last."""
+        record = {}
+        for state in ["created", "starting"] + ["stopped"] * 200 + ["started"]:
+            r.start_state(record, dict(state=state))
+        self.assertEqual(len(record["start_states"]), 20)
+        self.assertEqual(record["start_states_left_out"], 183)
+        self.assertEqual(record["start_states"][:2] + record["start_states"][-3:],
+                         ["created", "starting", "stopped", "stopped", "started"])
+
+    def test_the_record_drops_not_sure_once_the_machine_is_seen_gone(self):
+        """TAR-1: direction 354, E6. "Not sure" and "verified" do not stand in one record."""
+        self.closing_down(creation_unconfirmed="migration-7")
+        self.assertTrue(self.record["cleanup_verified"])
+        self.assertNotIn("creation_unconfirmed", self.record)
+
+    def test_nothing_is_marked_sent_when_no_time_is_left_to_send(self):
+        """TAR-1: direction 354, E3. The time is looked at before the record says "sent"."""
+        with patch.object(r, "FORWARD_SECONDS", 0), self.assertRaisesRegex(r.ReportedError, "timed out"):
+            self.watched(dict(state="started"))
+        self.assertNotIn("sent", self.record)
+
+    def test_the_sender_ends_in_its_own_words(self):
+        """TAR-1: direction 354, E5. The receiver's sentence is not the sender's."""
+        with patch.object(sys, "stdin") as source, patch.object(fly_migrate.socket, "AF_UNIX", 1, create=True), \
+                patch.object(fly_migrate.socket, "socket"), \
+                patch.object(fly_migrate, "left", side_effect=TimeoutError("The login did not arrive")), \
+                self.assertRaisesRegex(TimeoutError, "was not handed over within the sender"):
+            source.buffer.readline.return_value = b'"fixture"'
+            fly_migrate.deliver()
+
+    def test_one_empty_answer_before_a_release_machine_is_made_is_not_believed(self):
+        """TAR-1: direction 354, addition 1. A Machine or a leftover login shown by the second look refuses."""
+        record = dict(stage="test", login="migrate_7")
+        with patch.object(r.time, "sleep"), patch.object(r, "accounts", return_value=set()), \
+                patch.object(r, "machines", side_effect=[[], [dict(id="a")]]), \
+                self.assertRaisesRegex(SystemExit, "prior release Machine"):
+            r.check_blockers(record)
+        with patch.object(r.time, "sleep") as pause, patch.object(r, "machines", return_value=[]), \
+                patch.object(r, "accounts", side_effect=[set(), {"migrate_6"}]), \
+                self.assertRaisesRegex(SystemExit, "leftover migration login"):
+            r.check_blockers(record)
+        pause.assert_called_once_with(2)
+
+    def test_a_broken_row_in_the_test_volume_lists_is_not_clear(self):
+        """TAR-1: direction 354, addition 1. A broken row is not passed over."""
+        for found in ([None], [{}], {}):
+            with self.subTest(found=found), patch.object(r, "STAGE", "test"), \
+                    patch.object(r, "api", return_value=found), self.assertRaises(r.UnclearAnswer):
+                r.test_volume()
+
+    def test_after_a_start_sent_again_the_login_is_still_sent_once(self):
+        """TAR-1: direction 354, addition 3. One delivery after acceptance, none after a lost reply."""
+        self.receiver_after_two_refusals({}, [dict(state="stopped"), dict(state="started")])
+        self.assertEqual((len(self.posts), len(self.deliveries)), (3, 1))
+        with self.assertRaisesRegex(r.ReportedError, "No second start"):
+            self.receiver_after_two_refusals(TimeoutError(), [dict(state="started")])
+        self.assertFalse(self.deliveries)
+        self.assertNotIn("sent", self.record)
+
+    def test_a_login_gone_at_the_third_list_is_looked_for_once_more_while_a_round_still_fits(self):
+        """TAR-1: direction 359, F3. A slow list does not turn a clean end into an urgent one."""
+        there, gone = {"migrate_7"}, set()
+        for seconds, clean in ((1, True), (40, False), (45, False)):
+            record, self.tick = dict(stage="test", login="migrate_7"), 0
+            def spend(*_, **kwargs):
+                self.tick += min(seconds, kwargs.get("until", float("inf")) - self.tick)
+            answers = [there, there, gone, gone]
+            with patch.object(r, "bound", return_value=fly_database.target("test")), \
+                    patch.object(r, "test_role", side_effect=spend), \
+                    patch.object(r, "accounts", side_effect=lambda *a, **kw: (spend(**kw), answers.pop(0))[1]), \
+                    patch.object(r.time, "monotonic", side_effect=lambda: self.tick), \
+                    patch.object(r.time, "sleep", side_effect=lambda n: setattr(self, "tick", self.tick + n)):
+                if clean:
+                    r.retire(record, Mock())
+                else:
+                    with self.assertRaisesRegex(SystemExit, "URGENT"):
+                        r.retire(record, Mock())
+            self.assertEqual("absent" in record, clean)
+            self.assertLessEqual(self.tick, 249)
+
+    def test_one_bad_answer_does_not_end_a_look_for_leftovers(self):
+        """TAR-1: direction 359, F1. After the site is shut, one dropped list does not end the release. A clear no and a third bad answer do."""
+        busy, no = (r.HTTPError("u", code, "x", {}, None) for code in (503, 403))
+        slow = r.subprocess.TimeoutExpired("flyctl", 40)
+        def check(look):
+            with patch.object(r, "machines", look), patch.object(r, "accounts", return_value=set()):
+                r.check_blockers({})
+        with patch.object(r.time, "sleep"):
+            for bad in (busy, slow):
+                look = Mock(side_effect=[[], bad, []])
+                check(look)
+                self.assertEqual(look.call_count, 3)
+            with self.assertRaisesRegex(SystemExit, "prior release Machine"):
+                check(Mock(side_effect=[busy, ["m"]]))
+            for answers, asked in (([no], 1), ([busy] * 3, 3)):
+                look = Mock(side_effect=answers)
+                with self.assertRaises(r.HTTPError):
+                    check(look)
+                self.assertEqual(look.call_count, asked)
+            with patch.object(r.time, "monotonic", return_value=0) as clock:
+                def late():
+                    clock.return_value += 16
+                    return []
+                with self.assertRaises(TimeoutError):
+                    check(late)
+
+    def test_a_new_login_that_shows_one_list_late_is_confirmed(self):
+        """TAR-1: direction 359, F1. The list after the login is made may be behind once, and no more."""
+        none, there = {"intevia_web"}, {"intevia_web", "migrate_7"}
+        for late, made in (([none, none, none, there], True), ([none] * 4, False)):
+            with patch.object(r, "bound", return_value=fly_database.target("test")), patch.object(r, "test_role") as role, \
+                    patch.object(r.time, "sleep"), patch.object(r, "accounts", side_effect=late):
+                if made:
+                    r.issue(dict(login="migrate_7"), Mock(), None)
+                else:
+                    with self.assertRaisesRegex(SystemExit, "Migration login unconfirmed"):
+                        r.issue(dict(login="migrate_7"), Mock(), None)
+            self.assertEqual(role.call_count, 1)
+
+    def test_one_bad_look_after_the_stop_order_does_not_end_the_wait_for_the_stop(self):
+        """TAR-1: direction 359, F2. The Machine was told to stop. One dropped look is made again, inside the same 60 seconds."""
+        image = dict(digest="sha256:" + "a" * 64)
+        running = dict(id="abc", state="started", image_ref=image)
+        stopped = dict(running, state="stopped", events=[dict(type="exit", request=dict(
+            exit_event=dict(exit_code=143, requested_stop=True)))])
+        for bad in (r.HTTPError("u", 503, "x", {}, None), URLError("x"), TimeoutError(), ValueError(), [], {}):
+            record = dict(digest=image["digest"], phase="p")
+            with patch.object(r, "api", side_effect=[running, {}, bad, stopped]) as api, patch.object(r.time, "sleep"):
+                self.assertEqual(r.stopped_exit("abc", record, Mock()), (True, None))
+            self.assertEqual(sum(len(c.args) > 2 for c in api.call_args_list), 1)
+        with patch.object(r, "api", side_effect=[running, r.UnclearAnswer("Unconfirmed"), stopped]) as api, \
+                patch.object(r.time, "sleep"):
+            self.assertEqual(r.stopped_exit("abc", dict(digest=image["digest"], phase="p"), Mock()), (True, None))
+            self.assertEqual(sum(len(c.args) > 2 for c in api.call_args_list), 1)
+        no = r.HTTPError("u", 403, "x", {}, None)
+        with patch.object(r, "api", side_effect=[running, {}, no]), patch.object(r.time, "sleep"), self.assertRaises(r.HTTPError):
+            r.stopped_exit("abc", dict(digest=image["digest"], phase="p"), Mock())
+
+    def test_one_unreadable_log_answer_is_asked_again_and_the_reason_is_kept(self):
+        """TAR-1: direction 359, F2. One failed read of the log after a failed migration does not put the Machine on hold."""
+        line = b'{"message":"Forward migration failed. Wrong migration login."}'
+        for bad in (r.subprocess.CalledProcessError(1, "flyctl"), r.subprocess.TimeoutExpired("flyctl", 40), b"{cut"):
+            record = {}
+            with patch.object(r, "cli", side_effect=[bad, line]), patch.object(r.time, "sleep"):
+                r.read_failure("abc", record, Mock())
+            self.assertEqual(record["migration_cause"], "Forward migration failed. Wrong migration login.")
+        with patch.object(r, "cli", side_effect=[b"{cut"] * 5) as logs, patch.object(r.time, "sleep"), self.assertRaises(ValueError):
+            r.read_failure("abc", {}, Mock())
+        self.assertEqual(logs.call_count, 5)
+
+    def test_a_cut_line_in_the_log_does_not_hide_the_reason_beside_it(self):
+        """TAR-1: direction 365, F5. A line that is not JSON, above or below the reason, does not put the Machine on hold."""
+        line, cut = b'{"message":"Forward migration failed. Wrong migration login."}', b'ge":"boot"}'
+        for log in (cut + b"\n" + line, line + b"\n" + cut, cut + line, b"null" + line, b"\xff" + line):
+            record = {}
+            with patch.object(r, "cli", side_effect=[log] * 5) as logs, patch.object(r.time, "sleep"):
+                r.read_failure("abc", record, Mock())
+            self.assertEqual((record["migration_cause"], logs.call_count), ("Forward migration failed. Wrong migration login.", 1))
+        with patch.object(r, "cli", side_effect=[cut] * 5), patch.object(r.time, "sleep"), self.assertRaises(ValueError):
+            r.read_failure("abc", {}, Mock())
+
+    def test_a_login_list_without_the_logins_that_are_always_there_is_asked_again(self):
+        """TAR-1: direction 365, F6. An empty or broken login list settles nothing. A third one still ends the look."""
+        good = b'[{"name":"intevia_web"},{"name":"fly-user"}]'
+        cluster = patch.object(r, "bound", return_value=Mock(cluster="c"))
+        for bad in (b"[]", b"[{}]", b"null", b'{"error":"x"}', b'[{"name":"fly-user"}]'):
+            with cluster, patch.object(r, "machines", return_value=[]), patch.object(r, "users", side_effect=[bad, good, good]) as users, patch.object(r.time, "sleep"):
+                r.check_blockers({})
+            self.assertEqual(users.call_count, 3)
+            with cluster, patch.object(r, "machines", return_value=[]), patch.object(r, "users", side_effect=[bad] * 3), patch.object(r.time, "sleep"), \
+                    self.assertRaisesRegex(SystemExit, "Incomplete login list"):
+                r.check_blockers({})
+
+    def test_a_log_whose_entries_run_over_several_lines_gives_the_reason(self):
+        """TAR-1: direction 368, F8. The reason is found however flyctl lays its entries out, and with an entry cut before or after it."""
+        said = ("Starting machine", "Forward migration failed. Wrong migration login.", "Main child exited with code: 1")
+        rows = [json.dumps(dict(level="info", message=m, meta=dict(event=dict(provider="app"))), indent=4) for m in said]
+        whole = "\n".join(rows).encode()
+        for log in (whole, whole[20:], whole[:-20], b"null\n" + whole + b"\nnull", "".join(rows).encode()):
+            record = {}
+            with patch.object(r, "cli", return_value=log) as logs, patch.object(r.time, "sleep"):
+                r.read_failure("abc", record, Mock())
+            self.assertEqual((record["migration_cause"], logs.call_count), (said[1], 1))
+        for log in (whole[:whole.index(b" migration login")], b"null", b'{"message":5}', b'{}', b'', b'\xff'):  # The reason itself is cut, or no entry at all.
+            record = {}
+            with patch.object(r, "cli", return_value=log), patch.object(r.time, "sleep"), self.assertRaises(ValueError):
+                r.read_failure("abc", record, Mock())
+            self.assertEqual(record, {})
+
+    def test_exit_rules_out_a_retry_even_after_a_temporary_refusal(self):
+        """RS-06. A fresh look with a listed exit ends the attempt for every temporary refusal."""
+        for code in (409, 412, 429, 503):
+            replies = [r.HTTPError("u", code, "x", {}, None), dict(id="abc", state="stopped", events=[dict(type="exit")]), {}]
+            with patch.object(r, "api", side_effect=replies) as api, patch.object(r.time, "sleep"), self.assertRaisesRegex(SystemExit, "exited"):
+                r.start_receiver("u", "abc", {}, Mock(), r.time.monotonic() + 90)
+            self.assertEqual(api.call_count, 2)
+
+    def test_cleanup_spends_only_the_time_left(self):
+        """RS-11. A late second absence cannot count as a timely confirmation."""
+        record = dict(login="migrate_7", phase="cleanup")
+        with patch.object(r, "bound", return_value=Mock(cluster="c")), patch.object(r.time, "sleep"), \
+                patch.object(r.time, "monotonic", return_value=0) as clock:
+            def call(*args, **kwargs):
+                clock.return_value += 1
+                if clock.return_value == 3:
+                    clock.return_value = 250
+                return b'[{"name":"intevia_web"},{"name":"fly-user"}]'
+            with patch.object(r, "cli", side_effect=call), self.assertRaisesRegex(SystemExit, "URGENT"):
+                r.retire(record, Mock())
+        self.assertNotIn("absent", record)
+
+    def test_lost_delete_followed_by_a_refused_look(self):
+        """RS-12. A refused confirmation must preserve the uncertain removal and status."""
+        with self.assertRaisesRegex(r.ReportedError, "removal unconfirmed.*HTTP 403"):
+            self.closing_down(["real", r.HTTPError("u", 403, "x", {}, None)], [(False, TimeoutError())])
+        self.assertNotIn("machine_removed", self.record)
+
+    def test_stopped_then_silent(self):
+        """RS-20. Silence after "stopped" ends the wait in 120 seconds, not at the migration limit. A good end that Fly tells late still counts."""
+        with self.assertRaisesRegex(r.ReportedError, "did not say how it ended: no exit event"):
+            self.watched(dict(state="stopped"), TimeoutError())
+        self.assertGreater(self.tick, 120)
+        self.assertLess(self.tick, 125)
+        self.assertEqual(self.record["exit_problem"], "no exit event")
+        self.watched(dict(state="stopped"), *[TimeoutError()] * 15, self.ended_with(0))
+        self.assertGreater(self.tick, 40)
+        self.assertEqual(self.record["migration_exit"], 0)
+
+    def test_an_empty_line_in_the_log_does_not_make_it_unreadable(self):
+        """RS-09. A log with no reason in it and one empty message was read. It does not hold the Machine as unreadable."""
+        for log, readable in ((b'{"message":"Machine started"}\n{"message":""}', True), (b'{"message":"Machine started"}\n{}', False)):
+            record = {}
+            with patch.object(r, "cli", return_value=log), patch.object(r.time, "sleep"):
+                if readable:
+                    r.read_failure("abc", record, Mock())
+                else:
+                    self.assertRaises(ValueError, r.read_failure, "abc", record, Mock())
+            self.assertEqual(record, {})
+
+    def test_a_machine_whose_creation_reply_lists_an_exit_is_known_by_its_id(self):
+        """RS-06. The attempt ends before any start, and the record does not call the Machine unconfirmed."""
+        self.record, asked = dict(stage="test", run="7", digest="image", phase="login"), []
+        def api(url, token, method="GET", data=None, statuses=()):
+            asked.append(url)
+            return dict(id="abc", name="migration-7", region="lhr", image_ref=dict(digest="image"), state="stopped",
+                        config=data["config"], events=[dict(type="exit")])
+        with patch.object(r, "machines", return_value=[]), patch.object(r, "bound", return_value=fly_database.target("test")), \
+                patch.object(r, "issue", return_value="synthetic"), patch.object(r, "api", side_effect=api), \
+                patch.object(r, "cleanup"), patch.object(r.time, "sleep"), \
+                self.assertRaisesRegex(r.ReportedError, "exited before login"):
+            r.migrate(self.record, Mock(), None, None)
+        self.assertEqual((asked, self.record["machine_id"]), ([r.MACHINES], "abc"))
+        self.assertNotIn("creation_unconfirmed", self.record)

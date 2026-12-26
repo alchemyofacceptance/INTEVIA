@@ -24,6 +24,10 @@ def request():
     return q
 
 
+# How GitHub ends a run that was stopped part way.
+STOPPED_EARLY = ("cancelled", "timed_out")
+
+
 def evidence(kind, ident, stage):
     run = r.github("/actions/runs/" + ident)
     hold = kind == "hold"
@@ -37,36 +41,47 @@ def evidence(kind, ident, stage):
     if hold:
         need(run["run_number"] + 1 == int(env["GITHUB_RUN_NUMBER"]) and run["head_sha"] == env["GITHUB_SHA"],
              "Stale or reused hold. Only the next dispatch can open.")
-    # A cancelled release is taken no more easily than a failed one: execute holds its record to the same check.
-    need(run["conclusion"] == "success" or (kind == "release" and run["conclusion"] in ("failure", "cancelled")),
+    # A cancelled or timed-out release is taken no more easily than a failed one: execute holds its record to
+    # the same check.
+    need(run["conclusion"] == "success" or (kind == "release" and run["conclusion"] in ("failure", *STOPPED_EARLY)),
          "Unconfirmed " + kind + " run.")
     file = Path(env["RUNNER_TEMP"]) / kind / ("way-back.json" if hold else "release.json")
-    need(file.is_file() and not file.is_symlink() and file.stat().st_size < 8192,
-         f"Missing or expired {kind} record. Retention is 90 days.")
+    need(file.is_file() and not file.is_symlink(), f"Missing or expired {kind} record. Retention is 90 days.")
+    need(file.stat().st_size < r.RECORD_BYTES,
+         f"The {kind} record is too large to read ({r.RECORD_BYTES} bytes or more). Keep the site as it is.")
     raw = file.read_bytes()
     item = json.loads(raw)
-    need(item["stage"] == stage and item["run"] == ident and item["commit"] == run["head_sha"]
+    need(item.get("stage") == stage, f"Wrong stage for {kind} record.")
+    need(item["run"] == ident and item["commit"] == run["head_sha"]
          and item["actor_id"] == run["actor"]["id"], "Mismatched " + kind + " receipt.")
     item["run_conclusion"] = run["conclusion"]  # From GitHub, never from the file.
     return item, hashlib.sha256(raw).hexdigest()
 
 
-def cleaned(release, record):
-    """Whether the stopped release has left no Machine and no login behind. Yes, if its record says that both were
-    cleared up, or that no login was begun. If Fly never confirmed that it made the Machine, the release app is looked
-    at now: yes only if it is empty, the login is proved gone and nothing was sent. Any Machine found there stops the
-    way back with a sentence that says so. Anything else is no."""
+def cleaned(release, record, route="code"):
+    """Return true without a fresh look if no login creation was attempted or cleanup was verified.
+    Otherwise require a matching Machine name and release app, a recorded ID or unconfirmed creation,
+    and an absent login. For the same database, sent, machine_hold and migration_exit must all be absent.
+    The restored route allows those keys. Return false for insufficient record evidence.
+    On the fresh-check path require two empty lists. Any Machine stops the return and lookup errors propagate."""
     if not release.get("creation_attempt") or release.get("cleanup_verified"):
         return True
     name = "migration-" + release["run"]
-    if not (release.get("creation_unconfirmed") == release.get("machine_name") == name and release.get("absent")
-            and release.get("release_app") == r.RELEASE
-            and not any(k in release for k in ("machine_id", "sent", "machine_hold", "migration_exit"))):
+    never_confirmed = release.get("creation_unconfirmed") == name and "machine_id" not in release
+    if not (release.get("machine_name") == name and (never_confirmed or release.get("machine_id"))
+            and release.get("absent") and release.get("release_app") == r.RELEASE
+            and (route == "data" or not any(k in release for k in ("sent", "machine_hold", "migration_exit")))):
         return False
     record["phase"] = "looking for the release Machine"
     names = [m["name"] for m in r.ended(r.CALL_SECONDS, r.machines)]
+    if not names:  # One empty list can be wrong: look again after a pause.
+        time.sleep(2)
+        names = [m["name"] for m in r.ended(r.CALL_SECONDS, r.machines)]
     need(name not in names, f"The release Machine {name} was made after all and is still there. It was never started. "
-                            "It must be removed before the way back.")
+                            "It must be removed before the way back." if never_confirmed else
+         f"The release Machine {name} is still there. It was held for inspection, or its removal was not confirmed. Keep "
+         "what it says of the migration, then remove it before the way back." if release.get("sent") else
+         f"The release Machine {name} is still there. No login was sent to it. It must be removed before the way back.")
     need(not names, "Another release Machine is there. Inspect it before the way back.")
     print("WAY BACK No release Machine is there. Fly was asked just now.", flush=True)
     return True
@@ -150,8 +165,8 @@ def execute(q, record):
     need(release["app"] == app and release["database_target"] == source.binding
          and re.fullmatch(r.DIGEST, old) and re.fullmatch(r.HEAD, head) and re.fullmatch(r.DIGEST, release["digest"])
          and (stage == "test" or release["previous_digest"] == old), "Release, image or cleanup differs.")
-    need(cleaned(release, record), "Release, image or cleanup differs." if release.get("run_conclusion") != "cancelled" else
-         "The release was cancelled, and its record does not show that its Machine and its login are gone.")
+    need(cleaned(release, record, route), "Release, image or cleanup differs." if release.get("run_conclusion") not in STOPPED_EARLY else
+         "The release was cancelled or timed out, and its record does not show that its Machine and its login are gone.")
     row = ""
     if route == "data":
         row = env.get("WAY_BACK_ROW", "")
@@ -166,6 +181,14 @@ def execute(q, record):
         need(not q["hold_run"] or source != selected, "Approve a different restored cluster before opening.")
     else:
         need(source == selected, "Code-only return requires the recorded database.")
+        check_only = stage == "production" and (release.get("slot") or {}).get("kind") == "code"
+        if "sent" in release and not check_only:
+            exit_code = release.get("migration_exit")
+            need(type(exit_code) is int and exit_code == 0,
+                 "Migration end unproved. Do not reopen on this database. Review recovery or repair forward.")
+            # ACN2 covers a failed release even when its migration itself exited cleanly.
+            need(stage != "production" or (release.get("run_conclusion") == "success" and release.get("result") == "complete"),
+                 "Production release did not finish after migration input. Use hold-data and restore the pre-release backup.")
     binding = dict(release=rh, previous=old, route=route, source=source.binding, database_target=selected.binding)
     record.update(binding, phase="checking configuration")
     parsed = r.configuration(config)
@@ -227,13 +250,18 @@ def execute(q, record):
         r.check_blockers(record, check_branch=True)
         observe(app, *previous)
         record["site"] = "closed"
+        if mode == "live":
+            # Read the checked generation after the final blocker checks, before the hold expiry check.
+            need(r.read_site(app, previous[-1][0], selected, row) == dict(history, target=selected.binding),
+                 "Migration history changed. Do not open.")
         need(0 <= time.time()-held["held_at"] <= 3600, "Hold expired. Hold again.")
         need(r.deploy(record, save, config, old, mode, op) == head, "Wrong previous schema head.")
         seen, generation, _ = observe(app, old, mode, selected)
         need(seen == head and generation != previous[-1], "Image generation or old head unconfirmed.")
         record["generation"] = generation
-        need(r.read_site(app, generation[0], selected, row) == dict(history, target=selected.binding),
-             "Migration history changed. Do not open.")
+        if mode == "live":
+            need(r.read_site(app, generation[0], selected, row) == dict(history, target=selected.binding),
+                 "Migration history changed after live deployment.")
         previous = (old, mode, selected, generation)
     observe(app, *previous)
     record.update(result="opened")

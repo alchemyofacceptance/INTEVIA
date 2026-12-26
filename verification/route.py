@@ -131,7 +131,8 @@ if mode == "discover":
     # The Human Governor's CI scope (1 Dec 2026): excluded modules and this job's part. The facts above are judged on
     # the whole discovery first, so G2 still sees every test module.
     from verification.ci_scope import select
-    ids, ci_scope = select(ids)
+    # A failed import must reach step_suite before a missing map entry can hide it.
+    ids, ci_scope = ([], {}) if failed and os.environ.get("INTEVIA_S015_SET") == "full" else select(ids)
 with open(out_path, "x", encoding="utf-8") as f:
     json.dump({"mode": mode, "args": rest, "count": len(ids), "failed_loads": failed, "run_nonce": os.environ.get("VERIFICATION_RUN_NONCE"),
                "digest": hashlib.sha256("\n".join(ids).encode("utf-8")).hexdigest(), "ids": ids,

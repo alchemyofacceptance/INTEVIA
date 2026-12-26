@@ -24,6 +24,13 @@ be put under an open group. "kept_before" names every test that was kept in CI f
 "retained", on "archived", or under "departures" with the reason it left; a name on none of them stops the run. A test
 listed there later joins "kept_before" too, so it is held in the same way.
 
+Version 4 (landing B, captures ZQ and ZR) adds the full run's own map. "full" gives its number of paths and places
+whole modules on them. When INTEVIA_S015_SET is "full", the selection is the landing set and the archived set
+together, split by that map; the tests of the open groups that are on no list stay out, and the record counts them.
+The full run has a workflow of its own; the release run never sets this variable. Every check of version 3 holds for
+version 4 word for word, whichever set is asked for. So does the check of the map: a name on it that holds no test stops
+a landing too, so that a module removed or renamed is refused where the change is made and not weeks later.
+
 The selection applies only when INTEVIA_CI_SCOPE is "1" (set by the route for its S015 step). INTEVIA_S015_PART,
 "k/N", picks one part; without it, every kept module runs.
 """
@@ -36,7 +43,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCOPE_FILE = os.path.join(HERE, "ci_scope.json")
 SCOPE_ENV = "INTEVIA_CI_SCOPE"
 PART_ENV = "INTEVIA_S015_PART"
+SET_ENV = "INTEVIA_S015_SET"
+FULL = "full"
+FULL_PARTS_LIMIT = 256
 MODULE_NAME = re.compile(r"test_[a-z0-9_]+")
+FULL_UNIT = re.compile(r"test_[a-z0-9_]+(\.[A-Za-z_]\w*)?")
 PART_VALUE = re.compile(r"([1-9][0-9]*)/([1-9][0-9]*)")
 # The modules left out whole on 1 December 2026, as main 737e4f43 names them. Only these may belong to an open group.
 LEGACY_MODULES = frozenset("""
@@ -67,12 +78,14 @@ def load_scope(path=SCOPE_FILE):
     with open(path, encoding="utf-8") as handle:
         scope = json.load(handle)
     required = {"version", "rulings", "groups", "parts", "timing_source", "excluded", "retained", "assign"}
-    if not isinstance(scope, dict) or type(scope.get("version")) is not int or scope["version"] not in (1, 2, 3):
-        raise ScopeError("ci_scope.json must declare version 1, 2 or 3.")
+    if not isinstance(scope, dict) or type(scope.get("version")) is not int or scope["version"] not in (1, 2, 3, 4):
+        raise ScopeError("ci_scope.json must declare version 1, 2, 3 or 4.")
     if scope["version"] >= 2:
         required.add("assign_retained")
-    if scope["version"] == 3:
+    if scope["version"] >= 3:
         required.update(("archived", "open_groups", "kept_before", "departures"))
+    if scope["version"] == 4:
+        required.add("full")
     if set(scope) != required:
         raise ScopeError("ci_scope.json does not have the declared keys for version %d." % scope["version"])
     parts = scope["parts"]
@@ -104,10 +117,30 @@ def load_scope(path=SCOPE_FILE):
             raise ScopeError("Module %r must be excluded and have a retained test before placement." % name)
         if type(part) is not int or not 1 <= part <= parts:
             raise ScopeError("Retained module %r needs a whole part number from 1 to %d." % (name, parts))
-    if scope["version"] == 3:
+    if scope["version"] >= 3:
         _check_archived(scope)
         _check_kept_before(scope)
+    if scope["version"] == 4:
+        _check_full(scope)
     return scope
+
+
+def _check_full(scope):
+    """Version 4: the full run's map places whole modules, or the whole classes of a module too heavy for one path."""
+    full = scope["full"]
+    if not isinstance(full, dict) or set(full) != {"parts", "assign"}:
+        raise ScopeError("ci_scope.json full must hold exactly parts and assign.")
+    parts, assign = full["parts"], full["assign"]
+    if type(parts) is not int or not 1 <= parts <= FULL_PARTS_LIMIT:
+        raise ScopeError("ci_scope.json full parts must be a whole number from 1 to %d." % FULL_PARTS_LIMIT)
+    if not isinstance(assign, dict):
+        raise ScopeError("ci_scope.json full assign must map test modules or classes to path numbers.")
+    for name, part in assign.items():
+        if not FULL_UNIT.fullmatch(name) or type(part) is not int or not 1 <= part <= parts:
+            raise ScopeError("full run unit %r is malformed or names a path outside 1..%d" % (name, parts))
+    empty = sorted(set(range(1, parts + 1)) - set(assign.values()))
+    if empty:
+        raise ScopeError("full run path %d holds nothing." % empty[0])
 
 
 def _check_archived(scope):
@@ -208,15 +241,59 @@ def part_of(module, scope):
     return int(hashlib.sha256(module.encode("utf-8")).hexdigest(), 16) % scope["parts"] + 1
 
 
-def parse_part(value, scope):
+def parse_part(value, scope, declared=None):
     """Read "k/N"; N must equal the declared number of parts."""
+    declared = scope["parts"] if declared is None else declared
     match = PART_VALUE.fullmatch(value or "")
     if not match:
         raise ScopeError("%s must be k/N, got %r" % (PART_ENV, value))
     part, total = int(match.group(1)), int(match.group(2))
-    if total != scope["parts"] or not 1 <= part <= total:
-        raise ScopeError("%s=%s does not match the declared %d parts" % (PART_ENV, value, scope["parts"]))
+    if total != declared or not 1 <= part <= total:
+        raise ScopeError("%s=%s does not match the declared %d parts" % (PART_ENV, value, declared))
     return part
+
+
+def full_units(test_id):
+    """The two names a test can be placed by on the full run's map: its class, then its module."""
+    module, _, rest = canonical(test_id).partition(".")
+    return module + "." + rest.split(".")[0], module
+
+
+def full_part_of(test_id, scope):
+    """The full run's path for a test: by its class if the map names it, else by its module. A module that is not
+    on the map yet goes by its stable name hash, so a new file still runs."""
+    full = scope["full"]
+    for unit in full_units(test_id):
+        if unit in full["assign"]:
+            return full["assign"][unit]
+    return int(hashlib.sha256(module_of(test_id).encode("utf-8")).hexdigest(), 16) % full["parts"] + 1
+
+
+def _check_full_names(ids, scope, retained):
+    # Version 4, whichever set is asked for: every name on the full run's map still holds a test of the full set
+    archived = set(archived_ids(scope))
+    kept = [t for t in ids if in_ci(t, scope, retained) or canonical(t) in archived]
+    # A test file that could not load is not a removed one: the collection names it, and it must stay on the map.
+    marker = "unittest.loader._FailedTest."
+    unread = {module_of(t.removeprefix(marker)) for t in ids if t.startswith(marker)}
+    stale = sorted(name for name in set(scope["full"]["assign"]) - {unit for t in kept for unit in full_units(t)}
+                   if module_of(name) not in unread)
+    if stale:
+        raise ScopeError("%d name(s) on the full run's map hold no test of the full run (first: %s). In "
+                         "verification/ci_scope.json, under full, then assign: take out a module or class that was "
+                         "removed. If it was renamed, put its new name there with the same path number."
+                         % (len(stale), stale[0]))
+    return kept
+
+
+def _select_full(kept, scope, raw):
+    """The full run: the landing set and the archived set together, on the full run's own paths."""
+    if scope.get("version") != 4:
+        raise ScopeError("%s=%s needs ci_scope.json version 4, which holds the full run's map." % (SET_ENV, FULL))
+    total = scope["full"]["parts"]
+    part = parse_part(raw, scope, total) if raw else None
+    selected = kept if part is None else [t for t in kept if full_part_of(t, scope) == part]
+    return kept, selected, "%d/%d" % (part, total) if part else None
 
 
 def digest(ids):
@@ -235,14 +312,22 @@ def select(ids, environ=None):
     missing = sorted(retained - {canonical(test_id) for test_id in ids})
     if missing:
         raise ScopeError("%d retained test(s) match no collected test (first: %s)" % (len(missing), missing[0]))
-    if scope.get("version") == 3:
+    if scope.get("version") in (3, 4):
         _check_listed(ids, scope, retained)
-    kept = [test_id for test_id in ids if in_ci(test_id, scope, retained)]
+    full = _check_full_names(ids, scope, retained) if scope.get("version") == 4 else None
     raw = environ.get(PART_ENV)
-    part = parse_part(raw, scope) if raw else None
-    selected = kept if part is None else [t for t in kept if part_of(module_of(t), scope) == part]
+    chosen = environ.get(SET_ENV) or None
+    if chosen not in (None, FULL):
+        raise ScopeError("%s must be absent or %r, got %r" % (SET_ENV, FULL, chosen))
+    if chosen == FULL:
+        kept, selected, label = _select_full(full, scope, raw)
+    else:
+        kept = [test_id for test_id in ids if in_ci(test_id, scope, retained)]
+        part = parse_part(raw, scope) if raw else None
+        selected = kept if part is None else [t for t in kept if part_of(module_of(t), scope) == part]
+        label = "%d/%d" % (part, scope["parts"]) if part else None
     record = {
-        "part": "%d/%d" % (part, scope["parts"]) if part else None,
+        "part": label,
         "excluded_modules": sorted(scope["excluded"]),
         "excluded_count": len(ids) - len(kept),
         "retained_count": sum(1 for t in kept if module_of(t) in scope["excluded"]),
@@ -254,4 +339,6 @@ def select(ids, environ=None):
         "selected_count": len(selected),
         "selected_digest": digest(selected),
     }
+    if chosen == FULL:
+        record["set"] = FULL
     return selected, record

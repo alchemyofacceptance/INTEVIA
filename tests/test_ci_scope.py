@@ -304,3 +304,170 @@ class ScopeArchivedTests(SimpleTestCase):
                 observed = self.refusal(self.load_example)
                 self.assertEqual(observed, expected, f"Expected {expected!r}, observed {observed!r}.")
         self.assertEqual(len(LEGACY_MODULES), 69, "69 modules were left out on 1 December, and no more can be.")
+
+
+class ScopeFullRunTests(SimpleTestCase):
+    """Version 4: the full run takes both sets together, on a map of its own, and only when asked by name."""
+
+    longMessage = False
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "ci_scope.json"
+        names = ("test_ordinary.Example.test_ordinary", "test_two_sets.Example.test_runs_at_every_landing",
+                 "test_two_sets.Example.test_waits_for_the_sweep", "test_two_sets.Heavy.test_waits_too",
+                 "test_walked_pages.Example.test_was_the_only_proof", "test_walked_pages.Example.test_walked_by_hand")
+        self.ordinary, self.kept, self.archived, self.heavy, self.proof, self.walked = names
+        self.scope = {
+            "version": 4, "rulings": [], "parts": 2, "timing_source": "Isolated example",
+            "groups": {"A": "Walked journeys", "R": "Was the only proof", "S": "Second set"},
+            "excluded": {"test_two_sets": "S", "test_walked_pages": "A"},
+            "retained": [self.kept], "assign": {"test_ordinary": 2}, "assign_retained": {"test_two_sets": 1},
+            "archived": {"R": [self.proof], "S": [self.archived, self.heavy]}, "open_groups": ["A"],
+            "kept_before": [self.proof], "departures": {},
+            "full": {"parts": 3, "assign": {"test_ordinary": 1, "test_two_sets": 2, "test_two_sets.Heavy": 3,
+                                            "test_walked_pages": 3}},
+        }
+        legacy = patch.object(ci_scope, "LEGACY_MODULES", frozenset({"test_walked_pages"}))
+        legacy.start()
+        self.addCleanup(legacy.stop)
+        self.collected = ["tests." + name for name in names]
+
+    def load_example(self):
+        self.path.write_text(json.dumps(self.scope), encoding="utf-8")
+        return ci_scope.load_scope(self.path)
+
+    def select(self, ids, part=None, chosen="full"):
+        scope = self.load_example()
+        env = {ci_scope.SCOPE_ENV: "1"}
+        if chosen is not None:
+            env[ci_scope.SET_ENV] = chosen
+        if part:
+            env[ci_scope.PART_ENV] = part
+        with patch.object(ci_scope, "load_scope", return_value=scope):
+            return ci_scope.select(ids, env)
+
+    def refusal(self, action):
+        try:
+            action()
+        except ci_scope.ScopeError as error:
+            return str(error)
+        self.fail("Expected a refusal, observed acceptance.")
+
+    def test_full_run_takes_both_sets_on_its_own_map(self):
+        """The full run holds the landing set and the archived set, each test once, and leaves the walked test out."""
+        full = ["tests." + name for name in (self.ordinary, self.kept, self.archived, self.heavy, self.proof)]
+        selected, record = self.select(self.collected)
+        self.assertEqual(selected, full, "The full set is every listed test; the unlisted walked test stays out.")
+        self.assertEqual((record["set"], record["part"], record["kept_count"], record["excluded_count"]),
+                         ("full", None, 5, 1), "The record must name the full set and count what it leaves out.")
+        paths = [self.select(self.collected, f"{part}/3") for part in (1, 2, 3)]
+        self.assertEqual([ids for ids, _ in paths],
+                         [[full[0]], [full[1], full[2]], [full[3], full[4]]],
+                         "A class named on the map goes to its own path; the rest of its module stays together.")
+        self.assertEqual([r["part"] for _, r in paths], ["1/3", "2/3", "3/3"])
+        self.assertTrue(all(r["kept_ids"] == full for _, r in paths), "Every path must see the same full set.")
+        fresh = "tests.test_fresh_module.Example.test_new"
+        digest = hashlib.sha256(b"test_fresh_module").digest()
+        expected = int.from_bytes(digest, "big") % 3 + 1
+        found = [part for part in (1, 2, 3) if fresh in self.select(self.collected + [fresh], f"{part}/3")[0]]
+        self.assertEqual(found, [expected], "A module that is not on the map yet still runs, on one path.")
+        landing, landing_record = self.select(self.collected, chosen=None)
+        self.assertEqual(landing, [full[0], full[1]], "Without the variable, the release's landing set is unchanged.")
+        self.assertNotIn("set", landing_record, "A release's record must not be marked as a full run.")
+        self.assertEqual(self.select(self.collected, "2/2", chosen=None)[0], [full[0]],
+                         "A release still uses its own two paths, not the full run's three.")
+
+    def stale(self, name):
+        return (f"1 name(s) on the full run's map hold no test of the full run (first: {name}). In "
+                "verification/ci_scope.json, under full, then assign: take out a module or class that was removed. "
+                "If it was renamed, put its new name there with the same path number.")
+
+    def test_a_landing_checks_the_full_runs_map_too(self):
+        """A module or class that was removed or renamed is refused at the landing, with the way to mend it."""
+        renamed = [name.replace("test_ordinary.Example", "test_plain.Example") for name in self.collected]
+        self.assertEqual(self.refusal(lambda: self.select(renamed, chosen=None)), self.stale("test_ordinary"))
+        for part in ("1/2", "2/2"):
+            self.assertEqual(self.refusal(lambda: self.select(renamed, part, chosen=None)), self.stale("test_ordinary"),
+                             "Every path of a landing refuses, not only the one that held the module.")
+        self.scope["full"]["assign"]["test_plain"] = self.scope["full"]["assign"].pop("test_ordinary")
+        self.assertEqual(self.select(renamed, chosen=None)[0], [renamed[0], renamed[1]],
+                         "Mended as the refusal says, the landing is accepted.")
+        self.assertIn(renamed[0], self.select(renamed, "1/3")[0], "The renamed module keeps its path in the full run.")
+        self.scope["archived"]["S"].remove(self.heavy)
+        without = [name for name in renamed if "Heavy" not in name]
+        self.assertEqual(self.refusal(lambda: self.select(without, chosen=None)), self.stale("test_two_sets.Heavy"))
+
+    def test_a_file_that_cannot_load_is_not_taken_for_a_removed_one(self):
+        """Only a loader failure excuses an absent map name for a module selected as a whole."""
+        failed = "unittest.loader._FailedTest.test_ordinary"
+        broken = [failed] + self.collected[1:]
+        self.assertIn(failed, self.select(broken, chosen=None)[0], "The route names it from the collection.")
+        # A real test class can have the same name as unittest's placeholder.
+        ordinary = ["tests.test_other._FailedTest.test_ordinary"] + self.collected[1:]
+        for chosen in (None, "full"):
+            with self.subTest(chosen=chosen):
+                self.assertEqual(self.refusal(lambda: self.select(ordinary, chosen=chosen)), self.stale("test_ordinary"))
+        gone = [name for name in broken if "Heavy" not in name]
+        self.scope["archived"]["S"].remove(self.heavy)
+        self.assertEqual(self.refusal(lambda: self.select(gone, chosen=None)), self.stale("test_two_sets.Heavy"),
+                         "A class that was removed is still refused beside it.")
+
+    def test_full_run_refusals(self):
+        """Every wrong way to ask for a full run stops before any test starts, with its reason."""
+        added = "test_two_sets.Example.test_added_later"
+        cases = [
+            ("another set", lambda: self.select(self.collected, chosen="all"),
+             "INTEVIA_S015_SET must be absent or 'full', got 'all'"),
+            ("the release's paths", lambda: self.select(self.collected, "1/2"),
+             "INTEVIA_S015_PART=1/2 does not match the declared 3 parts"),
+            ("a path that does not exist", lambda: self.select(self.collected, "4/3"),
+             "INTEVIA_S015_PART=4/3 does not match the declared 3 parts"),
+            ("the full run's paths on a release", lambda: self.select(self.collected, "1/3", chosen=None),
+             "INTEVIA_S015_PART=1/3 does not match the declared 2 parts"),
+            ("a test on no list", lambda: self.select(self.collected + ["tests." + added]),
+             f"1 test(s) of an excluded module are on no list (first: {added}). Put it on retained to run it "
+             "at every landing, or on archived to run it in the sweeps."),
+            ("a stale name on the map", lambda: self.select([n for n in self.collected if ".Heavy." not in n
+                                                             and not n.endswith("waits_too")]),
+             "1 archived test(s) match no collected test (first: test_two_sets.Heavy.test_waits_too). "
+             "Correct the archived list."),
+        ]
+        for case, action, expected in cases:
+            with self.subTest(case=case):
+                observed = self.refusal(action)
+                self.assertEqual(observed, expected, f"Expected {expected!r}, observed {observed!r}.")
+        self.scope["full"]["assign"]["test_gone"] = 1
+        self.assertEqual(self.refusal(lambda: self.select(self.collected)), self.stale("test_gone"))
+        del self.scope["full"]["assign"]["test_gone"]
+        self.scope = {k: v for k, v in self.scope.items() if k != "full"} | {"version": 3}
+        self.assertEqual(self.refusal(lambda: self.select(self.collected)),
+                         "INTEVIA_S015_SET=full needs ci_scope.json version 4, which holds the full run's map.")
+
+    def test_a_malformed_full_map_is_refused_on_reading(self):
+        """The file is refused when the full run's map is missing, misshapen, out of range or leaves a path empty."""
+        valid = dict(self.scope)
+        unit = "full run unit %r is malformed or names a path outside 1..3"
+        cases = [
+            ("missing", None, "ci_scope.json does not have the declared keys for version 4."),
+            ("not a map", [], "ci_scope.json full must hold exactly parts and assign."),
+            ("extra field", {"parts": 3, "assign": {}, "lanes": 2},
+             "ci_scope.json full must hold exactly parts and assign."),
+            ("no paths", {"parts": 0, "assign": {}}, "ci_scope.json full parts must be a whole number from 1 to 256."),
+            ("true is not a number", {"parts": True, "assign": {}},
+             "ci_scope.json full parts must be a whole number from 1 to 256."),
+            ("assign not a map", {"parts": 1, "assign": []},
+             "ci_scope.json full assign must map test modules or classes to path numbers."),
+            ("a method is not a unit", {"parts": 3, "assign": {"test_a.B.test_c": 1}}, unit % "test_a.B.test_c"),
+            ("path out of range", {"parts": 3, "assign": {"test_a": 4}}, unit % "test_a"),
+            ("an empty path", {"parts": 3, "assign": {"test_a": 1, "test_b": 3}}, "full run path 2 holds nothing."),
+        ]
+        for case, full, expected in cases:
+            with self.subTest(case=case):
+                self.scope = {k: v for k, v in valid.items() if k != "full"} | ({} if full is None else {"full": full})
+                observed = self.refusal(self.load_example)
+                self.assertEqual(observed, expected, f"Expected {expected!r}, observed {observed!r}.")
+        self.scope = {**valid, "version": 3}
+        self.assertEqual(self.refusal(self.load_example),
+                         "ci_scope.json does not have the declared keys for version 3.")

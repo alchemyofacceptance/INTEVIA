@@ -90,6 +90,12 @@ jobs:
           mkdir -p -m 700 "$DOCKER_CONFIG"
           trap 'rm -f "$DOCKER_CONFIG/config.json"' EXIT
           python3 -I ops/fly/release.py test
+      # A local snapshot before cleanup. No artifact transfer ahead of cleanup or the final receipt.
+      - name: Keep an early copy of the record of a cancelled run
+        if: cancelled()
+        continue-on-error: true
+        timeout-minutes: 1
+        run: timeout 3s python3 -I ops/fly/evidence.py snapshot "$RUNNER_TEMP"
       - name: Verify cleanup after interruption
         if: always() && hashFiles('ops/fly/release.py') != ''
         timeout-minutes: 22
@@ -113,6 +119,16 @@ jobs:
           name: fly-test-${{ github.run_id }}
           path: ${{ runner.temp }}/release.json
           if-no-files-found: error
+          retention-days: 90
+      - name: Upload the early copy separately
+        if: cancelled()
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: early-fly-test-${{ github.run_id }}
+          path: ${{ runner.temp }}/record-early/early.json
+          if-no-files-found: ignore
           retention-days: 90
 
   rehearse:
@@ -281,11 +297,11 @@ jobs:
           # end. The runner waits this long and no longer for such a release.
           CODE_FORWARD = 335
           # Closing down after a release that went well, read to the ends of both actions in ops/fly/release.py.
-          # Removing the release Machine: one list and one delete (15 seconds each), then up to ten looks two seconds
-          # apart (170). Retiring the login: three tries, each a delete and a list (40 seconds each) and a pause of 3
-          # (249). Together 449. Each figure is the whole of its call, first byte to last: CALL_SECONDS for a call
-          # to Fly, and the command's own limit in cli. A release that failed keeps the site shut for a person, and
-          # is not held here.
+          # Removing the release Machine: 200 seconds for all of it, every look, every request and every pause
+          # (REMOVE_SECONDS). Retiring the login: 249 seconds (RETIRE_SECONDS), which is three rounds, each a delete
+          # and a list (40 seconds each) and a pause of 3. A fourth look is made only where a whole round still fits
+          # inside them. Together 449. Starting and ending the programs is not in it. A release that failed keeps the
+          # site shut for a person, and is not held here.
           CLEANUP = 450
           # What an approved window must give, by the kind of release. The check is in calculate, at admission.
           LIMITS = {"migration": {"forward": FORWARD, "cleanup": CLEANUP}, "code": {"forward": CODE_FORWARD, "cleanup": CLEANUP}}
@@ -518,6 +534,12 @@ jobs:
         env:
           WARNING_SIGNING_KEY: ${{ secrets.WARNING_SIGNING_KEY }}
         run: python3 -I ops/fly/warning.py cleanup
+      # A local snapshot before cleanup. No artifact transfer ahead of cleanup or the final receipt.
+      - name: Keep an early copy of the record of a cancelled run
+        if: cancelled()
+        continue-on-error: true
+        timeout-minutes: 1
+        run: timeout 3s python3 -I ops/fly/evidence.py snapshot "$RUNNER_TEMP"
       - name: Verify cleanup after interruption
         if: always() && hashFiles('ops/fly/release.py') != ''
         timeout-minutes: 18
@@ -540,5 +562,62 @@ jobs:
         with:
           name: fly-production-${{ github.run_id }}
           path: ${{ runner.temp }}/release.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload the early copy separately
+        if: cancelled()
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: early-fly-production-${{ github.run_id }}
+          path: ${{ runner.temp }}/record-early/early.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # Only for a release that did not end well. No environment, no secret, and nothing here can change how it ended.
+  # It runs after the release job, so it never delays the cleanup, and for a cancelled run too.
+  evidence:
+    name: Write the evidence
+    needs: [test, promote]
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      STAGE: ${{ inputs.operation == 'promote-production' && 'production' || 'test' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: Fetch the record, where one was kept
+        id: record
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: fly-${{ env.STAGE }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/record
+      - name: Fetch the early copy if the final download failed
+        id: early
+        if: steps.record.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: early-fly-${{ env.STAGE }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/record-early
+      - name: Write the page
+        timeout-minutes: 1
+        env:
+          FULL_DOWNLOAD: ${{ steps.record.outcome }}
+          EARLY_DOWNLOAD: ${{ steps.early.outcome }}
+        run: python3 -I ops/fly/evidence.py release "$RUNNER_TEMP/record"
+      - name: Keep the page and the file
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/evidence
           if-no-files-found: error
           retention-days: 90
