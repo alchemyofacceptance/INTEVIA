@@ -259,12 +259,41 @@ class DeliveryResetTests(TransactionTestCase):
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[at_commit], state.REQUIRED_TRIGGER_COUNT[one_reading])
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[at_commit],
                          state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_reading])
+        only_when_needed = "0246_reading_a_circle_asks_for_an_office_only_when_it_needs_one"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[only_when_needed], state.REQUIRED_TRIGGER_COUNT[at_commit])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[only_when_needed],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[at_commit])
+        boards_coordinator = "0253_the_boards_coordinator"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[boards_coordinator], state.REQUIRED_TRIGGER_COUNT[only_when_needed])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[boards_coordinator],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[only_when_needed])
+        trustee_opens = "0254_any_trustee_opens_an_election"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[trustee_opens], state.REQUIRED_TRIGGER_COUNT[boards_coordinator])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[trustee_opens],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[boards_coordinator])
+        acceptance_record = "0255_a_nominees_acceptance_makes_the_office_record"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[acceptance_record], state.REQUIRED_TRIGGER_COUNT[trustee_opens])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[acceptance_record],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[trustee_opens])
+        one_election = "0257_one_boards_coordinator_and_one_election"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[one_election], state.REQUIRED_TRIGGER_COUNT[acceptance_record])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_election],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[acceptance_record])
+        two_answers = "0258_two_answers_two_people"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[two_answers], state.REQUIRED_TRIGGER_COUNT[one_election])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[two_answers],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_election])
+        one_leader = "0259_the_board_has_one_acting_coordinator"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[one_leader], state.REQUIRED_TRIGGER_COUNT[two_answers])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_leader],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[two_answers])
         if live_head in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
                          post_keys, document_keys, link_replacements, root_road, no_successor,
                          election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
                          holders, projects, once, every, resolution, stopping, opened, choice,
                          copied, greater, rounding, check, asked_to_confirm, own_quorum, instruction,
-                         pinned, one_reading, at_commit):
+                         pinned, one_reading, at_commit, only_when_needed,
+                         boards_coordinator, trustee_opens, acceptance_record, one_election, two_answers, one_leader):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -284,7 +313,8 @@ class DeliveryResetTests(TransactionTestCase):
                          election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
                          holders, projects, once, every, resolution, stopping, opened, choice,
                          copied, greater, rounding, check, asked_to_confirm, own_quorum, instruction,
-                         pinned, one_reading, at_commit):
+                         pinned, one_reading, at_commit, only_when_needed,
+                         boards_coordinator, trustee_opens, acceptance_record, one_election, two_answers, one_leader):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})

@@ -48,8 +48,8 @@ def _occupied(user, org, circle, *, chair):
                 return False
             if chair:
                 return discussion._rows(
-                    "SELECT public.cmt_board_chair(%s, %s, %s) IS NOT NULL AS present",
-                    [owner, cut, cut])[0]["present"]
+                    "SELECT count(*)=1 AND bool_and(can_act) AS present FROM public.board_chairs(%s, %s, %s)",
+                    [owner, board, cut])[0]["present"]
             return discussion._rows(
                 "SELECT EXISTS (SELECT 1 FROM public.circle_holders(%s, %s, %s)) AS present",
                 [board, cut, cut])[0]["present"]
@@ -249,6 +249,10 @@ def _unavailable(request, org, *, refused_submission=False, outcome_uncertain=Fa
 
 
 def refusal(request, code, context=None, entered=None, swept=False):
+    """The page for a press in Discussion that was refused, or whose outcome is not known. It says why, what was
+    recorded and what to do next. Where only the Board's Chair may act and the Board has no Chair who can, it names
+    who acts instead, or says that nobody can (ruling XC3). ``entered`` is shown to the person again. ``swept`` means
+    that some due work may be on the record already."""
     context = dict(context or {})
     if code == committee_refresh.CODE and not swept:
         # A single rolled-back act. Offer a read, never a resubmission.
@@ -290,6 +294,16 @@ def refusal(request, code, context=None, entered=None, swept=False):
             why = VOTE_REASONS.get(code, why)
             if code == "CQ_PREPARE_SUGGESTION" and context.get("governance_board"):
                 why = "Only the author or the current Board Chair can mark this Suggestion as prepared."
+            if code in ("CQ_PREPARE_SUGGESTION", "CQ_CLARITY_OFFICE", "CQ_FINISH_OFFICE") and context.get("governance_board"):
+                from core import election_pages
+                part = election_pages.chairs_part(request.user, context["board_org"], context["board_circle"])
+                if part and part["sentence"]:  # The Board has no Chair: the refusal names who can, or nobody.
+                    only = {"CQ_PREPARE_SUGGESTION": "can mark this Suggestion as prepared", "CQ_CLARITY_OFFICE": "can take this action",
+                            "CQ_FINISH_OFFICE": "can open this vote"}[code]
+                    who = part["who"]
+                    if code == "CQ_PREPARE_SUGGESTION":
+                        who = f"the author or {who}" if who else "the author"
+                    why = f"Only {who} {only}. {part['sentence']}" if who else f"Nobody {only} now. {part['sentence']}"
         effect = "This request recorded no new vote action." if vote else "This request recorded no new contribution."
         action = None
         if answer:

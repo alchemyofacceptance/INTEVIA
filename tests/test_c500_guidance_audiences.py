@@ -14,13 +14,16 @@ from tests.test_uc2_pages import activate_trustees
 
 class GuidanceAudienceTests(TransactionTestCase):
     def test_followup_refuses_a_wider_destination_and_admits_a_narrower_one(self):
+        """TAR-1: CARE's follow-up is not posted where more people could read it than could read its source, and is
+        posted where fewer can."""
         owner, organisation, trustees, board = boards.ordinary(3, board=True)
         founder, coordinator = trustees[:2]
         version, binding, _ = a1_adopt_policy(owner, founder, "payment-policy", FIRST_TEXT)
         discussion.set_probation_access(**organisation, enabled=True, request_uuid=uuid4())
         activate_trustees(organisation, board)
         boards.appoint_board_coordinator(owner, board, founder, coordinator)
-        scope = organisation | {"circle_uuid": board.circle_uuid, "credential": coordinator.credential}
+        # The Board has no Chair, so the Organisation Coordinator acts for it, not the person seated (ruling XC3).
+        scope = organisation | {"circle_uuid": board.circle_uuid, "credential": founder.credential}
         discussion.ensure_board(**scope, request_uuid=uuid4())
 
         category = uuid4()

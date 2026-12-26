@@ -7878,23 +7878,34 @@ class ConstitutionFact(models.Model):
 
 
 class VotingRuleChoice(models.Model):
-    """What the founder chose at Step 3 about one thing read from the constitution. Plain data, with no guard.
-
-    Whose rule it is, the Board's or the members', where the reader was not sure (directions 148 and 150).
-    """
+    """What people have said about one fact read from the constitution, where the words left it open: whose rule it
+    is, the Board's or the members', and how a share is rounded to a whole person. Each answer has its own person and
+    moment. An old answer whose person is not known is marked as unnamed (migration 0258). The table has checks and no
+    guard, so an answer can be given again."""
 
     fact = models.OneToOneField(ConstitutionFact, on_delete=models.PROTECT, primary_key=True, related_name="choice")
     whose = models.CharField(max_length=8, blank=True, default="", db_default="")
     # How a share is rounded to a whole person, where the clause gives a number or a share, whichever is greater,
     # and does not say (direction 172). INTEVIA never chooses it.
     rounding = models.CharField(max_length=8, blank=True, default="", db_default="")
-    chosen_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
-    chosen_at = ClockDateTimeField(auto_now=True)
+    # Two answers, two people, two moments (migration 0258): neither answer takes the name or the date of the other.
+    whose_by = models.ForeignKey(Identity, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    whose_at = models.DateTimeField(null=True, blank=True)
+    rounding_by = models.ForeignKey(Identity, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    rounding_at = models.DateTimeField(null=True, blank=True)
+    # Set only by migration 0258, on an old row that held both answers and one name: that answer is credited to nobody
+    # until it is answered again (finding 56).
+    whose_unnamed = models.BooleanField(default=False, db_default=False)
+    rounding_unnamed = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         default_permissions = ()
         constraints = [models.CheckConstraint(condition=Q(whose__in=["", "BOARD", "MEMBERS"]),
                                               name="voting_rule_choice_whose"),
+                       models.CheckConstraint(condition=Q(whose="", whose_by__isnull=True, whose_at__isnull=True) | (
+                           ~Q(whose="") & Q(whose_by__isnull=False, whose_at__isnull=False)), name="voting_rule_choice_whose_said"),
+                       models.CheckConstraint(condition=Q(rounding="", rounding_by__isnull=True, rounding_at__isnull=True) | (
+                           ~Q(rounding="") & Q(rounding_by__isnull=False, rounding_at__isnull=False)), name="voting_rule_choice_rounding_said"),
                        models.CheckConstraint(condition=Q(rounding__in=["", "UP", "DOWN", "NEAREST"]),
                                               name="voting_rule_choice_rounding")]
 

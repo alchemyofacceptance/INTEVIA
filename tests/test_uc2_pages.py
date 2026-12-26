@@ -423,7 +423,7 @@ class BoardVotePageTests(TransactionTestCase):
 
     def test_board_lists_only_visible_topics(self):
         """The read-only Board route groups and counts admitted openings, keeps each pin and URL, and respects private categories and moderation."""
-        owner, board, _, coordinator, trustee = seated_board()
+        owner, board, _, coordinator, trustee = seated_board(chair_indices=(1,))
         reader, steward = signed_in(trustee), signed_in(coordinator)
         index = path(owner, board)
         parent = reverse("circle_page", kwargs={"org": owner.organism_id, "circle": board.circle_uuid})
@@ -465,7 +465,7 @@ class BoardVotePageTests(TransactionTestCase):
 
     def test_topic_permission_and_unavailable_reason(self):
         """A hidden opening withholds the closed state and gives the same privacy explanation as absence."""
-        owner, board, founder, coordinator, trustee = seated_board()
+        owner, board, founder, coordinator, trustee = seated_board(chair_indices=(1,))
         reader = signed_in(trustee)
         support = post_support.DiscussionPostTests()
         args = support.board(owner, coordinator, board)
@@ -662,7 +662,7 @@ class BoardVotePageTests(TransactionTestCase):
     @override_settings(PASSWORD_HASHERS=FIXTURE_HASHERS)
     def test_revoked_category_refused_on_form_and_submit(self):
         """Revoked category visibility leaves no details on opening or sending the form."""
-        owner, board, _, coordinator, trustee = seated_board()
+        owner, board, _, coordinator, trustee = seated_board(chair_indices=(1,))
         support = post_support.DiscussionPostTests()
         args = support.read_args(support.board(owner, coordinator, board))
         category = uuid4()
@@ -1342,8 +1342,14 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
         """, [self.owner.pk, self.owner.pk])
         self.assertEqual(facts, {"holders": len(chair_indices), "sole": None},
                          "The real office history must contain exactly the intended number of effective Chairs.")
-        # Include both putative holders and the Circle Coordinator; the author keeps a separate right.
+        # Include both putative holders, the Circle Coordinator and, where two hold the office, the trustee who is an
+        # Organisation Coordinator: two Chairs are not "no Chair". The author keeps a separate right.
+        founder = signed_in(self.people[0])
         readers = [signed_in(self.people[index]) for index in sorted({1, *chair_indices})]
+        if chair_indices:
+            readers.append(founder)
+        else:
+            self.assertContains(founder.get(self.url), "Mark as prepared", msg_prefix="Until there is a Chair they stand in.")
         for client in readers:
             page = client.get(self.url)
             self.assertNotContains(page, "Mark as prepared", msg_prefix="No individual holds the Board Chair authority.")

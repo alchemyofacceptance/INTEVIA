@@ -1,4 +1,5 @@
 """The Board vote card and its member commands on an admitted Suggestion."""
+import logging
 from datetime import timezone
 from uuid import UUID, uuid5
 
@@ -15,10 +16,12 @@ from core import discussion_forms as forms
 from core import publication_vote, vote_result_problem
 from src.intevia.services import timed_events_handoff as handoff, vote_result_recovery
 from core.law_pages import policy_display_parts
-from core.vote_tests import progress_line, vote_rule_rows
+from core.vote_tests import TIE, progress_line, vote_rule_rows
 from core.ui import INSUFFICIENT_PARTICIPATION, ballot_choice_labels, count_ring, danger_card, own_answer_card, vote_status_line
 from core.ui_views import is_prefetch
 from src.intevia.services import committee_refresh, cq, cq_reads, discussion, discussion_posts, library_laws
+
+log = logging.getLogger(__name__)
 
 
 def _utc(value):
@@ -297,6 +300,18 @@ def _record_due(request, org, circle, thread, context, signed_head):
     return response
 
 
+def casting_note(org):
+    """The sentence about a casting vote for a page that shows equal votes (voting_rules.casting_note), or "" where
+    there is none. If it cannot be read, that is logged and "" is given, so the page is shown all the same."""
+    from core import voting_rules
+    try:
+        with transaction.atomic():
+            return voting_rules.casting_note(org)
+    except Exception as error:
+        log.warning("The constitution's casting vote could not be read. %s", type(error).__name__)
+        return ""
+
+
 def panel(request, org, circle, thread):
     """Return the admitted Suggestion reader's panel and any permitted command.
 
@@ -333,6 +348,11 @@ def panel(request, org, circle, thread):
         }[body_kind]
         vote["electorate_label"] = "voters" if vote.get("election") else members
         vote["office_label"] = office
+        if body_kind == "BOARD":
+            # Who does the Chair's part while there is no Chair, in the words every page of the Board uses.
+            from core import election_pages
+            vote["chairs_part"] = election_pages.chairs_part(request.user, org, circle)
+            vote["casting_note"] = casting_note(org) if vote.get("outcome") == TIE else ""
         if vote.get("clarity_actions"):
             _clarity_forms(vote, request, org, circle, thread)
         if vote.get("ballot"):

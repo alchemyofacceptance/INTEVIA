@@ -5,7 +5,6 @@ from uuid import uuid4
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
-from core.models import Identity
 from src.intevia.services import care_assistance, care_discussion, cq, cq_reads, discussion, discussion_posts
 from tests import cq_settings_support as ballots
 from tests.test_c500_care_guidance import footprint, start_before_delivery
@@ -69,12 +68,14 @@ class DeliveryTests(TransactionTestCase):
         self.assertEqual([r["cause"] for r in receipts()], [fresh["request_uuid"]])
 
     def test_reopen_and_restore_never_release_a_missed_update(self):
+        """TAR-1: an update that a closed Topic or a hidden opening held back is not sent when the Topic is reopened
+        or the opening shown again."""
         scope, signature = case_at_result(self)
         target = signature["origin_thread"]
         topic = discussion_posts.read_thread(**scope, thread_uuid=target)
         first = topic["posts"][0]
-        moderator = scope | dict(credential=Identity.objects.get(pk=first["author_id"]).credential,
-                                 category_uuid=topic["topic"]["category_uuid"], thread_uuid=target)
+        # The Board has no Chair, so the Organisation Coordinator acts for it, not the person seated (ruling XC3).
+        moderator = scope | dict(category_uuid=topic["topic"]["category_uuid"], thread_uuid=target)
         start_before_delivery(title="Before closing the Topic", **signature)
         for operation in ("CLOSE", "REOPEN"):
             discussion_posts.moderate_thread(**moderator, operation=operation, request_uuid=uuid4())

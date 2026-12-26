@@ -241,14 +241,20 @@ _READABLE_BOARD = f"""{_READABLE_BOARDS}
       AND b.circle_id IS NOT DISTINCT FROM (SELECT one.id FROM public.core_circle one WHERE one.circle_uuid=%(circle)s::uuid)"""
 
 
-def _audience(actor, organism_uuid, circle_uuid, category_uuid=_NO_CATEGORY):
+def _standing_sql(cut):
+    """What this reader is in board ``b`` at one moment. The office is a long question, so each reading asks it once."""
+    return f"""public.disc_member_state(b.organism_id,%(reader)s,{cut}) AS member_state,
+        NOT public.disc_board_place_ok(b.organism_id,b.circle_id,%(reader)s,{cut}) AS reads_without_board_place,
+        public.disc_office(b.organism_id,b.circle_id,%(reader)s,{cut}) AS office"""
+
+
+def _audience(actor, organism_uuid, circle_uuid, category_uuid=_NO_CATEGORY, standing=True):
     # Omitted category is valid for a board read; explicit None is not a UUID.
+    # ``standing`` False only admits: the caller asks for the person's state, place and office itself.
     _read_owner(organism_uuid, circle_uuid)
     if category_uuid is not _NO_CATEGORY:
         _read_uuid(category_uuid)
-    query = f"""SELECT b.*, public.disc_member_state(b.organism_id,%(reader)s,b.audience_at) AS member_state,
-        NOT public.disc_board_place_ok(b.organism_id,b.circle_id,%(reader)s,b.audience_at) AS reads_without_board_place,
-        public.disc_office(b.organism_id,b.circle_id,%(reader)s,b.audience_at) AS office
+    query = f"""SELECT b.*{", " + _standing_sql("b.audience_at") if standing else ""}
         FROM ({_READABLE_BOARD}) b WHERE b.circle_uuid IS NOT DISTINCT FROM %(circle)s::uuid"""
     params = {"owner": organism_uuid, "reader": actor.pk, "circle": circle_uuid}
     # Before the lock, only whether this person may read the board at all. Everything returned is read after it.
@@ -272,30 +278,41 @@ def board_categories(*, credential, organism_uuid, circle_uuid=None, governance_
 
 def _admitted_board(actor, organism_uuid, circle_uuid, governance_only):
     """Gives the board this reader may read, for listing its categories. It refuses a reader who may not read it,
-    and any board that is not the Board's own when only that was asked for."""
-    board = _audience(actor, organism_uuid, circle_uuid)
+    and any board that is not the Board's own when only that was asked for. The reader's state, place and office are
+    not in it: _listing asks for them."""
+    board = _audience(actor, organism_uuid, circle_uuid, standing=False)
     if governance_only and board["circle_kind"] != "GOVERNANCE":
         raise DiscussionUnavailable()
     return board
 
 
 def _listing(actor, board, organism_uuid):
-    """The categories of a board that _audience has just admitted this reader to.
+    """The categories of a board that _admitted_board has just admitted this reader to.
 
-    The reader's state and office are the same for every category, so they are the ones
-    _audience read, and are not asked again for each.
+    The reader's state, place and office are asked once, at the one moment at which the categories are asked for, and
+    hold for every category (finding 61). They are put into ``board`` with that moment, for what is read after this.
     """
+    # A category for Coordinators opens to the office alone, for reading and for posting. The office is asked here by
+    # the same rule, so the long question is not put again for each category.
+    held = "(s.office IS NOT NULL AND s.member_state IN ('ACTIVE','PROBATIONARY','RESTRICTED','SUSPENDED'))"
+    rows = _rows(f"""WITH standing AS MATERIALIZED (
+          SELECT b.board_uuid,b.organism_id,b.circle_id,clock.cut AS audience_at, {_standing_sql("clock.cut")}
+          FROM public.core_discboard b CROSS JOIN (SELECT public.intevia_clock_statement() AS cut) clock
+          WHERE b.board_uuid=%(board)s)
+        SELECT c.*, s.audience_at AS standing_audience_at, s.member_state AS standing_member_state,
+          s.reads_without_board_place AS standing_reads_without_board_place, s.office AS standing_office,
+          CASE WHEN c.access_level='COORDINATORS' THEN {held}
+          ELSE public.disc_audience(s.organism_id,s.circle_id,%(reader)s,c.access_level,s.audience_at) END AS posting_audience
+        FROM standing s LEFT JOIN public.disc_categories c ON c.board_uuid=s.board_uuid
+          AND CASE WHEN c.access_level='COORDINATORS' THEN {held}
+          ELSE public.disc_read_audience(s.organism_id,s.circle_id,%(reader)s,c.access_level,s.audience_at) END
+        ORDER BY c.sort_order,c.name,c.category_uuid""", {"reader": actor.pk, "board": board["board_uuid"]})
+    for row in rows:
+        for name in ("audience_at", "member_state", "reads_without_board_place", "office"):
+            board[name] = row.pop(f"standing_{name}")
+    rows = [row for row in rows if row["category_uuid"] is not None]  # A reader with no category still has a standing.
     coordinator = board["office"] is not None
     posting_state = board["member_state"] in ("ACTIVE", "PROBATIONARY")
-    # A category for Coordinators opens to the office alone, for reading and for posting, and _audience has just read
-    # that office by the same rule. The question is long, so it is not put to the database again.
-    held = coordinator and board["member_state"] in ("ACTIVE", "PROBATIONARY", "RESTRICTED", "SUSPENDED")
-    rows = _rows("""SELECT c.*, CASE WHEN c.access_level='COORDINATORS' THEN %(held)s
-          ELSE public.disc_audience(b.organism_id,b.circle_id,%(reader)s,c.access_level,public.intevia_clock_statement()) END AS posting_audience
-        FROM public.disc_categories c JOIN public.core_discboard b ON b.board_uuid=c.board_uuid
-        WHERE b.board_uuid=%(board)s AND CASE WHEN c.access_level='COORDINATORS' THEN %(held)s
-          ELSE public.disc_read_audience(b.organism_id,b.circle_id,%(reader)s,c.access_level,public.intevia_clock_statement()) END
-        ORDER BY c.sort_order,c.name,c.category_uuid""", {"held": held, "reader": actor.pk, "board": board["board_uuid"]})
     for row in rows:
         posting_audience = row.pop("posting_audience")
         allowed = (posting_state and posting_audience

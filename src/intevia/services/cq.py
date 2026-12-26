@@ -189,6 +189,7 @@ MESSAGES = {
     "ELECT_VACANCY_HOLD": "The vacancy is recorded. Obtain direction on the constitutional route before filling it.",
     "ELECT_VACANCY_ROUTE": "Use the filling route and body named for this vacancy.",
     "ELECT_VACANCY_BOARD": "The constitution requires an active GOVERNANCE Board for this vacancy.",
+    "ELECT_ALREADY_OPEN": "An election for this office is already open. Add the name to that election.",
     "ELECT_VACANCY_USED": "This vacancy already has a call. Follow its recorded journey.",
     "ELECT_VACANCY_APPOINTER": "Only the constitutionally named appointing authority may fill this vacancy.",
     "ELECT_VACANCY_NOMINEE": "A Board appointment decides one consenting nominee. Resolve the slate before opening.",

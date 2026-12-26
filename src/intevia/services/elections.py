@@ -57,8 +57,11 @@ def nominate(*, person_uuid, assignment_uuid=None, statement="", **scope):
                        statement=statement, **scope)
 
 
-def consent(*, nomination_uuid, **scope):
-    return cq._command(operation="ELECT_CONSENT", nomination=nomination_uuid, **scope)
+def consent(*, nomination_uuid, assignment_uuid=None, **scope):
+    """Record that the nominee accepts this nomination. ``assignment_uuid`` is the nominee's own proposal of
+    themselves for the office, for a nomination that carries no office record (migration 0255)."""
+    more = {} if assignment_uuid is None else {"assignment": assignment_uuid}
+    return cq._command(operation="ELECT_CONSENT", nomination=nomination_uuid, **more, **scope)
 
 
 def second(*, nomination_uuid, **scope):

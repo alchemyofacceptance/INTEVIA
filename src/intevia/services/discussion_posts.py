@@ -191,11 +191,10 @@ def set_post_hidden(*, credential, organism_uuid, category_uuid, thread_uuid, po
 
 
 def visible_boards(*, credential, governance_only=False, circle_uuid=None, for_home=False):
-    """The boards this person may read. Name a Circle to have its board judged and no other.
-
-    ``for_home`` leaves out each board that can put nothing on Home for this person: Home lists the Topics they
-    posted in, and the Suggestions of a Board (core.home_discussions). It adds nobody and shows nothing.
-    """
+    """The discussion boards that this person may read, one row for each, or DiscussionUnavailable where there is
+    none. ``governance_only`` keeps to Boards, and ``circle_uuid`` to one Circle. ``for_home`` leaves out a board
+    where the person has posted nothing, unless it is a Board's own and holds a Suggestion. It narrows the list and
+    never adds to it."""
     with transaction.atomic():
         actor = disc._actor(credential)
         rows = disc._rows("""SELECT b.board_uuid,lo.organism_id AS organism_uuid,c.circle_uuid

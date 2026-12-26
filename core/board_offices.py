@@ -268,6 +268,10 @@ def add_office(credential, org, key, code, clause, version):
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
 def page(request, org):
+    """Your Board's offices: each office on the record with its next step, the offices that the constitution names,
+    and forms to add them, for a member who may. If the constitution cannot be read, the page still stands and offices
+    are added by hand. Where somebody holds the Chair's office and nobody can act for the Board, it says why, as the
+    Board's own page does."""
     posting = request.method == "POST"
     try:
         directory = member_navigation.member_navigation(credential=request.user, organism_uuid=org)
@@ -312,6 +316,11 @@ def page(request, org):
                if sum(1 for row in known if (row.get("step") or {}).get("label") == STATE_RULE) > 1 else "",
                "mentioned": read.mentioned if read else [], "cannot": read.cannot if read and copy else [],
                "no_document": NO_DOCUMENT if can_add and version is None else ""}
+    # Where somebody holds the Chair's office and nobody can act, this page says what the Board's own page says.
+    from core import election_pages
+    part = election_pages.chairs_part(request.user, org, board["circle_uuid"])
+    if part and part["held"] and not part["who"]:
+        context["nobody_acts"] = part
     if posting and request.POST.get("do") == "found":
         from django.contrib import messages
 

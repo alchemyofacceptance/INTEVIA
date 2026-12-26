@@ -116,7 +116,7 @@ class ClockTimeFieldTests(TestCase):
         own = sorted(name for name in automatic if name.split(".")[0] in ("core", "email_foundation"))
         self.assertEqual(left, [], "CLK-11: each of these fields is still filled from the web server's clock; make it a "
                                    "core.clock_fields.ClockDateTimeField.")
-        self.assertGreaterEqual(len(own), 42, "CLK-11: the product's models held 42 automatic time fields on 25 December 2026, and "
+        self.assertGreaterEqual(len(own), 41, "CLK-11: the product's models held 41 automatic time fields on 26 December 2026, and "
                                 "a new one passes by being the Clock's; found %d: %s" % (len(own), own))
 
         class Elsewhere:

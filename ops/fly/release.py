@@ -43,7 +43,9 @@ def need(ok, message):
 
 
 class UnclearAnswer(SystemExit):
-    """Fly answered, and the answer settles nothing: a status that was not asked for, or only a part of a list."""
+    """Fly answered, and the answer settles nothing: a success status that was not asked for, a reply that points to
+    more pages, or something that is not a list where Machines were asked for. A status that refuses is raised as
+    HTTPError instead."""
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -1578,13 +1580,12 @@ def phase_end(timing, seconds):
 
 
 def create_receiver(record, name, config, until):
-    """Ask Fly for the release Machine once, and stop waiting when the time is spent.
+    """Ask Fly once to make the release Machine, and wait no longer than ``until``.
 
-    A creation without a clear answer may still have made a Machine, and its id was never read. Its name was
-    saved in the record before the request, so closing down finds it by that name and removes it (remove),
-    and the next release refuses to begin while any Machine is left in the release app.
-    The record says "not sure" from before the request. Only a clear refusal, or the Machine's own id read in
-    migrate, takes that away. So an interruption at any moment between leaves it standing."""
+    The record says "creation unconfirmed", with the Machine's name, before Fly is asked. Only a clear refusal takes
+    that away here; ``migrate`` does so once it has read the Machine's id. So where no clear answer came, or the run
+    was cut off, the name is there for ``remove`` to look for. The next release does not begin while any Machine is in
+    the release app."""
     record["creation_unconfirmed"] = name
     try:
         return within(until, lambda: api(MACHINES, "RELEASE_TOKEN", "POST",
@@ -1927,7 +1928,7 @@ def plan(record, production, test):
              "Set TEST_DECLARATION for this announced commit and its migration impact.")
         declaration = answer[2]
     need(declaration in ("yes", "no"), "Declare the migration impact.")
-    need(declaration == "no", "Every-row changes are not authorised.")
+    need(declaration == "no" or not production, "Every-row changes are not authorised.")
     need(ENV["WINDOW_CONFIRMED"] == "true", "Confirm the announced maintenance window.")
     record.update(previous_digest=previous, every_row=declaration, window_confirmed=True,
                   impact_declaration=record["commit"] + ":" + declaration)

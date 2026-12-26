@@ -4,9 +4,10 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 from django.db import connection
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, override_settings
 
 from core import models
+from core.education_pages import address
 from src.intevia.services import circle_commands, committees, cq
 from src.intevia.services.clock import database_now
 from src.intevia.services import education_authority as authority
@@ -16,12 +17,14 @@ from tests import cq_settings_support as motions
 from tests import test_committees as committee_cases
 from tests import cq_authority_support as trustees
 from tests import test_law_acts as law
+from tests.test_uc1_office_page import signed_in
 
 
 def scope_for(lo, actor, target):
     return Scope(actor.credential, actor.identity_id, actor.access_epoch, lo.organism_id, target)
 
 
+@override_settings(ALLOWED_HOSTS=["testserver"])
 class EducationAuthorityTests(TransactionTestCase):
     topic = committee_cases.CommitteeTests.topic
     activate_board = committee_cases.CommitteeTests.activate_board
@@ -51,11 +54,12 @@ class EducationAuthorityTests(TransactionTestCase):
         trustees.seat_trustee(lo, founder, board, 2)
         circle_commands.activate(**general, circle_uuid=board.circle_uuid, request_uuid=uuid4())
         trustees.appoint_board_coordinator(lo, board, founder, chair)
-        target = scope_for(lo, chair, board.circle_uuid)
+        # The Board has no Chair, so the Organisation Coordinator acts for it, not the person seated (ruling XC3).
+        target = scope_for(lo, founder, board.circle_uuid)
         state = authority.current(target)
         self.assertEqual((state["authority"]["route"], state["delivery_default"], state["grants"]),
                          ("BOARD", str(target.circle), {}), "Board activation must supersede the old grant.")
-        record = authority.Proposal(chair.identity_id, "Record Board activation", power="DEFAULT")
+        record = authority.Proposal(founder.identity_id, "Record Board activation", power="DEFAULT")
         effect = authority.decide(target, record, request=uuid4(), preview=authority.prepare_decision(target, record))
         with connection.cursor() as cur:
             cur.execute("""SELECT e.event_uuid FROM public.core_educationdecision d
@@ -63,6 +67,59 @@ class EducationAuthorityTests(TransactionTestCase):
                 WHERE d.reference=%s AND e.action='ACTIVATE' AND d.approved_at=e.effective_at""",
                         [effect.decision])
             self.assertIsNotNone(cur.fetchone(), "The default must be tied to a real activation.")
+
+    def test_the_boards_acting_coordinator_teaches_with_nobody_seated(self):
+        """Direction 362, point 2. The stand-in, and the Chair, record who delivers Courses and take one from its page to a release."""
+        for leads in ("stand-in", "Chair"):
+            with self.subTest(leads=leads):
+                self.topic_category_ids = {}
+                lo, founder = law.ordinary_birth(offering_choice="COMPLIMENTARY_BETA", board_seats=3)
+                general = dict(credential=founder.credential, organism_uuid=lo.organism_id)
+                board = models.Circle.objects.get(parent_organism=lo, kind="GOVERNANCE")
+                trustee, other = (trustees.seat_trustee(lo, founder, board, number) for number in (1, 2))
+                if leads == "Chair":
+                    trustees.appoint_board_chairs(lo, founder, trustee)
+                motions.configure(self, general, {"enabled": True, "clarity_stage": False})
+                circle_commands.activate(**general, circle_uuid=board.circle_uuid, request_uuid=uuid4())
+                actor = trustee if leads == "Chair" else founder
+                target = scope_for(lo, actor, board.circle_uuid)
+                record = authority.Proposal(actor.identity_id, "Record who delivers", power="DEFAULT")
+                authority.decide(target, record, request=uuid4(), preview=authority.prepare_decision(target, record))
+                refused = scope_for(lo, other, board.circle_uuid)
+                with self.assertRaisesRegex(CourseRefused, "Choose a current Coordinator", msg="Another trustee acted for the Board."):
+                    authority.prepare_decision(refused, authority.Proposal(other.identity_id, "Not mine", power="DEFAULT"))
+
+                web, where = signed_in(actor), dict(circle=board.circle_uuid)
+
+                def press(task, do="save", **values):
+                    url = address(lo.organism_id, task, **where)
+                    page = web.get(url)
+                    self.assertContains(page, 'name="ticket"', msg_prefix=f"The {leads} has no form at {task}.")
+                    return web.post(url, values | {"ticket": page.context["ticket"], "do": do})
+
+                saved = press("add", title="Bees", description="About bees", objectives="Know bees", reason="New",
+                              delivery_mode="EDUCATOR_LED", educator=str(actor.identity_id))
+                self.assertEqual(saved.status_code, 303, "The Board's Course was not saved.")
+                place = models.CoursePlacement.objects.get(introduced_in__curriculum__organisation=lo)
+                where |= dict(group=place.introduced_in.curriculum.curriculum_uuid, course=place.course.course_id)
+                saved = press("write", title="Hives", objective="Aim", teaching_text="Words", evidence_expected="None",
+                              authors=[str(actor.identity_id)], reason="New")
+                self.assertEqual(saved.status_code, 303, "The Session was not saved.")
+                review = press("readings", do="review", reason="None needed")
+                saved = web.post(address(lo.organism_id, "readings", **where),
+                                 dict(reason="None needed", ticket=review.context["ticket"], do="confirm"))
+                self.assertEqual(saved.status_code, 303, "The reading list was not saved.")
+                url = address(lo.organism_id, "prepare", **where)
+                page = web.get(url)
+                session = page.context["ordered"][0]
+                values = {"include_" + session["key"]: "on", "version_" + session["key"]: session["selected"], "reason": "Ready",
+                          "definition": models.CourseVersion.objects.get(course=place.course).lineage_reference}
+                review = web.post(url, values | {"ticket": page.context["ticket"], "do": "review"})
+                self.assertContains(review, "Create release")
+                sealed = web.post(url, values | {"ticket": review.context["ticket"], "do": "confirm"})
+                self.assertEqual(sealed.status_code, 303, "The release was not created.")
+                self.assertEqual(models.CourseRelease.objects.get(placement=place).actor_id, actor.pk,
+                                 "The release names somebody else.")
 
     def test_p02(self):
         """U8-AUTH-P02. The membership ballot fixes the new Circle, its first Coordinator and its grant."""

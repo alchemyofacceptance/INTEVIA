@@ -14,6 +14,8 @@
 <fieldset>
   <legend>How is the share in clause {{ entry.clause }} rounded?</legend>
   <p class="help">"{{ entry.said }}". Read your constitution and say what it means. INTEVIA does not choose for you, and does not count by this clause until you say.</p>
+  {% if entry.no_nearest %}<p class="help">{{ entry.no_nearest }}</p>{% endif %}
+  {% if entry.mark %}<input type="hidden" name="seen-{{ entry.fact }}" value="{{ entry.mark }}">{% endif %}
   <div class="field">
     {% for way, label in entry.ways %}<label><input type="radio" name="round-{{ entry.fact }}" value="{{ way }}"><span>{{ label }}</span></label>
     {% endfor %}

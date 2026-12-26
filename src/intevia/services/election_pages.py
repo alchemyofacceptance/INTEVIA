@@ -32,16 +32,33 @@ def vacancy_rules(*, credential, organism_uuid, code):
 
 
 @transaction.atomic
-def open_call(*, credential, organism_uuid, code):
-    """The Topic of an election for this office that is still in nominations, Clarity or voting, or None."""
+def calls(*, credential, organism_uuid, code):
+    """The elections of one office, read together at one moment: the one still open (nominations, Clarity or voting)
+    and the Topic of the latest one, open or ended. Either is None where there is none. For a member of the
+    organisation."""
     actor = disc._actor(credential)
     owner = cq._read_owner(actor, organism_uuid)
-    rows = disc._rows("""SELECT i.thread_uuid,i.effective_at FROM public.core_cqact i
+    rows = disc._rows("""SELECT i.thread_uuid,i.effective_at,
+            EXISTS(SELECT FROM public.cq_phases h WHERE h.thread_uuid=i.thread_uuid AND h.phase=ANY(%s)) AS is_open
+        FROM public.core_cqact i
         WHERE i.organism_id=%s AND i.operation='INITIATE' AND i.request->'attachment'->>'kind'='ELECTION'
         AND i.request->'attachment'->'spec'->>'place'=%s
-        AND EXISTS(SELECT FROM public.cq_phases h WHERE h.thread_uuid=i.thread_uuid AND h.phase=ANY(%s))
-        ORDER BY i.ordinal DESC LIMIT 1""", [owner, code, list(OPEN_PHASES)])
-    return rows[0] if rows else None
+        ORDER BY i.ordinal DESC""", [list(OPEN_PHASES), owner, code])
+    return next((row for row in rows if row["is_open"]), None), rows[0]["thread_uuid"] if rows else None
+
+
+def open_call(*, credential, organism_uuid, code):
+    """The Topic of an election for this office that is still in nominations, Clarity or voting, or None."""
+    return calls(credential=credential, organism_uuid=organism_uuid, code=code)[0]
+
+
+def one_at_a_time(*, credential, organism_uuid, code):
+    """Locks the person and then the organisation until the caller's transaction ends, and gives ``calls`` as it
+    stands then. Whoever opens an election asks this first, so of two presses at one moment the second sees the first
+    one's election. Call it inside a transaction."""
+    disc._actor(credential)
+    disc._lock_registered_organism("default", organism_uuid)
+    return calls(credential=credential, organism_uuid=organism_uuid, code=code)
 
 
 def open_vacancy(*, credential, organism_uuid, code):
@@ -104,20 +121,38 @@ def nominations(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
     # Main opens no vote before the rule's notice has run from the call (migration 0184).
     notice = election["called_at"] + timedelta(days=plan["notice_days"]) if plan.get("notice_days") else None
     election["voting_from"] = notice if notice and election["phase"] in ("PREPARATION", "CLARITY") else None
+    # A withdrawal that ended the vote on it (finding 74): the ballot whose slate held this very nomination was settled as
+    # changed, after the nominee withdrew in the election or on the very office proposal that the slate names.
+    ended = """EXISTS(SELECT FROM public.core_cqact s JOIN public.core_cqact o ON o.act_uuid::text=s.request->>'ballot'
+            AND o.thread_uuid=s.thread_uuid
+          CROSS JOIN LATERAL jsonb_array_elements(o.facts->'slate') c
+          WHERE s.thread_uuid=n.thread_uuid AND s.operation='SETTLE' AND s.actor_id=p.id
+            AND s.facts->'count'->>'kind'='NO_DECISION_SLATE_CHANGED' AND c->>'nomination'=n.act_uuid::text
+            AND (EXISTS(SELECT FROM public.core_cqact w WHERE w.thread_uuid=n.thread_uuid AND w.operation='ELECT_WITHDRAW'
+                   AND w.request->>'nomination'=n.act_uuid::text AND w.ordinal<s.ordinal)
+              OR EXISTS(SELECT FROM public.core_officeappointmentconsent k
+                   JOIN public.core_contextualroleassignment a ON a.id=k.assignment_id
+                   WHERE a.assignment_uuid::text=c->>'assignment' AND k.action='WITHDRAW' AND k.actor_id=p.id
+                     AND greatest(k.effective_at,k.recorded_at)<=s.effective_at)))"""
     election["rows"] = disc._rows(f"""SELECT n.act_uuid AS nomination,(n.facts->>'person')::uuid AS person,
-          n.facts->>'statement' AS statement,(n.facts->>'assignment')::uuid AS assignment,
+          n.facts->>'statement' AS statement,
+          coalesce(n.facts->>'assignment',(SELECT c.facts->>'assignment' FROM public.core_cqact c
+            WHERE c.operation='ELECT_CONSENT' AND c.request->>'nomination'=n.act_uuid::text
+            ORDER BY c.ordinal LIMIT 1))::uuid AS assignment,
           coalesce((n.facts->>'self_consent')::boolean,false) AS stood,n.effective_at,
           {shown_name_sql("p.id")} AS name,{shown_name_sql("n.actor_id")} AS nominated_by,
           EXISTS(SELECT FROM public.core_cqact c WHERE c.operation='ELECT_CONSENT'
                  AND c.request->>'nomination'=n.act_uuid::text) AS accepted,
           EXISTS(SELECT FROM public.core_cqact w WHERE w.operation='ELECT_WITHDRAW'
-                 AND w.request->>'nomination'=n.act_uuid::text) AS withdrawn,
+                 AND w.request->>'nomination'=n.act_uuid::text) AS withdrawn,{ended} AS ended_vote,
           (SELECT identity_id FROM public.core_identity WHERE id=n.actor_id) AS nominator,
           (SELECT {shown_name_sql("s.actor_id")} FROM public.core_cqact s WHERE s.operation='ELECT_SECOND'
             AND s.request->>'nomination'=n.act_uuid::text ORDER BY s.ordinal LIMIT 1) AS seconded_by
         FROM public.core_cqact n JOIN public.core_organismmembership m ON m.id=(n.facts->>'member')::bigint
         JOIN public.core_identity p ON p.id=m.identity_id
         WHERE n.thread_uuid=%s AND n.operation='ELECT_NOMINATE' ORDER BY n.ordinal""", [thread_uuid])
+    for row in election["rows"]:
+        row["withdrawn"] = row["withdrawn"] or row["ended_vote"]
     election["on_body"] = plan.get("route") != "CQ_GOVERNANCE_CIRCLE" or bool(disc._rows(
         """SELECT 1 FROM public.core_circleparticipation t JOIN public.core_organismmembership m ON m.id=t.membership_id
             WHERE t.circle_id=%s AND m.identity_id=%s AND t.effective_at<=public.intevia_clock_statement()
@@ -128,7 +163,8 @@ def nominations(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
     if "code" not in plan:
         election["people"] = disc._rows(f"""SELECT p.identity_id AS person,m.membership_uuid,{shown_name_sql("p.id")} AS name
             FROM public.core_organismmembership m JOIN public.core_identity p ON p.id=m.identity_id
-            WHERE m.living_organism_id=%s
+            JOIN public.auth_user u ON u.id=p.credential_id
+            WHERE m.living_organism_id=%s AND p.access_state='active' AND u.is_active
             AND public.disc_member_state(m.living_organism_id,p.id,public.intevia_clock_statement())='ACTIVE'
             AND (NOT %s OR EXISTS(SELECT FROM public.core_circleparticipation t WHERE t.circle_id=%s AND t.membership_id=m.id
               AND t.effective_at<=public.intevia_clock_statement() AND NOT EXISTS(

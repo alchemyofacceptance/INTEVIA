@@ -70,7 +70,7 @@ def _admission(lo, actor, circle):
     require(circle.parent_organism_id == lo.pk and authority.active("default", "core_circle", circle, at))
     place = authority.people("default", lo, circle, at, actor)
     require(place)
-    return place, bool(authority.coordinator_memberships("default", circle, at, at))
+    return place, authority.coordinated("default", circle, at)
 
 
 def _credit(person, lo, names):

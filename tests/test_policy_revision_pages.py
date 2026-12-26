@@ -212,6 +212,8 @@ class PolicyRevisionTests(TransactionTestCase):
         ref = "cited-repair-" + uuid4().hex
         first, binding, adopted = a1_adopt_policy(org, drafter, ref, FIRST_TEXT)
         self.assertEqual(adopted.status, "ADOPT")
+        # The person seated acts for the Board once they are its Chair, not before (ruling XC3).
+        boards.appoint_board_chairs(org, drafter, coordinator)
         activate_trustees(scope, board)
         boards.appoint_board_coordinator(org, board, drafter, coordinator)
         local = scope | dict(credential=coordinator.credential, circle_uuid=board.circle_uuid)
