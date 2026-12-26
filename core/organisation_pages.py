@@ -237,6 +237,14 @@ def _member_page(request, org, circle=None):
         except Exception as exc:
             log.error("Board office steps unavailable. %s", type(exc).__name__)
         try:
+            # One line: who is the Board's Coordinator now, and why. The Board page stands without it.
+            with transaction.atomic():
+                from core import election_pages
+                context["boards_coordinator"] = election_pages.boards_coordinator(
+                    request.user, org, selected["circle_uuid"])
+        except Exception as exc:
+            log.error("The Board's Coordinator could not be read. %s", type(exc).__name__)
+        try:
             # The Board page stands without this card if its read fails.
             with transaction.atomic():
                 from core import board_seats

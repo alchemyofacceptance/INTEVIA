@@ -19,6 +19,7 @@ from django.views.decorators.http import require_http_methods
 from core import corrected_clauses, models, voting_rules
 from core.cache import personal_response
 from src.intevia.services import cq, discussion, library_laws, member_navigation
+from src.intevia.services.organism_command_support import _lock_actor, _lock_registered_organism
 from src.intevia.services.person_names import shown_name_sql
 
 log = logging.getLogger(__name__)
@@ -127,6 +128,14 @@ def _may_record(organisation, request, settings):
         return False
 
 
+def _is_coordinator(organisation, request):
+    from core import board_seats
+    try:
+        return bool(organisation and board_seats._coordinator(organisation, request.intevia_identity))
+    except DatabaseError:
+        return False
+
+
 def _meetings(organisation):
     # The constitution's rules for votes at a meeting, as the founder confirmed them. Main holds no such setting:
     # they are read from the confirmed copy, and the page says INTEVIA cannot hold a vote at a meeting yet.
@@ -143,6 +152,10 @@ def _meetings(organisation):
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD"])
 def page(request, org):
+    """How your organisation votes, for its members: the rules in force for the Board and for the members with the
+    clause behind each, how they came to change, and what people have said about the constitution's clauses. It also
+    asks what is still open: an Organisation Coordinator is offered the forms, and others are told who can answer.
+    Reading writes nothing."""
     scope = {"credential": request.user, "organism_uuid": org}
     try:
         with transaction.atomic():
@@ -151,6 +164,7 @@ def page(request, org):
             # Read before anything below uses it (direction 182: it was once read after its first use).
             organisation = models.LivingOrganism.objects.filter(organism_id=org).first()
             chose = voting_rules.chosen_lines(organisation) if organisation else []
+            asked = voting_rules.rounding_asked(organisation) if organisation else []
             current = cq.settings(**scope)
             history = cq.settings_history(**scope)
             links = _law_links(request.user, org)
@@ -193,12 +207,59 @@ def page(request, org):
         "organisation": owner, "library_org": org, "bodies": bodies, "on": bool(settings.get("enabled")), "cited": cited,
         "steps": path(history, names), "differs": differs,
         "chose": chose,
+        # A share nobody has said how to round (C1-1835). The Organisation Coordinator is asked; others are told who can say.
+        "ask_rounding": asked, "rounding": {"ask_rounding": asked}, "may_round": bool(asked) and _is_coordinator(organisation, request),
+        "rounding_url": reverse("voting_rules_rounding", args=[org]),
+        "ask_coordinator": [voting_rules.ROUNDING_ASK_COORDINATOR.format(clause=entry["clause"]) for entry in asked],
         "meetings": _meetings(organisation), "no_meeting_vote": voting_rules.NO_MEETING_VOTE,
         "by_hand_url": reverse("voting_rules_by_hand", args=[org]) if may_record else None,
         "check_url": reverse("voting_rules_check", args=[org]) if unchecked and may_record else None,
         "board_url": reverse("circle_page", args=[org, board["circle_uuid"]]) if board else None,
         "settings_url": reverse("organisation_settings", args=[org]),
     })
+
+
+@personal_response
+@login_required(login_url="login")
+@require_http_methods(["POST"])
+def rounding(request, org):
+    """The press by which an Organisation Coordinator says how a share is rounded, where the constitution does not say
+    and nobody has answered (C1-1835). The office is asked again under the lock, so somebody whose office has just
+    ended is refused. It records the answer and changes no voting setting. Then it returns to the page with what was
+    recorded and what was not."""
+    back = reverse("voting_rules", args=[org])
+    try:
+        with transaction.atomic():
+            member_navigation.member_organisation_name(credential=request.user, organism_uuid=org)
+            organisation = models.LivingOrganism.objects.get(organism_id=org)
+            if not _is_coordinator(organisation, request):
+                raise discussion.DiscussionUnavailable()
+        # The turn is held until what was said is saved, so that no other press reads between the two.
+        with voting_rules.taking_turns(organisation), transaction.atomic():
+            # Asked again in the transaction that writes, under the locks main takes to end an office: the person
+            # first, then the organisation (finding 45). A person whose office has ended since is refused here.
+            _lock_actor(database_alias="default", credential=request.user, unavailable=discussion.DiscussionUnavailable)
+            _lock_registered_organism("default", organisation.organism_id)
+            if not _is_coordinator(organisation, request):
+                raise discussion.DiscussionUnavailable()
+            refused = voting_rules.rounding_refused(organisation, request.POST)
+            kept = voting_rules.keep_rounding(organisation, request.intevia_identity, request.POST)
+    except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable, models.LivingOrganism.DoesNotExist):
+        return render(request, "core/organisation_unavailable.html", {"refused_submission": True}, status=404)
+    except voting_rules.TurnTaken:
+        messages.error(request, voting_rules.TURN_TAKEN)
+        return redirect(back)
+    except DatabaseError as exc:
+        log.error("How a share is rounded could not be recorded. %s", type(exc).__name__)
+        messages.error(request, "INTEVIA could not record this just now. Nothing was recorded. Try again.")
+        return redirect(back)
+    for line in kept:
+        messages.success(request, line)
+    for line in refused.values():
+        messages.warning(request, line)
+    if not kept and not refused:
+        messages.error(request, voting_rules.ROUNDING_NOT_KEPT)
+    return redirect(back + "#rounding")
 
 
 def election_counts(credential, org, board_uuid):

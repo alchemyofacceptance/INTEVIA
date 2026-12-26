@@ -85,7 +85,9 @@ class ScopeAndShellTests(TransactionTestCase):
                          "On a phone the Board discussion page must lead back to its parent, the Board (V1).")
 
     def test_private_responses_are_indistinguishable(self):
-        owner, board, _, coordinator, trustee = seated_board()
+        """TAR-1: within one organisation's address, a Topic that is hidden, on another Board or not there gives the
+        very same page."""
+        owner, board, _, coordinator, trustee = seated_board(chair_indices=(1,))
         support = post_support.DiscussionPostTests()
         args = support.board(owner, coordinator, board)
         reader = signed_in(trustee)
@@ -96,7 +98,7 @@ class ScopeAndShellTests(TransactionTestCase):
         support.hide(args, hidden, True, as_coordinator=True)
         permitted = signed_in(coordinator).get(hidden_url)
         self.assertContains(permitted, known_title, msg_prefix="The authorised Coordinator must retain the concealed opening.")
-        other_org, other_board, _, other_coordinator, _ = seated_board()
+        other_org, other_board, _, other_coordinator, _ = seated_board(chair_indices=(1,))
         other_scope = support.board(other_org, other_coordinator, other_board)
         foreign = support.start(other_scope, title="Other organisation's repair")
         other_url = path(other_org, other_board, foreign["thread"])

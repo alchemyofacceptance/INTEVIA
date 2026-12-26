@@ -52,10 +52,10 @@ def evidence(kind, ident, stage):
 
 
 def cleaned(release, record):
-    """Is the stopped release's Machine gone, and its login with it? The record says so itself ("release cleanup
-    verified"), or there was nothing to clean. One other record is taken: Fly never confirmed making the Machine,
-    and closing down found none. That record cannot be sure, so the release app is looked at afresh, now. Nobody
-    types an assurance. The login must be proved gone, and nothing may ever have been sent."""
+    """Whether the stopped release has left no Machine and no login behind. Yes, if its record says that both were
+    cleared up, or that no login was begun. If Fly never confirmed that it made the Machine, the release app is looked
+    at now: yes only if it is empty, the login is proved gone and nothing was sent. Any Machine found there stops the
+    way back with a sentence that says so. Anything else is no."""
     if not release.get("creation_attempt") or release.get("cleanup_verified"):
         return True
     name = "migration-" + release["run"]

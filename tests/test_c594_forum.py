@@ -172,7 +172,7 @@ class ForumDisplayTests(SimpleTestCase):
 class ForumReaderTests(TransactionTestCase):
     def test_trustee_pin_order_and_withheld_opening(self):
         """R5/R8. Each reader counts only admitted openings; an older pin leads page one, then newest first across pages."""
-        owner, board, _, coordinator, trustee = seated_board()
+        owner, board, _, coordinator, trustee = seated_board(chair_indices=(1,))
         support = posts.DiscussionPostTests()
         args = support.board(owner, coordinator, board)
         pin = support.start(args, title="Early pinned business")
@@ -199,7 +199,7 @@ class ForumReaderTests(TransactionTestCase):
 
     def test_last_visible_activity_precedes_creation_order(self):
         """R8 HP / X2. Pin, visible reply and edit order; Coordinator-hidden and author-hidden replies do not lift a thread for another trustee."""
-        owner, board, _, coordinator, trustee = seated_board()
+        owner, board, _, coordinator, trustee = seated_board(chair_indices=(1,))
         support = posts.DiscussionPostTests()
         args = support.board(owner, coordinator, board)
         pin, old, recent = [support.start(args, title=title) for title in ("Pinned", "Older", "Newer")]

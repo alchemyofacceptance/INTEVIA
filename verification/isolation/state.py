@@ -394,6 +394,18 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0245_an_act_stays_valid_at_commit"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0244_one_act_goes_by_one_reading_of_the_clock"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0246_reading_a_circle_asks_for_an_office_only_when_it_needs_one"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0245_an_act_stays_valid_at_commit"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0253_the_boards_coordinator"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0246_reading_a_circle_asks_for_an_office_only_when_it_needs_one"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0254_any_trustee_opens_an_election"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0253_the_boards_coordinator"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0255_a_nominees_acceptance_makes_the_office_record"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0254_any_trustee_opens_an_election"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0257_one_boards_coordinator_and_one_election"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0255_a_nominees_acceptance_makes_the_office_record"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0258_two_answers_two_people"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0257_one_boards_coordinator_and_one_election"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0259_the_board_has_one_acting_coordinator"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0258_two_answers_two_people"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -516,6 +528,12 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0160_education_sessions": 890,  # 16 history guards and 13 input, completeness and erasure checks.
                           "0161_circle_course_visibility": 890,  # Functions, two CHECK constraints and a partial unique index. No new triggers.
                           "0162_education_questions": 891,
+                          "0259_the_board_has_one_acting_coordinator": 930,  # Three new functions and two function edits; no table, trigger or seed row.
+                          "0258_two_answers_two_people": 930,  # Columns and checks of one plain table; no trigger or seed row.
+                          "0257_one_boards_coordinator_and_one_election": 930,  # Two functions' text; no table, trigger or seed row.
+                          "0255_a_nominees_acceptance_makes_the_office_record": 930,  # Three functions' text; no table, trigger or seed row.
+                          "0254_any_trustee_opens_an_election": 930,  # Two functions' text; no table, trigger or seed row.
+                          "0253_the_boards_coordinator": 930,  # One function's text; no table, trigger or seed row.
                           "0246_reading_a_circle_asks_for_an_office_only_when_it_needs_one": 930,  # Two function edits, no trigger DDL.
                           "0245_an_act_stays_valid_at_commit": 930,  # Two function edits, no trigger DDL.
                           "0244_one_act_goes_by_one_reading_of_the_clock": 930,  # One new function and six function edits, no trigger DDL.

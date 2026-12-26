@@ -349,6 +349,8 @@ class OfficePartsTests(SimpleTestCase):
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class BoardTopicPageTests(TransactionTestCase):
     def test_board_topic_is_visible_only_in_its_readers_audience(self):
+        """TAR-1: an office's page shows a Board Topic about it to those who may read that Topic, and shows no trace
+        of it to them once its opening is hidden, save to the Board's Coordinator."""
         from src.intevia.services import circle_commands, cq, discussion_posts
         from tests import cq_authority_support as boards
         from tests.test_discussion_office_links import discussion_category, office_basis, public_start_args, record_office
@@ -357,6 +359,8 @@ class BoardTopicPageTests(TransactionTestCase):
         owner, scope, trustees, board = boards.ordinary(3, board=True)
         founder, coordinator, trustee = trustees
         office = record_office(owner, founder, office_basis(owner, founder))
+        # The person seated acts for the Board once they are its Chair, not before (ruling XC3).
+        boards.appoint_board_chairs(owner, founder, coordinator)
         cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False}, request_uuid=uuid4())
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())
         boards.appoint_board_coordinator(owner, board, founder, coordinator)

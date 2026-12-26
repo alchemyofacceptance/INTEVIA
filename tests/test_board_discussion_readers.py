@@ -130,7 +130,7 @@ class BoardDiscussionReadBoundaryTests(SimpleTestCase):
 class BoardDiscussionReaderPageTests(TransactionTestCase):
     def test_board_welcome_posting_flags_require_a_seat(self):
         """FLAG. Old standing alone admits this real Board Welcome reader."""
-        owner, board, founder, coordinator, _ = seated_board()
+        owner, board, founder, coordinator, _ = seated_board(chair_indices=(1,))
         member = add_member(owner)
         fixture_membership_state(owner, founder, member, OrganismMembership.State.PROBATIONARY)
         discussion.set_probation_access(credential=founder.credential, organism_uuid=owner.organism_id,
@@ -143,7 +143,9 @@ class BoardDiscussionReaderPageTests(TransactionTestCase):
                          "A readable Welcome category must offer neither command to an unseated probationary member.")
 
     def test_member_reads_only_the_released_category_history(self):
-        owner, board, _, coordinator, _ = seated_board()
+        """TAR-1: a member reads the history of a Board category that is open to members, and not that of one kept for
+        Coordinators."""
+        owner, board, _, coordinator, _ = seated_board(chair_indices=(1,))
         member = scope(owner, add_member(owner), board)
         officer = scope(owner, coordinator, board)
         categories = {r["functional_code"]: r for r in discussion.board_categories(**officer)["categories"]}

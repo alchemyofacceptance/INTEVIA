@@ -7,6 +7,7 @@
 <p class="lede">The Board elects each of these offices.</p>
 <section class="record-section" aria-labelledby="offices" id="offices-section">
   <h2 class="record-heading" id="offices">Offices</h2>
+  {% if nobody_acts %}{% include "core/components/notice.html" with kind="warning" form_width=True title="Nobody can act for the Board now" message=nobody_acts.sentence next_url=nobody_acts.way.url next_label=nobody_acts.way.label only %}{% endif %}
   {% if offices %}<ul class="circle-list board-office-list">
     {% for office in offices %}<li><a href="{% url 'office_page' organisation.organism_uuid office.role %}"><span><strong>{{ office.label }}</strong>
       <small>Created by clause {{ office.cited }} of your constitution · {{ office.who }} elects it</small></span><span aria-hidden="true">›</span></a>

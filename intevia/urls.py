@@ -81,6 +81,7 @@ urlpatterns = [
     path('intevia/<uuid:org>/settings/voting/', voting_rules_page.page, name='voting_rules'),
     path('intevia/<uuid:org>/settings/voting/by-hand/', voting_rules_page.by_hand, name='voting_rules_by_hand'),
     path('intevia/<uuid:org>/settings/voting/check/', voting_rules_check.page, name='voting_rules_check'),
+    path('intevia/<uuid:org>/settings/voting/rounding/', voting_rules_page.rounding, name='voting_rules_rounding'),
     path('intevia/<uuid:org>/settings/assistance/', organisation_assistance.change_assistance, name='organisation_assistance_change'),
     path('education/', education.screen, name='education_home'),
     path('intevia/<uuid:org>/education/', education.screen, name='education_org'),

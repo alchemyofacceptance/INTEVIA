@@ -9,6 +9,7 @@
       {% if vote.opening_count %}
         {% include 'core/components/vote_feedback.html' with rule_opened=True %}
       {% endif %}
+      {% if vote.casting_note %}{% include "core/components/notice.html" with kind="warning" message=vote.casting_note only %}{% endif %}
       {% if vote.ring %}{% include 'core/components/vote_ring.html' with ring=vote.ring only %}{% endif %}
       {% if vote.rule_rows %}<h3 id="vote-rule-heading">How this vote will be decided</h3>
       {% include "core/components/vote_tests.html" with tests=vote.rule_rows heading="vote-rule-heading" only %}

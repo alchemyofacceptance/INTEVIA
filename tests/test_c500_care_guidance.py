@@ -295,17 +295,15 @@ class GuidanceTests(TransactionTestCase):
         self.assertFalse(row["allowed"], "A committed receipt must not grant another write.")
 
     def test_off_and_closed_destinations_do_not_receive_guidance(self):
+        """TAR-1: CARE's guidance is refused, and nothing is recorded, where the Topic is closed or CARE is switched
+        off."""
         from src.intevia.services.care_assistance import set_assistance
 
         scope, _, cause = started_from_decision(self)
         coords = scope | {"thread_uuid": cause["thread_uuid"]}
         category = discussion_posts.read_thread(**coords)["topic"]["category_uuid"]
-        (opening,) = discussion._rows(
-            "SELECT author_id FROM public.discp_posts WHERE thread_uuid=%s AND post_number=1",
-            [cause["thread_uuid"]],
-        )
-        # The fixture's Board Coordinator opened the payment, while the founder signed the revision.
-        moderator = coords | {"credential": Identity.objects.get(pk=opening["author_id"]).credential}
+        # The Board has no Chair, so the Organisation Coordinator acts for it, not the person seated (ruling XC3).
+        moderator = coords
         discussion_posts.moderate_thread(
             **moderator, category_uuid=category, operation="CLOSE", request_uuid=uuid4()
         )
