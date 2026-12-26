@@ -85,6 +85,7 @@ class HomeCardAssemblyTests(SimpleTestCase):
 
     def cards(self, refuse=None):
         """Read the cards; ``refuse`` is (reader name, exception, organisation or None for every organisation)."""
+        # Home reads each board at once (discussion_posts.board_topics). The real one runs here, over these readers.
         def reader(name):
             def read(**scope):
                 if refuse and refuse[0] == name and refuse[2] in (None, scope.get("organism_uuid")):
@@ -95,9 +96,15 @@ class HomeCardAssemblyTests(SimpleTestCase):
         patches = [
             mock.patch.object(home_discussions.transaction, "atomic", nullcontext),
             mock.patch.object(discussion_posts, "visible_boards", reader("visible_boards")),
-            mock.patch.object(discussion, "board_categories", reader("board_categories")),
-            mock.patch.object(discussion_posts, "category_topics", reader("category_topics")),
-            mock.patch.object(discussion_posts, "own_thread_ids", reader("own_thread_ids")),
+            mock.patch.object(discussion, "_actor", lambda credential: credential),
+            mock.patch.object(discussion, "_admitted_board",
+                              lambda actor, organism, circle, governance_only: {"organism_uuid": organism}),
+            mock.patch.object(discussion, "_listing",
+                              lambda actor, board, organism: board | reader("board_categories")(**board)),
+            mock.patch.object(discussion_posts, "_topics", lambda actor, board, categories: {
+                category["category_uuid"]: reader("category_topics")(**board) for category in categories}),
+            mock.patch.object(discussion_posts, "_own_threads", lambda actor, listing, threads:
+                              reader("own_thread_ids")(organism_uuid=listing["organism_uuid"], thread_uuids=threads)),
             mock.patch.object(cq, "board_live_suggestions", reader("board_live_suggestions")),
             mock.patch.object(cq, "board_topic_vote", reader("board_topic_vote")),
             mock.patch.object(member_navigation, "member_organisation_name", reader("member_organisation_name")),
@@ -294,7 +301,7 @@ class HomeCardStatementTests(SimpleTestCase):
     def test_the_contribution_statement_looks_only_within_the_topics_it_is_given(self):
         """The statement that finds the reader's own posts is limited to the thread ids its caller passes."""
         tree = ast.parse(inspect.getsource(discussion_posts))
-        node, = (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "own_thread_ids")
+        node, = (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_own_threads")
         statement, = (n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str) and "SELECT" in n.value)
         self.assertIn("AND p.thread_uuid=ANY(%s::uuid[])", " ".join(statement.split()),
                       "The statement must not look at a thread outside the title-admitted list it was given.")

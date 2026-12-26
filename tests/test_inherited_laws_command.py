@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TransactionTestCase
+from django.test import SimpleTestCase, TransactionTestCase
 
 from core import models
 from core.management.commands import found_intevia, issue_platform_terms as site
@@ -21,6 +21,8 @@ ROOT = Path(__file__).parents[1]
 ENDPOINT = ("intevia-test-db.internal", 5432, "intevia", "intevia_web")
 SESSION = ("intevia", "intevia_web", "intevia_web", 5432, 17, False, False, True)
 SAMPLE = '{"board_makeup":{"minimum":3}}'
+# The minimum as it is pinned. Each test below begins from an empty slot, as before the pin, and approves its own.
+PINNED = inherited_laws.PLATFORM_MINIMUM
 
 
 def run(action):
@@ -36,6 +38,19 @@ def adoptions():
     return models.OrganismCommandReceipt.objects.filter(action="ADOPT_LAW").count()
 
 
+class InheritedLawsInTheImageTests(SimpleTestCase):
+    def test_the_websites_image_carries_every_text_the_laws_are_read_from(self):
+        """A website reads both charters and the minimum of three from its image. Each is copied into it, and let through."""
+        copied = [line.split()[1:-1] for line in (ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines()
+                  if line.startswith("COPY ")]
+        allowed = (ROOT / "Dockerfile.dockerignore").read_text(encoding="utf-8").splitlines()
+        for name in (*(charter.filename for charter in charter_entry.CHARTERS), PINNED.filename):
+            path = "docs/constitution/" + name
+            self.assertTrue((ROOT / path).is_file(), path)
+            self.assertTrue(any(path in sources for sources in copied), f"The Dockerfile must copy {path}.")
+            self.assertIn("!" + path, allowed, f"The image's ignore list must let {path} through.")
+
+
 class InheritedLawsCommandTests(TransactionTestCase):
     ISOLATION_FULL_CAPTURE = True
 
@@ -48,6 +63,7 @@ class InheritedLawsCommandTests(TransactionTestCase):
                   PORT="5432", OPTIONS={"sslmode": "disable", "gssencmode": "disable", "connect_timeout": 5})
         self.enterContext(patch.object(site, "_configuration", return_value=("intevia.fly_settings", env, db)))
         self.enterContext(patch.object(site, "_connection_facts", return_value=(ENDPOINT, SESSION)))
+        self.enterContext(patch.object(inherited_laws, "PLATFORM_MINIMUM", None))
 
     def found(self):
         command = root_genesis_support.command()
@@ -146,3 +162,88 @@ class InheritedLawsCommandTests(TransactionTestCase):
         self.assertIn("A second would close every Board.", output)
         self.assertEqual(adoptions(), 5)
         self.assertNotIn("PROBLEM", run("--check")[0])
+
+    def test_no_organisation_is_founded_before_intevias_own(self):
+        """TAR-1: WU3. Under real terms, with INTEVIA's own organisation not yet founded, a founding is refused in plain words before anything is recorded."""
+        from types import SimpleNamespace
+        from uuid import uuid4
+        from src.intevia.services import organism_formation_service as formation
+        from src.intevia.services.clock import database_now
+        with self.assertRaisesMessage(inherited_laws.NotOpenYet, inherited_laws.NOT_OPEN):
+            formation.OrganismFormationService(clock=database_now).found_living_organism(
+                SimpleNamespace(accepted_terms_version_uuid=uuid4()))
+        self.assertFalse(models.LivingOrganism.objects.exists())
+        self.assertEqual(inherited_laws.opening(SimpleNamespace(is_fixture=True)), [],
+                         "A disposable test database founds under disposable terms.")
+
+    def test_the_doors_open_after_the_founding_and_the_three_laws_and_the_minimum_reads_as_words(self):
+        """TAR-1: WU3 to WU5. After the founding the doors wait for both charters and the minimum of three, and open when the third is in force. The minimum's text holds the provision the Board rule reads and the words a person reads."""
+        from types import SimpleNamespace
+        from src.intevia.services import library_laws
+        real = SimpleNamespace(is_fixture=False)
+        self.assertEqual(len(inherited_laws.opening(real)), 1)
+        self.found()
+        self.assertEqual(len(inherited_laws.opening(real)), 3)
+        self.enter()
+        self.assertEqual(inherited_laws.opening(real), ["The minimum of three is not in force."])
+        words = ("A Board has at least three people, and a vote at any level needs at least three people who can "
+                 "vote. Your own rules can ask for more, never fewer.")
+        text = '{"board_makeup":{"minimum":3},"title":"The minimum of three","words":"' + words + '"}'
+        self.approve(text=text)
+        self.assertEqual(self.enter()[1], "")
+        self.assertEqual(inherited_laws.opening(real), [])
+        self.assertEqual(library_laws.minimum_words(library_laws.governing_document(text)), words)
+        self.assertEqual(inherited_laws._sets_minimum(text), True)
+
+    def test_the_pinned_minimum_of_three_is_entered_with_the_charters_and_reads_as_his_words(self):
+        """TAR-1: WV2, direction 184. The minimum of three is pinned: one entry by the Founder Steward puts both charters and the minimum in force, the doors open, and the law reads in the words he approved."""
+        from types import SimpleNamespace
+        from src.intevia.services import library_laws
+        self.assertEqual(PINNED.approval, "64c0dbf39ea5697dedd5f37d6eb17c83cefe83279f9940761580afcfd208310d")
+        self.found()
+        with patch.object(inherited_laws, "PLATFORM_MINIMUM", PINNED):
+            output, refusal = self.enter()
+            self.assertEqual(refusal, "")
+            self.assertIn("ENTERED  Board minimum of three, as one platform law.", output)
+            self.assertIn("Every inherited law is in force.", run("--check")[0])
+        self.assertEqual(inherited_laws.opening(SimpleNamespace(is_fixture=False)), [])
+        stored = models.LibraryResourceVersion.objects.get(resource__resource_id=PINNED.resource, version_number=1)
+        self.assertEqual(library_laws.minimum_words(library_laws.governing_document(stored.content)),
+                         "A Board has at least three people, and a vote at any level needs at least three people "
+                         "who can vote. Your own rules can ask for more, never fewer.")
+
+    def test_the_short_words_belong_to_the_one_law_intevia_adopted(self):
+        """Direction 248 (GPT Astra, part 5, finding 6). INTEVIA's own minimum reads as its approved words. Any other law of the same shape is shown whole: by another name, another class, another text or another organisation."""
+        import json
+        from uuid import uuid4
+        from django.test import override_settings
+        from django.urls import reverse
+        from src.intevia.services import library_laws
+        from tests.test_uc1_office_page import signed_in
+        self.found()
+        with patch.object(inherited_laws, "PLATFORM_MINIMUM", PINNED):
+            self.assertEqual(self.enter()[1], "")
+            org = self.lo.organism_id
+            row, = (law for law in library_laws.our_laws(credential=self.founder.credential, organism_uuid=org)["laws"]
+                    if law["library_reference"] == PINNED.resource)
+            words = library_laws.words_for_reading(row)
+            self.assertTrue(words.startswith("A Board has at least three people"))
+            document = json.loads(row["content"])
+            others = {
+                "another name": {"library_reference": "sample:committee:rules"},
+                "another class": {"class_name": "BYLAW"},
+                "another organisation": {"issuer": uuid4()},
+                "other words": {"content": json.dumps(document | {"words": "The committee meets in June."})},
+                "one more rule": {"content": json.dumps(document | {"quorum": "Five."})},
+                "the same text, written otherwise": {"content": json.dumps(document)},
+            }
+            for what, change in others.items():
+                with self.subTest(what):
+                    self.assertIsNone(library_laws.words_for_reading(row | change))
+            with override_settings(ALLOWED_HOSTS=["testserver"]):
+                page = signed_in(self.founder).get(
+                    reverse("organisation_law_version", args=[org, row["binding"], row["version_number"]]))
+            self.assertContains(page, words)
+            self.assertNotContains(page, "board_makeup")
+        with patch.object(inherited_laws, "PLATFORM_MINIMUM", None):
+            self.assertIsNone(library_laws.words_for_reading(row), "With no approved minimum, no law has short words.")

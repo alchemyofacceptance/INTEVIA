@@ -21,7 +21,7 @@
   {% else %}<p>No description is available.</p>{% endif %}
 </section>
 {% if people %}{% include "core/components/circle_people.html" with people=people only %}{% endif %}
-{% if board_seats %}{% include "core/components/board_seats.html" with board=board_seats only %}{% endif %}
+{% if board_seats %}{% include "core/components/board_seats.html" with board=board_seats csrf_token=csrf_token only %}{% endif %}
 {% for found in board_corrected %}<p class="meta">{{ found.words }} <a href="{{ found.url }}">See the right words</a></p>{% endfor %}
 {% if applications or parts %}{% include "core/components/circle_applications.html" %}{% endif %}
 {% if board_offices != None %}

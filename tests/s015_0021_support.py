@@ -239,7 +239,7 @@ def refresh(cur, token, anchor_id, state_at=T0):
     call_site = f"{caller.f_code.co_filename}:{caller.f_lineno} in {caller.f_code.co_name}"
     try:
         cur.execute(
-            "SELECT public.s015_refresh_governed_cache(%s, %s, %s, public.intevia_clock_instant())",
+            "SELECT public.s015_refresh_governed_cache(%s, %s, %s, NULL)",
             (token, anchor_id, state_at),
         )
         return cur.fetchone()[0]
@@ -248,7 +248,7 @@ def refresh(cur, token, anchor_id, state_at=T0):
             raise
         raise RuntimeError(
             "S015 refresh clock refusal: "
-            f"state_at={state_at!r}, known_at=statement public.intevia_clock_instant(), "
+            f"state_at={state_at!r}, known_at=NULL (the recorded floor), "
             f"call_site={call_site}, original_error={exc!r}"
         ) from exc
 

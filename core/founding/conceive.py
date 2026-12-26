@@ -17,6 +17,7 @@ from core.cache import personal_response
 from core.founding import entry, progress
 from core.models import LivingOrganism, OrganismCommandReceipt, PlatformTermsVersion
 from core.text_editor_field import TextEditor, TextEditorField
+from src.intevia.services import inherited_laws
 from src.intevia.services import organism_formation_service as formation
 from src.intevia.services.clock import database_now
 from src.intevia.services.organism_authority import S015AuthorityDenied
@@ -62,6 +63,10 @@ class ConceiveForm(forms.Form):
         name = unicodedata.normalize("NFC", self.cleaned_data["name"])
         if "\n" in name or "\r" in name:
             raise forms.ValidationError(NAME_LINE)
+        from core import reserved_names
+        reserved = reserved_names.organisation_refusal(name)
+        if reserved:
+            raise forms.ValidationError(reserved)
         return name
 
     def _words(self, field, required_message=""):
@@ -159,6 +164,16 @@ def conceive(request):
     if terms is None:
         log.error("Conceive refused. No platform terms version is in force.")
         return render(request, "core/founding/before_you_start.html", {"error": TERMS_MISSING}, status=503)
+    # Said before the form is filled in, and not after (direction 175).
+    try:
+        waiting = inherited_laws.opening(terms)
+    except Exception as exc:
+        log.error("Conceive could not read whether INTEVIA is open. %s", type(exc).__name__)
+        return render(request, "core/founding/before_you_start.html", {"error": TERMS_MISSING}, status=503)
+    if waiting:
+        for cause in waiting:
+            log.warning("Conceive refused. INTEVIA is not open yet. %s", cause)
+        return render(request, "core/founding/before_you_start.html", {"error": inherited_laws.NOT_OPEN}, status=503)
     if not post:
         return _page(request, ConceiveForm(label_suffix=""), terms)
     form = ConceiveForm(request.POST, label_suffix="")

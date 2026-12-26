@@ -9,6 +9,7 @@ COPY intevia/ intevia/
 COPY email_foundation/ email_foundation/
 COPY src/ src/
 COPY docs/library/ docs/library/
+COPY docs/constitution/FREE_WILL_CHARTER.md docs/constitution/CARE_CONSTITUTIONAL_CHARTER.md docs/constitution/BOARD_MINIMUM_OF_THREE.json docs/constitution/
 COPY manage.py ./
 COPY ops/fly/collect.py /app/collect.py
 RUN python collect.py && chmod -R a+rX /app

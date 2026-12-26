@@ -135,7 +135,6 @@ def _guard(view):
         except DatabaseError as error:
             refused("second_step_page_" + type(error).__name__)
             response = HttpResponse("We could not check the code. Please try signing in again.", status=503)
-        response["Referrer-Policy"] = "no-referrer"
         response["X-Robots-Tag"] = "noindex"
         return response
 

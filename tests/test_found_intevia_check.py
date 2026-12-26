@@ -4,6 +4,7 @@ from dataclasses import replace
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
+import os
 import secrets
 from tempfile import TemporaryDirectory
 import tomllib
@@ -14,10 +15,10 @@ from uuid import uuid4
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connection
+from django.db import OperationalError, connection
 from django.test import TransactionTestCase
 
-from core import root_genesis_contract as contract
+from core import reserved_names, root_genesis_contract as contract
 from core.management.commands import found_intevia, issue_platform_terms as terms
 from core.models import Identity, LivingOrganism, PlatformTermsVersion, RootGenesis, SecondStep
 from email_foundation.models import AddressRecord
@@ -40,6 +41,11 @@ def run(name, *arguments):
     except CommandError as refusal:
         return output.getvalue(), str(refusal)
     return output.getvalue(), ""
+
+
+def his_address(case, founder):
+    own = AddressRecord.objects.get(identity=founder).verified_address
+    case.enterContext(patch.dict(os.environ, {reserved_names.FOUNDER_ADDRESS: own}))
 
 
 def rows():
@@ -84,6 +90,7 @@ class FoundingCheckTests(TransactionTestCase):
 
     def test_check_names_each_need_and_the_first_missing(self):
         """On an empty test site the check writes nothing and names missing terms first, then the unissued invocation."""
+        self.enterContext(patch.dict(contract.SITE_INVOCATIONS, clear=True))
         self.site("test")
         output, refusal = self.check()
         self.assertEqual(refusal, "", "The check reports; it does not refuse on a correct site.")
@@ -98,17 +105,26 @@ class FoundingCheckTests(TransactionTestCase):
 
     def test_check_follows_the_founder_through_each_requirement(self):
         """Each thing the founder lacks is named in turn, and with all of it the unissued invocation still stops it."""
+        self.enterContext(patch.dict(contract.SITE_INVOCATIONS, clear=True))
         self.site("test")
         issued, refusal = run("issue_platform_terms", "--stage", "test", "--issue")
         self.assertEqual(refusal, "", "The approved test terms must issue for this test.")
         output, _ = self.check("--founder", "absent_person")
-        self.assertIn("First missing: The founder's account absent_person does not exist on this site.", output)
+        self.assertIn("MISSING The founder's account absent_person does not exist on this site.", output)
         founder, password = self.person("first_founder")
         output, _ = self.check("--founder", "First_Founder")
         self.assertIn("OK      Platform terms " + terms.STAGES["test"].label + " are in force.", output)
         self.assertIn("OK      The founder's account First_Founder is active.", output)
-        self.assertIn("First missing: The founder's email address is not confirmed.", output)
+        self.assertIn("MISSING The founder's email address is not confirmed.", output)
+        self.assertIn("First missing: The founder's own email address is not set on this site.", output)
         turn_on(self, founder, password)
+        # Any confirmed address is not enough: it is his own, and the check never prints either.
+        for kept in ("", "another@example.invalid"):
+            with patch.dict(os.environ, {reserved_names.FOUNDER_ADDRESS: kept}):
+                output, _ = self.check("--founder", "first_founder")
+            self.assertIn("MISSING The founder's email address is not confirmed.", output)
+            self.assertNotIn("@", output)
+        his_address(self, founder)
         output, refusal = self.check("--founder", "first_founder")
         self.assertIn("OK      The founder's two-factor authentication is on.", output)
         self.assertEqual(refusal, "")
@@ -141,6 +157,7 @@ class FoundingCheckTests(TransactionTestCase):
         self.assertEqual(run("issue_platform_terms", "--stage", "test", "--issue")[1], "")
         founder, password = self.person("first_founder")
         secret, _, _ = turn_on(self, founder, password)
+        his_address(self, founder)
         return password, secret
 
     def pin(self, founder="first_founder"):
@@ -165,6 +182,7 @@ class FoundingCheckTests(TransactionTestCase):
 
     def test_found_stays_shut_without_an_invocation(self):
         """With no invocation pinned for the site, --found refuses before it asks anything and founds nothing."""
+        self.enterContext(patch.dict(contract.SITE_INVOCATIONS, clear=True))
         self.ready_founder()
         before = rows()
         output, refusal = self.found(AssertionError("No question may be asked."), AssertionError("No secret."))
@@ -186,7 +204,10 @@ class FoundingCheckTests(TransactionTestCase):
         good = code(secret, 1)
         wrong = "918273" if good != "918273" else "918274"
         output, refusal = self.found(["ACCEPT"], [password, good])
-        self.assertIn("not joined to it yet", refusal, "With the code passed, the service must still keep the road shut.")
+        # An instruction pinned in the code alone: the database holds none for this scope and refuses the founding.
+        self.assertIn("The command failed while working.", refusal, "The database must keep the road shut.")
+        self.assertIn("Nothing was founded.", refusal)
+        self.assertFalse(RootGenesis.objects.exists())
         output, refusal = self.found(["ACCEPT"], [password, good, wrong, wrong, wrong, wrong])
         self.assertEqual(output.count("That code was not accepted."), 4, "A used code and wrong codes are asked again.")
         self.assertIn("Five wrong codes. The founding was stopped", refusal)
@@ -208,15 +229,35 @@ class FoundingCheckTests(TransactionTestCase):
         """When the founding service returns a root, --found prints a receipt that names no successor."""
         password, secret = self.ready_founder()
         self.pin()
-        root = SimpleNamespace(organism_id=uuid4())
+        at = found_intevia.database_now()
+        root = SimpleNamespace(organism_id=uuid4(), current_state_effective_at=at)
         with patch.object(root_genesis, "execute_for_existing_accounts", return_value=root) as founding:
             output, refusal = self.found(["ACCEPT"], [password, code(secret, 1)])
         self.assertEqual(refusal, "")
         command = founding.call_args.args[0]
         self.assertEqual((command.scope, command.founder_username, command.genesis_terms_accepted),
                          (SCOPE, "first_founder", True))
-        for line in ("FOUNDED  stage=test", f"Organisation {root.organism_id}", "Successor: none named."):
+        for line in ("FOUNDED  stage=test", f"Organisation {root.organism_id}", "Successor: none named.", f"UTC {at.isoformat()}"):
             self.assertIn(line, output)
+
+    def test_a_lost_answer_is_never_told_as_nothing_was_founded(self):
+        """Direction 226, finding 5. When the service founded and the receipt failed, or its answer never came back, the command says so and sends him to the record. A refusal of the service still says that nothing was created."""
+        self.ready_founder()
+        self.pin()
+        proved = patch.object(found_intevia, "prove")
+        for case, outcome, words, never in (
+            ("the receipt fails", {"return_value": SimpleNamespace(organism_id=uuid4())}, "FOUNDED. ", "Nothing was founded"),
+            ("the answer is lost", {"side_effect": OperationalError("lost")}, "NOT CONFIRMED. ", "Nothing was founded"),
+            ("the service refuses", {"side_effect": root_genesis.GenesisRefused("A cause; nothing was created.")},
+             "REFUSED. A cause; nothing was created.", "look at the record"),
+        ):
+            with self.subTest(case=case), proved, \
+                    patch.object(root_genesis, "execute_for_existing_accounts", **outcome):
+                refusal = self.found(["ACCEPT"], [])[1]
+                self.assertTrue(refusal.startswith(words), refusal)
+                self.assertNotIn(never, refusal)
+                if words != "REFUSED. A cause; nothing was created.":
+                    self.assertIn("look at the record: run found_intevia --stage test --check", refusal)
 
     def test_production_stage_keeps_the_site_safeguards(self):
         """The production stage admits only the production website on its approved cluster over verified TLS."""

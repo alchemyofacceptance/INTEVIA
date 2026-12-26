@@ -2322,7 +2322,7 @@ class OrganismApplicationService:
                     list(event_columns.values()),
                 )
                 event_id = cursor.fetchone()[0]
-                cursor.execute("SELECT public.s015_refresh_governed_cache(%s, %s, %s, public.intevia_clock_instant())",
+                cursor.execute("SELECT public.s015_refresh_governed_cache(%s, %s, %s, NULL)",
                                ["core_livingorganism", organism.pk, effective_at])
             event = LivingOrganismEvent.objects.using(self._alias).get(pk=event_id)
             result = GatewayEffectCommandResult(
@@ -3466,7 +3466,7 @@ class OrganismApplicationService:
         """
         with connections[self._alias].cursor() as cursor:
             cursor.execute(
-                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, public.intevia_clock_instant())",
+                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, NULL)",
                 ["core_organismmembership", membership.pk, effective_at],
             )
         membership.refresh_from_db(using=self._alias)

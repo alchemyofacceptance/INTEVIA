@@ -45,9 +45,9 @@
     <p>Decisions that need a vote open once three members can vote.</p>
     <p>Until then, the Organisation Coordinator makes everyday decisions, and a change to your constitution needs every member's recorded agreement.</p>
   </aside>
-  <details class="field-guidance" id="terms">
+  <details class="field-guidance">
     <summary>INTEVIA terms, version {{ terms.version_label }}</summary>
-    <div class="description-text">{{ terms.text_body|linebreaksbr }}</div>
+    <div class="description-text" id="terms">{{ terms.text_body|linebreaksbr }}</div>
   </details>
   <div class="field">
     <label>{{ form.terms }}<span>On behalf of {{ typed_name|default:"your organisation" }}, I accept the <a href="#terms">INTEVIA terms, version {{ terms.version_label }}</a>.</span></label>

@@ -39,7 +39,8 @@ def discussion_words(kind):
 @transaction.atomic
 def _read_page(credential, org, circle, thread):
     scope = {"credential": credential, "organism_uuid": org, "circle_uuid": circle}
-    listing = discussion.board_categories(**scope)
+    # The list of Topics is read with the categories, once for the whole discussion.
+    listing = discussion_posts.board_topics(**scope) if thread is None else discussion.board_categories(**scope)
     categories = listing["categories"]
     context = {"board_org": org, "board_circle": circle, **discussion_words(listing["circle_kind"]),
                "reads_without_board_place": listing["reads_without_board_place"]}
@@ -49,7 +50,7 @@ def _read_page(credential, org, circle, thread):
         # Count only, for every open vote on this Board, in one statement.
         open_votes = cq.board_open_vote_counts(**scope) if is_board else {}
         for category in categories:
-            rows = discussion_posts.category_topics(**scope, category_uuid=category["category_uuid"])
+            rows = listing["topics"][category["category_uuid"]]
             category["topics"] = [row for row in rows if row["title"] is not None]
             for row in category["topics"]:
                 count = open_votes.get(row["thread_uuid"])

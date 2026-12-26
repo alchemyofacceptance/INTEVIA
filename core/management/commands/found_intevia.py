@@ -2,17 +2,18 @@
 
 import getpass
 import hashlib
+import re
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection, transaction
+from django.db import InterfaceError, OperationalError, connection, transaction
 from django.views.decorators.debug import sensitive_variables
 
-from core import models, root_genesis_contract as contract
-from core.accounts.address import is_address_confirmed
+from core import models, reserved_names, root_genesis_contract as contract
+from core.accounts.address import confirmed_record
 from core.accounts.second_step import service as second_step
 from core.identity import canonical_username_v1
 from core.management.commands import issue_platform_terms as site
@@ -20,8 +21,15 @@ from src.intevia.services import root_genesis
 from src.intevia.services.clock import database_now
 from src.intevia.services.identity_service import LearnerRegistrationService
 
-USAGE = ("Invalid options. Use --stage test or --stage production, exactly one of --check or --found, "
-         "and --founder USERNAME.")
+USAGE = ("Invalid options. Use --stage test, --stage production or --stage pc, exactly one of --check or "
+         "--found, and --founder USERNAME.")
+# The Alpha on one PC, where the founding is rehearsed by the same road as a live site (ruling WW1). It is not
+# a Fly stage: it has no application, no approved terms on file and no release. PC_SITE is the name its own
+# instruction carries on its "Site:" line; no Fly application has this name.
+PC, PC_SITE = "pc", contract.PC_SITE
+NOT_THIS_PC = "This is not the Alpha on this PC."
+PC_REMEDY = ("Use intevia.alpha_settings with your own disposable Alpha database on this computer. "
+             "On a website, use --stage test or --stage production.")
 READY, MISSING = "OK      ", "MISSING "
 INVOCATIONS = Path(__file__).parents[2] / "root_invocations"
 NO_INVOCATION = "No invocation for this site has been issued. The founding stays shut until one is pinned."
@@ -39,23 +47,64 @@ STOPPED = {
 }
 
 
+def _review(stage):
+    """Gives the next step named in a refusal: on the PC, check the code and its migrations there; for a website,
+    ask the operator to check the reviewed release."""
+    return "Check the code and its migrations on this PC." if stage == PC else site._review(stage)
+
+
+def _this_pc():
+    """Refuses to go on unless the command runs under the Alpha settings, shows no sign of a Fly Machine and names a
+    throwaway Alpha database on this computer. It asks before any database connection is used."""
+    # Before any connection is used: the Alpha settings module, no sign of a Fly Machine, and a database of
+    # the disposable Alpha family on this computer. alpha_settings makes the same two database checks when
+    # it is imported; they are repeated here because this command founds.
+    module, env, db = site._configuration()
+    site._require(module == "intevia.alpha_settings"
+                  and not any(name in env for name in ("FLY_APP_NAME", "FLY_MACHINE_ID", "FLY_REGION",
+                                                         "INTEVIA_FLY_STAGE"))
+                  and type(db["NAME"]) is str and re.fullmatch(r"intevia_alpha_throwaway_[a-z0-9_]+", db["NAME"])
+                  and db.get("HOST", "") in {"127.0.0.1", "localhost", "::1"},
+                  NOT_THIS_PC, PC_REMEDY)
+
+
+def _pc_session(cursor):
+    """Refuses unless the open database session is on the database named in the settings and reaches it on this
+    computer."""
+    # The session itself: the database named in the settings, reached on this computer and nowhere else. The address
+    # is the one this program is connected to. The server's own word for its address will not do: a database that
+    # runs in Docker on this computer names its container's address.
+    cursor.execute("SELECT current_database()")
+    name, address = cursor.fetchone()[0], connection.connection.info.hostaddr
+    site._require(name == connection.settings_dict["NAME"] and address in ("127.0.0.1", "::1"),
+                  NOT_THIS_PC, PC_REMEDY)
+
+
 @contextmanager
 def reading(stage):
     # The live website of this stage, its approved database and this image's schema, held in
     # one read-only transaction. Other commands for the Founder Steward open the site this way.
-    release = site.STAGES.get(stage)
-    # A stage with no approved terms on file has no approved database either: nothing is opened.
-    site._require(release is not None, site.SHUT.format(stage=stage), "Nothing can be checked or founded.")
-    site._target(stage, release)
+    # The PC's Alpha is opened by its own checks, and by no check of a website.
+    release = None
+    if stage == PC:
+        _this_pc()
+    else:
+        release = site.STAGES.get(stage)
+        # A stage with no approved terms on file has no approved database either: nothing is opened.
+        site._require(release is not None, site.SHUT.format(stage=stage), "Nothing can be checked or founded.")
+        site._target(stage, release)
     site._require(not connection.in_atomic_block and connection.get_autocommit(),
                   "An outer transaction is already open.", "Start a fresh management command.")
     with transaction.atomic(durable=True):
         with connection.cursor() as cursor:
             cursor.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY")
             cursor.execute("SET LOCAL search_path TO pg_catalog, public, pg_temp")
-            site._session(cursor, release)
+            if stage == PC:
+                _pc_session(cursor)
+            else:
+                site._session(cursor, release)
             site._schema()
-        yield release.app
+        yield PC_SITE if stage == PC else release.app
 
 
 @sensitive_variables("password", "code")
@@ -90,13 +139,14 @@ def _account(username):
         return [(False, f"The founder's account {username} does not exist on this site. "
                         "They open it by the ordinary page.")], None
     active = person.access_state == models.Identity.AccessState.ACTIVE and person.credential.is_active
-    confirmed = active and is_address_confirmed(person)
+    record = confirmed_record(person) if active else None
+    confirmed = record is not None and reserved_names.is_founders_address(record.verified_address)
     second = models.SecondStep.objects.filter(identity=person, sealed__isnull=False).exists()
     return [
         (active, f"The founder's account {username} is active." if active
          else f"The founder's account {username} is not active."),
         (confirmed, "The founder's email address is confirmed." if confirmed
-         else "The founder's email address is not confirmed."),
+         else "The founder's email address is not confirmed. It must be the one this site keeps for the founder."),
         (second, "The founder's two-factor authentication is on." if second
          else "The founder's two-factor authentication is not on."),
     ], person
@@ -111,23 +161,30 @@ def _invocation(stage):
         data = (INVOCATIONS / name).read_bytes()
         text = data.decode("utf-8")
     except (OSError, UnicodeDecodeError):
-        raise site.Refusal(f"The invocation file for this site is missing or unreadable. {site._review(stage)}") from None
+        raise site.Refusal(f"The invocation file for this site is missing or unreadable. {_review(stage)}") from None
     site._require(hashlib.sha256(data).hexdigest() == pin,
-                  "The invocation's bytes do not match the pinned digest.", site._review(stage))
+                  "The invocation's bytes do not match the pinned digest.", _review(stage))
     return scope, text
 
 
 def _examine(stage, app, founder):
     now = database_now()
-    lines = [(True, f"This is the live {stage} website, on its approved database, with this image's schema.")]
+    lines = [(True, "This is the Alpha on this PC, on its own disposable database, with this code's schema."
+              if stage == PC else
+              f"This is the live {stage} website, on its approved database, with this image's schema.")]
     terms = LearnerRegistrationService._latest_terms_version(effective_at=now, received_at=now)
     real = terms is not None and not terms.is_fixture
     lines.append((real, f"Platform terms {terms.version_label} are in force." if real
                   else "Only disposable test terms are in force. Real terms must be issued first." if terms
+                  else "No platform terms are in force. Issue them first with issue_pc_terms." if stage == PC
                   else "No platform terms are in force. Issue them first with issue_platform_terms."))
     founded = models.RootGenesis.objects.exists() or models.LivingOrganism.objects.filter(platform_root=True).exists()
     lines.append((not founded, "INTEVIA's own organisation has not been founded here yet." if not founded
                   else "INTEVIA's own organisation already exists on this site. It cannot be founded twice."))
+    kept = reserved_names.founder_address_is_set()
+    lines.append((kept, "The founder's own email address is set on this site." if kept
+                  else f"The founder's own email address is not set on this site. Set {reserved_names.FOUNDER_ADDRESS}. "
+                       "Until then nobody can take the founder's username."))
     account, person = _account(founder)
     lines += account
     lines.append((True, "No successor is named at the founding. The Founder Steward names one later."))
@@ -147,7 +204,7 @@ def _examine(stage, app, founder):
     return lines, person, terms, invocation
 
 
-def _receipt(stage, app, root, person, terms, at):
+def _receipt(stage, app, root, person, terms):
     return "\n".join([
         f"FOUNDED  stage={stage}  app={app}",
         f"Organisation {root.organism_id}",
@@ -155,7 +212,8 @@ def _receipt(stage, app, root, person, terms, at):
         "Offices " + ", ".join(contract.FOUNDER_OFFICES),
         "Successor: none named.",
         f"Terms version {terms.version_label}",
-        f"UTC {at.isoformat()}",
+        # The time the founding was recorded at. Nothing is read again: the founding is already on the record.
+        f"UTC {root.current_state_effective_at.isoformat()}",
     ])
 
 
@@ -170,7 +228,7 @@ class Command(BaseCommand):
         return parser
 
     def add_arguments(self, parser):
-        parser.add_argument("--stage", required=True, choices=["test", "production"])
+        parser.add_argument("--stage", required=True, choices=["test", "production", PC])
         action = parser.add_mutually_exclusive_group(required=True)
         action.add_argument("--check", action="store_true", help="Read what the founding needs. Writes nothing.")
         action.add_argument("--found", action="store_true", help="Found, under the site's issued invocation.")
@@ -184,6 +242,7 @@ class Command(BaseCommand):
         stage, found = options["stage"], options["found"]
         self.founder = options["founder"].strip()
         nothing = "Nothing was founded." if found else "Nothing was written."
+        asked, root = False, None
         try:
             app, lines, person, terms, invocation = self._look(stage)
             missing = [text for ok, text in lines if not ok]
@@ -200,15 +259,25 @@ class Command(BaseCommand):
             if answer != "ACCEPT":
                 raise site.Refusal("The invocation was not accepted.")
             prove(person, self.stdout)
+            asked = True
             root = root_genesis.execute_for_existing_accounts(root_genesis.ExistingAccountGenesisCommand(
                 organism_uuid=uuid4(), scope=scope, founder_username=person.canonical_username,
                 terms_version_uuid=terms.terms_version_uuid, request_reference=f"found_intevia:{stage}",
                 idempotency_key=f"found_intevia:{stage}:{scope}"[:120],
-                purpose=f"Found INTEVIA's own organisation on {app}.", genesis_terms_accepted=True))
-            return _receipt(stage, app, root, person, terms, database_now())
+                purpose=f"Found INTEVIA's own organisation on {app}.", genesis_terms_accepted=True,
+                instruction=text.encode("utf-8")))
+            return _receipt(stage, app, root, person, terms)
         except root_genesis.GenesisRefused as refusal:
             raise CommandError(f"REFUSED. {refusal}") from None
         except (Exception, KeyboardInterrupt) as error:
+            if root is not None or asked and isinstance(error, (InterfaceError, OperationalError, KeyboardInterrupt)):
+                # The service commits before it returns, so "Nothing was founded" could be untrue here. Any other
+                # error is an answer from the service or the database, and the founding was rolled back.
+                raise CommandError(
+                    ("FOUNDED. INTEVIA's own organisation is on the record, and its receipt could not be written. "
+                     if root is not None else
+                     "NOT CONFIRMED. The founding stopped before its answer came back. It may be on the record. ")
+                    + f"Before you try again, look at the record: run found_intevia --stage {stage} --check.") from None
             cause = (str(error).strip() if isinstance(error, site.Refusal)
-                     else f"The command failed while working. {site._review(stage)}")
+                     else f"The command failed while working. {_review(stage)}")
             raise CommandError(f"REFUSED. {cause} {nothing}") from None

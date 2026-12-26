@@ -158,8 +158,10 @@ def publish_library_pages(root, drafts, *, declare, stop=refuse):
 
 
 def library_pages(root):
-    # Verify every source before the first declaration or draft is written.
-    return publish_library_pages(root, library_drafts(), declare=fixture_terms_permitted("default"))
+    # Verify every source before the first declaration or draft is written. The standing declaration is
+    # recorded for the set-up's own test founder alone: a person who founded with his own account records his own.
+    return publish_library_pages(root, library_drafts(),
+                                 declare=fixture_terms_permitted("default") and not own_founding(root))
 
 
 def inputs_from(path):
@@ -213,11 +215,29 @@ def texts(*, provision=False):
         return terms, offering
 
 
+def own_founding(record):
+    """Says whether a founding record is INTEVIA's own, made on this PC by the found_intevia command with no
+    successor named. The Alpha set-up then goes on from it and founds nothing more."""
+    # True where INTEVIA's own organisation was founded on this PC by the live road: a person's own account,
+    # under the PC's pinned instruction, with no successor named (found_intevia --stage pc, ruling WW1).
+    return (record.scope == root_genesis_contract.PC_SCOPE and record.request_reference == "found_intevia:pc"
+            and record.nominee_id is None)
+
+
 def root_record(terms, raw):
     record = models.RootGenesis.objects.select_related("founder", "nominee").first()
     if record is None:
         return None
     request = json.loads(bytes(record.request_bytes))
+    if own_founding(record):
+        # His own founding stands as it is. The set-up founds nothing more and goes on from it.
+        if (request.get("organism_uuid") != str(record.organism_uuid)
+                or record.canonical_reference != root_genesis_contract.CANONICAL_ROOT
+                or not models.LivingOrganism.objects.filter(organism_id=record.organism_uuid,
+                                                            platform_root=True).exists()):
+            raise refuse("The founding on this PC does not match its own record.",
+                         "Check the recorded founding before continuing.")
+        return record
     if (request.get("organism_uuid") != str(record.organism_uuid) or record.canonical_reference != root_genesis_contract.CANONICAL_ROOT
             or record.scope != root_genesis_contract.SCOPE or record.request_reference != "alpha-trustee:root"
             or record.idempotency_key != str(scenario_id("genesis"))

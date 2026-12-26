@@ -30,9 +30,13 @@ class ApprovedLaw:
     approval: str
 
 
-# The platform's Board minimum of three. Its text, name and class are the Human Governor's.
-# Empty until he approves them: nothing here adopts a minimum before that.
-PLATFORM_MINIMUM = None
+# The platform's Board minimum of three. He approved its words on 24 December 2026 (capture WV, ruling WV2:
+# "Approved."); the approval pinned here is that capture's SHA-256. The Library name and the class were set
+# with the pin (direction 184): the class is the charters' own.
+PLATFORM_MINIMUM = ApprovedLaw(
+    "intevia:law:minimum-of-three", "BOARD_MINIMUM_OF_THREE.json", 219,
+    "cc6b98a0be3928333007227701453711625ec13e4d42def55d6d521e60109545", "ARTICLE",
+    "64c0dbf39ea5697dedd5f37d6eb17c83cefe83279f9940761580afcfd208310d")
 # The one provision the Board rule (public.c108_board_makeup) reads as a platform minimum of three.
 PROVISION = {"board_makeup": {"minimum": 3}}
 NOT_APPROVED = ("No text for the Board minimum of three is approved. Missing: its Library name, its file, "
@@ -131,10 +135,54 @@ def _approved_text(slot):
         document = json.loads(text)
     except ValueError:
         document = None
-    if document != PROVISION:
+    # The provision alone, or the provision with a title and the words a person reads beside it. The Board
+    # rule reads the provision from either; nothing else may be in the text.
+    readable = (isinstance(document, dict) and set(document) == {"board_makeup", "title", "words"}
+                and all(isinstance(document[key], str) and document[key].strip() for key in ("title", "words")))
+    if document != PROVISION and not (readable and document["board_makeup"] == PROVISION["board_makeup"]):
         raise InheritedLawRefused("The approved text does not set a Board minimum of exactly three in the form "
                                   "the Board rule reads.")
     return text
+
+
+NOT_OPEN = ("INTEVIA is not open for new organisations yet. It opens once INTEVIA's own organisation is founded "
+            "and its first laws are in force. Nothing has changed.")
+
+
+class NotOpenYet(InheritedLawRefused):
+    """Refuses the founding of an organisation before the site is open for one."""
+    # No organisation but INTEVIA's own is founded before the opening.
+    pass
+
+
+def opening(terms):
+    """Lists, a plain line each, what still stands between this site and its first ordinary founding; an empty list
+    means it is open. Disposable test terms are never held back."""
+    # What still stands between this site and its first ordinary founding, each in a plain line. Empty when open.
+    #
+    # INTEVIA's own organisation comes first, then both charters and the minimum of three (captures BS3, WU3 to
+    # WU5). The rule binds where the terms are real: a disposable test database founds under disposable terms and
+    # has no such laws.
+    if terms is not None and terms.is_fixture:
+        return []
+    lo = root()
+    if lo is None:
+        return ["INTEVIA's own organisation is not founded on this site."]
+    laws = inherited(lo)
+    names = {law["resource"] for law in laws}
+    waiting = [f"The charter {charter.resource} is not in force." for charter in charter_entry.CHARTERS
+               if charter.resource not in names]
+    if not any(law["sets_minimum"] for law in laws):
+        waiting.append("The minimum of three is not in force.")
+    return waiting
+
+
+def require_open(terms_version_uuid):
+    """Refuses a founding with NotOpenYet while the site is not yet open under these terms."""
+    # Refuse a founding before the opening. Read outside any transaction, before the founding begins.
+    terms = models.PlatformTermsVersion.objects.filter(terms_version_uuid=terms_version_uuid).first()
+    if opening(terms):
+        raise NotOpenYet(NOT_OPEN)
 
 
 def _published(credential, lo, slot, text):

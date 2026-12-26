@@ -243,11 +243,28 @@ class DeliveryResetTests(TransactionTestCase):
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[own_quorum], state.REQUIRED_TRIGGER_COUNT[asked_to_confirm])
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[own_quorum],
                          state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[asked_to_confirm])
+        instruction = "0242_root_founding_joined_to_a_pinned_instruction"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[instruction], state.REQUIRED_TRIGGER_COUNT[own_quorum])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[instruction],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[own_quorum])
+        pinned = "0243_the_pcs_founding_instruction_pinned"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[pinned], state.REQUIRED_TRIGGER_COUNT[instruction])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[pinned],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[instruction])
+        one_reading = "0244_one_act_goes_by_one_reading_of_the_clock"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[one_reading], state.REQUIRED_TRIGGER_COUNT[pinned])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_reading],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[pinned])
+        at_commit = "0245_an_act_stays_valid_at_commit"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[at_commit], state.REQUIRED_TRIGGER_COUNT[one_reading])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[at_commit],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_reading])
         if live_head in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
                          post_keys, document_keys, link_replacements, root_road, no_successor,
                          election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
                          holders, projects, once, every, resolution, stopping, opened, choice,
-                         copied, greater, rounding, check, asked_to_confirm, own_quorum):
+                         copied, greater, rounding, check, asked_to_confirm, own_quorum, instruction,
+                         pinned, one_reading, at_commit):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -266,7 +283,8 @@ class DeliveryResetTests(TransactionTestCase):
                              document_keys, link_replacements, root_road, no_successor,
                          election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
                          holders, projects, once, every, resolution, stopping, opened, choice,
-                         copied, greater, rounding, check, asked_to_confirm, own_quorum):
+                         copied, greater, rounding, check, asked_to_confirm, own_quorum, instruction,
+                         pinned, one_reading, at_commit):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})

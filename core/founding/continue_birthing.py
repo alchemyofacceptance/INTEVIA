@@ -17,6 +17,7 @@ from core.founding import (answers, birth, conceive, constitution_import, consti
 
 log = logging.getLogger(__name__)
 _SALT = "founding.continue"
+_STOPPED = "founding_conceive_stopped"
 
 
 STALE = "This page was open too long or in another session. Nothing has changed. Press Continue again."
@@ -70,6 +71,7 @@ def _open(request, org, organisation):
             except Exception as exc:
                 log.error("Continue birthing could not finish Conceive. %s", type(exc).__name__)
                 messages.warning(request, conceive.HALF + " Choose Continue to finish it.")
+                request.session[_STOPPED] = str(org)
         elif stranded:
             # Finishing would fail again, or seat a Board the record has switched off. Nothing is tried.
             log.warning("Continue birthing refused. The saved answers and the choice of governance on the record "
@@ -133,6 +135,10 @@ def _open(request, org, organisation):
         "copy_not_recorded": constitution_words.NOT_RECORDED, "copy_button": constitution_words.BUTTON,
         "journey": journey, "command": command, "document_owed": document_owed, "stopped_effect": stopped_effect,
         "stranded": stranded,
+        # INTEVIA's own organisation is founded by its command, and its founder comes here to finish step 1. Nothing
+        # has failed, unless a press on this page did.
+        "just_founded": (journey["next"] == progress.FINISH_CONCEIVE and organisation.platform_root
+                         and request.session.get(_STOPPED) != str(org)),
         "document_unconfirmed": (document_owed and governing_document.carried_unconfirmed(request, organisation)
                                  and governing_document.STILL_UNCONFIRMED),
         "document_not_recorded": governing_document.NOT_RECORDED, "document_button": governing_document.BUTTON})

@@ -224,6 +224,9 @@ def law_version(request, org, binding, version_number):
             mark = page["display"]
             heading, remaining = library_laws.law_heading(row["content"])
             content = remaining if heading == mark["title"] else row["content"]
+            # INTEVIA's Board minimum is one provision for the Board rule with its words beside it. A person
+            # reads the words; the provision stays exactly as adopted, in the same text. Any other law is shown whole.
+            content = library_laws.words_for_reading(row) or content
             parts = law_display_parts(request.user, row["issuer"], content)
             adoption = adoption_disclosure(request.user, org, row, board_name_allowed=True,
                                            end_at=page["end_at"], include_people=True)

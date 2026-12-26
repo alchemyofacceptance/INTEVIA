@@ -8,6 +8,9 @@ from ipaddress import IPv6Network, ip_address
 from django.conf import settings
 from django.db import DatabaseError, transaction
 from django.http import HttpResponse, HttpResponseNotFound
+from django.shortcuts import render
+from django.urls import reverse
+from django.utils.cache import add_never_cache_headers
 from django.utils.crypto import salted_hmac
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
@@ -35,6 +38,49 @@ def joining_open():
             and (mail.delivers() or settings.SETTINGS_MODULE == "intevia.alpha_settings"))
 
 
+# These forms work whether or not the account pages are open.
+_SIGN_IN_FORMS = frozenset({"login", "logout", "second-step-code", "second-step-recovery", "second-step-no-code"})
+# Where the way back is not the refused address itself: the page to open, and the words on its button.
+_WAYS_BACK = {
+    "logout": ("shell", "Back to Home"),
+    "account-confirm": ("account-check", "Check your email"),
+    "account-reset": ("account-forgotten", "Ask for another link"),
+    "second-step-finish": ("second-step-setup", "Back to two-factor authentication"),
+    "second-step-cancel": ("second-step-setup", "Back to two-factor authentication"),
+}
+
+
+def is_account_form(name):
+    """Says whether a page name is an account form: sign-in, sign-out and second-step sign-in forms always, other
+    account and second-step pages only while the account pages are open. Used to choose the account refusal when a
+    form's security check fails."""
+    name = name or ""
+    return name in _SIGN_IN_FORMS or (name.startswith(("account-", "second-step-")) and pages_open())
+
+
+def csrf_refusal(request):
+    """Answers a person whose account form failed the security check with a 403 page that says this request saved
+    nothing and gives a way back. The page is not to be cached or indexed."""
+    # Django's check refused the form before its view ran, so nothing typed was read or saved.
+    name = request.resolver_match.url_name
+    refused("form_security_check")
+    page, action = _WAYS_BACK.get(name, (None, "Open this page again"))
+    if name in ("account-confirm", "account-reset"):
+        # The link in the email carries a proof that this page can no longer show. It has not been used.
+        help_text = "You can also open the link in your email again."
+    else:
+        help_text = ("If the new form is refused too, check that your browser allows cookies, or write to "
+                     + settings.INTEVIA_SUPPORT_ADDRESS + ".")
+    response = render(request, "core/action_refusal.html", {
+        "title": "The form could not be submitted", "why": "Its security check did not pass.",
+        "effect": "This request saved nothing.", "action": action, "help_text": help_text,
+        "next_url": reverse(page) if page else request.get_full_path(),
+    }, status=403)
+    add_never_cache_headers(response)
+    response["X-Robots-Tag"] = "noindex"
+    return response
+
+
 def account_page(view=None, *, joining=False):
     if view is None:
         return partial(account_page, joining=joining)
@@ -55,7 +101,6 @@ def account_page(view=None, *, joining=False):
             response = HttpResponse(
                 "We could not check the account. Please try signing in again.", status=503
             )
-        response["Referrer-Policy"] = "no-referrer"
         response["X-Robots-Tag"] = "noindex"
         return response
 

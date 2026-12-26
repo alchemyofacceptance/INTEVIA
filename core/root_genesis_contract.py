@@ -8,10 +8,20 @@ PRINCIPAL_SHA256 = '57a247b376dfff11834ba8521ed66589a02b2cbf3c45e04bfc6f3738ea73
 DESIGNATION_SHA256 = 'd1fbe0010f4d52e7fa562ad70000fc2076cb33b67336812ff718fb930d3ee831'
 ADOPTION_SHA256 = '3544c14ac5f2ec8083b6bad2666afb062a907f73e578aaf84ada37e929f3beb9'
 # One issued invocation for each site: stage -> (scope, file name under core/root_invocations,
-# SHA-256 of that file's bytes). None has been issued. Founding with an existing account stays
-# shut until the Human Governor's invocation for a site is pinned here and the database rule is
-# given the same scope.
-SITE_INVOCATIONS = {}
+# SHA-256 of that file's bytes). Founding with an existing account stays
+# shut on a site until the Human Governor's invocation for a site is pinned here and the database rule is
+# given the same scope and digest (public.r_genesis_site_instruction, migration 0242).
+# Pinning one is a change of its own: core/root_invocations/HOW_TO_PIN.md.
+# The scope of the founding rehearsed on the Alpha on one PC (ruling WW1). Its instruction is pinned like a
+# site's, under the stage "pc"; the set-up for demonstrations knows such a founding by this scope.
+PC_SCOPE = "PC_ALPHA_REHEARSAL"
+# The PC's instruction was issued on 24 December 2026 (capture XB1) and is given to the database by migration
+# 0243, for a PC's own Alpha database alone. No instruction for the test or the production site is pinned.
+SITE_INVOCATIONS = {
+    "pc": (PC_SCOPE, "pc.txt", "7b2d28a54f7590195e18c61aebfe90455cb7de84c7cdb989f7809123b36e541a"),
+}
+# The name the PC's own instruction carries on its "Site:" line. No Fly application has this name.
+PC_SITE = "intevia-alpha-on-this-pc"
 
 RESERVED = ("INTEVIA_FOUNDER_STEWARD", "INTEVIA_STEWARD", "INTEVIA_GUIDING_STEWARD",
             "INTEVIA_EMERGENCY_STEWARD", "INTEVIA_PRIVACY_COORDINATOR")

@@ -416,6 +416,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         record = dict(stage="production", database_target="production:" + r.LEGACY_PRODUCTION, run="22", site="before")
         timer = Mock(slot=w.admission(settings(), T-1200))
         timer.now.return_value = T
+        timer.limit.side_effect = lambda end: end
         done = dict(id="old", type="diff", status="completed", size_bytes=2,
                     started_at="2026-12-18T12:00:00Z", finished_at="2026-12-18T12:01:00Z")
         # The site is certainly shut by T+16: the last list before the request, dated T+10, plus the allowance.
@@ -556,6 +557,15 @@ class RunnerEvidenceTests(SimpleTestCase):
         with patch.multiple(r, STAGE="test", test_volume=Mock(return_value="vol_db"),
                             api=self.snapshot_api, time=self.clock, now=Mock(return_value=date)):
             r.volume_snapshot(record, Mock(), "vol_db", Mock())
+
+    def test_snapshot_read_uses_the_remaining_seconds(self):
+        """C1-1953. Even the final snapshot read ends inside 600 seconds. The request goes only once."""
+        record = dict(stage="test")
+        with patch.object(r, "ended", side_effect=lambda seconds, operation: operation()) as calls:
+            self.snapshot_poll(record, [[]] * 119 + [[dict(id="vs_new", status="created",
+                               created_at=datetime.fromtimestamp(T, timezone.utc).isoformat())]])
+        self.assertEqual([c.args[0] for c in calls.call_args_list[-2:]], [5, 5])
+        self.assertEqual(sum(len(c.args) > 2 for c in self.snapshot_api.call_args_list), 1)
 
     def test_transient_snapshot_listing_then_created(self):
         """An unusable poll waits once and the next unique created snapshot succeeds without another POST."""

@@ -206,7 +206,8 @@ def courses(p):
     if choices or settings_access(p):
         p.button("Manage courses", address(p.org, "manage", circle=p.circle))
     p.button("Questions", address(p.org, "questions"))
-    others = list(access.memberships(p.user))
+    others, unread = p.organisations
+    p.context["organisations_unread"] = access.UNREAD if unread else ""
     if len(others) > 1:
         p.context["education_chips"] = [dict(name=name, url=address(key), current=str(key) == str(p.org))
                                         for key, name in others]

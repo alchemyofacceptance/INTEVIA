@@ -1,10 +1,12 @@
 """Direction 136, box 3: room to finish. The approved window holds the release's own limits, and the wait for the login has one limit from start to end. Offline."""
 
+import http.client
 import os
 import re
 import sys
 import threading
 from unittest.mock import Mock, patch
+from urllib.error import URLError
 
 from django.test import SimpleTestCase
 
@@ -145,13 +147,479 @@ class RoomToFinishTests(SimpleTestCase):
             with self.assertRaisesRegex(TimeoutError, "did not finish answering within 0.05 seconds"):
                 r.ended(0.05, stuck.wait)
             with patch.object(r, "CALL_SECONDS", 0.05), patch.object(r, "machines", side_effect=stuck.wait), \
-                    self.assertRaises(TimeoutError):
+                    patch.object(r, "REMOVE_SECONDS", 0.2), self.assertRaisesRegex(SystemExit, "removal unconfirmed"):
                 r.remove(dict(machine_name="migration-1"), Mock())
         finally:
             stuck.set()
         self.assertEqual(r.ended(1, lambda: 7), 7)
         with self.assertRaisesRegex(SystemExit, "refused"):
             r.ended(1, lambda: r.need(False, "refused"))
+
+    def test_two_start_refusals_then_stopped_can_start(self):
+        """218. A skip-launch Machine can finish preparation stopped after two 412s."""
+        refused = r.HTTPError("u", 412, "preparing", {}, None)
+        replies = [refused, {"id": "abc", "state": "created"}, refused,
+                   {"id": "abc", "state": "stopped"}, {}]
+        record = {}
+        with patch.object(r, "api", side_effect=replies) as api, patch.object(r.time, "sleep"):
+            r.start_receiver("u", "abc", record, Mock(), r.time.monotonic() + 90)
+        self.assertEqual([c.args[2] if len(c.args) > 2 else "GET" for c in api.call_args_list],
+                         ["POST", "GET", "POST", "GET", "POST"])
+        self.assertEqual(record["start_refusals"], [412, 412])
+        self.assertEqual(record["start_states"], ["created", "stopped"])
+
+    def receiver_after_two_refusals(self, accepted, readings):
+        """Drive migrate with a simulated clock. Each start or status request takes a tenth of a second."""
+        self.record = dict(stage="test", run="7", digest="image", phase="login")
+        self.posts, self.observed, self.deliveries = [], [], []
+        self.tick = 0
+        machine = dict(id="abc", name="migration-7", region="lhr", image_ref=dict(digest="image"))
+        answers = iter([dict(state="created"), dict(state="stopped"), *readings])
+
+        def advance(seconds):
+            self.tick += seconds
+
+        def api(url, token, method="GET", data=None, statuses=()):
+            if url == r.MACHINES:
+                machine.update(config=data["config"])
+                return dict(machine, state="created")
+            advance(.1)
+            if method == "POST":
+                self.assertEqual(url, r.MACHINES + "/abc/start")
+                self.posts.append(self.tick)
+                if len(self.posts) <= 2:
+                    raise r.HTTPError(url, 412, "preparing", {}, None)
+                self.assertEqual(len(self.posts), 3)
+                return accepted
+            self.assertEqual(url, r.MACHINES + "/abc")
+            if self.deliveries:
+                return dict(machine, state="stopped", events=[dict(type="exit", request=dict(exit_event=dict(exit_code=0)))])
+            self.observed.append(self.tick)
+            return dict(machine, **next(answers, dict(state="stopped")))
+
+        def deliver(*args, **kwargs):
+            self.deliveries.append(self.tick)
+
+        with patch.object(r, "machines", return_value=[]), patch.object(r, "bound", return_value=fly_database.target("test")), \
+                patch.object(r, "issue", return_value="synthetic"), patch.object(r, "api", side_effect=api), \
+                patch.object(r, "cli", side_effect=deliver), patch.object(r, "cleanup"), \
+                patch.object(r.time, "monotonic", side_effect=lambda: self.tick), patch.object(r.time, "sleep", advance):
+            r.migrate(self.record, Mock(), None, None)
+
+    def test_accepted_start_can_still_read_stopped_before_started(self):
+        """218 v1.1. Two 412s, created then stopped, acceptance without a state, stopped then started."""
+        self.receiver_after_two_refusals({}, [dict(state="stopped"), dict(state="started")])
+        self.assertAlmostEqual(self.observed[2], 6.6)
+        self.assertEqual(self.record["start_states"], ["created", "created", "stopped", "stopped", "started"])
+        self.assertEqual(self.record["start_refusals"], [412, 412])
+        self.assertEqual(len(self.posts), 3)
+        self.assertEqual(self.deliveries, [self.observed[3]])
+        self.assertEqual(self.record["migration_exit"], 0)
+
+    def test_accepted_start_reply_itself_can_still_say_stopped(self):
+        """218 v1.1. An accepted reply can repeat the old state. Poll only until verified started."""
+        self.receiver_after_two_refusals(dict(state="stopped"), [dict(state="starting"), dict(state="started")])
+        self.assertEqual(self.record["start_states"][-3:], ["stopped", "starting", "started"])
+        self.assertEqual(len(self.posts), 3)
+        self.assertEqual(self.deliveries, [self.observed[-1]])
+
+    def test_persistent_stopped_after_acceptance_never_restarts_or_sends(self):
+        """218 v1.1. A bare stopped reading cannot prove readiness. All polls share the first deadline."""
+        with self.assertRaisesRegex(r.ReportedError, "did not start in time .*last state stopped"):
+            self.receiver_after_two_refusals({}, [])
+        self.assertAlmostEqual(self.tick, r.START_SECONDS)
+        self.assertEqual(len(self.posts), 3)
+        self.assertFalse(self.deliveries)
+        self.assertNotIn("sent", self.record)
+
+    def test_exit_before_handover_refuses_even_if_another_read_would_say_started(self):
+        """218 v1.1. An exit event on the new single-use receiver settles the question immediately."""
+        exited = dict(state="stopped", events=[dict(type="exit", request=dict(exit_event=dict(exit_code=0)))])
+        for reply, reads in ((exited, []), ({}, [exited])):
+            with self.subTest(reply=bool(reply)):
+                with self.assertRaisesRegex(r.ReportedError, "exited before login .*last state stopped"):
+                    self.receiver_after_two_refusals(reply, [*reads, dict(state="started")])
+                self.assertEqual(len(self.observed), 2 + len(reads))
+                self.assertEqual(len(self.posts), 3)
+                self.assertFalse(self.deliveries)
+
+    def test_preparation_waits_and_a_failed_machine_stops_immediately(self):
+        """218. Preparation needs reads only. A failed or gone Machine is never started again."""
+        for last in ("launch_failed", "failed", "destroyed", "replaced", "migrated", "unknown"):
+            record = {}
+            replies = [r.HTTPError("u", 412, "preparing", {}, None)]
+            states = ["creating", "updating", "replacing", last]
+            replies += [dict(id="abc", state=s if s != "unknown" else "unexpected text") for s in states]
+            with patch.object(r, "api", side_effect=replies) as api, \
+                    patch.object(r.time, "sleep"), self.assertRaisesRegex(SystemExit, "last state " + last):
+                r.start_receiver("u", "abc", record, Mock(), r.time.monotonic() + 90)
+            self.assertEqual(record["start_states"], states)
+            self.assertEqual(sum(len(c.args) > 2 for c in api.call_args_list), 1)
+
+    def test_unanswered_start_cannot_be_cleared_by_a_failed_read_or_stopped(self):
+        """218. No second POST if a start may have worked, even after an unreadable observation."""
+        replies = [TimeoutError(), r.HTTPError("u", 503, "busy", {}, None), dict(id="abc", state="stopped")]
+        record = {}
+        with patch.object(r, "api", side_effect=replies) as api, patch.object(r.time, "sleep"), \
+                self.assertRaisesRegex(SystemExit, "last state stopped"):
+            r.start_receiver("u", "abc", record, Mock(), r.time.monotonic() + 90)
+        self.assertEqual(record["start_refusals"], ["no answer in time"])
+        self.assertEqual([c.args[0] for c in api.call_args_list], ["u/start", "u", "u"])
+
+    def test_start_cannot_accept_a_late_success(self):
+        """218. A positive reply at the deadline cannot turn a timeout into a pass."""
+        with patch.object(r.time, "monotonic", return_value=0) as clock, patch.object(r.time, "sleep"):
+            def late(*args):
+                clock.return_value = 90
+                return {}
+            with patch.object(r, "api", side_effect=late) as api, self.assertRaisesRegex(SystemExit, "last state"):
+                r.start_receiver("u", "abc", {}, Mock(), 90)
+            api.assert_called_once()
+
+    def test_unseen_creation_cannot_certify_cleanup(self):
+        """218. An empty list cannot prove an unanswered creation will stay absent. Still retire the login."""
+        record = dict(machine_name="migration-7", creation_unconfirmed="migration-7", creation_attempt=True,
+                      phase="preparing release Machine", errors=[])
+        with patch.object(r, "machines", return_value=[]), patch.object(r, "retire") as retire, \
+                patch.object(r.time, "sleep"), self.assertRaisesRegex(r.ReportedError, "migration-7"):
+            r.cleanup(record, Mock())
+        retire.assert_called_once()
+        self.assertFalse({"machine_removed", "cleanup_verified"} & record.keys())
+
+    def watched(self, *looks):
+        """Drive migrate to the login, then answer each look at the running migration in turn. The last repeats."""
+        self.record = dict(stage="test", run="7", digest="image", phase="login")
+        self.tick, looks = 0, list(looks)
+        machine = dict(id="abc", name="migration-7", region="lhr", image_ref=dict(digest="image"), state="created")
+
+        def advance(seconds):
+            self.tick += seconds
+
+        def api(url, token, method="GET", data=None, statuses=()):
+            advance(.1)
+            if url == r.MACHINES:
+                machine.update(config=data["config"])
+                return dict(machine)
+            if method == "POST":
+                return {}
+            if "sent" not in self.record:
+                return dict(machine, state="started")
+            look = looks.pop(0) if len(looks) > 1 else looks[0]
+            if isinstance(look, BaseException):
+                raise look
+            return dict(machine, **look)
+
+        with patch.object(r, "machines", return_value=[]), patch.object(r, "bound", return_value=fly_database.target("test")), \
+                patch.object(r, "issue", return_value="synthetic"), patch.object(r, "api", side_effect=api), \
+                patch.object(r, "cli"), patch.object(r, "cleanup"), \
+                patch.object(r.time, "monotonic", side_effect=lambda: self.tick), patch.object(r.time, "sleep", advance):
+            r.migrate(self.record, Mock(), None, None)
+
+    @staticmethod
+    def ended_with(code):
+        return dict(state="stopped", events=[dict(type="exit", request=dict(exit_event=dict(exit_code=code)))])
+
+    def a_202(self):
+        """What the real api raises when Fly answers 202 to a call that did not ask for it."""
+        with patch.dict(os.environ, RELEASE_TOKEN="synthetic"), patch.object(r, "build_opener") as opener:
+            opener.return_value.open.return_value.__enter__ = lambda _: Mock(status=202, headers={})
+            opener.return_value.open.return_value.__exit__ = lambda *_: False
+            with self.assertRaises(SystemExit) as unclear:
+                r.api("https://fly.invalid", "RELEASE_TOKEN")
+        return unclear.exception
+
+    def test_one_bad_look_does_not_end_a_migration_that_is_running(self):
+        """326, S1. A dropped connection, a busy or failing Fly and an answer cut short are looked at again."""
+        for bad in (URLError(ConnectionResetError()), ConnectionResetError(), TimeoutError(),
+                    *(r.HTTPError("u", code, "x", {}, None) for code in (429, 500, 502, 503, 504)),
+                    http.client.HTTPException(), ValueError(), self.a_202()):
+            with self.subTest(bad=repr(bad)):
+                self.watched(dict(state="started"), bad, dict(state="started"), self.ended_with(0))
+                self.assertEqual(self.record["migration_exit"], 0)
+
+    def test_bad_looks_are_forgiven_only_until_the_deadline_that_stands(self):
+        """326, S1. Fly failing to the end is a time-out at the old limit, and never a pass."""
+        with self.assertRaisesRegex(r.ReportedError, "Forward migration timed out"):
+            self.watched(dict(state="started"), r.HTTPError("u", 502, "x", {}, None))
+        self.assertAlmostEqual(self.tick, r.FORWARD_SECONDS, delta=1)
+        self.assertNotIn("migration_exit", self.record)
+
+    def test_another_machine_or_image_stops_the_release_even_after_a_bad_look(self):
+        """326, S1. Forgiving a look does not forgive what the next one says: identity still stops it at once."""
+        for other in (dict(id="other"), dict(image_ref=dict(digest="other"))):
+            with self.subTest(other=other), self.assertRaisesRegex(r.ReportedError, "Release Machine changed"):
+                self.watched(r.HTTPError("u", 502, "x", {}, None), dict(other, state="started"), self.ended_with(0))
+            self.assertNotIn("migration_exit", self.record)
+            self.assertLess(self.tick, 10)
+
+    def test_stopped_before_its_exit_is_listed_is_looked_at_again(self):
+        """326, S1. Fly can say stopped one look before it lists the exit. The listed exit then decides."""
+        self.watched(dict(state="started"), dict(state="stopped"), dict(state="stopped", events=[]), self.ended_with(0))
+        self.assertEqual(self.record["migration_exit"], 0)
+        with self.assertRaisesRegex(r.ReportedError, "Forward migration failed"):
+            self.watched(dict(state="stopped"), self.ended_with(1))
+        self.assertNotIn("migration_exit", self.record)
+
+    def test_an_exit_that_is_never_listed_is_a_failure_after_a_short_while(self):
+        """326, S1. The second look has an end. Without an exit there is no pass."""
+        with self.assertRaisesRegex(r.ReportedError, "Forward migration failed: no exit event"):
+            self.watched(dict(state="stopped"))
+        self.assertGreater(self.tick, 30)
+        self.assertLess(self.tick, 40)
+        self.assertEqual(self.record["exit_problem"], "no exit event")
+
+    def closing_down(self, looks=(), removals=(), **change):
+        """Close down after a migration that went well, on a simulated clock. Each entry of looks is what one list
+        of the release app gets, and the last repeats: "real" is the app as it stands. Each entry of removals is
+        one answer to the removal, as (it worked, the answer)."""
+        self.record = dict(dict(machine_name="migration-7", machine_id="abc", sent="yes", migration_exit=0, site="closed",
+                                creation_attempt="yes", phase="forward migration started", errors=[]), **change)
+        self.tick, self.asked, app = 0, [], [dict(id="abc", name="migration-7", state="stopped")]
+        looks, removals = list(looks) or ["real"], list(removals) or [(True, {})]
+
+        def api(url, token, method="GET", data=None, statuses=()):
+            self.tick += .1
+            if method == "DELETE":
+                self.asked.append(url)
+                worked, answer = removals.pop(0) if len(removals) > 1 else removals[0]
+                if worked:
+                    app.clear()
+            else:
+                self.assertEqual(url, r.MACHINES)
+                answer = looks.pop(0) if len(looks) > 1 else looks[0]
+                answer = list(app) if answer == "real" else answer
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        def advance(seconds):
+            self.tick += seconds
+
+        def retire(record, save):
+            record["absent"] = "yes"
+
+        with patch.object(r, "api", side_effect=api), patch.object(r, "retire", side_effect=retire), \
+                patch.object(r.time, "monotonic", side_effect=lambda: self.tick), patch.object(r.time, "sleep", advance):
+            r.cleanup(self.record, Mock())
+
+    def unclear_answers(self):
+        return (r.HTTPError("u", 408, "x", {}, None), r.HTTPError("u", 429, "x", {}, None), r.HTTPError("u", 502, "x", {}, None),
+                TimeoutError(), URLError(ConnectionResetError()), http.client.IncompleteRead(b""), ValueError(), self.a_202())
+
+    def test_a_bad_answer_to_a_look_while_closing_down_is_looked_at_again(self):
+        """326 box 2, row 1. The migration went well: one bad list, before or after the removal, does not end it."""
+        for bad in (*self.unclear_answers(), None):
+            for looks in ([bad, "real"], ["real", bad, "real"]):
+                with self.subTest(bad=repr(bad), looks=len(looks)):
+                    self.closing_down(looks)
+                    self.assertTrue(self.record["machine_removed"] and self.record["cleanup_verified"])
+                    self.assertEqual(len(self.asked), 1)
+
+    def test_an_unanswered_removal_is_settled_by_looking(self):
+        """326 box 2, row 1. If it worked, the empty app says so. If not, the same Machine is asked for again."""
+        for bad in self.unclear_answers():
+            with self.subTest(bad=repr(bad)):
+                self.closing_down(removals=[(True, bad)])
+                self.assertEqual((len(self.asked), bool(self.record["cleanup_verified"])), (1, True))
+                self.closing_down(removals=[(False, bad), (True, {})])
+                self.assertEqual((self.asked, bool(self.record["cleanup_verified"])),
+                                 ([r.MACHINES + "/abc?force=true"] * 2, True))
+        # Already being destroyed: the first request worked, so there is nothing to ask for again.
+        self.closing_down(["real", [dict(id="abc", name="migration-7", state="destroying")], "real"], [(True, TimeoutError())])
+        self.assertEqual((len(self.asked), bool(self.record["cleanup_verified"])), (1, True))
+        # The first request worked late: the second is told "no such Machine", and the look decides.
+        self.closing_down(removals=[(False, TimeoutError()), (True, r.HTTPError("u", 404, "x", {}, None))])
+        self.assertTrue(self.record["cleanup_verified"])
+
+    def refused_for_now(self, code):
+        """Fly refuses the first request with this code and takes the second. One that never yields stays unconfirmed."""
+        refusal = r.HTTPError("u", code, "x", {}, None)
+        self.closing_down(removals=[(False, refusal), (True, {})])
+        self.assertEqual((len(self.asked), bool(self.record["cleanup_verified"])), (2, True))
+        with self.assertRaisesRegex(r.ReportedError, "Release Machine removal unconfirmed"):
+            self.closing_down(removals=[(False, refusal)])
+        self.assertNotIn("cleanup_verified", self.record)
+        self.assertAlmostEqual(self.tick, 200, delta=1)
+
+    def test_a_409_to_the_removal_is_asked_again_within_the_limit(self):
+        """332, N1. "Not now" is not a refusal: look, and ask again, as when a Machine is asked to start."""
+        self.refused_for_now(409)
+
+    def test_a_412_to_the_removal_is_asked_again_within_the_limit(self):
+        """332, N1. The answer that release 11 met twice at the start, here at the removal."""
+        self.refused_for_now(412)
+
+    def test_a_first_404_to_the_removal_is_settled_by_looking(self):
+        """332, N1. "No such Machine" is believed only when the release app is seen empty."""
+        self.closing_down(removals=[(True, r.HTTPError("u", 404, "x", {}, None))])
+        self.assertEqual((len(self.asked), bool(self.record["cleanup_verified"])), (1, True))
+        self.refused_for_now(404)
+
+    def test_a_removal_that_is_never_seen_is_never_called_clean(self):
+        """326 box 2, row 1, the guard. No clear look, or a Machine that stays, ends as unconfirmed at the limit."""
+        for looks, removals in (([TimeoutError()], ()), (["real", r.HTTPError("u", 503, "x", {}, None)], ()),
+                                ((), [(False, {})]), ((), [(False, r.HTTPError("u", 503, "x", {}, None))])):
+            with self.subTest(looks=looks, removals=removals):
+                with self.assertRaisesRegex(r.ReportedError, "Release Machine removal unconfirmed"):
+                    self.closing_down(looks, removals)
+                self.assertFalse({"machine_removed", "cleanup_verified"} & self.record.keys())
+                self.assertAlmostEqual(self.tick, 200, delta=1)
+        self.assertLess(r.REMOVE_SECONDS + 249, w.CLEANUP, "With retiring the login it must fit the approved window.")
+
+    def test_a_clear_refusal_another_machine_or_a_hold_still_stops_closing_down(self):
+        """326 box 2, row 1, the guard. What Fly says clearly is not looked away from, and a held Machine is kept."""
+        mine, other = (dict(id=i, name=n, state="stopped") for i, n in (("abc", "migration-7"), ("def", "migration-6")))
+        for looks, removals, change, message in (
+                ([r.HTTPError("u", 403, "x", {}, None)], (), {}, "HTTPError"),
+                ((), [(False, r.HTTPError("u", 403, "x", {}, None))], {}, "HTTPError"),
+                ((), [(False, r.HTTPError("u", 422, "x", {}, None))], {}, "HTTPError"),
+                ([[mine], [other]], (), {}, "Another release Machine is there"),
+                ([[other]], (), {}, "Another release Machine is there"),
+                ([[mine], [dict(mine, id="def")]], (), {}, "identity changed"),
+                ([[dict(mine, id="def")]], (), {}, "identity changed"),
+                ((), (), dict(machine_hold="out of memory"), "URGENT. out of memory")):
+            with self.subTest(looks=looks, removals=removals, change=change):
+                with self.assertRaisesRegex(r.ReportedError, message):
+                    self.closing_down(looks, removals, **change)
+                self.assertNotIn("cleanup_verified", self.record)
+                self.assertLess(self.tick, 5)
+        self.assertEqual(self.asked, [], "A held Machine is never asked to be removed.")
+
+    def test_an_unclear_answer_to_the_creation_counts_as_not_sure(self):
+        """326, O1. Cut short, not JSON, a 202 or an interruption: a Machine may exist, so nothing is called clean."""
+        for bad in (http.client.IncompleteRead(b""), r.json.JSONDecodeError("x", "", 0), self.a_202(),
+                    SystemExit("Release interrupted. Verify cleanup."), KeyboardInterrupt()):
+            record = dict(machine_name="migration-7", creation_attempt=True, phase="preparing release Machine", errors=[])
+            with self.subTest(bad=repr(bad)), patch.object(r, "retire"), patch.object(r, "machines", return_value=[]):
+                with patch.object(r, "api", side_effect=bad), self.assertRaises(BaseException):
+                    r.create_receiver(record, "migration-7", {}, r.time.monotonic() + 5)
+                with self.assertRaisesRegex(r.ReportedError, "Creation unconfirmed"):
+                    r.cleanup(record, Mock())
+                self.assertNotIn("cleanup_verified", record)
+
+    def test_a_creation_that_is_clearly_refused_is_not_called_unsure(self):
+        """326, O1. A plain refusal made no Machine, so closing down may call an empty app clean, as before."""
+        record = {}
+        with patch.object(r, "api", side_effect=r.HTTPError("u", 422, "x", {}, None)), self.assertRaises(r.HTTPError):
+            r.create_receiver(record, "migration-7", {}, r.time.monotonic() + 5)
+        self.assertNotIn("creation_unconfirmed", record)
+
+    def test_the_record_on_disk_is_not_sure_while_the_creation_is_asked_for(self):
+        """326, O1. A run killed at that moment leaves a record that says so. A Machine whose id was read clears it."""
+        record, saved, asked = dict(stage="test", run="7", digest="image", phase="login"), [], []
+        save = Mock(side_effect=lambda phase, **_: saved.append(dict(record)))
+
+        def create(*args):
+            asked.append(saved[-1])
+            return dict(id="abc", name="migration-7", region="lhr", image_ref=dict(digest="image"), state="created", config={})
+
+        with patch.object(r, "machines", return_value=[]), patch.object(r, "bound", return_value=fly_database.target("test")), \
+                patch.object(r, "issue", return_value="synthetic"), patch.object(r, "create_receiver", side_effect=create), \
+                patch.object(r, "start_receiver", side_effect=SystemExit("enough")), patch.object(r, "cleanup"), \
+                self.assertRaises(r.ReportedError):
+            record["errors"] = []
+            r.migrate(record, save, None, None)
+        self.assertEqual(asked[0].get("creation_unconfirmed"), "migration-7")
+        self.assertEqual(record["machine_id"], "abc")
+        self.assertNotIn("creation_unconfirmed", record)
+
+    def test_delivery_can_connect_after_thirty_tries(self):
+        """C1-1953. The socket becomes available after the old attempt cap but within 30 seconds."""
+        with patch.object(fly_migrate.socket, "AF_UNIX", 1, create=True), \
+                patch.object(fly_migrate.socket, "socket") as make, patch.object(sys, "stdin") as source, \
+                patch.object(fly_migrate.time, "monotonic", return_value=0) as clock, \
+                patch.object(fly_migrate.time, "sleep", side_effect=lambda n: setattr(clock, "return_value",
+                                                                                     clock.return_value + n)):
+            source.buffer.readline.return_value = b'"synthetic"'
+            client = make.return_value.__enter__.return_value
+            client.connect.side_effect = [FileNotFoundError()] * 31 + [None]
+            client.recv.return_value = b"1"
+            fly_migrate.deliver()
+            client.sendall.assert_called_once()
+            self.assertEqual(client.connect.call_count, 32)
+            self.assertLess(clock(), fly_migrate.DELIVER_SECONDS)
+
+    def test_delivery_shares_one_deadline_and_rejects_a_late_ack(self):
+        """C1-1953. Send and acknowledgement get only what is left. An unanswered send is never repeated."""
+        with patch.object(fly_migrate.socket, "AF_UNIX", 1, create=True), \
+                patch.object(fly_migrate.socket, "socket") as make, patch.object(sys, "stdin") as source, \
+                patch.object(fly_migrate.time, "monotonic", return_value=0) as clock:
+            source.buffer.readline.return_value = b'"synthetic"'
+            client = make.return_value.__enter__.return_value
+            client.connect.side_effect = lambda _: setattr(clock, "return_value", 26)
+            client.sendall.side_effect = lambda _: setattr(clock, "return_value", 29)
+            client.recv.side_effect = lambda _: setattr(clock, "return_value", 30) or b"1"
+            with self.assertRaises(SystemExit):
+                fly_migrate.deliver()
+            self.assertEqual([c.args[0] for c in client.settimeout.call_args_list], [10, 4, 1])
+            client.sendall.assert_called_once()
+
+    def test_code_only_failure_survives_the_log_reader(self):
+        """C1-1953. Both ends identify the failed release check. Keep the cause over the generic ending."""
+        selected = fly_database.target("test")
+        env = dict(selected.connection, FLY_APP_NAME="intevia-alpha-release-test", FLY_REGION="lhr", PATH=".",
+                   INTEVIA_DATABASE_TARGET=selected.binding, INTEVIA_POSTGRES_USER="migrate_5")
+        env[fly_migrate.KIND] = "code"
+        failure = fly_migrate.subprocess.CalledProcessError(1, "plan", stderr=b"PlanError: Plan not empty.")
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["runner"]), \
+                patch.object(fly_migrate, "receive", return_value="synthetic"), patch("builtins.print") as log, \
+                patch.object(fly_migrate.subprocess, "run", side_effect=[None, failure]), \
+                self.assertRaisesRegex(SystemExit, "Release check failed") as stop:
+            fly_migrate.main()
+        line = log.call_args.args[0]
+        self.assertEqual(line, "Release check failed. PlanError: Plan not empty.")
+        rows = "\n".join(r.json.dumps(dict(message=m)) for m in (line, str(stop.exception)))
+        record = {}
+        with patch.object(r, "cli", return_value=rows.encode()), patch.object(r.time, "sleep"):
+            r.read_failure("abc", record, Mock())
+        self.assertEqual(record["migration_cause"], line)
+
+    def test_code_check_includes_delivery_and_stops_at_the_phase_end(self):
+        """218. Delivery consumes the forward allowance. No late success, no duplicate send, no migration claim."""
+        selected = fly_database.target("test")
+        record = dict(stage="production", slot=dict(kind="code"), digest="image", run="5", phase="login")
+        timer = Mock()
+        timer.limit.side_effect = lambda end: min(12, end)
+        machine = dict(id="abc", name="migration-5", image_ref=dict(digest="image"), region="lhr", state="created")
+
+        def create(record, name, config, until):
+            return dict(machine, config=config)
+
+        def read(url, token, method="GET", *args):
+            if method == "POST":
+                return {}
+            if clock() >= 12:
+                return dict(machine, state="stopped", events=[dict(type="exit", request=dict(exit_event=dict(exit_code=0)))])
+            return dict(machine, state="started", config=make.call_args.args[2])
+
+        with patch.object(r.time, "monotonic", return_value=0) as clock, patch.object(r.time, "sleep"), \
+                patch.object(r, "machines", return_value=[]), patch.object(r, "issue", return_value="synthetic"), \
+                patch.object(r, "bound", return_value=selected), patch.object(r, "api", side_effect=read), \
+                patch.object(r, "create_receiver", side_effect=create) as make, patch.object(r, "cleanup"), \
+                patch.object(r, "cli", side_effect=lambda *a, **k: setattr(clock, "return_value", 12)) as send, \
+                self.assertRaisesRegex(r.ReportedError, "Release check timed out"):
+            r.migrate(record, Mock(), Mock(), timer)
+        send.assert_called_once()
+        self.assertEqual(send.call_args.kwargs["timeout"], 12)
+        self.assertNotIn("migration_exit", record)
+        self.assertEqual(record["start_states"], ["created", "started"])
+
+    def test_demonstration_read_does_not_retry_beyond_its_phase(self):
+        """C1-1953. A read-only retry cannot spend the time reserved for opening."""
+        record = dict(stage="production", site="closed", digest="image", app=r.PROD)
+        timer = Mock()
+        timer.limit.side_effect = lambda end: min(end, 7)
+        with patch.object(r.time, "monotonic", return_value=0) as clock, patch.object(r, "STAGE", "production"), \
+                patch.object(r.warning, "machine", return_value=("abc", "one")), patch.object(r, "cli") as cli:
+            def expire(*args, **kwargs):
+                clock.return_value = 7
+                raise r.subprocess.TimeoutExpired("console", 7)
+            cli.side_effect = expire
+            with self.assertRaises(SystemExit):
+                r.demonstration_check(record, Mock(), timer)
+        cli.assert_called_once()
+        self.assertEqual(cli.call_args.kwargs["timeout"], 7)
+        self.assertNotIn("demonstration_check", record)
 
     def test_a_start_that_is_never_answered_ends_at_its_limit_and_a_started_machine_is_not_started_twice(self):
         """TAR-1: Alpha-9's case, direction 184. A start whose answer kept arriving stretched a wait of 90 seconds to 700 with the site closed. The whole of starting now has one end; and a start that was sent and not answered is not sent again once the Machine has started."""

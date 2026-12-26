@@ -154,10 +154,8 @@ def _linked_office(offices, owner_id, cut, pin):
 def _open_topic_ids(credential, organism_uuid, circle_uuid, *, governance_only):
     # BY and AG1 use exactly the discussion list's category audience and title test.
     scope = {"credential": credential, "organism_uuid": organism_uuid, "circle_uuid": circle_uuid}
-    categories = discussion.board_categories(**scope, governance_only=governance_only)["categories"]
-    return [row["thread_uuid"] for category in categories
-            for row in discussion_posts.category_topics(**scope, category_uuid=category["category_uuid"])
-            if row["title"] is not None]
+    topics = discussion_posts.board_topics(**scope, governance_only=governance_only)["topics"]
+    return [row["thread_uuid"] for rows in topics.values() for row in rows if row["title"] is not None]
 
 
 def _circle_people(organism_uuid, circle_id, cut):
@@ -277,7 +275,7 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
             # A Board's discussion is read by every member; any other Circle's by its own members alone.
             if include_discussion:
                 try:
-                    destinations = discussion_posts.visible_boards(credential=credential)
+                    destinations = discussion_posts.visible_boards(credential=credential, circle_uuid=circle_uuid)
                 except discussion.DiscussionUnavailable:
                     destinations = ()
                 page["discussion_available"] = any(

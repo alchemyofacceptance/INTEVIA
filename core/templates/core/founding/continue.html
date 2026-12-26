@@ -18,8 +18,8 @@
       <p>You were on {{ journey.on_step }}.</p>
       {% include 'core/components/notice.html' with kind='refusal' message=stranded only %}
     {% elif command %}
-      <p>You were on {{ journey.on_step }}.</p>
-      {% include 'core/components/notice.html' with kind='warning' message="We couldn't finish that step." effect=stopped_effect only %}
+      {% if just_founded %}{% include 'core/components/notice.html' with kind='success' message="INTEVIA is founded. Choose Continue to finish step 1." only %}{% else %}<p>You were on {{ journey.on_step }}.</p>
+      {% include 'core/components/notice.html' with kind='warning' message="We couldn't finish that step." effect=stopped_effect only %}{% endif %}
       <form method="post" action="{% url 'founding-continue' journey.organism_uuid %}">
         {% csrf_token %}
         <input type="hidden" name="command" value="{{ command }}">
