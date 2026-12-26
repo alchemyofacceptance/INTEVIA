@@ -1,4 +1,4 @@
-"""Check what opening INTEVIA's own ten Circles on this website needs, or open them, once, by its Founder and Steward."""
+"""Check what opening INTEVIA's own ten Circles on this website, or on the Alpha on one PC, needs, or open them, once, by its Founder and Steward."""
 
 from uuid import uuid5
 
@@ -9,7 +9,7 @@ from core.management.commands import found_intevia as founding
 from core.management.commands import issue_platform_terms as site
 from src.intevia.services import circle_commands, root_circles
 
-USAGE = ("Invalid options. Use --stage test or --stage production, exactly one of --check or --open, "
+USAGE = ("Invalid options. Use --stage test, --stage production or --stage pc, exactly one of --check or --open, "
          "and --founder USERNAME.")
 READY, MISSING = founding.READY, founding.MISSING
 
@@ -29,7 +29,9 @@ def open_circles(person, root):
 
 
 def _examine(stage, founder):
-    lines = [(True, f"This is the live {stage} website, on its approved database, with this image's schema.")]
+    lines = [(True, "This is the Alpha on this PC, on its own disposable database, with this code's schema."
+              if stage == founding.PC else
+              f"This is the live {stage} website, on its approved database, with this image's schema.")]
     root = models.LivingOrganism.objects.filter(platform_root=True).first()
     lines.append((root is not None, "INTEVIA's own organisation is founded here." if root
                   else "INTEVIA's own organisation is not founded here yet. Found it first with found_intevia."))
@@ -72,7 +74,7 @@ class Command(BaseCommand):
         return parser
 
     def add_arguments(self, parser):
-        parser.add_argument("--stage", required=True, choices=["test", "production"])
+        parser.add_argument("--stage", required=True, choices=["test", "production", founding.PC])
         action = parser.add_mutually_exclusive_group(required=True)
         action.add_argument("--check", action="store_true", help="Read what the opening needs. Writes nothing.")
         action.add_argument("--open", action="store_true", help="Open the ten Circles, once.")
@@ -107,5 +109,5 @@ class Command(BaseCommand):
             raise CommandError(f"REFUSED. {refusal} {nothing}") from None
         except (Exception, KeyboardInterrupt) as error:
             cause = (str(error).strip() if isinstance(error, site.Refusal)
-                     else f"The command failed while working. {site._review(stage)}")
+                     else f"The command failed while working. {founding._review(stage)}")
             raise CommandError(f"REFUSED. {cause} {nothing}") from None

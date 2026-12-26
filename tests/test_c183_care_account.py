@@ -214,7 +214,7 @@ class CareRouteTests(TestCase):
     def setUp(self):
         super().setUp()
         self.person = register_test_learner(
-            username="careful-witness", display_name="Care Team", password=FORM_INPUT
+            username="careful-witness", display_name="Community Care", password=FORM_INPUT
         )
         self.terms = PlatformTermsVersion.objects.get(version_label="FIXTURE-DEV-1")
 
@@ -435,9 +435,10 @@ class CareRouteTests(TestCase):
         second_step_support.pass_session(self.client, tag)
 
     def test_admin_add_reserves_the_username(self):
+        """The admin add page refuses a reserved username and accepts an ordinary one that only holds the word care."""
         self.staff_session()
         url = reverse("admin:auth_user_add")
-        admitted = self.client.post(url, {"username": "care-team-editor", "usable_password": "false"})
+        admitted = self.client.post(url, {"username": "careful-editor", "usable_password": "false"})
         self.assertEqual(
             admitted.status_code, 302, "The same administrator must be able to add a distinct username."
         )

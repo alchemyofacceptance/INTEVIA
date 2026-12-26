@@ -1,5 +1,5 @@
 {% load static %}
-<section class="card field-stack founding-card" aria-labelledby="birthing-card-heading">
+<section class="card field-stack page-width founding-card" aria-labelledby="birthing-card-heading">
   <h2 class="record-heading" id="birthing-card-heading">Birthing {{ card.name }}</h2>
   <ul class="founding-steps">
     {% for label in card.ticks %}<li class="done"><span class="founding-tick" aria-hidden="true">✓</span> <strong>{{ label }}</strong> <span class="meta">Done</span></li>{% endfor %}

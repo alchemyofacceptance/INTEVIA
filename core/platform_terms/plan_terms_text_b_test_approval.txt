@@ -1,0 +1,9 @@
+Approved by Carmian Owen, Human Governor, 24 December 2026: "Yes." and "Let's have text B replacing it".
+Terms SHA-256 9024e4d808335a3dd2cbd8d8300707de2cf9f27aa39556da1bab99a0157cfd17
+Size 2479 bytes
+Version 1
+App intevia-alpha-test
+Kind plan
+A new version. Nothing is rewritten.
+Not for production.
+Recorded in capture WV (ruling WV6), SHA-256 64c0dbf39ea5697dedd5f37d6eb17c83cefe83279f9940761580afcfd208310d (Vision Chamber staging).

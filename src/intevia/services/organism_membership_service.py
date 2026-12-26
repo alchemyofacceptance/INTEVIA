@@ -1196,7 +1196,7 @@ class OrganismMembershipService(_OrganismCommandService):
 
         with connections[self._alias].cursor() as cursor:
             cursor.execute(
-                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, public.intevia_clock_instant())",
+                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, NULL)",
                 ["core_organismmembership", membership.pk, effective_at],
             )
         membership.refresh_from_db(using=self._alias)
@@ -1772,7 +1772,7 @@ class OrganismMembershipService(_OrganismCommandService):
 
         with connections[self._alias].cursor() as cursor:
             cursor.execute(
-                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, public.intevia_clock_instant())",
+                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, NULL)",
                 ["core_organismmembership", membership.pk, effective_at],
             )
         membership.refresh_from_db()

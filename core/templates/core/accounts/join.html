@@ -13,9 +13,9 @@
   {% include 'core/components/field.html' with field=form.username only %}
   {% include 'core/components/field.html' with field=form.email only %}
   {% include 'core/components/field.html' with field=form.password only %}
-  <details class="field-guidance" id="terms">
+  <details class="field-guidance">
     <summary>INTEVIA terms, version {{ terms.version_label }}</summary>
-    <div class="description-text">{{ terms.text_body|linebreaksbr }}</div>
+    <div class="description-text" id="terms">{{ terms.text_body|linebreaksbr }}</div>
   </details>
   <div class="field">
     <label>{{ form.accept }}<span>I accept the <a href="#terms">INTEVIA terms, version {{ terms.version_label }}</a></span></label>

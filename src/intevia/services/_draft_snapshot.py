@@ -1,12 +1,12 @@
-"""One read-only database snapshot for the editor GET used by draft recovery.
+"""One read-only database snapshot, for the editor GET used by draft recovery and for Home's cards.
 
-Only the probe owns this context. Ordinary reads and commands retain their
+Only those two own this context. Other reads and commands retain their
 locks. The marker cannot be selected by request data or escape its transaction.
 """
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from django.db import connections
+from django.db import connections, transaction
 
 
 _block = ContextVar("draft_read_transaction", default=None)
@@ -29,6 +29,29 @@ def editor_read():
         yield
     finally:
         _block.reset(token)
+
+
+@contextmanager
+def home_read():
+    """Read Home's cards from one picture of the database, and lock nobody (direction 248).
+
+    Home reads and never writes, so it needs no lock on the person's own row or on any organisation's.
+    PostgreSQL holds it to that: the transaction is read-only. Every check on the person's account, membership
+    and place is made in the same picture as the Topics. Inside another transaction it is an ordinary block,
+    with the ordinary locks.
+    """
+    db = connections["default"]
+    with transaction.atomic():
+        if db.vendor != "postgresql" or len(db.atomic_blocks) != 1 or _block.get() is not None:
+            yield
+            return
+        with db.cursor() as cursor:
+            cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        token = _block.set((db, db.atomic_blocks[0]))
+        try:
+            yield
+        finally:
+            _block.reset(token)
 
 
 def active(alias="default"):

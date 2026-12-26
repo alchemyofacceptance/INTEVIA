@@ -86,6 +86,7 @@ def _sign_in(request, token):
     if token is not None:
         url += "?" + urlencode({"application": handle})
     response = render(request, "core/application_entry.html", {"application_login_url": url})
+    # This page holds no form, so it needs no Origin. Its address holds the shared link, which no other site may see.
     response["Referrer-Policy"] = "no-referrer"
     return response
 

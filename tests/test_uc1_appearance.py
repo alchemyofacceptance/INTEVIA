@@ -252,7 +252,7 @@ class AppearanceCsrfTests(SimpleTestCase):
         from django.views.csrf import csrf_failure
 
         client = Client(enforce_csrf_checks=True)
-        ordinary = client.post(reverse("login"), {})
+        ordinary = client.post(reverse("founding-conceive"), {})
         expected = csrf_failure(ordinary.wsgi_request, reason="CSRF cookie not set.")
         self.assertEqual((ordinary.status_code, ordinary.content), (403, expected.content),
                          "Other forms must return Django's own CSRF refusal page.")

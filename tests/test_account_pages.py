@@ -1,5 +1,6 @@
 """Account boundaries on the ordinary middleware and the site URL mount."""
 
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -13,7 +14,7 @@ from django.db import DatabaseError, connections
 from django.test import Client, RequestFactory, TransactionTestCase, override_settings
 from django.urls import reverse
 
-from core import application_entry
+from core import application_entry, reserved_names as names
 from core.accounts.address import is_address_confirmed
 from core.accounts.common import PENDING_APPLICATION, limited
 from core.models import Identity, IdentityTransition, LearnerRegistration, PlatformTermsVersion, RegistrationReceipt
@@ -111,6 +112,54 @@ class AccountPagesTests(TransactionTestCase):
         self.assertContains(duplicate.post("/join/", self.join_form(duplicate)),
                             "That username is taken.", status_code=400)
         self.assertNotIn(SESSION_IDENTITY_KEY, duplicate.session)
+
+    def test_his_username_is_his_alone_and_only_where_his_instruction_names_him(self):
+        """The join page gives INTEVIA_Founder_Steward to a site whose pinned instruction names it, and refuses it, and names like it, anywhere else."""
+        wanted = {"username": "INTEVIA_Founder_Steward"}
+        with patch.dict(os.environ, {"FLY_APP_NAME": "a-site-with-no-pinned-instruction"}):
+            self.assertEqual(self.client.post("/join/", self.join_form() | wanted).status_code, 400)
+        for other in ("INTEVIA_Founder_Stewards", "1NTEVIA_Founder_Steward", "intevia.founder.steward"):
+            self.assertEqual(self.client.post("/join/", self.join_form() | {"username": other}).status_code, 400, other)
+        self.assertEqual(Identity.objects.count(), self.initial_identities)
+        # These settings are the Alpha on one PC, whose instruction names him. Only his own address opens the name.
+        # A stranger reads the words of any reserved name, whether or not an address is set.
+        reserved = self.client.post("/join/", self.join_form() | {"username": "INTEVIA_Support"})
+        self.assertEqual(self.client.post("/join/", self.join_form() | wanted).context["form"].errors,
+                         reserved.context["form"].errors, "With no address set, nobody takes the name.")
+        self.enterContext(patch.dict(os.environ, {names.FOUNDER_ADDRESS: "his@example.invalid"}))
+        with self.assertLogs(level="INFO") as log:
+            stranger = self.client.post("/join/", self.join_form() | wanted)
+        self.assertEqual((stranger.status_code, stranger.context["form"].errors), (400, reserved.context["form"].errors))
+        for told in (stranger.content.decode(), *log.output):
+            self.assertNotIn("his@example.invalid", told)
+        self.assertEqual(Identity.objects.count(), self.initial_identities)
+        wanted["email"] = "his@example.invalid"
+        self.assertRedirects(self.client.post("/join/", self.join_form() | wanted), "/join/check/",
+                             fetch_redirect_response=False)
+        person = Identity.objects.get(canonical_username="intevia_founder_steward")
+        # Until his own address is confirmed, the account can ask to confirm no other.
+        AddressRecord.objects.update(last_requested_at=database_now() - timedelta(seconds=61))
+        asked = AddressRecord.objects.get(identity=person)
+        moved = self.client.post("/join/correct/", {"challenge": str(asked.challenge_id), "email": "hers@example.invalid",
+                                                    "password": self.fields["password"]})
+        self.assertEqual(moved.status_code, 400)
+        self.assertEqual(AddressRecord.objects.get(identity=person).pending_address, "his@example.invalid")
+        self.assertEqual([sent.to for sent in django_mail.outbox], [["his@example.invalid"]])
+
+    def test_a_strangers_wrong_tries_never_make_the_founder_wait(self):
+        """Direction 248. A stranger who has used up the tries at the founder's username waits. The founder, with his own address, does not; and his name shown to others is still checked."""
+        self.enterContext(patch.dict(os.environ, {names.FOUNDER_ADDRESS: "his@example.invalid"}))
+        wanted = {"username": "INTEVIA_Founder_Steward"}
+        stranger, tries = Client(REMOTE_ADDR="192.0.2.9"), []
+        for number in range(9):
+            data = self.join_form(stranger) | wanted | {"email": f"guess{number}@example.invalid"}
+            tries.append(stranger.post("/join/", data).status_code)
+        self.assertEqual(tries, [400] * 8 + [429])
+        his = wanted | {"email": "his@example.invalid"}
+        shown = self.client.post("/join/", self.join_form() | his | {"name": "INTEVIA Support"})
+        self.assertEqual((shown.status_code, Identity.objects.count()), (400, self.initial_identities))
+        self.assertRedirects(self.client.post("/join/", self.join_form() | his), "/join/check/",
+                             fetch_redirect_response=False)
 
     def _opened(self):
         page = self.client.post("/join/", self.join_form())

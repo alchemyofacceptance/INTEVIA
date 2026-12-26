@@ -63,6 +63,7 @@ class WayBackTests(SimpleTestCase):
         self.deploys, self.reads, self.calls = [], [], []
         self.lose = self.later = self.wrong_target = self.short = self.unreadable = False
         self.matches = 1
+        self.ending = "failure"
         self.notice = fly_notice.Notice()
         self.config = "fly.toml" if stage == "test" else "fly.production.toml"
         Path(self.config).write_text((ROOT/self.config).read_text().replace(r.LEGACY_PRODUCTION, S))
@@ -113,7 +114,7 @@ class WayBackTests(SimpleTestCase):
         return dict(id=int(run), path=".github/workflows/way-back.yml" if hold else r.WORKFLOW, run_attempt=1,
                     run_number=self.runs.get(run, 12), head_sha=SHA, actor=dict(id=9),
                     head_repository=dict(full_name="example/site"), head_branch="fly-trial", status="completed",
-                    event="workflow_dispatch" if hold or self.stage == "production" else "push", conclusion="success" if hold else "failure")
+                    event="workflow_dispatch" if hold or self.stage == "production" else "push", conclusion="success" if hold else self.ending)
 
     def api(self, url, token):
         self.calls.append(url)
@@ -279,6 +280,80 @@ class WayBackTests(SimpleTestCase):
         self.refused("stale hold")
         self.assertFalse(self.deploys)
         self.assertEqual(self.machine["config"]["env"]["INTEVIA_MODE"], "closed")
+
+    def unsure(self, **change):
+        """The record of a release whose Machine Fly never confirmed: the login is gone, nothing was sent."""
+        body = dict(self.body, release_app=r.RELEASE, machine_name="migration-201",
+                    creation_unconfirmed="migration-201", absent="yes", **change)
+        del body["cleanup_verified"]
+        self.file.write_text(json.dumps(body))
+
+    def test_a_machine_that_was_never_made_does_not_shut_the_way_back(self):
+        """326, S2. The record is not sure. A fresh look finds the release app empty, and the site opens again."""
+        for stage in ("test", "production"):
+            self.start(stage, mode="closed")
+            self.unsure()
+            self.hold()
+            self.calls.clear()
+            self.dispatch()
+            self.assertEqual(self.calls[0], r.MACHINES, "The opening must look for itself too.")
+            self.assertEqual([d[0] for d in self.deploys], ["check", "live"])
+            self.assertEqual(json.loads(Path("way-back.json").read_bytes())["result"], "opened")
+
+    def test_a_release_machine_that_is_there_stops_the_way_back_by_name(self):
+        """326, S2. The Machine was made after all, or another is there, or Fly cannot say: nothing is deployed."""
+        self.start("test", mode="closed")
+        self.unsure()
+        for found, message in (("migration-201", "migration-201 was made after all and is still there"),
+                               ("migration-199", "Another release Machine is there")):
+            with patch.object(r, "machines", return_value=[dict(name=found, state="stopped")]):
+                self.refused(message)
+        with patch.object(r, "machines", side_effect=TimeoutError("private")):
+            self.refused("TimeoutError during looking for the release Machine")
+        self.assertFalse(self.deploys)
+
+    def test_a_fresh_look_never_settles_a_login_or_a_migration(self):
+        """326, S2. Only the unconfirmed Machine is looked at afresh. A login not proved gone, a login sent, or a
+        name that is not this release's is refused as before, and Fly is not asked."""
+        self.start("test", mode="closed")
+        for change in (dict(absent=None), dict(sent="yes"), dict(machine_id="abc"), dict(machine_hold="held"),
+                       dict(creation_unconfirmed="migration-199"), dict(release_app="other"), dict(creation_unconfirmed=None)):
+            self.unsure()
+            self.file.write_text(json.dumps(dict(json.loads(self.file.read_bytes()), **change)))
+            with self.subTest(change=change):
+                self.refused("Release, image or cleanup differs")
+        self.assertNotIn(r.MACHINES, self.calls)
+        self.assertFalse(self.deploys)
+
+    def test_a_cancelled_release_whose_record_is_clean_can_be_opened_again(self):
+        """326 box 2, row 9. Cancelled on GitHub after the site closed: the same clean record opens the same door."""
+        self.start("test", mode="closed")
+        self.ending = "cancelled"
+        self.hold()
+        self.dispatch()
+        self.assertEqual([d[0] for d in self.deploys], ["check", "live"])
+        self.assertEqual(json.loads(Path("way-back.json").read_bytes())["result"], "opened")
+
+    def test_a_cancelled_release_that_is_not_clean_is_refused_and_the_words_say_why(self):
+        """326 box 2, row 9, the guard. No clean record, no record, or any other ending: refused before any action."""
+        self.start("test", mode="closed")
+        for ending in ("timed_out", "skipped", "neutral", "action_required", "stale", "startup_failure", None):
+            self.ending = ending
+            self.refused("Unconfirmed release run")
+        self.ending = "cancelled"
+        for lie in ({}, dict(run_conclusion="failure"), dict(sent="yes", migration_exit=0)):
+            body = dict(self.body, **lie)
+            del body["cleanup_verified"]
+            self.file.write_text(json.dumps(body))
+            self.refused("was cancelled, and its record does not show that its Machine and its login are gone")
+        self.file.unlink()
+        self.refused("Missing or expired release record")
+        self.file.write_text(json.dumps(self.body))
+        self.hold()
+        with patch.object(r, "github", side_effect=lambda path: dict(
+                self.github(path), **(dict(conclusion="cancelled") if path.endswith("/301") else {}))):
+            self.refused("Unconfirmed hold run")
+        self.assertFalse(self.deploys)
 
     def test_history_and_restored_target(self):
         """Compare before warning, keep the later gate on a failed read and require the current row only for a copy."""

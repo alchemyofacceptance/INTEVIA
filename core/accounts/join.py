@@ -9,7 +9,7 @@ from django.db import DatabaseError, transaction
 from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_variables
 
-from core import application_entry
+from core import application_entry, reserved_names
 from core.identity import canonical_username_v1
 from core.models import Identity
 from core.session import bind_identity_session
@@ -80,7 +80,7 @@ def _register(data, version, key):
         registration = LearnerRegistrationService.register(
             username=data["username"], display_name=data["name"], password=data["password"],
             terms_version_uuid=version.terms_version_uuid, terms_accepted=data["accept"],
-            correlation_id=UUID(key),
+            correlation_id=UUID(key), address=data["email"],
         )
         person = registration.identity
         request_verification(
@@ -131,7 +131,8 @@ def join(request):
         refused("join_fields_" + "_".join(form.errors))
         return _show(request, form, version, status=400)
     data = form.cleaned_data
-    if limited(request, "join", account=canonical_username_v1(data["username"]), destination=data["email"]):
+    account = reserved_names.joins_as(canonical_username_v1(data["username"]), data["email"])
+    if limited(request, "join", account=account, destination=data["email"]):
         return _show(request, form, version, "Please wait before trying again.", 429)
     try:
         person = _register(data, version, key)

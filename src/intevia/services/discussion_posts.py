@@ -190,16 +190,24 @@ def set_post_hidden(*, credential, organism_uuid, category_uuid, thread_uuid, po
                     operation="HIDE" if hidden else "RESTORE", as_coordinator=as_coordinator, circle_uuid=circle_uuid)
 
 
-def visible_boards(*, credential, governance_only=False):
+def visible_boards(*, credential, governance_only=False, circle_uuid=None, for_home=False):
+    """The boards this person may read. Name a Circle to have its board judged and no other.
+
+    ``for_home`` leaves out each board that can put nothing on Home for this person: Home lists the Topics they
+    posted in, and the Suggestions of a Board (core.home_discussions). It adds nobody and shows nothing.
+    """
     with transaction.atomic():
         actor = disc._actor(credential)
         rows = disc._rows("""SELECT b.board_uuid,lo.organism_id AS organism_uuid,c.circle_uuid
           FROM public.core_discboard b JOIN public.core_livingorganism lo ON lo.id=b.organism_id
           LEFT JOIN public.core_circle c ON c.id=b.circle_id
-          WHERE (NOT %s OR c.kind='GOVERNANCE')
+          WHERE (NOT %s OR c.kind='GOVERNANCE') AND (%s::uuid IS NULL OR c.circle_uuid=%s::uuid)
+            AND (NOT %s OR EXISTS(SELECT FROM public.discp_threads t WHERE t.board_uuid=b.board_uuid
+              AND ((c.kind='GOVERNANCE' AND t.topic_type='SUGGESTION')
+                OR EXISTS(SELECT FROM public.discp_posts p WHERE p.thread_uuid=t.thread_uuid AND p.author_id=%s))))
             AND EXISTS(SELECT FROM public.disc_categories cat WHERE cat.board_uuid=b.board_uuid
             AND public.disc_read_audience(b.organism_id,b.circle_id,%s,cat.access_level,public.intevia_clock_statement()))
-          ORDER BY lo.organism_id,c.circle_uuid NULLS FIRST""", [governance_only, actor.pk])
+          ORDER BY lo.organism_id,c.circle_uuid NULLS FIRST""", [governance_only, circle_uuid, circle_uuid, for_home, actor.pk, actor.pk])
         if not rows:
             raise disc.DiscussionUnavailable()
         return rows
@@ -226,13 +234,19 @@ def own_thread_ids(*, credential, organism_uuid, circle_uuid=None, thread_uuids)
     with transaction.atomic():
         actor = disc._actor(credential)
         listing = disc.board_categories(credential=credential, organism_uuid=organism_uuid, circle_uuid=circle_uuid)
-        rows = disc._rows("""SELECT DISTINCT p.thread_uuid
-          FROM public.discp_posts p JOIN public.discp_threads t ON t.thread_uuid=p.thread_uuid
-          WHERE t.board_uuid=%s AND p.author_id=%s AND t.category_uuid=ANY(%s::uuid[])
-            AND p.thread_uuid=ANY(%s::uuid[])""",
-                          [listing["board"], actor.pk, [row["category_uuid"] for row in listing["categories"]],
-                           list(thread_uuids)])
-        return {row["thread_uuid"] for row in rows}
+        return _own_threads(actor, listing, thread_uuids)
+
+
+def _own_threads(actor, listing, thread_uuids):
+    """Gives which of the named Topics this reader has posted in, counting only this board and the listed
+    categories. It checks no access itself: the caller has already admitted the reader."""
+    rows = disc._rows("""SELECT DISTINCT p.thread_uuid
+      FROM public.discp_posts p JOIN public.discp_threads t ON t.thread_uuid=p.thread_uuid
+      WHERE t.board_uuid=%s AND p.author_id=%s AND t.category_uuid=ANY(%s::uuid[])
+        AND p.thread_uuid=ANY(%s::uuid[])""",
+                      [listing["board"], actor.pk, [row["category_uuid"] for row in listing["categories"]],
+                       list(thread_uuids)])
+    return {row["thread_uuid"] for row in rows}
 
 
 def _category(actor, organism_uuid, circle_uuid, category_uuid):
@@ -257,38 +271,70 @@ def category_topics(*, credential, organism_uuid, category_uuid, circle_uuid=Non
     with transaction.atomic():
         actor = disc._actor(credential)
         board, category = _category(actor, organism_uuid, circle_uuid, category_uuid)
-        coordinator = board["office"] is not None
-        return disc._rows(f"""SELECT t.thread_uuid,t.topic_type,t.record_kind,t.created_at,t.actor_id,t.pinned,t.closed,
-          opening.coordinator_hidden AS hidden,
-          CASE WHEN {_title_visible_sql("%(coordinator)s")} THEN t.title END AS title
-          FROM public.discp_threads t JOIN public.discp_posts opening ON opening.thread_uuid=t.thread_uuid AND opening.post_number=1
-          LEFT JOIN LATERAL (
-            SELECT max(a.recorded_at) AS latest FROM public.discp_posts p
-            JOIN public.core_discpostversion v ON v.version_uuid=p.version_uuid
-            JOIN public.core_discpostact a ON a.act_uuid=v.act_uuid
-            WHERE p.thread_uuid=t.thread_uuid AND (%(coordinator)s OR NOT
-              (p.author_hidden OR p.coordinator_hidden OR opening.coordinator_hidden))
-          ) posts ON true
-          LEFT JOIN LATERAL (
-            SELECT max(stage.recorded_at) AS latest FROM (
-              SELECT a.operation,a.recorded_at,a.facts->>'phase' AS phase,
-                lag(a.facts->>'phase') OVER (ORDER BY a.ordinal) AS previous
-              FROM public.core_cqact a WHERE a.thread_uuid=t.thread_uuid AND a.board_uuid=t.board_uuid
-                AND (a.facts ? 'phase' OR a.operation IN ('SETTLE','CLOSE','NO_BALLOT'))
-            ) stage WHERE {_title_visible_sql("%(coordinator)s")} AND (
-              stage.operation IN ('SETTLE','CLOSE','NO_BALLOT') OR (
-                stage.phase IS DISTINCT FROM stage.previous
-                AND (%(coordinator)s OR NOT opening.author_hidden OR EXISTS (
-                  SELECT FROM public.core_cqact released WHERE released.thread_uuid=t.thread_uuid
-                    AND released.board_uuid=t.board_uuid
-                    AND released.operation IN ('PROCEED','OPEN_VOTE','CLOSE','NO_BALLOT')))
-                AND (stage.operation IN ('PROCEED','OPEN_VOTE','REOPEN_VOTE')
-                  OR public.disc_audience(%(owner)s,%(circle)s,%(reader)s,%(access)s,%(cut)s))))
-          ) vote ON true
-          WHERE t.category_uuid=%(category)s
-          ORDER BY t.pinned DESC,greatest(t.created_at,posts.latest,vote.latest) DESC,t.created_sequence DESC,t.thread_uuid""",
-          {"coordinator": coordinator, "owner": board["organism_id"], "circle": board["circle_id"],
-           "reader": actor.pk, "access": category["access_level"], "cut": board["audience_at"], "category": category_uuid})
+        return _topics(actor, board, [category])[category_uuid]
+
+
+def board_topics(*, credential, organism_uuid, circle_uuid=None, governance_only=False, own=False):
+    """One board's categories with every category's Topics, read at once (direction 248).
+
+    The same admission as board_categories, and in each category the same Topics in the same order as
+    category_topics gives this reader. The board is judged once, however many categories it has. Adds
+    ``topics``, by category; and, when asked, ``own``: the Topics with a title that the reader posted in.
+    """
+    with transaction.atomic():
+        actor = disc._actor(credential)
+        board = disc._admitted_board(actor, organism_uuid, circle_uuid, governance_only)
+        listing = disc._listing(actor, board, organism_uuid)
+        topics = _topics(actor, board, listing["categories"])
+        result = {**listing, "topics": topics}
+        if own:
+            titled = [row["thread_uuid"] for rows in topics.values() for row in rows if row["title"] is not None]
+            result["own"] = _own_threads(actor, listing, titled) if titled else set()
+        return result
+
+
+def _topics(actor, board, categories):
+    """Every Topic of these categories, by category. The caller has admitted the reader to the board and to each category."""
+    grouped = {category["category_uuid"]: [] for category in categories}
+    if not grouped:
+        return grouped
+    coordinator = board["office"] is not None
+    rows = disc._rows(f"""SELECT t.category_uuid,t.thread_uuid,t.topic_type,t.record_kind,t.created_at,t.actor_id,t.pinned,t.closed,
+      opening.coordinator_hidden AS hidden,
+      CASE WHEN {_title_visible_sql("%(coordinator)s")} THEN t.title END AS title
+      FROM unnest(%(categories)s::uuid[],%(levels)s::text[]) AS asked(category,access)
+      JOIN public.discp_threads t ON t.category_uuid=asked.category
+      JOIN public.discp_posts opening ON opening.thread_uuid=t.thread_uuid AND opening.post_number=1
+      LEFT JOIN LATERAL (
+        SELECT max(a.recorded_at) AS latest FROM public.discp_posts p
+        JOIN public.core_discpostversion v ON v.version_uuid=p.version_uuid
+        JOIN public.core_discpostact a ON a.act_uuid=v.act_uuid
+        WHERE p.thread_uuid=t.thread_uuid AND (%(coordinator)s OR NOT
+          (p.author_hidden OR p.coordinator_hidden OR opening.coordinator_hidden))
+      ) posts ON true
+      LEFT JOIN LATERAL (
+        SELECT max(stage.recorded_at) AS latest FROM (
+          SELECT a.operation,a.recorded_at,a.facts->>'phase' AS phase,
+            lag(a.facts->>'phase') OVER (ORDER BY a.ordinal) AS previous
+          FROM public.core_cqact a WHERE a.thread_uuid=t.thread_uuid AND a.board_uuid=t.board_uuid
+            AND (a.facts ? 'phase' OR a.operation IN ('SETTLE','CLOSE','NO_BALLOT'))
+        ) stage WHERE {_title_visible_sql("%(coordinator)s")} AND (
+          stage.operation IN ('SETTLE','CLOSE','NO_BALLOT') OR (
+            stage.phase IS DISTINCT FROM stage.previous
+            AND (%(coordinator)s OR NOT opening.author_hidden OR EXISTS (
+              SELECT FROM public.core_cqact released WHERE released.thread_uuid=t.thread_uuid
+                AND released.board_uuid=t.board_uuid
+                AND released.operation IN ('PROCEED','OPEN_VOTE','CLOSE','NO_BALLOT')))
+            AND (stage.operation IN ('PROCEED','OPEN_VOTE','REOPEN_VOTE')
+              OR public.disc_audience(%(owner)s,%(circle)s,%(reader)s,asked.access,%(cut)s))))
+      ) vote ON true
+      ORDER BY t.pinned DESC,greatest(t.created_at,posts.latest,vote.latest) DESC,t.created_sequence DESC,t.thread_uuid""",
+      {"coordinator": coordinator, "owner": board["organism_id"], "circle": board["circle_id"],
+       "reader": actor.pk, "cut": board["audience_at"], "categories": list(grouped),
+       "levels": [category["access_level"] for category in categories]})
+    for row in rows:
+        grouped[row.pop("category_uuid")].append(row)
+    return grouped
 
 
 # The quote is dereferenced at read time using the quoted post's CURRENT hide

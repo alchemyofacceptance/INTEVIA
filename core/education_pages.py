@@ -75,8 +75,9 @@ def refuse(request, n=1, page=None):
 
 
 class Page:
-    def __init__(self, request, org, task):
+    def __init__(self, request, org, task, organisations=((), False)):
         self.request, self.org, self.task = request, org, task
+        self.organisations = organisations  # What access.memberships gave, for the Courses page's chips.
         self.user, self.q = request.user, request.GET
         self.data = request.POST if request.method == "POST" else None
         self.action = request.POST.get("do", "")
@@ -187,12 +188,16 @@ def entry(request):
         return render(request, "core/education.html", dict(title="Education",
             lead="Sign in to see your courses.",
             actions=[("Sign in", reverse("login") + "?next=" + reverse(HOME), "primary")], exit=reverse("shell")))
-    choices = [dict(title=name, url=address(key)) for key, name in access.memberships(request.user)]
-    if len(choices) == 1:
+    found, failed = access.memberships(request.user)
+    if failed and not found:
+        return refuse(request, 6)
+    choices = [dict(title=name, url=address(key)) for key, name in found]
+    if len(choices) == 1 and not failed:
         return HttpResponseRedirect(choices[0]["url"])
     paging = page_list(choices, request.GET, page_key="page", size_key="size", anchor="results", label="organisations")
     paging["last"] = paging["start"] + len(paging["rows"])
     return render(request, "core/education.html", dict(title="Education", cards=paging["rows"], paging=paging,
+        organisations_unread=access.UNREAD if failed else "",
         lead="Choose an organisation to see its courses." if choices else "You need to belong to an organisation to see its courses here.",
         actions=[] if choices else [("Find an organisation", reverse("organisation_directory"), "primary")], exit=reverse("shell")))
 
@@ -209,12 +214,15 @@ def screen(request, org=None, task="courses"):
     from core.education_enrolment import ENROLMENT
     page = None
     try:
+        if not org:
+            return entry(request)
+        if not request.user.is_authenticated:
+            return refuse(request, 2)
+        # The Courses page has a chip for each of the person's organisations. They are read before the page's own
+        # transaction, which locks this organisation and keeps it to the end.
+        organisations = access.memberships(request.user) if task == "courses" else ([], False)
         with transaction.atomic():
-            if not org:
-                return entry(request)
-            if not request.user.is_authenticated:
-                return refuse(request, 2)
-            page = Page(request, org, task)
+            page = Page(request, org, task, organisations)
             handler = (COURSES | LESSONS | COLLECTIONS | CONTACTS | CLASSES | ENROLMENT)[task]
             if task in {"course", "release", "published", "ask", "ask-use", "edit", "delete", "versions",
                         *LESSONS, *COLLECTIONS, *CLASSES}:

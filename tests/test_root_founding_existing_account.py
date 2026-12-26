@@ -91,7 +91,7 @@ class ExistingAccountFoundingTests(TransactionTestCase):
         self.service_refuses("requires real platform terms", terms_version_uuid=uuid4())
         self.service_refuses("No invocation for this scope has been issued")
         with patch.object(contract, "SITE_INVOCATIONS", {"test": (SCOPE, "unused.txt", "0" * 64)}):
-            self.service_refuses("not joined to it yet")
+            self.service_refuses("bytes do not match the one pinned")
 
     def test_database_names_each_missing_thing_and_stays_shut(self):
         """The database rule refuses each missing thing by its own cause, and stores no row of an unissued scope."""

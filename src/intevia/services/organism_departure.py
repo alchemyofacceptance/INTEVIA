@@ -163,7 +163,7 @@ class Departure:
             )
             with connections[self.roles._alias].cursor() as cursor:
                 cursor.execute(
-                    "SELECT public.s015_refresh_governed_cache(%s,%s,%s,public.intevia_clock_instant())",
+                    "SELECT public.s015_refresh_governed_cache(%s,%s,%s,NULL)",
                     [
                         "core_contextualroleassignment",
                         assignment.pk,

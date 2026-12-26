@@ -8,6 +8,9 @@
 !email_foundation/**
 !src/**
 !docs/library/**
+!docs/constitution/FREE_WILL_CHARTER.md
+!docs/constitution/CARE_CONSTITUTIONAL_CHARTER.md
+!docs/constitution/BOARD_MINIMUM_OF_THREE.json
 **/.*
 **/.*/**
 **/__pycache__/**

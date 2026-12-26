@@ -236,6 +236,10 @@ _READABLE_BOARDS = """
         OR public.disc_read_audience(b.organism_id,b.circle_id,%(reader)s,'PROBATIONARY',clock.cut))
 """
 
+# For one named place, only its own board is judged. The outer test of circle_uuid still decides.
+_READABLE_BOARD = f"""{_READABLE_BOARDS}
+      AND b.circle_id IS NOT DISTINCT FROM (SELECT one.id FROM public.core_circle one WHERE one.circle_uuid=%(circle)s::uuid)"""
+
 
 def _audience(actor, organism_uuid, circle_uuid, category_uuid=_NO_CATEGORY):
     # Omitted category is valid for a board read; explicit None is not a UUID.
@@ -245,10 +249,10 @@ def _audience(actor, organism_uuid, circle_uuid, category_uuid=_NO_CATEGORY):
     query = f"""SELECT b.*, public.disc_member_state(b.organism_id,%(reader)s,b.audience_at) AS member_state,
         NOT public.disc_board_place_ok(b.organism_id,b.circle_id,%(reader)s,b.audience_at) AS reads_without_board_place,
         public.disc_office(b.organism_id,b.circle_id,%(reader)s,b.audience_at) AS office
-        FROM ({_READABLE_BOARDS}) b WHERE b.circle_uuid IS NOT DISTINCT FROM %(circle)s::uuid"""
+        FROM ({_READABLE_BOARD}) b WHERE b.circle_uuid IS NOT DISTINCT FROM %(circle)s::uuid"""
     params = {"owner": organism_uuid, "reader": actor.pk, "circle": circle_uuid}
-    rows = _rows(query, params)
-    if not rows:
+    # Before the lock, only whether this person may read the board at all. Everything returned is read after it.
+    if not _rows(f"SELECT 1 AS found FROM ({_READABLE_BOARD}) b WHERE b.circle_uuid IS NOT DISTINCT FROM %(circle)s::uuid", params):
         raise DiscussionUnavailable()
     _lock_registered_organism("default", organism_uuid)
     rows = _rows(query, params)
@@ -263,26 +267,44 @@ def board_categories(*, credential, organism_uuid, circle_uuid=None, governance_
     """Pure read, including retired categories; provision through ensure_board first."""
     with transaction.atomic():
         actor = _actor(credential)
-        board = _audience(actor, organism_uuid, circle_uuid)
-        if governance_only and board["circle_kind"] != "GOVERNANCE":
-            raise DiscussionUnavailable()
-        rows = _rows("""SELECT c.*,public.disc_member_state(b.organism_id,%s,public.intevia_clock_statement())='ACTIVE'
-              OR public.disc_member_state(b.organism_id,%s,public.intevia_clock_statement())='PROBATIONARY' AS posting_state,
-            public.disc_audience(b.organism_id,b.circle_id,%s,c.access_level,public.intevia_clock_statement()) AS posting_audience,
-            public.disc_office(b.organism_id,b.circle_id,%s,public.intevia_clock_statement()) IS NOT NULL AS coordinator
-            FROM public.disc_categories c JOIN public.core_discboard b ON b.board_uuid=c.board_uuid
-            WHERE b.board_uuid=%s AND public.disc_read_audience(b.organism_id,b.circle_id,%s,c.access_level,public.intevia_clock_statement())
-            ORDER BY c.sort_order,c.name,c.category_uuid""", [actor.pk, actor.pk, actor.pk, actor.pk, board["board_uuid"], actor.pk])
-        for row in rows:
-            posting_audience = row.pop("posting_audience")
-            allowed = (row.pop("posting_state") and posting_audience
-                       and not board["reads_without_board_place"] and not row["retired"])
-            coordinator = row.pop("coordinator")
-            row["can_reply"] = allowed
-            row["can_start_topic"] = allowed and (row["functional_code"] != "ANNOUNCEMENTS" or coordinator)
-        return {"board": board["board_uuid"], "categories": rows, "circle_kind": board["circle_kind"],
-                "reads_without_board_place": board["reads_without_board_place"],
-                "subscriber_categories": entitlement_effective(organism_uuid, CAPABILITY)}
+        return _listing(actor, _admitted_board(actor, organism_uuid, circle_uuid, governance_only), organism_uuid)
+
+
+def _admitted_board(actor, organism_uuid, circle_uuid, governance_only):
+    """Gives the board this reader may read, for listing its categories. It refuses a reader who may not read it,
+    and any board that is not the Board's own when only that was asked for."""
+    board = _audience(actor, organism_uuid, circle_uuid)
+    if governance_only and board["circle_kind"] != "GOVERNANCE":
+        raise DiscussionUnavailable()
+    return board
+
+
+def _listing(actor, board, organism_uuid):
+    """The categories of a board that _audience has just admitted this reader to.
+
+    The reader's state and office are the same for every category, so they are the ones
+    _audience read, and are not asked again for each.
+    """
+    coordinator = board["office"] is not None
+    posting_state = board["member_state"] in ("ACTIVE", "PROBATIONARY")
+    # A category for Coordinators opens to the office alone, for reading and for posting, and _audience has just read
+    # that office by the same rule. The question is long, so it is not put to the database again.
+    held = coordinator and board["member_state"] in ("ACTIVE", "PROBATIONARY", "RESTRICTED", "SUSPENDED")
+    rows = _rows("""SELECT c.*, CASE WHEN c.access_level='COORDINATORS' THEN %(held)s
+          ELSE public.disc_audience(b.organism_id,b.circle_id,%(reader)s,c.access_level,public.intevia_clock_statement()) END AS posting_audience
+        FROM public.disc_categories c JOIN public.core_discboard b ON b.board_uuid=c.board_uuid
+        WHERE b.board_uuid=%(board)s AND CASE WHEN c.access_level='COORDINATORS' THEN %(held)s
+          ELSE public.disc_read_audience(b.organism_id,b.circle_id,%(reader)s,c.access_level,public.intevia_clock_statement()) END
+        ORDER BY c.sort_order,c.name,c.category_uuid""", {"held": held, "reader": actor.pk, "board": board["board_uuid"]})
+    for row in rows:
+        posting_audience = row.pop("posting_audience")
+        allowed = (posting_state and posting_audience
+                   and not board["reads_without_board_place"] and not row["retired"])
+        row["can_reply"] = allowed
+        row["can_start_topic"] = allowed and (row["functional_code"] != "ANNOUNCEMENTS" or coordinator)
+    return {"board": board["board_uuid"], "categories": rows, "circle_kind": board["circle_kind"],
+            "reads_without_board_place": board["reads_without_board_place"],
+            "subscriber_categories": entitlement_effective(organism_uuid, CAPABILITY)}
 
 
 def category_history(*, credential, organism_uuid, category_uuid, circle_uuid=None):

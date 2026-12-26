@@ -228,7 +228,8 @@ export function editorDialogs({root, view, form, config, engine, commands, links
             if (!csrf) throw new Error();
             const response = await fetch(pickerDestination(form, config.pickerUrl), {
                 method: "POST", credentials: "same-origin", mode: "same-origin", redirect: "error",
-                cache: "no-store", referrerPolicy: "no-referrer", signal: pending.signal,
+                // A post names our own site, so that Django accepts it. Nothing is sent to another site.
+                cache: "no-store", referrerPolicy: "same-origin", signal: pending.signal,
                 headers: {Accept: "application/json"}, body: new URLSearchParams({...fields, csrfmiddlewaretoken: csrf}),
             });
             if (id !== serial) return;

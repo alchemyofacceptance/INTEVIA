@@ -273,13 +273,17 @@ class BoardDiscussionAudienceTests(TransactionTestCase):
             readers = cursor.fetchall()
         self.assertEqual(readers, [], "No database function may use the wider discussion-read predicate.")
 
-        # Let this same PostgreSQL server render the historic definition. Only
-        # its temporary namespace differs; compare every byte after restoring it.
+        # Let this same PostgreSQL server render the historic definition with the one edit of 0246 (direction 248: the
+        # office is asked for only where the level is COORDINATORS). Only its temporary namespace differs; compare
+        # every byte after restoring it.
         boards = import_module("core.migrations.0072_discussion_boards")
         extract = import_module("core.migrations.0076_cq_authority").function
         historic = extract(boards.FORWARD, "disc_audience")
+        edit = import_module("core.migrations.0246_reading_a_circle_asks_for_an_office_only_when_it_needs_one").RULES[0]
+        self.assertEqual((edit[0].split("(")[0], historic.count(edit[2])), ("public.disc_audience", 1))
+        historic = historic.replace(edit[2], edit[3])
         original = "FUNCTION public.disc_audience("
-        self.assertEqual(historic.count(original), 1, "Locate one header for the unchanged 0118 audience.")
+        self.assertEqual(historic.count(original), 1, "Locate one header for the 0118 audience.")
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(historic.replace(original, "FUNCTION pg_temp.disc_audience(", 1))
             cursor.execute("""SELECT pg_get_functiondef(%s::regprocedure),
@@ -289,5 +293,5 @@ class BoardDiscussionAudienceTests(TransactionTestCase):
             installed, reference, temporary_schema = cursor.fetchone()
             expected = reference.replace("FUNCTION pg_temp.disc_audience(", original, 1)
             self.assertEqual(installed, expected,
-                             "The complete installed disc_audience definition must equal its 0118 definition.")
+                             "The complete installed disc_audience definition must equal its 0118 definition with 0246's one edit.")
             transaction.set_rollback(True)

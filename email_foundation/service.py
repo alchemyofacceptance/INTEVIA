@@ -9,6 +9,7 @@ from django.conf import settings
 from django.db import connection, transaction
 from django.urls import reverse
 
+from core import reserved_names
 from core.models import Identity
 from src.intevia.services import clock
 
@@ -83,6 +84,9 @@ def request_verification(*, credential, proposed_address, request_id, web=False)
         ) from exc
     now = database_now()
     record, _ = AddressRecord.objects.get_or_create(identity=identity)
+    if not reserved_names.keeps_founders_address(
+            identity.canonical_username, record.verified_address, proposed_address):
+        raise MailRefused("Inbox verification was not requested: this address cannot be used here. Nothing changed.")
     limit = number("INTEVIA_EMAIL_VERIFICATIONS_PER_DAY", 5)
     interval = number("INTEVIA_EMAIL_RESEND_SECONDS", 60)
     if (

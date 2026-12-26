@@ -71,7 +71,7 @@ class BoardDiscussionReadBoundaryTests(SimpleTestCase):
         self.assertCountEqual(readers, [
             (services + "discussion.py", "_READABLE_BOARDS"),  # MEMBERS
             (services + "discussion.py", "_READABLE_BOARDS"),  # PROBATIONARY
-            (services + "discussion.py", "board_categories"),
+            (services + "discussion.py", "_listing"),  # board_categories, and board_topics, which reads its Topics with it
             (services + "discussion.py", "category_history"),
             (services + "discussion_posts.py", "visible_boards"),
             (services + "discussion_posts.py", "_category"),

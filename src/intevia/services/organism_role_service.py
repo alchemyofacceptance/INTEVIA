@@ -2317,7 +2317,7 @@ class OrganismRoleService(_OrganismCommandService):
         """
         with connections[self._alias].cursor() as cursor:
             cursor.execute(
-                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, public.intevia_clock_instant())",
+                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, NULL)",
                 [_ANCHOR_TOKEN, assignment.pk, effective_at],
             )
         assignment.refresh_from_db(using=self._alias)

@@ -211,7 +211,7 @@ def write_event(
             ],
         )
         cur.execute(
-            "SELECT public.s015_refresh_governed_cache(%s,%s,%s,public.intevia_clock_instant())",
+            "SELECT public.s015_refresh_governed_cache(%s,%s,%s,NULL)",
             [token, anchor.pk, at],
         )
     return event_uuid

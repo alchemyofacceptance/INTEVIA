@@ -1,0 +1,20 @@
+DRAFT. NOT ISSUED. This file founds nothing until the Human Governor issues it and it is pinned.
+
+Founding instruction for INTEVIA's own organisation, on the test site.
+
+I, Carmian Owen, Human Governor of INTEVIA, instruct that INTEVIA's own organisation be founded on the site
+named below, by the account named below, which is mine. A database holds one founding and no more. The test
+site's database is rebuilt on purpose when corrections call for it, and this instruction holds for the founding
+after every such rebuild, so I issue it once.
+
+I hold its three founding offices: INTEVIA Founder and Steward, INTEVIA Privacy Coordinator, and Organisation
+Coordinator. No successor is named at this founding. I will name one later, by a separate recorded act.
+
+This instruction is for the test site only. It founds nothing on any other site. A separate instruction founds
+INTEVIA's own organisation on the production site, once.
+
+Site: intevia-alpha-test
+Scope: ____________________
+Founder: ____________________
+Terms version: ALPHA-TEST-1
+Issued on: ____________________

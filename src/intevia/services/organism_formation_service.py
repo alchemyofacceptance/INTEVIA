@@ -628,6 +628,10 @@ class OrganismFormationService:
                 "FOUND_LIVING_ORGANISM requires a top-level transaction; an enclosing atomic block "
                 "would put founding rows in a savepoint and invalidate founding xmin provenance."
             )
+        # The order of opening (direction 175): under real terms no organisation is founded before INTEVIA's
+        # own, both charters and the minimum of three. Read here, before the founding's own transaction.
+        from src.intevia.services import inherited_laws
+        inherited_laws.require_open(getattr(command, "accepted_terms_version_uuid", None))
         from src.intevia.services.command_intake import (
             ACTIVE_ENTRIES,
             IntakeAdmissionTechnicalFailure,
@@ -732,6 +736,15 @@ class OrganismFormationService:
                     + _intake_tail(_FOUNDING_TAIL_NOT_WRITTEN, bound.received_at),
                     refusal_code=S015AuthorityRefusalCode.LO_NAME_REQUIRED,
                     disclosed_refusal_code=S015AuthorityRefusalCode.LO_NAME_REQUIRED,
+                )
+            from core import reserved_names
+            if reserved_names.organisation_refusal(name):
+                # INTEVIA's own organisation is founded by its own road and never comes here (rulings BK, BL).
+                raise S015AuthorityDenied(
+                    "The LO was not founded: \"INTEVIA\" is reserved, so that people can trust a message from "
+                    "INTEVIA. Choose another name. " + _intake_tail(_FOUNDING_TAIL_NOT_WRITTEN, bound.received_at),
+                    refusal_code=S015AuthorityRefusalCode.LO_NAME_UNAVAILABLE,
+                    disclosed_refusal_code=S015AuthorityRefusalCode.LO_NAME_UNAVAILABLE,
                 )
             acquire_organism_command_mutex(
                 database_alias=self._alias,
@@ -1497,7 +1510,7 @@ class OrganismFormationService:
         """
         with connections[self._alias].cursor() as cursor:
             cursor.execute(
-                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, public.intevia_clock_instant())",
+                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, NULL)",
                 [anchor_token, anchor_id, effective_at],
             )
             cursor.fetchone()
@@ -2327,7 +2340,7 @@ class OrganismPhaseAdvanceService(_OrganismCommandService):
                 )
                 event_id = cursor.fetchone()[0]
                 cursor.execute(
-                    "SELECT public.s015_refresh_governed_cache(%s, %s, %s, public.intevia_clock_instant())",
+                    "SELECT public.s015_refresh_governed_cache(%s, %s, %s, NULL)",
                     ["core_livingorganism", organism.pk, effective_at],
                 )
             event = LivingOrganismEvent.objects.using(self._alias).get(pk=event_id)
@@ -3412,7 +3425,7 @@ class OrganismBirthingService(_OrganismCommandService):
                         )
                         event_id = cursor.fetchone()[0]
                         cursor.execute(
-                            "SELECT public.s015_refresh_governed_cache(%s, %s, %s, public.intevia_clock_instant())",
+                            "SELECT public.s015_refresh_governed_cache(%s, %s, %s, NULL)",
                             ["core_livingorganism", organism.pk, effective_at],
                         )
                 except IntegrityError as exc:

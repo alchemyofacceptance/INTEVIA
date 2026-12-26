@@ -3,6 +3,7 @@
 import json
 import re
 from datetime import date
+from hashlib import sha256
 from uuid import NAMESPACE_URL, uuid5
 
 from django.db import connections, transaction
@@ -242,6 +243,38 @@ def governing_document(content):
     return document
 
 
+def minimum_words(document):
+    """Gives the words a person reads for a Board minimum, where the law's text carries them beside its provision,
+    or None for any other text."""
+    # The words a person reads for INTEVIA's Board minimum, where the law's text carries them beside its
+    # provision. The provision is what the Board rule reads. None for any other text.
+    if not isinstance(document, dict) or not isinstance(document.get("board_makeup"), dict):
+        return None
+    words = document.get("words")
+    return words.strip() if isinstance(words, str) and words.strip() else None
+
+
+def words_for_reading(row, database_alias="default"):
+    """Gives the short words a reader sees in place of a law's text, or None so that the whole text is shown. Only
+    the approved Board minimum adopted by INTEVIA's own organisation has them."""
+    # The words shown in place of a law's text, or None: then the whole text stands. One law alone has them: the
+    # Board minimum that INTEVIA's own organisation adopted, by its approved name, class and exact text (direction
+    # 248). A law that only looks the same, whoever adopted it, may hold other rules, and is shown whole.
+    from src.intevia.services import inherited_laws
+
+    approved = inherited_laws.PLATFORM_MINIMUM
+    if (approved is None or row["library_reference"] != approved.resource or row["class_name"] != approved.law_class
+            or sha256(row["content"].encode("utf-8")).hexdigest() != approved.digest):
+        return None
+    words = minimum_words(governing_document(row["content"]))
+    if words is None:
+        return None
+    with connections[database_alias].cursor() as cursor:
+        cursor.execute("SELECT EXISTS (SELECT FROM public.core_livingorganism WHERE platform_root AND organism_id=%s)",
+                       [row.get("issuer")])
+        return words if cursor.fetchone()[0] else None
+
+
 def document_day(document):
     try:
         day = date.fromisoformat(document.get("date"))
@@ -312,11 +345,12 @@ def law_display_rows(organism_uuid, released, database_alias="default"):
         film = titles.get(row["binding"])
         heading, _ = law_heading(row["content"])
         document = governing_document(row["content"])
+        words = words_for_reading(row, database_alias)
         own = recorded.get((reference, row["version_number"]))
         title = (film or (heading if heading != reference else None) or (document and document["title"].strip()) or own
                  or row["display_class"] or row["class_name"])
         rows.append({
-            "words": document_summary(document) if document else "",
+            "words": (words or document_summary(document)) if document else "",
             "binding": row["binding"], "version_number": row["version_number"], "reference": reference,
             # A law named by its recorded title is never shown by the code it is kept under.
             "recorded": bool(own),

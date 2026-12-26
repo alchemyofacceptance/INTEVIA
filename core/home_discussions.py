@@ -12,7 +12,7 @@ from core import application_office
 from core.organisation_recovery import home_offers
 from core.paging import page_list
 from core.ui import TOPIC_TYPES, vote_status_line
-from src.intevia.services import cq, discussion, discussion_posts, member_navigation
+from src.intevia.services import _draft_snapshot, cq, discussion, discussion_posts, member_navigation
 
 WAITING_EMPTY = "Nothing is waiting for you."
 DISCUSSIONS_EMPTY = "No discussions yet. Topics you start or reply to, and Suggestions in Boards you sit on, appear here."
@@ -91,28 +91,30 @@ def _circle_names(credential, organism_uuid):
     return {row["circle_uuid"]: row.get("full_name") or row.get("short_label") for row in directory["circles"]}
 
 
-def _board_items(credential, organism_uuid, circle_uuid, circle_names=None):
-    # circle_names: one directory read for each organisation, kept by the caller and made only when needed.
+def _board_items(credential, organism_uuid, circle_uuid, kept=None):
+    # kept: each organisation's own name and its Circles' names, held by the caller, so that each is read once.
+    kept = {} if kept is None else kept
     scope = {"credential": credential, "organism_uuid": organism_uuid, "circle_uuid": circle_uuid}
-    name = member_navigation.member_organisation_name(credential=credential, organism_uuid=organism_uuid)
-    listing = discussion.board_categories(**scope)
+    if ("name", organism_uuid) not in kept:
+        kept["name", organism_uuid] = member_navigation.member_organisation_name(
+            credential=credential, organism_uuid=organism_uuid)
+    name = kept["name", organism_uuid]
+    # One read of the whole board: its categories, their Topics, and which of those with a title the reader posted in.
+    listing = discussion_posts.board_topics(**scope, own=True)
     # Votes and Suggestions are the Board's alone. Any other Circle lists the reader's own Topics, by its name.
     is_board = listing["circle_kind"] == "GOVERNANCE"
     sits = is_board and not listing["reads_without_board_place"]
-    label = BOARD_LABEL
-    if not is_board:
-        names = circle_names if circle_names is not None else {}
-        if organism_uuid not in names:
-            names[organism_uuid] = _circle_names(credential, organism_uuid)
-        label = names[organism_uuid].get(circle_uuid) or CIRCLE_LABEL
-    rows = []
-    for category in listing["categories"]:
-        topics = discussion_posts.category_topics(**scope, category_uuid=category["category_uuid"])
-        rows.extend(row for row in topics if row["title"] is not None)
-    # The reader's own contributions are asked only among the Topics just returned with a title.
-    own = discussion_posts.own_thread_ids(**scope, thread_uuids=[row["thread_uuid"] for row in rows]) if rows else set()
+    rows = [row for topics in listing["topics"].values() for row in topics if row["title"] is not None]
+    own = listing["own"]
     # His ruling 1a: Topics the reader started or replied to, plus every Suggestion in a Board the reader sits on.
     rows = [row for row in rows if row["thread_uuid"] in own or (sits and row["topic_type"] == "SUGGESTION")]
+    if not rows:
+        return []
+    label = BOARD_LABEL
+    if not is_board:
+        if ("circles", organism_uuid) not in kept:
+            kept["circles", organism_uuid] = _circle_names(credential, organism_uuid)
+        label = kept["circles", organism_uuid].get(circle_uuid) or CIRCLE_LABEL
     live = (cq.board_live_suggestions(**scope)
             if is_board and any(row["topic_type"] == "SUGGESTION" for row in rows) else {})
     items = []
@@ -142,17 +144,17 @@ def _board_items(credential, organism_uuid, circle_uuid, circle_names=None):
 
 def cards(credential):
     try:
-        boards = discussion_posts.visible_boards(credential=credential)
+        boards = discussion_posts.visible_boards(credential=credential, for_home=True)
     except discussion.DiscussionUnavailable:
         boards = []
-    items, names = [], {}
+    items, kept = [], {}
     for board in boards:
         # The organisation's own discussion has no Circle and no page yet.
         if board["circle_uuid"] is None:
             continue
         try:
             with transaction.atomic():
-                items.extend(_board_items(credential, board["organism_uuid"], board["circle_uuid"], names))
+                items.extend(_board_items(credential, board["organism_uuid"], board["circle_uuid"], kept))
         except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
             continue
     # "Waiting for you": one card across all organisations, grouped by stage; soonest deadline first in each group,
@@ -187,9 +189,9 @@ def cards(credential):
 def cards_or_none(credential):
     # HG capture L of 2 Dec 2026, option A: if the cards cannot be read, the home page still works and shows one
     # quiet line in their place. The read runs in its own transaction, so a failure leaves the page's other reads
-    # usable; it is logged with its cause, never shown.
+    # usable; it is logged with its cause, never shown. It locks nobody (_draft_snapshot.home_read, direction 248).
     try:
-        with transaction.atomic():
+        with _draft_snapshot.home_read():
             return cards(credential)
     except Exception:
         logger.exception("The home page's discussion cards could not be read.")

@@ -384,6 +384,16 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0240_what_the_board_was_asked_to_confirm"] = 
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0234_voting_rule_check"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0241_own_quorum_and_withdrawn_offer"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0240_what_the_board_was_asked_to_confirm"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0242_root_founding_joined_to_a_pinned_instruction"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0241_own_quorum_and_withdrawn_offer"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0243_the_pcs_founding_instruction_pinned"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0242_root_founding_joined_to_a_pinned_instruction"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0244_one_act_goes_by_one_reading_of_the_clock"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0243_the_pcs_founding_instruction_pinned"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0245_an_act_stays_valid_at_commit"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0244_one_act_goes_by_one_reading_of_the_clock"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0246_reading_a_circle_asks_for_an_office_only_when_it_needs_one"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0245_an_act_stays_valid_at_commit"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -506,6 +516,11 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0160_education_sessions": 890,  # 16 history guards and 13 input, completeness and erasure checks.
                           "0161_circle_course_visibility": 890,  # Functions, two CHECK constraints and a partial unique index. No new triggers.
                           "0162_education_questions": 891,
+                          "0246_reading_a_circle_asks_for_an_office_only_when_it_needs_one": 930,  # Two function edits, no trigger DDL.
+                          "0245_an_act_stays_valid_at_commit": 930,  # Two function edits, no trigger DDL.
+                          "0244_one_act_goes_by_one_reading_of_the_clock": 930,  # One new function and six function edits, no trigger DDL.
+                          "0243_the_pcs_founding_instruction_pinned": 930,  # One function edit, no trigger DDL.
+                          "0242_root_founding_joined_to_a_pinned_instruction": 930,  # One new function and one function edit, no trigger DDL.
                           "0241_own_quorum_and_withdrawn_offer": 930,  # One column of plain data and two function edits, no trigger DDL.
                           "0240_what_the_board_was_asked_to_confirm": 930,  # 0240 adds one ordinary table; no trigger or seed row
                           "0234_voting_rule_check": 930,  # One empty table of plain data and two CHECK constraints, no trigger DDL.

@@ -2291,7 +2291,7 @@ class OrganismEntitlementService(_OrganismCommandService):
             )
             event_id = cursor.fetchone()[0]
             cursor.execute(
-                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, public.intevia_clock_instant())",
+                "SELECT public.s015_refresh_governed_cache(%s, %s, %s, NULL)",
                 ["core_livingorganism", organism.pk, effective_at],
             )
         return LivingOrganismEvent.objects.using(self._alias).get(pk=event_id)

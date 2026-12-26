@@ -92,9 +92,9 @@ class TermsSlotTests(TransactionTestCase):
         self.enterContext(patch.dict(command.SLOTS, {(kind, stage): slot}))
         return pin
 
-    def test_every_new_slot_starts_empty_and_names_what_is_missing(self):
-        """Each plan slot is empty and Production has no release: both actions refuse in plain words and write nothing."""
-        self.assertEqual(command.SLOTS, {("plan", "test"): None, ("plan", "production"): None})
+    def test_production_stays_empty_and_names_what_is_missing(self):
+        """Production has no release and an empty plan slot: both actions refuse in plain words and write nothing."""
+        self.assertIsNone(command.SLOTS[("plan", "production")])
         self.assertIsNone(command.STAGES["production"])
         for kind in ("account", "plan"):
             for action in ("--check", "--issue"):
@@ -103,18 +103,33 @@ class TermsSlotTests(TransactionTestCase):
                     self.assertEqual(output, "")
                     self.assertIn("REFUSED. No approved terms are on file for production.", refusal)
                     self.assertIn("No write attempted.", refusal)
-        for stage in ("test", "production"):
-            self.site(stage)
-            for action in ("--check", "--issue"):
-                with self.subTest(stage=stage, kind="plan", action=action):
-                    output, refusal = run(stage, "plan", action)
-                    self.assertEqual(output, "")
-                    self.assertIn(f"REFUSED. No plan terms are approved for the {stage} site. Missing: ", refusal)
-                    self.assertIn("the Human Governor's approval file", refusal)
-                    self.assertIn("In force now: none.", refusal)
-                    self.assertIn("No write attempted.", refusal)
+        self.site("production")
+        for action in ("--check", "--issue"):
+            with self.subTest(stage="production", kind="plan", action=action, release="made for this test"):
+                output, refusal = run("production", "plan", action)
+                self.assertEqual(output, "")
+                self.assertIn("REFUSED. No plan terms are approved for the production site. Missing: ", refusal)
+                self.assertIn("the Human Governor's approval file", refusal)
+                self.assertIn("In force now: none.", refusal)
+                self.assertIn("No write attempted.", refusal)
         self.assertFalse(PlatformTermsVersion.objects.exists())
         self.assertFalse(OrganismEntitlementPolicyText.objects.exists())
+
+    def test_the_test_site_records_text_b_as_he_approved_it(self):
+        """WV6. The test site's slot holds Text B and his approval of it, by their own bytes, and records it as version 1."""
+        self.enterContext(patch.object(command, "FILES", ROOT / "core" / "platform_terms"))
+        slot = command.SLOTS[("plan", "test")]
+        self.assertEqual((slot.size, slot.pin),
+                         (2479, "9024e4d808335a3dd2cbd8d8300707de2cf9f27aa39556da1bab99a0157cfd17"))
+        self.site("test")
+        output, refusal = run("test", "plan", "--check")
+        self.assertEqual((output.split()[0], refusal), ("READY", ""))
+        output, refusal = run("test", "plan", "--issue")
+        self.assertEqual((output.split()[0], refusal), ("ISSUED", ""))
+        stored = OrganismEntitlementPolicyText.objects.get()
+        self.assertEqual((stored.policy_version, stored.text_sha256), (1, slot.pin))
+        self.assertEqual(sha256(stored.accepted_text.encode()).hexdigest(), slot.pin)
+        self.assertIn("already recorded", run("test", "plan", "--issue")[1])
 
     def test_plan_terms_are_checked_then_recorded_once(self):
         """A filled plan slot checks without writing, records version 1 once, and then reports it in force."""

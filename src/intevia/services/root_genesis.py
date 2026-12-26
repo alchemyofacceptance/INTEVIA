@@ -347,6 +347,8 @@ class ExistingAccountGenesisCommand:
     idempotency_key: str
     purpose: str
     genesis_terms_accepted: bool = False
+    # The bytes of the Human Governor's founding instruction for this site, as the founder read and accepted them.
+    instruction: bytes = b""
 
 
 def _existing_account(username, role):
@@ -405,7 +407,136 @@ def execute_for_existing_accounts(command):
         if not models.PlatformTermsAcceptance.objects.filter(
                 accepted_by_identity=founder, terms_version__is_fixture=False).exists():
             raise GenesisRefused('The founder has not accepted real platform terms; nothing was created.')
-        if command.scope not in {entry[0] for entry in contract.SITE_INVOCATIONS.values()}:
+        pins = {entry[0]: entry[2] for entry in contract.SITE_INVOCATIONS.values()}
+        if command.scope not in pins:
             raise GenesisRefused('No invocation for this scope has been issued; nothing was created.')
-        raise GenesisRefused('An invocation is pinned for this scope, but the founding for an existing account '
-                             'is not joined to it yet; nothing was created.')
+        pin = pins[command.scope]
+        if type(command.instruction) is not bytes or sha256(command.instruction).hexdigest() != pin:
+            raise GenesisRefused("The founding instruction's bytes do not match the one pinned for this scope; "
+                                 'nothing was created.')
+        # The instruction names the scope, the founder and the terms, each on a line of its own. The database
+        # rule reads the same three lines (migration 0242).
+        named = command.instruction.decode('utf-8').split('\n')
+        for line in (f'Scope: {command.scope}', f'Founder: {founder.canonical_username}',
+                     f'Terms version: {terms.version_label}'):
+            if line not in named:
+                raise GenesisRefused('The pinned founding instruction does not name this scope, this founder and '
+                                     'these terms; nothing was created.')
+        return _found_by_instruction(command, founder, terms, pin)
+
+
+def _found_by_instruction(command, founder, terms, pin):
+    """Found INTEVIA's own organisation for a person who already has an account, under the site's pinned instruction.
+
+    Called inside execute_for_existing_accounts' own transaction, with the founding lock held and every check made.
+    It makes what execute makes, with three differences: nobody is registered, no successor is named (capture
+    TT1), and the evidence is the site's instruction. It creates the founding authority that every later founding
+    on the site rests on (_founding_authority_principal in organism_authority.py), as execute does.
+    """
+    at = _now()
+    evidence = 'sha256:' + pin
+    request = dict(schema='R:GENESIS:2', canonical_reference=contract.CANONICAL_ROOT, scope=command.scope,
+                   organism_uuid=str(command.organism_uuid), founder=str(founder.identity_id),
+                   founder_username=founder.canonical_username, terms_version_uuid=str(command.terms_version_uuid),
+                   request_reference=command.request_reference, idempotency_key=command.idempotency_key,
+                   instruction_sha256=pin, purpose=command.purpose)
+    raw = canonical_json_bytes(request); fp = sha256(raw).hexdigest()
+    principal, _ = models.AuthorityPrincipal.objects.get_or_create(
+        governed_source_namespace=contract.PRINCIPAL_NAMESPACE,
+        defaults=dict(canonical_governed_source_id=contract.PRINCIPAL_SOURCE,
+                      bootstrap_invocation_fingerprint=contract.PRINCIPAL_SHA256,
+                      display_label='Carmian Owen, Human Governor'))
+    if (principal.canonical_governed_source_id != contract.PRINCIPAL_SOURCE
+            or principal.bootstrap_invocation_fingerprint != contract.PRINCIPAL_SHA256):
+        raise GenesisRefused('The recorded authority principal differs from the verified Human invocation.')
+    basis = models.AuthorityBasis.objects.create(
+        authority_principal=principal, derivation_root_principal=principal, issuer=founder, authority_class='GENESIS',
+        scope_fingerprint=fp, instrument_reference=evidence, evidence_reference=evidence,
+        issued_at=at, effective_at=at, received_at=at)
+    target = dict(organism_uuid=str(command.organism_uuid), request_fingerprint=fp)
+    target_bytes = canonical_json_bytes(target)
+    payload = dict(action='GENESIS', actor=str(founder.identity_id), outcome='QUALIFIED', request_fingerprint=fp,
+                   effective_at=at, authority=evidence, target=target)
+    payload_bytes = canonical_json_bytes(payload)
+    decision = 's015d1:' + sha256(b'INTEVIA:S015:ORGANISM_AUTHORITY_DECISION:v1\0' + payload_bytes).hexdigest()
+    models.AuthorityDecision.objects.create(
+        decision_reference=decision, decision_payload=json.loads(payload_bytes), decision_payload_bytes=payload_bytes,
+        request_kind='RootGenesisCommand', action='GENESIS', command_subtype='GENESIS', actor=founder,
+        actor_identity_id=founder.identity_id, actor_access_epoch=founder.access_epoch,
+        actor_credential_pk=founder.credential_id, target=target, target_bytes=target_bytes,
+        target_fingerprint=authority_target_fingerprint(target), effective_at=at, evaluated_at=at,
+        authority_reference=evidence,
+        facts_read=[{'source': "Human-issued founding instruction for this site", 'independent': False}],
+        outcome='QUALIFIED', refusal_code=None, provider_identity='INTEVIA:R:issued-genesis', provider_version='2',
+        request_reference=command.request_reference, idempotency_key=command.idempotency_key, recorded_at=None)
+    models.RootGenesis.objects.create(
+        canonical_reference=contract.CANONICAL_ROOT, organism_uuid=command.organism_uuid, scope=command.scope,
+        founder=founder, nominee=None, basis=basis, principal_invocation=b'', designation_invocation=command.instruction,
+        adoption_capture=b'', request_bytes=raw, request_fingerprint=fp, decision_reference=decision,
+        request_reference=command.request_reference, idempotency_key=command.idempotency_key,
+        effective_at=at, received_at=at)
+    content_uuid = uuid4()
+    lo = models.LivingOrganism.objects.create(
+        organism_id=command.organism_uuid, slug='intevia', platform_root=True, state='FOUNDING_PENDING',
+        constitutional_spine_reference=f'founding-content:{content_uuid}',
+        **_cache('core_livingorganism', command.organism_uuid, at))
+    models.LOFoundingContentVersion.objects.create(
+        content_uuid=content_uuid, living_organism=lo, version=1, name='INTEVIA', purpose=command.purpose,
+        actor_identity=founder, actor_access_epoch=founder.access_epoch, authority_decision_reference=decision,
+        effective_at=at, received_at=at, recorded_at=None, content_commitment=None)
+    acceptance_uuid = uuid4()
+    acceptance = dict(terms_version_uuid=terms.terms_version_uuid, acceptance_kind='GENESIS',
+                      subject_reference=f'living-organism:{lo.organism_id}', accepted_by_identity_id=founder.identity_id,
+                      accepted_by_access_epoch=founder.access_epoch, accepted_at=at)
+    models.PlatformTermsAcceptance.objects.create(
+        acceptance_uuid=acceptance_uuid, terms_version=terms, acceptance_kind='GENESIS',
+        subject_reference=acceptance['subject_reference'], accepted_by_identity=founder,
+        accepted_by_access_epoch=founder.access_epoch, accepted_at=at, received_at=at,
+        acceptance_commitment='s015r1:' + sha256(canonical_json_bytes(acceptance)).hexdigest())
+    key = command.idempotency_key
+    event_id = _append(lo, founder, basis, decision, fp, key, at, 'FOUND', 'ACTIVE', f'founding-content:{content_uuid}')
+    batch = 'founding-batch:' + str(models.LivingOrganismEvent.objects.get(pk=event_id).event_uuid)
+    membership_uuid = uuid4()
+    member = models.OrganismMembership.objects.create(
+        membership_uuid=membership_uuid, identity=founder, living_organism=lo, state='ACTIVE',
+        **_cache('core_organismmembership', membership_uuid, at))
+    definitions = {}
+    for code in (*contract.RESERVED, 'COORDINATOR'):
+        ordinary = code == 'COORDINATOR'
+        definitions[code] = _write_definition_version(
+            database_alias='default', organism=lo, code=code, kind='COORDINATOR' if ordinary else 'BOARD_OFFICE',
+            appointing_authority='LO_COORDINATOR_BODY' if ordinary else 'NAMED_BODY',
+            appointing_body_reference=None if ordinary else 'INTEVIA:reserved-constitutional-route',
+            alternative_route_reference=None, nomination_basis='SILENT' if ordinary else 'CONSTITUTION',
+            nomination_policy='C' if ordinary else 'UNSUPPORTED',
+            nomination_dependency=None if ordinary else 'R:reserved-succession-route', participation_required=False,
+            ex_officio_seat_reference=None, supersedes=None, enterer=founder, authority_decision_reference=decision,
+            occurred_at=at, effective_at=at, received_at=at, provisions=() if ordinary else tuple(
+                DefinitionProvision(rel, evidence, 'R:root-designation:2')
+                for rel in ('OFFICE_BASIS', 'APPOINTING_AUTHORITY', 'NOMINATION_ROUTE')))
+    assignments = []
+    for code in contract.FOUNDER_OFFICES:
+        assignment_uuid = uuid4()
+        assignments.append(models.ContextualRoleAssignment.objects.create(
+            assignment_uuid=assignment_uuid, membership=member, role_definition=definitions[code], state='ACTIVE',
+            circle=None, **_cache('core_contextualroleassignment', assignment_uuid, at)))
+    models.LivingOrganism.objects.filter(pk=lo.pk).update(founder_identity=founder, founding_authority_basis=basis)
+    lo.refresh_from_db()
+    for action, outcome in (('OPEN', 'PROPOSED'), ('ACTIVATE', 'ACTIVE')):
+        _append(member, founder, basis, decision, fp, key, at, action, outcome, batch, {'reason_class': 'FOUNDING'})
+    _refresh(member, at)
+    for assignment in assignments:
+        _append(assignment, founder, basis, decision, fp, key, at, 'ASSIGN', 'ACTIVE', batch)
+        _refresh(assignment, at)
+    models.EssentialCoverageRequirement.objects.create(
+        living_organism=lo, roster_version=1, responsibility_domain_code='GOVERNANCE',
+        qualifying_role_code='COORDINATOR', minimum_active_occupants=1, scope='LIVING_ORGANISM', effective_from=at)
+    coverage = models.EssentialCoverageCase.objects.create(living_organism=lo)
+    known = _now()
+    _append(coverage, founder, basis, decision, fp, key, at, 'ASSESS', 'SATISFIED', batch,
+            dict(roster_version=1, evaluated_state_at=at.isoformat(), evaluated_known_at=known.isoformat(),
+                 determiner_capacity_reference=batch))
+    _refresh(lo, at)
+    with connection.cursor() as cursor:
+        cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')
+    return lo

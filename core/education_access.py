@@ -1,6 +1,9 @@
 """Resolve admitted destinations inside the request transaction. Never count hidden rows."""
 
+import logging
 from uuid import UUID
+
+from django.db import transaction
 
 from core import models as m
 from src.intevia.services import education_circle_authority as auth, education_draft_reads as drafts
@@ -8,19 +11,37 @@ from src.intevia.services import education_release_reads as release, member_navi
 from src.intevia.services.clock import database_now
 from src.intevia.services.education_circle_authority import require
 
+log = logging.getLogger(__name__)
+# Said on the Education entry and on the Courses page when one of the person's organisations could not be read.
+UNREAD = "We could not show all your organisations just now. Try again in a moment."
+
 
 def memberships(user):
+    """This person's organisations, as (address, name) in the order they were founded, and whether one could not be read.
+
+    Reading a name takes that organisation's lock, and the database refuses a second lock out of the order of the
+    organisations' addresses. So each is read in a transaction of its own, and in that order too. Call this before the
+    page's own transaction, never inside it: the page holds its organisation's lock (direction 262).
+    """
     actor = user.intevia_identity
     require(user.is_active and actor.access_state == m.Identity.AccessState.ACTIVE)
+    found, failed = [], False
     for row in m.OrganismMembership.objects.filter(identity=actor, state="ACTIVE").select_related(
-            "living_organism").order_by("living_organism_id"):
+            "living_organism").order_by("living_organism__organism_id"):
         key = row.living_organism.organism_id
         try:
-            name = nav.member_organisation_name(credential=user, organism_uuid=key)
-            auth.standing("default", row.living_organism, actor, database_now())
+            with transaction.atomic():
+                name = nav.member_organisation_name(credential=user, organism_uuid=key)
+                auth.standing("default", row.living_organism, actor, database_now())
         except (nav.NavigationUnavailable, auth.CourseRefused):
+            continue  # The membership does not admit this person now.
+        except Exception as exc:
+            # Driver errors can contain private parameters.
+            log.error("Education could not read one of this person's organisations. %s", type(exc).__name__)
+            failed = True
             continue
-        yield key, name["full_name"]
+        found.append((row.living_organism_id, key, name["full_name"]))
+    return [(key, name) for _, key, name in sorted(found)], failed
 
 
 def member_names(lo, actor):

@@ -6,7 +6,8 @@ from core import models
 from core.management.commands import found_intevia as founding, issue_platform_terms as site
 from src.intevia.services import charter_entry, inherited_laws as laws
 
-USAGE = "Invalid options. Use --stage test or --stage production and exactly one of --check or --enter."
+USAGE = ("Invalid options. Use --stage test, --stage production or --stage pc, and exactly one of --check or "
+         "--enter.")
 NOT_FOUNDED = ("INTEVIA's own organisation is not founded on this site. Found it first with found_intevia; "
                "only its Founder Steward can enter the inherited laws.")
 CHARTER_NAMES = {"FREE_WILL_CHARTER.md": "Free Will Charter",
@@ -63,7 +64,7 @@ class Command(BaseCommand):
         return parser
 
     def add_arguments(self, parser):
-        parser.add_argument("--stage", required=True, choices=["test", "production"])
+        parser.add_argument("--stage", required=True, choices=["test", "production", founding.PC])
         action = parser.add_mutually_exclusive_group(required=True)
         action.add_argument("--check", action="store_true", help="Read which inherited laws are in force. Writes nothing.")
         action.add_argument("--enter", action="store_true", help="Enter them, as the Founder Steward.")

@@ -9,6 +9,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.csrf import csrf_failure as django_csrf_failure
 
+from core.accounts.common import csrf_refusal as account_refusal, is_account_form
 from core.cache import personal_response
 from core.founding import press
 from core.ui_views import is_prefetch, you
@@ -127,6 +128,8 @@ def csrf_failure(request, reason=""):
         return csrf_refusal(request)
     if match and match.func in (you, change_assistance):
         return _refusal(request, "csrf")
+    if match and is_account_form(match.url_name):
+        return account_refusal(request)
     return django_csrf_failure(request, reason=reason)
 
 

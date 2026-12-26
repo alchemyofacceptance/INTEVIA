@@ -93,10 +93,17 @@ class Slot:
     approval_pin: str
 
 
-# One slot for the plan terms of each site. Both are empty: no plan text has been approved. A slot is filled
-# only with a text, its size and SHA-256, its version number and his approval's file, size and SHA-256.
-# The account terms of each site are in STAGES above.
-SLOTS = {("plan", "test"): None, ("plan", "production"): None}
+# One slot for the plan terms of each site. A slot is filled only with a text, its size and SHA-256, its version
+# number and his approval's file, size and SHA-256. Test holds Text B (ruling WV6, capture WV). Production is
+# empty: no plan text has been approved for it. The account terms of each site are in STAGES above.
+SLOTS = {
+    ("plan", "test"): Slot(
+        name="1", text="plan_terms_text_b.md", size=2479,
+        pin="9024e4d808335a3dd2cbd8d8300707de2cf9f27aa39556da1bab99a0157cfd17",
+        approval="plan_terms_text_b_test_approval.txt", approval_size=436,
+        approval_pin="edd8c57994bba7eeab441b51c7fbe857e7794f8327eb1c4717ee3eb605b5edbd"),
+    ("plan", "production"): None,
+}
 
 
 def _review(stage):

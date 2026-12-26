@@ -14,6 +14,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 
+from core import reserved_names
 from core.care_identity import CARE_ID, RESERVED_NAME, reserved_name
 from core.identity import canonical_username_v1
 from core.models import (
@@ -879,6 +880,7 @@ class LearnerRegistrationService:
         correlation_id: UUID,
         entry_mode: str = LearnerRegistration.EntryMode.SELF,
         enterer_executor: str | None = None,
+        address: str | None = None,
     ) -> LearnerRegistration:
         """Register a Learner atomically; return the LearnerRegistration.
 
@@ -940,6 +942,7 @@ class LearnerRegistrationService:
                 correlation_id=correlation_id,
                 entry_mode=entry_mode,
                 enterer_executor=resolved_executor,
+                address=address,
             )
         except IntegrityError as error:
             if not cls._username_conflict(error):
@@ -963,6 +966,7 @@ class LearnerRegistrationService:
         correlation_id: UUID,
         entry_mode: str,
         enterer_executor: str,
+        address: str | None = None,
     ) -> LearnerRegistration:
         """Write one registration; the caller holds the transaction.
 
@@ -1091,9 +1095,10 @@ class LearnerRegistrationService:
             )
 
         canonical_username = canonical_username_v1(username)
-        if reserved_name(canonical_username, display_name):
+        reserved = reserved_names.person_refusal(canonical_username, display_name, address)
+        if reserved:
             raise RegistrationServiceRefused(
-                "REG_NAME_RESERVED", RESERVED_NAME, submitted_version=terms_version,
+                "REG_NAME_RESERVED", reserved, submitted_version=terms_version,
                 current_version=current_version, effective_at=effective_at, received_at=received_at,
             )
         if cls._username_unavailable(username, canonical_username):
@@ -1292,8 +1297,9 @@ class CredentialService:
             raise ValidationError("explicit Human classification is required")
         occurred_at = IdentityLifecycleService._at(occurred_at)
         canonical = canonical_username_v1(username)
-        if reserved_name(canonical, display_name):
-            raise CredentialServiceRefused("NAME_RESERVED", RESERVED_NAME)
+        reserved = reserved_names.person_refusal(canonical, display_name)
+        if reserved:
+            raise CredentialServiceRefused("NAME_RESERVED", reserved)
         credential = User(
             username=username,
             is_active=False,
@@ -1361,8 +1367,9 @@ class CredentialService:
         username is fixed once registered; the display name can still
         change. A request for CARE's reserved name has the shared name refusal.
         """
-        if str(identity_id) != str(CARE_ID) and reserved_name(username):
-            raise CredentialServiceRefused("NAME_RESERVED", RESERVED_NAME)
+        reserved = None if str(identity_id) == str(CARE_ID) else reserved_names.person_refusal(username)
+        if reserved:
+            raise CredentialServiceRefused("NAME_RESERVED", reserved)
         raise CredentialServiceRefused(
             "USERNAME_CHANGE_UNAVAILABLE",
             "Your username was not changed. Usernames in INTEVIA are fixed once "

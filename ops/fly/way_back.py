@@ -37,7 +37,8 @@ def evidence(kind, ident, stage):
     if hold:
         need(run["run_number"] + 1 == int(env["GITHUB_RUN_NUMBER"]) and run["head_sha"] == env["GITHUB_SHA"],
              "Stale or reused hold. Only the next dispatch can open.")
-    need(run["conclusion"] == "success" or (kind == "release" and run["conclusion"] == "failure"),
+    # A cancelled release is taken no more easily than a failed one: execute holds its record to the same check.
+    need(run["conclusion"] == "success" or (kind == "release" and run["conclusion"] in ("failure", "cancelled")),
          "Unconfirmed " + kind + " run.")
     file = Path(env["RUNNER_TEMP"]) / kind / ("way-back.json" if hold else "release.json")
     need(file.is_file() and not file.is_symlink() and file.stat().st_size < 8192,
@@ -46,7 +47,29 @@ def evidence(kind, ident, stage):
     item = json.loads(raw)
     need(item["stage"] == stage and item["run"] == ident and item["commit"] == run["head_sha"]
          and item["actor_id"] == run["actor"]["id"], "Mismatched " + kind + " receipt.")
+    item["run_conclusion"] = run["conclusion"]  # From GitHub, never from the file.
     return item, hashlib.sha256(raw).hexdigest()
+
+
+def cleaned(release, record):
+    """Is the stopped release's Machine gone, and its login with it? The record says so itself ("release cleanup
+    verified"), or there was nothing to clean. One other record is taken: Fly never confirmed making the Machine,
+    and closing down found none. That record cannot be sure, so the release app is looked at afresh, now. Nobody
+    types an assurance. The login must be proved gone, and nothing may ever have been sent."""
+    if not release.get("creation_attempt") or release.get("cleanup_verified"):
+        return True
+    name = "migration-" + release["run"]
+    if not (release.get("creation_unconfirmed") == release.get("machine_name") == name and release.get("absent")
+            and release.get("release_app") == r.RELEASE
+            and not any(k in release for k in ("machine_id", "sent", "machine_hold", "migration_exit"))):
+        return False
+    record["phase"] = "looking for the release Machine"
+    names = [m["name"] for m in r.ended(r.CALL_SECONDS, r.machines)]
+    need(name not in names, f"The release Machine {name} was made after all and is still there. It was never started. "
+                            "It must be removed before the way back.")
+    need(not names, "Another release Machine is there. Inspect it before the way back.")
+    print("WAY BACK No release Machine is there. Fly was asked just now.", flush=True)
+    return True
 
 
 def observe(app, digest, mode, selected, generation=None):
@@ -126,8 +149,9 @@ def execute(q, record):
     source, selected = r.db.target(stage, note["target"]), r.approved()
     need(release["app"] == app and release["database_target"] == source.binding
          and re.fullmatch(r.DIGEST, old) and re.fullmatch(r.HEAD, head) and re.fullmatch(r.DIGEST, release["digest"])
-         and (stage == "test" or release["previous_digest"] == old)
-         and (not release.get("creation_attempt") or release.get("cleanup_verified")), "Release, image or cleanup differs.")
+         and (stage == "test" or release["previous_digest"] == old), "Release, image or cleanup differs.")
+    need(cleaned(release, record), "Release, image or cleanup differs." if release.get("run_conclusion") != "cancelled" else
+         "The release was cancelled, and its record does not show that its Machine and its login are gone.")
     row = ""
     if route == "data":
         row = env.get("WAY_BACK_ROW", "")

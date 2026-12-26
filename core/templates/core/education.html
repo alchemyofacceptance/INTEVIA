@@ -24,6 +24,7 @@
 {% if education_chips %}<nav class="org-strip" aria-label="Organisations">
   {% for chip in education_chips %}<a class="org-chip" href="{{ chip.url }}"{% if chip.current %} aria-current="true"{% endif %}>{{ chip.name }}</a>{% endfor %}
 </nav>{% endif %}
+{% if organisations_unread %}<p class="meta" role="status">{{ organisations_unread }}</p>{% endif %}
 {% if lead %}<p class="lede">{{ lead }}</p>{% endif %}
 {% if introduction %}<p>{{ introduction }}</p>{% endif %}
 {% for tone, heading, lines in notices %}

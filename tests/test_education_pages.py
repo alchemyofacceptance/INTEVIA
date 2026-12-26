@@ -314,13 +314,13 @@ class QuestionTests(TransactionTestCase):
         flag = f"education.vacancy.{p.actor.identity_id}.{key}"
         p.owners, p.groups, p.circles = {key: ("scope", group)}, {}, {}
         p.circle = p.group = p.course = None
-        p.user, p.name = object(), "Organisation"
+        p.user, p.name, p.organisations = object(), "Organisation", ([], False)
 
         def visit(task, page=1):
             p.task, p.q = task, {"page": str(page)}
             p.context = dict(cards=[], notices=[], actions=[])
             p.request.session.clear()
-            with patch.object(p, "page"), patch("core.education_courses.access.memberships", return_value=[]), \
+            with patch.object(p, "page"), \
                     patch("core.education_contacts.may_measure", return_value=False), \
                     patch("core.education_courses.can_begin", return_value=True):
                 courses(p)

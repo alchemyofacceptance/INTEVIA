@@ -117,7 +117,8 @@ class ReaderBoundaries(SimpleTestCase):
         request.resolver_match = None
         owner = dict(organism_uuid=org, short_label="River Trust")
         body = "[1] The trustees decide together.\n[ ] Record the vote.\n{Organisation name} keeps the record."
-        law = dict(issuer=org, binding=binding, version_number=1, content="# Decisions\n" + body)
+        law = dict(issuer=org, binding=binding, version_number=1, content="# Decisions\n" + body,
+                   library_reference="decisions", class_name="POLICY")
         mark = dict(title="Decisions", reference="decisions", display_class="Policy", class_name="POLICY")
         page = dict(law=law, display=mark, status="In force now", earlier=[], end_at=None, current_version=None)
         with patch.object(law_pages.transaction, "atomic", return_value=nullcontext()), \
