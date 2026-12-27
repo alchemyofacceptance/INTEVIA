@@ -33,6 +33,22 @@ def shown_name_sql(person):
     )
 
 
+def shown_names(people):
+    """The name to show for each person id, read in one query; ids of None are left out."""
+    from src.intevia.services import discussion
+
+    ids = sorted({pk for pk in people if pk is not None})
+    if not ids:
+        return {}
+    return {row["id"]: row["name"] for row in discussion._rows(
+        f"SELECT p.id, {shown_name_sql('p.id')} AS name FROM public.core_identity p WHERE p.id=ANY(%s)", [ids])}
+
+
+def shown_name(person_id):
+    """The name to show for one person, or the unnamed-member words."""
+    return shown_names([person_id]).get(person_id, UNNAMED_MEMBER)
+
+
 def seat_name_sql(person, membership):
     """Return SQL for the name shown on a Board's own record of its seats.
 

@@ -316,11 +316,12 @@ def page(request, org):
                if sum(1 for row in known if (row.get("step") or {}).get("label") == STATE_RULE) > 1 else "",
                "mentioned": read.mentioned if read else [], "cannot": read.cannot if read and copy else [],
                "no_document": NO_DOCUMENT if can_add and version is None else ""}
-    # Where somebody holds the Chair's office and nobody can act, this page says what the Board's own page says.
+    # Where nobody can act for the Board, this page says what the Board's own page says. It never links to itself (C1-2319).
     from core import election_pages
     part = election_pages.chairs_part(request.user, org, board["circle_uuid"])
-    if part and part["held"] and not part["who"]:
-        context["nobody_acts"] = part
+    if part and not part["who"]:
+        way = part["way"] if (part["way"] or {}).get("url") != reverse("board_offices", args=(org,)) else None
+        context["nobody_acts"] = part | {"way": way}
     if posting and request.POST.get("do") == "found":
         from django.contrib import messages
 

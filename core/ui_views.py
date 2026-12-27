@@ -108,6 +108,14 @@ def office_page(request, org, office):
     except Exception as exc:
         import logging
         logging.getLogger(__name__).error("Office holder sentence unavailable. %s", type(exc).__name__)
+    from core import vote_words
+    topics = page.get("topics") or []
+    vote_words.retitle(topics, thread="thread_link")
+    titles = {topic["thread_link"]: topic["title"] for topic in topics}
+    for entry in page.get("history") or []:
+        # The timeline names a Topic in its row's label too.
+        if entry.get("kind") == "topic" and entry.get("source_link") in titles:
+            entry["label"] = "Topic started: " + titles[entry["source_link"]]
     return render(request, "core/office_page.html", {
         "library_org": org, "office_org": org, "office_board": office_board, "start_topic_url": start_topic_url,
         "vacancy": vacancy, "appointed_before": appointed_before,

@@ -2,6 +2,8 @@
 {% if vacancy.since %}<p class="meta">Since <time datetime="{{ vacancy.since|date:'c' }}">{{ vacancy.since|date:"j F Y" }}</time></p>{% endif %}
 {% if vacancy.state == "called" %}
   <p>An election has been called{% if vacancy.called_at %} on <time datetime="{{ vacancy.called_at|date:'c' }}">{{ vacancy.called_at|date:"j F Y" }}</time>{% endif %}.</p>
+  {% if vacancy.shared %}{% include "core/components/election_unfinished.html" with row=vacancy only %}{% endif %}
+  {% if vacancy.unfinished %}<p>Agreed to hold the office of {{ vacancy.office }}.</p><p>The nominee still needs to accept the nomination or withdraw their name.</p>{% endif %}
   {% if vacancy.url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=vacancy.url variant="secondary" label="View the election" only %}</p>{% endif %}
 {% elif vacancy.state == "appointment" %}
   <p>{{ vacancy.message }}{% if vacancy.rule_url %} <a href="{{ vacancy.rule_url }}">{{ vacancy.rule }}</a>{% endif %}</p>

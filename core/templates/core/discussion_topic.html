@@ -44,6 +44,8 @@
 <ul class="version-list">{% for one in confirms %}<li class="link-row"><a href="{{ one.url }}">{{ one.title }}, version {{ one.version }}</a>{% if one.same_title %}<span class="meta"> · Entered on {{ one.entered|date:"j F Y" }}</span>{% endif %}{% if one.first_url %}<span class="meta"> · As the Board corrected it. </span><a href="{{ one.first_url }}">Version 1, as first entered</a>{% endif %}</li>{% endfor %}</ul>
 </section>{% endif %}
 {% if seat_outcome %}{% include 'core/components/notice.html' with kind='info' lines=seat_outcome only %}{% endif %}
+{% if decision_sentence %}<section class="record-section"><h2 class="record-heading">What this vote decides</h2>
+<div class="card motion-wording">{{ decision_sentence|linebreaks }}</div></section>{% endif %}
 {% if vote %}{% include 'core/components/board_vote.html' %}{% endif %}
 {% if election %}{% include 'core/components/election_nominations.html' %}{% endif %}
 <section class="record-section" aria-labelledby="replies-heading">

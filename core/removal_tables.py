@@ -30,7 +30,7 @@ SAID = {
     "projects": "core_serviceproject",
     "activities": "core_serviceprojectactivity",
     "laws": "core_lawparticulars",
-    "rules": "core_votingrulecheck core_votingrulechoice",
+    "rules": "core_votingrulecheck core_votingrulechoice core_earlierclauseanswer",
     "offers": "core_boardseatoffer",
     "member": "core_organismmembership core_organismmembershiptransition core_membershipcondition core_membershipconditionstateevent",
     "requests": "core_supportrequest core_supportmessage core_lawflag",

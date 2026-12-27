@@ -338,6 +338,10 @@ class DeliveryResetTests(TransactionTestCase):
         for later, before in ((what_closed, a_flag_about_a_law), (private_page, count_of_removals)):
             self.assertEqual(state.REQUIRED_TRIGGER_COUNT[later], state.REQUIRED_TRIGGER_COUNT[before])
             self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[later], state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[before])
+        one_nomination = "0320_nomination_and_answer_history"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[one_nomination], state.REQUIRED_TRIGGER_COUNT["0301_a_private_page_with_the_decision"] + 2)
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_nomination],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0301_a_private_page_with_the_decision"])
         if live_head in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
                          post_keys, document_keys, link_replacements, root_road, no_successor,
                          election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
@@ -348,7 +352,8 @@ class DeliveryResetTests(TransactionTestCase):
                          support, spells, about, removal,
                          title_keys, removal_steps, kept_names, emptied, name_off_danger,
                          let_support_look,
-                         removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page):
+                         removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page,
+                         one_nomination):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -373,11 +378,15 @@ class DeliveryResetTests(TransactionTestCase):
                          support, spells, about, removal,
                          title_keys, removal_steps, kept_names, emptied, name_off_danger,
                          let_support_look,
-                         removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page):
+                         removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page,
+                         one_nomination):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})
-            if live_head in (count_of_removals, private_page):
+            if live_head == one_nomination:
+                additions.update({("core_cqact", "elect_proposal_once"),
+                                  ("core_votingrulechoice", "keep_clause_answer")})
+            if live_head in (count_of_removals, private_page, one_nomination):
                 additions.update({("core_removalcount", "removal_count_holds"),
                                   ("core_removalcount", "removal_count_no_truncate"),
                                   ("core_removalcount", "removal_count_stays")})

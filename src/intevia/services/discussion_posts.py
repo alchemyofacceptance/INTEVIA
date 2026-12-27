@@ -54,6 +54,10 @@ def _command(*, credential, organism_uuid, category_uuid, thread_uuid, request_u
             stamp = disc._rows("SELECT public.intevia_clock_statement() AS stamp")[0]["stamp"]
             result = disc._rows("SELECT public.discp_execute(%s::jsonb,%s,%s,%s,%s) AS result",
                                [json.dumps(payload), markdown, actor.pk, actor.access_epoch, stamp])[0]["result"]
+            # Initiation may have finished after the early check. The native writer now holds the
+            # organisation lock. Check the version being replaced and roll back the edit if it was fixed.
+            if operation == "EDIT" and recorded_vote_words(thread_uuid, post_uuid, version=fields["predecessor"]):
+                raise disc.DiscussionRefused(code="VOTE_WORDS")
             # Inspect the chosen version only after the native writer admits this command.
             # A CARE quotation refuses the whole transaction, including the human post.
             if fields.get("quote") and disc._rows("""
@@ -108,6 +112,8 @@ _KEEP_QUOTE = object()
 def edit_post(*, credential, organism_uuid, category_uuid, thread_uuid, post_uuid, predecessor,
               request_uuid, markdown, quote_version=_KEEP_QUOTE, circle_uuid=None):
     """Omit quote_version to retain it; pass None to remove it explicitly."""
+    if recorded_vote_words(thread_uuid, post_uuid):
+        raise disc.DiscussionRefused(code="VOTE_WORDS")
     if seat_vote_words(thread_uuid, post_uuid):
         raise disc.DiscussionRefused(code="BOARD_SEAT_WORDS")
     if review_vote_words(thread_uuid, post_uuid):
@@ -119,6 +125,22 @@ def edit_post(*, credential, organism_uuid, category_uuid, thread_uuid, post_uui
                     thread_uuid=thread_uuid, post_uuid=post_uuid, request_uuid=request_uuid, operation="EDIT",
                     circle_uuid=circle_uuid, markdown=markdown, predecessor=disc._uuid(predecessor),
                     **quote)
+
+
+def recorded_vote_words(thread_uuid, post_uuid, *, version=None):
+    """Whether this is an election's opening post, or an opening post that is a vote's own record. Nobody edits those."""
+    from core import vote_words
+
+    thread, post = disc._uuid(thread_uuid), disc._uuid(post_uuid)
+    if not disc._rows("""SELECT 1 AS found FROM public.core_discpost
+            WHERE thread_uuid=%s AND post_uuid=%s AND post_number=1""", [thread, post]):
+        return False
+    if not vote_words.attached(thread):
+        return False
+    # The words are only compared with the record; none of them leaves this function.
+    held = disc._rows(POST_SELECT + " WHERE p.post_uuid=%s AND v.version_uuid=coalesce(%s::uuid,p.version_uuid)",
+                      [True, True, post, version])
+    return bool(held) and vote_words.fixed_by_record(thread, held[0]["markdown"])
 
 
 def seat_vote_words(thread_uuid, post_uuid):
@@ -349,6 +371,7 @@ POST_SELECT = """SELECT p.post_uuid,p.thread_uuid,p.author_id,p.post_number,
  CASE WHEN q.post_uuid IS NULL THEN NULL ELSE
    (q.author_hidden OR q.coordinator_hidden OR first.coordinator_hidden) END AS quote_hidden,
  quoted.markdown AS quoted_markdown, quoted.version_number AS quoted_version_number,
+ (quoted.markdown IS NOT NULL AND q.post_number=1) AS quoted_opening,
  (SELECT gone.at FROM public.core_removedtext gone WHERE gone.kind='POST' AND gone.version_uuid=v.version_uuid) AS removed_at,
  (SELECT gone.at FROM public.core_removedtext gone WHERE gone.kind='POST' AND gone.version_uuid=v.quote_version) AS quote_removed_at
  FROM public.discp_posts p JOIN public.discp_posts first ON first.thread_uuid=p.thread_uuid AND first.post_number=1

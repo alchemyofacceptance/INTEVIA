@@ -561,7 +561,8 @@ PLACES = (
      "The file is the organisation's. Its name was typed by them and stays.", True),
     ("rules", "Voting rules they checked or said", """(SELECT checked_by_id AS person FROM public.core_votingrulecheck
         UNION ALL SELECT said.person FROM public.core_votingrulechoice c
-        CROSS JOIN LATERAL (SELECT c.whose_by_id UNION SELECT c.rounding_by_id) said(person)) r WHERE r.person=%s""", STAYS_UNNAMED,
+        CROSS JOIN LATERAL (SELECT c.whose_by_id UNION SELECT c.rounding_by_id) said(person)
+        UNION ALL SELECT speaker_id FROM public.core_earlierclauseanswer) r WHERE r.person=%s""", STAYS_UNNAMED,
      "The rule is the organisation's. Who checked it shows Former member.", True),
     ("laws", "Laws they entered in INTEVIA", "public.core_lawparticulars l WHERE l.entered_by_id=%s", STAYS_UNNAMED,
      "The law is the organisation's. Who entered it shows Former member.", True),

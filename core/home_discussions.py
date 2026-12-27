@@ -8,7 +8,7 @@ import logging
 from django.db import transaction
 from django.urls import reverse
 
-from core import application_office
+from core import application_office, vote_words
 from core.organisation_recovery import home_offers
 from core.paging import page_list
 from core.ui import TOPIC_TYPES, vote_status_line
@@ -157,6 +157,7 @@ def cards(credential):
                 items.extend(_board_items(credential, board["organism_uuid"], board["circle_uuid"], kept))
         except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
             continue
+    vote_words.retitle(items)
     # "Waiting for you": one card across all organisations, grouped by stage; soonest deadline first in each group,
     # an item whose stage carries no deadline after them. A group with nothing in it is not written.
     waiting = []

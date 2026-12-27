@@ -18,7 +18,7 @@ class BoardSeatWordsTests(TransactionTestCase):
         return subjects.BoardVoteSubjectTests.carried(self, act, member, **said)
 
     def test_the_words_of_a_seat_vote_cannot_be_edited_and_the_refusal_says_why(self):
-        """TAR-1: Astra's case. A vote to choose a trustee was reworded to propose Friday meetings and still gave the seat. The edit service now refuses, with the reason, and the words stay."""
+        """TAR-1, direction 140, box 1: the reported fault was that replacing a trustee vote with words about Friday meetings could still give a seat. The attempted edit is now refused with the reason, and the recorded version stays."""
         thread = board_seats.ask_board(self.founder.credential, self.founder, self.owner, self.board, "fill",
                                        self.member.pk, no_term=True)
         journey = dict(credential=self.founder.credential, organism_uuid=self.owner.organism_id,

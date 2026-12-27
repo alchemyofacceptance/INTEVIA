@@ -393,7 +393,7 @@ class UnpinnedBoardPagesTests(TransactionTestCase):
 
 
     def test_b9_10_unpinned_topic_and_result_pages_read_no_offices(self):
-        """Reviewer (Grok), box 9 step 2, 3.5: an unpinned Topic and its result page also leave the offices unread."""
+        """Reviewer, box 9 step 2, 3.5: an unpinned Topic and its result page also leave the offices unread."""
         owner, board, trustee, topic_url, result_url = carried_payment()
         reader = signed_in(trustee)
         with mock.patch.object(member_navigation, "_board_offices", wraps=member_navigation._board_offices) as offices:

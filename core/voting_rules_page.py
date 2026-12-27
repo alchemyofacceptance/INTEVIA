@@ -27,6 +27,9 @@ log = logging.getLogger(__name__)
 UNTIL_CHECKED = voting_rules.USUAL + ", until your constitution's rules are checked."
 SET_BY_CLAUSE = "Your constitution sets this. Change the clause first."
 KEYS = {"CQPT": "take_part", "CQPT_SHARE": "take_part", "CQT": "carried", "BASE": "base", "ABSTENTION": "abstain"}
+ROUNDING_UNREAD = "INTEVIA could not check one thing on this page"
+ROUNDING_UNREAD_LINES = ("INTEVIA could not read whether your constitution leaves the rounding of a share open.",
+                         "The rest of this page was read as usual.", "Open this page again later.")
 CHANGED = {"take_part": ("quorum_form", "quorum_value"), "carried": ("threshold", "numerator", "denominator"),
            "base": ("threshold_base",), "abstain": ("abstention",)}
 
@@ -124,6 +127,19 @@ def _is_coordinator(organisation, request):
     return bool(organisation and board_seats._coordinator(organisation, request.intevia_identity))
 
 
+def _asked(organisation):
+    """The rounding questions still open: an empty list where there is none, and None where they cannot be read."""
+    # The page still opens where this cannot be read (C1-2320), and a notice says so (ruling ADQ, C1-2455).
+    if organisation is None:
+        return []
+    try:
+        with transaction.atomic():
+            return voting_rules.rounding_asked(organisation)
+    except Exception as exc:
+        log.error("The question about rounding could not be read. %s", type(exc).__name__)
+        return None
+
+
 def _constitution_lines(organisation):
     # What the page says of the constitution beside the rules votes follow, from one reading: the rules for a Board that does
     # not exist, the rules that nobody has said an owner for, and the rules for votes at a meeting (findings 80, 81 and 112).
@@ -163,7 +179,8 @@ def page(request, org):
             # Read before anything below uses it (direction 182: it was once read after its first use).
             organisation = models.LivingOrganism.objects.filter(organism_id=org).first()
             chose = voting_rules.chosen_lines(organisation) if organisation else []
-            asked = voting_rules.rounding_asked(organisation) if organisation else []
+            earlier = voting_rules.earlier_lines(organisation) if organisation else []
+            asked = _asked(organisation)
             current = cq.settings(**scope)
             history = cq.settings_history(**scope)
             links = _law_links(request.user, org)
@@ -217,11 +234,12 @@ def page(request, org):
     return render(request, "core/voting_rules.html", {
         "organisation": owner, "library_org": org, "bodies": bodies, "on": bool(settings.get("enabled")), "cited": cited,
         "steps": path(history, names), "differs": differs,
-        "chose": chose,
+        "chose": chose, "earlier": earlier,
         # A share nobody has said how to round (C1-1835). The Organisation Coordinator is asked; others are told who can say.
         "ask_rounding": asked, "rounding": {"ask_rounding": asked}, "may_round": bool(asked) and _is_coordinator(organisation, request),
+        "rounding_unread": asked is None and ROUNDING_UNREAD, "rounding_unread_lines": ROUNDING_UNREAD_LINES,
         "rounding_url": reverse("voting_rules_rounding", args=[org]),
-        "ask_coordinator": [voting_rules.ROUNDING_ASK_COORDINATOR.format(clause=entry["clause"]) for entry in asked],
+        "ask_coordinator": [voting_rules.ROUNDING_ASK_COORDINATOR.format(clause=entry["clause"]) for entry in asked or ()],
         "no_board": no_board, "no_board_why": voting_rules.NO_BOARD, "unanswered": nobodys,
         "unanswered_effect": "INTEVIA does not count votes by it." if settings.get("enabled") else
                              "INTEVIA does not use it until your Organisation Coordinator says.",

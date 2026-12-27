@@ -996,3 +996,5 @@ main:has(> .founding-title) label:has(> input:disabled) { color:var(--color-mute
 .measures>.card.measure.figure{grid-template-columns:minmax(0,1fr);align-items:start}
 /* A tag that warns: amber, the colour of a warning on every page. */
 .tag.warning{background:var(--color-warning-bg);color:var(--color-warning)}
+/* The agreement tag holds an office's own name, which may be long: it wraps inside its card. */
+.result-tests.with-status>li>.answer.answered{white-space:normal}

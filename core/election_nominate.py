@@ -43,9 +43,13 @@ def trustees(circle_uuid):
          ORDER BY 3,1""", [circle_uuid])
 
 
-def standing(row):
+def standing(row, office):
+    if row.get("half_left"):
+        return "Withdrawal unfinished"
     if row["withdrawn"]:
         return "Withdrawn"
+    if row.get("unfinished"):
+        return f"Agreed to hold the office of {office}"
     if row["stood"]:
         return "Put their own name forward"
     return "Accepted" if row["accepted"] else "Asked, and has not answered yet"
@@ -124,10 +128,7 @@ def what_changed(seen, last, called, vacant, usable):
 def _press(request, org, office, key, facts, circle, called, latest, seen, last):
     """Add this nomination to the election the form was drawn for, or open the election with it if none was open.
 
-    Main's office command takes its own top-level transaction and cannot join another (direction 173). So where a
-    person puts their own name forward, the office's proposal goes first and alone. Then one transaction holds the
-    rest: the Topic, its election and the first name together, or none of them (finding 46). A press that stops after
-    the proposal has opened nothing, and the next press finds the proposal: it is not made twice.
+    Self-proposal, call and nomination share the office business transaction.
     """
     here = dict(credential=request.user, organism_uuid=org)
     _still(seen, last, called, latest, key)
@@ -184,13 +185,13 @@ def _page(request, org, office, changed=False, problem=""):
     people = election["people"] if election else trustees(circle)
     open_ = bool(election) and pages.nominating(election)
     reader = getattr(request.intevia_identity, "identity_id", None)
-    rows = [row | {"standing": standing(row)} | pages.second_facts(request, org, circle, called["thread_uuid"], election, row)
+    rows = [row | {"standing": standing(row, facts["label"]), "shared": row.get("shared") and not row["withdrawn"]} | pages.second_facts(request, org, circle, called["thread_uuid"], election, row)
             for row in (election["rows"] if election else [])]
     for row in rows:
-        if open_ and row["person"] == reader and pages._state(row) == "waiting":
+        if open_ and not row.get("shared") and row["person"] == reader and pages._state(row) in ("waiting", "unfinished"):
             row.update(pages.answer_forms(request, org, circle, called["thread_uuid"], row))
     # Somebody already nominated is not offered again: they answer the nomination they have.
-    there = {row["person"] for row in rows if not row["withdrawn"]}
+    there = pages.still_named(rows)
     people = [person for person in people if person["person"] not in there]
     # Main's two answers for this reader, read when the page is drawn: a reader who may not call the election, or
     # may not put somebody forward for an office, is told who can and is shown no button (direction 183).
@@ -263,9 +264,6 @@ def _page(request, org, office, changed=False, problem=""):
     except discussion.DiscussionRefused as refused:
         said = str(refused) if isinstance(refused, (cq.CQRefused, pages.CannotPropose)) else ""
         words = said or (CANNOT_CALL if not called else FROM_THE_LIST)
-    except pages.HalfRecorded:
-        log.warning("A nomination did not follow its office proposal.")
-        words = pages.HALF_RECORDED
     except (ValueError, DatabaseError) as error:
         log.warning("Nomination not recorded. %s", error)
         words = pages.NOT_RECORDED

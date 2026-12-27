@@ -172,9 +172,27 @@ class EveryStandingTests(TransactionTestCase):
         removal.support.ask_removal(self.asker, key=uuid4())  # A refusal does not stop a new request.
 
     def test_a_request_withdrawn_or_not_theirs_takes_no_more_words(self):
+        """A person cannot add words to their withdrawn request."""
         removal.withdraw(self.asker, self.request)
         with self.assertRaisesMessage(support.Refused, "This request is closed"):
             support.add(self.asker, self.request, key=uuid4(), words="More.")
+
+    def test_another_person_cannot_add_to_the_request(self):
+        """The fixture Privacy Coordinator cannot add words as the requester to another person's open request."""
+        self.assertNotEqual(self.asker.pk, self.privacy.pk)
+        self.assertTrue(support.is_privacy_coordinator(self.privacy))
+        self.request.refresh_from_db()
+        self.assertTrue(support.can_write(self.request))
+        key = uuid4()
+        support.add(self.asker, self.request, key=key, words="My own words.")
+        self.assertTrue(models.SupportMessage.objects.filter(request=self.request, message_uuid=key,
+                                                              author=self.asker, words="My own words.").exists())
+        before = list(models.SupportRequest.objects.filter(pk=self.request.pk).values())
+        messages = list(models.SupportMessage.objects.filter(request=self.request).order_by("pk").values())
+        with self.assertRaisesMessage(support.Refused, "This request is closed"):
+            support.add(self.privacy, self.request, key=uuid4(), words="Someone else's words.")
+        self.assertEqual(list(models.SupportRequest.objects.filter(pk=self.request.pk).values()), before)
+        self.assertEqual(list(models.SupportMessage.objects.filter(request=self.request).order_by("pk").values()), messages)
 
     def test_the_pages_say_only_what_is_true(self):
         """Owed 3, 4 and 5."""
@@ -368,6 +386,7 @@ class BoardVoteTests(Office):
         self.assertIn("Former member", tally())
 
     def test_a_vote_still_open_keeps_it_too(self):
+        """After keeping the trustee's name for the removal request and deleting the identity lookup, the open Board vote's participation list still includes that name."""
         case = open_board_vote()
         officer, who = case.people[0], case.people[-1]
         self.office(officer)

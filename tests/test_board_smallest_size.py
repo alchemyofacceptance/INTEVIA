@@ -47,7 +47,7 @@ class BoardSmallestSizeTests(TransactionTestCase):
         return row["count"] if isinstance(row["count"], dict) else json.loads(row["count"])
 
     def test_an_election_to_an_office_closing_below_the_smallest_size_is_not_counted_either(self):
-        """TAR-1: Astra's case, at the rule. A ballot for the Chair opened at four, one trustee left, and three still appointed the Chair. The database's rule now reads the size for an election's result too."""
+        """TAR-1, migration 0194, election-rule case: the reported fault was a Chair being appointed by three after a four-person Board lost a trustee. The rule returns no decision when tested with an election result below that size."""
         journey, opening = self.topic("Buy a photocopier")
         cq.put_forward(**journey, request_uuid=uuid4(), version_uuid=opening["version"])
         ballots.settle(journey, ballots.open_motion(journey, opening["version"], self.people), self.people)

@@ -1,4 +1,4 @@
-"""The private page with the decision (direction 304; Astra's part 8, finding 5). Every person is made up."""
+"""The private page with the decision (direction 304; part 8, finding 5). Every person is made up."""
 import re
 from datetime import timedelta
 from unittest.mock import patch
@@ -393,6 +393,7 @@ class DecisionPageTests(TransactionTestCase):
             self.assertIn(self.request.number, message.body)
 
     def test_the_form_asks_for_no_name_illness_or_place_in_another_reason(self):
+        """The coordinator page tells the person writing another reason not to include a name, illness or place."""
         self.ready()
         request = RequestFactory().get("/here")
         request.intevia_identity, request.user = self.privacy, self.privacy.credential

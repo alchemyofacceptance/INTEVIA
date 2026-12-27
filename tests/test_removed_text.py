@@ -35,6 +35,7 @@ class RemovedTextTests(TransactionTestCase):
         self.assertIn(REFUSED, str(caught.exception))
 
     def test_a_ticked_post_is_emptied_with_its_title_and_nothing_else_can_be_changed(self):
+        """The selected opening post is emptied and its title replaced with a removal label; their fingerprint keys are cleared, the removed lengths are recorded and the thread read supplies a removal time. The reply stays. The tested alterations and deletions outside the permitted removal are refused."""
         lo, owner = fixtures.ordinary_birth()
         args = self.board(lo, owner)
         ids = {"thread_uuid": uuid4(), "post_uuid": uuid4(), "request_uuid": uuid4()}
@@ -75,6 +76,35 @@ class RemovedTextTests(TransactionTestCase):
         self.refused("DELETE FROM public.core_discbody WHERE version_uuid=%s", [topic["version"]])
         self.refused("UPDATE public.core_discthread SET title='Another title' WHERE thread_uuid=%s", [topic["thread"]])
         self.refused("DELETE FROM public.core_discthread WHERE thread_uuid=%s", [topic["thread"]])
+
+    def test_another_persons_post_and_record_stay(self):
+        """Removing the selected opening post and title leaves a different author's reply, version and body records unchanged."""
+        lo, owner = fixtures.ordinary_birth()
+        args = self.board(lo, owner)
+        topic = posts.start_topic(**(args | {"thread_uuid": uuid4(), "post_uuid": uuid4(), "request_uuid": uuid4(),
+                                             "title": "A topic", "markdown": "Selected words."}))
+        other = fixtures.add_member(lo)
+        reply = posts.reply(**(args | {"credential": other.credential, "thread_uuid": topic["thread"],
+                                       "post_uuid": uuid4(), "request_uuid": uuid4(), "markdown": "Other person's exact words."}))
+        def saved():
+            return (disc._rows("SELECT * FROM public.core_discpost WHERE post_uuid=%s", [reply["post"]]),
+                    disc._rows("SELECT * FROM public.core_discpostversion WHERE version_uuid=%s", [reply["version"]]),
+                    disc._rows("SELECT * FROM public.core_discbody WHERE version_uuid=%s", [reply["version"]]))
+        before = saved()
+        self.assertEqual(before[0][0]["author_id"], other.pk)
+        self.assertEqual(before[2][0]["markdown"], "Other person's exact words.")
+        with patch.object(support, "tell_team", lambda *a, **k: None):
+            request = support.ask_removal(owner, key=uuid4())
+        with transaction.atomic():
+            emptied, titles = removal_press._texts(request, [topic["post"]], database_now())
+        self.assertEqual((emptied, titles), (1, 1))
+        self.assertEqual(saved(), before)
+        read = posts.read_thread(**self.read_args(args), thread_uuid=topic["thread"])
+        self.assertEqual(read["posts"][0]["markdown"], "")
+        self.assertIsNotNone(read["posts"][0]["removed_at"])
+        self.assertEqual(read["topic"]["title"], "Title removed")
+        self.assertEqual(read["posts"][1]["markdown"], "Other person's exact words.")
+        self.assertIsNone(read["posts"][1]["removed_at"])
 
     def test_the_privacy_coordinator_reads_the_words_of_a_post_he_opens_and_of_no_other(self):
         """Direction 197, box 3. He sees where and when each post was written. A post's words reach him only once he

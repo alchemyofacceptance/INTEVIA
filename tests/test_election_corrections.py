@@ -1,5 +1,6 @@
 """Three things put right in the election pages (direction 108, box 5)."""
 
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -12,6 +13,8 @@ from django.urls import resolve, reverse
 
 from core import discussion_pages
 from core import election_pages as pages
+from core import vote_words
+from src.intevia.services import cq_reads
 
 ORG, OFFICE, BOARD, THREAD, PRIYA, AMARA = (uuid4() for _ in range(6))
 WHEN = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
@@ -76,3 +79,22 @@ class ElectionCorrectionTests(SimpleTestCase):
         self.assertNotIn(str(PRIYA), page, "The page must show the person's name and never their identifier.")
         unread = render_to_string("core/discussion_result.html", dict(context, election_result=None), request=request)
         self.assertNotIn("Carried", unread)
+
+
+class ResultPostNameTests(SimpleTestCase):
+    def test_an_election_result_post_names_the_person_elected(self):
+        """Direction 366, point 4: a prepared result post ends with the elected person's shown name, not their identifier."""
+        row = {"count": {"kind": "QUALIFIED", "winner": str(PRIYA), "eligible": 3, "participated": 3, "required": 2},
+               "event_kind": "ELECTION", "ballot": str(uuid4()), "post_uuid": str(uuid4()), "invalid_provisions": None}
+        with patch.object(cq_reads.disc, "_rows", return_value=[{"name": "Priya Nair"}]):
+            words = cq_reads._present(row)["markdown"]
+        self.assertTrue(words.endswith(" Elected member: Priya Nair."), words)
+        self.assertNotIn(str(PRIYA), words)
+
+
+class ElectionProposalInWordsTests(SimpleTestCase):
+    def test_an_election_proposal_is_read_as_words(self):
+        """Direction 372, point 1: one Chair election's stored proposal is shown as 'Who holds the office of Chair.'"""
+        data = ('{"binding": "b", "organism": "o", "place": "CHAIR", "provision": "Chair", "version": 2}')
+        found = {"kind": "ELECTION", "spec": json.loads(data), "text": data}
+        self.assertEqual(vote_words.shown(found, data, None, None), "Who holds the office of Chair.")

@@ -208,9 +208,10 @@ class StampManifestTests(SimpleTestCase):
             self.assertTrue((folder / "sk.tsr").exists())
 
     def test_an_empty_or_partial_map_cannot_count_as_a_whole_reading(self):
-        """All thirteen kinds are required before any list or whole result can be made."""
-        with patch.object(stamp, "rows", return_value=[["a", "b", "c", "d"]]), self.assertRaises(SystemExit):
-            stamp.kinds()
+        """An empty map and a one-row map are each refused by the kind-map reader."""
+        for found in ([], [["a", "b", "c", "d"]]):
+            with self.subTest(found=found), patch.object(stamp, "rows", return_value=found), self.assertRaisesMessage(SystemExit, "Unexpected chain map"):
+                stamp.kinds()
 
 
 class PublishedFirstTests(SimpleTestCase):

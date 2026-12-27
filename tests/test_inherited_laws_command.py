@@ -213,7 +213,7 @@ class InheritedLawsCommandTests(TransactionTestCase):
                          "who can vote. Your own rules can ask for more, never fewer.")
 
     def test_the_short_words_belong_to_the_one_law_intevia_adopted(self):
-        """Direction 248 (GPT Astra, part 5, finding 6). INTEVIA's own minimum reads as its approved words. Any other law of the same shape is shown whole: by another name, another class, another text or another organisation."""
+        """Direction 248 (part 5, finding 6): the approved INTEVIA minimum displays its short wording. The six tested variations and the absence of an approved minimum do not qualify for that wording."""
         import json
         from uuid import uuid4
         from django.test import override_settings

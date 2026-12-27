@@ -1,6 +1,6 @@
-"""What a removal says and keeps, each true of this person alone (findings 94 to 107 and 117 to 121 of GPT Astra, directions 369 and 382).
+"""What a removal says and keeps, each true of this person alone (findings 94 to 107 and 117 to 121 of directions 369 and 382).
 
-Most of these claims are GPT Astra's own tests, in the form of this folder. Each fails on the tree she read.
+Most are tests from the original reviews, adapted to this folder. Each was reported to fail on the tree then reviewed.
 """
 from datetime import timedelta
 from unittest.mock import patch

@@ -18,7 +18,7 @@ class BoardVoteOnceTests(TransactionTestCase):
         return subjects.BoardVoteSubjectTests.carried(self, act, member, **said)
 
     def test_a_declined_seat_needs_a_new_vote(self):
-        """TAR-1: Astra's case. After a decline the same vote gave a second offer. It now gives none, its page says a new vote is needed, and the database refuses a second offer on it."""
+        """TAR-1, direction 140, box 2: the reported fault was a second seat offer after a decline. The repeat returns no offer, the outcome says to ask the Board again, and the database refuses a second offer for that result."""
         result = self.carried("fill", self.member.pk, no_term=True)
         offer = board_seats.offer_seat(self.founder, self.owner, self.member.pk, decision=str(result))
         models.BoardSeatOffer.objects.filter(pk=offer.pk).update(declined_at=database_now())
@@ -31,7 +31,7 @@ class BoardVoteOnceTests(TransactionTestCase):
         self.assertEqual(models.BoardSeatOffer.objects.filter(board_result_uuid=result).count(), 1)
 
     def test_one_vote_renews_one_term_and_the_recorded_term_is_the_one_said(self):
-        """TAR-1: Astra's case. Two renewals at once wrote two terms, and the page failed on the form's empty date. One vote now renews once, the database refuses a second row, and the sentence reads the recorded term."""
+        """TAR-1, direction 140, box 2: the reported faults were concurrent renewals writing two terms and an empty form date causing failure. The tested repeat makes no second term, the database refuses another, and the sentence uses the date recorded by the vote."""
         ends = self.today + timedelta(days=700)
         result = self.carried("renew", self.trustee, term_ends_on=ends)
         made = board_seats.renew_term(self.founder, self.owner, self.board, self.trustee, self.seat, None, False,

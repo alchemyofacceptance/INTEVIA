@@ -122,7 +122,7 @@ def _day(value):
 
 def line(resource_pk):
     """The line shown beneath a law's text, or nothing where no particulars were recorded."""
-    row = models.LawParticulars.objects.select_related("entered_by__credential").filter(resource_id=resource_pk).first()
+    row = models.LawParticulars.objects.filter(resource_id=resource_pk).first()
     if row is None:
         return ""
     from src.intevia.services import person_names

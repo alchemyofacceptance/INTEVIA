@@ -92,6 +92,8 @@ class TheBoardCorrectsItsOwnCopiedNumberTests(CopiedAsThree, TransactionTestCase
         topic = signed_in(self.people[2]).get(reverse("discussion_topic", args=(
             self.lo.organism_id, self.board.circle_uuid, sent_review.review._thread(self.project, 1))))
         self.assertContains(topic, "Clause 1 would then read, whole:")
+        # 410. The vote also puts the copy right, so the rule alone is never given as what it decides.
+        self.assertNotContains(topic, "What this vote decides")
         page = signed_in(self.people[2]).get(reverse("voting_rules", args=[self.lo.organism_id]))
         self.assertContains(page, "At least 4 people")
         self.assertNotContains(page, corrected_clauses.STILL_COUNTED)

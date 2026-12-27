@@ -47,3 +47,19 @@ class RemovedPersonOnRulesAndLawsTests(TransactionTestCase):
             "whose": "BOARD", "whose_by": people[0], "whose_at": database_now(),
             "rounding": "UP", "rounding_by": people[1], "rounding_at": database_now()})
         self.assertEqual([removal.held(person, {"rules"})["rules"] for person in people[:2]], [1, 1])
+
+    def test_somebody_whose_only_answer_is_an_earlier_one_is_counted_and_reads_former_member(self):
+        """Direction 396: an earlier answer is counted for removal and changes from the person's name to 'Former member' when the name lookup is deleted."""
+        lo, scope, people, board = board_with_a_confirmed_constitution()
+        fact = models.ConstitutionFact.objects.get(reading__living_organism=lo, key="quorum")
+        voting_rules._keep_answer(fact.pk, "rounding", "NEAREST", people[0])
+        voting_rules._keep_answer(fact.pk, "rounding", "UP", people[1])
+        name = person_names.shown(people[0])
+        self.assertIn(name, voting_rules.earlier_lines(lo)[0])
+        self.assertNotIn(name, " ".join(voting_rules.chosen_lines(lo)))
+        self.assertEqual(removal.held(people[0], {"rules"})["rules"], 1)
+        with connection.cursor() as cursor:
+            cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [people[0].pk])
+        line, = voting_rules.earlier_lines(lo)
+        self.assertIn(f"Said by {person_names.FORMER_MEMBER} on ", line)
+        self.assertNotIn(name, line)

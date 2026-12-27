@@ -62,6 +62,7 @@ class TermsTests(SimpleTestCase):
 
 class NoticeWidthTests(SimpleTestCase):
     def test_the_reminder_is_as_wide_as_the_card_above_it(self):
+        """The reminder template contains the class used for a form-width notice; actual width is not measured."""
         self.assertIn('class="notice info form-width"', render_to_string("core/accounts/reminder.html"))
 
 
@@ -81,6 +82,7 @@ class UnseenPromptTests(SimpleTestCase):
         self.assertEqual([said for _, said in order], [1, 2, 3])
 
     def test_registering_a_person_says_so_too(self):
+        """The command displays the warning that typed passwords are not shown before the tested password entries, and refuses entries that do not match."""
         out = StringIO()
 
         def typed(prompt):
@@ -175,6 +177,7 @@ class PurposeTests(SimpleTestCase):
         self.assertEqual(words, "Run the weekEND 6138\nfor all")
 
     def test_no_words_and_too_many_stop_the_founding(self):
+        """The founding command refuses the tested purpose consisting of blank and whitespace-only lines and a purpose of 4,001 characters, with the appropriate explanation."""
         for answers, reason in ((("", " ", "END <number>"), "No purpose was given."),
                                 (("x" * 4001, "END <number>"), "It can have 4000.")):
             with self.subTest(reason), self.assertRaisesMessage(found_intevia.site.Refusal, reason):
@@ -302,11 +305,13 @@ class PagesTests(TransactionTestCase):
         self.assertNotContains(self.client.get(self.at("founding-continue")), "Go to your organisation")
 
     def test_a_board_that_exists_is_still_shown_at_birth(self):
+        """For an existing five-person Board, the germination page includes the Board voting explanation and says that more than half is three."""
         check = self.germinate(constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes", smallest="3", seats="5")
         self.assertContains(check, "When the Board votes in Discussion")
         self.assertContains(check, "With 5 people on your Board, more than half is 3.")
 
     def test_intevias_own_terms_are_shown_so_at_conceive_and_on_the_join_page(self):
+        """The founding and join pages both display the supplied example terms' headings and the beginning of its paragraph."""
         body = "# INTEVIA's terms\n\n## 2. What it costs\n\nNothing during the Beta."
         terms = models.PlatformTermsVersion(terms_version_uuid=uuid4(), version_label="Made up", text_body=body, is_fixture=True)
         with patch("core.founding.conceive.terms_in_force", return_value=terms), patch("core.accounts.join._terms", return_value=terms):

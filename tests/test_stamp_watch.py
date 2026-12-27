@@ -219,6 +219,7 @@ class StampWatchTests(SimpleTestCase):
         self.assertEqual(self.judge({"14": CALM}, now=NOW.astimezone(timezone(timedelta(hours=1)))), [])
 
     def test_damaged_hours_cannot_report_a_fault_at_an_impossible_time(self):
+        """The tested impossible and future dates in three status fields are reported as missing status, rather than a fault dated at an impossible time."""
         for bad in ("2027-01-11T27:00:00Z", "2027-01-12T17:00:00Z", "2026-02-30T00:00:00Z"):
             for status in (CALM.replace(HOUR % "03", bad),
                            CALM.replace(" result", f" mismatched-hours=1 last-mismatch={bad} result"),
@@ -228,6 +229,7 @@ class StampWatchTests(SimpleTestCase):
                     self.assertEqual(self.keys({"16": status}), [stamp_watch.NO_STATUS + ":" + HOUR % "16"])
 
     def test_a_very_long_mismatch_names_only_complete_codes_and_counts_the_rest(self):
+        """A report with 25 mismatch codes keeps the displayed codes whole and in order, respects the limits on fact names and values, and counts those left out."""
         codes = [f"rewritten:{n:032x}" for n in range(25)]
         status = (CALM.replace("previous=held", "previous=mismatch")
                   .replace("result=stamped", "result=mismatch ") + " ".join(codes))

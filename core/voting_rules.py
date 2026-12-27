@@ -228,21 +228,22 @@ _DOWN = r"round(?:ed|ing) down(?: to the (?:next|nearest) whole (?:number|person
 _NEAR = r"(?:round(?:ed|ing) )?to the nearest whole (?:number|person)"
 
 
-def _rounded(name):
+def _rounding_pattern(name):
+    """The optional rounding words of a share, captured in groups named for up, down or nearest."""
     return rf"(?: \(?(?:(?P<up{name}>{_UP})|(?P<down{name}>{_DOWN})|(?P<near{name}>{_NEAR}))\)?)?"
 
 
 _PART = (rf"{_FLOOR}?(?P<nearest>the number nearest to )?(?:(?P<percent>\d{{1,3}}) ?%|(?P<part>one[- ]third|(?:one[- ])?half"
          r"|one[- ]quarter|one[- ]fifth|two[- ]thirds|one[- ]tenth))"
          rf"(?: of (?:all (?:of )?)?(?:the )?(?:total )?(?:number of )?(?:the )?(?:{_BODY}|them)"
-         r"(?: for the time being| at the time| (?:then |currently )?in office)?(?: entitled to vote)?)?" + _rounded("a"))
+         r"(?: for the time being| at the time| (?:then |currently )?in office)?(?: entitled to vote)?)?" + _rounding_pattern("a"))
 _MOST = rf"(?:a |the )?(?:simple )?(?:majority|more than half)(?: of (?:all (?:of )?)?(?:the )?{_BODY}(?: (?:then )?in office| for the time being)?)?"
 # A larger number the trustees may set later is not a second rule today: what is written holds until they set it.
 _TAIL = (r"(?: at any one meeting)?(?: or such (?:larger|greater|higher) number as (?:the (?:charity )?(?:trustees|directors) may "
          r"(?:decide|determine)|may be (?:decided|determined))(?: from time to time)?(?: by the (?:charity )?(?:trustees|directors))?)?")
 _WHICH = r" whichever is (?:the )?(?:greater|larger|higher|more)(?: number)?"
 _ALONE = re.compile(rf"{_HEAD}(?:{_COUNT}|{_PART}|(?P<most>{_MOST})){_TAIL}", re.IGNORECASE)
-_BOTH = [re.compile(rf"{_HEAD}{body}{_rounded('b')}{_TAIL}", re.IGNORECASE) for body in (
+_BOTH = [re.compile(rf"{_HEAD}{body}{_rounding_pattern('b')}{_TAIL}", re.IGNORECASE) for body in (
     rf"{_COUNT} or {_PART}{_WHICH}", rf"{_PART} or {_COUNT}{_WHICH}",
     rf"the (?:greater|larger|higher) of {_COUNT} (?:and|or) {_PART}", rf"the (?:greater|larger|higher) of {_PART} (?:and|or) {_COUNT}")]
 _PART_OF = {"third": (1, 3), "half": (1, 2), "quarter": (1, 4), "fifth": (1, 5), "tenth": (1, 10)}
@@ -663,12 +664,13 @@ def rounding_asked(organisation):
         clause_of, standing = {fact.pk: fact.clause_id for fact in said}, checked(organisation)
         asked = [entry for entry in asked if clause_of.get(entry["fact"]) is None or getattr(
             standing.get((entry["body"], "take_part")), "clause_id", None) != clause_of[entry["fact"]]]
-    marks = {row.pk: _mark(row) for row in _rounded(organisation)} if asked else {}
+    marks = {row.pk: _mark(row) for row in _recorded_roundings(organisation)} if asked else {}
     return [dict(entry, ways=[(way, ROUNDINGS[way].capitalize()) for way in entry["ask_rounding"]],
                  mark=marks.get(entry["fact"], "")) for entry in asked]
 
 
-def _rounded(organisation):
+def _recorded_roundings(organisation):
+    """The organisation's recorded answers on how a share is rounded, oldest fact first."""
     return models.VotingRuleChoice.objects.filter(fact__reading__living_organism=organisation).exclude(
         rounding="").select_related("fact__clause").order_by("fact_id")
 
@@ -688,7 +690,7 @@ def rounding_refused(organisation, sent):
     it. Nothing is written."""
     # What a press on the rounding may not do, each as a sentence, with the clauses it is about: write over an answer
     # that went on the record after the page was drawn, or give an answer INTEVIA cannot count by (finding 75).
-    rows = [row for row in _rounded(organisation)
+    rows = [row for row in _recorded_roundings(organisation)
             if sent.get(f"round-{row.pk}") and sent.get(f"seen-{row.pk}", "") != _mark(row)]
     said, refused = _speakers(rows), {}
     for row in rows:
@@ -733,29 +735,55 @@ def chosen_lines(organisation):
         return f"Said by {name} on {day}." if name else SAID_BEFORE_NAMES
 
     whose = owners(organisation)[1]["whose"] if any(row.whose for row in rows) else {}
+    displaced = [row.fact_id for row in rows if row.whose and row.whose not in whose.get(row.fact_id, ())]
+    earlier = set(models.EarlierClauseAnswer.objects.filter(
+        fact_id__in=displaced, answer="whose").values_list("fact_id", flat=True)) if displaced else set()
 
     def taken(row):
         # What was checked since is the newer word, and the line says so: no page names two owners for one rule (finding 112).
         clause, now = f"Clause {row.fact.clause.number} ({row.fact.label.lower()})", whose.get(row.fact_id, ())
         if row.whose in now:
             return [f"{clause} is taken as {OWNED[row.whose]} rule. {said_by(row, 'whose')}"]
-        return [f"{clause} was first taken as {OWNED[row.whose]} rule. {said_by(row, 'whose')}"] + [
+        first = "" if row.fact_id in earlier else "first "
+        return [f"{clause} was {first}taken as {OWNED[row.whose]} rule. {said_by(row, 'whose')}"] + [
             f"{clause} is now taken as {OWNED[body]} rule, as it was checked." for body in now]
 
     return [line for row in rows if row.whose for line in taken(row)] + [
-        f"Clause {row.fact.clause.number}: the share is {ROUNDINGS[row.rounding]}. {said_by(row, 'rounding')}"
+        _answer_line(row.fact, "rounding", row.rounding, said_by(row, "rounding"))
         for row in rows if row.rounding]
 
 
-def _speakers(rows):
-    # Who gave an answer, and on which day, by the one reader of names: a name that was cut stays cut (finding 72).
-    # ("", "") where the row was kept before each answer had a name of its own.
-    from src.intevia.services import discussion
-    from src.intevia.services.person_names import shown_name_sql
+def _answer_line(fact, answer, value, credit, earlier=False):
+    """One recorded answer about a clause as a sentence, with who said it."""
+    verb = "was" if earlier else "is"  # An earlier answer no longer counts, so it is said in the past.
+    if answer == "whose":
+        return f"Clause {fact.clause.number} ({fact.label.lower()}) {verb} taken as {OWNED[value]} rule. {credit}"
+    way = ROUNDINGS[value]
+    said = way if way.startswith("rounded") else "rounded " + way
+    return f"Clause {fact.clause.number}: the share {verb} {said}. {credit}"
 
-    people = sorted({person for row in rows for person in (row.whose_by_id, row.rounding_by_id) if person})
-    names = {row["id"]: row["name"] for row in discussion._rows(
-        f"SELECT p.id, {shown_name_sql('p.id')} AS name FROM public.core_identity p WHERE p.id=ANY(%s)", [people])} if people else {}
+
+def earlier_lines(organisation):
+    """The answers that no longer count, newest first, each as a sentence in the past."""
+    from src.intevia.services.person_names import shown_names
+
+    rows = list(models.EarlierClauseAnswer.objects.filter(fact__reading__living_organism=organisation)
+                .select_related("fact__clause").order_by("-said_at", "-pk"))
+    names = shown_names(row.speaker_id for row in rows if not row.unnamed)
+    lines = []
+    for row in rows:
+        credit = SAID_BEFORE_NAMES
+        if not row.unnamed:
+            at = row.said_at
+            credit = f"Said by {names[row.speaker_id]} on {at.day} {at:%B %Y}."
+        lines.append(_answer_line(row.fact, row.answer, row.value, credit, earlier=True))
+    return lines
+
+
+def _speakers(rows):
+    from src.intevia.services.person_names import shown_names
+
+    names = shown_names(person for row in rows for person in (row.whose_by_id, row.rounding_by_id))
 
     def said(row, answer):
         if getattr(row, f"{answer}_unnamed"):

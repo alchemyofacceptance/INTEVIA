@@ -3,7 +3,7 @@
 Rulings of 24 Nov 2026: captures AC (Q8), AI (AI4), AJ (AJ1, AJ2) and AM (AM2, the 15 minutes held
 by the edit route as an interim until the December plan's database guard).
 
-Part PB-8 (HG capture BJ of 25 Nov 2026, BJ3; GPT Astra's posts-box part 1 review, finding 1 and its
+Part PB-8 (HG capture BJ of 25 Nov 2026, BJ3; the posts-box part 1 review, finding 1 and its
 ordinary-use gap): a held form cannot change withdrawn wording (PB8-01, PB8-03), and an ordinary
 Topic's opening post is edited within its original 15 minutes (PB8-02).
 
@@ -229,7 +229,7 @@ class WithdrawnWordingCheckTests(SimpleTestCase):
 
 
 class RepeatedSaveAfterTheWindowTests(SimpleTestCase):
-    """PC1-06 (Gemini D2): the save's own decision after the 15 minutes, given the services' answers. No database."""
+    """PC1-06 (D2): the save's own decision after the 15 minutes, given the services' answers. No database."""
 
     def save(self, *, minutes, recorded, own=True):
         """Send one reply's edit form ``minutes`` after posting. Returns (refusal code or None, what was called)."""
@@ -278,7 +278,7 @@ class RepeatedSaveAfterTheWindowTests(SimpleTestCase):
 
 
 class NoPanelNoEditWordingTests(SimpleTestCase):
-    """PC1-07 (Gemini D3): with no vote panel for a Suggestion, no "Edit wording" and no form. No database."""
+    """PC1-07 (D3): with no vote panel for a Suggestion, no "Edit wording" and no form. No database."""
 
     def page(self, vote_read):
         """The author's Topic controls and edit-form response, with the vote read answering as given."""
@@ -308,11 +308,12 @@ class NoPanelNoEditWordingTests(SimpleTestCase):
         with patch.object(discussion_vote.cq, "board_topic_vote", **vote_read) as read, \
              patch.object(discussion_edit.forms, "_read_page", side_effect=lambda *a: ("core/discussion_topic.html", released())), \
              patch.object(discussion_edit.forms, "issue_form", return_value="signed"), \
+             patch("core.vote_words.fixed_by_record", return_value=False), \
              patch.object(discussion_edit.discussion_posts, "seat_vote_words", return_value=False), \
              patch.object(discussion_edit.discussion_posts, "review_vote_words", return_value=False), \
              patch.object(discussion_edit.discussion_posts, "law_vote_words", return_value=False), \
              patch.object(discussion_edit, "atomic", return_value=nullcontext()):
-            # A real post carries its Topic. This Suggestion is no vote on a seat and no review's closing vote.
+            # A real post carries its Topic. No record decides this Suggestion; it is no seat or review vote.
             on_topic = released()
             on_topic["vote"] = discussion_vote.panel(request, org, circle, thread)
             discussion_edit.offer(request, on_topic, org, circle, thread)
@@ -352,7 +353,7 @@ class NoPanelNoEditWordingTests(SimpleTestCase):
 
 
 class EditPageShellTests(SimpleTestCase):
-    """PC1-01 (Gemini I1): the edit form and the edit refusal keep the INTEVIA tab and the domain row. No database."""
+    """PC1-01 (I1): the edit form and the edit refusal keep the INTEVIA tab and the domain row. No database."""
 
     @override_settings(ALLOWED_HOSTS=["testserver"])
     def test_stale_edit_token_receives_the_five_part_refusal(self):
@@ -557,7 +558,7 @@ class ReplyEditWindowTests(EditPageSupport, TransactionTestCase):
         self.assertEqual(len(self.versions(post)), 2, "A used form carrying different words must record nothing.")
 
     def test_pc1_06_a_save_repeated_after_the_15_minutes_gets_its_receipt(self):
-        """PC1-06 (Gemini D2). A save recorded inside the window and sent again after it returns to the Topic; a new request is refused."""
+        """PC1-06 (D2). A save recorded inside the window and sent again after it returns to the Topic; a new request is refused."""
         author, post, _ = self.replied()
         fields = self.form_fields(author.get(self.edit_address("discussion_edit_form", post)), post)
         unsent = self.form_fields(author.get(self.edit_address("discussion_edit_form", post)), post)

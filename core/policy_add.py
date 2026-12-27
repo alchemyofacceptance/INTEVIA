@@ -21,6 +21,7 @@ from core import discussion_forms as forms
 from core.cache import personal_response
 from src.intevia.services import discussion, first_laws, law_acts, library_policy, member_navigation
 from src.intevia.services.clock import database_now
+from src.intevia.services.person_names import shown_name
 
 log = logging.getLogger(__name__)
 
@@ -230,7 +231,7 @@ def _road_changed(request, org, context, checked, do, writing, members=False):
     # An earlier press may have kept these first words and stopped. The page then says so, and what is written as
     # a new Policy has its own names, so that it is never joined to the words already kept.
     key = form.cleaned_data.get("key")
-    person = request.user.get_full_name() or request.user.get_username()
+    person = shown_name(request.intevia_identity.pk)
     before = first_laws.kept(credential=request.user, organism_uuid=org, key=key, law_class="POLICY") if key else None
     if before and before["mine"] and before["adopted"] and do in ("record", "finish") and form.is_valid():
         # An earlier press finished before the Board opened: the repeat opens the Policy that stands.
@@ -262,7 +263,7 @@ def _press(request, org, context, form, do):
     adopted, and the person has changed something since, there are two ways: finish it as it was, or start a new one
     with what is typed now. "Start a new one", and nothing else, makes a new one."""
     data, me = form.cleaned_data, request.user
-    person = me.get_full_name() or me.get_username()
+    person = shown_name(request.intevia_identity.pk)
     if do == "fresh":
         data = {**data, "key": _own_names(data["key"], me, "start-a-new-one")}
         form = PolicyForm({**request.POST.dict(), "key": str(data["key"])})
@@ -325,7 +326,7 @@ def _send_press(request, org, context, form, do, board, tried=False):
     A repeat opens the vote that is there. Where the words or the family were changed after it was sent, nothing more
     is sent: the page says so, and gives the way to that vote, or a new Policy with what is typed now."""
     data, me = form.cleaned_data, request.user
-    person = me.get_full_name() or me.get_username()
+    person = shown_name(request.intevia_identity.pk)
     if do == "fresh":
         data = {**data, "key": _own_names(data["key"], me, "start-a-new-one")}
         form = PolicyForm({**request.POST.dict(), "key": str(data["key"])}, writing=True)
@@ -423,7 +424,7 @@ def add(request, org):
             if do != "family":
                 context["problem"] = "Choose one family for this Policy."
         else:
-            person = request.user.get_full_name() or request.user.get_username()
+            person = shown_name(request.intevia_identity.pk)
             context.update(step="check", title=data["title"].strip(), family=FAMILIES[data["family"]][0],
                            agreed_on=data.get("agreed_on"), person=person, own_document=library_policy.OWN_DOCUMENT,
                            agreed_by=library_policy.AGREED_BY.get(data.get("agreed_by"), ""),

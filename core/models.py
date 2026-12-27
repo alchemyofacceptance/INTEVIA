@@ -7910,6 +7910,18 @@ class VotingRuleChoice(models.Model):
                                               name="voting_rule_choice_rounding")]
 
 
+class EarlierClauseAnswer(models.Model):
+    fact = models.ForeignKey(ConstitutionFact, on_delete=models.PROTECT, related_name="+")
+    answer = models.CharField(max_length=8)
+    value = models.CharField(max_length=8)
+    speaker = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    said_at = models.DateTimeField()
+    unnamed = models.BooleanField()
+
+    class Meta:
+        default_permissions = ()
+
+
 class VotingRuleCheck(models.Model):
     """A voting rule that a named person has said is right, beside the whole clause (direction 196, capture XF).
 

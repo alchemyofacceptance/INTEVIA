@@ -9,7 +9,7 @@ Every sentence is built from the result's stored count and the rule its ballot f
 opened; nothing here reads a setting. PB6C-01 to PB6C-08 need no database. PB6C-09 reads the real
 pages; its fixture is built through the real services, rows per test, with no owner or superuser power.
 
-Part PB-9 (HG capture BK of 25 Nov 2026; GPT Astra's posts-box part 2 review, P2-1): PB9-01 and PB9-02
+Part PB-9 (HG capture BK of 25 Nov 2026; the posts-box part 2 review, P2-1): PB9-01 and PB9-02
 pin a failed fractional vote's chip and sentence against expectations written out here, not built.
 PB9-05 pins the divided lists' shared style rules (BK1). None needs a database.
 """
@@ -132,7 +132,7 @@ class FailedFractionSentenceTests(SimpleTestCase):
     FAILED = "3 of 5 eligible members were For. At least two thirds were required."
 
     def test_pb9_01_a_failed_fraction_states_the_count_then_what_was_required(self):
-        """PB9-01. Astra's case: two thirds of eligible, five eligible, three For and two Against. Not met, and said so."""
+        """PB9-01, posts-box part 2 review, P2-1: the reported two-thirds vote with three For out of five is shown as not met. The test also checks the other two fraction bases, abstention wording, and unchanged carried-fraction and failed-majority sentences."""
         tests = result_tests(count("NOT_QUALIFIED_VOTE", 5, 3, 2, base=5), TWO_THIRDS_OF_ELIGIBLE)
         self.assertEqual([(test["label"], test["key"], test["symbol"], test["text"]) for test in tests],
                          [("Met", "consented", "✓", "Participation: 5 of 5 eligible Board members took part. 3 were required."),
@@ -158,7 +158,10 @@ class FailedFractionSentenceTests(SimpleTestCase):
 
     def test_pb9_02_the_result_page_shows_the_failed_fraction_as_not_met(self):
         """PB9-02. On the page: Outcome "Not carried", the red Not met chip, and the same true sentence."""
-        page = result_page(count("NOT_QUALIFIED_VOTE", 5, 3, 2, base=5), TWO_THIRDS_OF_ELIGIBLE)
+        page = result_page(count("NOT_QUALIFIED_VOTE", 5, 3, 2, base=5), TWO_THIRDS_OF_ELIGIBLE,
+                           decision_sentence="Approve one payment.")
+        self.assertEqual([node["text"] for node in page.select("h2", classes=("card-heading",))],
+                         ["What the proposal would have done"])
         self.assertEqual(outcome(page), "Not carried", "The Outcome row must read the stored outcome.")
         chip, words, sentence = shown_tests(page)[1]
         self.assertEqual((words.split()[-2:], "declined" in chip, sentence.strip()), (["Not", "met"], True, self.FAILED),

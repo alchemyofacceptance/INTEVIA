@@ -56,6 +56,8 @@ def _read_page(credential, org, circle, thread):
                 count = open_votes.get(row["thread_uuid"])
                 if count:
                     row["vote_status"] = vote_status_line(count["answered"], count["eligible"])
+        from core import vote_words
+        vote_words.retitle([row for category in categories for row in category["topics"]])
         context["categories"] = categories
         template = "core/board_discussion.html"
     else:
@@ -63,6 +65,8 @@ def _read_page(credential, org, circle, thread):
         topic = detail["topic"]
         if topic["title"] is None:
             raise discussion.DiscussionUnavailable()
+        from core import vote_words
+        vote_words.retitle([topic])
         category = next((row for row in categories if row["category_uuid"] == topic["category_uuid"]), None)
         if category is None:
             raise discussion.DiscussionUnavailable()
@@ -192,6 +196,8 @@ def care_version(request, org, circle, thread, post, version):
         if row is None:
             raise discussion.DiscussionUnavailable()
         row["care_card"] = _care_card(scope, thread, row)
+        from core import vote_words
+        vote_words.retitle([detail["topic"]])
     except discussion.DiscussionUnavailable:
         return render(request, "core/discussion_unavailable.html",
                       {"back_organisation": _back_organisation(request.user, org)}, status=404)
@@ -299,6 +305,8 @@ def _page(request, org, circle, thread=None):
             context["reply_command"] = issue_form(request, "reply", org, circle, thread=thread)
         from core import discussion_edit
         discussion_edit.offer(request, context, org, circle, thread)
+        from core import vote_words
+        vote_words.put_on_topic(context, vote_words.attached(thread), request.user, org)
     else:
         group_forum(context["categories"], request.GET)
         context["forum_reader"] = salted_hmac("forum-display-preferences", str(request.user.pk)).hexdigest()
@@ -432,6 +440,11 @@ def discussion_result(request, org, circle, thread, result):
             context["topic_url"] = reverse("discussion_topic", args=(org, circle, thread))
             # Capture AW1: the result page names its Topic, only to a reader who may open the Topic.
             context["topic_title"] = detail["topic"]["title"]
+    from core import vote_words
+    found = vote_words.attached(thread)
+    vote_words.put_on_result(record, found, request.user, org)
+    if context.get("topic_title"):
+        context["topic_title"] = vote_words.title(found, context["topic_title"])
     effect = record.get("settled_policy")
     if (effect and effect.get("applied") is True and effect.get("law")
             and effect["kind"] in ("PUBLISH_AND_ADOPT_POLICY", "BUNDLED_BALLOT")):

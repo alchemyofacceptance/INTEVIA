@@ -1,3 +1,5 @@
+"""Provide the command that registers a learner account."""
+
 import getpass
 from uuid import uuid4
 

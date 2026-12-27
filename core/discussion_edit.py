@@ -100,6 +100,10 @@ def _gate(context, post, state, *, saving=False):
     if (context.get("pair") or context.get("independent") or context.get("division")) and post["post_number"] == 1:
         return "CQ_VOTE_LOCKED"
     if _kind(context, post) == "wording":
+        from core import vote_words
+        if vote_words.fixed_by_record(post["thread_uuid"], post["markdown"]):
+            # Direction 375: the vote is decided by its record, whatever its words are edited to say.
+            return "VOTE_WORDS"
         if discussion_posts.seat_vote_words(post["thread_uuid"], post["post_uuid"]):
             # Direction 140: a seat vote's words are INTEVIA's. The edit service refuses them too.
             return "BOARD_SEAT_WORDS"

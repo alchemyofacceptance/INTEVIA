@@ -38,6 +38,8 @@
   <div class="motion-wording">{{ voted_instrument.payment|linebreaks }}</div>{% endif %}
 </article>{% endif %}
 {% elif result.wording is not None %}<article class="card" aria-labelledby="result-wording">
+  {% if result.decision_sentence %}<h2 class="card-heading">{% if result.count.kind == "QUALIFIED" %}What was decided{% else %}What the proposal would have done{% endif %}</h2>
+  <div class="card motion-wording">{{ result.decision_sentence|linebreaks }}</div>{% endif %}
   <h2 id="result-wording">{{ wording_heading }}{% if result.wording_version_number >= 2 %} · Version {{ result.wording_version_number }}{% endif %}</h2>
   <div class="card motion-wording">{{ result.wording|linebreaks }}</div>
 </article>{% endif %}

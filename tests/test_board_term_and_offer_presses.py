@@ -1,4 +1,4 @@
-"""A recorded term, an offer nobody can be seated on, and one seat for each vote (direction 213, Gemini's final review)."""
+"""A recorded term, an offer nobody can be seated on, and one seat for each vote (direction 213, the final review)."""
 from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4

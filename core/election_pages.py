@@ -2,7 +2,7 @@
 
 import logging
 from datetime import datetime
-from uuid import UUID, uuid5
+from uuid import UUID, uuid4, uuid5
 
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, IntegrityError, transaction
@@ -12,6 +12,7 @@ from django.urls import NoReverseMatch, reverse
 from django.views.decorators.http import require_http_methods
 
 from core import discussion_forms as forms
+from core import vote_words
 from core.cache import personal_response
 from core.ui_views import is_prefetch
 from src.intevia.services import cq, discussion, discussion_posts, election_pages, elections, member_navigation
@@ -160,18 +161,21 @@ def office_vacancy(credential, org, office, facts, board, can_start):
         return None
     try:
         record = election_pages.open_vacancy(credential=credential, organism_uuid=org, code=code)
-        called = election_pages.open_call(credential=credential, organism_uuid=org, code=code)
+        called = election_pages.open_call(credential=credential, organism_uuid=org, code=code, circle_uuid=board)
         rules = election_pages.office_rules(credential=credential, organism_uuid=org, code=code)
         fills = election_pages.vacancy_rules(credential=credential, organism_uuid=org, code=code)
     except (discussion.DiscussionUnavailable, DatabaseError):
         log.warning("The office page could not read how this vacancy is filled.")
         return None
-    vacancy = {"since": record["effective_at"] if record else None}
+    vacancy = {"since": record["effective_at"] if record else None, "office": facts.get("label")}
     # The instruction recorded when the office fell vacant decides. A place never yet held has none, and
     # then a single vacancy clause that appoints is read, where no election rule names the office.
     appointed = appointment_words(record.get("instruction")) if record else None
     clause = fills[0] if not record and not rules and len(fills) == 1 else None
     if called:
+        vacancy["unfinished"] = called.get("unfinished")
+        vacancy["shared"] = called.get("shared")
+        vacancy["withdraw_closed"] = called.get("withdraw_closed")
         vacancy.update(state="called", called_at=called["effective_at"],
                        url=reverse("discussion_topic", args=(org, board, called["thread_uuid"])) if board else None)
     elif appointed or (clause and appointment_words(clause["rule"])):
@@ -227,7 +231,7 @@ def _context(request, org, office):
         "office": facts, "office_org": org, "office_uuid": office, "board_circle": circle,
         "organisation_url": reverse("organisation_home", args=(org,)),
         "office_url": reverse("office_page", args=(org, office)),
-        "title": f"Election of the {facts['label']}", "markdown": "",
+        "title": f"Elect {vote_words.article(facts['label'])} {facts['label']}", "markdown": "",
         # The latest election for this office, finished or not: the form is signed for it, as the nomination form carries it.
         "latest": str(latest) if latest else None,
     }
@@ -314,9 +318,6 @@ def call(request, org, office):
 
 
 NOT_RECORDED = "INTEVIA could not record this. Nothing was changed. Open the election again and check its list."
-# The office's own step went in and the election's did not. The list is unchanged, and a second press finishes it.
-HALF_RECORDED = ("INTEVIA could not finish recording this. The election's list is unchanged. "
-                 "Press again to finish it.")
 LIVE = ("PREPARATION", "CLARITY", "VOTING")
 
 
@@ -328,6 +329,8 @@ def nominating(election):
 def _state(row):
     if row["withdrawn"]:
         return "withdrawn"
+    if row.get("unfinished"):
+        return "unfinished"
     return "accepted" if row["stood"] or row["accepted"] else "waiting"
 
 
@@ -347,6 +350,19 @@ def second_facts(request, org, circle, thread, election, row):
     return facts
 
 
+def leaves_alone(row):
+    """Whether this nomination is closed by the election's own act alone, leaving the office record as it is."""
+    # The election's own act is the only step left or the only safe one: the office record is shared with another
+    # nomination, or already says that the nominee left. The office record is not touched.
+    return bool(row.get("half_left") or row.get("shared") and not row["withdrawn"])
+
+
+def still_named(rows):
+    """The people who cannot be nominated again yet: those on the slate, or leaving it half done."""
+    # Main takes no second nomination of a person until the election itself has recorded that they left the first.
+    return {row["person"] for row in rows if not row["withdrawn"] or row.get("half_left")}
+
+
 def _answer_form(request, org, circle, thread, row, *buttons):
     # The form holds the answer on the record as it is drawn, and what its buttons are for (finding 73).
     return forms.issue_form(request, "nomination", org, circle, thread=thread, confirmation={
@@ -355,6 +371,10 @@ def _answer_form(request, org, circle, thread, row, *buttons):
 
 def answer_forms(request, org, circle, thread, row):
     """The nominee's own Accept and Decline, for the Topic and for the page where trustees are nominated."""
+    if row.get("unfinished"):
+        return {"command": _answer_form(request, org, circle, thread, row, "accept", "withdraw"),
+                "accept_url": reverse("election_accept", args=(org, circle, thread)),
+                "withdraw_url": reverse("election_decline", args=(org, circle, thread))}
     return {"command": _answer_form(request, org, circle, thread, row, "accept", "decline"),
             "accept_url": reverse("election_accept", args=(org, circle, thread)),
             "decline_url": reverse("election_decline", args=(org, circle, thread))}
@@ -380,9 +400,14 @@ def nominations_panel(request, org, circle, thread):
         entry = {"name": row["name"], "statement": row["statement"], "state": state, "own": own,
                  "stood": row["stood"], "nominated_by": row["nominated_by"], "at": row["effective_at"]}
         entry.update(second_facts(request, org, circle, thread, election, row))
-        if own and state == "waiting" and open_:
+        if leaves_alone(row) and election["phase"] in LIVE:
+            entry.update(shared=row["shared"], half_left=row["half_left"], withdraw_closed=row.get("withdraw_closed"))
+            if own and not row.get("withdraw_closed"):
+                entry.update(command=_answer_form(request, org, circle, thread, row, "withdraw"),
+                             withdraw_url=reverse("election_decline", args=(org, circle, thread)))
+        elif own and state in ("waiting", "unfinished") and open_:
             entry.update(answer_forms(request, org, circle, thread, row))
-        elif own and state == "accepted" and election["phase"] in LIVE:
+        elif own and state == "accepted" and election["phase"] in LIVE and not row.get("withdraw_closed"):
             entry.update(command=_answer_form(request, org, circle, thread, row, "withdraw"),
                          withdraw_url=reverse("election_decline", args=(org, circle, thread)))
         rows.append(entry)
@@ -395,7 +420,7 @@ def nominations_panel(request, org, circle, thread):
              "office": plan.get("place", "").replace("_", " ").title(), "waiting_own": any(
                  row["own"] and row["state"] == "waiting" for row in rows)}
     if open_ and "code" not in plan:
-        taken = {row["person"] for row in election["rows"] if _state(row) != "withdrawn"}
+        taken = still_named(election["rows"])
         route = plan.get("nomination")
         others = route == "A" or election["holds_office"]
         choices = [(str(person["person"]), "Myself · " + person["name"] if person["person"] == reader else person["name"])
@@ -440,6 +465,9 @@ def _votes(number):
 def result_words(count, names, office):
     """The outcome of an election in plain words, with its totals and whether it was valid."""
     kind, totals = count.get("kind"), count.get("totals") or {}
+    if kind == "NO_DECISION_SLATE_CHANGED":
+        return {"valid": False, "lead": "Nobody is elected.", "outcome": RESULTS[kind].replace("Nobody is elected. ", ""),
+                "totals": [], "took_part": None}
     lines = [f"{names.get(person, 'A candidate')}: {_votes(number)}" for person, number in totals.items()
              if person not in ("ABSTAIN", "QUALIFIED", "NOT_QUALIFIED")]
     lines += [f"{label}: {_votes(totals[key])}" for key, label in (("QUALIFIED", "For"), ("NOT_QUALIFIED", "Against"),
@@ -521,26 +549,32 @@ def _stamp(request, key, step, clock):
                 request_reference=f"election:{key}:{step}", idempotency_key=f"{key}:{step}")
 
 
-def _office_answer(request, key, assignment, action):
-    """Record the nominee's own answer on the office proposal the nomination cites.
-
-    Main's command, with its own top-level transaction: never called inside another one. An answer already on the
-    proposal is not sent again, so a second press goes on from it to the election's own act.
-    """
+def _office_answer(request, key, assignment, action, check, finish):
+    # Intake must run at top level. The base service calls _execute inside authority_atomic.
+    # Check before the office trigger can settle anything, then finish before that same commit.
     from core import models
 
-    roles, consent, authority, clock = _office_services()
+    _, consent, authority, clock = _office_services()
+
+    class NominationAnswer(consent.OfficeAppointmentConsentService):
+        def _execute(self, command, *, bound):
+            """Check the nomination, run the office answer, then record the election's own step."""
+            check()
+            result = super()._execute(command, bound=bound)
+            finish()
+            return result
+
     proposal = models.ContextualRoleAssignmentStateEvent.objects.get(assignment__assignment_uuid=assignment, sequence=1)
-    if models.OfficeAppointmentConsent.objects.filter(assignment__assignment_uuid=assignment, action=action).exists():
-        return
-    try:
-        consent.OfficeAppointmentConsentService(authority=authority, clock=clock).record_office_consent(
-            consent.RecordOfficeConsentCommand(**_stamp(request, key, action, clock), assignment_uuid=assignment,
-                                               proposal_event_uuid=proposal.event_uuid, action=action))
-    except Exception:
-        # Refused because the same answer from another page went in first: it is on the record, so go on from it.
-        if not models.OfficeAppointmentConsent.objects.filter(assignment__assignment_uuid=assignment, action=action).exists():
-            raise
+    NominationAnswer(authority=authority, clock=clock).record_office_consent(
+        consent.RecordOfficeConsentCommand(**_attempt(request, key, action, clock), assignment_uuid=assignment,
+                                           proposal_event_uuid=proposal.event_uuid, action=action))
+
+
+def _attempt(request, key, step, clock):
+    """Stamp one new office attempt, with a fresh idempotency key each time."""
+    # Intake keeps its binding even on rollback. Each new clock reading is a new office attempt.
+    # The election keeps the original form key and checks the exact nomination under lock.
+    return _stamp(request, key, step, clock) | {"idempotency_key": str(uuid4())}
 
 
 def _chosen(request, election):
@@ -551,39 +585,25 @@ def _chosen(request, election):
     return chosen
 
 
-def _proposal(request, key, election, chosen):
-    """The office's own proposal for the person nominated. None where the election is not for an office.
-
-    Main's proposal is a command that takes its own top-level transaction (command_intake), so it goes first and
-    alone, as it does for a holder (core/office_holders.py). Where an earlier press made the proposal and the
-    election's act did not follow, that proposal is found and used: it is this reader's, for this person and this
-    office, nobody has answered it, and no nomination cites it. It is not sent again.
-    """
-    from core import models
-
-    if election["plan"].get("type") != "OFFICE":
-        return None
-    cited = {row["assignment"] for row in election["rows"] if row.get("assignment")}
-    waiting = models.ContextualRoleAssignmentStateEvent.objects.filter(
-        sequence=1, action="PROPOSE", actor__identity_id=election["reader"],
-        assignment__membership__membership_uuid=chosen["membership_uuid"],
-        assignment__role_definition__role_uuid=election["role"],
-    ).exclude(assignment__assignment_uuid__in=cited).select_related("assignment").order_by("-pk")
-    for made in waiting:
-        later = models.ContextualRoleAssignmentStateEvent.objects.filter(assignment=made.assignment, sequence__gt=1)
-        answered = models.OfficeAppointmentConsent.objects.filter(assignment=made.assignment)
-        if not later.exists() and not answered.exists():
-            return made.assignment.assignment_uuid
+def _proposal(request, key, election, chosen, finish):
+    # Never borrow a proposal. A failed or superseded election step rolls this one back.
     roles, _, authority, clock = _office_services()
     from src.intevia.services.organism_authority import S015AuthorityError
+
+    class NominationProposal(roles.OrganismRoleService):
+        def _execute_propose(self, command, *, bound):
+            """Make the office proposal, then record consent against the assignment it made."""
+            result = super()._execute_propose(command, bound=bound)
+            finish(result.assignment_uuid)
+            return result
+
     try:
-        return roles.OrganismRoleService(authority=authority, clock=clock).propose_assignment(
-            roles.ProposeAssignmentCommand(**_stamp(request, key, "PROPOSE", clock),
+        NominationProposal(authority=authority, clock=clock).propose_assignment(
+            roles.ProposeAssignmentCommand(**_attempt(request, key, "PROPOSE", clock),
                                            membership_uuid=chosen["membership_uuid"],
                                            role_definition_uuid=election["role"],
-                                           effective_until_state="NOT_ESTABLISHED", effective_until=None)).assignment_uuid
+                                           effective_until_state="NOT_ESTABLISHED", effective_until=None))
     except (S015AuthorityError, roles.S015AssignmentCommandError) as refused:
-        # Main's own refusal of the proposal, said in plain words (direction 183). Nothing was recorded.
         log.warning("An office proposal was refused. %s", type(refused).__name__)
         raise CannotPropose(NOT_PROPOSED) from refused
 
@@ -835,36 +855,14 @@ def cannot(may, *, called):
 NOT_YET = "You are nominated already. You are a candidate only once you accept. Press Accept nomination."
 
 
-class HalfRecorded(Exception):
-    """The office's own step is recorded and the election's act is not. A second press goes on from the first."""
-
-
-def _then(act):
-    """The election's own act, in its own transaction, after the office's step. A stop here is said as it is."""
-    try:
-        with transaction.atomic():
-            return act()
-    except (discussion.DiscussionRefused, discussion.DiscussionUnavailable):
-        raise
-    except IntegrityError as error:
-        cq.translate_refusal(error)
-    except DatabaseError as error:
-        raise HalfRecorded() from error
-
-
 def _in_time(election):
-    """The election's own dates, asked before the office's step, which is on the record once it is made."""
+    # Use the election deadline, including while its phase has yet to catch up.
     if not nominating(election):
         raise cq.CQRefused("ELECT_SLATE_LOCKED")
 
 
 def _nominate(request, scope, key, election, before, opened=True):
-    """The office's proposal first, by its own key, and then the election's nomination that cites it.
-
-    ``before`` runs in the nomination's own transaction, ahead of it: it holds the organisation's lock, asks whether
-    the election is still the one this press is for, and opens it where this press is the first. It and the nomination
-    stand or fall together. ``opened`` is False where there is no election yet.
-    """
+    # The election and a self-proposal commit together, including a first call.
     chosen = _chosen(request, election)
     own = chosen["person"] == election["reader"]
     done = "You are a candidate." if own else f"{chosen['name']} is nominated, and is a candidate once they accept."
@@ -878,15 +876,24 @@ def _nominate(request, scope, key, election, before, opened=True):
         _in_time(election)
     # A person's own name carries their own proposal for the office. A nomination of another carries the person
     # alone: the nominee's own acceptance makes the office's record (migration 0255).
-    assignment = _proposal(request, key, election, chosen) if own else None
     statement = forms._one(request.POST, "statement", "").strip()
 
-    def act():
+    def act(assignment=None):
         before()
-        elections.nominate(**scope, request_uuid=key, person_uuid=chosen["person"], assignment_uuid=assignment,
-                           statement=statement)
+        nomination = elections.nominate(**scope, request_uuid=key, person_uuid=chosen["person"], assignment_uuid=assignment,
+                                         statement=statement)
+        # A repeated request can return its original act even after the nominee has declined.
+        # Confirm this nomination, not a later nomination of the same person.
+        current = election_pages.nominations(**scope)
+        saved = next((row for row in current["rows"] if str(row["nomination"]) == str(nomination)), None)
+        if (not saved or saved["person"] != chosen["person"] or saved["withdrawn"]
+                or (assignment and saved["assignment"] != assignment)):
+            raise MovedOn(MOVED.format(why=NOT_UP_TO_DATE))
 
-    _then(act) if assignment else _alone(act)
+    if own and election["plan"].get("type") == "OFFICE":
+        _proposal(request, key, election, chosen, act)
+    else:
+        _alone(act)
     return done
 
 
@@ -894,6 +901,7 @@ def _still_open(scope, election):
     """For a press on the Topic's own form, asked in the transaction that writes: the Topic names its election, so
     this very election must still be the one open for its office, under the organisation's lock."""
     def check():
+        """Refuse if this Topic is no longer the open election for its place."""
         called, _ = election_pages.one_at_a_time(credential=scope["credential"], organism_uuid=scope["organism_uuid"],
                                                  code=election["plan"]["place"])
         if not called or str(called["thread_uuid"]) != str(scope["thread_uuid"]):
@@ -926,37 +934,18 @@ def _own_row(election, nomination):
 def _moved(row):
     state = _state(row)
     if state == "withdrawn":
-        state = "left" if row["stood"] or row["accepted"] else "declined"
+        state = "left" if row["stood"] or row["accepted"] or row.get("withdrew_consent") else "declined"
     return MovedOn(MOVED.format(why=SINCE.get(state, NOT_UP_TO_DATE)))
 
 
 def _left(row):
     # What a nominee whose withdrawal is on the record is told: at the press that made it, and at every press after.
-    if not (row["stood"] or row["accepted"]):
+    if not (row["stood"] or row["accepted"] or row.get("withdrew_consent")):
         return DECLINED
     return LEFT_AND_ENDED if row["ended_vote"] else LEFT
 
 
-def _if_as_drawn(scope, nomination, drawn, after, act):
-    # The election's own step of an answer, in the transaction that writes. The answer on the record is read again under
-    # the person's and the organisation's locks: ``act`` runs only where it is still the one the form was drawn with.
-    # Where it is ``after``, the press has already done its work and nothing more is written.
-    def step():
-        discussion._actor(scope["credential"])
-        discussion._lock_registered_organism("default", scope["organism_uuid"])
-        row = _own_row(election_pages.nominations(**scope), nomination)
-        if row is None:
-            raise MovedOn(MOVED.format(why=NOT_UP_TO_DATE))
-        if _state(row) == drawn:
-            act()
-        elif _state(row) != after:
-            raise _moved(row)
-    return step
-
-
 def _answer(request, scope, key, election, token, accept):
-    """The nominee's answer: on the office's proposal first, by main's own command, and then in the election."""
-    # The press does what its button said, or nothing: the form carries the answer it was drawn with (finding 73).
     held = token.get("confirmation") or {}
     row = _own_row(election, held.get("nomination"))
     if row is None:
@@ -964,44 +953,77 @@ def _answer(request, scope, key, election, token, accept):
     nomination, drawn, state = row["nomination"], held.get("answer"), _state(row)
     buttons = held.get("buttons") or ()
     button = "accept" if accept else "withdraw" if "withdraw" in buttons else "decline"
-    if button not in buttons or drawn != ("accepted" if button == "withdraw" else "waiting"):
+    alone_only = leaves_alone(row)
+    allowed = {"waiting": ("accept", "decline"), "accepted": ("withdraw",), "unfinished": ("accept", "withdraw")}
+    if button not in buttons or button not in (("withdraw",) if alone_only else allowed.get(drawn, ())):
         raise MovedOn(MOVED.format(why=NOT_UP_TO_DATE))
     if accept and state == "accepted":
-        return ACCEPTED  # A second press. Nothing is recorded twice.
-    if state == "withdrawn" and (button == "withdraw" or button == "decline" and not row["accepted"]):
-        return _left(row)  # A second press here too.
+        return ACCEPTED
+    if row.get("half_left") and button == "withdraw":
+        # A signed Withdraw for this nomination can finish it even if the office has acted since.
+        # The locked check still requires the same assignment and an outstanding election step.
+        drawn = state
+    elif state == "withdrawn" and (button == "withdraw" or button == "decline" and not row["accepted"]):
+        return _left(row)
     if state != drawn:
         raise _moved(row)
-    if accept:
+
+    left = []
+
+    def check():
+        """Lock the organisation and refuse if the nomination moved, or its time closed, since the page was drawn."""
+        discussion._actor(scope["credential"])
+        discussion._lock_registered_organism("default", scope["organism_uuid"])
+        current = election_pages.nominations(**scope)
+        actual = _own_row(current, nomination)
+        if not actual or leaves_alone(actual) != alone_only:
+            raise MovedOn(MOVED.format(why=NOT_UP_TO_DATE))
+        if _state(actual) != drawn:
+            raise _moved(actual)
+        if actual["assignment"] != row["assignment"]:
+            raise MovedOn(MOVED.format(why=NOT_UP_TO_DATE))
+        if accept or drawn == "unfinished":
+            _in_time(current)
+        elif current["phase"] not in LIVE or actual.get("withdraw_closed"):
+            raise cq.CQRefused("ELECT_SLATE_LOCKED")
+
+    def finish():
+        """Record the election's step: consent, or withdrawal where the office step has not already ended the vote."""
+        if accept:
+            elections.consent(**scope, request_uuid=key, nomination_uuid=nomination)
+        else:
+            # The office trigger may already have settled this very ballot.
+            actual = _own_row(election_pages.nominations(**scope), nomination)
+            if actual is None:
+                raise MovedOn(MOVED.format(why=NOT_UP_TO_DATE))
+            if not actual["ended_vote"]:
+                elections.withdraw(**scope, request_uuid=key, nomination_uuid=nomination)
+            # Read before the commit: a read that fails after it would say that nothing was changed.
+            left.append(_own_row(election_pages.nominations(**scope), nomination))
+
+    def alone():
+        """Answer where no office step is needed: check, then record the election's step."""
+        check()
+        finish()
+
+    if accept and election.get("role") and not row["assignment"] and not row["stood"]:
         _in_time(election)
-        if election.get("role") and not row["assignment"] and not row["stood"]:
-            # Named by another, with no office record yet: the nominee proposes themselves for the office, by main's
-            # own command and alone, and then accepts in the election with that record (migration 0255). A press that
-            # stops between the two finds the proposal at the next press.
-            me = next((person for person in election["people"] if person["person"] == election["reader"]), None)
-            if me is None:
-                raise discussion.DiscussionRefused(code="form")
-            made = _proposal(request, key, election, me)
-            _then(_if_as_drawn(scope, nomination, drawn, "accepted", lambda: elections.consent(
-                **scope, request_uuid=key, nomination_uuid=nomination, assignment_uuid=made)))
-            return ACCEPTED
-        office = bool(row["assignment"] and not row["stood"])
-        if office:
-            _office_answer(request, key, row["assignment"], "CONSENT")
-        (_then if office else _alone)(_if_as_drawn(scope, nomination, drawn, "accepted", lambda: elections.consent(
-            **scope, request_uuid=key, nomination_uuid=nomination)))
-        return ACCEPTED
-    if election["phase"] not in LIVE:
-        raise cq.CQRefused("ELECT_SLATE_LOCKED")
-    if row["assignment"]:
-        # Main keeps one word for each: a person who has agreed withdraws, and one who has not declines. Main refuses
-        # the word that does not fit the answer it holds, so an answer that moves on here is not written over.
-        _office_answer(request, key, row["assignment"], "WITHDRAW" if button == "withdraw" else "DECLINE")
-    # In a live vote the office's step has settled this very ballot, and the reader says so: nothing is left to do in
-    # the election (finding 74). Everywhere else the election's own act follows.
-    (_then if row["assignment"] else _alone)(_if_as_drawn(scope, nomination, drawn, "withdrawn", lambda: elections.withdraw(
-        **scope, request_uuid=key, nomination_uuid=nomination)))
-    return _left(_own_row(election_pages.nominations(**scope), nomination))
+        me = next((p for p in election["people"] if p["person"] == election["reader"]), None)
+        if me is None:
+            raise discussion.DiscussionRefused(code="form")
+
+        def accept_proposal(assignment):
+            """Check, then consent to the nomination against the office assignment just proposed."""
+            check()
+            elections.consent(**scope, request_uuid=key, nomination_uuid=nomination, assignment_uuid=assignment)
+
+        _proposal(request, key, election, me, accept_proposal)
+    elif row["assignment"] and not alone_only and not (accept and drawn == "unfinished"):
+        action = "CONSENT" if accept else "WITHDRAW" if button == "withdraw" else "DECLINE"
+        _office_answer(request, key, row["assignment"], action, check, finish)
+    else:
+        _alone(alone)
+    return ACCEPTED if accept else _left(left[-1])
 
 
 def _second(scope, key, election, token):
@@ -1043,9 +1065,7 @@ def nomination(request, org, circle, thread, action):
         key = UUID(token["request"])
         scope = dict(credential=request.user, organism_uuid=org, circle_uuid=circle, thread_uuid=thread)
         try:
-            # Main's office command cannot join another act's transaction (command_intake), so no transaction is
-            # opened here. Where an office is involved its step goes first and alone, and the election's act
-            # follows in its own transaction; a second press goes on from the office's step (direction 173).
+            # Office intake stays top level. Its business transaction includes the election act.
             done = (_nominate(request, scope, key, election, _still_open(scope, election)) if action == "nominate"
                     else _vote(request, scope, key, token) if action == "vote"
                     else _second(scope, key, election, token) if action == "second"
@@ -1059,9 +1079,6 @@ def nomination(request, org, circle, thread, action):
             return forms._unavailable(request, org, refused_submission=True)
         messages.error(request, str(refused) if isinstance(refused, (cq.CQRefused, CannotPropose)) else forms.REASONS.get(
             refused.code, (409, NOT_RECORDED))[1])
-    except HalfRecorded:
-        log.warning("An election act did not follow its office step.")
-        messages.error(request, HALF_RECORDED)
     except Exception as error:  # The office services refuse by their own classes. Say so plainly and name none.
         # A fault in our own code is logged with its traceback. A refusal by another service is named by its kind.
         ours = isinstance(error, (AssertionError, AttributeError, ImportError, LookupError, NameError, TypeError))
