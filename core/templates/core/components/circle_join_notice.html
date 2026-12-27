@@ -2,6 +2,6 @@
   <p>{{ parts.0 }} {{ parts.1 }}</p>
   <p>{{ parts.2 }}</p>
   <p>{{ parts.3 }}</p>
-  <p>{{ parts.4 }}</p>
+  <p>{% load support_ui %}{{ parts.4|ask_support }}</p>
 </div>
 {% if retained %}<div class="card"><h2 class="record-heading">Your message</h2><p class="description-text">{{ retained }}</p></div>{% endif %}

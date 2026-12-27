@@ -3,7 +3,6 @@
 from uuid import UUID, uuid4
 
 from django import forms
-from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.db import DatabaseError, InterfaceError, transaction
@@ -108,11 +107,12 @@ def _binding(request, org, circle):
 
 
 def _help_line(isolated):
+    """Give back the last sentence of a refusal: ask INTEVIA Support where ``isolated`` is true, else contact a
+    Circle Coordinator."""
     help_line = _HELP
     if isolated:
-        address = (getattr(settings, "INTEVIA_SUPPORT_ADDRESS", "") or "").strip()
-        help_line = (f"If you need help, contact INTEVIA Support at {address}."
-                     if address else "If you need help, contact an Organisation Coordinator.")
+        # C1-759, direction 168: the email address has given way to the form. The page makes these words the link.
+        help_line = "If you need help, ask INTEVIA Support."
     return help_line
 
 

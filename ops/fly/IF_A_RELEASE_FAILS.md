@@ -1,0 +1,149 @@
+# If a release fails
+
+For Carmian Owen, Human Governor. Check the site and the evidence before choosing a return.
+
+**NOT TRIED** marks a step that nobody has done yet on Fly.
+
+## Three rules
+
+1. **Do not press Cancel once the site is closing.** GitHub then gives the run five minutes, and it may end before its record is kept. Without the record there is no way back.
+2. **Never press Re-run** on a release or a way back. The script refuses it.
+3. **Delete nothing on Fly,** unless a step below says so. The old database is evidence, and it is your second chance.
+
+## 1. Read the page
+
+1. On GitHub, open **Actions** and the failed or cancelled run. Check both addresses immediately if the site may have opened. Read **Write the evidence** when available. If it never appears, use step 2 and stop. **NOT TRIED**
+2. Read **The one next step**. Use the release run ID from `/actions/runs/<R>` in the URL, never the displayed workflow number. For a failed way back, use the original release ID and the same route. Wait for the release run to finish. Never start a second opening after a possible live deployment.
+
+| The page says | Go to |
+|---|---|
+| No closure request is recorded | Check both addresses, then send the page to the Vision Chamber |
+| Open both addresses now | Step 2 first, even if A or B appears later |
+| There is no site yet, or this was the first release | There is no older version. Part C |
+| Check the release app before part A | Inspect only. Use A only if the release app is empty |
+| Part A | Part A |
+| Check the release Machine first | Part C, step 3. Then part B |
+| Part B | Part B |
+| The script will refuse the way back | Leave the site closed. Part C. Send the page to the Vision Chamber |
+| Early copy only, or no usable record | Step 2, then send the page to the Vision Chamber |
+| Anything else | Do what it says, and nothing more |
+
+## 2. Look at both addresses
+
+Use the two addresses for the affected site. Record the time and what each shows.
+
+- Production uses `https://alpha.openintevia.app/` and `https://intevia-alpha-production.fly.dev/`.
+- Test uses `https://alpha.openintevia.dev/` and `https://intevia-alpha-test.fly.dev/`.
+- If either is unreachable or uncertain, stop and tell the Vision Chamber.
+- If a live deployment was requested, even if both are now closed, stop and check for later writes with the Vision Chamber.
+
+- **One lets people in:** tell the Vision Chamber at once. Do not go on.
+- **Both show the closed page:** do what the page says after the words "If both show the closed page". If it does not have those words, send it to the Vision Chamber, and do not go back.
+
+For parts A and B, open PowerShell 7 and sign in with `gh` and `fly` first. Put your own values in place of the angle brackets.
+
+## A. The older version, on the same database
+
+Only where the page sends you here. After migration input on a failed Production release, use B even if the command succeeded. A Production plan check alone is different. After migration input on Test, require a proved successful end. The script checks history before opening.
+For Test replace `stage=production` with `stage=test` in **both** commands before dispatch.
+Done on the test site on 22 December 2026, from a site that was open. From a site that a failed release left closed, and on Production: **NOT TRIED**.
+
+1. **Hold.** `gh workflow run way-back.yml --repo alchemyofacceptance/INTEVIA --ref fly-trial -f stage=production -f action=hold-code -f release_run='<R>'`
+   Approve it on GitHub when it asks. It must end green. Copy the hold run ID from its URL, `<H>`.
+2. **Open, within one hour of the hold.** Start no other way back between the two, and let nobody push to `fly-trial`: the script wants the same commit for both. If it expires before dispatch, hold again. Once opening has been requested, inspect the outcome first.
+   `gh workflow run way-back.yml --repo alchemyofacceptance/INTEVIA --ref fly-trial -f stage=production -f action=open-code -f release_run='<R>' -f hold_run='<H>'`
+   Approve it. It must end green, with the words `WAY BACK opened`.
+3. Sign in to the site and read a page that you know. Then go to part C.
+
+If either run fails, check both addresses and read its evidence. Do not retry an uncertain opening.
+
+## B. The older version, on its restored backup
+
+This is your rule for a release that failed after its change to the database began. What people did after the backup was made is not in it. Stop if anyone may have written since then. Never use an early copy.
+**The whole of part B: NOT TRIED.** It has run only against made-up answers.
+
+**B1. Copy three things from the page and the record.** Use the release ID `<R>`, full backup ID `<B>` and source cluster ID `<S>`.
+
+```powershell
+$dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+gh run download '<R>' --repo alchemyofacceptance/INTEVIA --name 'fly-production-<R>' --dir $dir
+if ($LASTEXITCODE -ne 0) { throw 'Release download failed.' }
+$rec = Get-Content (Join-Path $dir 'release.json') -Raw | ConvertFrom-Json
+if ($rec.run -ne '<R>' -or $rec.stage -ne 'production' -or $rec.live_requested) { throw 'Stop and check this release.' }
+"Started     $(([DateTimeOffset]$rec.backup.started_at).UtcDateTime.ToString('u'))"
+"Backup B    $($rec.backup.id)   $($rec.backup.type)   $(([DateTimeOffset]$rec.backup.finished_at).UtcDateTime.ToString('u'))   $($rec.backup.size_bytes) bytes"
+"Database S  $($rec.backup.cluster)"
+"Cleanup     $($rec.cleanup_verified)"
+```
+
+Stop if the backup differs from the page, or if the backup or the database is empty. The cleanup may be empty only where the page sent you to part C, step 3, first.
+
+**B2. See that the backup is still there.** `fly mpg backup list '<S>' --all`
+Find that exact completed full backup. Compare start with start and finish with finish in UTC where shown. Never take another. Stop on doubt or if it is unavailable. The date on the page is a reminder only.
+
+**Before restoring**, check the Production environment variable `WAY_BACK_ROW` with `gh variable get WAY_BACK_ROW --repo alchemyofacceptance/INTEVIA --env fly-production` in private. Require the approved table, key column, number, field and numeric value for a known row. Stop if missing or uncertain. Do not copy it to the page.
+
+**B3. Restore it, once.** `fly mpg restore '<S>' --backup-id '<B>'`
+Fly makes a new database beside the old one, and bills it. It leaves the old one as it is. **Record the new cluster ID `<N>` and its connection to this restore.** If uncertain, do not restore again. Look with `fly mpg list` and stop until the exact copy is identified.
+
+**B4. Wait until it is ready.** `fly mpg status '<N>'`
+Verify readiness and London (lhr). Confirm PostgreSQL 17 in Fly before approval. The script checks the server version before opening.
+
+**B5. Check the IDs.** Confirm `<N>` differs from `<S>` and came from `<B>`. The script checks history and a row. Those alone do not prove which backup made the copy.
+
+**B6. Approve the new database.** This is your approval, and nobody else gives it.
+`gh variable set MPG_CLUSTER_ID --repo alchemyofacceptance/INTEVIA --env fly-production --body '<N>'`
+
+**B7. Hold.** `gh workflow run way-back.yml --repo alchemyofacceptance/INTEVIA --ref fly-trial -f stage=production -f action=hold-data -f release_run='<R>'`
+Approve it. It must end green and name `production:<N>` and `<B>`. Copy the hold run ID from its URL, `<H>`.
+*The script then checks:* the record is this run's. The cleanup was proved, or the release Machine is gone now. The backup is the full one that this release took. No release Machine and no migration login is there. The site is closed.
+
+**B8. Open, within one hour of the hold.** Start no other way back between the two, and let nobody push to `fly-trial`. If it expires before dispatch, hold again (B7). Once opening has been requested, inspect the outcome first.
+`gh workflow run way-back.yml --repo alchemyofacceptance/INTEVIA --ref fly-trial -f stage=production -f action=open-data -f release_run='<R>' -f hold_run='<H>'`
+Approve it. It must end green, with the words `WAY BACK opened`.
+*The script then checks,* with the site still closed: the older version runs on `<N>`. Its list of migrations is the one from before the release, by number and by fingerprint. The known row is there exactly once. Only then does it open. It looks once more after that.
+
+**B9. Only after a green B8**, sign in and read a page that you know.
+
+**If B7 or B8 fails or is cancelled,** read its page, "Write the evidence". If it calls for a new hold on the same restored copy, resume at B7. Never repeat B3. If it says that the site may be open, look at both addresses, and never start that opening again. If the reason is the website's password on `<N>`, stop and send the page to the Vision Chamber. Nobody has seen whether a restored database keeps it.
+
+**B10. Before the next release,** confirm with the Vision Chamber that the approved cluster ID has changed from `<S>` to `<N>` in `fly.production.toml`, and wherever the off-site backup names it. Do not release until the configuration and the first off-site backup of the new cluster are verified.
+
+## C. The evidence, and the cause
+
+When directed here before A or B, use step 3 first. Do not assume cleanup or closure from an early copy. If a login was attempted and is not confirmed absent, contact the Vision Chamber immediately for authorised cleanup.
+
+1. Keep the available artifacts in staging. For a release look for `evidence-<R>` and `fly-production-<R>` or `fly-test-<R>`. For a failed way back use its own run ID with `evidence-` and `way-back-failed-`. A separate early copy is for diagnosis only.
+2. Send the page to the Vision Chamber. Keep raw log lines on Fly, including lines with familiar headings.
+3. **If the Machine may remain**, inspect it. **NOT TRIED**. Use the Machine ID from the record and the stage's release app, `intevia-alpha-release-production` or `intevia-alpha-release-test`, for `<App>`.
+
+   `fly machine list --app '<App>'`
+
+   `fly machine status '<Machine>' --app '<App>'`
+
+   `fly logs --app '<App>' --machine '<Machine>' --no-tail`
+
+   Record only the exit code, memory flag and time. If no Machine is listed, check again. After two empty lists, skip removal. If an ID is unavailable and a Machine is listed, stop and tell the Vision Chamber. If present, require the exact ID, app, name `migration-<R>`, stopped state and confirmed login removal. Stop on any uncertainty or other Machine. Only on explicit direction from the full Production page to do C3 before B, remove that stopped Machine without force. If the command fails, stop.
+
+   `fly machine destroy '<Machine>' --app '<App>'`
+
+   Verify the app is empty before B. Otherwise leave the Machine alone and tell the Vision Chamber.
+4. Keep the old database until the return and its backups are verified and the Human Governor decides.
+
+An observed exit is diagnostic only. It does not prove an on-time success.
+
+| Exit code | What it means |
+|---|---|
+| 0 | The process reported success |
+| 41 | The check before the migration failed |
+| 42 | The check before the migration ran over its time |
+| 43 | The migration command failed |
+| 44 | The migration ran over its time |
+| 45 | A child process on the release Machine ended on a signal |
+| 46 | An operating system error interrupted the command or its launch |
+| 47 | The release was approved as one without a migration. Its plan could not be read, or it holds one |
+| 48 | Reading the migration plan ran over its time |
+| 1 | The exit alone does not show how far it got |
+| Any other | Not one of ours. Send it to the Vision Chamber |
+
+The mend goes forward: a new version, through the test site, like any other release.

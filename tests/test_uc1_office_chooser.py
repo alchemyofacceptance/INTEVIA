@@ -115,8 +115,8 @@ class OfficeChooserTests(TransactionTestCase):
                            [self.chooser.pk])
             self.assertTrue(cursor.fetchone()[0], "The database must witness the actual severance before the final read.")
         severed, page = self.read(self.member)
-        self.assertEqual(chosen_fields(page), [], "A severed chooser must leave neither a name nor a placeholder.")
-        self.assertNotIn("switched_by_name", severed.context["setting"], "Severance must remove the name from the settings read.")
+        self.assertEqual(chosen_fields(page), [("Chosen by", "Former member")],
+                         "A removed chooser reads Former member, as everywhere else (direction 180).")
         self.assertNotContains(severed, old_name, msg_prefix="The previous chooser name must not survive elsewhere on the page.")
         self.assertNotContains(severed, str(self.chooser.identity_id), msg_prefix="A severed chooser must have no identifier fallback.")
         self.assertIn("Off · Organisation choice", care_state_text(severed.content.decode()), "Severance must preserve the recorded setting.")

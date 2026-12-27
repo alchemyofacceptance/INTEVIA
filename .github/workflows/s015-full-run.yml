@@ -1,0 +1,465 @@
+# The full run (landing B, the Human Governor's rulings ZQ and ZR of 25 Dec 2026).
+#
+# Every release runs the smaller landing set through s015-verification.yml. This workflow stands outside that road.
+# It runs the WHOLE suite - the landing set and the archived set of verification/ci_scope.json together - on the
+# full run's own map, as many paths as its prices ask for. It gives the timings from which both sets are placed.
+#
+# HOW IT IS STARTED. By hand only (workflow_dispatch), on main, with one main commit typed in. The start job
+# refuses anything else: another event, another ref, a value that is not a 40-character commit, or a commit that is
+# not on main's own first-parent history. Every job then checks out exactly that commit and takes all its code from
+# it. Nothing here runs on a pull request or on a push, and nothing here can move main.
+#
+# WHAT ITS CHECK MEANS. The check is called "full run", in the workflow "S015 full run". It is NOT the release
+# check "s015" of "S015 verification", and neither can stand for the other: the landing scripts accept only a
+# pull request's or a main push's run of the release workflow, and FULL_RUN_RECORD.json names this workflow, the
+# event, the commit and the full count of tests. A green full run is evidence for that commit. It is not review,
+# landing, or Human acceptance.
+#
+# LANES. GitHub Free runs 20 jobs at once across the account; further jobs wait. This run takes at most
+# `lanes` of them at a time (default 14), so that a release's run that starts meanwhile finds free machines.
+# GitHub documents no order among waiting jobs. If a release's run must not wait at all, cancel the full run and
+# start it again later: it is never a gate on a release, and it restarts from nothing.
+#
+# WHERE THE VERDICT STANDS. GitHub orders the sections of the run's front page by when each job ends, so the full
+# run's page is the last of them. The join step therefore also prints one annotation, with the verdict and what to do.
+#
+# WHICH COMMIT. GitHub ties a run started by hand to main's newest commit, not to the typed one. The record holds both
+# ("commit" was tested, "github_commit" is GitHub's), and the page's first lines say so when they differ. Whatever asks
+# later for a green full run must read the record, never the check on a commit.
+#
+# RUNNING IT AGAIN. Use "Re-run all jobs". Every record carries the attempt, so a re-run of only the failed paths
+# cannot be joined with the paths of an earlier attempt: it ends INCOMPLETE, never green.
+#
+# The steps that run the route on one path are copied line for line from the s015-part job of
+# s015-verification.yml (tools note in landing B's return); only the commit they bind to differs.
+name: S015 full run
+run-name: "full run of main ${{ inputs.main_commit }} (one at a time: a second one waits)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      main_commit:
+        description: "The main commit to test: all 40 characters, and on main. One full run at a time: a second start waits."
+        required: true
+        type: string
+      last_green:
+        description: "Optional: the commit of the last green full run, so the page lists what came after it."
+        required: false
+        default: ""
+        type: string
+      lanes:
+        description: "How many paths run at once (1 to 20). GitHub Free runs 20 jobs at once in all."
+        required: false
+        default: "14"
+        type: string
+
+permissions:
+  contents: read
+
+# One full run at a time. A second start waits until the first has ended, and never stops it. GitHub keeps one start
+# waiting: a third takes the place of the second, which is then shown as cancelled. GitHub's own words about a start that
+# waits or is cancelled carry the group's name, so the name says why. No other workflow uses this group.
+concurrency:
+  group: S015 full run, one at a time
+  cancel-in-progress: false
+
+jobs:
+  start:
+    name: full run start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.start.outputs.commit }}
+      tree: ${{ steps.start.outputs.tree }}
+      total: ${{ steps.start.outputs.total }}
+      parts: ${{ steps.start.outputs.parts }}
+      lanes: ${{ steps.start.outputs.lanes }}
+      last_green: ${{ steps.start.outputs.last_green }}
+      between: ${{ steps.start.outputs.between }}
+    steps:
+      - name: Check out main with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Refuse any start but one typed commit of main, then read that commit's map
+        id: start
+        env:
+          TYPED_COMMIT: ${{ inputs.main_commit }}
+          TYPED_LAST_GREEN: ${{ inputs.last_green }}
+          TYPED_LANES: ${{ inputs.lanes }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          refuse() { echo "Full run refusal: $1" | tee -a "$GITHUB_STEP_SUMMARY" >&2; exit 1; }
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || refuse "A full run is started by hand only."
+          [[ "$GITHUB_REF" == refs/heads/main ]] || refuse "A full run is started on main."
+          [[ "$TYPED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || refuse "Type the whole main commit: 40 lowercase hexadecimal characters."
+          history="$(git rev-list --first-parent refs/remotes/origin/main)"
+          grep -qxF "$TYPED_COMMIT" <<< "$history" || refuse "That commit is not on main's own history."
+          git checkout --quiet --detach "$TYPED_COMMIT"
+          [[ -f verification/ci_full_run.py ]] || refuse "That commit is older than the full run. Choose a commit at or after landing B."
+          python -I -B -S verification/ci_full_run.py start "$TYPED_COMMIT" "$TYPED_LAST_GREEN" "$TYPED_LANES"
+
+  full-run-part:
+    name: full run path ${{ matrix.part }}
+    needs: start
+    runs-on: ubuntu-24.04
+    # A hung path stops at 60 minutes, as a release's part does.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.start.outputs.lanes) }}
+      matrix:
+        part: ${{ fromJSON(needs.start.outputs.parts) }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: intevia
+          POSTGRES_PASSWORD: intevia-ci-disposable
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U intevia -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      INTEVIA_POSTGRES_HOST: 127.0.0.1
+      INTEVIA_POSTGRES_PORT: "5432"
+      INTEVIA_POSTGRES_USER: intevia
+      # A throwaway password for the job's own service container; it protects nothing outside this job.
+      INTEVIA_POSTGRES_PASSWORD: intevia-ci-disposable
+      INTEVIA_POSTGRES_DB: postgres
+      # The one sha this job binds to, everywhere: the typed main commit that the start job accepted.
+      CANDIDATE_SHA: ${{ needs.start.outputs.commit }}
+      BASE_SHA: ""
+      # The full set on the full run's own map. The release workflow never sets INTEVIA_S015_SET.
+      INTEVIA_S015_SET: full
+      INTEVIA_S015_PART: ${{ matrix.part }}/${{ needs.start.outputs.total }}
+    steps:
+      - name: Check out the candidate commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.start.outputs.commit }}
+          fetch-depth: 1
+
+      - name: Record the identity this run binds to, and prove the checkout matches it
+        run: |
+          set -euo pipefail
+          checked_out="$(git rev-parse HEAD)"
+          echo "candidate (bound): $CANDIDATE_SHA"
+          echo "checked out:       $checked_out"
+          echo "pr base:           ${BASE_SHA:-<none: not a pull_request>}"
+          echo "event:             $GITHUB_EVENT_NAME"
+          echo "github.sha:        $GITHUB_SHA"
+          if [ "$checked_out" != "$CANDIDATE_SHA" ]; then
+            echo "STOP: the checkout is not the candidate this run claims to bind to."
+            exit 1
+          fi
+          {
+            echo "### S015 verification - identity"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| candidate commit | \`$CANDIDATE_SHA\` |"
+            echo "| pr base commit | \`${BASE_SHA:-n/a}\` |"
+            echo "| event | \`$GITHUB_EVENT_NAME\` |"
+            echo "| github.sha | \`$GITHUB_SHA\` |"
+            echo ""
+            echo "The base sha is recorded for re-checking before any landing decision. It is not itself tested."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the verification requirements (Django and psycopg pinned; service image tag postgres:17)
+        run: "python -m pip install --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: -r requirements-verification.txt"
+
+      - name: Require PowerShell 7 before bootstrapping
+        shell: bash
+        run: |
+          set -euo pipefail
+          R="$RUNNER_TEMP/s015-verification"; mkdir -p "$R"
+          fail_prerequisite() { printf '%s\n' "$1" > "$R/ENVIRONMENT_PREREQUISITES.json"; echo "$2" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          pwsh_path="$(command -v pwsh || true)"
+          [ -n "$pwsh_path" ] || fail_prerequisite '{"pwsh":{"status":"UNMET","path":null,"version":null}}' "ENVIRONMENT PREREQUISITE UNMET: pwsh (PowerShell 7) was not found; no database step was run."
+          if ! version="$(pwsh -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()')"; then fail_prerequisite "{\"pwsh\":{\"status\":\"UNMET\",\"path\":\"$pwsh_path\",\"version\":null}}" "ENVIRONMENT PREREQUISITE UNMET: pwsh version could not be determined; no database step was run."; fi
+          major="${version%%.*}"
+          if ! [[ "$major" =~ ^[0-9]+$ ]] || (( major < 7 )); then fail_prerequisite "{\"pwsh\":{\"status\":\"UNMET\",\"path\":\"$pwsh_path\",\"version\":\"$version\"}}" "ENVIRONMENT PREREQUISITE UNMET: pwsh (PowerShell 7) required; found $version; no database step was run."; fi
+          printf '{"pwsh":{"status":"PASS","path":"%s","version":"%s"}}\n' "$pwsh_path" "$version" > "$R/ENVIRONMENT_PREREQUISITES.json"
+          echo "PowerShell 7 prerequisite: $pwsh_path ($version)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Require Node.js for independent canonicalization witnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          R="$RUNNER_TEMP/s015-verification"; mkdir -p "$R"
+          fail_node_prerequisite() {
+            printf '%s\n' "$1" > "$R/NODE_PREREQUISITE.json"
+            echo "$2" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          node_path="$(command -v node || true)"
+          [ -n "$node_path" ] || fail_node_prerequisite '{"node":{"status":"UNMET","path":null,"version":null}}' "ENVIRONMENT PREREQUISITE UNMET: node (Node.js) was not found; no database step was run."
+          [[ "$node_path" == /* && -x "$node_path" ]] || fail_node_prerequisite '{"node":{"status":"UNMET","path":null,"version":null}}' "ENVIRONMENT PREREQUISITE UNMET: node did not resolve to an absolute executable path; no database step was run."
+          if ! node_version="$("$node_path" --version)"; then
+            fail_node_prerequisite "{\"node\":{\"status\":\"UNMET\",\"path\":\"$node_path\",\"version\":null}}" "ENVIRONMENT PREREQUISITE UNMET: node could not report its version; no database step was run."
+          fi
+          printf '{"node":{"status":"PASS","path":"%s","version":"%s"}}\n' "$node_path" "$node_version" > "$R/NODE_PREREQUISITE.json"
+          printf 'S011A_NODE_EXECUTABLE=%s\n' "$node_path" >> "$GITHUB_ENV"
+          echo "Node.js prerequisite: $node_path ($node_version)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Probe the derived dependency layout under -I -S
+        run: |
+          python -I -S - <<'PY'
+          import os
+          import sys
+
+          sys.path.insert(0, os.getcwd())
+          from verification.bootstrap import resolve_dependency_environment
+
+          env = resolve_dependency_environment()
+          purelib = env['site_packages']
+          print('dependency_root=', env['dependency_root'])
+          print('purelib=', purelib)
+          print('purelib_exists=', os.path.isdir(purelib))
+          sys.path.insert(0, purelib)
+          try:
+              import django  # noqa: F401
+              django_importable = True
+          except Exception:
+              django_importable = False
+          print('django_importable=', django_importable)
+          PY
+
+      - name: Extract the committed bootstrap from the candidate commit's object store
+        id: bootstrap
+        run: |
+          set -euo pipefail
+          R="$RUNNER_TEMP/s015-verification"
+          mkdir -p "$R"
+          blob="$(git rev-parse "$CANDIDATE_SHA:verification/bootstrap.py")"
+          git cat-file blob "$blob" > "$R/bootstrap.py"
+          extracted="$(git hash-object -- "$R/bootstrap.py")"
+          echo "declared blob : $blob"
+          echo "extracted blob: $extracted"
+          if [ "$extracted" != "$blob" ]; then
+            echo "STOP: the extracted bootstrap hashes to $extracted, expected $blob. The route was not run."
+            exit 1
+          fi
+          echo "blob=$blob"      >> "$GITHUB_OUTPUT"
+          echo "run_root=$R"     >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse "$CANDIDATE_SHA^{tree}")" >> "$GITHUB_OUTPUT"
+
+      - name: Run the S015 verification route through the committed bootstrap
+        id: route
+        run: |
+          set +e
+          cd "${{ steps.bootstrap.outputs.run_root }}"
+          python -I -S bootstrap.py \
+            --checkout "$GITHUB_WORKSPACE" \
+            --commit "$CANDIDATE_SHA" \
+            --expected-tree "${{ steps.bootstrap.outputs.tree }}" \
+            --run-root "${{ steps.bootstrap.outputs.run_root }}" \
+            --evidence-dir "${{ steps.bootstrap.outputs.run_root }}/evidence" \
+            --run-id "gh${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}p${{ matrix.part }}"
+          status=$?
+          echo "route exit status: $status"
+          echo "exit_status=$status" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Publish the summary
+        if: always()
+        run: |
+          S="${{ steps.bootstrap.outputs.run_root }}/evidence/SUMMARY.md"
+          if [ -f "$S" ]; then
+            cat "$S" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "No evidence summary was written: the route did not reach the point of writing one. Treat this run as INCOMPLETE." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Apply the qualification decision - sections 1-3 of the consumer requirement
+        id: decision
+        if: always()
+        run: |
+          set +e
+          R="${{ steps.bootstrap.outputs.run_root }}"
+          if [ -z "$R" ] || [ ! -d "$R" ]; then
+            echo "INCOMPLETE: there is no run root to decide over; the run did not reach the route."
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "### S015 qualification decision" >> "$GITHUB_STEP_SUMMARY"
+            echo "- INCOMPLETE: there is no run root to decide over." >> "$GITHUB_STEP_SUMMARY"
+            echo "gate=99" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Missing, null or malformed evidence is a NAMED refusal and a non-qualifying outcome; it is never
+          # an unhandled error and never green. The decision record is written INTO the run root, before the
+          # run root is uploaded, so the gate's own output is retained evidence rather than console output.
+          python .github/s015_gate.py "$R" "$R/QUALIFICATION_DECISION.json"
+          gate=$?
+          echo "gate=$gate" >> "$GITHUB_OUTPUT"
+
+          if [ ! -f "$R/QUALIFICATION_DECISION.json" ]; then
+            echo "INCOMPLETE: the qualification decision produced no record. Not green."
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "### S015 qualification decision" >> "$GITHUB_STEP_SUMMARY"
+            echo "- INCOMPLETE: the qualification decision produced no record." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo ""
+            echo "### S015 qualification decision"
+            python - "$R/QUALIFICATION_DECISION.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print("- qualifying: **%s**" % d["qualifying"])
+          for r in d["reasons"]:
+              print("- refused: %s" % r)
+          PY
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - name: Write this path's small record (what it selected, what failed, what each test weighed)
+        id: record
+        if: always()
+        env:
+          PART_ROOT: ${{ steps.bootstrap.outputs.run_root }}
+          ROUTE_EXIT: ${{ steps.route.outputs.exit_status || 'none' }}
+          GATE: ${{ steps.decision.outputs.gate || 'none' }}
+        run: |
+          [ -n "$PART_ROOT" ] && [ -d "$PART_ROOT" ] || { echo "INCOMPLETE: no run root; this path leaves no record."; exit 0; }
+          python -I -B -S verification/ci_full_run.py part "$PART_ROOT" "$CANDIDATE_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${{ matrix.part }}" "${{ needs.start.outputs.total }}" "$ROUTE_EXIT" "$GATE"
+
+      - name: Upload this path's small record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-run-part-${{ github.run_id }}-${{ github.run_attempt }}-path${{ matrix.part }}
+          path: ${{ steps.bootstrap.outputs.run_root }}/FULL_RUN_PART.json
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Retain the whole run root for two weeks
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-run-evidence-${{ needs.start.outputs.commit }}-${{ github.run_attempt }}-path${{ matrix.part }}
+          path: |
+            ${{ steps.bootstrap.outputs.run_root }}
+            !${{ steps.bootstrap.outputs.run_root }}/pycache/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Fail the check unless the route passed AND the decision holds
+        if: always()
+        run: |
+          set +e
+          status="${{ steps.route.outputs.exit_status }}"
+          gate="${{ steps.decision.outputs.gate }}"
+          echo "route exit status: $status"
+          echo "gate exit status : $gate"
+
+          # 1. the exit mapping, unchanged in meaning
+          case "$status" in
+            0) echo "route exit 0: every step passed and cleanup was clean." ;;
+            1) echo "FAIL: at least one step failed. See the summary and evidence."; exit 1 ;;
+            2) echo "INCOMPLETE: at least one step could not be completed. See the summary and evidence."; exit 1 ;;
+            3) echo "CLEANUP NOT CLEAN: see the summary and evidence."; exit 1 ;;
+            *) echo "INCOMPLETE: the route did not report an exit status ($status)."; exit 1 ;;
+          esac
+
+          # 2. the conjunction. Exit 0 alone is not a green check.
+          if [ "$gate" != "0" ]; then
+            echo "NOT QUALIFYING: the route exited 0 but the qualification decision did not hold (gate $gate)."
+            exit 1
+          fi
+          echo "PASS: the route exited 0 and the qualification decision holds."
+
+  full-run:
+    name: full run
+    needs: [start, full-run-part]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Refuse when the start was refused
+        run: |
+          [ "${{ needs.start.result }}" = success ] && exit 0
+          echo "The start was refused or cancelled, so nothing was tested. The job \"full run start\" says why. Start it again." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Full run NOT STARTED::The start was refused or cancelled, so nothing was tested. The job 'full run start' says why. Start it again."
+          exit 1
+
+      - name: Check out the tested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.start.outputs.commit }}
+          fetch-depth: 1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Download every path's small record
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: full-run-part-${{ github.run_id }}-${{ github.run_attempt }}-path*
+          path: ${{ runner.temp }}/paths
+
+      - name: Join the paths into one verdict, one page and one file of timings
+        id: join
+        if: always() && needs.start.result == 'success'
+        env:
+          COMMIT: ${{ needs.start.outputs.commit }}
+          LAST_GREEN: ${{ needs.start.outputs.last_green }}
+          BETWEEN: ${{ needs.start.outputs.between }}
+          PATHS: ${{ needs.full-run-part.result }}
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/paths" "$RUNNER_TEMP/full-run"
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "STOP: the checkout is not the tested commit."; exit 1; }
+          python -I -B -S verification/ci_full_run.py record "$RUNNER_TEMP/paths" "$COMMIT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$RUNNER_TEMP/full-run" "$LAST_GREEN" "$BETWEEN" "$PATHS" "$GITHUB_SHA"
+          verdict=$?
+          # Without a page there is no verdict, whatever the exit status says.
+          if [ -f "$RUNNER_TEMP/full-run/FULL_RUN.md" ]; then cat "$RUNNER_TEMP/full-run/FULL_RUN.md" >> "$GITHUB_STEP_SUMMARY"; else verdict=2; fi
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Keep the record, the page and the timings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-run-record-${{ needs.start.outputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/full-run
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Green only when every path passed and the record says GREEN
+        if: always()
+        env:
+          COMMIT: ${{ needs.start.outputs.commit }}
+          PATHS: ${{ needs.full-run-part.result }}
+          START: ${{ needs.start.result }}
+          VERDICT: ${{ steps.join.outputs.verdict }}
+        run: |
+          echo "paths=$PATHS verdict=$VERDICT"
+          if [ "$START" = success ] && [[ "$VERDICT" != [01] ]]; then
+            echo "Full run: no verdict could be made. Nothing is proved. Press Re-run all jobs, not Re-run failed jobs." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Full run INCOMPLETE::No verdict could be made. Nothing is proved. Press Re-run all jobs, not Re-run failed jobs."
+          fi
+          [ "$PATHS" = success ] && [ "$VERDICT" = 0 ] || { echo "The full run is not green."; exit 1; }
+          echo "Full run GREEN for main commit $COMMIT."

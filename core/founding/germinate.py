@@ -48,7 +48,7 @@ SAVED = "We couldn't finish that step. Your choice of how to start is saved. Go 
 SAVED_UNREAD = ("We couldn't finish that step, and we could not confirm what was saved. "
                 "Go back to see what is saved.")
 STRANDED = ("{name}'s saved answers and its recorded choice about a Board do not agree, so step 2 cannot be "
-            "finished from this page. Nothing more has been recorded. Write to {support} for help.")
+            "finished from this page. Nothing more has been recorded. Ask INTEVIA Support for help.")
 
 
 class OppositeChoice(Exception):

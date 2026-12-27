@@ -2,7 +2,9 @@
 import re
 from datetime import timedelta
 from types import SimpleNamespace
+from unittest import mock
 
+from django.db import connection
 from django.test import TransactionTestCase
 from django.urls import reverse
 
@@ -74,3 +76,16 @@ class OldPageTests(TransactionTestCase):
         self.assertEqual(client.post(url, fields(answer)).status_code, 303)
         new.refresh_from_db()
         self.assertIsNotNone(new.confirmed_at)
+
+    def test_a_holder_whose_data_was_removed_reads_former_member_and_never_nothing(self):
+        """Finding 304. Their name was blanked by the removal, and the page asked to "Record that  holds this office"."""
+        self.enter(self.first)
+        with connection.cursor() as cursor:  # As the press cuts a name (core/removal_press.py, step 8).
+            cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [self.first.pk])
+        models.Identity.objects.filter(pk=self.first.pk).update(display_name="")
+        client = signed_in(self.founder)
+        page = client.get(self.url)
+        self.assertContains(page, "Record that Former member holds this office")
+        with mock.patch.object(office_holders, "recognise", side_effect=office_holders.EntryChanged()):
+            changed = client.post(self.url, fields(page) | {"do": "record"})
+        self.assertContains(changed, "Record that Former member holds this office", status_code=409)

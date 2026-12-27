@@ -169,7 +169,7 @@ class AccountFormRefusalTests(SimpleTestCase):
                 self.assertContains(reply, "Its security check did not pass.", status_code=403)
                 self.assertContains(reply, 'role="alert"', status_code=403)
                 self.assertNotContains(reply, "typed", status_code=403)
-                self.assertContains(reply, 'class="button secondary" href="%s"' % (
+                self.assertContains(reply, 'class="button primary" href="%s"' % (
                     reverse(ways_back[name]) if name in ways_back else address), status_code=403)
                 self.assertIn("no-store", reply["Cache-Control"])
                 self.assertEqual(reply["Referrer-Policy"], "same-origin")

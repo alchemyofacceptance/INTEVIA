@@ -20,6 +20,22 @@ def say_the_rest(lo, person, but=()):
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class OnlyWhatAPersonSaid(TransactionTestCase):
+    def test_the_preview_shows_the_rule_that_the_switch_then_uses(self):
+        """Finding 127. A member reads the checked quorum and its clause before voting is switched on, and the same after."""
+        lo, scope, people, board = fixture.board_with_a_confirmed_constitution()
+        clause = models.ConstitutionClause.objects.get(reading__living_organism=lo, number="15")
+        voting_rules.say(lo, people[0], "BOARD", "take_part", {"quorum_form": "ABSOLUTE", "quorum_value": 5}, clause)
+        say_the_rest(lo, people[0], but=[("BOARD", "take_part")])
+
+        def line():
+            page = signed_in(people[1]).get(reverse("voting_rules", args=[lo.organism_id]))
+            shown = page.context["bodies"][0]["lines"][0]
+            return shown["words"], shown["clause"]
+        before = line()
+        fixture.switch_voting_on(signed_in(people[0]), lo)
+        self.assertEqual(voting_rules.main_counts_by(cq.settings(**scope)["settings"], "BOARD", board.circle_uuid)["quorum_value"], 5)
+        self.assertEqual((before, line()), (("At least 5 people", "15"),) * 2)
+
     def test_no_ballot_is_counted_by_a_rule_that_no_person_said_is_right(self):
         """INTEVIA reads "four trustees" in clause 15. Until a person says a rule is right, voting cannot be
         switched on and main is sent nothing. Then main holds what the person said, which is not what was read."""

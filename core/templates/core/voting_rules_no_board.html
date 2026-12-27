@@ -1,0 +1,3 @@
+{# A clause that is a Board's rule, in an organisation that has no Board: shown, and counted by nowhere (finding 80). #}
+{% for line in lines %}{% include 'core/components/notice.html' with kind='warning' title="This rule is for a Board" message=line effect=why only %}
+{% endfor %}

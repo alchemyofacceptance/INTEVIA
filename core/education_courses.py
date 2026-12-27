@@ -662,8 +662,11 @@ def visibility(p):
 
 
 def contact(p):
+    """Draw a card for each name held by an Organisation Coordinator of this organisation now. Two of them with
+    the same name get one card. With none there is no card."""
     from src.intevia.services import discussion
-    rows = discussion._rows("""SELECT DISTINCT i.display_name FROM public.core_identity i
+    from src.intevia.services.person_names import shown_name_sql
+    rows = discussion._rows("SELECT DISTINCT " + shown_name_sql("i.id") + """ AS display_name FROM public.core_identity i
         JOIN public.core_organismmembership m ON m.identity_id=i.id
         WHERE m.living_organism_id=%s AND public.circle_lo_office(m.living_organism_id,i.id,
         public.intevia_clock_statement(),public.intevia_clock_statement()) IS NOT NULL""", [p.lo.pk])

@@ -28,7 +28,7 @@ def assert_security_refusal(test, response, effect):
     test.assertEqual([h["text"] for h in page.select("h1")], ["The form could not be submitted."],
                      "The refusal must be INTEVIA's own page, not the generic security error.")
     alert, = page.select("div", role="alert")
-    button, = page.select("a", within=alert, classes=("button", "secondary"))
+    button, = page.select("a", within=alert, classes=("button", "primary"))
     test.assertEqual(button["attrs"]["href"], reverse("f0-organisation"),
                      "A failed security check must not derive a private read from the submitted address.")
     lines = [p["text"].strip() for p in page.select("p", within=alert)]

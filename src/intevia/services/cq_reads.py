@@ -8,7 +8,7 @@ from django.db import connections, transaction
 from src.intevia.services import discussion as disc
 from src.intevia.services.decision_words import vote_reason
 from src.intevia.services.law_records import _records
-from src.intevia.services.person_names import shown_name_sql
+from src.intevia.services.person_names import seat_vote_words_sql, vote_name_sql
 
 RESULT_LABELS = {
     "QUALIFIED": "Carried.",
@@ -185,7 +185,7 @@ def _result(board, thread, post):
 # The opened result's own detail (HG capture Z of 24 Nov 2026, Q1 to Q4). The wording is the one
 # version the ballot fixed: never the Topic's title, another version or a reply. no_attached_act
 # is the record's own test, as office_record._decision_result reads it.
-_RESULT_DETAIL = """SELECT a.recorded_at,v.version_number AS wording_version_number,body.markdown AS wording,
+_RESULT_DETAIL = """SELECT a.recorded_at,v.version_number AS wording_version_number,__WORDING__ AS wording,
  a.facts->'independent_payment' AS payment_receipt,
  ballot.facts->'independent_payment' AS voted_payment,
  EXISTS (SELECT FROM public.c500_independent_words i
@@ -254,7 +254,8 @@ _RESULT_DETAIL = """SELECT a.recorded_at,v.version_number AS wording_version_num
         AND v.version_number::text=init.request#>>'{attachment,spec,version}'
         AND public.l_visible_window(b,public.intevia_clock_statement(),public.intevia_clock_statement())
  ) adopted ON true
- WHERE a.operation IN ('SETTLE','CLOSE','NO_BALLOT') AND a.board_uuid=%s AND a.thread_uuid=%s AND a.act_uuid=%s"""
+ WHERE a.operation IN ('SETTLE','CLOSE','NO_BALLOT') AND a.board_uuid=%s AND a.thread_uuid=%s AND a.act_uuid=%s""".replace(
+     "__WORDING__", seat_vote_words_sql("a.thread_uuid", "body.markdown"))
 
 
 # The closed vote's tally (HG captures AF and AK4 of 24 Nov 2026). The counts are the result's own.
@@ -265,7 +266,7 @@ _RESULT_DETAIL = """SELECT a.recorded_at,v.version_number AS wording_version_num
 # Whether the vote allowed Abstain is the ballot's own rule.
 _TALLY = """SELECT coalesce((ballot.facts->'rules'->>'abstention')::boolean,false) AS abstain_allowed,
  CASE WHEN %s THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('answer',g.entry->>'answer','name',
-        """ + shown_name_sql("i.id") + """) ORDER BY i.id),'[]'::jsonb)
+        """ + vote_name_sql("i.id", "a.organism_id", "a.board_uuid") + """) ORDER BY i.id),'[]'::jsonb)
    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.facts->'participation_record')='array' THEN a.facts->'participation_record' ELSE '[]'::jsonb END) p(entry)
    JOIN public.core_identity i ON i.identity_id=(p.entry->>'identity')::uuid
    LEFT JOIN jsonb_array_elements(CASE WHEN jsonb_typeof(a.facts->'group_gaze')='array' THEN a.facts->'group_gaze' ELSE '[]'::jsonb END) g(entry) ON g.entry->>'identity'=p.entry->>'identity') END AS people
@@ -663,10 +664,11 @@ def vote_status(
     if status["reporting_rule"]["value"] == "NAMED":
         status["participation"] = disc._rows(
             # The name as it is shown now, by the same reader closed votes use: never the stored copy.
-            """SELECT e.identity_uuid AS identity,""" + shown_name_sql("e.person") + """ AS name,
+            """SELECT e.identity_uuid AS identity,""" + vote_name_sql("e.person", "b.organism_id", "b.board_uuid") + """ AS name,
             e.choice IS NOT NULL AS answered FROM public.cq_ballot_entries(%s,%s) e
+            JOIN public.core_discboard b ON b.board_uuid=%s
             ORDER BY e.person""",
-            [status["ballot"], min(read_at, status["deadline"])],
+            [status["ballot"], min(read_at, status["deadline"]), board["board_uuid"]],
         )
     return status
 

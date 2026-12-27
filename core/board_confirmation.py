@@ -12,6 +12,7 @@ from django.views.decorators.http import require_http_methods
 
 from core import discussion_forms as forms
 from src.intevia.services import cq, discussion, discussion_posts, first_laws, library_policy, member_navigation
+from src.intevia.services import person_names
 
 log = logging.getLogger(__name__)
 BUTTON = "Ask the Board to confirm"
@@ -30,11 +31,14 @@ def _day(stamp):
 
 
 def documents(org):
+    """Give back a list of rows for the organisation with this public id, oldest entry first. The list is empty
+    where there is none. Each row holds the first version's words, who entered it, its later versions and
+    whether the Board is active."""
     # Every law in this organisation whose first version was entered as agreed before INTEVIA: recorded as the
     # organisation's own document, or as a Policy with the date it was agreed.
     return discussion._rows("""
         SELECT r.id, r.resource_id AS reference, b.binding_uuid AS binding, v.id AS version, v.content,
-               e.recorded_at AS entered_at, i.display_name AS entered_by, m.origin, m.agreed_by, m.agreed_on,
+               e.recorded_at AS entered_at, __ENTERED_BY__ AS entered_by, m.origin, m.agreed_by, m.agreed_on,
                (SELECT array_agg(x.binding_uuid::text) FROM public.core_organismlawbinding x
                  WHERE x.resource_id=r.id) AS bindings,
                (SELECT jsonb_agg(jsonb_build_object('binding', x.binding_uuid, 'version', x.version_id,
@@ -63,7 +67,7 @@ def documents(org):
           JOIN public.core_identity i ON i.id=m.actor_id
           LEFT JOIN public.core_lawparticulars p ON p.resource_id=r.id
          WHERE lo.organism_id=%s AND (m.origin='OWN_DOCUMENT' OR p.agreed_on IS NOT NULL)
-         ORDER BY e.recorded_at, r.id""", [org])
+         ORDER BY e.recorded_at, r.id""".replace("__ENTERED_BY__", person_names.shown_name_sql("i.id")), [org])
 
 
 # Said wherever a vote that was not on the words INTEVIA sent would otherwise read as a confirmation. The Board's
@@ -261,15 +265,17 @@ def wrong_here(org, binding, suggest_url):
 
 
 def corrected(org, binding):
+    """Give back {"line": ...} with one sentence for the page of a later version. None where the binding is not
+    of a later version, or its document is not among those that ``documents`` gives for this organisation."""
     # On a later version of a document entered from before INTEVIA: who wrote it and when the Board carried it.
     rows = discussion._rows("""
         SELECT v.version_number, e.recorded_at AS carried_at,
-               (SELECT a.display_name FROM public.core_identity a WHERE a.id=m.author_ids[1]) AS corrected_by
+               (SELECT __CORRECTED_BY__ FROM public.core_identity a WHERE a.id=m.author_ids[1]) AS corrected_by
           FROM public.core_organismlawbinding b
           JOIN public.core_libraryresourceversion v ON v.id=b.version_id AND v.version_number>1
           JOIN public.core_libpolicyversion m ON m.version_id=v.id
           JOIN public.core_livingorganismevent e ON e.id=b.adoption_event_id
-         WHERE b.binding_uuid=%s""", [binding])
+         WHERE b.binding_uuid=%s""".replace("__CORRECTED_BY__", person_names.shown_name_sql("a.id")), [binding])
     if not rows or not any(str(binding) in (row.get("bindings") or []) for row in documents(org)):
         return None
     row = rows[0]

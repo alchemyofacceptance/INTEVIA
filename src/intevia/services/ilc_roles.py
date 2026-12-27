@@ -1,4 +1,5 @@
 """Read the recorded roles of an independently admitted organisation event."""
+from src.intevia.services.person_names import former_or_sql
 from src.intevia.services import discussion
 from src.intevia.services._record_names import full_name_and_short_label
 
@@ -42,14 +43,16 @@ def _may_name_enterer(event, row):
 
 
 def _current_names(identities):
+    """Give back the names to show, by the person's key, with "Former member" for a removed person. Somebody
+    with no name, or who is not found, is left out."""
     if not identities:
         return {}
     rows = discussion._rows("""
-        SELECT r.identity_id,r.display_name FROM public.core_identityresolution r
-         WHERE r.identity_id=ANY(%s) AND btrim(r.display_name)<>''
-           AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered z WHERE z.identity_id=r.identity_id)
-    """, [list(identities)])
-    return {row["identity_id"]: row["display_name"] for row in rows}
+        SELECT i.id AS identity_id, __NAME__ AS display_name FROM public.core_identity i
+          LEFT JOIN public.core_identityresolution r ON r.identity_id=i.id
+         WHERE i.id=ANY(%s)
+    """.replace("__NAME__", former_or_sql("i.id", "r.display_name")), [list(identities)])
+    return {row["identity_id"]: row["display_name"] for row in rows if (row["display_name"] or "").strip()}
 
 
 def observation_roles(source):

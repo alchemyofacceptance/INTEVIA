@@ -24,6 +24,7 @@ from src.intevia.services.clock import database_now
 from src.intevia.services.cq_voting_state import voting_enabled
 from src.intevia.services.organism_application_authority import ProductionApplicationAuthorityProvider
 from src.intevia.services.organism_authority import S015Authority
+from src.intevia.services import person_names
 
 log = logging.getLogger(__name__)
 _SALT = "organisation.coordinator.volunteer"
@@ -168,7 +169,7 @@ def restored_notice(lo, at):
     """
     with connection.cursor() as cursor:
         cursor.execute("""
-            SELECT n.display_name, r.effective_at
+            SELECT __RESTORED_BY__, r.effective_at
               FROM public.core_livingorganismevent r
               JOIN public.core_essentialcoveragecase c ON c.living_organism_id=r.living_organism_id
               JOIN public.core_coverageassessment v ON v.case_id=c.id
@@ -185,7 +186,7 @@ def restored_notice(lo, at):
              WHERE r.living_organism_id=%s AND r.action='K2_RESTORED'
                AND r.effective_at>%s AND r.effective_at<=%s AND r.recorded_at<=%s
              ORDER BY r.sequence DESC LIMIT 1
-        """, [lo.pk, at - timedelta(days=14), at, at])
+        """.replace("__RESTORED_BY__", person_names.former_or_sql("m.identity_id", "n.display_name")), [lo.pk, at - timedelta(days=14), at, at])
         row = cursor.fetchone()
     if not row:
         return {}
@@ -197,14 +198,16 @@ def restored_notice(lo, at):
 
 
 def _holders(members):
+    """Give back the names of these memberships, in the order of their keys and not of the list. "Former member"
+    for a removed person, and "A member" where there is no name. An unknown key gives no entry."""
     with connection.cursor() as cursor:
         cursor.execute("""
-            SELECT n.display_name FROM public.core_organismmembership m
+            SELECT __HOLDER__ FROM public.core_organismmembership m
             LEFT JOIN public.core_identityresolution n ON n.identity_id=m.identity_id
                 AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered z
                                 WHERE z.identity_id=m.identity_id)
             WHERE m.id=ANY(%s) ORDER BY m.id
-        """, [list(members)])
+        """.replace("__HOLDER__", person_names.former_or_sql("m.identity_id", "n.display_name")), [list(members)])
         return [(name or "").strip() or "A member" for name, in cursor.fetchall()]
 
 

@@ -66,13 +66,16 @@ _CAUSES = {
 class DocumentRefused(ValueError):
     """Explain why a document request failed, its effect and what the person can do next."""
     def __init__(self, code, cause, next_step="Open the Library and check the latest version.", *, uncertain=False):
+        """Keep the code, the cause and the next step, and write the message. It says that nothing was changed,
+        unless ``uncertain`` is true: then it asks the person to check. Which of the two is true is for the caller
+        to know."""
         self.code = code
         self.cause = cause
         self.next_step = next_step
         outcome = ("Check whether your change was recorded before trying again." if uncertain
                    else "This attempt made no change.")
         super().__init__(f"The Library could not complete your request. {cause} {outcome} "
-                         f"{next_step} If you still need help, contact support.")
+                         f"{next_step} If you still need help, ask INTEVIA Support.")
 
 
 def _refuse(reason):

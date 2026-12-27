@@ -69,12 +69,14 @@ class ByHandBesideTheConstitutionTests(SimpleTestCase):
     def test_a_quorum_of_four_confirmed_is_shown_beside_more_than_half_entered(self):
         """Direction 166: the founder confirmed "four trustees" from clause 12. More than half, entered by hand, is not recorded unseen."""
         clause = SimpleNamespace(number="12", heading="Proceedings of trustees", left_out_note="")
-        four = SimpleNamespace(pk=1, key="quorum", found="The quorum is four trustees", entered="", confirmed=True,
+        four = SimpleNamespace(pk=1, clause_id=1, key="quorum", found="The quorum is four trustees", entered="", confirmed=True,
                                quote="The quorum is four trustees", clause=clause)
         form = page.ByHandForm({"take_part": "MAJORITY", "carried": "MAJORITY", "base": "VOTES_CAST", "abstain": "no"})
         self.assertTrue(form.is_valid(), form.errors.as_text())
         with mock.patch.object(page.voting_rules, "answered", return_value=[four]), \
-                mock.patch.object(page.voting_rules, "chosen", return_value={}):
+                mock.patch.object(page.voting_rules, "chosen", return_value={"whose": {}}), \
+                mock.patch.object(page.voting_rules, "has_board", return_value=True), \
+                mock.patch.object(page.voting_rules, "_told", return_value={}):
             rows = page.by_hand_differences(object(), form.cleaned_data)
             same = page.ByHandForm({"take_part": "ABSOLUTE", "take_part_value": "4", "carried": "MAJORITY",
                                     "base": "VOTES_CAST", "abstain": "no"})

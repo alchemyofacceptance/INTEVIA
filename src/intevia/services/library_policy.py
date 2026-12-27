@@ -302,9 +302,12 @@ def agreed_and_entered(agreed_by, agreed_on, name, entered, organisation=""):
 
 
 def recorded_as_own(version_id, organisation=""):
+    """Give back one row with the name, the time, the declaration and two ready sentences, "facts" and "how". A
+    removed person's name reads "Former member"."""
     # For a page: who recorded this version as the organisation's own document and when, or None for any other.
     # ``organisation`` is the organisation's full name, as the page already shows it.
-    rows = _rows("SELECT i.display_name AS name, c.recorded_at AS at, c.declaration AS words, "
+    from src.intevia.services.person_names import shown_name_sql
+    rows = _rows("SELECT " + shown_name_sql("i.id") + " AS name, c.recorded_at AS at, c.declaration AS words, "
                  "m.agreed_by, m.agreed_on, m.agreed_resolution "
                  "FROM public.core_libpolicyversion m "
                  "JOIN public.core_libauthorclaim c ON c.version_id=m.version_id AND c.inherited_from IS NULL "

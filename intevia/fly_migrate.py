@@ -1,6 +1,7 @@
 """One bounded forward migration in the dedicated London release Machine."""
 
 import json
+from pathlib import Path
 import os
 import re
 import secrets
@@ -15,8 +16,90 @@ def failure_heading(kind):
     return "Release check failed. " if kind == "code" else "Forward migration failed. "
 
 
-def log_failure(stderr, env, fallback, kind="migration"):
-    """Keep the exception headline on the release Machine, without the trace or SQL."""
+# One line of our own for the runner, beside the sentence with the reason. It holds two names and a type of error.
+NOTE = "INTEVIA migration note. Stopped: {stopped}. Last done: {done}. Error type: {error}."
+# Public diagnostics use a closed vocabulary. Printed words and exception class names can be personal data.
+ERRORS = ("IntegrityError", "ValueError", "RuntimeError", "TypeError", "KeyError", "TimeoutError", "OSError",
+          "MemoryError", "KeyboardInterrupt", "PermissionError", "ModuleNotFoundError", "ImportError",
+          "django.db.migrations.exceptions.InconsistentMigrationHistory", "django.core.exceptions.ImproperlyConfigured",
+          "psycopg.errors.UniqueViolation", "psycopg.errors.ForeignKeyViolation", "psycopg.OperationalError",
+          "django.db.utils.IntegrityError", "django.db.utils.ProgrammingError", "django.db.utils.DataError",
+          "django.db.utils.OperationalError", "django.db.utils.DatabaseError", "django.db.utils.NotSupportedError")
+REFUSALS = (
+    "Wrong release app or stage.",
+    "Release region must be London.",
+    "Unexpected app secrets on receiver.",
+    "Wrong migration login.",
+    "Unknown kind of release.",
+    "Remove the database connection override.",
+    "Database target belongs to a different stage.",
+    "Pooled hosts and database URLs are forbidden. Use the direct host.",
+    "Database host does not match the approved cluster.",
+    "Database host is not the approved direct endpoint.",
+    "Unexpected CA setting on the private test volume.",
+    "Unknown database stage.",
+    "Check INTEVIA_DATABASE_TARGET. Test uses only its private volume.",
+    "Set INTEVIA_DATABASE_TARGET for production.",
+    "Check INTEVIA_DATABASE_TARGET. Expected the production stage.",
+    "Check INTEVIA_DATABASE_TARGET. Use one cluster ID of 8 to 32 lower-case letters or digits.",
+    "Wrong database region. Use London.",
+    "RoleError: The migration session did not enter schema_admin.",
+    "PlanError: This release holds a migration, and it was approved as a release without one.",
+    "The reason is in the log of the release Machine at Fly.",
+)
+OWN = re.compile(r"(?:Forward migration|Release check) failed\. ("
+                 + "|".join(map(re.escape, REFUSALS))
+                 + r"|Wrong database setting\. Check INTEVIA_(?:DATABASE_TARGET|FLY_STAGE|DATABASE_ENGINE|"
+                 r"POSTGRES_(?:DB|HOST|PORT|SSLMODE|SSLROOTCERT))\."
+                 r"|(?:Release check|Migration) process exited with status -?[0-9]{1,4}\."
+                 r"|(?:Release check preflight|Migration(?: preflight)?|Reading the migration plan) exceeded the [0-9]{1,4}-second limit\."
+                 r"|Cannot launch (?:migration|release check) process \(OS error (?:\d{1,4}|None)\)\.)"
+                 r"(?: Error type: (" + "|".join(map(re.escape, ERRORS)) + r")\.)?", re.ASCII)
+
+
+def migration_name(value):
+    """Return the name only for core followed by a dot, four digits, an underscore and 1 to 115 ASCII
+    word characters, with a corresponding Python file in this checkout. Otherwise return None."""
+    if isinstance(value, str) and re.fullmatch(r"core\.[0-9]{4}_\w{1,115}", value, re.ASCII):
+        try:
+            if (Path(__file__).resolve().parents[1] / "core/migrations" / (value[5:] + ".py")).is_file():
+                return value
+        except OSError:
+            pass
+    return None
+
+
+# How the release Machine ended, as its exit code. Fly lists it with the Machine's events, so it can be read when
+# the log cannot. An unclassified exit does not locate the failure.
+EXITS = {41: "The check before the migration failed.",
+         42: "The check before the migration ran over its time.",
+         43: "The migration command failed.",
+         44: "The migration ran over its time.",
+         45: "A child process on the release Machine ended on a signal.",
+         46: "An operating system error interrupted the command or its launch.",
+         47: "The release was approved as one without a migration. Its plan could not be read, or it holds one.",
+         48: "Reading the migration plan ran over its time."}
+
+
+class Ended(SystemExit):
+    """A bad end with an exit code of its own. ``status`` is one of the codes in EXITS. Python alone would end
+    with 1: the block at the foot of this file prints the words and ends with ``status``."""
+
+    def __init__(self, message, status):
+        """Keep the words of the refusal, and the exit code beside them."""
+        super().__init__(message)
+        self.status = status
+
+
+def log_failure(stderr, env, fallback, kind="migration", stdout=None):
+    """Print the progress note, optional detail and cause to standard error. The note keeps the last
+    recognised error type. Only the fallback cause gets a type suffix.
+
+    Replace the listed forms of the configured values before scanning stderr.
+    Use the last eligible detail, skipping uppercase labels, File and Traceback. Limit printable detail to
+    800 characters and withhold the body on a sensitive match. Omit detail equal to the cause. The detail
+    may still contain personal data and stays on Fly. An empty configured value checked here discards stderr.
+    The caller supplies the final closing line separately."""
     text = (stderr or b"").decode("utf-8", "replace")
     for key in ("INTEVIA_POSTGRES_PASSWORD", "DJANGO_SECRET_KEY",
                 "INTEVIA_APPLICATION_LINK_SIGNING_KEY", "INTEVIA_SECOND_STEP_KEY"):
@@ -34,17 +117,43 @@ def log_failure(stderr, env, fallback, kind="migration"):
         for variant in sorted(variants, key=len, reverse=True):
             text = text.replace(variant, "[redacted]")
     # Ignore source, traceback frames, database detail, connection strings and context.
-    cause = fallback
+    cause, kind_of_error, detail = fallback, "none", None
     for line in text.splitlines():
         match = re.fullmatch(r"((?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*): (.+)", line)
         if not match or match[1].isupper() or match[1] in ("File", "Traceback"):
             continue
         if re.search(r"(?i)://|authorization|bearer |(?:password|passfile|secret|token|key)\s*[:=]|"
                      r"\b(?:SELECT|INSERT|UPDATE|DELETE|ALTER|CREATE|DROP)\s", match[2]):
-            cause = match[1] + " (sensitive detail withheld)"
+            detail = match[1] + " (sensitive detail withheld)"
         elif line.isprintable():
-            cause = line[:800]
-    print(failure_heading(kind) + cause, file=sys.stderr, flush=True)
+            detail = line[:800]
+        if OWN.fullmatch(failure_heading(kind) + line):
+            cause = line
+        if match[1] in ERRORS:
+            kind_of_error = match[1]  # A later line that is no type of error does not take this away.
+    done, stopped = progress(stdout)
+    print(NOTE.format(stopped=stopped, done=done, error=kind_of_error), file=sys.stderr, flush=True)
+    if detail and detail != cause:
+        print("Detail, kept in this log alone: " + detail, file=sys.stderr, flush=True)
+    typed = f" Error type: {kind_of_error}." if kind_of_error != "none" and cause == fallback else ""
+    print(failure_heading(kind) + cause + typed, file=sys.stderr, flush=True)
+
+
+def progress(stdout):
+    """Return the last inferred completion and the last start without a matching OK, in that order.
+    A new Applying line implies the previous step finished. For the final start, look for an OK line
+    in the remaining output. Return "none" for missing or unrecognised names. This is diagnostic output."""
+    done, stopped = "none", "none"
+    text = (stdout or b"").decode("utf-8", "replace")
+    found = list(re.finditer(r"^ *Applying (\w{1,60}\.\w{1,120})\.\.\.", text, re.MULTILINE))
+    if found:
+        *before, last = found
+        done = before[-1][1] if before else "none"  # The next one begins only after this one ended well.
+        if re.search(r"^ OK\r?$", text[last.end():], re.MULTILINE):
+            done = last[1]
+        else:
+            stopped = last[1]
+    return migration_name(done) or "none", migration_name(stopped) or "none"
 
 
 CHANNEL = "/tmp/intevia-release.sock"
@@ -74,8 +183,11 @@ def left(end, most=10):
     return min(most, remaining)
 
 
-def deliver():
-    # One non-PTY SSH command, stdin only. Never send the password as an argument.
+def hand_over():
+    """Read and validate one JSON string on standard input before starting the DELIVER_SECONDS clock.
+    Retry a missing socket or a refused connection while time remains. Send once after connecting.
+    Return on the receiver's acknowledgement before the deadline. Otherwise exit with 1 or raise an error.
+    A missing acknowledgement does not establish whether the login arrived."""
     data = json.loads(sys.stdin.buffer.readline(8192)).encode()
     if not 0 < len(data) <= 4096:
         raise SystemExit(1)
@@ -97,6 +209,16 @@ def deliver():
                 raise SystemExit(1)
             return
     raise SystemExit(1)
+
+
+def deliver():
+    """Hand the login over once (hand_over). A wait that runs out says so in the sender's own words, so that the log
+    does not take it for the receiver's."""
+    try:
+        hand_over()
+    except TimeoutError:
+        # The sender's own words: left() speaks for the receiver.
+        raise TimeoutError("The login was not handed over within the sender's limit.") from None
 
 
 def receive():
@@ -162,6 +284,7 @@ def main():
                INTEVIA_POSTGRES_PASSWORD=receive())
     env.update(target.connection)
     env[fly_database.APPROVAL] = target.binding
+    failed, late = 41, 42
     try:
         preflight = ("import django; django.setup(); from django.db import connection; "
                      "c=connection.cursor(); c.execute('SELECT current_user,session_user'); "
@@ -172,24 +295,34 @@ def main():
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         if kind == "code":
             # Approved as a release without a migration: nothing is migrated. The plan is read, and must be empty.
+            failed, late = 47, 48
             timeout_message = f"Reading the migration plan exceeded the {PLAN_SECONDS}-second limit."
             subprocess.run([sys.executable, "-c", PLAN], env=env, timeout=PLAN_SECONDS, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         else:
+            failed, late = 43, 44
             timeout_message = f"Migration exceeded the {MIGRATE_SECONDS}-second limit."
-            subprocess.run([sys.executable, "manage.py", "migrate", "--noinput", "--verbosity", "0"],
-                           env=env, timeout=MIGRATE_SECONDS, check=True, stdout=subprocess.DEVNULL,
+            # Its output is kept here to read the names of the migrations (progress), and is never printed.
+            subprocess.run([sys.executable, "manage.py", "migrate", "--noinput", "--verbosity", "1"],
+                           env={**env, "PYTHONUNBUFFERED": "1"}, timeout=MIGRATE_SECONDS, check=True, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE)
     except subprocess.CalledProcessError as error:
-        log_failure(error.stderr, env, f"{action} process exited with status {error.returncode}.", kind)
-    except subprocess.TimeoutExpired:
-        log_failure(None, env, timeout_message, kind)
+        status = 45 if error.returncode < 0 else failed
+        log_failure(error.stderr, env, f"{action} process exited with status {error.returncode}.", kind, error.stdout)
+    except subprocess.TimeoutExpired as error:
+        status = late
+        log_failure(None, env, timeout_message, kind, error.stdout)
     except OSError as error:
+        status = 46
         log_failure(None, env, f"Cannot launch {action.lower()} process (OS error {error.errno}).", kind)
     else:
         return
-    raise SystemExit(heading + ("Check the release plan." if kind == "code" else "Check the applied head.")) from None
+    raise Ended(heading + ("Check the release plan." if kind == "code" else "Check the applied head."), status) from None
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Ended as end:
+        print(end, file=sys.stderr, flush=True)
+        sys.exit(end.status)

@@ -7,6 +7,9 @@ from src.intevia.services import vote_result_recovery as recovery
 
 
 def response(request, org, circle, thread, *, ballot, key, operation, error):
+    """Answer a vote whose saving ended in an error. Where the result or this person's answer turns out to be
+    recorded, it leads there with 303. Otherwise the page says with 503 that it was not recorded, or that this
+    is not known, and gives a reference."""
     outcome = recovery.resolve(credential=request.user, org=org, circle=circle, thread=thread,
                                ballot=ballot, key=key, operation=operation, error=error)
     args = (org, circle, thread)
@@ -21,5 +24,6 @@ def response(request, org, circle, thread, *, ballot, key, operation, error):
     return render(request, "core/vote_result_problem.html", {
         "unknown": unknown, "acknowledged": outcome.get("acknowledged", False),
         "contact_url": recovery.contact(outcome["reference"], unknown=unknown),
+        "ask_url": reverse("support_ask") + "?from=vote",
         "reference": outcome["reference"], "topic_url": topic,
     }, status=503)

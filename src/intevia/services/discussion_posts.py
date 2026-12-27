@@ -12,7 +12,7 @@ from django.db import IntegrityError, transaction
 
 from src.intevia.services import cq_reads
 from src.intevia.services import discussion as disc
-from src.intevia.services.person_names import shown_name_sql
+from src.intevia.services.person_names import FORMER_MEMBER, seat_vote_title_sql, seat_vote_words_sql, shown_name_sql
 
 
 def _text_bytes(markdown):
@@ -300,7 +300,7 @@ def _topics(actor, board, categories):
     coordinator = board["office"] is not None
     rows = disc._rows(f"""SELECT t.category_uuid,t.thread_uuid,t.topic_type,t.record_kind,t.created_at,t.actor_id,t.pinned,t.closed,
       opening.coordinator_hidden AS hidden,
-      CASE WHEN {_title_visible_sql("%(coordinator)s")} THEN t.title END AS title
+      CASE WHEN {_title_visible_sql("%(coordinator)s")} THEN {seat_vote_title_sql("t.thread_uuid", "t.title")} END AS title
       FROM unnest(%(categories)s::uuid[],%(levels)s::text[]) AS asked(category,access)
       JOIN public.discp_threads t ON t.category_uuid=asked.category
       JOIN public.discp_posts opening ON opening.thread_uuid=t.thread_uuid AND opening.post_number=1
@@ -345,10 +345,12 @@ POST_SELECT = """SELECT p.post_uuid,p.thread_uuid,p.author_id,p.post_number,
  first.coordinator_hidden AS topic_hidden,
  (p.author_hidden OR p.coordinator_hidden OR first.coordinator_hidden) AS hidden,
  CASE WHEN %s OR NOT (p.author_hidden OR p.coordinator_hidden OR first.coordinator_hidden)
-   THEN body.markdown END AS markdown,
+   THEN CASE WHEN p.post_number=1 THEN __OPENING__ ELSE body.markdown END END AS markdown,
  CASE WHEN q.post_uuid IS NULL THEN NULL ELSE
    (q.author_hidden OR q.coordinator_hidden OR first.coordinator_hidden) END AS quote_hidden,
- quoted.markdown AS quoted_markdown, quoted.version_number AS quoted_version_number
+ quoted.markdown AS quoted_markdown, quoted.version_number AS quoted_version_number,
+ (SELECT gone.at FROM public.core_removedtext gone WHERE gone.kind='POST' AND gone.version_uuid=v.version_uuid) AS removed_at,
+ (SELECT gone.at FROM public.core_removedtext gone WHERE gone.kind='POST' AND gone.version_uuid=v.quote_version) AS quote_removed_at
  FROM public.discp_posts p JOIN public.discp_posts first ON first.thread_uuid=p.thread_uuid AND first.post_number=1
  JOIN public.core_discpostversion v ON v.post_uuid=p.post_uuid
  JOIN public.core_discbody body ON body.version_uuid=v.version_uuid
@@ -356,11 +358,12 @@ POST_SELECT = """SELECT p.post_uuid,p.thread_uuid,p.author_id,p.post_number,
  LEFT JOIN public.core_discpostversion qv ON qv.version_uuid=v.quote_version
  LEFT JOIN public.discp_posts q ON q.post_uuid=qv.post_uuid
  LEFT JOIN LATERAL (
-   SELECT qb.markdown, qv.version_number FROM public.core_discbody qb
+   SELECT CASE WHEN q.post_number=1 THEN __QUOTED__ ELSE qb.markdown END AS markdown, qv.version_number FROM public.core_discbody qb
    WHERE qb.version_uuid=qv.version_uuid AND (%s OR NOT (p.author_hidden OR p.coordinator_hidden
      OR first.coordinator_hidden OR q.author_hidden OR q.coordinator_hidden))
  ) quoted ON true
- """
+ """.replace("__OPENING__", seat_vote_words_sql("p.thread_uuid", "body.markdown")).replace(
+    "__QUOTED__", seat_vote_words_sql("q.thread_uuid", "qb.markdown"))
 
 
 def _name_authors(posts):
@@ -377,8 +380,14 @@ def _name_authors(posts):
         rows = disc._rows(
             f"SELECT i.id, {shown_name_sql('i.id')} AS name FROM public.core_identity i WHERE i.id = ANY(%s)", [authors])
         names = {row["id"]: row["name"] for row in rows}
+    removed = {}
+    if FORMER_MEMBER in names.values():
+        removed = {row["identity_id"]: row["severed_at"] for row in disc._rows(
+            "SELECT identity_id, severed_at FROM public.core_identityresolutionsevered WHERE identity_id = ANY(%s)", [authors])}
     for post in posts:
         post["author_name"] = names.get(post["author_id"]) if post["markdown"] is not None else None
+        # For "Personal data removed on 4 January 2027." beside a removed author's "Former member".
+        post["author_removed_at"] = removed.get(post["author_id"]) if post["author_name"] == FORMER_MEMBER else None
 
 
 # INTERIM (the Human Governor, capture AM2 of 24 Nov 2026): a reply, and the opening post of a Topic
@@ -424,6 +433,7 @@ def read_thread(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
         coordinator = board["office"] is not None
         rows = disc._rows(f"""
             SELECT t.*, {_title_visible_sql("%s")} AS title_visible,
+                   {seat_vote_title_sql("t.thread_uuid", "t.title")} AS title_shown,
                    h.office_definition_uuid, d.definition_version AS office_definition_version
             FROM public.discp_threads t
             JOIN public.core_discthread h USING (thread_uuid)
@@ -434,7 +444,7 @@ def read_thread(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
         if not rows:
             raise disc.DiscussionUnavailable()
         topic = rows[0]
-        title_visible = topic.pop("title_visible")
+        title_visible, topic["title"] = topic.pop("title_visible"), topic.pop("title_shown")
         if not title_visible:
             topic["title"] = None
         if not title_visible or topic["office_definition_uuid"] is None:
@@ -461,7 +471,7 @@ def topics_about_office(*, credential, organism_uuid, office_definition_uuid) ->
         coordinator = "public.disc_office(b.organism_id,b.circle_id,%(reader)s,b.audience_at) IS NOT NULL"
         rows = disc._rows(f"""
             WITH readable_boards AS ({disc._READABLE_BOARDS}), visible AS (
-                SELECT t.thread_uuid, b.board_uuid, b.circle_uuid, c.category_uuid, t.title,
+                SELECT t.thread_uuid, b.board_uuid, b.circle_uuid, c.category_uuid, {seat_vote_title_sql("t.thread_uuid", "t.title")} AS title,
                        opening.effective_at AS created_at, pin.role_uuid AS office_definition_uuid,
                        pin.definition_version AS office_definition_version, event.sequence
                 FROM readable_boards b

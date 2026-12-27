@@ -73,6 +73,14 @@
   </ul>{% else %}<p>No earlier versions.</p>{% endif %}
 </section>
 {% endif %}
+{% if flag_url %}
+<section class="record-section" aria-labelledby="flag-law">
+  <h2 class="record-heading" id="flag-law">If you think this law is wrong</h2>
+  <p>If you think this law breaks INTEVIA's own rules, you can send it to INTEVIA.</p>
+  <p>Nobody in your organisation is told that it was you.</p>
+  <p class="link-row"><a href="{{ flag_url }}">Flag this law to INTEVIA</a></p>
+</section>
+{% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=list_url variant="secondary" label="Back to Organisation laws" only %}</div>
 {% if office_return %}<div class="discussion-actions">{% include "core/components/button.html" with href=office_return.url variant="secondary" label=office_return.label only %}</div>{% endif %}
 {% endblock %}

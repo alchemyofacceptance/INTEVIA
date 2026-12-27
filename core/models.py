@@ -8122,3 +8122,422 @@ class BoardConfirmationItem(models.Model):
         default_permissions = ()
         ordering = ("pk",)
         constraints = [models.UniqueConstraint(fields=["thread_uuid", "version"], name="board_confirmation_item_once")]
+
+
+# Support (unit 22, direction 157). Ordinary application records: no guard, and none of them is a governed act
+# (his direction of 21 November 2026, addendum T). An act a request leads to is governed, and may point here.
+
+class SupportFault(models.Model):
+    """One fault INTEVIA can name with certainty. However often it happens, in however many organisations, it is one row.
+
+    How often, where, and when first and last are worked out from its times (`SupportFaultTime`). No sum that
+    can be worked out is stored (addendum 161).
+    """
+
+    key = models.CharField(max_length=200, unique=True)
+    title = models.CharField(max_length=160)
+    #: The name of its cause, in INTEVIA's own words, such as "A constitution's voting rule that main refuses".
+    cause = models.CharField(max_length=160)
+
+
+class SupportRequest(models.Model):
+    """A request for help: a piece of work waiting for someone to take it. A fault's own request has no sender."""
+
+    class Kind(models.TextChoices):
+        PROBLEM = "PROBLEM", "A problem"
+        QUESTION = "QUESTION", "A question"
+        SUGGESTION = "SUGGESTION", "A suggestion"
+        FAULT = "FAULT", "A fault INTEVIA can name"
+        REMOVAL = "REMOVAL", "A request to remove personal data"
+        # A member flags a law of their own organisation to INTEVIA (direction 197, box 5).
+        LAW_FLAG = "LAW_FLAG", "A flag about a law"
+
+    class Status(models.TextChoices):
+        NOT_TAKEN = "NOT_TAKEN", "Not taken"
+        TAKEN = "TAKEN", "Being looked at"
+        CLOSED = "CLOSED", "Closed"
+        KEPT = "KEPT", "Kept as a requirement for a later version"
+
+    class Tier(models.TextChoices):
+        # The three tiers are all inside INTEVIA Support, from Beta's opening (his words of 23 December 2026, 23:51):
+        # "Tier1 to discuss, 2 to escalate for expert support, and Tier 3 for development fix".
+        # A person's request opens at tier 1. A fault INTEVIA can name opens at tier 2 (addendum 161).
+        ONE = "1", "Tier 1: discuss and settle"
+        TWO = "2", "Tier 2: expert support"
+        THREE = "3", "Tier 3: a development fix"
+
+    class Place(models.TextChoices):
+        # Where the request is. At Beta's opening every request is with INTEVIA Support (addendum 160). A request
+        # that goes first to the person's own organisation's Coordinators is built after launch; it is not a
+        # tier, and its place is kept ready here and in `circle`.
+        OWN_COORDINATORS = "OWN_COORDINATORS", "With the person's own Coordinators first"
+        INTEVIA = "INTEVIA", "With INTEVIA Support"
+        # A request to remove personal data goes to the INTEVIA Privacy Coordinator and to nobody else in Support
+        # (C1-1324, direction 168). It is not a tier: its tier is empty.
+        PRIVACY = "PRIVACY", "With the INTEVIA Privacy Coordinator"
+
+    request_uuid = models.UUIDField(unique=True, editable=False)
+    number = models.CharField(max_length=9, unique=True)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    about = models.CharField(max_length=120)
+    sender = models.ForeignKey(Identity, null=True, blank=True, on_delete=models.PROTECT, related_name="support_requests")
+    living_organism = models.ForeignKey(LivingOrganism, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    came_from = models.CharField(max_length=40, blank=True)
+    #: The record the request is about, where the page it came from names one: an announcement's own identity (C1-1383).
+    about_record = models.CharField(max_length=64, blank=True)
+    tier = models.CharField(max_length=1, choices=Tier.choices, default=Tier.ONE, blank=True)
+    place = models.CharField(max_length=16, choices=Place.choices, default=Place.INTEVIA)
+    circle = models.ForeignKey(Circle, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.NOT_TAKEN)
+    taken_by = models.ForeignKey(Identity, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    # The time of each step, from the INTEVIA Clock, kept so that the process can be measured later (addendum 161).
+    taken_at = models.DateTimeField(null=True, blank=True)
+    first_reply_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    reopened_at = models.DateTimeField(null=True, blank=True)
+    fault = models.ForeignKey(SupportFault, null=True, blank=True, on_delete=models.PROTECT, related_name="requests")
+    created_at = models.DateTimeField()
+    modified_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(kind="FAULT", sender__isnull=True)
+                                   | (~models.Q(kind="FAULT") & models.Q(sender__isnull=False)),
+                                   name="support_request_a_person_or_a_fault"),
+            models.CheckConstraint(condition=models.Q(status="NOT_TAKEN", taken_by__isnull=True)
+                                   | (~models.Q(status="NOT_TAKEN")),
+                                   name="support_request_untaken_has_no_taker"),
+        ]
+        indexes = [models.Index(fields=["sender", "-created_at"], name="support_request_mine")]
+
+
+class SupportMessage(models.Model):
+    """What has been said on a request. A line the person may not see holds technical facts or Support's own notes."""
+
+    message_uuid = models.UUIDField(unique=True, editable=False)
+    request = models.ForeignKey(SupportRequest, on_delete=models.PROTECT, related_name="messages")
+    author = models.ForeignKey(Identity, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    from_support = models.BooleanField(default=False)
+    shown_to_person = models.BooleanField(default=True)
+    words = models.TextField()
+    created_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+
+
+class SupportMove(models.Model):
+    """One move of a request between tiers, kept with its time. The first row is the request's opening.
+
+    A request may go up and come back down; every move is a row and none is changed. The measures these rows
+    allow are of the process and not of a person (addendum 161).
+    """
+
+    request = models.ForeignKey(SupportRequest, on_delete=models.PROTECT, related_name="moves")
+    from_tier = models.CharField(max_length=1, choices=SupportRequest.Tier.choices, blank=True)  # Empty: its opening.
+    to_tier = models.CharField(max_length=1, choices=SupportRequest.Tier.choices)
+    moved_by = models.ForeignKey(Identity, null=True, blank=True, on_delete=models.PROTECT, related_name="+")  # Empty: INTEVIA.
+    at = models.DateTimeField()
+    why = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["at", "pk"]
+
+
+class SupportFaultTime(models.Model):
+    """One time a fault happened: where, and its facts. No person, and no words of any constitution."""
+
+    fault = models.ForeignKey(SupportFault, on_delete=models.PROTECT, related_name="times")
+    living_organism = models.ForeignKey(LivingOrganism, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    facts = models.JSONField(default=dict)
+    at = models.DateTimeField()
+
+
+class SupportSpell(models.Model):
+    """One spell of work on a request: who, at which tier, from when to when (direction 163, effort).
+
+    A spell starts by a person's own press ("Take this request", "I am working on this") and ends by their press
+    ("Put it down") or by itself when they reply, move the request or close it. A page left open starts nothing.
+    Effort is worked out from these rows; no sum is stored. A spell with no end has not been counted yet.
+    """
+
+    request = models.ForeignKey(SupportRequest, on_delete=models.PROTECT, related_name="spells")
+    worker = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    tier = models.CharField(max_length=1, choices=SupportRequest.Tier.choices)
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["request", "worker"], condition=models.Q(ended_at__isnull=True),
+                                               name="support_spell_one_open_for_a_worker")]
+
+
+class RemovalStep(models.Model):
+    """One step of a request to remove a person's data, with its time. The request's state is worked out from
+    its steps and the INTEVIA Clock, and is not stored. An ordinary application record, with no database guard."""
+
+    class Step(models.TextChoices):
+        WAIVED = "WAIVED", "The person gave up the days to think again"
+        WITHDRAWN = "WITHDRAWN", "The person withdrew the request"
+        NOT_THEM = "NOT_THEM", "Closed: it was not the person who asked"
+        ASKED_ORGANISATION = "ASKED_ORGANISATION", "An organisation was asked about a past trustee's name"
+        ORGANISATION_ANSWERED = "ORGANISATION_ANSWERED", "An organisation answered"
+        GRANTED = "GRANTED", "Granted"
+        # Not a decision any more (ruling ABM1), and nothing reads it. It stays in this list, unused, like the two above.
+        GRANTED_IN_PART = "GRANTED_IN_PART", "Granted in part"
+        REFUSED = "REFUSED", "Refused"
+        CARRIED_OUT = "CARRIED_OUT", "Carried out"
+
+    request = models.ForeignKey(SupportRequest, on_delete=models.PROTECT, related_name="removal_steps")
+    step = models.CharField(max_length=24, choices=Step.choices)
+    at = models.DateTimeField()
+    by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    answer = models.CharField(max_length=8, blank=True, default="", db_default="",
+                              choices=[("YES", "Yes"), ("NO", "No"), ("NOT_SURE", "Not sure")])
+
+    class Meta:
+        ordering = ("at", "pk")
+        constraints = [
+            models.UniqueConstraint(fields=("request",), condition=models.Q(step="CARRIED_OUT"),
+                                    name="removal_carried_out_once"),
+        ]
+
+
+class RemovalDecisionLink(models.Model):
+    """The private link to INTEVIA's decision on one removal request, while it is open (core/removal_decision.py).
+
+    ``digest`` is the fingerprint of the link's secret, which is stored nowhere. ``ends_at`` is the moment it ends. ``seen_at``
+    is when the person first opened their own page after the decision. It holds no name, no address and no reason, and it is
+    deleted once the link has ended. An ordinary application record, with no database guard (house rule KQ)."""
+
+    request = models.OneToOneField(SupportRequest, on_delete=models.PROTECT, related_name="decision_link")
+    digest = models.CharField(max_length=64, unique=True)
+    ends_at = models.DateTimeField()
+    seen_at = models.DateTimeField(null=True, blank=True)
+
+
+class RemovalClosed(models.Model):
+    """One thing of the person's that still waited and was closed because their data was removed: an application to join
+    an organisation, a request to join a Circle, or another request to INTEVIA. It says why that thing closed. It holds
+    no word and no name. An ordinary application record, with no database guard (house rule KQ)."""
+
+    class Kind(models.TextChoices):
+        APPLICATION = "APPLICATION", "An application to join an organisation"
+        CIRCLE_REQUEST = "CIRCLE_REQUEST", "A request to join a Circle"
+        SUPPORT = "SUPPORT", "Another request to INTEVIA"
+
+    request = models.ForeignKey(SupportRequest, on_delete=models.PROTECT, related_name="removal_closed")
+    kind = models.CharField(max_length=14, choices=Kind.choices)
+    closed_uuid = models.UUIDField()
+    at = models.DateTimeField()
+
+    class Meta:
+        ordering = ("at", "pk")
+        constraints = [models.UniqueConstraint(fields=("kind", "closed_uuid"), name="removal_closes_a_thing_once")]
+
+
+class RemovalGround(models.Model):
+    """Why a removal is refused, by one fixed ground, and what INTEVIA must keep, in the one sentence ``kept``. A granted
+    removal keeps nothing by a decision (direction 345). The sentence for "other", and ``kept``, are held here and on no
+    record. The one other use is a name that comes off a Board's record."""
+
+    class Ground(models.TextChoices):
+        PAST_TRUSTEE = "PAST_TRUSTEE", "A past trustee's record"
+        LEGAL_CLAIM = "LEGAL_CLAIM", "A legal claim"
+        LAW_ASKS = "LAW_ASKS", "The law asks INTEVIA to keep it"
+        OTHER = "OTHER", "Another reason"
+        # Not a thing kept: the one ground on which a past trustee's name comes off a Board's record (ruling WX1).
+        NAME_OFF_DANGER = "NAME_OFF_DANGER", "Their name comes off: showing it puts them in danger"
+
+    request = models.ForeignKey(SupportRequest, on_delete=models.PROTECT, related_name="removal_grounds")
+    ground = models.CharField(max_length=16, choices=Ground.choices)
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    kept = models.CharField(max_length=300, blank=True, default="", db_default="")
+    sentence = models.CharField(max_length=300, blank=True, default="", db_default="")
+    at = models.DateTimeField()
+
+    class Meta:
+        ordering = ("pk",)
+
+
+class RemovalPostOpened(models.Model):
+    """One post whose words the Privacy Coordinator opened to judge a removal request (direction 197, box 3).
+
+    He reads the words of the posts he is asked to judge, and of no others: a post's words are shown to him only
+    beside this row, and each row is a line on the request's own path here. ``words_go`` is his tick that the post's
+    words go in the press. It holds no word of the post. An ordinary application record, with no database guard."""
+
+    request = models.ForeignKey(SupportRequest, on_delete=models.PROTECT, related_name="removal_posts_opened")
+    post_uuid = models.UUIDField()
+    at = models.DateTimeField()
+    by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    words_go = models.BooleanField(default=False, db_default=False)
+
+    class Meta:
+        ordering = ("at", "pk")
+        constraints = [models.UniqueConstraint(fields=("request", "post_uuid"), name="removal_post_opened_once")]
+
+
+class LawFlag(models.Model):
+    """A member's flag to INTEVIA about one law of their own organisation, in one version (direction 197, box 5).
+
+    By their own press the member sends that law's words to INTEVIA. Until the flag's request is closed, INTEVIA
+    Support may read that one law in that version, and nothing else of the organisation. The first reading is kept
+    here: it is the line on the organisation's own record, which never says who flagged. An ordinary application
+    record, with no database guard."""
+
+    request = models.OneToOneField(SupportRequest, on_delete=models.PROTECT, related_name="law_flag")
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    binding = models.UUIDField()
+    version_number = models.PositiveIntegerField()
+    law_name = models.CharField(max_length=120)
+    at = models.DateTimeField()
+    first_read_at = models.DateTimeField(null=True, blank=True)
+    first_read_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+
+    class Meta:
+        ordering = ("at", "pk")
+
+
+class LawFlagReopened(models.Model):
+    """A flag INTEVIA had closed was opened again: when it had closed, and when it opened. Opening a request clears its
+    closing time, and the organisation's own record of what INTEVIA could read must not lose that line. An ordinary
+    application record, with no database guard (house rule KQ)."""
+
+    flag = models.ForeignKey(LawFlag, on_delete=models.PROTECT, related_name="reopened")
+    closed_at = models.DateTimeField()
+    reopened_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ("reopened_at", "pk")
+
+
+class KeptName(models.Model):
+    """A past trustee's name, kept for their own Board's record when the rest of their data is removed.
+
+    It is looked at once a year and released when the reason ends (TO7). The date of the next look is worked out
+    from ``at`` and is not stored. An ordinary application record, with no database guard."""
+
+    identity = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=90)
+    request = models.ForeignKey(SupportRequest, on_delete=models.PROTECT, related_name="+")
+    at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("identity", "living_organism"), name="kept_name_once_a_board")]
+
+
+class RetiredUsername(models.Model):
+    """The locked fingerprint of a removed person's username. It cannot be turned back into the username."""
+
+    fingerprint = models.CharField(max_length=64, unique=True)
+    at = models.DateTimeField()
+
+
+class RemovalCount(models.Model):
+    """One removal carried out, with its number in this site's count and its mark (directions 278 and 311). ``line`` is
+    the exact instruction as it was carried out: a fingerprint of the person, the organisations they had left and when, the
+    posts whose words went, the Boards that keep the name and those where it came off, the grounds, when it was decided and
+    when the private page ends. It holds no name, address or word of anybody. Rows are written only by
+    public.removal_counted, in the removal's own transaction, and the database lets none be changed or deleted
+    (migration 0279).
+
+    ``text`` is the line as it was written, once, and is what every list, email and page shows. It ends in its own mark,
+    which is made from the mark before it and the text without that ending. ``line`` is the same as JSON, for questions
+    alone. ``kind`` is ``carried-out`` here; the way back from a backup adds ``asked``, ``taken-back`` and ``claim`` to the
+    same numbering (C1-2217), and a claim alone has no request. There is one row for each request and kind. No column here is
+    ever changed after its row is written: a later mark such as "sent" or "done" takes a table of its own.
+
+    The database refuses a row that would break the record, whoever writes it (direction 339): a number that is not the
+    next, a text that says otherwise than its columns or its line, or a mark that does not hold."""
+
+
+    n = models.BigIntegerField(primary_key=True)
+    request_uuid = models.UUIDField(null=True, blank=True)
+    kind = models.CharField(max_length=16)
+    mark = models.CharField(max_length=64)
+    line = models.JSONField()
+    text = models.TextField()
+    at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("request_uuid", "kind"), name="removal_count_one_for_each_request_and_kind"),
+            models.CheckConstraint(condition=Q(kind__in=["carried-out", "asked", "taken-back", "claim"]), name="removal_count_kind"),
+            models.CheckConstraint(condition=Q(kind="claim", request_uuid__isnull=True) | (~Q(kind="claim") & Q(request_uuid__isnull=False)),
+                                   name="removal_count_a_claim_alone_has_no_request"),
+            models.CheckConstraint(condition=Q(n__gte=1), name="removal_count_begins_at_one")]
+
+
+class RemovedText(models.Model):
+    """One text whose words were removed by the press: a post's words, or a Topic's title. It keeps the length
+    and the time, and no word. The database lets a text be emptied only in the transaction that writes this row
+    (migration 0267)."""
+
+    class Kind(models.TextChoices):
+        POST = "POST", "A post's words"
+        TITLE = "TITLE", "A Topic's title"
+
+    kind = models.CharField(max_length=5, choices=Kind.choices)
+    version_uuid = models.UUIDField(null=True, blank=True)
+    thread_uuid = models.UUIDField()
+    length = models.PositiveIntegerField()
+    request = models.ForeignKey(SupportRequest, on_delete=models.PROTECT, related_name="+")
+    at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("version_uuid",), condition=models.Q(kind="POST"), name="removed_post_once"),
+            models.UniqueConstraint(fields=("thread_uuid",), condition=models.Q(kind="TITLE"), name="removed_title_once"),
+            models.CheckConstraint(condition=models.Q(kind="TITLE") | models.Q(version_uuid__isnull=False),
+                                   name="removed_post_names_its_version"),
+        ]
+
+
+class SupportLook(models.Model):
+    """An Organisation Coordinator lets INTEVIA Support look at their organisation's pages, for one request.
+
+    Read alone, never change. It ends when the request closes, seven days after it was opened, or when a Coordinator
+    of that organisation stops it, whichever is first; the end is kept here once it is known. It is the
+    organisation's own record and stays after the look ends. An ordinary application record, with no database guard
+    (house rule KQ)."""
+
+    class Ended(models.TextChoices):
+        REQUEST_CLOSED = "REQUEST_CLOSED", "The request was closed"
+        SEVEN_DAYS = "SEVEN_DAYS", "Seven days had passed"
+        STOPPED = "STOPPED", "An Organisation Coordinator stopped it"
+
+    look_uuid = models.UUIDField(unique=True, editable=False)
+    request = models.ForeignKey(SupportRequest, on_delete=models.PROTECT, related_name="looks")
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    opened_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    opened_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    ended_why = models.CharField(max_length=14, choices=Ended.choices, blank=True, default="", db_default="")
+    ended_by = models.ForeignKey(Identity, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        ordering = ("-opened_at", "-pk")
+        constraints = [
+            models.UniqueConstraint(fields=("request",), condition=models.Q(ended_at__isnull=True),
+                                    name="support_look_one_open_a_request"),
+            models.CheckConstraint(condition=models.Q(ended_at__isnull=True, ended_why="")
+                                   | models.Q(ended_at__isnull=False) & ~models.Q(ended_why=""),
+                                   name="support_look_end_has_its_reason"),
+        ]
+
+
+class SupportLookPage(models.Model):
+    """One page INTEVIA Support opened during a look: who, which page, when. Written in the same act that draws
+    the page, so no page is shown without its line. Every member of the organisation can read these."""
+
+    look = models.ForeignKey(SupportLook, on_delete=models.PROTECT, related_name="pages")
+    opened_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    page = models.CharField(max_length=24)
+    record = models.CharField(max_length=64, blank=True, default="", db_default="")
+    at = models.DateTimeField()
+
+    class Meta:
+        ordering = ("-at", "-pk")

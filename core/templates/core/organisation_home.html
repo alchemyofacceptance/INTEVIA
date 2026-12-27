@@ -3,6 +3,22 @@
 {% block title %}{{ organisation.full_name }} | INTEVIA{% endblock %}
 {% block content %}
 <h1 class="record-heading page-title">{{ organisation.full_name }}</h1>
+{% for flag in flags_read %}
+<aside class="notice info" role="status"><h2>INTEVIA has read one of this organisation's laws</h2>
+<p>A member flagged {{ flag.law }} to INTEVIA.</p>
+<p>INTEVIA Support read that one law on {{ flag.since|date:"j F Y" }}.</p>
+<p>INTEVIA is not shown who flagged it, and you are not told.</p>
+<p>It cannot see anything else of this organisation by the flag.</p>
+<p>Only Organisation Coordinators see this notice.</p>
+{% if support_looked_url %}<p class="link-row"><a href="{{ support_looked_url }}">See this on the organisation's record</a></p>{% endif %}</aside>
+{% endfor %}
+{% for look in support_looks %}
+<aside class="notice info" role="status"><h2>INTEVIA Support can look at this organisation's pages</h2>
+<p>{{ look.by }}, an Organisation Coordinator, let Support look on {{ look.since|date:"j F Y" }}.</p>
+<p>It is for one request to Support, and ends by {{ look.last_day|date:"j F Y" }}.</p>
+<p>Support can read, and cannot change anything.</p>
+{% if look.pages_url %}<p class="link-row"><a href="{{ look.pages_url }}">See each page Support has opened</a></p>{% endif %}</aside>
+{% endfor %}
 {% if coordinator_vacancy %}
   {% url 'organisation_recovery' organisation.organism_uuid as recovery_url %}
   {% include 'core/components/notice.html' with kind='warning' title=coordinator_vacancy message='Any active member can volunteer.' next_url=recovery_url next_label='See what you can do' only %}
@@ -53,6 +69,16 @@
   <ul class="circle-list">
     <li><a href="{% url 'organisation_settings' organisation.organism_uuid %}">
       <span><strong>Organisation settings</strong></span><span aria-hidden="true">›</span>
+    </a></li>
+  </ul>
+</section>
+{% endif %}
+{% if support_looked_url %}
+<section class="record-section" aria-labelledby="support-looked-heading">
+  <h2 class="record-heading" id="support-looked-heading">INTEVIA Support</h2>
+  <ul class="circle-list">
+    <li><a href="{{ support_looked_url }}">
+      <span><strong>What INTEVIA has read here</strong><small>Each page Support opened, and each law it read because a member flagged it</small></span><span aria-hidden="true">›</span>
     </a></li>
   </ul>
 </section>

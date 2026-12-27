@@ -23,12 +23,14 @@ _log = logging.getLogger(__name__)
 
 class PersonalLibraryRefused(ValueError):
     def __init__(self, code, cause, next_step="Check your list or notes and try again.", *, uncertain=False):
+        """Write the message, and one line of the log with the cause. It says that nothing was changed, unless
+        ``uncertain`` is true: then it asks the person to check. Which of the two is true is for the caller to know."""
         self.code = code
         self.uncertain = uncertain
         outcome = "Check whether your change was saved before trying again." if uncertain else "Nothing was changed."
         _log.warning("Personal Library request refused. %s", cause)
         super().__init__(f"The Library could not complete your request. {cause} {outcome} "
-                         f"{next_step} If you still need help, contact support.")
+                         f"{next_step} If you still need help, ask INTEVIA Support.")
 
 
 class _Inactive(Exception):

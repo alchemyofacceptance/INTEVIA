@@ -14,8 +14,8 @@
 {% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
 {% if differ %}{% include "core/components/notice.html" with kind="warning" form_width=True message=differs only %}
 <div class="card form-width field-stack"><h2>What was confirmed and what you entered</h2>
-{% for row in differ %}<dl class="fact-list"><div><dt>{% if row.clause %}Clause {{ row.clause }}, {% endif %}{{ row.body }}: {{ row.label|lower }}</dt><dd>{% if row.said %}“{{ row.said }}”{% else %}No clause is cited.{% endif %}</dd></div>
-<div><dt>{% if row.checked %}Said to be right{% elif row.reads %}INTEVIA reads this as{% else %}INTEVIA cannot hold this{% endif %}</dt><dd>{% if row.reads %}{{ row.reads }}{% else %}{{ row.why }}{% endif %}</dd></div>
+{% for row in differ %}<dl class="fact-list"><div><dt>{% if row.clause %}Clause {{ row.clause }}, {% endif %}{% if row.body %}{{ row.body }}: {% endif %}{{ row.label|lower }}</dt><dd>{% if row.said %}“{{ row.said }}”{% else %}No clause is cited.{% endif %}</dd></div>
+<div><dt>{% if row.checked %}Said to be right{% elif row.reads %}INTEVIA reads this as{% elif row.nobodys %}Whose rule{% else %}INTEVIA cannot hold this{% endif %}</dt><dd>{% if row.reads %}{{ row.reads }}{% else %}{{ row.why }}{% endif %}</dd></div>
 <div><dt>You entered</dt><dd>{{ row.entered }}</dd></div></dl>{% endfor %}</div>{% endif %}
 <form class="field-stack edu-stack" method="post" novalidate>{% csrf_token %}<input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="seen" value="{{ seen }}">{% if shown %}<input type="hidden" name="shown" value="{{ shown }}">{% endif %}
 {% for field in form %}<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">

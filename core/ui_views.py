@@ -120,6 +120,8 @@ def office_page(request, org, office):
 @login_required(login_url="login")
 @require_http_methods(["GET", "POST"])
 def you(request):
+    """The page You, with its tabs. A press saves the colour mode: 400 where it is not one of the choices, and
+    403 where the person's session or account has changed since they signed in."""
     tab = request.GET.get("tab") if request.method == "GET" else None
     context = {
         "you_tab": tab if tab in ("library", "education") else "you",
@@ -127,6 +129,7 @@ def you(request):
     }
     if context["you_tab"] == "education":
         context["my_courses"] = my_courses.listing(request)
+        context["support_told"] = getattr(request, "support_told", ())
     if request.method == "POST":
         submitted = request.POST.getlist("colour_mode")
         if len(submitted) != 1 or submitted[0] not in Identity.ColourMode.values:

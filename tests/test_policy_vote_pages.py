@@ -155,7 +155,7 @@ class PublicationChoiceTests(SimpleTestCase):
             card, = page.select("div", role="alert")
             self.assertIn("Check the Topic before trying the same submission again.", card["text"],
                           "An uncertain submission must keep the caution before the check.")
-            check, = page.select("a", classes=("secondary",), within=card)
+            check, = page.select("a", classes=("primary",), within=card)  # Ruling WS2: a refusal's way forward is primary.
             self.assertEqual((check["attrs"]["href"], check["text"]),
                              (address + "#vote", "Check the Topic"))
 

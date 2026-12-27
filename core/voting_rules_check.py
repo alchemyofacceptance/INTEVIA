@@ -17,10 +17,12 @@ from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_http_methods
 
 from core import models, voting_rules
 from core.cache import personal_response
+from core.voting_rules_page import or_unavailable
 from src.intevia.services import cq, discussion, member_navigation
 
 log = logging.getLogger(__name__)
@@ -39,9 +41,11 @@ VOTES = {"BOARD": "For the Board's votes in Discussion", "MEMBERS": "For the mem
 
 
 def _name(person):
+    """Give back the name to show for who said a rule is right, or "the Board's vote" where there is no person."""
     if person is None:
         return "the Board's vote"  # A clause the Board corrected: its own vote is the check (WF1).
-    return person.credential.get_full_name() or person.credential.get_username()
+    from src.intevia.services import person_names
+    return person_names.shown(person)
 
 
 def cards(organisation, size=None, settings=None, board_uuid=None):
@@ -55,7 +59,8 @@ def cards(organisation, size=None, settings=None, board_uuid=None):
     made, standing, wait = voting_rules.suggested(organisation), voting_rules.checked(organisation), voting_rules.waiting(organisation)
     named = [{"pk": clause.pk, "number": clause.number, "heading": clause.heading} for clause in voting_rules.clauses_to_name(organisation)]
     shown = []
-    for body, line in voting_rules.REQUIRED:
+    bodies = voting_rules.bodies_of(organisation)
+    for body, line in voting_rules.required(organisation):
         one, check = made[(body, line)], standing.get((body, line))
         who = voting_rules.WHO[body]
         seats = size if body == "BOARD" else None
@@ -78,15 +83,18 @@ def cards(organisation, size=None, settings=None, board_uuid=None):
             "read_example": voting_rules.example(line, one["read"], seats, who) if one["read"] else "",
             # Where INTEVIA found nothing, the person may still name the clause that gives their rule.
             "name_clause": [] if clauses else named,
-            "ask_whose": one["ask"] == voting_rules.ASK_WHOSE, "waiting": (body, line) in wait,
+            "ask_whose": one["ask_whose"], "waiting": (body, line) in wait,
+            "whose_before": [WHOSE_BEFORE.format(which=f"clause {number}" if len(clauses) > 1 else "this",
+                                                   owner=voting_rules.OWNED[whose])
+                             for number, whose in one.get("whose_before", ())] if one["ask_whose"] else [],
             "checked": None,
         }
         # A mark of exactly what was shown: the clause's words and the suggestion. A press keeps a rule only
         # when the page it came from showed these, and nobody has said another since (direction 209).
-        card["mark"] = sha256(repr((card["id"], [(c["pk"], c["words"]) for c in clauses], one["rule"], one["ask"], one["read"],
+        card["mark"] = sha256(repr((card["id"], [(c["pk"], c["words"]) for c in clauses], one["rule"], one["ask"], one["read"], one["ask_whose"],
                                     # Where the person also says whose vote it is, either body's rule may be replaced.
                                     [newest.get((whose, line)) for whose in (
-                                        voting_rules.BODIES if one["ask"] == voting_rules.ASK_WHOSE else (body,))])
+                                        bodies if one["ask_whose"] else (body,))])
                                    ).encode()).hexdigest()[:24]
         if check is not None:
             card["checked"] = {"words": voting_rules.rule_words(line, check.rule, who).rstrip("."), "by": _name(check.checked_by),
@@ -98,6 +106,8 @@ def cards(organisation, size=None, settings=None, board_uuid=None):
     return shown
 
 
+WHOSE_BEFORE = "At Birth {which} was said to be {owner} rule."
+NOT_SAVED = mark_safe("INTEVIA could not save your answer.<br>Nothing was kept.<br>Try again.")
 SETTLED = {"said": "Kept. INTEVIA will count by the rule you said is right.",
            "hand": "Kept. The rule recorded by hand is now the rule you said is right."}
 NOT_SETTLED = "INTEVIA could not change the rule it holds. Nothing has changed."
@@ -210,7 +220,7 @@ def keep(organisation, person, card, sent):
     body = card["body"]
     if card["ask_whose"]:
         body = sent.get("whose")
-        if body not in voting_rules.BODIES:
+        if (body, card["line"]) not in voting_rules.required(organisation):
             raise ValueError("Say whose vote this rule is for. Nothing was kept.")
     if press == "other" or (press != "read" and sent.get("tp" if card["line"] == "take_part" else "agree") == "OTHER"):
         voting_rules.say_something_else(organisation, person, body, card["line"], clause)
@@ -232,6 +242,7 @@ def keep(organisation, person, card, sent):
 @personal_response
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
+@or_unavailable
 def page(request, org):
     """A press reads, compares and writes in the organisation's turn, so no other press comes between."""
     organisation = models.LivingOrganism.objects.filter(organism_id=org).first()
@@ -267,18 +278,20 @@ def _page(request, org, taken=False):
                "board_url": reverse("circle_page", args=[org, board["circle_uuid"]]) if board else None,
                "take_part": TAKE_PART, "shares": [(key, words) for key, words, _ in SHARES],
                "roundings": [(key, words.capitalize()) for key, words in voting_rules.ROUNDINGS.items()], "agree": [(key, words) for key, words, _ in voting_rules.AGREE],
-               "bases": list(voting_rules.BASE_WORDS.items()), "bodies": list(voting_rules.BODIES.items()),
-               "support": voting_rules.SOMETHING_ELSE}
+               "bases": list(voting_rules.BASE_WORDS.items()),
+               "support": voting_rules.SOMETHING_ELSE, "ask_whose": voting_rules.ASK_WHOSE}
     if current["settings"].get("enabled"):
         return render(request, "core/voting_rules_check.html", context | {"closed": ON}, status=409 if posting else 200)
     board_uuid, size = board["circle_uuid"] if board else None, _seats(organisation)
     try:
+        context["bodies"] = [(key, voting_rules.BODIES[key]) for key in voting_rules.bodies_of(organisation)]
+        context["no_board"] = voting_rules.no_board_lines(voting_rules.reading_of(organisation))
         shown = cards(organisation, size, current["settings"], board_uuid)
         rows = settling(organisation, board_uuid, current, size)
     except DatabaseError as exc:
         log.error("The rules to check could not be read. %s", type(exc).__name__)
         return render(request, "core/organisation_unavailable.html", status=503)
-    status = 200
+    context["no_board_why"], status = voting_rules.NO_BOARD, 200
     if taken:
         status, context["problem"] = 409, voting_rules.TURN_TAKEN
     elif posting and request.POST.get("settle"):
@@ -287,6 +300,9 @@ def _page(request, org, taken=False):
             return redirect(reverse("voting_rules_check", args=[org]))
         except ValueError as refused:
             status, context["problem"] = 409, str(refused)
+        except DatabaseError as exc:
+            log.error("Which of two rules is right could not be saved. %s", type(exc).__name__)
+            status, context["problem"] = 503, NOT_SAVED
     elif posting:
         card = next((one for one in shown if one["id"] == request.POST.get("line")), None)
         try:
@@ -300,6 +316,9 @@ def _page(request, org, taken=False):
                 card["problem"] = str(refused)
             else:
                 context["problem"] = str(refused)
+        except DatabaseError as exc:
+            log.error("A rule that a person checked could not be saved. %s", type(exc).__name__)
+            status, card["problem"] = 503, NOT_SAVED
     # "Change it" is a link that opens the same choices on the same page, with no script.
     for card in shown:
         card["open"] = bool(card.get("problem")) or request.GET.get("change") == card["id"] or (

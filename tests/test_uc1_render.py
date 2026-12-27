@@ -63,14 +63,18 @@ class RenderedScreenTests(SimpleTestCase):
             box, = page.select("form", classes=("content-insets",))
             children = [node for node in page.nodes if node["parents"] and node["parents"][-1] is box]
             self.assertEqual(children[0]["attrs"].get("type"), "hidden")
-            self.assertIn("errors" if invalid else "field", children[1]["attrs"].get("class", "").split())
+            # Ruling EM1: one form for every refusal. The words refused stand first in the card, and are announced.
+            self.assertIn("refusal" if invalid else "field", children[1]["attrs"].get("class", "").split())
+            if invalid:
+                self.assertEqual(children[1]["attrs"].get("role"), "alert")
+                self.assertEqual(page.select("p", within=children[1])[0]["text"].strip(), "Check the sign-in details.")
             self.assertEqual(children[-1]["tag"], "button")
         request = RequestFactory().get(reverse("f0-you"))
         request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
         page = Markup(render_to_string("core/you.html", {"colour_choices": Identity.ColourMode.choices}, request))
         cards = [node for node in page.nodes if "content-insets" in node["attrs"].get("class", "").split()]
         self.assertEqual([node["text"] for node in page.select("h1")], ["Your activity"])
-        self.assertEqual([node["text"] for node in page.select("h2")], ["Appearance"])
+        self.assertEqual([node["text"] for node in page.select("h2")], ["Help from INTEVIA", "Appearance"])
         self.assertEqual(len(cards), 3)
         for card in cards:
             self.assertFalse(page.select("h1", within=card) or page.select("h2", within=card),
@@ -93,7 +97,9 @@ class RenderedScreenTests(SimpleTestCase):
             ("office_page", {"record": {"office": {"organisation_short_label": "River"}},
                              "organisation_url": request.path}),
         ):
-            with self.subTest(name=name):
+            # No Circle here is a Support team's, so no page offers a team's list.
+            with self.subTest(name=name), patch("core.templatetags.support_ui.models.Circle.objects") as circles:
+                circles.filter.return_value.first.return_value = None
                 markup = Markup(render_to_string("core/" + name + ".html", context, request))
                 strip, = markup.select("nav", classes=("org-strip",))
                 chip, = markup.select("a", within=strip, classes=("org-chip",))

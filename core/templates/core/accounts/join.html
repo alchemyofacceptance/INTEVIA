@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load f0_ui %}
 {% block title %}Open your INTEVIA account | INTEVIA{% endblock %}
 {% block content %}
 {% url "login" as back %}
@@ -8,14 +9,14 @@
 <form method="post" class="panel content-insets field-stack" novalidate>
   {% csrf_token %}
   <input type="hidden" name="request_id" value="{{ request_id }}">
-  {% if form.non_field_errors %}<div class="errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+  {% if form.non_field_errors %}{% include 'core/components/notice.html' with kind="refusal" lines=form.non_field_errors only %}{% endif %}
   {% include 'core/components/field.html' with field=form.name only %}
   {% include 'core/components/field.html' with field=form.username only %}
   {% include 'core/components/field.html' with field=form.email only %}
   {% include 'core/components/field.html' with field=form.password only %}
   <details class="field-guidance">
     <summary>INTEVIA terms, version {{ terms.version_label }}</summary>
-    <div class="description-text" id="terms">{{ terms.text_body|linebreaksbr }}</div>
+    <div id="terms">{{ terms.text_body|terms_text }}</div>
   </details>
   <div class="field">
     <label>{{ form.accept }}<span>I accept the <a href="#terms">INTEVIA terms, version {{ terms.version_label }}</a></span></label>

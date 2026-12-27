@@ -6,6 +6,7 @@
 </dl>
 {% if body.meeting %}{% include 'core/voting_rules_meeting.html' with heading=body.meeting lines=body.meeting_lines no_meeting_vote=voting.no_meeting_vote only %}{% endif %}
 {% endfor %}
+{% include 'core/voting_rules_no_board.html' with lines=voting.no_board why=voting.no_board_why only %}
 {% if voting.half %}<p class="help">{{ voting.half }}</p>{% endif %}
 {% for gap in voting.gaps %}
   {% include 'core/components/notice.html' with kind='warning' title="INTEVIA cannot hold this as your constitution says it" message=gap.shown effect=gap.why retained="INTEVIA's usual rule is used for it until this is settled. Nothing is changed to something near." only %}

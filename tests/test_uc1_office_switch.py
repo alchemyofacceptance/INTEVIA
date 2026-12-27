@@ -135,7 +135,10 @@ class SwitchRefusalTests(SimpleTestCase):
                     self.assertEqual(len(page.select("nav", **{"aria-label": "Domains"})), 1,
                                      "Keep the organisation domain tabs on the command’s refusal page.")
                     links = page.select("a", within=alert[0])
-                    self.assertEqual([a["attrs"]["href"] for a in links], [reverse("organisation_settings", args=(org,))],
+                    # Where the contact is INTEVIA Support, its words are the link to the form (direction 168, S8).
+                    contact = [reverse("support_ask")] if code in {"CARE_SETTING_INPUT", "CARE_SETTING_REPLAY", None} else []
+                    self.assertEqual([a["attrs"]["href"] for a in links],
+                                     [reverse("organisation_settings", args=(org,)), *contact],
                                      "The refusal’s next action must return to this organisation’s settings.")
                     if code in {"CARE_SETTING_INPUT", "CARE_SETTING_REPLAY", "CARE_SETTING_PREDECESSOR"}:
                         self.assertContains(response, "Your submitted choice: Off", status_code=status,
@@ -159,7 +162,7 @@ class SwitchRefusalTests(SimpleTestCase):
         assert_private(self, failed)
         page = Markup(failed.content.decode())
         alert, = page.select("aside", role="alert")
-        self.assertEqual([a["attrs"]["href"] for a in page.select("a", within=alert, classes=("button", "secondary"))],
+        self.assertEqual([a["attrs"]["href"] for a in page.select("a", within=alert, classes=("button", "primary"))],  # WS2: a way forward.
                          [reverse("organisation_settings", args=(org,))], "Retry must open the read page after a failed POST.")
         self.assertFalse(command.called, "A failed admission read must never reach the writer.")
 

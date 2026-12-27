@@ -27,11 +27,11 @@ FORWARD = 1500
 # end. The runner waits this long and no longer for such a release.
 CODE_FORWARD = 335
 # Closing down after a release that went well, read to the ends of both actions in ops/fly/release.py.
-# Removing the release Machine: one list and one delete (15 seconds each), then up to ten looks two seconds
-# apart (170). Retiring the login: three tries, each a delete and a list (40 seconds each) and a pause of 3
-# (249). Together 449. Each figure is the whole of its call, first byte to last: CALL_SECONDS for a call
-# to Fly, and the command's own limit in cli. A release that failed keeps the site shut for a person, and
-# is not held here.
+# Removing the release Machine: 200 seconds for all of it, every look, every request and every pause
+# (REMOVE_SECONDS). Retiring the login: 249 seconds (RETIRE_SECONDS), which is three rounds, each a delete
+# and a list (40 seconds each) and a pause of 3. A fourth look is made only where a whole round still fits
+# inside them. Together 449. Starting and ending the programs is not in it. A release that failed keeps the
+# site shut for a person, and is not held here.
 CLEANUP = 450
 # What an approved window must give, by the kind of release. The check is in calculate, at admission.
 LIMITS = {"migration": {"forward": FORWARD, "cleanup": CLEANUP}, "code": {"forward": CODE_FORWARD, "cleanup": CLEANUP}}

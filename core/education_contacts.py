@@ -35,12 +35,15 @@ def per_course(p, data, key, title, location):
 
 
 def usage(p):
+    """Draw the page of Education use for the organisation, and for each Course the page's own groups hold.
+    Where the database cannot give the figures, the page says so and offers to try again. A subscription that
+    cannot be read leaves out its sentence and nothing else."""
     p.cancel = address(p.org, "manage")
     try:
         totals = figures(p)
     except Error:
         p.notice("We couldn’t show Education use", "The figures aren’t available just now.", "You can keep working.",
-                 "Try again or go back to Manage courses.", "If this continues, contact INTEVIA support.", tone="error")
+                 "Try again or go back to Manage courses.", "If this continues, ask INTEVIA Support.", tone="error")
         p.button("Try again", p.request.get_full_path())
         return p.page("Education use", back="Back to Manage courses")
     root = p.lo.platform_root

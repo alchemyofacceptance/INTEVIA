@@ -22,7 +22,10 @@ with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SELECT app,name FROM public.django_migrations ORDER BY app,name,id")
         history = cursor.fetchall()
         answer.update(count=len(history), sha256=hashlib.sha256(json.dumps(history, separators=(",", ":")).encode()).hexdigest())
-        if row:
+        if row == ["last-migration"]:
+            cursor.execute("SELECT app || '.' || name FROM public.django_migrations ORDER BY id DESC LIMIT 1")
+            answer["last"], = cursor.fetchone() or (None,)
+        elif row:
             table, key, number, field, expected = row
             cursor.execute(f'SELECT count(*) FROM public."{table}" WHERE "{key}"=%s AND "{field}"=%s', [int(number), int(expected)])
             answer["matches"], = cursor.fetchone()

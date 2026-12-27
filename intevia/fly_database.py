@@ -6,6 +6,10 @@ from dataclasses import dataclass
 PRIVATE = "intevia-test-db.internal"
 CA = "/etc/ssl/certs/ca-certificates.crt"
 APPROVAL = "INTEVIA_DATABASE_TARGET"
+# The one cluster the site opens on. Every restore that Fly makes is a new cluster, with a new ID, and stays shut.
+FIRST_HOME = "production:3x9jv028vzp06qp7"
+# The site says on its readiness page, open or shut, which database it is joined to. The off-site copy asks it there.
+HOME_HEADER = "X-Intevia-Home"
 OVERRIDES = ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS", "PGHOST",
              "PGSSLMODE", "PGSSLROOTCERT", "INTEVIA_POSTGRES_TEST_DB", "DATABASE_URL")
 

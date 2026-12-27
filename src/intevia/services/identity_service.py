@@ -673,6 +673,11 @@ class LearnerRegistrationService:
             return True
         if Identity.objects.filter(canonical_username=canonical_username).exists():
             return True
+        # A removed person's username is never given out again. Only its locked fingerprint is kept.
+        from core.identity import retired_username_fingerprint
+        from core.models import RetiredUsername
+        if RetiredUsername.objects.filter(fingerprint=retired_username_fingerprint(canonical_username)).exists():
+            return True
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT EXISTS ("

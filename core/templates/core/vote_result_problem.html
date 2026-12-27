@@ -11,7 +11,7 @@
   {% endif %}
   <p class="next-action link-row">{% include 'core/components/button.html' with href=topic_url label='Back to Topic' variant='secondary' only %}</p>
   {% if acknowledged %}<p>Support has been told.</p>{% endif %}
-  <p class="link-row"><a href="{{ contact_url }}">Contact INTEVIA Support</a></p>
+  <p class="link-row">{% include 'core/components/button.html' with href=ask_url label='Ask INTEVIA Support' variant='secondary' only %}</p>
   <p class="meta">Support reference: {{ reference }}</p>
 </div>
 {% endblock %}

@@ -91,6 +91,8 @@ jobs:
           MARGIN = 5 * 60000
           DAILY = "copies/daily/"
           MONTHLY = "copies/monthly/"
+          # The list of removals beside each copy: same month, same run, its own folder and its own ending.
+          LISTS = "copies/removals/"
           ROOT = "/v1/apps/intevia-alpha-backup/machines"
 
 
@@ -124,7 +126,7 @@ jobs:
                   cursor = dict(startFileName=key[0], startFileId=key[1])
 
 
-          def valid_upload(row, instant, month=None):
+          def valid_upload(row, instant, month=None, kind=r"copies/(daily|monthly)/[0-9]{4}-[0-9]{2}/[1-9][0-9]*-[1-9][0-9]*\.dump\.age"):
               stamp = row.get("uploadTimestamp")
               size = row.get("contentLength")
               lock = row.get("fileRetention") or {}
@@ -132,7 +134,7 @@ jobs:
               end = value.get("retainUntilTimestamp")
               name = row.get("fileName", "")
               return (row.get("action") == "upload" and row.get("bucketId") == os.environ["B2_BUCKET_ID"]
-                      and re.fullmatch(r"copies/(daily|monthly)/[0-9]{4}-[0-9]{2}/[1-9][0-9]*-[1-9][0-9]*\.dump\.age", name)
+                      and re.fullmatch(kind, name)
                       and re.fullmatch(r"[A-Za-z0-9_-]{1,512}", row.get("fileId") or "")
                       and type(size) is int and size > 0 and type(stamp) is int and 0 < stamp <= instant + MARGIN
                       and (not month or utc(stamp).strftime("%Y-%m") == month)
@@ -199,9 +201,26 @@ jobs:
               return None
 
 
+          def its_list(call, copy, instant, month=None):
+              # The list of removals written with this copy. A copy without one is a fault from the first list on. Before
+              # it, the exporter ended well and wrote none, which it does only where the database has no removals tables.
+              name = LISTS + copy["fileName"].removeprefix(DAILY).removesuffix(".dump.age") + ".jsonl.age"
+              lists = versions(call, LISTS)
+              if not lists:
+                  print("No list of removals yet: the database had no removals tables when this copy was made.")
+                  return None
+              rows = lists.get(name, [])
+              need(len(rows) == 1 and valid_upload(rows[0], instant, month, LISTS + r"[0-9]{4}-[0-9]{2}/[1-9][0-9]*-[1-9][0-9]*\.jsonl\.age")
+                   and rows[0]["uploadTimestamp"] >= copy["uploadTimestamp"],
+                   "The copy has no good list of removals beside it: " + name)
+              return rows[0]
+
+
           def show(row):
+              # This log can be read by anybody. A list's size would say that somebody was removed, so it is never printed.
               expiry = row["fileRetention"]["value"]["retainUntilTimestamp"]
-              print(row["fileName"], row["contentLength"], row["fileId"], utc(expiry).isoformat())
+              size = "(its size is not shown)" if row["fileName"].startswith(LISTS) else row["contentLength"]
+              print(row["fileName"], size, row["fileId"], utc(expiry).isoformat())
 
 
           def fly(path="", data=None):
@@ -308,8 +327,11 @@ jobs:
                   need(good, "No visible monthly upload with 14 days of Compliance retention for this UTC month that is at "
                        "least half the size of the newest daily copy. The next copy run makes one")
                   need(good["fileId"] != newest["fileId"], "Daily and monthly IDs coincide")
+                  listed = its_list(call, newest, instant)
                   show(newest)
                   show(good)
+                  if listed:
+                      show(listed)
                   return
 
               need(os.environ["MODE"] == "copy", "Unknown operation")
@@ -343,8 +365,11 @@ jobs:
                   extra = monthly(months, instant, month, daily)
                   need(extra, "This month's monthly copy is missing, invalid or under half the size of this copy. Run again to make one")
                   need(extra["fileId"] != daily["fileId"], "Daily and monthly IDs coincide")
+              listed = its_list(call, daily, instant, month)
               show(daily)
               show(extra)
+              if listed:
+                  show(listed)
 
 
           try:

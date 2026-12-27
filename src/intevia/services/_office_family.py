@@ -1,5 +1,6 @@
 """Board-office family and effective tenure for an already admitted reader."""
 
+from src.intevia.services.person_names import board_name_or_sql
 from src.intevia.services import discussion as disc
 
 
@@ -77,7 +78,7 @@ def _tenure(family_ids, owner_id, at):
         )
         SELECT visible_vacancy,ongoing,starts,ends,holder_name
           FROM (
-            SELECT false AS visible_vacancy,h.ongoing,h.starts,h.ends,r.display_name AS holder_name,h.occupancy
+            SELECT false AS visible_vacancy,h.ongoing,h.starts,h.ends,__HOLDER_NAME__ AS holder_name,h.occupancy
               FROM held h
               LEFT JOIN public.core_identityresolution r ON r.identity_id=h.identity_id
                AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered z WHERE z.identity_id=h.identity_id)
@@ -86,7 +87,7 @@ def _tenure(family_ids, owner_id, at):
              WHERE NOT EXISTS (SELECT FROM terms WHERE ongoing)
           ) visible
          ORDER BY visible_vacancy DESC,ongoing DESC,starts DESC,occupancy
-    """, {"versions": family_ids, "owner_id": owner_id, "at": at})
+    """.replace("__HOLDER_NAME__", board_name_or_sql("h.identity_id", "%(owner_id)s", "r.display_name")), {"versions": family_ids, "owner_id": owner_id, "at": at})
     tenure = []
     for row in rows:
         if row["visible_vacancy"]:

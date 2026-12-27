@@ -1,4 +1,5 @@
 """The organisation's CARE setting and its interim Organisation Coordinator command."""
+from src.intevia.services.person_names import former_or_sql
 from uuid import UUID
 
 from django.db import IntegrityError, connection, transaction
@@ -257,11 +258,10 @@ def _setting_with_name(access, actor, owner):
     chooser = setting.get("switched_by")
     if chooser is not None:
         rows = disc._rows("""
-            SELECT r.display_name FROM public.core_identity i
-              JOIN public.core_identityresolution r ON r.identity_id=i.id
-             WHERE i.identity_id=%s AND NOT EXISTS (
-                   SELECT 1 FROM public.core_identityresolutionsevered z WHERE z.identity_id=i.id)
-        """, [chooser])
-        if rows and rows[0]["display_name"].strip():
+            SELECT __CHOOSER__ AS display_name FROM public.core_identity i
+              LEFT JOIN public.core_identityresolution r ON r.identity_id=i.id
+             WHERE i.identity_id=%s
+        """.replace("__CHOOSER__", former_or_sql("i.id", "r.display_name")), [chooser])
+        if rows and (rows[0]["display_name"] or "").strip():
             setting["switched_by_name"] = rows[0]["display_name"]
     return setting

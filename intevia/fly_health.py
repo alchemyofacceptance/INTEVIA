@@ -6,22 +6,76 @@ import os
 from django.db import connection
 from django.http import HttpResponse
 
+from intevia.fly_database import APPROVAL, FIRST_HOME, HOME_HEADER, target
+from intevia.fly_notice import CONTROL
+
+
+def cleared(cursor):
+    """May this database open here? Only where it was made: in the first cluster, or on the test site's own volume, and as
+    the database that INTEVIA made there (public.site_is_the_original, migration 0279). A restored copy brings back
+    everybody whose data was removed after it was taken, so it stays shut, and nothing in INTEVIA opens it (direction 311)."""
+    if os.environ.get(APPROVAL, "") not in (FIRST_HOME, target("test").binding):
+        return False
+    cursor.execute("SELECT public.site_is_the_original()")
+    return cursor.fetchone()[0] is True
+
+
+def numbers(cursor):
+    """The numbers that are compared, for the log: a builder reads there why the site is shut."""
+    cursor.execute("SELECT database_made, database_here, table_made, table_here FROM public.site_numbers()")
+    return ("The database's number was %s when INTEVIA made it and is %s now. The number of the table of removals was %s and is %s now. "
+            "INTEVIA made it at %s, and it is at %s" % (*cursor.fetchone(), FIRST_HOME, os.environ.get(APPROVAL, "") or "no named place"))
+
+
+def shut():
+    """Read now, and shut where it cannot be read."""
+    try:
+        with connection.cursor() as cursor:
+            return not cleared(cursor)
+    except Exception:
+        logging.getLogger(__name__).error("Could not read whether this database is a copy.")
+        return True
+
 
 class Readiness:
     def __init__(self, get_response):
+        """Keep the next step of the site, and start shut."""
         self.next = get_response
+        self.open = False  # Until it is open each request asks. Then each look at the readiness page asks again.
 
     def __call__(self, request):
+        """Answer the readiness page, and keep every other page shut until this database is known to be the
+        original.
+
+        The release's own notice goes through first, open or shut. Other pages get 503 while the site is shut or
+        only being checked. Once a look has found the site open, this program does not ask again for them until the
+        readiness page is read.
+
+        "/_ready" says "ready" only where the database is the original, the version, login, grants and migrations
+        are as they should be, and all of that could be read. Else it answers 503 and the cause goes to the log
+        alone. Grants or migrations that are wrong make it 503, and do not shut the other pages. A database that
+        cannot be read there leaves them as they were."""
+        if request.path_info == CONTROL:
+            return self.next(request)  # The release's own signed notice. It reads the clock and no person, and a shut site takes it too.
         request.get_host()
         if request.path != "/_ready":
-            if os.environ.get("INTEVIA_MODE") == "check":
+            self.open = self.open or not shut()
+            if os.environ.get("INTEVIA_MODE") == "check" or not self.open:
                 from intevia.fly_maintenance import HEADERS, PAGE, REFUSED
                 return HttpResponse(REFUSED if request.method == "POST" else PAGE,
                                     status=503, headers=dict(HEADERS))
             return self.next(request)
-        cause = "could not check the database login and grants"
+        # First of all: is it a copy? A copy shuts the pages of a program already running, whatever else is wrong with it.
+        cause = "could not read whether this database is a copy"
         try:
             with connection.cursor() as cursor:
+                self.open = cleared(cursor)
+                if not self.open:
+                    cause = ("this database is a copy, or is not where INTEVIA made it. It stays shut, and nothing in INTEVIA "
+                             "opens it. Do not open it. Call a builder, and read ops/backup/IF_THE_SITE_IS_A_COPY.md. "
+                             + numbers(cursor))
+                    raise RuntimeError
+                cause = "could not check the database login and grants"
                 cursor.execute("""
                     SELECT current_setting('server_version_num')::int / 10000 = 17
                        AND NOT r.rolsuper AND NOT r.rolcreaterole AND NOT r.rolcreatedb
@@ -70,4 +124,5 @@ class Readiness:
             logging.getLogger(__name__).error("Readiness refused. %s.", cause)
             response = HttpResponse(status=503)
         response["Cache-Control"] = "private, no-store"
+        response[HOME_HEADER] = os.environ.get(APPROVAL, "")
         return response

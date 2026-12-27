@@ -72,6 +72,11 @@ class SettingsPageTests(TransactionTestCase):
         owner, _ = ordinary_birth()
         foreign, foreign_founder = ordinary_birth()
         reader = register_test_learner(username="uc4b-" + uuid4().hex)
+        # The page's frame says "Organisation" or "Organisations" by how many the reader belongs to, and this reader
+        # joins and leaves during the test. Keep that fixed, so the bytes compared differ only by the target.
+        frame = patch("core.templatetags.f0_ui._frame_memberships", return_value=[])
+        frame.start()
+        self.addCleanup(frame.stop)
         from tests.test_uc1_office_switch import bound_client
         client = bound_client(reader)
         you = Markup(client.get(reverse("f0-you")).content.decode())
@@ -266,13 +271,13 @@ class SettingsPresentationTests(SimpleTestCase):
                 self.assertEqual([h["text"] for h in page.select("h1", classes=("record-heading", "page-title"))], ["Organisation settings could not be shown."],
                                  "The refusal heading must identify this settings read.")
                 rows = page.select("p", within=alert, classes=("next-action", "link-row"))
-                retry = [a for row in rows for a in page.select("a", within=row, classes=("button", "secondary"))]
+                retry = [a for row in rows for a in page.select("a", within=row, classes=("button", "primary"))]
                 self.assertEqual([(a["text"].strip(), a["attrs"]["href"]) for a in retry],
                                  [("Try opening organisation settings again.", settings_url(self.org))],
                                  "The failed read must link back to the settings in the request.")
                 self.assertEqual([p["text"].strip() for p in page.select("p", within=alert)],
                                  ["The setting could not be read.", "This page offers no change.",
-                                  "Try opening organisation settings again.", "If this continues, contact support."],
+                                  "Try opening organisation settings again.", "If this continues, ask INTEVIA Support."],
                                  "Explain the reason, effect, next step and source of help.")
                 self.assertFalse(page.select("form") or page.select("span", classes=("tag",)),
                                  "A failed read must offer no change form or default state.")
@@ -287,7 +292,7 @@ class SettingsPresentationTests(SimpleTestCase):
         self.assertEqual(response.status_code, 503)
         page = Markup(response.content.decode())
         alert, = page.select("aside", role="alert")
-        button, = page.select("a", within=alert, classes=("button", "secondary"))
+        button, = page.select("a", within=alert, classes=("button", "primary"))
         self.assertEqual((button["text"], button["attrs"]["href"]),
                          ("Your organisations in INTEVIA", reverse("f0-organisation")),
                          "An unaddressed failure must give no organisation-specific retry.")

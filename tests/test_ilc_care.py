@@ -159,10 +159,10 @@ class CareEntryTests(TransactionTestCase):
                            [chooser.pk])
             severed, = cursor.fetchone()
         self.assertTrue(severed, "The database must record the severance.")
-        fallback = "Name not available to you"
+        fallback = "Former member"  # Direction 180: every reader of a removed person says so.
         page, after = entry(choice)
         self.assertEqual(after, dict(human, Enterer=fallback), "Only the Enterer's displayed name should change.")
-        self.assertContains(page, fallback, msg_prefix="The page must render the unavailable name.")
+        self.assertContains(page, fallback, msg_prefix="The page must say that the person's name is gone.")
         observed, roles = entry(observation)
         self.assertEqual(roles, care_roles, "Severance must not reattribute a CARE observation.")
         for response, released in ((page, after), (observed, roles)):

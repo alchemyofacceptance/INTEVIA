@@ -4,6 +4,7 @@ A page under Organisation settings that every member may read. It changes nothin
 (cq.settings, cq.settings_history); a change goes the way main asks.
 """
 import logging
+from functools import wraps
 from hashlib import sha256
 from uuid import UUID, uuid4, uuid5
 
@@ -53,7 +54,7 @@ def body_lines(settings, body, links, corrected=None, who="people", size=None):
     for key, label in voting_rules.LABELS:
         law = cited.get(key)
         lines.append({"label": label, "words": said[key], "clause": law and law["provision"],
-                      "url": law and links.get(str(law["binding"])),
+                      "url": links.get(str(law["binding"])) if law and "binding" in law else None,
                       "corrected": corrected_clauses.note(corrected, law["provision"]) if law else None,
                       "source": "" if law else (voting_rules.USUAL + ". Your constitution does not say." if said[key] == usual[key]
                                                 else "Your organisation's own choice. No clause is cited."),
@@ -98,59 +99,57 @@ def difference(organisation, board, settings, history):
     """
     if organisation is None or not settings.get("enabled"):
         return []
-    try:
-        rows = voting_rules.differences(organisation, board and board["circle_uuid"], settings)
-        voted = max((row["effective_at"] for row in history if row["authority_source"].get("kind") == "CQ_RESULT"), default=None)
-        return [{"line": f"{voting_rules.BODIES[row['body']]}, {dict(voting_rules.LABELS)[row['part']].lower()}",
-                 "said": voting_rules.part_words(row["part"], row["said"], voting_rules.WHO[row["body"]]),
-                 "used": voting_rules.part_words(row["part"], row["used"], voting_rules.WHO[row["body"]])}
-                for row in rows if row["check"].clause_id and row["part"] != "abstain" or voted is None or row["check"].checked_at > voted]
-    except Exception as exc:
-        log.error("What was said and what counts could not be compared. %s", type(exc).__name__)
-        return []
+    rows = voting_rules.differences(organisation, board and board["circle_uuid"], settings)
+    voted = max((row["effective_at"] for row in history if row["authority_source"].get("kind") == "CQ_RESULT"), default=None)
+    return [{"line": f"{voting_rules.BODIES[row['body']]}, {dict(voting_rules.LABELS)[row['part']].lower()}",
+             "said": voting_rules.part_words(row["part"], row["said"], voting_rules.WHO[row["body"]]),
+             "used": voting_rules.part_words(row["part"], row["used"], voting_rules.WHO[row["body"]])}
+            for row in rows if row["check"].clause_id and row["part"] != "abstain" or voted is None or row["check"].checked_at > voted]
 
 
 def _seats(organisation):
     # The Board's size as the founder gave it, for the worked example beside a rule of a number or a share.
-    try:
-        return getattr(voting_rules.answers.kept(organisation), "board_seats", None) if organisation else None
-    except DatabaseError:
-        return None
+    return getattr(voting_rules.answers.kept(organisation), "board_seats", None) if organisation else None
 
 
 def _may_record(organisation, request, settings):
     # While voting is off, the Organisation Coordinator may record the rules by hand. Once it is on, a change is a vote.
     from core import board_seats
-    try:
-        return bool(organisation and not settings.get("enabled")
-                    and board_seats._coordinator(organisation, request.intevia_identity))
-    except DatabaseError:
-        return False
+    return bool(organisation and not settings.get("enabled")
+                and board_seats._coordinator(organisation, request.intevia_identity))
 
 
 def _is_coordinator(organisation, request):
     from core import board_seats
-    try:
-        return bool(organisation and board_seats._coordinator(organisation, request.intevia_identity))
-    except DatabaseError:
-        return False
+    return bool(organisation and board_seats._coordinator(organisation, request.intevia_identity))
 
 
-def _meetings(organisation):
-    # The constitution's rules for votes at a meeting, as the founder confirmed them. Main holds no such setting:
-    # they are read from the confirmed copy, and the page says INTEVIA cannot hold a vote at a meeting yet.
+def _constitution_lines(organisation):
+    # What the page says of the constitution beside the rules votes follow, from one reading: the rules for a Board that does
+    # not exist, the rules that nobody has said an owner for, and the rules for votes at a meeting (findings 80, 81 and 112).
     if organisation is None:
-        return []
-    try:
-        return voting_rules.meeting_cards(voting_rules.read(voting_rules.answered(organisation), voting_rules.chosen(organisation)))
-    except Exception as exc:
-        log.error("The meeting's rules could not be read. %s", type(exc).__name__)
-        return []
+        return [], [], []
+    reading, nobodys = voting_rules.placed(organisation)
+    return (voting_rules.no_board_lines(reading), [voting_rules._clause_line(entry) for entry in nobodys.values()],
+            voting_rules.meeting_cards(reading))
+
+
+def or_unavailable(view):
+    # A voting page that cannot be read says so, and is never drawn with a part left out (finding 114).
+    @wraps(view)
+    def shown(request, *args, **kwargs):
+        try:
+            return view(request, *args, **kwargs)
+        except DatabaseError as exc:
+            log.error("A page about how your organisation votes could not be read. %s", type(exc).__name__)
+            return render(request, "core/organisation_unavailable.html", {"refused_submission": request.method == "POST"}, status=503)
+    return shown
 
 
 @personal_response
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD"])
+@or_unavailable
 def page(request, org):
     """How your organisation votes, for its members: the rules in force for the Board and for the members with the
     clause behind each, how they came to change, and what people have said about the constitution's clauses. It also
@@ -179,29 +178,41 @@ def page(request, org):
     settings = current["settings"]
     corrected = corrected_clauses.read(org)
     board = next((circle for circle in directory["circles"] if circle["kind"] == "GOVERNANCE"), None)
+    board_uuid = board and board["circle_uuid"]
+    # Keep the preview separate from main's current settings and history.
+    preview = (voting_rules.as_switched_on(organisation, board_uuid, settings)
+               if organisation and not settings.get("enabled") else settings)
     bodies = []
     if board is not None:
         bodies.append({"heading": voting_rules.HEADINGS["BOARD"][0],
-                       "lines": body_lines(settings, ("ALL_BOARDS", str(board["circle_uuid"])), links, corrected,
+                       "lines": body_lines(preview, ("ALL_BOARDS", str(board["circle_uuid"])), links, corrected,
                                            "trustees", _seats(organisation))})
-    bodies.append({"heading": voting_rules.HEADINGS["MEMBERS"][0], "lines": body_lines(settings, ("ALL_BOARDS", "LO"), links, corrected, "members")})
+    bodies.append({"heading": voting_rules.HEADINGS["MEMBERS"][0], "lines": body_lines(preview, ("ALL_BOARDS", "LO"), links, corrected, "members")})
     unchecked = voting_rules.to_check(organisation) if organisation and not settings.get("enabled") else []
     if unchecked:
         # Until its rules are checked, INTEVIA does not say that a constitution is silent (direction 196).
         for line in (line for body in bodies for line in body["lines"]):
             if line["source"].startswith(voting_rules.USUAL + ". "):
                 line["source"] = UNTIL_CHECKED
-    differs = difference(organisation, board, settings, history)
-    if differs:
-        # Beside a rule that is not the one checked, INTEVIA does not say that the constitution is silent.
+    try:
+        differs = difference(organisation, board, settings, history)
+    except Exception as exc:
+        log.error("What was said and what counts could not be compared. %s", type(exc).__name__)
+        return render(request, "core/organisation_unavailable.html", status=503)
+    try:
+        no_board, nobodys, meetings = _constitution_lines(organisation)
+    except Exception as exc:
+        log.error("The constitution's voting rules could not be read. %s", type(exc).__name__)
+        return render(request, "core/organisation_unavailable.html", status=503)
+    if differs or nobodys:
+        # An unplaced clause or a difference is not evidence of silence.
         for line in (line for body in bodies for line in body["lines"]):
             if line["source"].startswith(voting_rules.USUAL + ". "):
                 line["source"] = voting_rules.USUAL + "."
     may_record = _may_record(organisation, request, settings)
     if may_record and not unchecked:
         # Checked, and main holds another rule: the same page asks which is right.
-        board_uuid = board and board["circle_uuid"]
-        unchecked = voting_rules.differences(organisation, board_uuid, voting_rules.as_switched_on(organisation, board_uuid, settings))
+        unchecked = voting_rules.differences(organisation, board_uuid, preview)
     cited = any(line["clause"] for body in bodies for line in body["lines"])
     return render(request, "core/voting_rules.html", {
         "organisation": owner, "library_org": org, "bodies": bodies, "on": bool(settings.get("enabled")), "cited": cited,
@@ -211,7 +222,10 @@ def page(request, org):
         "ask_rounding": asked, "rounding": {"ask_rounding": asked}, "may_round": bool(asked) and _is_coordinator(organisation, request),
         "rounding_url": reverse("voting_rules_rounding", args=[org]),
         "ask_coordinator": [voting_rules.ROUNDING_ASK_COORDINATOR.format(clause=entry["clause"]) for entry in asked],
-        "meetings": _meetings(organisation), "no_meeting_vote": voting_rules.NO_MEETING_VOTE,
+        "no_board": no_board, "no_board_why": voting_rules.NO_BOARD, "unanswered": nobodys,
+        "unanswered_effect": "INTEVIA does not count votes by it." if settings.get("enabled") else
+                             "INTEVIA does not use it until your Organisation Coordinator says.",
+        "meetings": meetings, "no_meeting_vote": voting_rules.NO_MEETING_VOTE,
         "by_hand_url": reverse("voting_rules_by_hand", args=[org]) if may_record else None,
         "check_url": reverse("voting_rules_check", args=[org]) if unchecked and may_record else None,
         "board_url": reverse("circle_page", args=[org, board["circle_uuid"]]) if board else None,
@@ -378,10 +392,13 @@ def by_hand_differences(organisation, data, standing=None):
     hand must never displace a clause unseen. Each row names the clause, its words, how INTEVIA reads them and what
     was entered. A clause INTEVIA cannot hold is shown too, so that the entry is checked against its words.
     """
-    reading = voting_rules.read(voting_rules.answered(organisation), voting_rules.chosen(organisation))
+    reading, nobodys = voting_rules.placed(organisation)
     whole = entered_rule(data)
     entered = voting_rules.words(whole)
     rows, standing = [], standing or {}
+    for entry in nobodys.values():
+        rows.append({"clause": entry["clause"], "nobodys": True, "label": entry["label"], "said": entry["said"], "reads": "",
+                     "why": voting_rules.NOBODYS, "entered": entered[entry["line"]]})
     for (body, line), check in sorted(standing.items()):
         if voting_rules.rules_differ(check.rule, {key: value for key, value in whole.items() if key != "abstention"}):
             who = voting_rules.WHO[body]
@@ -431,6 +448,7 @@ def shown_mark(rows):
 @personal_response
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
+@or_unavailable
 def by_hand(request, org):
     """While voting is off, the Organisation Coordinator records the voting rules by hand, by main's own settings change.
 
@@ -498,6 +516,8 @@ def _by_hand(request, org, taken=False):
         try:
             standing = voting_rules.checked(organisation)
             differ = by_hand_differences(organisation, form.cleaned_data, standing)
+        except DatabaseError:
+            raise
         except Exception as exc:
             log.error("Rules by hand could not be compared with the constitution. %s", type(exc).__name__)
             context["problem"] = BY_HAND_UNCOMPARED

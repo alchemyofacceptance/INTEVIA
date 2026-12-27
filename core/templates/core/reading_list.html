@@ -11,7 +11,7 @@
   </aside>
 {% elif invalid %}
   <aside class="notice refusal" role="alert" tabindex="-1" autofocus>
-    <p>Your status could not be saved. Choose a listed reading status. Your status has not changed. Check your choice and save again. If you still need help, contact support.</p>
+    <p>Your status could not be saved. Choose a listed reading status. Your status has not changed. Check your choice and save again. If you still need help, <a href="{% url 'support_ask' %}?from=reading">ask INTEVIA Support</a>.</p>
     <a href="#status-{{ invalid }}">Back to reading status</a>
   </aside>
 {% endif %}

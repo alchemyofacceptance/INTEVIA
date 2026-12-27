@@ -13,11 +13,11 @@
   <p>{{ why }}</p><p>{{ effect }}</p>
   {% if review_again %}
     <form method="post" class="discussion-actions">{% csrf_token %}<input type="hidden" name="vote_command" value="{{ review_again }}">
-      {% include 'core/components/button.html' with type='submit' label=action variant='secondary' only %}
+      {% include 'core/components/button.html' with type='submit' label=action variant='primary' only %}
     </form>
   {% else %}
     {% if instruction %}<p>{{ instruction }}</p>{% endif %}
-    <p class="next-action link-row">{% include 'core/components/button.html' with href=next_url label=action variant='secondary' only %}</p>
+    <p class="next-action link-row">{% include 'core/components/button.html' with href=next_url label=action variant='primary' only %}</p>
   {% endif %}
   {% if due_status %}<p>{{ due_status }}</p>{% endif %}
   {% if help_text %}<p>{{ help_text|short_label_in_notice }}</p>{% endif %}

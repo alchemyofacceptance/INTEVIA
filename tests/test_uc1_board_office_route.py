@@ -163,7 +163,8 @@ class BoardOfficeProjectionTests(SimpleTestCase):
         with patch.object(pages, "_memberships", return_value=[self.owner]), \
              patch.object(pages.transaction, "atomic", return_value=nullcontext()), \
              patch.object(pages.navigation, "member_navigation", return_value=data), \
-             patch.object(pages, "_status", return_value=None):
+             patch.object(models.Circle.objects, "filter", return_value=SimpleNamespace(first=lambda: None)), \
+             patch.object(pages, "_status", return_value=None):  # The Circle is no Support team's.
             return markup(match.func(request, **match.kwargs))
 
     def test_only_the_board_shows_links_and_withheld_tenure_has_no_status(self):

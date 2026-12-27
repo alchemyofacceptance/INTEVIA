@@ -16,7 +16,7 @@ from core import models
 from core.cache import personal_response
 from core.founding import answers, constitution_import, press, progress
 from src.intevia.services import constitution_reader as reader
-from src.intevia.services import law_acts, library_laws, library_policy
+from src.intevia.services import law_acts, library_laws, library_policy, person_names
 
 log = logging.getLogger(__name__)
 BOARD_FACTS = ("board_min", "board_max")
@@ -226,6 +226,12 @@ def shown_once(org, bindings):
 
 
 def lineage(org, binding, listed=(), rule_start=None):
+    """Give back what the page of the constitution's own law shows of where it came from: the approved file, who
+    approved it, a row for each clause kept, the clauses left out, and one sentence where the size of the Board
+    in the clause and in the rule differ.
+
+    None where ``binding`` is not that law's, or there is no organisation or no approved copy. The two are
+    compared only where both numbers of the clause were answered as whole numbers. ``listed`` is not used."""
     org = org if isinstance(org, UUID) else UUID(str(org))
     if str(binding) != str(names(org)["binding"]):
         return None
@@ -247,7 +253,7 @@ def lineage(org, binding, listed=(), rule_start=None):
             int(said["board_min"]), int(said["board_max"])) != (kept.smallest_board, kept.board_seats):
         differs = (f"The constitution's clause says the Board has {said['board_min']} to {said['board_max']} trustees. "
                    f"The rule INTEVIA follows says {kept.smallest_board} to {kept.board_seats}, as "
-                   f"{copy.approved_by.display_name} entered it.")
+                   f"{person_names.shown(copy.approved_by)} entered it.")
     rows = [{"mark": mark, "number": clause.number, "page": clause.page,
              "changed": not clause.added_by_person and clause.words != clause.words_read,
              "added": clause.added_by_person, "follows": board_rule and clause.pk in follows,
@@ -256,7 +262,7 @@ def lineage(org, binding, listed=(), rule_start=None):
     return {
         "size_differs": differs,
         "edition": edition and (edition.found if edition.confirmed else edition.entered),
-        "approved_by": copy.approved_by.display_name, "approved_at": copy.approved_at, "file_name": copy.file.name,
+        "approved_by": person_names.shown(copy.approved_by), "approved_at": copy.approved_at, "file_name": copy.file.name,
         "document_url": reverse("constitution_document", args=[org]), "rows": rows,
         "left_out": list(copy.clauses.exclude(left_out_note="").values_list("number", "left_out_note")),
         "rule_url": reverse("organisation_law_version", args=[org, rule_binding(org), 1]) if board_rule else "",

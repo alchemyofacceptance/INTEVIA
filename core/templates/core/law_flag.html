@@ -1,0 +1,39 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% comment %}A member flags a law of their own organisation to INTEVIA (direction 197, box 5).{% endcomment %}
+{% block title %}Flag this law to INTEVIA · {{ law_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=law_name parent_url=back_url current="Flag this law to INTEVIA" only %}
+<h1 class="record-heading page-title">Flag this law to INTEVIA</h1>
+<p class="lede">{{ law_name }}, version {{ version }}, of {{ organisation_name }}.</p>
+<p>Use this if you think this law breaks INTEVIA's own rules, which every organisation here has agreed to.</p>
+<p>You do not need to be a Coordinator, and you do not need anybody's leave.</p>
+{% load support_ui %}{% support_has_nobody as nobody %}{% if nobody %}<aside class="notice warning" role="status"><p>Nobody is on the INTEVIA Support team yet.</p>
+<p>You can still send your flag.</p>
+<p>It is kept, and the team will see it as soon as somebody joins.</p></aside>
+{% endif %}<section class="card">
+  <h2>What happens when you send it</h2>
+  <p>The words of this one law, in this version, go to INTEVIA Support with what you write below.</p>
+  <p>INTEVIA Support reads this one law.</p>
+  <p>It cannot see anything else of {{ organisation_name }}.</p>
+  <p>It can read this law until your flag is closed.</p>
+  <h3>Who is told</h3>
+  <p>Nobody in {{ organisation_name }} is told who flagged the law.</p>
+  <p>INTEVIA Support is not shown your name either.</p>
+  <p>When INTEVIA first reads the law, the Organisation Coordinators of {{ organisation_name }} are told that it has been flagged and read.</p>
+  <p>{{ organisation_name }}'s own record then says that INTEVIA read this law because a member flagged it.</p>
+</section>
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+<form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+  <input type="hidden" name="key" value="{{ key }}">
+  <div class="field"><label for="flag-words">What you think is wrong</label>
+    <textarea id="flag-words" name="words" rows="5" maxlength="4000" required>{{ words }}</textarea>
+    <p class="help">Say which part, and why.</p>
+    <p class="help">Do not put your name here if you do not want INTEVIA Support to read it.</p>
+    <p class="help">Do not put a password or a sign-in code here.</p></div>
+  <div class="button-row">
+    <button class="button primary command">Send this law's words to INTEVIA with my flag</button>
+    {% include 'core/components/button.html' with href=back_url variant='secondary' label='Back to the law' only %}
+  </div>
+</form>
+{% endblock %}

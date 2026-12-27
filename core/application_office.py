@@ -1,5 +1,6 @@
 """Present the current Organisation Coordinator's application work and live office notices."""
 
+from src.intevia.services.person_names import FORMER_MEMBER
 from uuid import UUID
 
 from core import application_actions as actions
@@ -184,8 +185,13 @@ def home(request, org, name):
 
 
 def display(person):
+    """Give back the name to show for a person as the reader of applications gives them: their name where it is
+    resolved and not blank, "Former member" where it was severed, and "Name unavailable" for anything else, None
+    among it."""
     if person and person.resolution == "RESOLVED" and person.display_name:
         return person.display_name
+    if person and person.resolution == "SEVERED":
+        return FORMER_MEMBER  # A removed person: main's reader of applications already tells them apart.
     return "Name unavailable"
 
 

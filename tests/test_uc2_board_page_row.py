@@ -15,7 +15,7 @@ from django.contrib.staticfiles import finders
 from django.test import RequestFactory, SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import resolve, reverse
 
-from core import organisation_pages as pages
+from core import models, organisation_pages as pages
 from tests.test_f0_ui import Markup
 from tests.test_uc1_render import declarations
 
@@ -45,7 +45,8 @@ class BoardDiscussionRowTests(SimpleTestCase):
                       "selected_circle": {**self.board, "description": None}, **discussion_facts}
         with patch.object(pages, "_memberships", return_value=[org]), \
              patch.object(pages.transaction, "atomic", return_value=nullcontext()), \
-             patch.object(pages.navigation, "member_navigation", return_value=projection):
+             patch.object(models.Circle.objects, "filter", return_value=SimpleNamespace(first=lambda: None)), \
+             patch.object(pages.navigation, "member_navigation", return_value=projection):  # No Support team's Circle.
             return Markup(match.func(request, **match.kwargs).content.decode())
 
     def test_pb7_01_the_board_discussion_is_a_headed_row_with_its_topic_count(self):

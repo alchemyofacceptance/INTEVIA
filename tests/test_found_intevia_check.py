@@ -5,6 +5,7 @@ from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 import os
+import re
 import secrets
 from tempfile import TemporaryDirectory
 import tomllib
@@ -32,6 +33,21 @@ TEST_SESSION = ("intevia", "intevia_web", "intevia_web", 5432, 17, False, False,
 LIVE_ENDPOINT = (f"direct.{CLUSTER}.flympg.net", 5432, "intevia", "intevia_web")
 LIVE_SESSION = ("intevia", "intevia_web", "intevia_web", 5432, 17, True, False, True)
 SCOPE = "NOT_ISSUED_TEST_SCOPE"
+# ACCEPT, then the founder's own words for the purpose, then the two words that carry a number made as they are asked for.
+ACCEPTED = ["ACCEPT", "Made-up words for a test.", "END <number>", "KEEP <number>"]
+
+
+def founder_types(answers, output):
+    """For ``input``: what the founder types. "<number>" is read from the screen, as they read it."""
+    if not isinstance(answers, list):
+        return answers
+    waiting = iter(answers)
+
+    def typed(prompt=""):
+        answer = next(waiting)
+        asked = re.search(r"(END|KEEP) <number>", answer)
+        return answer.replace("<number>", re.findall(rf"{asked[1]} (\d+)", output.getvalue() + prompt)[-1]) if asked else answer
+    return typed
 
 
 def run(name, *arguments):
@@ -172,7 +188,7 @@ class FoundingCheckTests(TransactionTestCase):
 
     def found(self, answers, typed):
         output = StringIO()
-        with patch("builtins.input", side_effect=answers), patch("getpass.getpass", side_effect=typed):
+        with patch("builtins.input", side_effect=founder_types(answers, output)), patch("getpass.getpass", side_effect=typed):
             try:
                 call_command("found_intevia", "--stage", "test", "--found", "--founder", "first_founder",
                              stdout=output)
@@ -199,16 +215,18 @@ class FoundingCheckTests(TransactionTestCase):
         output, refusal = self.found(["yes"], AssertionError("No secret before ACCEPT."))
         self.assertIn(text, output, "The invocation's text must be shown before ACCEPT is asked.")
         self.assertIn("The invocation was not accepted.", refusal)
-        output, refusal = self.found(["ACCEPT"], ["not-the-password"])
+        output, refusal = self.found(["ACCEPT", " ", "END <number>"], AssertionError("No secret before the purpose."))
+        self.assertIn("No purpose was given. Nothing was founded.", refusal)
+        output, refusal = self.found(ACCEPTED, ["not-the-password"])
         self.assertIn("password was not accepted", refusal)
         good = code(secret, 1)
         wrong = "918273" if good != "918273" else "918274"
-        output, refusal = self.found(["ACCEPT"], [password, good])
+        output, refusal = self.found(ACCEPTED, [password, good])
         # An instruction pinned in the code alone: the database holds none for this scope and refuses the founding.
         self.assertIn("The command failed while working.", refusal, "The database must keep the road shut.")
         self.assertIn("Nothing was founded.", refusal)
         self.assertFalse(RootGenesis.objects.exists())
-        output, refusal = self.found(["ACCEPT"], [password, good, wrong, wrong, wrong, wrong])
+        output, refusal = self.found(ACCEPTED, [password, good, wrong, wrong, wrong, wrong])
         self.assertEqual(output.count("That code was not accepted."), 4, "A used code and wrong codes are asked again.")
         self.assertIn("Five wrong codes. The founding was stopped", refusal)
         for shown in (output, refusal):
@@ -232,9 +250,10 @@ class FoundingCheckTests(TransactionTestCase):
         at = found_intevia.database_now()
         root = SimpleNamespace(organism_id=uuid4(), current_state_effective_at=at)
         with patch.object(root_genesis, "execute_for_existing_accounts", return_value=root) as founding:
-            output, refusal = self.found(["ACCEPT"], [password, code(secret, 1)])
+            output, refusal = self.found(ACCEPTED, [password, code(secret, 1)])
         self.assertEqual(refusal, "")
         command = founding.call_args.args[0]
+        self.assertEqual(command.purpose, "Made-up words for a test.", "The founder's own words, and no note of the command's.")
         self.assertEqual((command.scope, command.founder_username, command.genesis_terms_accepted),
                          (SCOPE, "first_founder", True))
         for line in ("FOUNDED  stage=test", f"Organisation {root.organism_id}", "Successor: none named.", f"UTC {at.isoformat()}"):
@@ -253,7 +272,7 @@ class FoundingCheckTests(TransactionTestCase):
         ):
             with self.subTest(case=case), proved, \
                     patch.object(root_genesis, "execute_for_existing_accounts", **outcome):
-                refusal = self.found(["ACCEPT"], [])[1]
+                refusal = self.found(ACCEPTED, [])[1]
                 self.assertTrue(refusal.startswith(words), refusal)
                 self.assertNotIn(never, refusal)
                 if words != "REFUSED. A cause; nothing was created.":

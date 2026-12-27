@@ -10,6 +10,7 @@ from src.intevia.services._office_family import office_family, office_family_hea
 from src.intevia.services.circle_participation import LIVE_PLACES
 from src.intevia.services.clock import database_now
 from src.intevia.services.organism_command_support import _lock_actor, _lock_registered_organism
+from src.intevia.services.person_names import former_or_sql
 
 
 class NavigationUnavailable(PermissionError):
@@ -159,6 +160,9 @@ def _open_topic_ids(credential, organism_uuid, circle_uuid, *, governance_only):
 
 
 def _circle_people(organism_uuid, circle_id, cut):
+    """Give back the names of the people with a place in this Circle at ``cut``, in two sorted lists:
+    "coordinators" and "members". A person is in one of them only. "Former member" for a removed person, and
+    "Member" where there is no name."""
     # AZ: only after the selected destination and reader have been admitted together.
     # A live place and an office are separate facts. Never resolve through a severed link.
     rows = discussion._rows(f"""
@@ -167,7 +171,7 @@ def _circle_people(organism_uuid, circle_id, cut):
             SELECT DISTINCT membership_id, membership_uuid, identity_id
               FROM places WHERE circle_id=%(circle)s
         )
-        SELECT r.display_name AS name, h.member IS NOT NULL AS coordinator
+        SELECT {former_or_sql('p.identity_id', 'r.display_name')} AS name, h.member IS NOT NULL AS coordinator
           FROM here p
           LEFT JOIN public.core_identityresolution r ON r.identity_id=p.identity_id
             AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered z

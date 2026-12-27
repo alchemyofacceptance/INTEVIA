@@ -1,0 +1,75 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ row.about }} · {{ heading }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=heading parent_url=up_url current=row.about only %}
+<h1 class="record-heading page-title">{{ row.about }}</h1>
+<p class="meta">{{ row.kind }} · {{ row.by }} · <span class="tag {{ row.tag }}">{{ row.status }}</span></p>
+<p class="meta">{% include "core/components/support_number.html" with number=row.number only %}{% if row.tier %} · {{ row.tier }}{% endif %}{% if row.last_day %} · Answer by {{ row.last_day|date:"j F Y" }}{% if row.late %} · <span class="tag warning">Past its last day</span>{% endif %}{% endif %} · Sent <time datetime="{{ row.when.at|date:'c' }}">{{ row.when.ago }}</time> ({{ row.when.exact }}){% if row.taken_by %} · Taken by {{ row.taken_by }}{% endif %}</p>
+{% if row.came_from %}<p class="meta">The person came from: {{ row.came_from }}</p>{% endif %}
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" message=refusal only %}{% endif %}
+{% if fault %}{% include "core/components/support_fault.html" with fault=fault only %}{% endif %}
+{% if look %}{% include "core/components/support_look_team.html" with look=look only %}{% endif %}
+{% if flag_url %}<aside class="notice info" role="status"><h2>A member has sent you one law to read</h2>
+<p>You can read that one law, in the version flagged, until this flag is closed.</p>
+<p>You are not shown who flagged it.</p>
+<p>The first time you open it, the organisation's Coordinators are told, and its own record says INTEVIA read it.</p>
+<p class="link-row"><a href="{{ flag_url }}">Read the flagged law</a></p></aside>{% endif %}
+<section class="record-section" id="said">
+  <h2 class="record-heading">What has been said</h2>
+  {% include "core/components/support_said.html" with said=said asker_is_mine=False only %}
+</section>
+{% if untaken %}
+<form method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="take">
+  <div class="button-row"><button class="button primary command">Take this request</button>
+  {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the list' only %}</div></form>
+{% elif open %}
+<form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+  <input type="hidden" name="key" value="{{ key }}">
+  <div class="field"><label for="support-reply">Reply</label>
+    <textarea id="support-reply" name="words" rows="4" maxlength="4000">{{ words }}</textarea>
+    <p class="help">The person sees your first name and last initial, and is sent an email saying there is a reply.</p></div>
+  <label class="button-row"><input type="checkbox" name="note" value="1"> <span>Keep this as a note only INTEVIA sees</span></label>
+  <div class="button-row"><button class="button primary command">Send</button>
+  {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the list' only %}</div>
+</form>
+<section class="record-section">
+  <h2 class="record-heading">Your work on this</h2>
+  {% if working %}<p>You have said you are working on this now.</p><p>Replying, moving or closing it puts it down for you.</p>
+  {% else %}<p>You are not working on this now.</p><p>Press when you start, so that the time spent can be counted.</p>{% endif %}
+  <form method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="{% if working %}rest{% else %}work{% endif %}">
+    <div class="button-row"><button class="button secondary">{% if working %}Put it down{% else %}I am working on this{% endif %}</button></div></form>
+</section>
+{% if ways %}
+<section class="record-section">
+  <h2 class="record-heading">Move it to another tier</h2>
+  <p>The request goes to the people who answer at that tier, with everything said so far.</p>
+  <form class="field-stack page-width" method="post" action="{{ action }}">{% csrf_token %}
+    <div class="field"><label for="support-move-why">In a few words, why?</label><input id="support-move-why" name="why" maxlength="200"></div>
+    <div class="button-row">{% for act, words in ways %}<button class="button secondary" name="act" value="{{ act }}">{{ words }}</button>{% endfor %}</div>
+  </form>
+</section>
+{% endif %}
+<section class="record-section">
+  <h2 class="record-heading">When it is settled</h2>
+  <p>Close it with a few words on what was done.</p>
+  <p>The person is sent an email saying it is closed.</p>
+  <form class="field-stack page-width" method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="close">
+    <div class="field"><label for="support-close-why">What was done</label><input id="support-close-why" name="why" maxlength="200"></div>
+    <div class="button-row"><button class="button secondary">Close this request</button></div></form>
+</section>
+{% else %}
+<section class="record-section">
+  <h2 class="record-heading">Reopen it</h2>
+  <p>A closed request can be opened again, and each reopening is counted.</p>
+  <form class="field-stack page-width" method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="reopen">
+    <div class="field"><label for="support-reopen-why">In a few words, why?</label><input id="support-reopen-why" name="why" maxlength="200"></div>
+    <div class="button-row"><button class="button secondary">Reopen this request</button>
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the list' only %}</div></form>
+</section>
+{% endif %}
+<section class="record-section">
+  <h2 class="record-heading">Its path</h2>
+  <ul>{% for move in moves %}<li>{{ move.words }}. {{ move.who }}, {{ move.ago }} ({{ move.exact }}).</li>{% endfor %}</ul>
+</section>
+{% endblock %}

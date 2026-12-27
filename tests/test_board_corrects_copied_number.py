@@ -6,7 +6,7 @@ from uuid import uuid4
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
-from core import corrected_clauses, models, policy_add, service_projects, voting_rules
+from core import corrected_clauses, corrected_rules, models, policy_add, service_projects, voting_rules
 from src.intevia.services import cq
 from src.intevia.services import discussion_posts as posts
 from tests import cq_settings_support as motions
@@ -96,6 +96,23 @@ class TheBoardCorrectsItsOwnCopiedNumberTests(CopiedAsThree, TransactionTestCase
         self.assertContains(page, "At least 4 people")
         self.assertNotContains(page, corrected_clauses.STILL_COUNTED)
 
+    def test_a_preview_of_a_corrected_clause_shows_the_rule_that_is_sent(self):
+        """Direction 382 (finding 127). With voting off, the page shows the rule of the right words, and does not say that votes are counted."""
+        self.check_every_article()
+        signed_in(self.chair).post(self.send)
+        journey = self.place | {"thread_uuid": sent_review.review._thread(self.project, 1)}
+        motions.settle(journey, motions.open_motion(journey | {"credential": self.chair.credential}, cq.phase(**journey)["version"],
+                                                    self.people), self.people)
+        held = cq.settings(**self.scope)
+        sent = [law["value"] for law in held["settings"]["provisions"] if law["setting"] == "CQPT"]
+        held["settings"].update(enabled=False, provisions=[])
+        with mock.patch.object(cq, "settings", return_value=held):
+            page = signed_in(self.people[2]).get(reverse("voting_rules", args=[self.lo.organism_id]))
+        line = page.context["bodies"][0]["lines"][0]
+        self.assertEqual((line["words"], line["clause"], sent[0]["quorum_value"]), ("At least 4 people", "1", 4))
+        self.assertContains(page, "The Board corrected this clause on")
+        self.assertNotContains(page, "votes are counted by the right words")
+
     def test_where_main_refuses_the_corrected_rule_nothing_is_sent_and_the_chair_is_told(self):
         """Direction 182: main is asked after the note of the sending is kept. If it says no, no Topic, no vote and no note are left, and the Chair reads why."""
         from unittest import mock
@@ -139,3 +156,48 @@ class TheBoardCorrectsItsOwnCopiedNumberTests(CopiedAsThree, TransactionTestCase
             motions.open_motion(journey, topic["version"], self.people)
         self.assertEqual(refused.exception.code, "CQ_BODY")
         self.assertEqual(self.quorum(), [3])
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class TheCheckSaidWhoseRuleItIsTests(CopiedAsThree, TransactionTestCase):
+    """The rule stands under a heading of the members' meetings, and speaks of trustees. The founder said beside the
+    clause that it is the Board's."""
+
+    def configure(self, scope, changes):
+        models.ConstitutionClause.objects.filter(reading__living_organism=self.lo, number="1").update(heading="General meetings")
+        return super().configure(scope, changes)
+
+    def test_the_boards_vote_corrects_a_rule_that_a_person_said_is_the_boards(self):
+        """Finding 300. The review read whose rule it is from the clause's words alone, told the Board that INTEVIA
+        could not read a number in the right words, and kept counting by the copied three."""
+        self.assertEqual(voting_rules.owners(self.lo)[1]["whose"], {models.ConstitutionFact.objects.get(key="quorum").pk: ("BOARD",)})
+        self.check_every_article()
+        page = signed_in(self.chair).get(self.own)
+        self.assertNotContains(page, "INTEVIA could not read a number")
+        self.assertContains(page, "If this carries, the Board&#x27;s quorum is counted as 4 and no longer as 3 (clause 1).")
+        self.assertEqual(signed_in(self.chair).post(self.send).status_code, 302)
+        journey = self.place | {"thread_uuid": sent_review.review._thread(self.project, 1)}
+        ballot = motions.open_motion(journey | {"credential": self.chair.credential}, cq.phase(**journey)["version"],
+                                     self.people)
+        motions.settle(journey, ballot, self.people)
+        self.assertEqual(self.quorum(), [4])
+
+    def test_right_words_that_are_the_members_rule_never_change_the_boards(self):
+        """Finding 300, the other side. The right words speak of a general meeting and its members. What was said beside
+        the copied words does not make them the Board's, and the Board's quorum is not offered as four."""
+        words = "The quorum at a general meeting is four members."
+        with mock.patch(f"{__name__}.RIGHT", words):
+            self.check_every_article()
+        self.assertNotContains(signed_in(self.chair).get(self.own), "If this carries, the Board")
+
+    def test_right_words_that_are_the_members_rule_are_given_as_the_reason(self):
+        """Finding 302 (ruling ADR). The right words set a rule for the members, and the Board was told that INTEVIA
+        could not read a number in them. Where nothing is read, the old reason still stands."""
+        with mock.patch(f"{__name__}.RIGHT", "The quorum at a general meeting is four members."):
+            self.check_every_article()
+        page = signed_in(self.chair).get(self.own)
+        self.assertContains(page, "Clause 1 was copied wrongly. Its right words set a rule for your members, and not for "
+                                  "the Board. This vote does not change how the Board&#x27;s votes are counted.")
+        self.assertNotContains(page, "INTEVIA could not read")
+        with mock.patch.object(corrected_rules, "_corrected_fact", return_value=(None, True)):
+            self.assertContains(signed_in(self.chair).get(self.own), corrected_rules.NOT_READ)

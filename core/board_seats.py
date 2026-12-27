@@ -25,7 +25,7 @@ from src.intevia.services import organism_governance_service as boards
 from src.intevia.services.clock import database_now
 from src.intevia.services.organism_application_authority import ProductionApplicationAuthorityProvider
 from src.intevia.services.organism_authority import S015Authority
-from src.intevia.services.person_names import seat_name_sql, shown_name_sql
+from src.intevia.services.person_names import board_name_or_sql, seat_name_sql, seat_vote_title_sql, shown_name_sql
 
 log = logging.getLogger(__name__)
 FLOOR = progress.BOARD_FLOOR
@@ -62,6 +62,11 @@ RULES_CHANGED = ("Voting is not switched on. How your votes will be counted has 
 RULES_USUAL = "Your constitution gives no voting rule that INTEVIA read, so INTEVIA's usual rules apply."
 RULES_WHAT_TO_DO = ("Nothing has changed, and voting is still off. Open How your organisation votes, under Organisation "
                     "settings: there you can record the rules by hand and switch voting on with them.")
+SUPPORT_TOLD = ("INTEVIA Support has been told which rule was refused, and will look at it. Ask INTEVIA Support if "
+                "you would like a reply.")
+SUPPORT_KEPT = ("Which rule was refused is kept for INTEVIA Support. Nobody is on that team yet. "
+                "Ask INTEVIA Support if you would like a reply once somebody is.")
+SUPPORT_ASK = "Ask INTEVIA Support, and say which clause was refused."
 BY_VOTE = "Your Board chooses its next trustee by a vote."
 NEEDS_DECISION = ("Choose the Board's decision that chose this person, or give the date the members chose them. "
                   "No seat was offered.")
@@ -394,8 +399,8 @@ def trustees(organisation, board, today, coordinator, own=None, person=None):
     terms = _terms(organisation, board)
     names = _names({member for _, member in board["held"]})
     by = {row["id"]: row["name"] for row in _rows(
-        f"SELECT p.id, {shown_name_sql('p.id')} AS name FROM public.core_identity p WHERE p.id = ANY(%s)",
-        [[rows[0].recorded_by_id for rows in terms.values()]])} if terms else {}
+        f"SELECT p.id, {board_name_or_sql('p.id', '%s', shown_name_sql('p.id'))} AS name FROM public.core_identity p WHERE p.id = ANY(%s)",
+        [organisation.pk, [rows[0].recorded_by_id for rows in terms.values()]])} if terms else {}
     listed, going = [], leaving(board)
     opened = board["circle"].state == "ACTIVE"
     # Only a vote that can be used is offered: one the Board can be asked for now, or one it has carried.
@@ -597,7 +602,7 @@ def decisions(organisation, board, person, act=None, membership_id=None):
         # The words are the vote (direction 140): the wording the trustees answered is the wording kept with the subject.
         about = "AND s.act=%s AND s.membership_id=%s AND s.seat_rule_uuid=%s AND " + WORDS_KEPT
         values += ["renew" if act == "change" else act, membership_id, board["rule"].rule_uuid]
-    rows = _rows(f"""SELECT r.act_uuid AS result, r.thread_uuid AS thread, r.effective_at AS decided_at, t.title,
+    rows = _rows(f"""SELECT r.act_uuid AS result, r.thread_uuid AS thread, r.effective_at AS decided_at, {seat_vote_title_sql("t.thread_uuid", "t.title")} AS title,
                CASE WHEN s.act='renew' AND s.words LIKE '{CHANGES}%%' THEN 'change' ELSE s.act END AS act,
                s.membership_id AS member, s.seat_id AS seat, s.last_day, s.term_ends_on, s.no_term, s.started_at
         FROM public.core_cqact r JOIN public.core_discboard b ON b.board_uuid=r.board_uuid
@@ -964,8 +969,8 @@ def waiting(request, org):
         return None
     for offer, request_ in _open_offers(organisation, board):
         if offer.membership.identity_id == person.pk:
-            by = _rows(f"SELECT {shown_name_sql('p.id')} AS name FROM public.core_identity p WHERE p.id=%s",
-                       [offer.offered_by_id])[0]["name"]
+            by = _rows(f"SELECT {board_name_or_sql('p.id', '%s', shown_name_sql('p.id'))} AS name FROM public.core_identity p WHERE p.id=%s",
+                       [organisation.pk, offer.offered_by_id])[0]["name"]
             return {"offer": offer, "accepted": request_ is not None, "by": by,
                     "url": reverse("board_seat_offer", args=[org, offer.offer_uuid])}
     return None
@@ -1173,8 +1178,8 @@ def answer(request, org, offer):
         "stands_no_more": None if standing else STANDS_NO_MORE,
         "chosen": chosen_words(org, board["circle"].circle_uuid, row),
         "term": term_words(_terms(organisation, board).get((row.seat_id, row.membership_id), []), database_now().date()),
-        "by": _rows(f"SELECT {shown_name_sql('p.id')} AS name FROM public.core_identity p WHERE p.id=%s",
-                    [row.offered_by_id])[0]["name"],
+        "by": _rows(f"SELECT {board_name_or_sql('p.id', '%s', shown_name_sql('p.id'))} AS name FROM public.core_identity p WHERE p.id=%s",
+                    [organisation.pk, row.offered_by_id])[0]["name"],
         "headline": headline(len(board["held"]), seats, lawful_smallest(organisation)).replace("Your Board", "The Board")})
 
 
@@ -1257,17 +1262,64 @@ def _switch_on(scope, organisation, circle, current, shown):
         # find the one that stopped it. Where none is refused alone, every rule sent is named.
         stopped = voting_rules.refused_alone(organisation.pk, current, rules) or rules
         raise RulesRefused([RULES_REFUSED, *voting_rules.sent_words(stopped, circle.circle_uuid),
-                            f"INTEVIA's reason: {refused}", RULES_WHAT_TO_DO])
+                            f"INTEVIA's reason: {refused}", RULES_WHAT_TO_DO],
+                           stopped=_named(stopped, circle.circle_uuid), reason=getattr(refused, "code", "") or "")
     return True if rules else None
 
 
 class RulesRefused(Exception):
     """Voting was not switched on. The lines say which rules were sent and what to do."""
 
-    def __init__(self, lines, ask=False):
+    def __init__(self, lines, ask=False, stopped=(), reason=""):
+        """Keep the lines for the page, and join them as the error's own text. ``stopped`` is copied into a list.
+        ``reason`` is kept as it is given."""
         super().__init__(" ".join(lines))
-        self.lines = lines
+        self.lines, self.stopped, self.reason = lines, list(stopped), reason
         self.ask = ask  # The page where both rules are shown asks which is right.
+
+
+def _named(patch, board_uuid):
+    """Each refused rule as Support reads it: its name and its clause's number. No words of the constitution."""
+    names = {"CQPT": "How many must take part", "CQPT_SHARE": "How many must take part, as a share",
+             "CQT": "What counts as carried", "BASE": "What it is counted from"}
+    return [(f'{names.get(law.get("setting"), str(law.get("setting")))}, '
+             f'{"the Board" if law.get("body") == str(board_uuid) else "the members"}', str(law.get("provision", "")))
+            for law in patch.get("provisions", [])]
+
+
+def _support_place(told):
+    """Where the person comes from, for the Support link: "voting", then the first refusal's own reference.
+
+    A report answers with a reference (a string) for a time it has just recorded, with True for a fault already
+    known and no new time, and with False where Support could not be told. Only a reference is passed on.
+    """
+    reference = next((answer for answer in told if isinstance(answer, str) and answer), "")
+    return "voting:" + reference if reference else "voting"
+
+
+def _support_line(told):
+    """What the refusal says of Support: told, kept until there is a team, or ask them yourself."""
+    from core import support
+    if not all(told):
+        return SUPPORT_ASK
+    try:
+        return SUPPORT_KEPT if support.nobody_yet() else SUPPORT_TOLD
+    except DatabaseError:
+        return SUPPORT_ASK
+
+
+def _tell_support(request, organisation, refused):
+    """Main refused a constitution's rule: Support is told, once for each rule, and the person is shown the way to ask (C1-1821).
+
+    Called after the press's own work has ended and outside any transaction. A report never raises.
+    """
+    from core import support
+    told = [support.refused_voting_rule(organisation, rule=rule, clause=clause, reason=refused.reason)
+            for rule, clause in refused.stopped]
+    # One card: what was not done, why, what to do, and the way to Support, a sentence to a paragraph (ruling EM1).
+    # The tag is the place the person comes from, with the reference of this very refusal where the report
+    # gave one, so their request joins this occurrence and no other (support.fault_for; direction 188).
+    messages.error(request, "\n".join([*refused.lines, _support_line(told)]), extra_tags=_support_place(told))
 
 
 @personal_response
@@ -1284,7 +1336,7 @@ def open_board(request, org, step):
     if board is None or not _coordinator(organisation, request.intevia_identity):
         return _unavailable(request, True)
     back = reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees"
-    scope = dict(credential=request.user, organism_uuid=org)
+    scope, told = dict(credential=request.user, organism_uuid=org), None
     try:
         if step == "voting":
             with voting_rules.taking_turns(organisation):
@@ -1305,8 +1357,11 @@ def open_board(request, org, step):
         messages.error(request, voting_rules.TURN_TAKEN)
     except RulesRefused as refused:
         log.warning("Voting not switched on. The constitution's rules were refused or could not be cited.")
-        for line in refused.lines:
-            messages.error(request, line)
+        if refused.stopped:
+            # One card for the whole refusal, with Support's line as its last paragraph (ruling EM1).
+            told = refused
+        else:
+            messages.error(request, "\n".join(refused.lines))
         if refused.ask:
             return redirect("voting_rules_check", org=org)
     except (cq.CQRefused, CircleAccessRefused) as refused:
@@ -1316,6 +1371,8 @@ def open_board(request, org, step):
     except Exception as exc:
         log.warning("Board not opened. %s", type(exc).__name__)
         messages.error(request, NOT_DONE)
+    if told is not None:
+        _tell_support(request, organisation, told)
     return redirect(back)
 
 

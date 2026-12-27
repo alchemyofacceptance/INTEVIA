@@ -1,0 +1,47 @@
+{% load static %}{% comment %}Let Support look: the card on a request (direction 192, box 4; rulings WX6, WY4, XD1).{% endcomment %}
+{% if part == "stop" %}{% if card.state == "open" and card.coordinator %}
+<section class="record-section">
+  <h2 class="record-heading">If you want Support to stop looking now</h2>
+  <p>Support will stop seeing {{ card.organisation }}'s pages at once.</p>
+  <p>What Support has already opened stays on {{ card.organisation }}'s record.</p>
+  <form method="post" action="{{ card.action }}">{% csrf_token %}<input type="hidden" name="act" value="stop-look">
+    <div class="button-row"><button class="button danger">Stop letting Support look</button></div></form>
+</section>
+{% endif %}{% elif card.state == "open" %}
+<aside class="notice info" role="status"><h2>INTEVIA Support can look at {{ card.organisation }}'s pages</h2>
+<p>{{ card.notice.by }} let Support look on {{ card.notice.since|date:"j F Y" }}.</p>
+<p>It ends when this request closes, or on {{ card.notice.last_day|date:"j F Y" }}.</p>
+<p>Support can read, and cannot change anything.</p>
+{% if card.pages_url %}<p class="link-row"><a href="{{ card.pages_url }}">See each page Support has opened</a></p>{% endif %}</aside>
+{% elif card.state == "can" %}
+<section class="card"><h2>Let INTEVIA Support look</h2>
+<p>{{ card.organisation }}'s pages belong to {{ card.organisation }}.</p>
+<p>INTEVIA Support cannot see them unless an Organisation Coordinator lets it.</p>
+{% if card.nobody %}<p>Nobody is on the INTEVIA Support team yet.</p>
+<p>If you let Support look now, whoever takes this request can read {{ card.organisation }}'s pages.</p>
+{% else %}<p>If you let Support look, the people working on this request can read {{ card.organisation }}'s pages.</p>{% endif %}
+<p>They cannot change anything.</p>
+<p>It ends when this request closes, or after seven days, on {{ card.last_day|date:"j F Y" }}.</p>
+<p>You can end it sooner on this page.</p>
+<p>Each page Support opens is written on {{ card.organisation }}'s own record, with who opened it and when.</p>
+<h3>What Support still cannot see</h3>
+<p>Anybody's Study Notes or Reading List.</p>
+<p>Any discussion, sealed or open.</p>
+<p>How anybody voted.</p>
+<form method="post" action="{{ card.action }}">{% csrf_token %}<input type="hidden" name="act" value="let-look"><input type="hidden" name="look" value="{{ card.key }}">
+  <div class="button-row"><button class="button primary command">Let Support look at {{ card.organisation }}</button></div></form>
+<p class="help">Only an Organisation Coordinator of {{ card.organisation }} sees this button.</p></section>
+{% elif card.state == "ask" %}
+<section class="card"><h2>Let INTEVIA Support look</h2>
+<p>{{ card.organisation }}'s pages belong to {{ card.organisation }}.</p>
+<p>INTEVIA Support cannot see them unless an Organisation Coordinator lets it.</p>
+<p>Only an Organisation Coordinator of {{ card.organisation }} can let Support look.</p>
+{% if card.coordinators %}<p>Ask {{ card.coordinators|join:" or " }}.</p>{% endif %}
+<p>Give them this address, and they can let Support look from it:</p>
+<p class="link-row address-copy"><a class="address-copy-text" href="{{ card.give_url }}">{{ card.give_url }}</a>
+  <button type="button" class="address-copy-button" aria-label="Copy this address" title="Copy this address" hidden><span class="address-copy-plain">{% include "core/components/icon.html" with name="copy" only %}</span><span class="address-copy-done">{% include "core/components/icon.html" with name="copied" only %}</span></button>
+  <span class="address-copy-said" role="status" aria-live="polite" aria-atomic="true"></span></p>
+<p class="help address-copy-by-hand" hidden>Your browser would not copy it. The address is selected: copy it by hand.</p>
+<script src="{% static 'core/address_copy.js' %}" defer></script>
+<p>It shows them this request's number, and neither its subject nor what you wrote.</p></section>
+{% endif %}

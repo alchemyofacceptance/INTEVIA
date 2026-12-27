@@ -27,7 +27,7 @@ _REFUSALS = {
     "CARE_SETTING_INPUT": (
         400, "Your choice could not be recorded.", "The form needs a valid choice and its original references.",
         "This request left the setting unchanged.", "Reopen organisation settings and choose On or Off.",
-        "If a fresh form fails, contact support.",
+        "If a fresh form fails, ask INTEVIA Support.",
     ),
     "CARE_SETTING_PREDECESSOR": (
         409, "Your choice could not be recorded.", "The organisation made another choice after you opened the form.",
@@ -37,36 +37,36 @@ _REFUSALS = {
     "CARE_SETTING_REPLAY": (
         409, "Your choice could not be recorded.", "This form reference has already been used for a different action.",
         "This request left the setting unchanged.", "Reopen the form before trying again.",
-        "Contact support if a fresh form has the same problem.",
+        "Ask INTEVIA Support if a fresh form has the same problem.",
     ),
     "read_failed": (
         503, "Organisation settings could not be shown.", "The setting could not be read.",
-        "This page offers no change.", "Try opening organisation settings again.", "If this continues, contact support.",
+        "This page offers no change.", "Try opening organisation settings again.", "If this continues, ask INTEVIA Support.",
     ),
     "csrf": (
         403, "The form could not be submitted.", "Its security check did not pass.",
         "This request saved nothing.", "Reopen the page and submit a fresh form.",
-        "Contact support if the new form is refused.",
+        "Ask INTEVIA Support if the new form is refused.",
     ),
     "method": (
         405, "This request could not be used.", "This address accepts a different kind of request.",
         "This request saved nothing.", "Open the page and use its links or form.",
-        "Contact support if a link keeps bringing you here.",
+        "Ask INTEVIA Support if a link keeps bringing you here.",
     ),
     "speculative": (
         400, "This request could not be used.", "A preview cannot submit a choice.",
         "This request saved nothing.", "Open organisation settings and choose On or Off.",
-        "Contact support if a fresh form is refused.",
+        "Ask INTEVIA Support if a fresh form is refused.",
     ),
     "busy": (
         409, "Your choice could not be recorded.", "INTEVIA is still working on another change for this organisation.",
         "Your change was not saved.", "Go back to see what was saved, then try again.",
-        "Contact support if this continues.",
+        "Ask INTEVIA Support if this continues.",
     ),
     "unknown": (
         503, "Your change could not be confirmed.", "The service could not return the result.",
         "The current choice must be checked.", "Reopen organisation settings and check the current choice before submitting again.",
-        "Contact support if the outcome is still unclear.",
+        "Ask INTEVIA Support if the outcome is still unclear.",
     ),
 }
 

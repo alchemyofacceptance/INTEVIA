@@ -99,6 +99,7 @@ from src.intevia.services.organism_command_support import (
     command_mutex_key,
     contention_translated,
 )
+from src.intevia.services import person_names
 
 if TYPE_CHECKING:
     from src.intevia.services.command_intake import BoundRequest
@@ -1327,7 +1328,8 @@ class OrganismMembershipService(_OrganismCommandService):
             return None
 
         identity = membership.identity
-        person = identity.display_name or identity.canonical_username
+        # Never the username: a removed person's is a replaced one (direction 180).
+        person = person_names.shown(identity)
         organism = membership.living_organism
         return self._departure_precedes_participation_refusal(
             person=person,
@@ -1663,9 +1665,8 @@ class OrganismMembershipService(_OrganismCommandService):
 
         if target_state == "ENDED":
             identity = membership.identity
-            departure_context["person"] = (
-                identity.display_name or identity.canonical_username
-            )
+            # Never the username: a removed person's is a replaced one (direction 180).
+            departure_context["person"] = person_names.shown(identity)
             departure_context["organism_slug"] = membership.living_organism.slug
             refusal = self._departure_precedes_participation(
                 membership,

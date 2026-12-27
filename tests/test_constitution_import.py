@@ -105,7 +105,8 @@ class ConstitutionImportTests(TransactionTestCase):
         listed = self.client.get(self.list)
         self.assertContains(listed, "INTEVIA found 7 clauses.")
         self.assertContains(listed, "It will still read your file by its numbers and headings")
-        self.assertContains(listed, "mailto:")
+        self.assertContains(listed, "ask INTEVIA Support")
+        self.assertNotContains(listed, "mailto:")
 
     def shown(self, address):
         # Each form names what its page showed (direction 209), so a press is sent from the page as read.

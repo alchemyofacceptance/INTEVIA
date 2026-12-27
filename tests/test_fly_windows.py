@@ -347,6 +347,28 @@ class RunnerEvidenceTests(SimpleTestCase):
         self.assertTrue(r.status_message(record)[0].endswith(r.CLOSED))
         self.assertNotIn(w.SAFE, r.status_message(record)[0])
 
+    def test_recovery_counts_escaped_diagnostic_bytes(self):
+        """RS-13. A valid diagnostic must leave recovery evidence readable."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "release.json"
+            phases = [dict(phase="waiting for one completed full backup", started_at="2026-12-26T00:00:00.000Z",
+                           ended_at="2026-12-26T00:00:00.000Z")] * 70
+            path.write_text(json.dumps(dict(run="7", stage=r.STAGE, release_app=r.RELEASE,
+                                            site="closing", phase="closing", phase_times=phases)))
+
+            def capture(item, save):
+                item["migration_cause"] = "Forward migration failed. TestError: " + "\U00010400" * 790
+                save("release diagnostic captured")
+
+            with patch.object(r, "RECORD", path), patch.object(r, "ENV", {"GITHUB_RUN_ID": "7"}), \
+                    patch.object(r, "incident", side_effect=capture), self.assertRaises(r.ReportedError):
+                r.recover()
+            self.assertLess(path.stat().st_size, 16384)
+            saved = json.loads(path.read_bytes())
+            self.assertEqual(saved["run"], "7")
+            self.assertEqual(saved["migration_cause"], "Forward migration failed. TestError: " + "\U00010400" * 790,
+                             "The lists are shortened first. The reason is kept nowhere else.")
+
     def test_recovered_notes_and_ordered_cleanup(self):
         """Keep recovered notes separate and preserve cleanup failures in order."""
         record = dict(site="closed", phase="login", errors=["Forward migration failed."],
@@ -362,6 +384,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         self.assertIn("login cleanup", record["errors"][2])
         self.assertNotIn("private", json.dumps(record))
         self.assertIn("2 additional errors", str(exc.exception))
+        self.assertIn("Inspect the release Machine and login", str(exc.exception))
 
     def test_failed_row_start_and_ordered_measurement(self):
         """Distinguish a valid start from a completed backup with ordered times and size."""
@@ -399,7 +422,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         promotion = workflow.split("  promote:", 1)[1]
         self.assertLess(promotion.index("GITHUB_TRIGGERING_ACTOR"), promotion.index("Admit the announced"))
         self.assertLess(promotion.index("Admit the announced"), promotion.index("uses: actions/checkout"))
-        self.assertEqual(workflow.count("retention-days: 90"), 2)
+        self.assertEqual(workflow.count("retention-days: 90"), 5)
         self.assertEqual(workflow.count("group: intevia-fly-release"), 3)
         self.assertIn("timeout-minutes: 180", promotion)
         self.assertNotIn("TEST_SNAPSHOT_TOKEN", promotion)
@@ -580,6 +603,35 @@ class RunnerEvidenceTests(SimpleTestCase):
                 self.clock.sleep.assert_called_once_with(5)
                 self.assertEqual([c.args[2] for c in self.snapshot_api.call_args_list if len(c.args) > 2], ["POST"])
 
+    def test_one_bad_answer_while_the_snapshot_is_awaited_does_not_end_the_release(self):
+        """TAR-1: direction 354, O3 of return 323. A failed look is made again, and the snapshot is asked once."""
+        row = dict(id="vs_fresh", status="created", created_at=datetime.fromtimestamp(T, timezone.utc).isoformat())
+        for bad in (TimeoutError(), ConnectionResetError(), r.HTTPError("u", 502, "x", {}, None),
+                    r.UnclearAnswer("Unconfirmed Fly response.")):
+            with self.subTest(bad=repr(bad)):
+                record = dict(stage="test")
+                self.snapshot_poll(record, [bad, [row]])
+                self.assertEqual(record["backup"]["id"], "vs_fresh")
+                self.assertEqual(sum(len(c.args) > 2 for c in self.snapshot_api.call_args_list), 1)
+
+    def test_one_bad_answer_to_the_volume_check_does_not_end_the_release(self):
+        """TAR-1: direction 354, O3 of return 323. The check after the snapshot shows as made is made again."""
+        row = dict(id="vs_fresh", status="created", created_at=datetime.fromtimestamp(T, timezone.utc).isoformat())
+        with patch.object(r, "within", side_effect=self.first_volume_check_fails()):
+            record = dict(stage="test")
+            self.snapshot_poll(record, [[row], [row]])
+        self.assertEqual(record["backup"]["id"], "vs_fresh")
+
+    def first_volume_check_fails(self):
+        real, failed = r.within, []
+
+        def call(deadline, operation, *args):
+            if getattr(r, "test_volume") is operation and not failed:
+                failed.append(True)
+                raise TimeoutError()
+            return real(deadline, operation, *args)
+        return call
+
     def test_unusable_snapshot_deadline_keeps_latest_bounded_answers(self):
         """Unusable replies stop at 600 seconds with ambiguity and at most the last twenty safe answers."""
         record = dict(stage="test")
@@ -730,9 +782,26 @@ class RunnerEvidenceTests(SimpleTestCase):
                 with self.subTest(field=field), self.assertRaises(SystemExit):
                     path.write_text(json.dumps(dict(stage, **{field: wrong})), encoding="utf-8")
                     r.verify_test()
+            path.write_text(json.dumps(dict(stage, stage="production")))
+            with self.assertRaisesRegex(SystemExit, "Wrong stage for test record"):
+                r.verify_test()
             stage["backup"]["status"] = "running"
             path.write_text(json.dumps(stage), encoding="utf-8")
             with self.assertRaises(SystemExit):
+                r.verify_test()
+
+    def test_a_test_record_too_large_to_read_is_not_called_missing(self):
+        """TAR-1: direction 354, C1-2241. The release names the size, not a missing record."""
+        run = dict(event="push", path=r.WORKFLOW, workflow_id=3, status="completed", conclusion="success",
+                   head_repository={"full_name": "example/repo"}, head_branch="fly-trial", head_sha=SHA,
+                   run_attempt=1, actor={"id": 7})
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, RUNNER_TEMP=root, TEST_RUN="21",
+                REQUEST_DIGEST=IMAGE, GITHUB_RUN_ID="22", GITHUB_SHA=SHA, GITHUB_REPOSITORY="example/repo"), \
+                patch.object(r, "github", return_value=run):
+            path = Path(root)/"proof"/"release.json"
+            path.parent.mkdir()
+            path.write_text("{}".ljust(16384), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "Test record too large to read"):
                 r.verify_test()
 
     def test_busy_snapshot_stops_before_closure(self):
@@ -824,7 +893,7 @@ class RunnerEvidenceTests(SimpleTestCase):
         steps = job.split("      - ")[1:]
         publish, = [s for s in steps if "ops/fly/release.py test" in s]
         self.assertIn("\n        id: release\n", publish)
-        for target in ("sha256sum release.json", "actions/upload-artifact@"):
+        for target in ("sha256sum release.json", "name: Keep the test record"):
             with self.subTest(step=target):
                 step, = [s for s in steps if target in s]
                 self.assertIn("\n        if: always() && steps.release.outcome != 'skipped'\n", step)
@@ -1030,7 +1099,7 @@ class TrialReleaseTests(SimpleTestCase):
             use(patch.object(r, "machines", return_value=[]))
             use(patch.object(r, "accounts", return_value={"intevia_web", "fly-user"}))
             use(patch.object(r.time, "time", return_value=T))
-            use(patch.object(r.time, "sleep", side_effect=AssertionError("late warning entered wait")))
+            use(patch.object(r.time, "sleep", side_effect=lambda n: r.need(n == 2, "late warning entered wait")))
             arm = use(patch.object(r.warning, "arm", return_value=SimpleNamespace(owner={"target": T+1019})))
             clear = use(patch.object(r, "clear_before"))
             backup = use(patch.object(r, "named_backup"))
@@ -1041,7 +1110,89 @@ class TrialReleaseTests(SimpleTestCase):
             clear.assert_called_once()
             backup.assert_not_called()
 
-    def trial(self, stack, previous, *, refuse=False):
+    def promotion(self, declared, tested, *, impact=None):
+        """Exercise plan in a simulated first promotion. Stub admission, preliminary reads and test verification.
+        Return the refusal, receipt and calls to arm, command, deploy, named_backup and migrate.
+        An accepted plan reaches a deliberate stop at arm."""
+        with ExitStack() as stack:
+            use = stack.enter_context
+            root = Path(use(tempfile.TemporaryDirectory()))
+            (root/"admission.json").write_text("{}", encoding="utf-8")
+            env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF=r.REF, GITHUB_RUN_ATTEMPT="1",
+                       FLY_OPERATION="promote-production", MPG_CLUSTER_ID=r.LEGACY_PRODUCTION,
+                       GITHUB_SHA=SHA, GITHUB_RUN_ID="22", GITHUB_ACTOR="actor", GITHUB_ACTOR_ID="7",
+                       GITHUB_TRIGGERING_ACTOR="actor", HG_ID="7", T2_ISOLATION_PROVED="yes",
+                       PREVIOUS_PRODUCTION_DIGEST="initial", EVERY_ROW=declared, WINDOW_CONFIRMED="true",
+                       RUNNER_TEMP=str(root), GITHUB_STEP_SUMMARY=str(root/"summary"))
+            env.update(dict.fromkeys(("WARNING_SIGNING_KEY", "FLY_API_TOKEN", "RELEASE_TOKEN",
+                                      "MPG_USERS_TOKEN", "MPG_BACKUP_TOKEN"), "fixture"))
+            use(patch.multiple(r, ENV=env, STAGE="production", RELEASE="intevia-alpha-release-production",
+                               RECORD=root/"release.json"))
+            use(patch.object(r, "Path", side_effect=lambda name: ROOT / name))
+            use(patch.object(r, "passing_rehearsal", return_value=19))
+            use(patch.object(r, "check_addresses"))
+            use(patch.object(r.windows, "admission", return_value={}))
+            use(patch.object(r, "verify_test", return_value=dict(
+                digest=IMAGE, run="21", schema_head="head", previous_digest="initial", every_row=tested,
+                impact_declaration=SHA+":"+tested if impact is None else impact, window_confirmed=True,
+                smoke="no previous production",
+                smoke_digest=IMAGE, smoke_schema="head")))
+            use(patch.object(r, "fleet", return_value=[]))
+            use(patch.object(r, "Timing", return_value=Mock(slot={}, phase=None)))
+            use(patch.object(r, "check_blockers"))
+            use(patch.object(r, "clear_before"))
+            use(patch("builtins.print"))
+            outside = Mock()
+            outside.arm.side_effect = SystemExit("Armed.")
+            use(patch.object(r.warning, "arm", outside.arm))
+            for name in ("command", "deploy", "named_backup", "migrate"):
+                use(patch.object(r, name, getattr(outside, name)))
+            with self.assertRaises(r.ReportedError) as refused:
+                r.release(True)
+            if declared == "yes":
+                r.fleet.assert_not_called()
+            return str(refused.exception), json.loads(r.RECORD.read_bytes()), outside
+
+    def test_the_test_site_takes_a_declared_yes(self):
+        """TAR-1: direction 386, ACY. The declared answer survives a simulated test release with or without a predecessor."""
+        for previous, answer in (("initial", "yes"), ("initial", "no"), (IMAGE, "yes"), (IMAGE, "no")):
+            with self.subTest(previous=previous, answer=answer), ExitStack() as stack:
+                record, _ = self.trial(stack, previous, declaration=SHA+":"+answer)
+                self.assertEqual((record["every_row"], record["impact_declaration"]), (answer, SHA+":"+answer))
+                self.assertEqual((record["result"], record["site"]), ("complete", "reopened"))
+
+    def test_production_refuses_a_declared_yes_before_it_touches_anything(self):
+        """TAR-1: direction 386, ACY. Refuse before the fleet read or warning, even if the tested answer agrees."""
+        for tested in ("yes", "no"):
+            with self.subTest(tested=tested):
+                said, record, outside = self.promotion("yes", tested)
+                self.assertIn("Every-row changes are not authorised.", said)
+                self.assertEqual((record["site"], outside.mock_calls), ("before", []))
+                self.assertFalse({"sent", "creation_attempt", "closed_requested", "every_row"} & record.keys())
+
+    def test_production_refuses_a_no_beside_a_test_that_said_yes(self):
+        """TAR-1: direction 386. Production's answer must be the one that was tested. The same answer goes on to the warning."""
+        for tested, impact in (("yes", SHA+":yes"), ("yes", SHA+":no"), ("no", SHA+":yes"), ("no", "c"*40+":no")):
+            with self.subTest(tested=tested, impact=impact):
+                said, record, outside = self.promotion("no", tested, impact=impact)
+                self.assertIn("Repeat test against the current production image.", said)
+                self.assertEqual((record["site"], outside.mock_calls), ("before", []))
+        said, _, outside = self.promotion("no", "no")
+        self.assertIn("Armed.", said)
+        outside.arm.assert_called_once()
+
+    def test_the_test_site_refuses_an_answer_that_is_not_for_this_commit(self):
+        """TAR-1: direction 386. An answer for another commit, none at all, and a third word stop the test release before it closes the site."""
+        for bad in ("c"*40+":yes", "c"*40+":no", "", SHA, SHA+":", SHA+":maybe", SHA+":yes ", "yes"):
+            with self.subTest(bad=bad), ExitStack() as stack:
+                with self.assertRaisesRegex(r.ReportedError, "Set TEST_DECLARATION for this announced commit"):
+                    self.trial(stack, "initial", declaration=bad)
+                record = json.loads(r.RECORD.read_bytes())
+                self.assertEqual(record["site"], "before")
+                self.assertNotIn("every_row", record)
+                self.assertFalse(any("deploy" in c.args[0] for c in r.command.call_args_list))
+
+    def trial(self, stack, previous, *, refuse=False, declaration=SHA+":no"):
         use = stack.enter_context
         root = Path(use(tempfile.TemporaryDirectory()))
         marker = "synthetic-private-marker"
@@ -1060,7 +1211,7 @@ class TrialReleaseTests(SimpleTestCase):
 
         env = TrialEnv(GITHUB_EVENT_NAME="push", GITHUB_REF=r.REF, GITHUB_RUN_ATTEMPT="1",
                        GITHUB_SHA=SHA, GITHUB_RUN_ID="21", GITHUB_ACTOR="actor", GITHUB_ACTOR_ID="7",
-                       T2_ISOLATION_PROVED="yes", TEST_DECLARATION=SHA+":no", WINDOW_CONFIRMED="true",
+                       T2_ISOLATION_PROVED="yes", TEST_DECLARATION=declaration, WINDOW_CONFIRMED="true",
                        PREVIOUS_PRODUCTION_DIGEST=previous, RUNNER_TEMP=str(root),
                        GITHUB_STEP_SUMMARY=str(root/"summary"))
         env.update(dict.fromkeys(("FLY_API_TOKEN", "RELEASE_TOKEN", "TEST_DB_ADMIN",
@@ -1075,7 +1226,7 @@ class TrialReleaseTests(SimpleTestCase):
         deploys = use(patch.object(r, "command"))
         volume = use(patch.object(r, "test_volume", return_value="vol_db"))
         use(patch.object(r, "check_addresses", side_effect=SystemExit("DNS failed") if refuse else None))
-        use(patch.object(r.time, "sleep", side_effect=AssertionError("unexpected wait")))
+        use(patch.object(r.time, "sleep", side_effect=lambda n: r.need(n == 2, "unexpected wait")))
         for name in ("arm", "wait", "final_check", "save", "cleanup", "receipt", "Operator"):
             use(patch.object(r.warning, name, side_effect=AssertionError(name)))
         if refuse:
@@ -1392,15 +1543,15 @@ class RehearsalTests(SimpleTestCase):
         arm.assert_called_once()
         final.assert_called_once()
         self.assertEqual(self.deployments, ["closed", "check", "live"])
-        self.assertEqual(self.wall, T)
+        self.assertEqual(self.wall, T + 4)  # The second looks before closing and after it.
         record = json.loads(self.state.read_bytes())
         with self.assertRaises(SystemExit):
             r.deploy(record, Mock(), "fly.toml", IMAGE, "closed", None)
-        self.assertEqual(self.logins.call_count, 3)
+        self.assertEqual(self.logins.call_count, 6)  # Three checks, two looks each.
         self.assertTrue(all(not f.called for f in self.forbidden))
         for host in server.HOSTS["test"]:
-            self.assertIn((host, "inspect", T), self.calls)
-        self.assertEqual(json.loads(self.state.read_bytes())["host_seconds"], dict.fromkeys(server.HOSTS["test"], 900))
+            self.assertIn((host, "inspect", T + 2), self.calls)
+        self.assertEqual(json.loads(self.state.read_bytes())["host_seconds"], dict.fromkeys(server.HOSTS["test"], 902))
         self.assertNotEqual(self.initial, self.site.boot)
         self.assertIsNone(self.site.active)
         self.assertEqual(json.loads(r.warning.receipt().read_bytes())["phase"], "done")
@@ -1411,7 +1562,7 @@ class RehearsalTests(SimpleTestCase):
             r.warning.wait(SimpleNamespace(owner={"target": self.wall}, earliest=self.tick))
         for problem in ("clock", "late", "cutoff", "exact"):
             self.problem = problem
-            self.wall = T-1020
+            self.wall = T-1022  # The first check pauses two seconds before the warning is armed.
             self.site = server.Notice()
             r.warning.receipt().unlink(missing_ok=True)
             original = r.warning.arm
@@ -1446,7 +1597,7 @@ class RehearsalTests(SimpleTestCase):
             self.rehearse()
         self.assertFalse(self.deployments)
         self.assertIsNone(self.site.active)
-        self.assertEqual(self.wall, T)
+        self.assertEqual(self.wall, T + 2)  # The second look before closing.
         with self.assertRaises(SystemExit):
             r.rehearsal_summary()
         self.assertIn(server.HOSTS["test"][1] + " · warning seconds 899", self.summary.read_text(encoding="utf-8"))
@@ -1581,7 +1732,7 @@ class RehearsalTests(SimpleTestCase):
             r.rehearsal_summary()
         body = self.summary.read_text()
         self.assertLess(len(body), 4096)
-        for value in (*server.HOSTS["test"], "PASS", self.code, "900", "verified closed", "verified live"):
+        for value in (*server.HOSTS["test"], "PASS", self.code, "902", "verified closed", "verified live"):
             self.assertIn(value, body)
         self.assertEqual(self.output.read_text(), "digest="+self.code+"\n")
         for private in (self.marker, "synthetic-proof", self.initial):

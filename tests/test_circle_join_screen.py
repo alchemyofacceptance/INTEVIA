@@ -25,7 +25,7 @@ from tests.test_office_record_services import fixture_membership_state
 from tests.test_uc1_office_page import assert_private, signed_in
 
 MESSAGE = "Please include me. <example> & details\nA second line. " + REASON
-SUPPORT = "If you need help, contact INTEVIA Support at team@example.invalid."
+SUPPORT = "If you need help, ask INTEVIA Support."
 HELP = "If you need help, contact a Circle Coordinator."
 
 
@@ -641,7 +641,7 @@ class JoinScreenTests(TransactionTestCase):
             self.assertTrue(cursor.fetchone()[0], "The applicant’s name link must actually be severed.")
         after = self.coordinator.get(self.url)
         with self.subTest(stage="severed"):
-            self.assertEqual(request_names(after), (["Member"], ["Member"]),
+            self.assertEqual(request_names(after), (["Former member"], ["Former member"]),
                              "Keep both requests without disclosing a severed name.")
         for name in (current, self.person.display_name):
             self.assertNotContains(after, name, msg_prefix="No withdrawn or stale name may appear on the page.")

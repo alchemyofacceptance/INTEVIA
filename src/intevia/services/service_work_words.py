@@ -54,5 +54,5 @@ RECORD = (
 UNCERTAIN = (
     "We could not confirm the result. The service could not finish its checks. We do "
     "not know whether the change was saved. Check the record before trying again. If "
-    "you cannot tell, contact support."
+    "you cannot tell, ask INTEVIA Support."
 )

@@ -22,6 +22,8 @@ LINE = {"CQPT": "take_part", "CQPT_SHARE": "share", "CQT": "carried", "BASE": "b
 KEY_OF = {"take_part": "quorum", "share": "quorum", "carried": "majority", "base": "majority"}
 OPENED_WITH = "This vote is counted by the rule it opened with."
 NOT_READ = "INTEVIA could not read a rule in the right words."
+MEMBERS_NOW = ("Clause {clause} was copied wrongly. Its right words set a rule for your members, and not for the Board. "
+               "This vote does not change how the Board's votes are counted.")
 MEMBERS_OWN = ("Clause {clause} sets a rule for your members. This vote cannot change how it is counted: that rule is "
                "the members' to change. Votes of the members are still counted by the earlier words.")
 CANNOT = ("Clause {clause} was copied wrongly, and INTEVIA cannot count by its right words: {why} "
@@ -74,8 +76,9 @@ def _corrected_fact(fact, parts):
 def right_reading(project):
     """The voting rules as the review's right words give them, and which (clause, kind of rule) a correction touched.
 
-    Returns (reading, touched, unread). `touched` holds (clause number, "quorum" or "majority") for each rule whose
-    sentence the review marked as copied wrongly; `unread` holds those INTEVIA reads no rule in.
+    Returns (reading, touched, unread, members). `touched` holds (clause number, "quorum" or "majority") for each rule
+    whose sentence the review marked as copied wrongly; `unread` holds those INTEVIA reads no rule in; `members` holds
+    those whose right words name the members and surely set a rule for them.
     """
     organisation = project.living_organism
     parts = {row.about_id: list(((row.answers or {}).get("clauses") or {}).values()) for row in project.activities.all()}
@@ -92,7 +95,20 @@ def right_reading(project):
             unread.add((fact.clause.number, fact.key))
         else:
             facts.append(now)
-    return voting_rules.read(facts, voting_rules.chosen(organisation)), touched, unread
+    # Whose rule each clause is comes from the one answer that every page reads: what was said at the check counts here too.
+    # It was said beside the copied words. Where the right words surely speak of another body, the right words count.
+    said = voting_rules.owners(organisation)[1]
+    whose = dict(said["whose"])
+    members = set()
+    for fact in facts:
+        body, sure = voting_rules._body(fact) if (fact.clause.number, fact.key) in touched else (None, False)
+        if sure and body not in whose.get(fact.pk, ()):
+            whose.pop(fact.pk, None)
+        # The page says that the right words set a members' rule, so they must name the members: a heading is not enough.
+        words = f"{fact.quote} {fact.found}" if sure and body == "MEMBERS" else ""
+        if voting_rules._MEMBERS.search(words) or voting_rules._OF_MEMBERS.search(words):
+            members.add((fact.clause.number, fact.key))
+    return voting_rules.read(facts, {**said, "whose": whose}), touched, unread, members
 
 
 def _said(line, new, old):
@@ -118,7 +134,7 @@ def compare(project, held):
     Only a clause the review marked is looked at, and only the rule whose own sentence was corrected. A change is
     one of the Board's own clauses with a new value. Everything else is kept exactly as it is held, in its place.
     """
-    reading, touched, unread = right_reading(project)
+    reading, touched, unread, members = right_reading(project)
     board = str(project.circle.circle_uuid)
     sent, changes, cannot = [], [], []
     for law in held:
@@ -144,6 +160,8 @@ def compare(project, held):
         elif entry is not None and entry["clause"] == clause and body == "BOARD":
             sent[-1] = dict(law, value=entry["value"])
             changes.append({"clause": clause, "line": line, "words": _said(line, entry["value"], law["value"])})
+        elif body == "BOARD" and (clause, KEY_OF[line]) in members:
+            cannot.append({"clause": clause, "words": MEMBERS_NOW.format(clause=clause)})
         else:
             why = next((gap["why"] for gap in reading["gaps"] if gap["clause"] == clause and gap["line"] == line),
                        NOT_READ if (clause, KEY_OF[line]) in unread else voting_rules.GAP_UNREAD)

@@ -32,6 +32,10 @@ def deliver(incident):
 
 
 def report_rollback(reference, operation, version, guard_class):
+    """Record this incident once by its reference, tell Support's list, and try once to email the operator. True
+    only where the email was taken by a real mail server and that was saved. For an incident already recorded it
+    sends nothing and gives back what was saved then. False says that this is not known to be acknowledged, and
+    not why."""
     # Commit the deduplication claim before attempting delivery. Do not resend
     # after a crash or a lost acknowledgement: the first attempt may have arrived.
     try:
@@ -43,6 +47,9 @@ def report_rollback(reference, operation, version, guard_class):
         return False
     if not created:
         return incident.acknowledged
+    # Seen and acted on (C1-563): the incident is also a request in INTEVIA Support's list. It never raises.
+    from core import support
+    support.unrecorded_vote_result(reference, operation=operation, guard=guard_class)
     try:
         if deliver(incident) is True:
             return VoteResultIncident.objects.filter(pk=reference).update(acknowledged=True) == 1

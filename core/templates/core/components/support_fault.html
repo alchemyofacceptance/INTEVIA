@@ -1,0 +1,33 @@
+{% if fault.own %}
+<div class="measures">
+  <article class="card measure figure"><div><h3>Times it has happened</h3><p>{{ fault.count }}</p><p class="meta">Last {{ fault.last.ago }} ({{ fault.last.exact }})</p></div></article>
+  <article class="card measure figure"><div><h3>Organisations it happened in</h3><p>{{ fault.organisations }}</p><p class="meta">First seen {{ fault.first.ago }} ({{ fault.first.exact }})</p></div></article>
+</div>
+<section class="card">
+  <h2>What INTEVIA recorded</h2>
+  <p class="meta">Only INTEVIA sees this.</p>
+  <p class="meta">A person who met the fault does not.</p>
+  <dl class="record-facts"><dt>Its cause</dt><dd>{{ fault.cause }}</dd>{% for name, value in fault.facts %}<dt>{{ name }}</dt><dd>{{ value }}</dd>{% endfor %}
+  {% if fault.named %}<dt>Organisations</dt><dd>{% for name, count in fault.named %}{{ name }} ({{ count }}){% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}</dl>
+  <p class="meta">The facts shown are of the latest time it happened.</p>
+</section>
+{% if fault.joined or fault.joined_elsewhere %}
+<section class="record-section">
+  <h2 class="record-heading">Requests from people, joined to this</h2>
+  {% if fault.joined %}<ul class="circle-list">{% for other in fault.joined %}<li><a href="{{ other.url }}"><span><strong>{{ other.about }}</strong></span><span aria-hidden="true">›</span></a></li>{% endfor %}</ul>{% endif %}
+  {% if fault.joined_elsewhere %}<p class="meta">{{ fault.joined_elsewhere }} more {{ fault.joined_elsewhere|pluralize:"is,are" }} with another team.</p>{% endif %}
+</section>
+{% endif %}
+{% elif fault.elsewhere %}
+<section class="card">
+  <h2>A fault INTEVIA has already named</h2>
+  <p>This request is joined to a fault that another team holds.</p>
+</section>
+{% else %}
+<section class="card">
+  <h2>A fault INTEVIA has already named</h2>
+  <p>This request is joined to “{{ fault.title }}”.</p>
+  <p>{{ fault.line }}</p>
+  {% if fault.url %}<a href="{{ fault.url }}">See the fault</a>{% endif %}
+</section>
+{% endif %}

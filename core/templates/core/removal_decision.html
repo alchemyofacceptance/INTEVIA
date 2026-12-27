@@ -1,0 +1,69 @@
+{% extends "core/base.html" %}
+{% comment %}The private page with INTEVIA's decision on a request to remove personal data (direction 304). No sign-in.
+Drawn by core/removal_decision.py. Nothing on it says whose request it is.{% endcomment %}
+{% block title %}INTEVIA's decision on your personal data | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">INTEVIA's decision on your personal data</h1>
+{% if number %}
+<p class="meta"><span class="tag">{{ state_name }}</span> · {% include "core/components/support_number.html" with number=number only %}</p>
+<section class="card">
+  <h2>The decision</h2>
+  {% for line in stands %}<p>{{ line }}</p>{% endfor %}
+</section>
+{% if refusal %}<section class="card">
+  <h2>What INTEVIA must keep, and why</h2>
+  {% for line in refusal %}<p>{{ line }}</p>{% endfor %}
+</section>{% endif %}
+{% if goes %}<section class="record-section">
+  <h2 class="record-heading">{% if done %}What was removed{% else %}What goes{% endif %}</h2>
+  {% for line in goes %}<p>{{ line }}</p>{% endfor %}
+</section>
+<section class="record-section">
+  <h2 class="record-heading">What {% if done %}was kept{% else %}stays{% endif %}</h2>
+  {% if kept_boards %}
+  <p>These Boards keep your name, your offices, your dates, your votes and any nominations on their own record:</p>
+  <ul>{% for name in kept_boards %}<li>{{ name }}</li>{% endfor %}</ul>
+  <p>A Board's record of who its trustees were, and what they decided, belongs to that Board.</p>
+  {% endif %}
+  {% for line in stays %}<p>{{ line }}</p>{% endfor %}
+  <p>We cannot promise that every trace is gone.</p>
+  <p>{{ best_effort }}</p>
+</section>{% endif %}
+<section class="record-section">
+  <h2 class="record-heading">What you can do next</h2>
+  {% for line in after %}<p>{{ line }}</p>{% endfor %}
+  {% if can_complain %}<h3>If you think this is wrong</h3>
+  {% if complaints_address %}<p>You can complain to INTEVIA itself. Write to <a href="mailto:{{ complaints_address }}">{{ complaints_address }}</a>.</p>{% endif %}
+  <p>You can complain to the Information Commissioner's Office, at <a href="{{ commissioner }}" rel="noreferrer">ico.org.uk</a>.</p>
+  <p>You can also go to a court.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>This page ends</h2>
+  <p>You can open it until the end of {{ last_day }}.{% if extends %} If your data is removed, you can open it for {{ open_days }} days after that.{% endif %}</p>
+  <p>Print or save it if you want to keep it. After it ends, nobody can open it.</p>
+</section>
+{% else %}
+<p class="lede">You do not need to sign in. Type the number of your request to read the decision.</p>
+{% if nothing %}{% include "core/components/notice.html" with kind="warning" form_width=True lines=nothing only %}{% endif %}
+<form class="field-stack page-width" method="post" action="{% url 'removal_decision' %}" novalidate>{% csrf_token %}
+  {% if link %}<details><summary>Your link is still here. Open this to change it.</summary>{% endif %}
+  <div class="field" id="decision-link-field"><label for="decision-link">The link INTEVIA gave you</label>
+    <input id="decision-link" name="link" value="{{ link }}" autocomplete="off" spellcheck="false" required>
+    <p class="help">Paste the whole link here.</p></div>
+  {% if link %}</details>{% endif %}
+  <div class="field"><label for="decision-number">The number of your request</label>
+    <input id="decision-number" name="number" autocomplete="off" spellcheck="false" required>
+    <p class="help">INTEVIA gave it to you with the link. It looks like ABCD-1234.</p></div>
+  <div class="button-row"><button class="button primary command">Read the decision</button></div>
+</form>
+<script>
+(() => {
+  const link = /^#([A-Za-z0-9_-]{43})$/.exec(location.hash);
+  if (!link) return;
+  document.getElementById("decision-link").value = link[1];
+  document.getElementById("decision-link-field").hidden = true;
+  history.replaceState(null, "", location.pathname);
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -5,13 +5,17 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "How your organisation votes" organisation.short_label home "Organisation settings" settings_url %}
 <h1 class="record-heading page-title">How your organisation votes</h1>
-<p>{% if on %}Every vote in {{ organisation.short_label }} follows these rules.{% else %}Voting is not switched on yet. When it is, every vote in {{ organisation.short_label }} follows these rules.{% endif %}</p>
+<p>{% if on %}Every vote in {{ organisation.short_label }} follows these rules.{% else %}Voting is not switched on yet. This preview includes the rules checked so far. They can still change.{% endif %}</p>
 <aside class="notice info" role="status">
   <h2>Who decides changes here</h2>
-  {% if cited %}<p>Your constitution sets the rules marked with a clause.</p>
+  {% if cited and on %}<p>Your constitution sets the rules marked with a clause.</p>
   <p>They change when the constitution changes.</p>
   <p>The others are decided by vote.</p>
   {% elif on %}<p>These rules are decided by vote.</p>
+  {% elif cited and board_url %}<p>The Organisation Coordinator switches voting on.</p>
+  <p>After that, your constitution sets the rules marked with a clause.</p>
+  <p>They change when the constitution changes.</p>
+  <p>The others are decided by vote.</p>
   {% else %}<p>The Organisation Coordinator switches voting on. After that, these rules are decided by vote.</p>{% endif %}
 </aside>
 {% if differs %}
@@ -40,13 +44,16 @@
     {% for line in body.lines %}<dt>{{ line.label }}</dt>
     <dd><strong>{{ line.words }}</strong><br>
       {% if line.clause %}{% if line.url %}<a href="{{ line.url }}">Constitution, clause {{ line.clause }}</a>{% else %}Constitution, clause {{ line.clause }}{% endif %}
-      <span class="meta">{{ line.locked }}</span>{% if line.corrected and line.corrected.counted %}{% include 'core/components/notice.html' with kind='warning' message=line.corrected.counted next_url=line.corrected.url next_label='See the right words' only %}{% elif line.corrected %} <span class="meta">{{ line.corrected.line }}, and votes are counted by the right words. <a href="{{ line.corrected.url }}">See the right words</a></span>{% endif %}{% else %}<span class="meta">{{ line.source }}</span>{% endif %}</dd>{% endfor %}
+      {% if on %}<span class="meta">{{ line.locked }}</span>{% endif %}{% if on and line.corrected and line.corrected.counted %}{% include 'core/components/notice.html' with kind='warning' message=line.corrected.counted next_url=line.corrected.url next_label='See the right words' only %}{% elif line.corrected %} <span class="meta">{{ line.corrected.line }}{% if on %}, and votes are counted by the right words{% endif %}. <a href="{{ line.corrected.url }}">See the right words</a></span>{% endif %}{% else %}<span class="meta">{{ line.source }}</span>{% endif %}</dd>{% endfor %}
   </dl>
 </section>
 {% endfor %}
 {% for card in meetings %}<section class="card field-stack">
 {% include 'core/voting_rules_meeting.html' with heading=card.heading lines=card.lines no_meeting_vote=no_meeting_vote only %}
 </section>{% endfor %}
+{% include 'core/voting_rules_no_board.html' with lines=no_board why=no_board_why only %}
+{% for line in unanswered %}{% include 'core/components/notice.html' with kind='warning' title="Nobody has said whose rule this is" message=line effect=unanswered_effect only %}
+{% endfor %}
 {% if chose %}<section aria-labelledby="founder-chose"><h2 class="record-heading" id="founder-chose">What has been said about a clause</h2>
 {% for line in chose %}<p>{{ line }}</p>{% endfor %}</section>{% endif %}
 {% if check_url %}{% include 'core/components/notice.html' with kind='warning' message="Voting is not switched on. INTEVIA follows a rule only after you say it is right." next_url=check_url next_label="Check how your organisation votes" only %}{% endif %}
@@ -58,6 +65,6 @@
 {% if steps %}<ol class="office-timeline">
 {% for item in steps %}<li><div class="office-entry-number">{{ item.title }}</div>
 <time>{{ item.date|utc|date:"j M Y, H:i" }} UTC</time>{% if item.line %}<p>{{ item.line }}</p>{% endif %}{% if item.detail %}<p>{{ item.detail }}</p>{% endif %}{% if item.clauses %}<p>{{ item.clauses }}</p>{% endif %}</li>{% endfor %}
-</ol>{% else %}<p>No one has changed these rules. They are INTEVIA's usual rules.</p>{% endif %}
+</ol>{% else %}<p>No settings changes have been recorded.</p>{% endif %}
 </section>
 {% endblock %}
