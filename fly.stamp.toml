@@ -1,0 +1,25 @@
+# The hourly stamp, practice setting: the test database, SK's public demo service, the practice receipts repository.
+# A demo receipt proves the machinery only. The real service is a change of STAMP_ISSUERS, the database and the repository.
+app = "intevia-stamp-practice"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "ops/stamp/Dockerfile"
+
+[env]
+  INTEVIA_FLY_STAGE = "test"
+  PGHOST = "intevia-test-db.internal"
+  PGPORT = "5432"
+  PGDATABASE = "intevia"
+  PGUSER = "intevia_stamp"
+  PGSSLMODE = "disable"
+  STAMP_ISSUERS = "sk-demo=http://tsa.demo.sk.ee/tsa freetsa=https://freetsa.org/tsr"
+  STAMP_REPOSITORY = "git@github.com:alchemyofacceptance/INTEVIA-receipts-practice.git"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"
+
+[[restart]]
+  policy = "no"

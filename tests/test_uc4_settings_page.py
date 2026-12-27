@@ -142,6 +142,23 @@ class SettingsPageTests(TransactionTestCase):
         self.assertEqual(slips, [(None, None, False)] * 3,
                          "GET, HEAD and prefetch must each leave the actual request slip empty.")
 
+    def test_course_link_requires_the_ownership_route(self):
+        """The link is offered only to a reader the current Education route admits."""
+        from src.intevia.services import education_circle_authority as authority
+
+        owner, founder = ordinary_birth()
+        client = signed_in(founder)
+        url = reverse("education_task", args=[owner.organism_id, "ownership"])
+        for vote in (True, False, None):
+            rejected = authority.CourseRefused("unavailable") if vote is None else None
+            with self.subTest(vote=vote), patch.object(authority, "settings_route", side_effect=rejected,
+                                                       return_value=(vote, "route")) as route:
+                page = client.get(settings_url(owner.organism_id))
+                self.assertEqual(page.status_code, 200)
+                route.assert_called_once_with(owner, founder, presenting=True)
+                self.assertEqual(url in page.content.decode(), vote is not None)
+                self.assertNotContains(page, "the clause each comes from")
+
     def test_home_settings_row(self):
         """The Settings row has no descriptor and its destination remains withheld during probation."""
         owner, founder = ordinary_birth()
@@ -256,9 +273,55 @@ class SettingsPresentationTests(SimpleTestCase):
             self.assertNotContains(response, str(key), msg_prefix="The switch receipt must never appear in the page.")
             self.assertNotContains(response, "As Organisation Coordinator", msg_prefix="An ordinary member must never see command guidance.")
 
+    def test_applications_read_failure_reaches_the_real_settings_refusal(self):
+        """A lost read is different from having no office. Exercise the actual offered function."""
+        from core import application_settings as applications
+
+        for status, problem, expected in ((503, None, 503), (200, DatabaseError(), 503),
+                                          (200, applications.service.S015ApplicationRefused("office"), 200)):
+            request = self.request()
+            request.intevia_identity = None
+            with self.subTest(status=status, problem=problem), patch.object(pages.transaction, "atomic"), \
+                    patch.object(pages.care_assistance, "read_organisation_assistance", return_value=self.default), \
+                    patch.object(pages.navigation, "member_organisation_name", return_value=self.owner), \
+                    patch.object(applications.entry, "access_status", return_value=status), \
+                    patch.object(applications.office, "reader") as reader:
+                reader.return_value._coordinator_settings.side_effect = problem
+                response = self.dispatch(request)
+                self.assertEqual(response.status_code, expected)
+                self.assertNotContains(response, "Applications to join", status_code=expected)
+                if expected == 503:
+                    self.assertContains(response, "Try opening organisation settings again.", status_code=503)
+
+    def test_a_work_failure_keeps_the_settings_route_for_an_admitted_reader(self):
+        """The unread card must leave the independent Settings link available."""
+        from django.template.loader import render_to_string
+
+        for allowed in (True, False):
+            html = render_to_string("core/organisation_home.html", dict(
+                organisation=self.owner, work={"unread": True}, show_settings=allowed), request=self.request())
+            self.assertIn("INTEVIA could not show your work.", html)
+            self.assertEqual(settings_url(self.org) in html, allowed)
+
+    def test_ownership_says_who_decides_this_change(self):
+        """The decision follows the live route. No curriculum needs to have lost its owner."""
+        from unittest.mock import Mock
+        from core import education_courses as courses
+
+        for vote in (True, False):
+            page = Mock(task="ownership", org=self.org)
+            with patch.object(courses.auth, "settings_route", return_value=(vote, "route")), \
+                    patch.object(courses.m.Curriculum.objects, "filter", return_value=[]):
+                courses.ownership(page)
+            self.assertEqual("by vote" in page.notice.call_args.args[1], vote)
+            self.assertEqual("Coordinator decides" in page.notice.call_args.args[1], not vote)
+
     def test_failed_read_shows_the_five_part_503(self):
-        for failing in ("setting", "label"):
+        """Whichever of the settings page's reads fails, the last one included, the page gives its own refusal with a way back."""
+        for failing in ("setting", "label", "last read"):
             with self.subTest(failing=failing), patch.object(pages.transaction, "atomic", return_value=nullcontext()), \
+                 patch("core.application_settings.offered",
+                       side_effect=DatabaseError() if failing == "last read" else None, return_value=False), \
                  patch.object(pages.care_assistance, "read_organisation_assistance", return_value=self.default,
                               side_effect=DatabaseError() if failing == "setting" else None), \
                  patch.object(pages.navigation, "member_organisation_name",

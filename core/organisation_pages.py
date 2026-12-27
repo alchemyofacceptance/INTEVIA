@@ -57,15 +57,17 @@ def entry(request):
         if len(memberships) == 1:
             return redirect("organisation_home", org=memberships[0])
         chips = _chips(request.user, memberships)
+        if len(chips) == 1:
+            return redirect("organisation_home", org=chips[0]["organism_uuid"])
+        if not chips:
+            return application_entry.failed_memberships(request, navigation.NavigationUnavailable())
+        # The last read and the drawing are inside the same guard: a database error here gives this page's own
+        # refusal and not a plain server error (C1-1590).
+        return render(request, "core/organisation_chooser.html", {
+            "organisation_chips": chips, "application_entry_status": application_entry.access_status(request),
+        })
     except (DatabaseError, InterfaceError) as exc:
         return application_entry.failed_memberships(request, exc)
-    if len(chips) == 1:
-        return redirect("organisation_home", org=chips[0]["organism_uuid"])
-    if not chips:
-        return application_entry.failed_memberships(request, navigation.NavigationUnavailable())
-    return render(request, "core/organisation_chooser.html", {
-        "organisation_chips": chips, "application_entry_status": application_entry.access_status(request),
-    })
 
 
 def _status(credential, org, circle):
@@ -241,9 +243,13 @@ def _member_page(request, org, circle=None):
 
             context["birthing"] = card.read(request, org, owner["full_name"])
 
+            # "Your work" is read in its transaction and the page is drawn after it has ended (C1-1590), but for a
+            # notice shown once. Reading it takes its receipt, so that page is drawn before the receipt is kept: a
+            # page that fails to draw keeps the notice for the next visit (U4CF-F2-03).
             with transaction.atomic():
                 context["work"] = application_office.home(request, org, owner["full_name"])
-                return render(request, "core/organisation_home.html", context)
+                if (context["work"] or {}).get("notice"):
+                    return render(request, "core/organisation_home.html", context)
         return render(request, "core/organisation_home.html", context)
     if selected["kind"] == "GOVERNANCE":
         context["board_offices"] = page["board_offices"]
@@ -293,6 +299,23 @@ def home(request, org):
         return application_entry.failed_memberships(request, exc)
 
 
+def _ownership_offered(request, org):
+    """Offer the same ownership route that the Education page checks on entry."""
+    from src.intevia.services import education_circle_authority as authority
+
+    person = getattr(request, "intevia_identity", None)
+    if person is None:
+        return False
+    lo = models.LivingOrganism.objects.filter(organism_id=org).first()
+    if lo is None:
+        return False
+    try:
+        authority.settings_route(lo, person, presenting=True)
+    except authority.CourseRefused:
+        return False
+    return True
+
+
 @personal_response
 @login_required(login_url="login")
 def organisation_settings(request, org):
@@ -307,15 +330,20 @@ def organisation_settings(request, org):
             owner = navigation.member_organisation_name(**scope)
     except (care_assistance.SettingRefused, navigation.NavigationUnavailable):
         return render(request, "core/organisation_unavailable.html", status=404)
-    except DatabaseError:
+    except (DatabaseError, InterfaceError):
         return failed_settings_read(request)
     from core import application_settings
 
-    context = {"organisation": owner, "setting": setting,
-               "application_settings_offered": application_settings.offered(request, org)}
-    if setting["can_change"]:
-        context["request_uuid"] = uuid4()
-    return render(request, "core/organisation_settings.html", dict(context, library_org=org))
+    try:
+        # The last read and the drawing give the page's own refusal too, and not a plain server error (C1-1590).
+        context = {"organisation": owner, "setting": setting,
+                   "application_settings_offered": application_settings.offered(request, org),
+                   "ownership_offered": _ownership_offered(request, org)}
+        if setting["can_change"]:
+            context["request_uuid"] = uuid4()
+        return render(request, "core/organisation_settings.html", dict(context, library_org=org))
+    except (DatabaseError, InterfaceError):
+        return failed_settings_read(request)
 
 
 @personal_response

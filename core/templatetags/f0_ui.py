@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils.html import escape, format_html
 from core import glossary
 from src.intevia.services import discussion, discussion_posts
+from src.intevia.services.clock import database_now
 from src.intevia.services.organism_membership_service import OrganismMembershipReader
 from core.office_journey import office_destination, office_onward, office_origin
 from core.paging import page_list
@@ -414,6 +415,24 @@ def short_label_in_notice(text):
     if start and end:
         return format_html('{}‘<span class="short-label">{}</span>’{}', before, label, after)
     return text
+
+
+@register.simple_tag
+def site_release():
+    # The release number and the source code's address, for the footer of every page (rulings IL2 and HN1).
+    from django.conf import settings
+    return {"number": settings.INTEVIA_RELEASE, "source": settings.INTEVIA_SOURCE_URL}
+
+
+@register.simple_tag
+def path_rows(*said, as_of=None):
+    # Rows for core/components/path.html, from words and moments given in turn (ruling XD3: any list of dates
+    # is the path here). The newest is at the top and the oldest at the bottom; two at the same moment keep the
+    # order given. A moment that is missing gives no row; one still to come is marked ahead.
+    # as_of is the moment the page was read, where the page has it. Otherwise the INTEVIA Clock is read.
+    now = as_of or database_now()
+    rows = [{"at": at, "strong": words, "ahead": at > now} for words, at in zip(said[::2], said[1::2]) if at]
+    return sorted(rows, key=lambda row: row["at"], reverse=True)
 
 
 @register.inclusion_tag("core/components/record_breadcrumb.html")

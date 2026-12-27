@@ -5,15 +5,25 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "Organisation settings" organisation.short_label home %}
 <h1 class="record-heading page-title">Organisation settings</h1>
-<a href="{% url "education_task" organisation.organism_uuid "ownership" %}">Course ownership</a>
+<aside class="notice info" role="status">
+  <h2>Who decides changes here</h2>
+  <p>The Organisation Coordinator decides CARE assistance, on this page.</p>
+  <p>Each other setting opens on its own page. That page says who decides it.</p>
+</aside>
 <section class="record-section" aria-labelledby="voting-heading">
   <h2 class="record-heading" id="voting-heading">Voting</h2>
-  <ul class="circle-list"><li><a href="{% url 'voting_rules' organisation.organism_uuid %}"><span><strong>How your organisation votes</strong><small>The rules every vote follows, and the clause each comes from</small></span><span aria-hidden="true">›</span></a></li></ul>
+  <ul class="circle-list"><li><a href="{% url 'voting_rules' organisation.organism_uuid %}"><span><strong>How your organisation votes</strong><small>Voting rules and where they come from</small></span><span aria-hidden="true">›</span></a></li></ul>
 </section>
 {% if application_settings_offered %}
 <section class="record-section" aria-labelledby="applications-heading">
   <h2 class="record-heading" id="applications-heading">Applications</h2>
   <ul class="circle-list"><li><a href="{% url 'application_settings' organisation.organism_uuid %}"><span><strong>Applications to join</strong><small>Applications, directory and the Apply link</small></span><span aria-hidden="true">›</span></a></li></ul>
+</section>
+{% endif %}
+{% if ownership_offered %}
+<section class="record-section" aria-labelledby="courses-heading">
+  <h2 class="record-heading" id="courses-heading">Courses</h2>
+  <ul class="circle-list"><li><a href="{% url "education_task" organisation.organism_uuid "ownership" %}"><span><strong>Course ownership</strong><small>Choose a new owner if the owning Circle closes or has no members</small></span><span aria-hidden="true">›</span></a></li></ul>
 </section>
 {% endif %}
 <section class="notice care" aria-labelledby="settings-assistance">

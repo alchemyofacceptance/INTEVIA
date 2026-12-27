@@ -10,9 +10,12 @@
     {% include "core/components/notice.html" with kind=banner.0 message=banner.1 only %}
   {% endif %}
 {% endif %}
-{% if rule %}
-  {% include "core/components/notice.html" with kind="info" message=rule only %}
-{% endif %}
+<aside class="notice info" role="status">
+  <h2>Who decides changes here</h2>
+  {% if rule %}<p>{{ rule }}</p>{% else %}<p>An Organisation Coordinator decides these settings.</p>
+  <p>A change usually takes effect when you save it.</p>
+  <p>If it does not, this page says so.</p>{% endif %}
+</aside>
 {% if not rule or opened %}
   {% include "core/components/notice.html" with kind="info" message=availability only %}
 {% endif %}
@@ -26,7 +29,7 @@
   <div class="field">
     {% if not rule %}<input type="hidden" name="listed_off" value="0">{% endif %}
     <label><input type="checkbox" name="listed" value="1"{% if listed %} checked{% endif %}{% if rule %} disabled{% endif %}> Display in the directory</label>
-    <p class="help">People can apply with your Apply link even if you don’t appear in the directory.</p>
+    <p class="help">When applications are available, people can use your Apply link even if you don’t appear in the directory.</p>
   </div>
   <details class="field-guidance">
     <summary><span class="read-more">Read more</span><span class="read-less">Read less</span></summary>
@@ -47,7 +50,7 @@
   <p>Share this link with people you want to invite to apply.</p>
   {% include "core/application_link_copy.html" %}
   {% else %}
-  <p>The link you shared before will work again when applications reopen, unless you replace it.</p>
+  <p>{% if opened %}{{ wait_to_share }}{% else %}A current Apply link can work again when applications reopen. A replaced link stays invalid.{% endif %}</p>
   <div class="button-row">
     {% include "core/components/button.html" with href=replace label="Replace link" variant="secondary" only %}
   </div>

@@ -3,15 +3,16 @@
 The races use two real connections. Each stops the press at one place, lets the other person act, and then goes on."""
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from time import monotonic, sleep
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.core import mail
-from django.db import DatabaseError, connections
+from django.db import DatabaseError, connection, connections
 from django.test import override_settings
 from django.urls import reverse
 
-from core import models, removal, removal_pages, removal_press, support
+from core import models, removal, removal_pages, removal_press, support, support_look
 from tests import test_discussion_posts as discussion_posts
 from tests import test_law_acts as law
 from tests import test_removal_press as press
@@ -26,6 +27,34 @@ def on_its_own_connection(work):
         finally:
             connections.close_all()
     return run
+
+
+def backend_pid():
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_backend_pid()")
+        return cursor.fetchone()[0]
+
+
+def lock_worker(pool, ids, work):
+    def run():
+        ids.append(backend_pid())
+        return work()
+    return pool.submit(on_its_own_connection(run))
+
+
+def assert_blocked(waiter, holder, task):
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        if task.done():
+            task.result()
+            raise AssertionError("The worker finished before the lock was released")
+        if waiter and holder:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT %s = ANY(pg_blocking_pids(%s))", [holder[0], waiter[0]])
+                if cursor.fetchone()[0]:
+                    return
+        sleep(.025)  # PostgreSQL has no notification for a new blocking edge.
+    raise AssertionError("The expected PostgreSQL blocking edge was not observed")
 
 
 def after_the_first_checks():
@@ -257,29 +286,119 @@ class SelectionAndEmailTests(repaired.Office):
         removal.open_post(self.officer, self.held, first)
         removal.tick_posts(self.officer, self.held, [first], shown=[first])
         self.leave()
-        reached, go = Event(), Event()
+        reached, go, pids, qids = Event(), Event(), [], []
         real = removal_press.second_half
 
         def under_the_lock(*args, **more):
             reached.set()
-            self.assertTrue(go.wait(30))
+            self.assertTrue(go.wait(15))
             return real(*args, **more)
 
         def put():
             return cq.put_forward(credential=self.officer.credential, organism_uuid=self.organisation.organism_id,
                                   thread_uuid=topic["thread"], version_uuid=topic["version"], request_uuid=uuid4())
         with patch.object(removal_press, "second_half", under_the_lock), ThreadPoolExecutor(2) as pool:
-            pressing = pool.submit(on_its_own_connection(lambda: self.carry_out([first])))
+            pressing = lock_worker(pool, pids, lambda: self.carry_out([first]))
             try:
-                self.assertTrue(reached.wait(30))
-                putting = pool.submit(on_its_own_connection(put))
-                with self.assertRaises(TimeoutError, msg="It waits for the press."):
-                    putting.result(timeout=5)
+                self.assertTrue(reached.wait(15))
+                putting = lock_worker(pool, qids, put)
+                assert_blocked(qids, pids, putting)
             finally:
                 go.set()
-            pressing.result(timeout=45)
-            putting.result(timeout=45)
+            pressing.result(timeout=10)
+            putting.result(timeout=10)
         self.assertEqual(self.gone(), {first: True})
+
+    def test_stop_a_look_while_the_press_holds_the_post_organisation(self):
+        other = support.ask(self.asker, key=uuid4(), kind="QUESTION", about="A question",
+                            words="Please explain.", organisation=self.organisation)
+        look = support_look.let_in(self.officer, other, key=uuid4())
+        first, second = self.two_posts()
+        reached, go, p, q = Event(), Event(), [], []
+        real = removal_press.second_half
+        def pause(*args, **kwargs):
+            reached.set()
+            self.assertTrue(go.wait(15))
+            return real(*args, **kwargs)
+        def stop():
+            try:
+                support_look.stop(self.officer,look)
+            except support.Refused:
+                return "already closed"
+            return "stopped"
+        with patch.object(removal_press,'second_half',pause), ThreadPoolExecutor(2) as pool:
+            pressing = lock_worker(pool,p,lambda:self.carry_out([first]))
+            try:
+                self.assertTrue(reached.wait(15))
+                stopping = lock_worker(pool,q,stop)
+                assert_blocked(q, p, stopping)
+            finally:
+                go.set()
+            stopping.result(10)
+            pressing.result(10)
+        other.refresh_from_db()
+        look.refresh_from_db()
+        self.assertIsNotNone(look.ended_at)
+        self.assertEqual(other.status,support.Status.CLOSED)
+        self.assertEqual(removal.state(self.held),removal.CARRIED_OUT)
+        self.assertEqual(self.gone(),{first:True, second:False})
+
+    def other_request(self):
+        return support.ask(self.asker, key=uuid4(), kind="QUESTION", about="A question",
+                           words="Please explain.", organisation=self.organisation)
+
+    def test_let_in_when_removal_holds_the_organisation(self):
+        other = self.other_request()
+        first, second = self.two_posts()
+        hit, go, p, q = Event(), Event(), [], []
+        real = removal_press.second_half
+
+        def pause(*args, **kwargs):
+            hit.set()
+            self.assertTrue(go.wait(15))
+            return real(*args, **kwargs)
+
+        with patch.object(removal_press, "second_half", pause), ThreadPoolExecutor(2) as pool:
+            pressing = lock_worker(pool, p, lambda: self.carry_out([first]))
+            try:
+                self.assertTrue(hit.wait(15))
+                opening = lock_worker(pool, q, lambda: support_look.let_in(self.officer, other, key=uuid4()))
+                assert_blocked(q, p, opening)
+            finally:
+                go.set()
+            pressing.result(10)
+            with self.assertRaisesMessage(support.Refused, support_look.NOT_OPEN):
+                opening.result(10)
+        self.assertFalse(models.SupportLook.objects.filter(request=other).exists())
+        self.assertEqual(removal.state(self.held), removal.CARRIED_OUT)
+        self.assertEqual(self.gone(), {first: True, second: False})
+
+    def test_let_in_first_then_removal_closes_the_look(self):
+        other = self.other_request()
+        first, second = self.two_posts()
+        hit, go, p, q = Event(), Event(), [], []
+        real = support_look._settle
+
+        def pause(request, at):
+            if request.pk == other.pk and not hit.is_set():
+                hit.set()
+                self.assertTrue(go.wait(15))
+            return real(request, at)
+
+        with patch.object(support_look, "_settle", pause), ThreadPoolExecutor(2) as pool:
+            opening = lock_worker(pool, q, lambda: support_look.let_in(self.officer, other, key=uuid4()))
+            try:
+                self.assertTrue(hit.wait(15))
+                pressing = lock_worker(pool, p, lambda: self.carry_out([first]))
+                assert_blocked(p, q, pressing)
+            finally:
+                go.set()
+            look = opening.result(10)
+            pressing.result(10)
+        look.refresh_from_db()
+        self.assertEqual(look.ended_why, support_look.Ended.REQUEST_CLOSED)
+        self.assertEqual(removal.state(self.held), removal.CARRIED_OUT)
+        self.assertEqual(self.gone(), {first: True, second: False})
 
     def page(self, data=None):
         circle = models.Circle.objects.filter(parent_organism=self.organisation).first()

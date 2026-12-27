@@ -244,11 +244,14 @@ def governing_document(content):
 
 
 def minimum_words(document):
-    """Gives the words a person reads for a Board minimum, where the law's text carries them beside its provision,
-    or None for any other text."""
+    """Gives the words a person reads for a Board minimum, where the law holds a single minimum of three with its words
+    beside it and nothing else, or None for any other text."""
     # The words a person reads for INTEVIA's Board minimum, where the law's text carries them beside its
     # provision. The provision is what the Board rule reads. None for any other text.
-    if not isinstance(document, dict) or not isinstance(document.get("board_makeup"), dict):
+    if not isinstance(document, dict) or set(document) != {"title", "board_makeup", "words"}:
+        return None
+    limits = document["board_makeup"]
+    if limits != {"minimum": 3} or type(limits["minimum"]) is not int:
         return None
     words = document.get("words")
     return words.strip() if isinstance(words, str) and words.strip() else None
@@ -256,14 +259,15 @@ def minimum_words(document):
 
 def words_for_reading(row, database_alias="default"):
     """Gives the short words a reader sees in place of a law's text, or None so that the whole text is shown. Only
-    the approved Board minimum adopted by INTEVIA's own organisation has them."""
+    the approved Board minimum, adopted for every organisation by INTEVIA's own, has them."""
     # The words shown in place of a law's text, or None: then the whole text stands. One law alone has them: the
     # Board minimum that INTEVIA's own organisation adopted, by its approved name, class and exact text (direction
     # 248). A law that only looks the same, whoever adopted it, may hold other rules, and is shown whole.
     from src.intevia.services import inherited_laws
 
     approved = inherited_laws.PLATFORM_MINIMUM
-    if (approved is None or row["library_reference"] != approved.resource or row["class_name"] != approved.law_class
+    if (approved is None or row.get("scope_kind") != "PLATFORM"
+            or row["library_reference"] != approved.resource or row["class_name"] != approved.law_class
             or sha256(row["content"].encode("utf-8")).hexdigest() != approved.digest):
         return None
     words = minimum_words(governing_document(row["content"]))
@@ -336,6 +340,7 @@ def recorded_titles(wanted, database_alias="default"):
 
 def law_display_rows(organism_uuid, released, database_alias="default"):
     """Name already released laws from film provenance, opening text, then class."""
+    from src.intevia.services import charter_entry  # here, because charter entry itself reads the law services
     titles = film_law_titles(organism_uuid, released, database_alias)
     recorded = recorded_titles([(row["library_reference"], row["version_number"]) for row in released
                                 if law_heading(row["content"])[0] is None], database_alias)
@@ -346,6 +351,7 @@ def law_display_rows(organism_uuid, released, database_alias="default"):
         heading, _ = law_heading(row["content"])
         document = governing_document(row["content"])
         words = words_for_reading(row, database_alias)
+        line = charter_entry.in_short(reference, row["content"])
         own = recorded.get((reference, row["version_number"]))
         title = (film or (heading if heading != reference else None) or (document and document["title"].strip()) or own
                  or row["display_class"] or row["class_name"])
@@ -356,8 +362,37 @@ def law_display_rows(organism_uuid, released, database_alias="default"):
             "recorded": bool(own),
             "title": title, "family": film_law_family(film, row["class_name"]),
             "class_name": row["class_name"], "display_class": row["display_class"],
+            # One line that says what the law holds: a charter's own, or the minimum of three's words (WW5).
+            "short": words or line or "",
+            # True while that line is not in the charter's own text. The page then says whose words it is.
+            "summary": bool(line and not words and line not in row["content"]),
         })
     return rows
+
+
+def register_rows(organism_uuid, laws, rows):
+    """Collapse only the two matching charter adoptions on the issuer's own list."""
+    from src.intevia.services import charter_entry
+
+    def charter_key(law):
+        if (law.get("issuer") == organism_uuid and law.get("class_name") == "ARTICLE"
+                and charter_entry.in_short(law["library_reference"], law["content"])):
+            return law["library_reference"], law["version_number"]
+        return None
+
+    local = {key: law["binding"] for law in laws
+             if law.get("scope_kind") == "LIVING_ORGANISM" and (key := charter_key(law))}
+    platform, paired = set(), set()
+    for law in laws:
+        if law.get("scope_kind") != "PLATFORM" or law.get("issuer") != organism_uuid:
+            continue
+        key = charter_key(law)
+        if key in local:
+            paired.add(law["binding"])
+            platform.add(local[key])
+        else:
+            platform.add(law["binding"])
+    return [dict(row, everywhere=row["binding"] in platform) for row in rows if row["binding"] not in paired]
 
 
 def _law_ranks(class_names, database_alias):
@@ -457,8 +492,11 @@ def our_law_version_page(*, credential, organism_uuid, binding, version_number, 
                 except LawReadUnavailable:
                     # Inherited history can predate the subject's first release.
                     continue
+                began = row["in_force_from"]
+                if row.get("issuer", organism_uuid) != organism_uuid:
+                    began = applies_from_here(organism_uuid, began, database_alias)
                 earlier.append({"binding": row["binding"], "version_number": number,
-                                "status": previous_status, "in_force_from": row["in_force_from"],
+                                "status": previous_status, "in_force_from": began,
                                 "end_at": row["effective_until"]})
         else:
             # The live register already released the version in force at this cut.

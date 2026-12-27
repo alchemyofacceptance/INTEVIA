@@ -1,4 +1,4 @@
-{% load tz %}{% if row.at %}{% include "core/components/office_time.html" with stamp=row.at only %}{% elif row.day %}<time datetime="{{ row.day|date:'Y-m-d' }}">{% if row.ahead %}By {% endif %}{{ row.day|date:"j F Y" }}</time>{% endif %}
+{% load tz %}{% if row.at %}{% if row.ahead %}<span class="office-timeline-note">Still to come:</span> {% endif %}{% include "core/components/office_time.html" with stamp=row.at only %}{% elif row.day %}<time datetime="{{ row.day|date:'Y-m-d' }}">{% if row.ahead %}By {% endif %}{{ row.day|date:"j F Y" }}</time>{% endif %}
 <strong>{{ row.strong }}</strong>
 {% for sentence in row.sentences %}<p>{{ sentence }}</p>{% endfor %}
 {% if row.link %}<a href="{{ row.link.url }}">{{ row.link.words }}</a>{% endif %}

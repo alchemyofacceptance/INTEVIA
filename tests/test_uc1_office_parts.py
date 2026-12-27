@@ -34,7 +34,8 @@ class OfficePartsTests(SimpleTestCase):
         self.topic = dict(title="CARE and the Board <minutes>", created_at=self.at, office_version=1, thread_link=uuid4())
         self.page = dict(office=self.office, care={"enabled": True, "observation": self.observation},
                          provisions=[self.earlier, self.current], topics=[self.topic], tenure=[], decisions=[],
-                         history=[{"label": "History-only fixture text"}])
+                         history=[{"label": "History-only fixture text"}],
+                         evaluated_at=self.at + timedelta(days=1))  # Main's record always carries when it was read.
 
     def render(self, *, mode="light", board=None, **changes):
         path = reverse("office_page", args=[self.owner, uuid4()])
@@ -302,6 +303,7 @@ class OfficePartsTests(SimpleTestCase):
                                     "Withholding a destination must preserve the released quotation.")
 
     def test_later_reader_can_distinguish_the_two_results(self):
+        """Each result card on the office page keeps its own outcome, body and two times, the times as a path with the newest at the top."""
         adoption_id, payment_id = uuid4(), uuid4()
         adoption = dict(purpose="standing_adoption", label="adopted the Policy in force", outcome="Carried.", body=uuid4(),
                         effective_at=self.at, recorded_at=self.at + timedelta(minutes=3),
@@ -339,8 +341,12 @@ class OfficePartsTests(SimpleTestCase):
                         self.assertIn(row["outcome"], card["text"], "The result must display its returned outcome.")
                         self.assertEqual(fields.get("Deciding body"), "Board", "A Board vote must name the deciding body by short label.")
                         self.assertNotIn(str(row["body"]), card["text"], "The Board identifier must not substitute for its name.")
-                        self.assertEqual([n["attrs"]["datetime"] for n in page.select("time", within=card)],
-                                         [row[key].isoformat() for key in ("effective_at", "recorded_at")],
+                        # Ruling XD3: any list of dates is the path here, the newest at the top.
+                        entries = [(self.one(page, "strong", within=item)["text"].strip(),
+                                    self.one(page, "time", within=item)["attrs"]["datetime"])
+                                   for item in page.select("li", within=card)]
+                        self.assertEqual(entries, [("Recorded", row["recorded_at"].isoformat()),
+                                                   ("Effective", row["effective_at"].isoformat())],
                                          "Each result must retain its own effective and recorded times.")
                     if not rows:
                         self.assertIn("No decisions to show here.", raw, "A permitted provision with an adoption reference must not fabricate a result.")

@@ -363,6 +363,10 @@ class ApplicationScreenTests(TransactionTestCase):
         with (patch.object(settings, "_snapshot", return_value=(basis, "VOTE_REQUIRED", "", "Group")) as facts,
               patch.object(actions, "gateway") as gateway):
             form = client.get(url)
+            self.assertContains(form, "A change usually takes effect when you save it.")
+            self.assertContains(form, "Wait until people can apply before sharing the link.")
+            self.assertNotContains(form, "Share this link with people")
+            self.assertNotContains(form, "People can apply with your Apply link even")
             data = {"intent": form.context["intent"], "opened_off": "0"}
             invalid = client.post(url, data)
             self.assertEqual(invalid.status_code, 409, "An absent choice is not an instruction to turn it off.")
@@ -370,6 +374,28 @@ class ApplicationScreenTests(TransactionTestCase):
             facts.return_value = (basis, "READY", rule, "Group")
             client.post(url, data)
             self.assertFalse(gateway.called, "Neither an incomplete pair nor a read-only vote can start a draft.")
+
+    @override_settings(APPLICATION_LINK_SIGNING_KEY="fixture-apply-only")
+    def test_a_save_that_leaves_only_a_draft_says_so(self):
+        """Ruling ADT. The page says that a change usually takes effect when saved, and that it says so if not."""
+        from tests.test_law_acts import ordinary_birth
+
+        lo, owner = ordinary_birth(offering_choice="FREE")
+        client = signed_in(owner)
+        url = reverse("application_settings", args=[lo.organism_id])
+        form = client.get(url)
+        self.assertContains(form, "<p>A change usually takes effect when you save it.</p>", html=True)
+        self.assertContains(form, "<p>If it does not, this page says so.</p>", html=True)
+        self.assertNotContains(form, "A saved draft does not change how people apply.")
+        before = (form.context["opened"], form.context["listed"])
+        data = {"intent": form.context["intent"], "opened_off": "0", "listed_off": "0", "opened": "1", "listed": "1"}
+        refused = actions.service.S015ApplicationError("The draft was kept and could not take effect.")
+        with patch.object(actions.service.OrganismApplicationService, "effect_gateway_version", side_effect=refused) as effect:
+            page = client.post(url, data)
+        self.assertTrue(effect.called, "The draft must have been saved before the effect was refused.")
+        self.assertContains(page, "Your choices were saved as a draft. They haven’t changed how people apply.")
+        self.assertNotContains(page, "Application settings saved.")
+        self.assertEqual((page.context["opened"], page.context["listed"]), before, "Only the draft was kept.")
 
     @override_settings(APPLICATION_LINK_SIGNING_KEY="fixture-apply-only")
     def test_copy_apply_link(self):

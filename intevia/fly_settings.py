@@ -69,6 +69,9 @@ from .settings import *  # noqa: E402,F403
 
 # T1 exact HTTPS origins, including this app's direct health hostname.
 DEBUG = False
+# A live site does not start with a release number the footer could not show as ruled (IL2), or a source link that is not https.
+_check("INTEVIA_RELEASE", re.fullmatch(r"v1\.0(\.[1-9][0-9]*)?", INTEVIA_RELEASE), "Name the release v1.0 or v1.0.n in intevia/settings.py.")  # noqa: F405
+_check("INTEVIA_SOURCE_URL", valid_source_address(INTEVIA_SOURCE_URL), "Give the source code's https address.")  # noqa: F405
 ALLOWED_HOSTS = [x.strip() for x in _need("ALLOWED_HOSTS").split(",")]
 CSRF_TRUSTED_ORIGINS = [x.strip() for x in _need("CSRF_TRUSTED_ORIGINS").split(",")]
 _check("ALLOWED_HOSTS", all(map(_dns, ALLOWED_HOSTS)) and

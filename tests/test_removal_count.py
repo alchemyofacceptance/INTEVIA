@@ -493,7 +493,7 @@ class ACopyStaysShutTests(TransactionTestCase):
 
     def test_no_page_opens_on_a_copy_and_a_site_that_becomes_one_is_shut(self):
         def login(execute, sql, params, many, context):  # The page's checks of the login are answered for it.
-            return execute("SELECT true, true, NULL" if "FROM pg_roles" in sql else sql, params, many, context)
+            return execute("SELECT true, NULL, true, NULL" if "FROM pg_roles" in sql else sql, params, many, context)
         with connection.cursor() as cursor:
             cursor.execute("SELECT name FROM django_migrations WHERE app='core' ORDER BY id DESC LIMIT 1")
             head, = cursor.fetchone()
@@ -520,7 +520,7 @@ class ACopyStaysShutTests(TransactionTestCase):
     def test_a_copy_shuts_a_running_site_whatever_else_is_wrong_with_it(self):
         """Return 315, box 1, owed 6. One grant is missing on the copy too. The readiness page asks first whether it is a copy."""
         def login(execute, sql, params, many, context):
-            return execute("SELECT true, true, 'core_circle'" if "FROM pg_roles" in sql else sql, params, many, context)
+            return execute("SELECT true, NULL, true, 'core_circle'" if "FROM pg_roles" in sql else sql, params, many, context)
         site = fly_health.Readiness(lambda request: HttpResponse("a page of the site"))
         ask = lambda path: site(RequestFactory().get(path)).status_code
         with patch.dict(os.environ, INTEVIA_DATABASE_TARGET=FIRST_HOME, T1_SCHEMA="x"), override_settings(ALLOWED_HOSTS=["testserver"]), \

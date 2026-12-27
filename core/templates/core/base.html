@@ -13,6 +13,7 @@
   {% url "account-check" as check_address %}
   {% include "core/components/notice.html" with kind="info" message="Confirm your email address to start an organisation or recover a password." next_url=check_address next_label="Check your email" only %}
 {% endif %}{% block content %}{% endblock %}</main>
+{% site_release as release %}<footer class="site-footer" aria-label="About this site"><p class="meta">INTEVIA {{ release.number }} · <a href="{{ release.source }}" rel="noopener">Source code</a></p></footer>
 </div>
 </div>
 {% if ui.show_domains %}{% include 'core/components/domains.html' %}{% endif %}</body></html>

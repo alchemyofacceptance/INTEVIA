@@ -121,3 +121,93 @@ class SupportFaultTests(TeamFixture, TransactionTestCase):
         self.assertEqual(shown["cards"][1]["value"], "Half within 3 hours")
         self.assertEqual(dict(shown["open"])["Tier 1: discuss and settle"], 1)
         self.assertContains(devi.get(self.list), "Half within 3 hours")
+
+    @override_settings(INTEVIA_RECEIPTS_ADDRESS="https://receipts.example/main")
+    def test_the_hourly_look_at_the_stamp_tells_support_itself(self):
+        """Releases 3 and 4 together. The look's own command files one request, at tier 2, and adds nothing while it is open or
+        closed for less than a day. A day after Support closed it, a silence that still lasts opens it again. A mismatch
+        that is known is never told twice."""
+        from io import StringIO
+        from unittest.mock import patch
+
+        from django.core.management import call_command
+
+        from core import stamp_watch
+        silence = f"{stamp_watch.SERVICE}:freetsa:2027-01-12T13:00:00Z"
+        mismatch = f"{stamp_watch.MISMATCH}:2027-01-12T15:00:00Z"
+        found = [(silence, "One timestamp service has fallen silent", "It gave no reply that counted", {"The service": "freetsa"}),
+                 (mismatch, "The hourly stamp reports a mismatch in the record", "A link did not agree", {"The hour": "2027-01-12T15:00:00Z"})]
+
+        def look(later=timedelta(0)):
+            said, now = StringIO(), support._now() + later
+            with patch.object(stamp_watch, "judge", return_value=found), \
+                    patch("core.management.commands.stamp_watch.database_now", return_value=now):
+                call_command("stamp_watch", stdout=said)
+            return said.getvalue().splitlines()
+
+        def times(key):
+            return models.SupportFault.objects.get(key=key).times.count()
+
+        self.assertEqual([line.split(". ")[-1] for line in look()], ["INTEVIA Support has been told."] * 2)
+        for request in models.SupportRequest.objects.filter(kind="FAULT"):
+            self.assertEqual((request.tier, request.status), (support.Tier.TWO, "NOT_TAKEN"))
+        self.assertEqual([line.split(". ")[-1] for line in look()], ["Nothing new was told."] * 2)
+        for request in models.SupportRequest.objects.filter(kind="FAULT"):
+            support.take(self.devi, request)
+            support.close(self.devi, request, why="Asked the service.")
+        look(timedelta(hours=23))
+        self.assertEqual((times(silence), times(mismatch)), (1, 1))
+        self.assertIn("its request was closed, and has come back.", look(timedelta(hours=25))[0])
+        self.assertEqual((times(silence), times(mismatch)), (2, 1))
+        self.assertEqual(models.SupportRequest.objects.get(fault__key=silence).status, "NOT_TAKEN")
+        self.assertEqual(models.SupportRequest.objects.get(fault__key=mismatch).status, "CLOSED")
+
+    @override_settings(INTEVIA_RECEIPTS_ADDRESS="https://receipts.example/main")
+    def test_a_service_answering_again_reaches_the_existing_support_card_once(self):
+        """Keep the first observed answer on the one occurrence, even after Support closed it."""
+        from io import StringIO
+        from unittest.mock import patch
+        from django.core.management import call_command
+        from core import stamp_watch
+        from tests import test_stamp_watch as watch
+
+        silent = (f"sk=missing tsa=ok previous=held whole=not-read last-whole={watch.HOUR % '03'} "
+                  f"silent=sk:{watch.HOUR % '12'} result=incomplete")
+        judge = watch.StampWatchTests().judge
+
+        def look(hours):
+            with patch.object(stamp_watch, "judge", return_value=judge(hours)):
+                call_command("stamp_watch", stdout=StringIO())
+
+        look({"14": silent})
+        request = models.SupportRequest.objects.get(kind="FAULT")
+        known = request.fault
+        first = known.times.get()
+        support.take(self.devi, request)
+        support.close(self.devi, request, why="Asked the service.")
+        look({"14": silent, "15": watch.CALM})
+        look({"14": silent, "16": watch.CALM})
+        request.refresh_from_db()
+        self.assertEqual(request.status, "CLOSED")
+        self.assertEqual(known.times.get().at, first.at)
+        self.assertEqual(dict(support.fault_shown(known, support._now())["facts"]),
+                         {**first.facts, stamp_watch.ENDED: watch.HOUR % "15"})
+
+    @override_settings(INTEVIA_RECEIPTS_ADDRESS="https://receipts.example/main")
+    def test_mismatch_codes_on_the_support_card_are_whole(self):
+        from io import StringIO
+        from unittest.mock import patch
+        from django.core.management import call_command
+        from core import stamp_watch
+        from tests import test_stamp_watch as watch
+
+        codes = [f"rewritten:{n:016x}" for n in range(10)]
+        status = (watch.CALM.replace("previous=held", "previous=mismatch")
+                  .replace("result=stamped", "result=mismatch ") + " ".join(codes))
+        found = watch.StampWatchTests().judge({"16": status})
+        with patch.object(stamp_watch, "judge", return_value=found):
+            call_command("stamp_watch", stdout=StringIO())
+        known = models.SupportFault.objects.get(key=f"{stamp_watch.MISMATCH}:{watch.HOUR % '16'}")
+        facts = dict(support.fault_shown(known, support._now())["facts"])
+        shown = " ".join(facts.get(key, "") for key in ("What the run published", "More chain codes"))
+        self.assertEqual(shown.split(), codes)

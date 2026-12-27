@@ -22,6 +22,7 @@ from src.intevia.services.organism_application_reads import APPLY_LINK_ALREADY_R
 
 _ACTION = OrganismAction.EFFECT_APPLICATION_SETTINGS
 _COPIED = "Apply link copied."
+_WAIT_TO_SHARE = "Wait until people can apply before sharing the link."
 _REVIEW = "Review latest settings"
 _UNKNOWN = ("We couldn’t confirm whether your choices took effect. "
             "Check the latest settings before saving again.")
@@ -154,12 +155,15 @@ def _parents(org, name):
 
 
 def offered(request, org):
-    if entry.access_status(request) != 200:
+    status = entry.access_status(request)
+    if status == 503:
+        raise DatabaseError("Could not check the applications account.")
+    if status != 200:
         return False
     try:
         office.reader()._coordinator_settings(org, request.intevia_identity)
         return True
-    except (service.S015ApplicationRefused, DatabaseError, InterfaceError) as exc:
+    except service.S015ApplicationRefused as exc:
         actions.log.warning("Application settings entry withheld. %s", type(exc).__name__)
         return False
 
@@ -223,13 +227,13 @@ def _settings(request, org):
                                _REVIEW if attempted else "Try again", request.path,
                                kind="warning" if attempted else "refusal", status=503)
     _, opened, listed = basis
-    copy_intent = _copy_intent(request, org, basis)
+    copy_intent = _copy_intent(request, org, basis) if state == "READY" else None
     if rule == _VOTING_UNKNOWN:
         actions.log.warning("Application settings withheld. Voting status unavailable.")
     context = {
         "heading": "Applications to join", "ancestors": _parents(org, name),
         "org": org, "opened": opened, "listed": listed, "rule": rule, "banner": banner,
-        "availability": _availability(state, opened, listed), "review": request.path,
+        "wait_to_share": _WAIT_TO_SHARE, "availability": _availability(state, opened, listed), "review": request.path,
         "cancel": reverse("organisation_settings", args=[org]),
         "intent": actions.intent(request, "settings", org, *basis) if not rule else None,
         "copy_intent": copy_intent, "replace": reverse("application_link_replace", args=[org]),
@@ -257,6 +261,8 @@ def link(request, org):
         elif not token or _basis(current) != _basis(latest) or not actions.confirmed(
                 request, "link", org, *_basis(latest)):
             reason = service._SETTINGS_CHANGED
+        elif source.read_application_availability(org, person) != "READY":
+            reason = _WAIT_TO_SHARE
         else:
             url = request.build_absolute_uri(reverse("organisation_apply", kwargs={"token": token}))
             if ajax:
@@ -343,6 +349,15 @@ def replace_link(request, org):
         actions.log.warning("Apply link replacement result unknown. %s", type(exc).__name__)
         return actions.message(request, _REPLACE, parents, _REPLACE_UNKNOWN, _REVIEW, back, kind="warning",
                                status=503, effect=_REPLACE_CHECK)
-    copy_intent = _copy_intent(request, org, _basis(latest)) if token else None
+    copy_intent = None
+    guidance = _REPLACED_CLOSED
+    if latest and latest.applications_open:
+        guidance = _WAIT_TO_SHARE
+        try:
+            if token and source.read_application_availability(org, person) == "READY":
+                copy_intent = _copy_intent(request, org, _basis(latest))
+                guidance = None
+        except (service.S015ApplicationRefused, DatabaseError, InterfaceError) as exc:
+            actions.log.warning("Apply link replaced, availability unknown. %s", type(exc).__name__)
     return render(request, "core/application_link_replace.html", {
-        **page, "done": True, "copy_intent": copy_intent, "closed": None if copy_intent else _REPLACED_CLOSED})
+        **page, "done": True, "copy_intent": copy_intent, "closed": guidance})

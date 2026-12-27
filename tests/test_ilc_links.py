@@ -10,6 +10,7 @@ from src.intevia.services import discussion_posts, ilc_sources
 from tests.glossary_read import ReadingMarkup, record_links
 from tests import test_discussion_office_links as pins
 from tests import test_c500_film_record as film_journey
+from tests.office_record_support import history_list
 from tests.test_f0_ui import Markup
 from tests.test_ilc_care import observed_office
 from tests.test_office_record_services import set_choice
@@ -49,7 +50,7 @@ class HistoryLinkTests(TransactionTestCase):
                     ("law_adoption", adoption["ilc_link"], "Policy adoption recorded"), ("topic", opened["act"], "Topic started"),
                     ("setting_change", setting, "CARE assistance turned off"), ("care_observation", care["ilc_link"], "CARE · Observation")]
         markup = Markup(response.content.decode())
-        timeline, = markup.select("ol", classes=("office-timeline",))
+        timeline = history_list(markup)
         for kind, key, heading in expected:
             with self.subTest(kind=kind):
                 row, = [r for r in history if (r["kind"], r["ilc_link"]) == (kind, key)]
@@ -103,7 +104,7 @@ class HistoryLinkTests(TransactionTestCase):
         def timeline(response):
             self.assertEqual(response.status_code, 200)
             page = Markup(response.content.decode())
-            history, = page.select("ol", classes=("office-timeline",))
+            history = history_list(page)
             links = {urlsplit(a["attrs"]["href"]).path for a in page.select("a", within=history)
                      if a["text"].strip() == "View in ILC"}
             return links, history["text"]
@@ -132,7 +133,7 @@ class HistoryLinkTests(TransactionTestCase):
         client = signed_in(film.remy)
         home = client.get(film.office_url, {"show": "20", "page": "2"})
         home_page = Markup(home.content.decode())
-        timeline, = home_page.select("ol", classes=("office-timeline",))
+        timeline = history_list(home_page)
         decision = reverse("ilc_office_entry", args=(film.org, film.office, "decision", film.vote))
         entry_link, = [a["attrs"]["href"] for a in home_page.select("a", within=timeline)
                        if urlsplit(a["attrs"]["href"]).path == decision]
@@ -142,7 +143,7 @@ class HistoryLinkTests(TransactionTestCase):
                        if a["text"].strip().startswith("Version "))
         self.assertEqual(client.get(version).context["office_return"]["url"], film.office_url + "#office-provisions")
         all_rows = Markup(client.get(film.office_url, {"show": "all", "page": "1"}).content.decode())
-        all_history, = all_rows.select("ol", classes=("office-timeline",))
+        all_history = history_list(all_rows)
         all_link, = [a["attrs"]["href"] for a in all_rows.select("a", within=all_history)
                      if urlsplit(a["attrs"]["href"]).path == decision]
         self.assertEqual(client.get(all_link).context["office_return"]["url"],
@@ -172,7 +173,7 @@ class HistoryLinkTests(TransactionTestCase):
                 self.assertNotContains(opened, film_journey.SUCCESSOR)
                 returned = client.get(back)
                 again = Markup(returned.content.decode())
-                rows, = again.select("ol", classes=("office-timeline",))
+                rows = history_list(again)
                 self.assertEqual(rows["text"], timeline["text"])
 
     def test_office_pin_cannot_open_superseded_board_adoption_from_history(self):
@@ -194,7 +195,7 @@ class HistoryLinkTests(TransactionTestCase):
         adoption, = [r for r in record["history"] if r["kind"] == "law_adoption" and r.get("law_address") == version]
         target = entry_url(owner, film.office, "law_adoption", adoption["ilc_link"])
         allowed = Markup(trustee.content.decode())
-        history, = allowed.select("ol", classes=("office-timeline",))
+        history = history_list(allowed)
         href, = [a["attrs"]["href"] for a in allowed.select("a", within=history)
                  if urlsplit(a["attrs"]["href"]).path == target]
         self.assertContains(trustee_client.get(href), "View adoption act")
@@ -204,7 +205,7 @@ class HistoryLinkTests(TransactionTestCase):
         self.assertEqual(visit.status_code, 200)
         pinned = visit.context["record"]
         view = Markup(visit.content.decode())
-        timeline, = view.select("ol", classes=("office-timeline",))
+        timeline = history_list(view)
         paths = [urlsplit(a["attrs"]["href"]).path for a in view.select("a", within=timeline)]
         self.assertIn(entry_url(owner, film.office, "topic", opening["act"]), paths)
         self.assertNotIn(target, paths, "The narrow office pin must not offer a superseded Board adoption.")

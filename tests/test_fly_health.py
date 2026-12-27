@@ -66,3 +66,31 @@ class ReadinessTests(TestCase):
                 refused("health_ids")
                 cursor.execute("GRANT UPDATE ON SEQUENCE public.health_ids TO pg_read_all_settings")
                 accepted()
+
+    def test_an_administrators_power_through_a_role_closes_readiness(self):
+        """A website login may be in a role that is in another role. If any of them may make logins or databases, pass over row rules or reach the server's files, the site is not ready, and the log names it."""
+        made_here(self)  # Release 3 asks first whether the database is a copy.
+        def as_web(execute, sql, params, many, context):
+            return execute(sql.replace("r.rolname=current_user", "r.rolname='health_web'"), params, many, context)
+        request = RequestFactory().get("/_ready")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT name FROM django_migrations WHERE app='core' ORDER BY id DESC LIMIT 1")
+            head, = cursor.fetchone()
+            for made in ("ROLE health_boss NOLOGIN", "ROLE health_middle NOLOGIN", "ROLE health_web LOGIN IN ROLE health_middle"):
+                cursor.execute("CREATE " + made)
+            cursor.execute("GRANT pg_read_all_data, pg_write_all_data TO health_middle")
+            with connection.execute_wrapper(as_web), patch.dict(os.environ, T1_SCHEMA=head, INTEVIA_DATABASE_TARGET="test:volume"):
+                self.assertEqual(Readiness(self.fail)(request).status_code, 200)
+                cursor.execute("GRANT health_boss TO health_middle")
+                for power in ("CREATEROLE", "CREATEDB", "BYPASSRLS", "SUPERUSER"):
+                    with self.subTest(power=power):
+                        cursor.execute(f"ALTER ROLE health_boss {power}")
+                        with self.assertLogs("intevia.fly_health", level="ERROR") as log:
+                            self.assertEqual(Readiness(self.fail)(request).status_code, 503)
+                        self.assertIn("powers through the role 'health_boss'", log.output[0])
+                        cursor.execute(f"ALTER ROLE health_boss NO{power}")
+                self.assertEqual(Readiness(self.fail)(request).status_code, 200)
+                cursor.execute("GRANT pg_execute_server_program TO health_boss")
+                with self.assertLogs("intevia.fly_health", level="ERROR") as log:
+                    self.assertEqual(Readiness(self.fail)(request).status_code, 503)
+                self.assertIn("pg_execute_server_program", log.output[0])

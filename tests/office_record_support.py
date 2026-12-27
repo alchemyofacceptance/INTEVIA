@@ -200,3 +200,10 @@ def propose_observation(owner, reader, claim, key, mode="matched", event_owner=N
                     event_owner=sql.Literal(event_owner.pk), enterer=sql.Literal(enterer.pk), mode=sql.Literal(mode)))
         cur.execute("SET CONSTRAINTS care_observation_detail_complete, care_observation_event_complete IMMEDIATE")
         cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
+
+def history_list(page):
+    """The office's own path. Each decision on the page has a path of its own too (ruling XD3)."""
+    section, = page.select("section", **{"aria-labelledby": "office-history"})
+    listed, = page.select("ol", within=section, classes=("office-timeline",))
+    return listed

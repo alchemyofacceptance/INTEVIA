@@ -159,7 +159,7 @@ class GlossaryBoundaries(SimpleTestCase):
         )
         org, office, binding, key = (uuid4() for _ in range(4))
         at = datetime(2026, 12, 4, tzinfo=timezone.utc)
-        common = {"org": org, "office": office, "office_return": None}
+        common = {"org": org, "office": office, "office_return": None, "read_at": at}
         times = {"effective_at": at, "recorded_at": at}
         target = reverse("ilc_office_entry", args=(org, office, "law_adoption", key))
         cases = (

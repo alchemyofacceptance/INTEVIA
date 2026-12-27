@@ -1,0 +1,2 @@
+# Every file here is checked out with LF line ends on every computer: a CR in known_hosts or in a script breaks it.
+* text eol=lf
