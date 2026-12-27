@@ -167,6 +167,7 @@ VOTE_REASONS = {
     "CQ_INITIATOR": "Only the author or a Coordinator permitted by this organisation can put this Suggestion forward.",
     "CQ_EXISTS": "This Suggestion has already been put to a vote.",
     "CQ_PREPARATION": "The vote is no longer within its preparation period.",
+    "already_prepared": "This vote has already been marked as prepared.",
     "CQ_PREPARE_SUGGESTION": "Only the author can mark this Suggestion as prepared.",
     "CQ_PREPARE_OFFICE": "Only the officer or administrator authorised for this vote can mark it as prepared.",
     "CQ_VERSION": "The wording has changed since you opened this form.",

@@ -50,7 +50,7 @@ class PressesAsABrowserSendsThemTests(TransactionTestCase):
         """Direction 226, finding 3. Record your governing document, record your constitution's words and copy the Apply link are each accepted from the organisation's home."""
         births.BirthTests.setUp(self)
         births.BirthTests.germinated(self, constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04",
-                                     board="yes", smallest="3", seats="5")
+                                     board="yes", on_board="yes", smallest="3", seats="5")
         with patch.object(governing_document, "record", side_effect=RuntimeError("stopped")):
             self.client.post(self.url, births.BirthTests.press(self, applications="on"))
         org, client = [self.lo.organism_id], self.client

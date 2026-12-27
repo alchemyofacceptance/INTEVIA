@@ -2,7 +2,7 @@
 
 import logging
 import re
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 from core.cache import personal_response
@@ -10,6 +10,7 @@ from core.models import Identity
 from django.db import DatabaseError, InterfaceError
 from django.shortcuts import redirect, render
 from django.urls import Resolver404, resolve, reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_safe
 from src.intevia.services import organism_application_reads as reads
 
@@ -112,7 +113,39 @@ def login_destination(request):
             return redirect(reverse("f0-organisation") + "?" + urlencode({"resume_application": handle}))
         _LOG.warning("Application return refused. Missing or mismatched sign-in reference.")
         return redirect(reverse("f0-organisation") + "?resume_application=")
-    return redirect("shell")
+    return redirect(_page_asked_for(request) or "shell")
+
+
+def _opens_by_address(view):
+    # False for a view that Django's require_POST guards: following its address would answer "method not allowed".
+    while view is not None:
+        inner = getattr(view, "__code__", None)
+        if inner and "request_method_list" in inner.co_freevars:
+            if "GET" not in view.__closure__[inner.co_freevars.index("request_method_list")].cell_contents:
+                return False
+        view = getattr(view, "__wrapped__", None)
+    return True
+
+
+def _page_asked_for(request):
+    """The page a person asked for before they were sent to sign in, carried as ?next= through both steps of sign-in.
+
+    Only a page of this site: an address with another host or scheme, one that is no page here, one that only takes a
+    press, and the sign-in and sign-out pages themselves are dropped, and the person lands on Home."""
+    asked = request.GET.get("next", "")
+    if not asked:
+        return None
+    path = urlsplit(asked).path if asked.startswith("/") else ""
+    try:
+        inside = url_has_allowed_host_and_scheme(asked, allowed_hosts=None)
+        page = resolve(path)
+        inside = inside and page.url_name not in ("login", "logout") and _opens_by_address(page.func)
+    except Resolver404:
+        inside = False
+    if not path or not inside:
+        _LOG.warning("The page asked for before sign-in was dropped. It is no page of this site.")
+        return None
+    return asked
 
 
 def _verified(token):

@@ -60,3 +60,45 @@ class OneBylawForSeveralOfficesTests(SimpleTestCase):
             "14.3 The officers hold office for a term of one year."))])
         initial, sources = election_rules.start([CHAIR, TREASURER], None, read, {})
         self.assertEqual((initial["term_length"], initial["term_unit"], sources["term_length"]), (1, "years", "14.3"))
+
+
+class WaitingOfficePressTests(SimpleTestCase):
+    def test_a_checked_office_that_is_no_longer_waiting_sends_nothing(self):
+        """An admitted Coordinator's earlier check is overtaken by the current list; the press saves nothing."""
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from uuid import uuid4
+        from django.http import HttpResponse
+        from django.test import RequestFactory
+        from core import corrected_clauses, policy_add, voting_rules_page
+
+        org, circle, category, thread = (uuid4() for _ in range(4))
+        request = RequestFactory().post("/", ANSWERS | {
+            "offices": ["CHAIR"], "do": "vote", "key": str(uuid4()), "shown": "checked"})
+        request.user = SimpleNamespace(is_authenticated=True)
+        old, new = ([CHAIR], None, {}), ([], None, {})
+        with (
+            patch.object(election_rules.member_navigation, "member_navigation", return_value={
+                "circles": [{"kind": "GOVERNANCE", "circle_uuid": circle}], "organisation": {}}),
+            patch.object(policy_add, "asking_place", return_value=(circle, category)),
+            patch.object(policy_add, "standing", return_value={"board": True, "open": True}),
+            patch.object(election_rules.transaction, "atomic", side_effect=nullcontext),
+            patch.object(election_rules, "waiting_offices", side_effect=[old, new]) as waiting,
+            patch.object(corrected_clauses, "read", return_value={}),
+            patch.object(corrected_clauses, "note", return_value=None),
+            patch.object(voting_rules_page, "for_election", return_value=([], None)),
+            patch.object(voting_rules_page, "election_counts", return_value={}),
+            patch.object(election_rule, "beside", return_value=([], [])),
+            patch.object(election_rule, "shown_mark", return_value="checked"),
+            patch.object(election_rules.discussion, "_actor"),
+            patch.object(election_rules.discussion, "_lock_registered_organism"),
+            patch.object(election_rules.first_laws, "proposed", return_value=[]),
+            patch.object(election_rules.first_laws, "send", return_value=thread) as send,
+            patch.object(election_rules, "render", side_effect=lambda req, template, context, status=200:
+                         HttpResponse(context.get("problem", ""), status=status)),
+        ):
+            result = election_rules.rules(request, org)
+        self.assertEqual(result.status_code, 409)
+        self.assertContains(result, election_rule.CHANGED_SINCE, status_code=409)
+        self.assertEqual(waiting.call_count, 2)
+        send.assert_not_called()

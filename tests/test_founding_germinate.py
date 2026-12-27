@@ -103,7 +103,7 @@ class GerminateWithBoardTests(TransactionTestCase):
         self.url = reverse("founding-germinate", args=[self.lo.organism_id])
         self.back = reverse("founding-continue", args=[self.lo.organism_id])
         self.client = signed_in(self.person)
-        self.given = dict(constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes")
+        self.given = dict(constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes", on_board="yes")
 
     def recorded(self):
         circles = models.Circle.objects.filter(parent_organism=self.lo, kind="GOVERNANCE")

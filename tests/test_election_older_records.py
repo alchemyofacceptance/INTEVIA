@@ -74,10 +74,11 @@ class OlderRecordTests(proposal.helpers()):
         self.assertEqual(self.recorded()[1], ["WITHDRAW"])
 
     def test_a_nominee_whose_office_record_is_shared_can_leave_and_stand_again(self):
-        """91. A nomination sharing an older office record can be withdrawn and followed by a fresh accepted nomination without another office withdrawal."""
+        """91. Withdrawing a shared later nomination and standing again leaves the earlier nomination and office record unchanged."""
         self.nominated()
         self.answer("accept")
         old = self.row()
+        old_thread = self.scope["thread_uuid"]
         ballot = fx.end_preparation_by_rule(self.scope)
         for trustee in self.trustees:
             fx.cast(self.scope, ballot, trustee, "NOT_QUALIFIED")
@@ -90,8 +91,25 @@ class OlderRecordTests(proposal.helpers()):
                 fx.nominate(self.scope, self.nominee, assignment=old["assignment"])
             finally:
                 cursor.execute("ALTER TABLE public.core_cqact ENABLE TRIGGER elect_proposal_once")
+        first_scope = self.scope | {"thread_uuid": old_thread}
+        first_before = reads.nominations(**first_scope)["rows"][0]
+        self.assertEqual(first_before["nomination"], old["nomination"])
+        self.assertTrue(first_before["accepted"])
+        self.assertFalse(first_before["withdrawn"])
+        self.assertEqual(first_before["assignment"], old["assignment"])
+        assignment = models.ContextualRoleAssignment.objects.get(assignment_uuid=old["assignment"])
+        before_state = assignment.state
+        before_events = list(models.ContextualRoleAssignmentStateEvent.objects.filter(assignment=assignment).order_by("pk").values_list("event_uuid", "action"))
+        before_consents = list(models.OfficeAppointmentConsent.objects.filter(assignment=assignment).order_by("pk")
+                               .values_list("consent_uuid", "action"))
         self.leave_and_stand_again()
         self.assertEqual(self.recorded()[1], [])
+        self.assertEqual(reads.nominations(**first_scope)["rows"][0], first_before)
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.state, before_state)
+        self.assertEqual(list(models.ContextualRoleAssignmentStateEvent.objects.filter(assignment=assignment).order_by("pk").values_list("event_uuid", "action")), before_events)
+        self.assertEqual(list(models.OfficeAppointmentConsent.objects.filter(assignment=assignment).order_by("pk")
+                              .values_list("consent_uuid", "action")), before_consents)
 
     def test_the_result_names_an_elected_past_trustee_as_the_nominations_beside_it_do(self):
         """Direction 396 and ruling WX1: after a name is cut and kept for the Board, the result post and nomination data show that kept name."""

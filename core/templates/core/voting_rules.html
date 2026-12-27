@@ -18,6 +18,7 @@
   <p>The others are decided by vote.</p>
   {% else %}<p>The Organisation Coordinator switches voting on. After that, these rules are decided by vote.</p>{% endif %}
 </aside>
+{% if unread %}{% include "core/components/notice.html" with kind="warning" lines=unread next_url=by_hand_url next_label="Record the rules by hand" only %}{% endif %}
 {% if differs %}
 <aside class="notice warning" role="status">
   <h2>Votes are counted by another rule than the one checked</h2>
@@ -60,8 +61,8 @@
 {% if earlier %}<section aria-labelledby="earlier-answers"><h2 class="record-heading" id="earlier-answers">Earlier answers</h2>
 {% for line in earlier %}<p>{{ line }}</p>{% endfor %}</section>{% endif %}
 {% if check_url %}{% include 'core/components/notice.html' with kind='warning' message="Voting is not switched on. INTEVIA follows a rule only after you say it is right." next_url=check_url next_label="Check how your organisation votes" only %}{% endif %}
-{% if by_hand_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=by_hand_url label="Record the rules by hand" variant='secondary' only %}</p>
-<p class="help">Use this if INTEVIA could not record a rule from your constitution. Voting stays off until its rules are recorded.</p>{% endif %}
+{% if by_hand_url and not unread %}<p class="next-action link-row">{% include 'core/components/button.html' with href=by_hand_url label="Record the rules by hand" variant='secondary' only %}</p>
+<p class="help">{% if read %}Use this if INTEVIA could not record a rule from your constitution.{% else %}Use this if your organisation votes by other rules than these.{% endif %} Voting stays off until it is switched on.</p>{% endif %}
 {% if board_url and on %}<p class="next-action link-row">{% include 'core/components/button.html' with href=board_url label="Suggest a change" only %}</p>
 <p class="help">A change is a Suggestion in your Board's discussion, decided by its vote.</p>{% endif %}
 <section><h2 class="record-heading">The path here</h2>

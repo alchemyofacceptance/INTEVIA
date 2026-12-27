@@ -1,6 +1,7 @@
 """How an organisation votes, read from the founder's answers about its constitution. No database."""
 from types import SimpleNamespace
 from uuid import uuid4
+from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
@@ -17,6 +18,118 @@ MEETING_ALONE = ("the rule for meetings. Your constitution gives no rule for dec
 
 
 class VotingRulesFromTheConstitutionTests(SimpleTestCase):
+    def test_only_one_body_against_the_other_gets_the_specific_explanation(self):
+        """AES. A plain Board sentence can contradict the heading, but a mixed sentence or heading cannot."""
+        for heading, words, expected in (
+                ("General meetings", "The Board decides by a majority of the votes cast.", "MEMBERS"),
+                ("Board meetings", "The quorum is ten members.", "BOARD"),
+                ("Board meetings", "The quorum at a general meeting is ten members including two trustees.", ""),
+                ("Members and trustees", "The quorum is four trustees.", "")):
+            with self.subTest(words):
+                item = fact("majority" if "majority" in words else "quorum", words, "1", heading)
+                self.assertEqual(voting_rules._opposite_heading(item), expected)
+                if expected:
+                    self.assertTrue(voting_rules.read([item])["unsure"])
+
+    def test_an_open_quorum_without_a_named_body_is_not_silence_on_either_card(self):
+        """An unresolved clause is shown on either empty card; a definite rule of its own still stands."""
+        for heading in ("Voting", "Board and members' meetings"):
+            with self.subTest(heading=heading):
+                open_ = fact("quorum", "The quorum is three people.", "7", heading)
+                open_.pk, open_.label, open_.clause.pk, open_.clause.words = 7, "Quorum at a meeting", 7, open_.found
+                own = fact("quorum", "The quorum is four members.", "8", "General meetings")
+                own.pk, own.label, own.clause.pk, own.clause.words = 8, "Quorum at members' meetings", 8, own.found
+                for facts, whose in (([open_], {}), ([open_, own], {8: ("MEMBERS",)})):
+                    with patch.object(voting_rules, "owners", return_value=(facts, {"whose": whose, "at_birth": {}}, True, {7})):
+                        cards = voting_rules.suggested(None)
+                    for body in ("BOARD", "MEMBERS"):
+                        card = cards[(body, "take_part")]
+                        if body == "MEMBERS" and whose:
+                            self.assertEqual(card["clauses"], [own.clause])
+                            self.assertEqual(card["rule"], {"quorum_form": "ABSOLUTE", "quorum_value": 4})
+                        else:
+                            self.assertEqual(card["clauses"], [open_.clause])
+                            self.assertTrue(card["ask_whose"])
+                            self.assertIsNone(card["rule"])
+                    self.assertFalse(cards[("BOARD", "carried")]["found"])
+                # A later answer settles the uncertainty; the other body's empty card is now genuinely empty.
+                with patch.object(voting_rules, "owners", return_value=([open_], {"whose": {7: ("MEMBERS",)}, "at_birth": {}}, True, set())):
+                    cards = voting_rules.suggested(None)
+                self.assertFalse(cards[("BOARD", "take_part")]["found"])
+                self.assertTrue(cards[("MEMBERS", "take_part")]["found"])
+
+    def test_a_conflict_with_an_inherited_heading_is_still_asked(self):
+        """An unheaded clause under a different body's heading does not get a certain owner."""
+        from src.intevia.services import constitution_reader as reader
+        from tests.test_constitution_reader import pdf
+
+        for section, sentence, expected in (
+                ("Board meetings", "The quorum at a general meeting is ten members.", "MEMBERS"),
+                ("General meetings", "The quorum at a Board meeting is four trustees.", "BOARD")):
+            with self.subTest(section=section):
+                reading = reader.read(pdf([["Constitution of the Moss Trust",
+                    "1. The trust is called the Moss Trust.",
+                    "2. The trust protects moss in every glen.",
+                    "3. The board must keep a full record of this matter.",
+                    section, "4. The board must keep minutes.", "5. " + sentence,
+                    "6. Decisions are made by majority vote.", "7. The Board keeps its accounts."]]))
+                found = next(f for f in reading.facts if f.key == "quorum" and f.clause == "5")
+                row = reading.clauses[found.at]
+                self.assertEqual((row.heading, row.section), ("", section))
+                item = fact("quorum", found.value, found.clause, row.heading)
+                item.pk, item.label, item.quote, item.clause.section = 5, found.label, found.quote, row.section
+                self.assertEqual(voting_rules._body(item), (expected, False))
+                self.assertEqual([e["fact"] for e in voting_rules.read([item])["unsure"]], [5])
+                # A matching inherited heading does not introduce a doubt.
+                item.clause.section = "General meetings" if expected == "MEMBERS" else "Board meetings"
+                self.assertEqual(voting_rules._body(item), (expected, True))
+
+    def test_a_corrected_answer_naming_the_other_body_is_not_ascribed_to_the_original_one(self):
+        """No: the founder entered a different body's rule. Ask whose rule it is rather than trusting the old label."""
+        item = fact("quorum", "The quorum is four trustees.", "7", "Voting")
+        item.pk, item.label = 7, "Quorum at Board meetings"
+        item.confirmed, item.entered = False, "The quorum is ten members."
+        self.assertEqual(voting_rules._body(item), ("MEMBERS", False))
+        self.assertEqual([entry["fact"] for entry in voting_rules.read([item])["unsure"]], [7])
+        item.entered = "The quorum is five trustees and ten members."
+        self.assertEqual(voting_rules._body(item), ("BOARD", False))
+        # A correction of the number alone does not create a new disagreement.
+        item.entered = "The quorum is five trustees."
+        self.assertEqual(voting_rules._body(item), ("BOARD", True))
+        item.entered = "Five"
+        self.assertEqual(voting_rules._body(item), ("BOARD", True))
+
+    def test_a_written_vote_does_not_borrow_a_meeting_majoritys_base(self):
+        """A majority and its counting base must come from the same rule, not separate kinds of vote."""
+        written = fact("majority", "Decisions in writing are made by a two thirds majority.", "12")
+        meeting = fact("majority", "Decisions are made by a majority of all the trustees.", "13")
+        written.pk, meeting.pk = 12, 13
+        reading = voting_rules.read([written, meeting])
+        self.assertEqual(reading["found"][("BOARD", "carried")]["clause"], "12")
+        self.assertNotIn(("BOARD", "base"), reading["found"])
+        self.assertIsNone(voting_rules._read_rule(reading, "BOARD", "carried"))
+        self.assertIn("Clause 12 does not say", voting_rules.lines(reading)[2]["source"])
+        self.assertEqual(voting_rules.meeting_lines(reading)[0]["clause"], "13")
+        # With the base in the written rule itself, the whole answer is read.
+        written.found = written.quote = "Decisions in writing are made by a two thirds majority of the votes cast."
+        reading = voting_rules.read([written, meeting])
+        self.assertEqual(reading["found"][("BOARD", "base")]["clause"], "12")
+        self.assertEqual(voting_rules._read_rule(reading, "BOARD", "carried")["threshold_base"], "VOTES_CAST")
+
+    def test_equal_shares_with_different_bases_are_different_rules(self):
+        """A two-thirds vote of all trustees is not the same as two thirds of the votes cast."""
+        a = fact("majority", "A two-thirds majority of all the trustees.", "12")
+        b = fact("majority", "A two-thirds majority of the votes cast.", "13")
+        a.pk, b.pk = 12, 13
+        reading = voting_rules.read([a, b])
+        self.assertNotIn(("BOARD", "carried"), reading["found"])
+        self.assertNotIn(("BOARD", "base"), reading["found"])
+        self.assertEqual({gap["clause"] for gap in reading["gaps"] if gap["line"] == "carried"}, {"12", "13"})
+        b.found = b.quote = a.found
+        reading = voting_rules.read([a, b])
+        self.assertEqual(voting_rules._read_rule(reading, "BOARD", "carried")["threshold_base"], "ELIGIBLE")
+        self.assertEqual(reading["found"][("BOARD", "carried")]["clause"], reading["found"][("BOARD", "base")]["clause"])
+
     def test_each_line_shows_its_clause_or_says_it_is_inteviass_usual_rule(self):
         """A quorum of four trustees in clause 12 and a two-thirds majority in clause 13 are shown with their clauses."""
         reading = voting_rules.read([fact("quorum", "The quorum is four trustees", "12"),
@@ -89,13 +202,14 @@ class VotingRulesFromTheConstitutionTests(SimpleTestCase):
                              ("Under clauses 4 and 5 and section 9.2(b), the quorum is not less than 4 (four)" + third, 4),
                              ("The quorum is three (3)" + third, 3),
                              ("The quorum is one third of the trustees rounded up or at least five, whichever is greater", 5),
+                             ("The quorum is twenty-five" + third, 25), ("The quorum is at least thirty" + third, 30),  # Whole (direction 237).
                              ("Subject to clause 2, the quorum is three trustees", 3)):
             with self.subTest(said):
                 found = voting_rules.read([fact("quorum", said, "12")])["found"]
                 self.assertEqual(found[("BOARD", "take_part")]["value"]["quorum_value"] if found else None, number)
         for said in ("Subject to 2 above, the quorum is at least three" + third,
                      "The quorum is five, or two for a committee" + third,
-                     "The quorum is twenty-five" + third, "The quorum is at least thirty" + third,
+                     "The quorum is twenty or so" + third, "The quorum is at least one hundred or more" + third,
                      "The quorum is at least three, or three quarters of the trustees, whichever is greater",
                      "The quorum is one third of the trustees plus one", "One third of the trustees, and never fewer than four",
                      "One third of the trustees or 40 per cent of them", "A meeting of two trustees may set the quorum at five trustees",

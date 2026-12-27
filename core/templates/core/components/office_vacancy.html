@@ -10,7 +10,7 @@
 {% elif vacancy.state == "rule" %}
   {% if vacancy.members %}<p>{{ vacancy.message }}</p>
   {% else %}
-    <p>Your constitution says the Board elects this office. {% if vacancy.rule_url %}<a href="{{ vacancy.rule_url }}">{{ vacancy.rule }}</a>{% else %}{{ vacancy.rule }}{% endif %}</p>
+    <p>Your organisation's rule says the Board elects this office. {% if vacancy.rule_url %}<a href="{{ vacancy.rule_url }}">{{ vacancy.rule }}</a>{% else %}{{ vacancy.rule }}{% endif %}</p>
     {% if vacancy.url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=vacancy.url variant="primary" label="Call an election" only %}</p>
     {% else %}<p class="meta">A Board member who can start a Topic in the Board discussion can call the election from this page.</p>{% endif %}
   {% endif %}

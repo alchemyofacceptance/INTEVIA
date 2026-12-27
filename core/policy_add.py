@@ -111,6 +111,16 @@ def board_place(credential, org):
     return board["circle_uuid"], category["category_uuid"]
 
 
+def asking_place(credential, org):
+    """As board_place, and for an Organisation Coordinator without a seat the place the database's rule 0304 gives them.
+
+    Only a page that starts one of the Board's prepared votes asks here. Every other caller keeps board_place."""
+    from core import board_seats, models
+    place = board_place(credential, org)
+    person = None if place else models.Identity.objects.filter(credential=credential).first()
+    return place or (board_seats.asking_place(org, person) if person else None)
+
+
 class PolicyForm(django_forms.Form):
     title = django_forms.CharField(max_length=90, label="Policy title")
     agreed_by = django_forms.ChoiceField(
@@ -160,29 +170,49 @@ def record(credential, org, data, person):
 @require_http_methods(["POST"])
 def again(request, org, reference):
     """Put a first version the Board did not adopt to the Board again, as a new Topic with the same words."""
-    place = standing(request.user, org)
-    board = board_place(request.user, org) if place and place["open"] else None
-    rows = first_laws.proposed(org, reference) if board else []
-    if not rows or not first_laws.can_put_again(rows[0]):
-        return forms._unavailable(request, org, refused_submission=True)
-    row = rows[0]
-    words = f"{row['label']} {first_laws.AGAIN}"
-    if row["law_class"] == "BYLAW":
-        # The vote shows a Policy's own text, and none for a Bylaw. So the Topic carries what the Board read first.
-        words += "\n\n" + first_laws.put_words(row["vote"]["thread"])
+    from src.intevia.services.organism_command_support import _lock_registered_organism
+
     try:
         with transaction.atomic():
-            thread = first_laws.put(
-                credential=request.user, organism_uuid=org, circle_uuid=board[0], category_uuid=board[1], key=uuid4(),
-                reference=reference, law_class=row["law_class"], content=row["content"],
-                heading=("Adopt: " + row["title"])[:90],
-                markdown=words)
-    except (IntegrityError, DatabaseError, discussion.DiscussionRefused) as refused:
-        log.warning("Not put again. %s", refused)
+            # As in the other Board asks, take the actor and organisation before
+            # reading what still waits. The press and the question are one turn.
+            discussion._actor(request.user)
+            _lock_registered_organism("default", org)
+            place = standing(request.user, org)
+            board = board_place(request.user, org) if place and place["open"] else None
+            rows = first_laws.proposed(org, reference) if board else []
+            if not rows:
+                return forms._unavailable(request, org, refused_submission=True)
+            row = rows[0]
+            if row["at_vote"] and row["vote"]:
+                # A press beside the first, or after it, goes to the question already there.
+                thread = row["vote"]["thread"]
+            elif first_laws.can_put_again(row):
+                words = f"{row['label']} {first_laws.AGAIN}"
+                if row["law_class"] == "BYLAW":
+                    # The vote shows a Policy's own text, and none for a Bylaw. The Topic carries what the Board read first.
+                    said, made = first_laws.put_words(row["vote"]["thread"]), first_laws.question(org, reference)
+                    if made and first_laws.says_it(org, reference, made["title"], said) is False:
+                        said = made["words"]
+                    words += "\n\n" + said
+                thread = first_laws.put(
+                    credential=request.user, organism_uuid=org, circle_uuid=board[0], category_uuid=board[1], key=uuid4(),
+                    reference=reference, law_class=row["law_class"], content=row["content"],
+                    heading=("Adopt: " + row["title"])[:90], markdown=words)
+            else:
+                return forms._unavailable(request, org, refused_submission=True)
+    except (IntegrityError, DatabaseError, discussion.DiscussionRefused, discussion.DiscussionUnavailable) as refused:
+        log.warning("Not put again. %s", type(refused).__name__)
         return forms._unavailable(request, org, refused_submission=True)
     response = HttpResponseRedirect(reverse("discussion_topic", args=(org, board[0], thread)) + "#vote")
     response.status_code = 303
     return response
+
+
+def may_put_again(credential, org):
+    """Whether this person's press of "Put it to the Board's vote again" would work: it asks for a place on the Board."""
+    place = standing(credential, org)
+    return bool(place and place["open"] and board_place(credential, org))
 
 
 def _kept_words(before):
@@ -387,7 +417,7 @@ def add(request, org):
         members = _members_decide(request.user, org)
         place = {"board": True, "open": False} if members else None
     writing = bool(place and place["open"])
-    board = board_place(request.user, org) if writing else None
+    board = asking_place(request.user, org) if writing else None
     if place is None or (writing and board is None):
         return forms._unavailable(request, org, refused_submission=posting)
     laws = reverse("organisation_laws", args=(org,))

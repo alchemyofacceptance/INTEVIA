@@ -62,6 +62,11 @@ VOTING_WITH_BOARD = {True: "On. Voting has its own switch.", False: "Off. Voting
 VOTING_WITHOUT_BOARD = {True: "On", False: "Off", None: "Not read just now"}
 
 
+# Who takes the Board's first seat, where the founder said at Germinate that they are not on the Board (direction 313).
+FIRST_SEAT = {"no": "Not taken. You hold no seat on the Board, and you stay its Organisation Coordinator.",
+              "not_yet": "Not taken. You hold no seat on the Board for now, and you stay its Organisation Coordinator."}
+
+
 class RecordDiffers(Exception):
     pass
 
@@ -94,7 +99,7 @@ def check(organisation, person):
         seats = len(rule.body.get("seats") or []) if rule and type(rule.body) is dict else None
         minimum = kept.smallest_board if kept else None
         rows += [("Board", f"{seats} seats. The Board can be opened once voting is on and {minimum} people are seated."),
-                 ("First seat", person.display_name), ("Voting", VOTING_WITH_BOARD[progress.voting_switch(organisation)]),
+                 ("First seat", FIRST_SEAT.get(kept.founder_on_board if kept else "", person.display_name)), ("Voting", VOTING_WITH_BOARD[progress.voting_switch(organisation)]),
                  ("Votes show names", "Yes"), ("Share that carries a vote", "More than half of votes cast")]
     else:
         rows += [("Decisions", "You decide as Organisation Coordinator. Each decision is recorded."),
@@ -149,7 +154,8 @@ def _page(request, organisation, journey, choices, errors=(), status=200):
         "no_terms": NO_TERMS if terms is None else "", "check": check(organisation, request.intevia_identity),
         "recorded": state, "voting": _voting(organisation), "voting_unread": VOTING_UNREAD,
         # A copy of the constitution still open: it can be checked now, or after the organisation is born.
-        "copy_waiting": constitution_import.open_reading(organisation) is not None and constitution_import.WAITING,
+        "copy_waiting": constitution_import.waits(organisation) and constitution_import.WAITING,
+        "copy_kept": constitution_import.kept_shut(organisation),
         # Answers kept before Germinate asked who agreed the document: the founder is asked here, once.
         "ask_agreed": answers.unanswered(organisation),
         "agreed_choices": list(library_policy.AGREED_BY.items()), "declaration": library_policy.OWN_DOCUMENT, "agreed": request.POST.get("agreed", ""),
@@ -160,11 +166,18 @@ def _voting(organisation):
     # How the organisation will vote, as the founder's answers about the constitution have it. Birth never waits on it.
     try:
         shown = voting_rules.for_organisation(organisation)
-        if constitution_import.open_reading(organisation) is not None:
+        if constitution_import.waits(organisation):
             shown["correct_url"] = reverse("founding-constitution-list", args=[organisation.organism_id])
         elif constitution_import.approved(organisation) is not None:
             # An approved copy cannot be edited, so no link is offered that leads nowhere (direction 212).
             shown["correct_later"] = constitution_import.PUT_RIGHT_LATER
+            shown["nothing_found"] = True
+        state = voting_rules.constitution(organisation)
+        if state == voting_rules.UNREAD:
+            # The founder has a constitution, and INTEVIA has no approved copy of it: how its rules are kept meanwhile.
+            shown["not_read"] = constitution_import.BY_HAND
+        elif state == voting_rules.NO_CONSTITUTION:
+            shown["usual"] = constitution_import.USUAL_RULES
         return shown
     except Exception as exc:
         log.error("Birth could not read how the organisation votes. %s", type(exc).__name__)

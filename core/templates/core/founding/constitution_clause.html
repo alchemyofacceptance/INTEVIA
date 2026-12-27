@@ -8,9 +8,11 @@
 {% record_breadcrumb clause_title "Home" home_url "Check your constitution" list_url %}
 {% endwith %}
 <h1 class="record-heading page-title">Clause {{ one.number }}{% if one.heading %}: {{ one.heading }}{% endif %}</h1>
-<p class="meta">{% if one.page %}Page {{ one.page }} of your document · {% endif %}{% if facts %}<span class="tag neutral">{{ state }}</span>{% else %}{{ state }}{% endif %}</p>
-{% for doubt in one.unsure %}{% include 'core/components/notice.html' with kind='info' message=doubt only %}{% endfor %}
-{% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
+<p class="meta">{% if one.pages %}{{ one.pages|capfirst }} of your document · {% endif %}{% if question %}<span class="tag neutral">{{ state }}</span>{% else %}{{ state }}{% endif %}</p>
+{% for note in theirs %}<p class="meta">{{ note }}</p>{% endfor %}
+{% if one.doubted %}{% include 'core/components/notice.html' with kind='info' message=one.doubted form_width=True only %}{% endif %}
+{% for doubt in doubts %}{% include 'core/components/notice.html' with kind='info' message=doubt form_width=True only %}{% endfor %}
+{% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message form_width=True only %}{% endfor %}
 <form method="post" class="field-stack">
   {% csrf_token %}
   <input type="hidden" name="shown" value="{{ shown }}">
@@ -19,20 +21,37 @@
   <div class="field"><label for="clause-heading">Heading</label>
     <input type="text" id="clause-heading" name="heading" maxlength="300" value="{{ given.heading }}"></div>
   <div class="field"><label for="clause-words">INTEVIA's copy of the words</label>
-    <textarea id="clause-words" name="words" rows="10" required>{{ given.words }}</textarea>
-    <p class="help">{% if one.page %}Compare this with page {{ one.page }} of your document.{% else %}Compare this with your document.{% endif %} Correct anything INTEVIA copied wrongly.</p></div>
+    <textarea id="clause-words" name="words" rows="10"{% if one.words_read %} required{% endif %}>{{ given.words }}</textarea>
+    <p class="help">{% if one.pages %}Compare this with your document, {{ one.pages }}.{% else %}Compare this with your document.{% endif %} Correct anything INTEVIA copied wrongly.</p></div>
   {% if facts %}
   <div class="card field-stack"><h2>What INTEVIA found in this clause</h2>
     {% for fact in facts %}
     <fieldset><legend>{{ fact.label }}</legend>
-      <p>INTEVIA found: <strong>{{ fact.found }}</strong></p>
-      {% if fact.quote and fact.quote != fact.found %}<p class="meta">From “{{ fact.quote }}”</p>{% endif %}
+      {% if fact.asked_again %}<aside class="notice info"><p>{{ fact.asked_again }}</p></aside>{% endif %}
+      {% if fact.found %}
+      <p>INTEVIA found: <strong>{{ fact.said }}</strong></p>
+      {% if fact.quote and fact.quote != fact.said %}<p class="meta">From “{{ fact.quote }}”</p>{% endif %}
       <div class="field">
+        {% if fact.meanings %}
+        <p>These words can mean two things. What does your organisation mean by them?</p>
+        {% for code, words in fact.meanings %}<label><input type="radio" name="fact-{{ fact.pk }}" value="{{ code }}"{% if fact.meaning == code %} checked{% endif %}><span>{{ words }}{% if forloop.first %} INTEVIA reads it like this.{% endif %}</span></label>
+        {% endfor %}
+        <label><input type="radio" name="fact-{{ fact.pk }}" value="no"{% if fact.confirmed is False %} checked{% endif %}><span>Our rule is something else</span></label>
+        {% else %}
         <label><input type="radio" name="fact-{{ fact.pk }}" value="yes"{% if fact.confirmed %} checked{% endif %}><span>Yes, that is what it says</span></label>
         <label><input type="radio" name="fact-{{ fact.pk }}" value="no"{% if fact.confirmed is False %} checked{% endif %}><span>No, I will enter it myself</span></label>
+        {% endif %}
       </div>
-      <div class="field"><label for="entered-{{ fact.pk }}">What your document says, if INTEVIA has it wrong</label>
+      <div class="field if-no"><label for="entered-{{ fact.pk }}">What does your document say?</label>
         <input type="text" id="entered-{{ fact.pk }}" name="entered-{{ fact.pk }}" value="{{ fact.entered }}"></div>
+      {% else %}
+      {% if fact.read_as or fact.why %}<aside class="notice warning"><p>{% if fact.read_as %}INTEVIA read <strong>{{ fact.read_as }}</strong>{% if fact.read_as|slice:"-1:" != "." %}.{% endif %} {% endif %}{% if fact.why %}{{ fact.why }} So it asks you.{% else %}That looks wrong, so INTEVIA has not used it.{% endif %}</p></aside>
+      {% if fact.quote %}<p class="meta">From “{{ fact.quote }}”</p>{% endif %}
+      {% else %}<p>INTEVIA did not find this in this clause.</p>{% endif %}
+      <div class="field"><label for="entered-{{ fact.pk }}">What does your document say?</label>
+        <input type="text" id="entered-{{ fact.pk }}" name="entered-{{ fact.pk }}" value="{{ fact.entered }}"></div>
+      <div class="field"><label><input type="radio" name="fact-{{ fact.pk }}" value="none"{% if fact.confirmed is False and not fact.entered %} checked{% endif %}><span>{{ fact.none_said }}</span></label></div>
+      {% endif %}
     </fieldset>
     {% endfor %}
   </div>
@@ -44,8 +63,9 @@
 </form>
 <section class="record-section" aria-labelledby="divide">
   <h2 id="divide" class="record-heading">If the clause is divided wrongly</h2>
-  {% if one.position > 1 %}<p class="link-row"><a href="{% url 'founding-constitution-divide' journey.organism_uuid one.position 'join' %}">Join this clause to the one above</a></p>{% endif %}
-  <p class="link-row"><a href="{% url 'founding-constitution-divide' journey.organism_uuid one.position 'split' %}">Split this clause in two</a></p>
+  <p class="help">You do not need to split parts such as (1) and (2). Split only where INTEVIA ran two clauses together.</p>
+  <div class="button-row"><a class="button secondary" href="{% url 'founding-constitution-divide' journey.organism_uuid one.position 'split' %}">Split this clause</a>
+    {% if one.position > 1 %}<a class="button secondary" href="{% url 'founding-constitution-divide' journey.organism_uuid one.position 'join' %}">Join this clause to the one above</a>{% endif %}</div>
   {% if one.left_out_note %}<p>This clause is left out. Your note: {{ one.left_out_note }}</p>
   <p class="link-row"><a href="{% url 'founding-constitution-divide' journey.organism_uuid one.position 'put-back' %}">Put this clause back</a></p>
   {% else %}<div class="discussion-actions"><a class="button danger" href="{% url 'founding-constitution-divide' journey.organism_uuid one.position 'leave-out' %}">Leave this clause out</a></div>

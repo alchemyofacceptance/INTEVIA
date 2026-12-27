@@ -21,6 +21,7 @@
   <p class="link-row"><a class="button primary" href="{{ rules_url }}">State the election rules together</a></p>{% endif %}
   {% else %}<p>Your Board has no offices yet.</p>{% endif %}
 </section>
+{% if decided_by_vote %}{% include "core/components/notice.html" with kind="info" form_width=True message=decided_by_vote only %}{% endif %}
 {% if found %}
 <section class="record-section" aria-labelledby="from-constitution">
   <h2 class="record-heading" id="from-constitution">What your constitution says</h2>
@@ -36,7 +37,7 @@
   <input type="hidden" name="found_key" value="{{ found_key }}">
   {% if can_tick %}<p class="help">Each office you add cites its clause. Its election rule comes next, and the Board adopts that rule by its own vote.</p>
   <div class="button-row"><button class="button primary" name="do" value="found">Add the offices I ticked</button></div>
-  {% elif not can_add %}<p class="meta">Only an Organisation Coordinator can add an office.</p>{% endif %}
+  {% elif not can_add and not decided_by_vote %}<p class="meta">Only an Organisation Coordinator can add an office.</p>{% endif %}
   </form>
   {% for label, where in mentioned %}<p class="meta">Clause {{ where }} speaks of a {{ label }}. INTEVIA found no clause that creates that office.</p>{% endfor %}
   {% for line in cannot %}<p class="meta">{{ line }}</p>{% endfor %}
@@ -56,6 +57,6 @@
   <p class="help">After you add it, state its election rule. The Board then votes to record the rule.</p>
   <div class="button-row"><button class="button primary">Add this office</button></div></form>
 </section>
-{% elif not can_add and not found %}<p class="meta">Only an Organisation Coordinator can add an office.</p>{% endif %}
+{% elif not can_add and not found and not decided_by_vote %}<p class="meta">Only an Organisation Coordinator can add an office.</p>{% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=board_url variant="secondary" label="Back to the Board" only %}</div>
 {% endblock %}

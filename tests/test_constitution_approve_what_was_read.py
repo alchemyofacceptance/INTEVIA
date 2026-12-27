@@ -120,7 +120,7 @@ class ApproveWhatWasReadTests(TransactionTestCase):
         self.assertNotEqual(after[4][0], fifth.number, "Another clause now stands fifth.")
         typed = {"save": {"number": fifth.number, "heading": fifth.heading, "words": fifth.words},
                  "leave-out": {"note": "Replaced by the 2023 resolution."}, "join": {},
-                 "split": {"at": "1", "number": "5A", "heading": ""},
+                 "split": {"at": "1", "named": "1", "number-1": "5A", "heading-1": ""},
                  "add": {"number": "99", "heading": "Meetings", "words": "The trustees meet on Thursdays.", "after": "5"}}
         for name, page in pages.items():
             with self.subTest(name):

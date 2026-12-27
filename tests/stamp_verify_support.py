@@ -17,13 +17,18 @@ from ops.stamp import stamp
 
 SCRIPT = Path(stamp.__file__).with_name("receipts") / "verify.sh"
 OPENSSL = r"""openssl() { case "$1 $2" in
-  "dgst -sha256") sha256sum ${4:+"$4"} ;;
+  "dgst -sha256") shift 3; sha256sum "$@" ;;
   "ts -help") echo " -verify $OPENSSL_HELP" ;;
-  "ts -verify") [ "$(sed -n 1p "$6")" = "$(sha256sum "$4" | cut -c1-64)" ] || return 1
-    local life=$(sed -n 3p "$6") now=$NOW all="$*"; [ -n "$life" ] || return 0
+  "ts -verify") local digest actual stamp life now=$NOW all="$*"
+    { IFS= read -r digest; IFS= read -r stamp; IFS= read -r life || :; } <"$6"
+    actual=$(sha256sum "$4") || return 1
+    [ "$digest" = "${actual%% *}" ] || return 1
+    [ -n "$life" ] || return 0
     case "$*" in *-no_check_time*) return 0 ;; *-attime*) now="${all##*-attime }" ;; esac
     [ "$now" -ge "${life% *}" ] && [ "$now" -le "${life#* }" ] ;;
-  "ts -reply") echo "Time stamp: $(sed -n 2p "$4")" ;; esac; }
+  "ts -reply") local digest stamp
+    { IFS= read -r digest; IFS= read -r stamp || :; } <"$4"
+    echo "Time stamp: $stamp" ;; esac; }
 git() { case " $* " in *" log "*) [ -z "$NO_LOG" ] || return 128 ;; esac; command git "$@"; }
 date() { if [ "$*" = "-u +%s" ]; then echo "$NOW"; else command date "$@"; fi; }
 [ -z "$LACKS" ] || eval "$LACKS"
@@ -40,6 +45,14 @@ def shell():
 
 
 class StampVerifyCase(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        keep = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(keep.cleanup)
+        cls.history_dir = Path(keep.name)
+        cls.histories = {}
+
     def setUp(self):
         keep = tempfile.TemporaryDirectory()
         self.addCleanup(keep.cleanup)
@@ -93,12 +106,31 @@ class StampVerifyCase(SimpleTestCase):
         self.addCleanup(keep.cleanup)
         copy = Path(keep.name) / "clone"
         shutil.copytree(self.root, copy)
-        self.git("init", "--quiet", cwd=copy)
-        self.git("add", ".", ":!stamps", ":!late", cwd=copy)
-        self.git("commit", "--quiet", "-m", "x", cwd=copy)
+        # Share only Git metadata for identical files. Each check has its own
+        # working files and index, even when only the clock or tools change.
+        files = tuple((p.relative_to(copy).parts, p.stat().st_mode, p.read_bytes())
+                      for p in sorted(copy.rglob("*")) if p.is_file())
+        first = tuple(row for row in files if row[0][0] not in ("stamps", "late"))
+        initial, published = ("initial", first), ("published", files)
+        if published in self.histories:
+            shutil.copytree(self.histories[published], copy / ".git")
+            return copy
+        if initial in self.histories:
+            shutil.copytree(self.histories[initial], copy / ".git")
+        else:
+            self.git("init", "--quiet", cwd=copy)
+            self.git("add", ".", ":!stamps", ":!late", cwd=copy)
+            self.git("commit", "--quiet", "-m", "x", cwd=copy)
+            self.remember_history(initial, copy)
         self.git("add", ".", cwd=copy)
         self.git("commit", "--quiet", "--allow-empty", "-m", "x", cwd=copy)
+        self.remember_history(published, copy)
         return copy
+
+    def remember_history(self, key, copy):
+        target = self.history_dir / str(len(self.histories))
+        # Git can remove its background maintenance lock while the copy is being made.
+        self.histories[key] = shutil.copytree(copy / ".git", target, ignore=shutil.ignore_patterns("*.lock"))
 
     def ends(self, code, *said, never=(), dated=True, readable=True, at=None, lacks=""):
         # at: a copy of another kind. lacks: shell lines that take a tool away.

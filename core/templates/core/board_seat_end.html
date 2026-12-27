@@ -21,8 +21,8 @@
   </form>
   {% else %}<p>{{ name }} gives it themselves: on the Board's page, on their own line, "Give notice to leave my seat". INTEVIA cannot give it for them.</p>{% endif %}
 </section>
-{% if coordinator %}
-<section class="record-section" aria-labelledby="end-term">
+{% if coordinator or trustee %}
+{% if coordinator %}<section class="record-section" aria-labelledby="end-term">
   <h2 class="record-heading" id="end-term">{% if term_over %}The term has ended{% else %}At the end of the term{% endif %}</h2>
   <p>{{ term.text }}{% if not term.sentence %}.{% endif %}</p>
   {% if term_over %}
@@ -34,17 +34,18 @@
       {% include "core/components/button.html" with type="submit" variant="danger" label="End this seat: the term has ended" only %}</div>
   </form>
   {% else %}<p class="meta">{% if term.missing %}Record the term's end first. {% endif %}You can end the seat for this reason from the day the recorded term ends.</p>{% endif %}
-</section>
+</section>{% endif %}
 <section class="record-section" aria-labelledby="end-decision">
   <h2 class="record-heading" id="end-decision">The Board's decision</h2>
   {% if open_board and ready %}
   <p>The Board's vote to end this seat carried on <a href="{{ ready.url }}">{{ ready.decided_at|date:"j F Y" }}</a>. Their last day is {{ ready.last_day|date:"j F Y" }}, or today if that day has passed.</p>
+  {% if trustee %}<p>An Organisation Coordinator records it from the Board's page.</p>{% else %}
   <form class="discussion-form field-stack" method="post">
     {% csrf_token %}<input type="hidden" name="reason" value="decision"><input type="hidden" name="decision" value="{{ ready.result }}">
     <div class="discussion-actions">{% include "core/components/button.html" with href=back variant="secondary" label="Cancel" only %}
       {% include "core/components/button.html" with type="submit" variant="danger" label="End this seat: the Board decided" only %}</div>
     <p class="help">This records what the Board decided. Only this vote can end this seat, and only once.</p>
-  </form>
+  </form>{% endif %}
   {% elif open_board and ask %}
   <form class="discussion-form field-stack" method="post">
     {% csrf_token %}<input type="hidden" name="reason" value="decision">
@@ -52,6 +53,7 @@
     <p class="help">The trustees vote on ending this seat on this day. The vote's words are written for you: who, which seat and the last day.</p></div>
     <div class="discussion-actions"><button class="button command primary" type="submit" name="start_vote" value="yes">{{ ask }}</button></div>
   </form>
+  {% elif open_board and trustees_ask %}<p>{{ trustees_ask }}</p>
   {% elif open_board %}<p class="meta">{{ size_line }}</p>
   {% else %}<p class="meta">Your Board is not open, so it has carried no decision. Open the Board on its page first.</p>{% endif %}
 </section>

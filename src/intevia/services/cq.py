@@ -603,6 +603,12 @@ def mark_prepared(**scope):
     return _command(operation="PREPARED", **scope)
 
 
+def was_prepared(organism_uuid, thread_uuid):
+    """Whether a person has marked this vote prepared, as opposed to its deadline moving it on."""
+    return bool(disc._rows("""SELECT 1 AS yes FROM public.core_cqact a JOIN public.core_livingorganism lo ON lo.id=a.organism_id
+        WHERE lo.organism_id=%s AND a.thread_uuid=%s AND a.operation='PREPARED' LIMIT 1""", [organism_uuid, thread_uuid]))
+
+
 def confirm_clarity(*, version_uuid, **scope):
     return _command(operation="CONFIRM", version=version_uuid, **scope)
 
@@ -866,7 +872,7 @@ def phase(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
 def _preparation_preview(board, thread, actor, owner):
     """Read the PREPARED facts and the ordinary RULE_OPEN conditions at one cut.
 
-    The caller admits plain Suggestions, Policy publications and Policy adoptions.
+    The caller admits plain Suggestions, Policy publications, Policy adoptions and election rules.
     These use the ordinary PREPARED phase facts and roster. The Policy instrument
     stays pinned at INITIATE, independently of the opening post version in facts.
     Keep roster identities, the applied provisions and the authority source in SQL.
@@ -1247,6 +1253,9 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                      WHERE ms.thread_uuid=t.thread_uuid AND ms.board_uuid=b.board_uuid) AS typed_mandate,
                   initiated.request ? 'attachment' AS attached,
                   initiated.request->'attachment'->>'kind' AS attachment_kind,
+                  CASE WHEN initiated.request->'attachment' @> '{"kind":"LAW","spec":{"operation":"ADOPT","law_class":"BYLAW"}}'::jsonb
+                        AND pg_input_is_valid(initiated.request#>>'{attachment,text}','jsonb')
+                    THEN (initiated.request#>>'{attachment,text}')::jsonb ? 'elections' END AS election_rule,
                   policy.instrument->>'kind' AS policy_kind,
                   policy.instrument#>>'{spec,resource}' AS policy_reference,
                   policy.instrument#>>'{spec,version}' AS policy_version,
@@ -1385,7 +1394,10 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                 panel["due_action"] = "VOTING"
         panel["body_kind"] = row["body_kind"]
         panel["election"] = row["attachment_kind"] == "ELECTION"
-        if row["phase"] != "PREPARATION" or (row["attached"] and not row["policy_kind"] and not row["typed_mandate"]):
+        # A rule for elections is a law like a Policy, and is prepared as one. An election itself keeps its own way.
+        panel["election_rule"] = bool(row["election_rule"])
+        if row["phase"] != "PREPARATION" or (
+                row["attached"] and not row["policy_kind"] and not row["typed_mandate"] and not row["election_rule"]):
             return panel
         op, args = "PREPARED", {}
     else:

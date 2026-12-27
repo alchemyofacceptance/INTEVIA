@@ -91,6 +91,16 @@
    "src.intevia.services.elections.call"
   ],
   [
+   "core/election_rule.py",
+   "rule",
+   "src.intevia.services.first_laws.send"
+  ],
+  [
+   "core/election_rules.py",
+   "rules",
+   "src.intevia.services.first_laws.send"
+  ],
+  [
    "core/office_holders.py",
    "_confirm",
    "src.intevia.services.elections.confirm_recognition"

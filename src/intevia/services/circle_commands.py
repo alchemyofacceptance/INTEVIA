@@ -1482,7 +1482,8 @@ def activate(*, credential, organism_uuid, circle_uuid, request_uuid, committee_
             unavailable()
         choice = committee_chair_board_member
         if choice is not None and (circle.kind != "GOVERNANCE" or type(choice) is not bool):
-            raise CircleAccessRefused("Choose Yes or No for the GOVERNANCE Board's committee chairs.")
+            raise CircleAccessRefused(
+                "The Board was not opened. Answer Yes or No: must the chair of each committee be a trustee? Nothing has changed.")
         with connections[alias].cursor() as cur:
             # The institutional actor and human enterer are separate physical columns.
             cur.execute("""SELECT circle_id,action,resulting_state,enterer_identity_id,evidence_reference FROM public.core_circlestateevent
@@ -1526,7 +1527,9 @@ def activate(*, credential, organism_uuid, circle_uuid, request_uuid, committee_
                 cur.execute("SELECT public.cmt_activation_suffix(%s,%s,%s,%s,%s)", [lo.pk,ref,choice,at,at])
                 suffix, = cur.fetchone()
                 if ref is not None and suffix is None and choice is not None:
-                    raise CircleAccessRefused("The chair choice conflicts with its constitutional or Birthing basis.")
+                    raise CircleAccessRefused(
+                        "The Board was not opened. Your constitution, a Bylaw or your answer at Birth already says whether the "
+                        "chair of each committee must be a trustee, and a different answer was given. Nothing has changed.")
                 if ref is not None and suffix:
                     ref += suffix
                 cur.execute("SELECT 's015d1:'||public.c2_target(%s::text||':'||%s::text||':'||%s::text)",
@@ -1540,7 +1543,9 @@ def activate(*, credential, organism_uuid, circle_uuid, request_uuid, committee_
             problem, = cur.fetchone()
         if problem is not None:
             reasons = {
-                "CMT_ACTIVATION_CHOICE": "Choose whether committee chairs must be Board members before activating GOVERNANCE.",
+                "CMT_ACTIVATION_CHOICE":
+                    "The Board was not opened. First say whether the chair of each committee must be a trustee: Yes or No. "
+                    "Nothing has changed.",
                 "CIRCLE_G4_TIME": "The activation times do not establish the required order.",
                 "CIRCLE_G4_FORMATION": "This Circle needs its governed formation and recorded purpose.",
                 "CIRCLE_G4_LATER_EVENT": "A later change is already scheduled on this Circle.",
@@ -1549,7 +1554,9 @@ def activate(*, credential, organism_uuid, circle_uuid, request_uuid, committee_
                 "CIRCLE_G4_PLACE": "Activation needs a current member place in this Circle.",
                 "CIRCLE_G4_COVERAGE": "Appoint a qualified Coordinator in this Circle before activating it.",
                 **_BOARD_MAKEUP_REFUSALS,
-                "CIRCLE_G4_OPERATIVE_VOTING": "The Birthing choice is recorded. Activation still needs operative voting.",
+                "CIRCLE_G4_OPERATIVE_VOTING":
+                    "The Board was not opened, because voting is off. Switch voting on from the Board's page, "
+                    "then open the Board. Nothing has changed.",
                 "CIRCLE_G4_GOVERNANCE_AUTHORITY": "GOVERNANCE needs its Birthing choice or whole-membership decision and operative voting.",
             }
             raise CircleAccessRefused(reasons.get(problem) or cq.MESSAGES[problem])
@@ -1576,10 +1583,10 @@ _CIRCLE_DISCUSSION_REFUSAL = (
     "active, then try again. Your Organisation Coordinator can help with the Circle's records."
 )
 _BOARD_DISCUSSION_REFUSAL = (
-    "The Board was not activated. Its discussion could not be opened with it. Nothing was "
-    "recorded, and the Board remains inactive. Check that you hold a current seat on this "
-    "Board and that your membership is active, then activate the Board again. Your "
-    "Organisation Coordinator can help with the seat records."
+    "The Board was not opened. Its discussion could not be opened with it. Nothing was "
+    "recorded, and the Board remains inactive. Check that you are still an Organisation "
+    "Coordinator here and that your membership is active, then open the Board again. You do "
+    "not need a seat on the Board to open it. Another Organisation Coordinator can open it too."
 )
 
 
@@ -1587,9 +1594,11 @@ def _open_circle_discussion(credential, lo, circle, activation_uuid):
     # A Circle's discussion opens in the act that activates it: the Board's since HG capture CX
     # (23 Nov 2026), every other Circle's since capture TE3 (22 Dec 2026). It runs inside the
     # activation's transaction, after the ACTIVATE event is written, through discussion.ensure_board.
-    # The person activating has a current place in the Circle and is an ACTIVE member, which is what
-    # the discussion's PROVISION act requires, so the act is recorded under its existing rule with
-    # that person as its actor and a key derived from the activation's own. A replayed activation
+    # The person activating is an ACTIVE member with a current place in the Circle, which is what the
+    # discussion's PROVISION act requires, so the act is recorded under its existing rule with that person
+    # as its actor and a key derived from the activation's own. For a Board alone, an Organisation
+    # Coordinator with no place on it may do it in this very transaction, and the act then says that they
+    # opened it by that office (route BOARD_OPENING, migration 0303). A replayed activation
     # returns before this step; a Circle that already has its discussion gets it back and nothing is
     # recorded. A refusal raises CircleAccessRefused, which rolls the activation back.
     # The discussion service reads and writes on the default database connection only.

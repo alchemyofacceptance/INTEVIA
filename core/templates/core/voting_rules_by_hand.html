@@ -7,10 +7,11 @@
 <h1 class="record-heading page-title">Record the voting rules by hand</h1>
 {% if closed %}{% include "core/components/notice.html" with kind="info" message=closed next_url=back next_label="How your organisation votes" only %}
 {% else %}
-<aside class="notice form-width"><h2>Copy in what your constitution says</h2><p>Use this where INTEVIA could not record a rule from your constitution itself.</p><p>These rules apply to every vote, the Board's and the members'. No clause is cited for them.</p><p>Once voting is on, a change is decided by vote.</p></aside>
+{% if constitution == "UNREAD" %}{% include "core/components/notice.html" with kind="warning" form_width=True lines=unread only %}{% endif %}
+<aside class="notice form-width">{% if constitution == "NO_CONSTITUTION" %}<h2>Enter your organisation's own rules</h2>{% else %}<h2>Copy in what your constitution says</h2>{% endif %}{% if constitution == "READ" %}<p>Use this where INTEVIA could not record a rule from your constitution itself.</p>{% endif %}<p>These rules apply to every vote, the Board's and the members'. No clause is cited for them.</p><p>Once voting is on, a change is decided by vote.</p></aside>
 <aside class="notice form-width"><h2>What this page cannot hold</h2><p>This page cannot hold a number or a share, whichever is greater.</p>
 {% if check_url %}<p>If that is your rule, say it beside its clause, and not here.</p><p class="next-action link-row">{% include "core/components/button.html" with href=check_url label="Check how your organisation votes" variant="secondary" only %}</p>
-{% else %}<p>INTEVIA holds such a rule only beside a clause of the constitution it copied, and it holds no copy of yours.</p><p>If that is your rule, do not switch voting on yet. Ask INTEVIA Support.</p>{% endif %}</aside>
+{% else %}<p>INTEVIA holds such a rule only beside a clause of an approved copy of a constitution.{% if constitution == "UNREAD" %}{% if copy_kept %} Your copy is kept, and it is not approved yet.{% else %} It has no copy of yours.{% endif %}{% endif %}</p><p>If that is your rule, do not switch voting on yet. Ask INTEVIA Support.</p>{% endif %}</aside>
 {% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
 {% if differ %}{% include "core/components/notice.html" with kind="warning" form_width=True message=differs only %}
 <div class="card form-width field-stack"><h2>What was confirmed and what you entered</h2>

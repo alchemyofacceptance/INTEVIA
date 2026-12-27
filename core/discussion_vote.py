@@ -525,7 +525,10 @@ def submit(request, org, circle, thread, operation):
     except discussion.DiscussionRefused as exc:
         if exc.code == "DISC_UNAVAILABLE":
             return private_refusal()
-        return forms.refusal(request, exc.code, context)
+        code = exc.code
+        if operation == "PREPARED" and code == "CQ_PREPARATION" and cq.was_prepared(org, thread):
+            code = "already_prepared"
+        return forms.refusal(request, code, context)
     except IntegrityError as error:
         try:
             cq.translate_refusal(error)

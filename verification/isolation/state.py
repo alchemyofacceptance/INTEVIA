@@ -36,6 +36,7 @@ import json
 import os
 
 from django.db import connection
+from verification.core_head import JOINED, core_head
 
 # ---------------------------------------------------------------- declared requirements
 # REQ-T1  every non-internal trigger in the schema is enabled ('O')
@@ -438,6 +439,26 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0301_a_private_page_with_the_decision"] = dic
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0279_the_count_of_removals"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0320_nomination_and_answer_history"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0301_a_private_page_with_the_decision"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0280_a_number_that_cannot_be_right"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0320_nomination_and_answer_history"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0281_every_page_of_a_clause"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0280_a_number_that_cannot_be_right"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0282_what_the_founder_did_to_a_clause"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0281_every_page_of_a_clause"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0283_why_a_number_is_not_offered"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0282_what_the_founder_did_to_a_clause"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0284_a_clause_can_be_read_again"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0283_why_a_number_is_not_offered"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0300_what_a_casting_vote_means"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0284_a_clause_can_be_read_again"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0285_an_answer_and_the_words_it_was_given_to"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0300_what_a_casting_vote_means"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0302_are_you_yourself_on_that_board"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0285_an_answer_and_the_words_it_was_given_to"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0303_the_organisation_coordinator_opens_the_board"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0302_are_you_yourself_on_that_board"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0304_the_organisation_coordinator_asks_the_board"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0303_the_organisation_coordinator_opens_the_board"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -561,6 +582,16 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0161_circle_course_visibility": 890,  # Functions, two CHECK constraints and a partial unique index. No new triggers.
                           "0162_education_questions": 891,
                           "0320_nomination_and_answer_history": 935,  # One election check and one keeper of earlier answers; one empty table.
+                          "0302_are_you_yourself_on_that_board": 935,  # One column of plain data, no trigger DDL.
+                          "0303_the_organisation_coordinator_opens_the_board": 935,  # One function, two rules edited, no trigger DDL.
+                          "0304_the_organisation_coordinator_asks_the_board": 935,  # Eleven functions, five rules edited, one empty column, no trigger DDL.
+                          "0285_an_answer_and_the_words_it_was_given_to": 935,  # Three columns of plain data, no trigger DDL.
+                          "0300_what_a_casting_vote_means": 935,  # One column of plain data, no trigger DDL.
+                          "0284_a_clause_can_be_read_again": 935,  # One column of plain data and one default, no trigger DDL.
+                          "0283_why_a_number_is_not_offered": 935,  # One column of plain data, no trigger DDL.
+                          "0282_what_the_founder_did_to_a_clause": 935,  # Two columns of plain data, no trigger DDL.
+                          "0281_every_page_of_a_clause": 935,  # Two columns of plain data, no trigger DDL.
+                          "0280_a_number_that_cannot_be_right": 935,  # One column of plain data, no trigger DDL.
                           "0301_a_private_page_with_the_decision": 933,  # One ordinary table; no trigger or seed row.
                           "0279_the_count_of_removals": 933,  # Three triggers: a row is checked when it is written, never changed or deleted, and the table never emptied.
                           "0276_what_a_removal_closed": 930,  # Two ordinary tables; no trigger or seed row.
@@ -1097,10 +1128,7 @@ def compare_light(reference_light, observed):
 
 def unexpected_data_rows(captured):
     """Return row-count excesses beyond framework, ledger, and declared migration seed rows."""
-    head = max(
-        (name for app, name in captured["migrations"] if app == "core"),
-        default=None,
-    )
+    head = core_head(name for app, name in captured["migrations"] if app == "core")
     allowed_seed_rows = MIGRATION_SEED_ROW_COUNTS_BY_HEAD.get(head, {})
     excluded_tables = set(FRAMEWORK_TABLES + SEED_TABLES + LEDGER_TABLES)
     unexpected = {}
@@ -1210,9 +1238,14 @@ def check_requirements(s, required_guardians):
             v.append(_sequence_invariant_violation(observation))
         elif observation["status"] in ("UNOBSERVED", "INDETERMINATE"):
             v.append(_sequence_invariant_violation(observation))
-    core = sorted(name for app, name in s["migrations"] if app == "core")
-    if head in REQUIRED_TRIGGER_COUNT and (not core or core[-1] != head):
-        v.append("REQ-D4 latest core migration %s, declared head %s" % (core[-1] if core else None, head))
+    core = {name for app, name in s["migrations"] if app == "core"}
+    latest = core_head(core)
+    if head in REQUIRED_TRIGGER_COUNT and latest != head:
+        v.append("REQ-D4 latest core migration %s, declared head %s" % (latest, head))
+    if latest in JOINED:
+        missing = set(JOINED[:JOINED.index(latest)]) - core
+        if missing:
+            v.append("REQ-D4 missing core predecessors %s" % sorted(missing))
     v.extend("REQ-CLK " + text for text in clock_counter_violations(
         s.get("intevia_clock_counter"), clock_app_applied(s["migrations"])))
     return v

@@ -9,14 +9,17 @@
 {% elif do == "join" %}{% record_breadcrumb "Join two clauses" "Home" home_url "Check your constitution" list_url %}
 <h1 class="record-heading page-title">Join clause {{ one.number }} to clause {{ above.number }}</h1>
 {% elif do == "split" %}{% record_breadcrumb "Split a clause" "Home" home_url "Check your constitution" list_url %}
-<h1 class="record-heading page-title">Split clause {{ one.number }} in two</h1>
+<h1 class="record-heading page-title">Split clause {{ one.number }}</h1>
+{% if parts|length > 1 %}<p>Tick each line where a new clause starts. You can tick more than one.</p>{% endif %}
 {% elif do == "leave-out" %}{% record_breadcrumb "Leave a clause out" "Home" home_url "Check your constitution" list_url %}
 <h1 class="record-heading page-title">Leave clause {{ one.number }} out</h1>
+{% elif do == "start-again" %}{% record_breadcrumb "Start again" "Home" home_url "Check your constitution" list_url %}
+<h1 class="record-heading page-title">Start again with another file?</h1>
 {% else %}{% record_breadcrumb "Put a clause back" "Home" home_url "Check your constitution" list_url %}
 <h1 class="record-heading page-title">Put clause {{ one.number }} back</h1>
 {% endif %}
-{% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
-<form method="post" class="field-stack">
+{% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message form_width=True only %}{% endfor %}
+<form method="post" class="field-stack"{% if do == "start-again" %} action="{{ list_url }}"{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="shown" value="{{ shown }}">
   {% if do == "add" %}
@@ -35,20 +38,39 @@
       <a class="button secondary" href="{{ list_url }}">Cancel</a></div>
   {% elif do == "join" %}
     <p>The number, heading and words of clause {{ one.number }} are added to the end of clause {{ above.number }}{% if above.heading %}, {{ above.heading }}{% endif %}.</p>
-    <p>No words are lost. You then check the joined clause.</p>
+    <p>No words are lost.{% if not one.left_out_note and not above.left_out_note %} You then check the joined clause.{% endif %}</p>
+    {% if one_is_out %}
+    {% if one.left_out_note %}<p>Clause {{ one.number }} is left out. Your note: {{ one.left_out_note }}</p><p>Clause {{ above.number }} is in INTEVIA's copy.</p>
+    {% else %}<p>Clause {{ above.number }} is left out. Your note: {{ above.left_out_note }}</p><p>Clause {{ one.number }} is in INTEVIA's copy.</p>{% endif %}
+    <fieldset><legend>One of these clauses is left out. What shall the joined clause be?</legend>
+      <div class="field">
+        <label><input type="radio" name="joined" value="in" required><span>In INTEVIA's copy, with the words of both. You then check it.</span></label>
+        <label><input type="radio" name="joined" value="out"><span>Left out, with the words of both. Your note is kept.</span></label>
+      </div></fieldset>
+    {% elif one.left_out_note %}<p>Both clauses are left out, and the joined clause stays left out.</p>{% endif %}
     <div class="button-row"><button class="button command primary" type="submit">Join the two clauses</button>
       <a class="button secondary" href="{% url 'founding-constitution-clause' journey.organism_uuid one.position %}">Cancel</a></div>
   {% elif do == "split" %}
     {% if parts|length > 1 %}
-    <fieldset><legend>Where does the second clause start?</legend>
-      <div class="field">{% for index, words in parts %}{% if index > 0 %}
-        <label><input type="radio" name="at" value="{{ index }}"{% if given.at == index|stringformat:"s" %} checked{% endif %}><span>{{ words|truncatechars:160 }}</span></label>{% endif %}{% endfor %}
+    <fieldset><legend>Where does a new clause start?</legend>
+      <div class="field">{% for index, words, on in parts %}{% if index > 0 %}
+        <label><input type="checkbox" name="at" value="{{ index }}"{% if on %} checked{% endif %}><span>{{ words|truncatechars:160 }}</span></label>{% endif %}{% endfor %}
       </div></fieldset>
-    <div class="field"><label for="split-number">Number of the second clause</label>
-      <input type="text" id="split-number" name="number" maxlength="40" value="{{ given.number }}" required></div>
-    <div class="field"><label for="split-heading">Heading of the second clause</label>
-      <input type="text" id="split-heading" name="heading" maxlength="300" value="{{ given.heading }}"></div>
-    <div class="button-row"><button class="button command primary" type="submit">Split the clause</button>
+    {% if pieces %}
+    <input type="hidden" name="named" value="{{ named }}">
+    <div class="card field-stack"><h2>Your clauses after the split</h2>
+      {% for piece in pieces %}{% if forloop.first %}<p><strong>{{ piece.number }}{% if piece.heading %} {{ piece.heading }}{% endif %}</strong> · “{{ piece.words|truncatechars:120 }}”</p>
+      {% else %}
+      <div class="field"><label for="number-{{ piece.at }}">Number</label>
+        <input type="text" id="number-{{ piece.at }}" name="number-{{ piece.at }}" maxlength="40" value="{{ piece.number }}" aria-describedby="words-{{ piece.at }}">
+        <p class="help" id="words-{{ piece.at }}">“{{ piece.words|truncatechars:120 }}”</p></div>
+      <div class="field"><label for="heading-{{ piece.at }}">Heading, if it has one</label>
+        <input type="text" id="heading-{{ piece.at }}" name="heading-{{ piece.at }}" maxlength="300" value="{{ piece.heading }}"></div>
+      {% endif %}{% endfor %}
+    </div>
+    <p class="help">If you change the ticks, INTEVIA shows you the clauses again before it splits anything.</p>
+    {% endif %}
+    <div class="button-row"><button class="button command primary" type="submit">{% if pieces %}Split into {{ pieces|length }} clauses{% else %}Show the clauses{% endif %}</button>
       <a class="button secondary" href="{% url 'founding-constitution-clause' journey.organism_uuid one.position %}">Cancel</a></div>
     {% else %}
     <p>This clause is one sentence, so there is nowhere to split it.</p>
@@ -60,6 +82,12 @@
       <textarea id="leave-note" name="note" rows="3" required>{{ given.note }}</textarea></div>
     <div class="button-row"><a class="button secondary" href="{% url 'founding-constitution-clause' journey.organism_uuid one.position %}">Cancel</a>
       <button class="button danger" type="submit">Leave this clause out</button></div>
+  {% elif do == "start-again" %}
+    <p>This sets aside INTEVIA's copy of {{ copy.file.name }}{% if checked %}, with the {{ checked }} clause{{ checked|pluralize }} you have checked{% endif %}. You cannot return to it.</p>
+    <p>Your file is kept.</p>
+    <input type="hidden" name="act" value="start_again">
+    <div class="button-row"><a class="button secondary" href="{{ list_url }}">Keep this copy</a>
+      <button class="button danger" type="submit" name="sure" value="yes">Start again</button></div>
   {% else %}
     <p>The clause returns to INTEVIA's copy. Your note is removed. You then check the clause.</p>
     <div class="button-row"><button class="button command primary" type="submit">Put this clause back</button>

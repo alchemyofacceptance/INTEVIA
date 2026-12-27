@@ -136,7 +136,8 @@ class CQAuthorityTests(TransactionTestCase):
         board_support.seat_trustee(lo, founder, circle, 1)
         version = self.configure(scope, {"enabled": True})
         refusal = (
-            "The Birthing choice is recorded. Activation still needs operative voting."
+            "The Board was not opened, because voting is off. Switch voting on from the Board's page, "
+            "then open the Board. Nothing has changed."
         )
         switched = self.configure(scope, {"enabled": False}, version)
         for seat in (2, 3):

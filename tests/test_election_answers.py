@@ -227,7 +227,7 @@ class WhatWillCountTests(SimpleTestCase):
         words = election_pages.result_words({"kind": "NO_DECISION_BOARD_BELOW_SMALLEST", "eligible": 3, "participated": 3,
                                              "board_seated": 2, "board_smallest": 3, "totals": {"QUALIFIED": 3}}, {}, "Chair")
         self.assertEqual((words["valid"], words["totals"]), (False, []))
-        self.assertIn("the Board had 2 trustees. Your constitution asks for at least 3.", words["outcome"])
+        self.assertIn("the Board had 2 trustees. It needs at least 3.", words["outcome"])
 
     def test_one_rule_for_the_members_is_not_called_more_than_one(self):
         """One rule names the office and gives it to the members. The page says that, and not that there are several."""

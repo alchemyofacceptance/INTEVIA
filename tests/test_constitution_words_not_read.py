@@ -72,10 +72,46 @@ class WhatWasNotReadTests(TestCase):
         self.assertEqual(reading.clauses[1].words, "The object is to teach gardening.")
         self.assertEqual(reading.clauses[2].words,
                          "There must be at least four charity trustees.\nThe trustees meet in Larch Hill.")
-        self.assertEqual([fact.value for fact in reading.facts if fact.key == "board_min"], ["4"])
+        self.assertEqual([fact.read_as for fact in reading.facts if fact.key == "board_min"], ["4"])
         self.assertIn("INTEVIA left out the contents list that Word made.", reading.could_not)
         self.assertIn("This file has 1 place to fill in that nobody filled in, and INTEVIA left out the prompt Word shows there.",
                       reading.could_not)
+
+    def test_a_custom_xml_wrapper_loses_neither_a_word_nor_the_last_clause(self):
+        """Word may wrap ordinary paragraphs or runs in a custom XML element. Their text belongs in the copy."""
+        def wrapped(held):
+            return '<w:customXml w:element="clause">' + held + '</w:customXml>'
+
+        reading = reader.read(larch_hill(
+            f"<w:p>{run('2 Meetings')}</w:p>",
+            f"<w:p>{run('The trustees shall ')}{wrapped(run('not'))}{run(' meet each month.')}</w:p>",
+            wrapped(f"<w:p>{run('3 Dissolution')}</w:p>"
+                    f"<w:p>{run('The remaining property shall go to another charity.')}</w:p>")))
+        self.assertEqual([(clause.number, clause.heading, clause.words) for clause in reading.clauses], [
+            ("1", "Name", "The name of the charity is Larch Hill Garden Club."),
+            ("2", "Meetings", "The trustees shall not meet each month."),
+            ("3", "Dissolution", "The remaining property shall go to another charity."),
+        ])
+
+    def test_a_heading_too_long_for_the_copy_loses_no_words(self):
+        """A styled heading of more than 300 characters, which the copy cannot hold, stands whole in the words of its clause."""
+        import docx
+        heading = "Long heading " + ("describing the terms of the instrument " * 10) + "and no voting"
+        document = docx.Document(io.BytesIO(word(OPENING)))
+        document.add_heading("2 " + heading, 2)
+        document.add_paragraph("The trustees may meet.")
+        document.add_heading("3 Quorum", 2)
+        document.add_paragraph("Three trustees form a quorum.")
+        held = io.BytesIO()
+        document.save(held)
+        reading = reader.read(held.getvalue())
+        second = reading.clauses[1]
+        self.assertEqual(second.number, "2")
+        self.assertEqual(second.heading, "")
+        self.assertEqual(second.words, "2 " + heading + "\nThe trustees may meet.")
+        self.assertEqual(second.section, "2 " + heading)
+        self.assertEqual((reading.clauses[2].heading, reading.clauses[2].words),
+                         ("Quorum", "Three trustees form a quorum."))
 
     def test_words_under_tracked_changes_smart_tags_and_fields_are_read_in_their_place(self):
         """Direction 213, box 3. An amended constitution saved with its changes still tracked keeps its amendments:
@@ -95,7 +131,7 @@ class WhatWasNotReadTests(TestCase):
         self.assertEqual(reading.clauses[1].words, "There must be at least four charity trustees.\n"
                                                    "They meet in Larch Hill.\nThey report by 5 March.")
         self.assertEqual(reading.clauses[2].words, "Three trustees are a quorum.")
-        self.assertEqual([fact.value for fact in reading.facts if fact.key == "board_min"], ["4"])
+        self.assertEqual([fact.read_as for fact in reading.facts if fact.key == "board_min"], ["4"])
         said = ("This file had tracked changes, and INTEVIA read it as if each one had been accepted: "
                 "words added are in, and words struck out are left out.")
         self.assertEqual(reading.could_not.count(said), 1)
@@ -182,13 +218,16 @@ class WhatWasNotReadTests(TestCase):
         """TAR-1: direction 212. Each number the clauses pass over is named, in the document's own way of numbering."""
         def said(*headings):
             return [line for line in reader.read(pdf([[OPENING[0], *(line for heading in headings for line in (
-                heading, "These are the words of the clause, for the club."))]])).could_not if "did not find" in line]
-        self.assertEqual(said("1 Name", "2 Objects", "4 Money", "8 Changes"), [
-            "The clause numbers go from 2 to 4, and INTEVIA did not find clause 3.",
-            "The clause numbers go from 4 to 8, and INTEVIA did not find clauses 5, 6 and 7."])
-        self.assertEqual(said("Article II - Objects", "Article III - Money", "Article V - Changes"), [
-            "The clause numbers start at II, and INTEVIA did not find Article I.",
-            "The clause numbers go from III to V, and INTEVIA did not find Article IV."])
+                heading, "These are the words of the clause, for the club."))]])).could_not if "clause numbers" in line]
+        self.assertEqual(said("1 Name", "2 Objects", "4 Money"),
+                         ["The clause numbers go from 2 to 4, and INTEVIA did not find clause 3."])
+        self.assertEqual(said("Article II - Objects", "Article III - Money", "Article IV - Changes"),
+                         ["The clause numbers start at II, and INTEVIA did not find Article I."])
+        # Several gaps are one line, and not a line for each (W29-37).
+        self.assertEqual(said("1 Name", "2 Objects", "4 Money", "8 Changes"),
+                         ["INTEVIA did not find 4 of the clause numbers: 3 and 5 to 7."])
+        self.assertEqual(said("Article II - Objects", "Article III - Money", "Article V - Changes"),
+                         ["INTEVIA did not find 2 of the clause numbers: I and IV."])
         self.assertEqual(said("1 Name", "2 Objects", "3 Money"), [])
 
 
@@ -216,10 +255,10 @@ class CheckYourConstitutionTests(TransactionTestCase):
         clause = models.ConstitutionClause.objects.get(reading__living_organism=self.lo, number="2")
         page = self.address("founding-constitution-clause", clause.position)
         self.client.post(page, {
-            "number": "2", "heading": clause.heading, **self.shown(page), **{f"fact-{fact.pk}": "yes" for fact in clause.facts.all()},
+            "number": "2", "heading": clause.heading, **self.shown(page), **{f"fact-{fact.pk}": "yes" if fact.found else "none" for fact in clause.facts.all()},
             "words": clause.words.replace("The quorum is four charity trustees.", "The quorum is five of the charity trustees.")})
         split = self.address("founding-constitution-divide", clause.position, "split")
-        self.client.post(split, {"at": "1", "number": "3", "heading": "Meetings", **self.shown(split)})
+        self.client.post(split, {"at": "1", "named": "1", "number-1": "3", "heading-1": "Meetings", **self.shown(split)})
         self.assertEqual(sorted(self.rows("2").values_list("key", flat=True)), ["board_min"])
         self.assertEqual(sorted(self.rows("3").values_list("key", flat=True)), ["board_max", "quorum"])
         second = self.client.get(self.address("founding-constitution-clause", clause.position + 1))

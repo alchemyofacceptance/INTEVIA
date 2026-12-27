@@ -236,11 +236,17 @@ class SettingsEffectTests(borrow(test_cq_settings_authority.CQSettingsAuthorityT
 
 class CircleWordsTests(borrow(test_education_course_visibility.VisibilityTests)):
     def test_a_course_visibility_vote_is_read_as_a_sentence(self):
-        """The tested Course visibility Topic shows the beginning of the visibility sentence and does not show the tested record prefix."""
+        """The Course visibility Topic shows the complete Circle and audience decision without its stored proposal text."""
         self.prepare(True)
-        self.propose(self.local)
+        journey, _ = self.propose(self.local)
+        found = vote_words.attached(journey["thread_uuid"])
         html = open_page(self, "CIRCLE_COURSE_VISIBILITY")
-        self.assertIn("Show the released Courses of ", html)
+        from html import escape
+        navigation = member_navigation.member_navigation(**self.general, include_offices=False)
+        circle_name = next(row["full_name"] for row in navigation["circles"] if row["circle_uuid"] == self.owner.circle_uuid)
+        decision = f"Show the released Courses of {circle_name} to all members of {organisation_name(self.local)}."
+        self.assertIn(escape(decision), html)
+        self.assertNotIn(escape(found["text"]), html)
         self.assertNotIn(DATA, html)
 
     def test_a_circle_reporting_vote_is_read_as_a_sentence(self):
@@ -346,7 +352,7 @@ class CommitteeEffectTests(TransactionTestCase):
                                             assignment=str(uuid4()))
 
     def test_the_boards_own_discussion_shows_the_name_that_the_board_keeps(self):
-        """192. With a name kept for the Board, the attached chair proposal uses it; the unattached proposal says 'Former member'."""
+        """192. The Board's Topic renders its kept name; the unattached proposal is read as 'Former member'."""
         case, proposal = self.chair()
         journey = committee_support.start(case, case.board, proposal)
         asked = support.ask_removal(case.member, key=uuid4())
@@ -358,9 +364,12 @@ class CommitteeEffectTests(TransactionTestCase):
         for found, name in ((proposal, "Former member"), (vote_words.attached(journey["thread_uuid"]), "Ellen Ash")):
             self.assertIn(f"Make {name} the Chair",
                           vote_words.sentence(found, case.founder.credential, case.lo.organism_id))
+        page = signed_in(case.founder).get(reverse("discussion_topic", args=(
+            case.lo.organism_id, case.board["circle_uuid"], journey["thread_uuid"])))
+        self.assertContains(page, "Make Ellen Ash the Chair of Nominations and Elections.")
 
     def test_a_boards_result_says_what_the_proposal_would_do_beside_the_motion(self):
-        """191. The tested Topic and qualified result show the author's motion and the tested words about a committee Chair."""
+        """191. The tested Topic and qualified result show the motion and the full named committee Chair decision."""
         case, proposal = self.chair()
         text, topic = "Put off appointing a Chair.", case.topic
         case.topic = lambda *args, **kwargs: topic(*args, **(kwargs | {"markdown": text}))
@@ -374,7 +383,7 @@ class CommitteeEffectTests(TransactionTestCase):
                 if route == "discussion_result":
                     self.assertEqual(page.context["result"]["count"]["kind"], "QUALIFIED")
                 self.assertIn(heading, [node["text"] for node in Markup(page.content.decode()).select("h2")])
-                for said in (text, "the Chair of Nominations and Elections."):
+                for said in (text, f"Make {case.member.display_name} the Chair of Nominations and Elections."):
                     self.assertContains(page, said)
 
     def test_a_report_that_cannot_be_read_says_so(self):
@@ -410,15 +419,16 @@ class ElectionCardAndEditTests(borrow(test_election_proposal.OneProposalTests)):
         return discussion_posts.read_thread(**self.scope)["posts"][0]
 
     def test_the_election_card_names_the_office_it_decides(self):
-        """The nomination page context gives the Chair decision heading and sentence, distinct from its opening post text."""
+        """The nomination page renders the Chair decision and retains the exact original opening words."""
         self.nominated()
         page = self.mine.get(self.place)
         self.assertEqual((page.context["vote"]["wording_heading"], page.context["vote"]["markdown"]),
                          ("What this election decides", "Who holds the office of Chair."))
-        self.assertNotEqual(page.context["posts"][0]["markdown"], "Who holds the office of Chair.")
+        self.assertEqual(self.opening()["markdown"], "Nominations for Chair are open. The Board's page has the button, and says who can nominate.")
+        self.assertContains(page, "Who holds the office of Chair.")
 
     def test_the_service_refuses_an_edit_of_an_elections_opening_post(self):
-        """Editing the tested election opening post is refused with the vote-words code."""
+        """The election opening author's edit request is refused in the service and on the page with its reason."""
         self.nominated()
         post = self.opening()
         topic = discussion_posts.read_thread(**self.scope)["topic"]
@@ -427,6 +437,10 @@ class ElectionCardAndEditTests(borrow(test_election_proposal.OneProposalTests)):
                 category_uuid=topic["category_uuid"], post_uuid=post["post_uuid"],
                 predecessor=post["version_uuid"], request_uuid=uuid4(), markdown="Let us postpone this election.")
         self.assertEqual(refused.exception.code, "VOTE_WORDS")
+        page = signed_in(self.proposer).get(reverse("discussion_edit_form", args=(
+            self.lo.organism_id, self.board.circle_uuid, self.scope["thread_uuid"], post["post_uuid"])))
+        self.assertEqual(page.status_code, 409)
+        self.assertContains(page, "This vote is decided by its own record, whatever its words say. So its words cannot be edited.", status_code=409)
 
 
 class ElectionListTitleTests(borrow(test_election_proposal.OneProposalTests)):

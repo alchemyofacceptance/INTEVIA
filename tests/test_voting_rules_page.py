@@ -21,7 +21,7 @@ class HowYourOrganisationVotesPageTests(SimpleTestCase):
     def test_a_rule_from_a_clause_names_the_clause_and_says_the_constitution_sets_it(self):
         """The Board's quorum from clause 15.3 shows "At least 4 people", its clause, and "Change the clause first"."""
         settings = dict(PLAIN, provisions=[cited("CQPT", {"quorum_form": "ABSOLUTE", "quorum_value": 4, "waive_minimum": False}, "15.3")])
-        first, second = page.body_lines(settings, ("ALL_BOARDS", BOARD), {"b": "/law/"})[:2]
+        first, second = page.body_lines(settings, ("ALL_BOARDS", BOARD), {"b": "/law/"}, silent={"carried"})[:2]
         self.assertEqual((first["words"], first["clause"], first["url"], first["locked"]),
                          ("At least 4 people", "15.3", "/law/", "Your constitution sets this. Change the clause first."))
         self.assertEqual((second["words"], second["source"]),
@@ -58,7 +58,7 @@ class RecordedByHandTests(SimpleTestCase):
             "quorum_form": "ABSOLUTE", "quorum_value": 4, "threshold": "FRACTION", "numerator": 2, "denominator": 3, "enabled": True})
 
     def test_two_people_cannot_be_recorded_by_hand(self):
-        """INTEVIA holds fewer than three people only as a clause of the constitution, and the form says so."""
+        """INTEVIA holds fewer than three people only as a clause of a constitution, and the form says so."""
         form = page.ByHandForm({"take_part": "ABSOLUTE", "take_part_value": "2", "carried": "MAJORITY", "base": "VOTES_CAST",
                                 "abstain": "no"})
         self.assertFalse(form.is_valid())

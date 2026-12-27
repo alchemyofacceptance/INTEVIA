@@ -20,10 +20,10 @@ from src.intevia.services.care_assistance import SettingRefused
 
 log = logging.getLogger(__name__)
 
-SILENT = "Your constitution has no rule INTEVIA can read for filling this office."
-SEVERAL = "More than one rule in your constitution names this office. The Board must settle which one applies."
+SILENT = "INTEVIA holds no rule for filling this office yet."
+SEVERAL = "More than one of your organisation's rules names this office. The Board must settle which one applies."
 VOTING_OFF = "Voting is switched off for this organisation. An election needs it switched on in the organisation's settings."
-MEMBERS = "Your constitution says the members elect this office. INTEVIA cannot yet open a members' election from this page."
+MEMBERS = "Your organisation's rule says the members elect this office. INTEVIA cannot yet open a members' election from this page."
 NOMINATION = {
     "A": "A member nominates another member. A nominee is a candidate only if they accept.",
     "B": "The Organisation Coordinator nominates. A nominee is a candidate only if they accept.",
@@ -34,8 +34,8 @@ SECOND_ASKED = "A nomination needs a second trustee to support it before it goes
 NOT_SECONDED = "A name that was not seconded did not go to the vote."
 _FRACTIONS = {(2, 3): "two thirds", (3, 4): "three quarters", (3, 5): "three fifths"}
 NO_APPOINTMENT_PAGE = "INTEVIA has no page for that yet, so this page offers no election."
-APPOINTED = "Your constitution says this vacancy is filled by appointment, by {who}. " + NO_APPOINTMENT_PAGE
-COOPTED = "Your constitution says {who} fills this vacancy by co-option. " + NO_APPOINTMENT_PAGE
+APPOINTED = "Your organisation's rule says this vacancy is filled by appointment, by {who}. " + NO_APPOINTMENT_PAGE
+COOPTED = "Your organisation's rule says {who} fills this vacancy by co-option. " + NO_APPOINTMENT_PAGE
 _BODIES = {"GOVERNANCE": "the Board", "LO_MEMBERSHIP": "the members", "office:LO_COORDINATOR": "the Organisation Coordinator"}
 
 
@@ -452,8 +452,8 @@ RESULTS = {
     "NOT_QUALIFIED_VOTE": "No candidate reached the share of votes the rule requires. " + NOBODY,
     "NO_DECISION_FEWER_THAN_THREE": "Fewer than three people could vote. " + NOBODY,
     "NO_DECISION_SLATE_CHANGED": "A candidate withdrew during voting. " + NOBODY,
-    "NO_DECISION_BOARD_BELOW_SMALLEST": "When this vote closed, the Board had fewer trustees than your constitution "
-                                        "asks for. So the vote is not counted. " + NOBODY,
+    "NO_DECISION_BOARD_BELOW_SMALLEST": "When this vote closed, the Board had fewer trustees than it needs to "
+                                        "vote. So the vote is not counted. " + NOBODY,
 }
 SECRET = "The result shows totals only. Nobody can see how you voted, and a vote cannot be changed."
 
@@ -483,8 +483,8 @@ def result_words(count, names, office):
                 "totals": [], "took_part": None}
     if kind == "NO_DECISION_BOARD_BELOW_SMALLEST":
         seated, smallest = count.get("board_seated"), count.get("board_smallest")
-        why = (f"When this vote closed, the Board had {seated} trustee{'' if seated == 1 else 's'}. Your constitution "
-               f"asks for at least {smallest}. So the vote is not counted. " + NOBODY) if smallest else RESULTS[kind]
+        why = (f"When this vote closed, the Board had {seated} trustee{'' if seated == 1 else 's'}. It needs "
+               f"at least {smallest}. So the vote is not counted. " + NOBODY) if smallest else RESULTS[kind]
         return {"valid": False, "lead": "This election is not valid.", "outcome": why, "totals": [], "took_part": None}
     return {"valid": False, "lead": "Nobody is elected.",
             "outcome": RESULTS.get(kind, NOBODY).replace("Nobody is elected. ", ""), "totals": lines, "took_part": took_part}

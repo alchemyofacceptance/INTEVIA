@@ -214,6 +214,8 @@ class ChairWhoCannotActTests(TransactionTestCase):
         said["refusal"] = self.refused(reader, self.journey)
         for name, words in said.items():
             self.assertIn(sentence, words, name)
+            # A trustee may ask the Board to end any seat, with a Chair or without (ruling AAZ2). That is no way on from here.
+            words = words.replace("Ask the Board to end this seat", "")
             for wrong in ("does the Chair's part", "or the Board Chair", "stands in as", "The Board has no Chair", "Ask "):
                 self.assertNotIn(wrong, words, name)
 

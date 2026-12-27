@@ -4,9 +4,15 @@ Applications to join follows Voting when both appear
 (C1-1014, capture QU). Keep available results. Show one
 line per failed read and no empty waiting message if either
 read failed.{% endcomment %}
-{% if discussions.recoveries or discussions.recovery_failed or discussions.waiting or discussions.applications_failure or discussions is not None and not discussions.discussions_failed %}
+{% if birthing or discussions.recoveries or discussions.recovery_failed or discussions.waiting or discussions.applications_failure or discussions is not None and not discussions.discussions_failed %}
 <section class="record-section" aria-labelledby="waiting-heading">
   <h2 id="waiting-heading" class="record-heading">Waiting for you</h2>
+  {% for row in birthing %}
+    <article class="card">
+      <p class="link-row">{% include 'core/components/button.html' with href=row.url label=row.label only %}</p>
+      <p>{{ row.waits }}</p>
+    </article>
+  {% endfor %}
   {% for offer in discussions.recoveries %}
     <article class="card">
       <p class="link-row"><a href="{{ offer.url }}">{{ offer.name }} has no Organisation Coordinator.</a></p>
@@ -42,7 +48,7 @@ read failed.{% endcomment %}
     {% endfor %}
     {% if discussions.applications_failure %}<p class="meta">{{ discussions.applications_failure }}</p>{% endif %}
   </article>
-  {% elif not discussions.recoveries and not discussions.recovery_failed %}<article class="card"><p>{{ discussions.waiting_empty }}</p></article>{% endif %}
+  {% elif not birthing and not discussions.recoveries and not discussions.recovery_failed %}<article class="card"><p>{{ discussions.waiting_empty }}</p></article>{% endif %}
 </section>
 {% endif %}
 {% if discussions is None or discussions.discussions_failed %}

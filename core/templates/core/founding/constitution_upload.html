@@ -9,7 +9,7 @@
 {% endwith %}
 <h1 class="record-heading page-title">Read your constitution</h1>
 {% if refusal %}
-{% include 'core/components/notice.html' with kind='refusal' title='INTEVIA could not read this file' message=refusal effect='Nothing was saved.' next_instruction='You can choose another file below, or type the answers yourself.' only %}
+{% include 'core/components/notice.html' with kind='refusal' title='INTEVIA could not read this file' lines=refusal_lines effect='Nothing was saved.' next_instruction='You can choose another file below, or type the answers yourself.' form_width=True only %}
 {% endif %}
 {% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
 <form method="post" enctype="multipart/form-data" class="field-stack">
@@ -17,13 +17,13 @@
   <div class="field">
     <label for="constitution-place">{{ question }}</label>
     <select id="constitution-place" name="place" required>
-      <option value=""{% if not place %} selected{% endif %}>Choose a place</option>
+      <option value=""{% if not place %} selected{% endif %}>Choose a jurisdiction</option>
       {% for code, label in places %}<option value="{{ code }}"{% if code == place %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
     <details class="field-guidance"><summary><span class="read-more">Read more</span><span class="read-less">Read less</span></summary>
-      <p class="help">INTEVIA knows the usual clauses of a constitution in each place it lists.</p>
+      <p class="help">INTEVIA knows the usual clauses of a constitution in each jurisdiction it lists.</p>
       <p class="help">{{ elsewhere_words }}</p>
-      <p class="help">To ask for your place to be added, <a href="{% url 'support_ask' %}?from=constitution">ask INTEVIA Support</a>.</p>
+      <p class="help">To ask for your jurisdiction to be added, <a href="{% url 'support_ask' %}?from=constitution">ask INTEVIA Support</a>.</p>
     </details>
   </div>
   <div class="field">

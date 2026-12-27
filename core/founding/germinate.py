@@ -11,7 +11,7 @@ from django.core import signing
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
-from core import models
+from core import board_seats, models
 from core.cache import personal_response
 from core.founding import answers, conceive, constitution_import, drafts, presets, press, progress
 from core.organism_contract import OrganismAction as Action
@@ -62,6 +62,7 @@ def _state(data, kept):
         "board": data.get("board", ""), "votes": data.get("votes", ""),
         "agreed": data.get("agreed", "") if data.get("agreed", "") in library_policy.AGREED_BY else "",
         "resolution": (data.get("resolution") or "").strip(),
+        "on_board": data.get("on_board", "") if data.get("on_board", "") in answers.ON_BOARD else "",
         "smallest": (data.get("smallest") or "").strip(), "seats": (data.get("seats") or "").strip(),
     }
     if state["constitution"] not in (YES, NOT_YET, NOT_SURE, NO):
@@ -71,7 +72,8 @@ def _state(data, kept):
         state.update(constitution=YES, title=kept.document_title, date=kept.document_date.isoformat(),
                      agreed=kept.agreed_by, resolution=kept.agreed_resolution)
         if kept.smallest_board is not None:
-            state.update(board=YES, smallest=str(kept.smallest_board), seats=str(kept.board_seats))
+            state.update(board=YES, smallest=str(kept.smallest_board), seats=str(kept.board_seats),
+                         on_board=kept.founder_on_board)
         else:
             state.update(board=NO)
     state["guidance"] = state["constitution"] in (NOT_YET, NOT_SURE) and not state["start_without"]
@@ -101,15 +103,29 @@ def _adopted_on(text):
     return None
 
 
+def _asks_on_board(organisation):
+    # Asked of every founder with a Board but one: answers kept before the question existed are never replaced, and
+    # that step is finished as it was begun.
+    kept = answers.kept(organisation)
+    return kept is None or bool(kept.founder_on_board)
+
+
 def _page(request, organisation, journey, state, errors=(), status=200, saved_without="", sources=None):
     command = signing.dumps([[conceive._scope(request), str(organisation.organism_id)], uuid4().hex], salt=_SALT)
     differs = constitution_import.size_differs(organisation, state.get("smallest", ""), state.get("seats", ""))
     return render(request, "core/founding/germinate.html", {
         "size_differs": differs, "size_seen": f'{state.get("smallest", "")}-{state.get("seats", "")}' if differs else "",
         "journey": journey, "state": state, "errors": list(errors), "command": command,
+        "ask_on_board": state["with_board"] and _asks_on_board(organisation),
+        "can_vote_at": board_seats._number(max(FLOOR, state["minimum"] or FLOOR)),
         "voting_later": VOTING_LATER, "too_small": TOO_SMALL, "saved_without": saved_without,
         "sources": sources or {}, "agreed_choices": list(library_policy.AGREED_BY.items()),
-        "declaration": library_policy.OWN_DOCUMENT,
+        "declaration": library_policy.OWN_DOCUMENT, "import_open": progress.import_open(),
+        # A kept copy is named as soon as the step opens, before any answer is given (direction 301).
+        "copy_kept": "" if state.get("ask_board") else constitution_import.kept_shut(organisation),
+        # An approved copy has filled the answers already, and nothing is said of a file.
+        "import_shut": [words for words in ("" if constitution_import.approved(organisation) else constitution_import.TYPE_IT,
+                                            constitution_import.kept_shut(organisation)) if words],
     }, status=status)
 
 
@@ -197,7 +213,8 @@ def governance_in_force(request, organisation, key, preset):
 
 
 def board_in_place(request, organisation, key, seats):
-    # The order main's operator command uses: the arrangement, the dormant Board, the founder's own seat.
+    # The order main's operator command uses: the arrangement, the dormant Board, and the founder's own seat where
+    # the founder said that they are on the Board. Nobody else is seated here (direction 313).
     # Each step is read from the record first, so a press that stopped part-way is finished, not repeated.
     service = boards.OrganismGovernanceService(
         authority=S015Authority(provider=ProductionApplicationAuthorityProvider()), clock=database_now)
@@ -224,6 +241,8 @@ def board_in_place(request, organisation, key, seats):
         service.create_governance_circle(boards.CreateGovernanceCircleCommand(
             **ours, **keys("BOARD"), effective_at=database_now()))
         circle = models.Circle.objects.get(parent_organism=organisation, kind="GOVERNANCE")
+    if not progress.founders_seat_owed(answers.kept(organisation)):
+        return
     seated = models.CircleParticipation.objects.filter(
         circle=circle, seat_id=FOUNDER_SEAT, seat_rule_uuid=rule.rule_uuid,
         membership__identity=request.intevia_identity)
@@ -294,6 +313,8 @@ def _germinate_with_board(request, organisation, journey, state, key):
         return _refused(request, organisation, journey, state, "No usable date.", answers.DATE)
     if not _agreed(organisation, state):
         return _refused(request, organisation, journey, state, "Who agreed it unanswered.", answers.AGREED)
+    if not state["on_board"] and _asks_on_board(organisation):
+        return _refused(request, organisation, journey, state, "Whether the founder is on the Board unanswered.", UNANSWERED)
     if (answers.kept(organisation) is None and constitution_import.size_differs(organisation, smallest, seats)
             and request.POST.get("size_seen") != f"{smallest}-{seats}"):
         # The founder is shown the difference once, with both numbers, and presses again to go on with it.
@@ -304,7 +325,7 @@ def _germinate_with_board(request, organisation, journey, state, key):
     try:
         answers.keep(request.intevia_identity, organisation, title=state["title"], adopted_on=adopted_on,
                      smallest_board=smallest, board_seats=seats, agreed_by=state["agreed"],
-                     agreed_resolution=state["resolution"])
+                     agreed_resolution=state["resolution"], founder_on_board=state["on_board"])
     except answers.AnswersRefused as exc:
         if str(exc) == answers.ALREADY:
             return _mismatch(request, organisation, journey)

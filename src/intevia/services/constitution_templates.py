@@ -5,7 +5,7 @@ from core.models import ConstitutionTemplate
 ELSEWHERE = "ELSEWHERE"
 ELSEWHERE_LABEL = "Somewhere else"
 QUESTION = "Where is your charity registered?"
-ELSEWHERE_WORDS = ("INTEVIA does not yet know the usual constitution of that place. "
+ELSEWHERE_WORDS = ("INTEVIA does not yet know the usual constitution of that jurisdiction. "
                    "It will still read your file by its numbers and headings, and you check every clause.")
 
 

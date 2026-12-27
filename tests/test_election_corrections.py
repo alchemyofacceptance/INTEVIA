@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime, timezone
+from html import unescape
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
@@ -22,16 +23,16 @@ WHEN = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 
 class ElectionCorrectionTests(SimpleTestCase):
     def test_a_vacancy_the_bylaw_fills_by_appointment_says_so_and_offers_no_election(self):
-        """Where the recorded instruction appoints, the office page names who appoints and never calls the constitution silent."""
+        """Where the recorded instruction appoints, the office page names who appoints and does not say that INTEVIA holds no rule."""
         record = {"effective_at": WHEN, "instruction": {"route": "APPOINTMENT", "authority": "office:CHAIR"}}
         readers = pages.election_pages
         with patch.object(readers, "office_rules", return_value=[]), patch.object(readers, "vacancy_rules", return_value=[]), \
                 patch.object(readers, "open_call", return_value=None), patch.object(readers, "open_vacancy", return_value=record):
             vacancy = pages.office_vacancy(object(), ORG, OFFICE, {"code": "SECRETARY", "label": "Secretary"}, BOARD, True)
         self.assertEqual(vacancy["state"], "appointment")
-        page = render_to_string("core/components/office_vacancy.html", {"vacancy": vacancy})
-        self.assertIn("Your constitution says this vacancy is filled by appointment, by the Chair.", page)
-        self.assertNotIn("no rule INTEVIA can read", page)
+        page = unescape(render_to_string("core/components/office_vacancy.html", {"vacancy": vacancy}))
+        self.assertIn("Your organisation's rule says this vacancy is filled by appointment, by the Chair.", page)
+        self.assertNotIn(pages.SILENT, page)
         self.assertNotIn("Call an election", page)
 
     def test_the_ballot_states_the_majority_and_the_quorum_its_vote_was_opened_with(self):

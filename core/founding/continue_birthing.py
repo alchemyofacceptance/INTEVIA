@@ -130,8 +130,7 @@ def _open(request, org, organisation):
             # Say nothing false: without the read, the page does not claim the document is recorded or missing.
             log.error("Continue birthing could not read the governing document. %s", type(exc).__name__)
     # The constitution's copy: still to check and approve after Germinate, or approved and not recorded at Birth.
-    copy_waiting = journey["next"] in (progress.BIRTH, progress.BORN) and constitution_import.open_reading(
-        organisation) is not None
+    copy_waiting = journey["next"] in (progress.BIRTH, progress.BORN) and constitution_import.waits(organisation)
     copy_owed = False
     if journey["next"] == progress.BORN and not copy_waiting:
         try:
@@ -146,6 +145,7 @@ def _open(request, org, organisation):
     return render(request, "core/founding/continue.html", {
         **shown,
         "copy_waiting": copy_waiting and constitution_import.WAITING, "copy_owed": copy_owed,
+        "copy_kept": "" if copy_owed else constitution_import.kept_shut(organisation),
         "ask_agreed": document_owed and answers.unanswered(organisation),
         "agreed_choices": list(library_policy.AGREED_BY.items()), "declaration": library_policy.OWN_DOCUMENT,
         "copy_not_recorded": constitution_words.NOT_RECORDED, "copy_button": constitution_words.BUTTON,

@@ -12,6 +12,7 @@
 <article class="card"{% if post.post_uuid %} id="post-{{ post.post_uuid }}"{% endif %}><h2>Opening post</h2>
   {% include "core/components/discussion_post.html" %}
   {% if division.parent and not divided_parent %}<p class="link-row"><a href="{% url 'discussion_topic' board_org board_circle division.parent %}">Read the original joint Suggestion</a></p>{% endif %}
+  {% if asked_by %}<p class="meta">Asked by {{ asked_by }} as Organisation Coordinator. They had no seat on the Board when they asked.</p>{% endif %}
   {% if office %}<p class="discussion-office">Office: <a href="{% url 'office_page' board_org office.office_definition_uuid %}">{{ office.label }}</a></p>{% endif %}
 </article>
 {% endwith %}

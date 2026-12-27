@@ -8,30 +8,34 @@
 {% endwith %}
 <h1 class="record-heading page-title">Check your constitution</h1>
 <p class="meta">{% if copy.title %}{{ copy.title }} · {% endif %}read from {{ copy.file.name }}{% if copy.pages %}, {{ copy.pages }} page{{ copy.pages|pluralize }}{% endif %} · {{ place }}</p>
-{% if rows %}<p>INTEVIA found {{ rows|length }} clause{{ rows|length|pluralize }}. Open each one and check it against your own document.</p>
+{% if groups %}<aside class="notice info" role="status"><h2>What to do now</h2>
+  <p>{{ start }}</p>
+  {% for step in steps %}<p><strong>{{ forloop.counter }}.</strong> {{ step }}</p>{% endfor %}
+</aside>
 {% else %}<p>INTEVIA found no numbered clauses in this file.</p>{% endif %}
 {% if copy.could_not or elsewhere %}
-<aside class="notice" role="status">
+<details class="field-guidance"{% if not groups %} open{% endif %}><summary>What INTEVIA left out, and what it could not find</summary>
   {% for line in copy.could_not %}<p>{{ line }}</p>{% endfor %}
   {% if elsewhere %}<p>{{ elsewhere_words }}</p>
-  <p>To ask for your place to be added, <a href="{% url 'support_ask' %}?from=constitution">ask INTEVIA Support</a>.</p>{% endif %}
-</aside>
+  <p>To ask for your jurisdiction to be added, <a href="{% url 'support_ask' %}?from=constitution">ask INTEVIA Support</a>.</p>{% endif %}
+</details>
 {% endif %}
 <section class="record-section" aria-labelledby="clauses">
   <h2 id="clauses" class="record-heading">Clauses</h2>
-  <p class="meta">Checked {{ checked }} of {{ rows|length }}</p>
-  <ul class="circle-list">
-    {% for row in rows %}<li><a href="{% url 'founding-constitution-clause' journey.organism_uuid row.clause.position %}">
-      <span><strong>{{ row.clause.number }} {{ row.clause.heading }}</strong><small>{{ row.first_words }}</small>
-      <small>{% if row.clause.added_by_person %}Added by you · {% endif %}{% if row.clause.page %}Page {{ row.clause.page }} · {% endif %}{% if row.state == check %}<span class="tag neutral">{{ row.state }}</span>{% else %}{{ row.state }}{% endif %}{% if row.clause.checked %} · Checked{% endif %}{% for doubt in row.clause.unsure %} · INTEVIA is not sure: {{ doubt }}{% endfor %}</small></span><span aria-hidden="true">›</span>
-    </a></li>{% endfor %}
-  </ul>
+  <p class="meta">Checked {{ checked }} of {{ rows_count }}</p>
+  {% for group in groups %}
+  <details class="card inherited-laws forum-group"{% if group.open %} open{% endif %}>
+    <summary aria-label="{{ group.label }}, {{ group.rows|length }}"><h3><span>{{ group.label }} <small>({{ group.rows|length }})</small></span></h3></summary>
+    <p class="help">{{ group.about }}</p>
+    <ul class="circle-list">
+      {% for row in group.rows %}<li><a href="{% url 'founding-constitution-clause' journey.organism_uuid row.clause.position %}">
+        <span><strong>{{ row.clause.number }}{% if row.clause.heading %} {{ row.clause.heading }}{% endif %}</strong><small>{{ row.first_words }}</small>
+        {% if row.about %}<small>{{ row.about }}</small>{% endif %}</span><span aria-hidden="true">›</span>
+      </a></li>{% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
   <div class="discussion-actions"><a class="button secondary" href="{% url 'founding-constitution-add' journey.organism_uuid %}">Add a clause INTEVIA missed</a></div>
-</section>
-<section class="record-section" aria-labelledby="states">
-  <h2 id="states" class="record-heading">What the labels mean</h2>
-  <p><span class="tag neutral">{{ check }}</span> INTEVIA found something here that can fill a form. You confirm it.</p>
-  <p>{{ reading }}. INTEVIA stores these words for your members to read. It does not act on them.</p>
 </section>
 <div class="discussion-actions"><a class="button primary" href="{% url 'founding-constitution-approve' journey.organism_uuid %}">Go to approval</a><a class="button secondary" href="{{ journey.back_url }}">{{ journey.back_label }}</a></div>
 {% if not journey.late %}<form method="post" class="discussion-actions">{% csrf_token %}

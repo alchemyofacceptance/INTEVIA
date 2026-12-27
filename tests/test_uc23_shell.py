@@ -270,6 +270,7 @@ def projected_forms(*, office_id=None):
          mock.patch.object(discussion_forms, "atomic", nullcontext), \
          mock.patch.object(discussion_forms, "_occupied", return_value=True), \
          mock.patch("core.board_seats.outcome", return_value=None), \
+         mock.patch("core.board_seats.asked_without_a_seat", return_value=None), \
          mock.patch("core.board_confirmation.panel", return_value=None), \
          mock.patch("core.vote_words.attached", return_value=None), \
          mock.patch("django.contrib.auth.middleware.get_user", return_value=user), \
@@ -1177,6 +1178,7 @@ class TopicClarityFocusTests(SimpleTestCase):
              mock.patch.object(discussion_vote.cq, "board_topic_vote", return_value=facts), \
              mock.patch("core.board_confirmation.panel", return_value=None), \
              mock.patch("core.vote_words.attached", return_value=None), \
+             mock.patch("core.board_seats.asked_without_a_seat", return_value=None), \
              mock.patch("core.board_seats.outcome", return_value=None):  # No vote on a Board seat, as for any Topic.
             response = discussion_pages._page(request, *self.ids)
         return Markup(response.content.decode())

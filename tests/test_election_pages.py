@@ -34,10 +34,10 @@ class VacantOfficeTests(SimpleTestCase):
         self.assertEqual(offered["url"], reverse("election_call", args=(ORG, OFFICE)))
         self.assertIsNone(self.vacancy(can_start=False)["url"], "A reader who cannot start a Board Topic must not be offered the call.")
         page = render_to_string("core/components/office_vacancy.html", {"vacancy": offered})
-        self.assertIn("Your constitution says the Board elects this office.", page)
+        self.assertIn("Your organisation's rule says the Board elects this office.", page)
         self.assertIn(">Call an election</a>", page)
 
-    def test_a_silent_constitution_is_told_to_add_its_rule_and_is_offered_none(self):
+    def test_an_office_with_no_rule_is_told_to_add_one_and_is_offered_none(self):
         """With no readable rule the page says so, links to where the rule is added and offers no election."""
         silent = self.vacancy(rules=())
         self.assertEqual((silent["state"], silent["message"]), ("silent", pages.SILENT))

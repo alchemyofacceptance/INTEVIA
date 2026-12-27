@@ -13,8 +13,11 @@ TITLE = "Give the title of your governing document."
 DATE = "Give its date."
 WHOLE = "Enter a whole number."
 AGREED = "Say who agreed it. If nobody knows, choose “We do not know”."
+ON_WHICH = "Say whether you are on the Board: yes, no or not yet."
 RESOLUTION = "Name the resolution in 300 characters or fewer."
 ALREADY = "Different answers are already kept for this organisation. Nothing has changed."
+# "Are you yourself on that Board?" (direction 313). "Not yet" seats nobody, as "no" does, and is another fact.
+ON_BOARD = ("yes", "no", "not_yet")
 NOT_FOUNDER = "Only the founder can save these answers. Nothing has changed."
 NOT_GERMINATING = "These answers can be saved only at step 2, Germinate. Nothing has changed."
 
@@ -74,7 +77,7 @@ def _germinating(organisation):
 
 
 def keep(person, organisation, *, title, adopted_on, smallest_board=None, board_seats=None, agreed_by="",
-         agreed_resolution=""):
+         agreed_resolution="", founder_on_board=""):
     if organisation.founder_identity_id != person.pk:
         _refuse(NOT_FOUNDER)
     if agreed_by and agreed_by not in library_policy.AGREED_BY:
@@ -90,11 +93,14 @@ def keep(person, organisation, *, title, adopted_on, smallest_board=None, board_
         _whole(smallest_board)
         if _whole(board_seats) < smallest_board:
             _refuse(f"Seats must be at least {smallest_board}.")
+    if founder_on_board and (founder_on_board not in ON_BOARD or board_seats is None):
+        _refuse(ON_WHICH)
     agreed_resolution = (agreed_resolution or "").strip()
     if len(agreed_resolution) > 300:
         _refuse(RESOLUTION)
     wanted = dict(document_title=title, document_date=adopted_on, smallest_board=smallest_board,
-                  board_seats=board_seats, agreed_by=agreed_by, agreed_resolution=agreed_resolution)
+                  board_seats=board_seats, agreed_by=agreed_by, agreed_resolution=agreed_resolution,
+                  founder_on_board=founder_on_board)
     try:
         with transaction.atomic():
             # The founder and the phase are read again under the organisation's own lock.

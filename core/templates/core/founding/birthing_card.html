@@ -19,6 +19,11 @@
       <span class="founding-tick" aria-hidden="true">·</span> <strong>Check and approve your constitution</strong> <span class="meta">Not yet</span>
       {% include 'core/components/notice.html' with message=card.constitution_waiting next_url=card.constitution_check_url next_label='Check and approve it' only %}
     </li>
+    {% elif card.constitution_kept and not card.constitution_owed %}
+    <li>
+      <span class="founding-tick" aria-hidden="true">·</span> <strong>Check and approve your constitution</strong> <span class="meta">Later</span>
+      {% include 'core/components/notice.html' with message=card.constitution_kept only %}
+    </li>
     {% elif card.constitution_owed %}
     <li>
       <span class="founding-tick" aria-hidden="true">·</span> <strong>{{ card.constitution_button }}</strong> <span class="meta">Not yet</span>

@@ -10,6 +10,8 @@ import re
 from hashlib import sha256
 from math import gcd
 
+from django.db import connection
+
 from core import models, one_press
 from core.founding import answers, constitution_import, constitution_words
 from src.intevia.services import constitution_reader as reader, library_laws
@@ -180,10 +182,14 @@ def words(values, who="people", size=None):
             "base": BASE_WORDS[values["threshold_base"]], "abstain": "Yes" if values["abstention"] else "No"}
 
 
+def _heading_of(fact):
+    return fact.clause.heading or getattr(fact.clause, "section", "")
+
+
 def _disagree(fact):
     # The heading speaks of one body, and the sentence of the other alone (finding 81). Or both bodies are named, and
     # nothing says which of them the rule is for (finding 110).
-    heading, sentence = fact.clause.heading, f"{fact.quote} {fact.found} {fact.entered}"
+    heading, sentence = _heading_of(fact), f"{fact.quote} {fact.found} {fact.entered}"
     of_board, of_members = bool(_OF_BOARD.search(sentence)), bool(_MEMBERS.search(sentence) or _OF_MEMBERS.search(sentence))
     if of_board and of_members:
         return True
@@ -193,9 +199,50 @@ def _disagree(fact):
         _MEMBERS.search(heading) or _OF_MEMBERS.search(heading)) and not _OF_BOARD.search(heading)
 
 
-def _body(fact):
-    """Whose rule the reader takes a fact to be, and whether it is sure. Unsure is the Board's until the founder says."""
-    heading = fact.clause.heading
+def _named_bodies(words):
+    return {body for body, named in (("BOARD", _OF_BOARD.search(words)),
+                                     ("MEMBERS", _MEMBERS.search(words) or _OF_MEMBERS.search(words))) if named}
+
+
+def _opposite_heading(fact, heading=None):
+    """Name the heading only when it and the displayed sentence each identify one different body."""
+    def alone(words):
+        bodies = _named_bodies(words)
+        return next(iter(bodies)) if len(bodies) == 1 else ""
+
+    heading = alone(fact.clause.heading if heading is None else heading)
+    if not heading:
+        return ""
+    sentence = (fact.found if getattr(fact, "confirmed", True) else fact.entered).strip()
+    if getattr(fact, "key", "") == "majority":
+        sentence = _whole(fact, sentence)
+    body = alone(sentence)
+    return heading if body and body != heading else ""
+
+
+def _body(fact, opposite=None):
+    """Return a provisional body and certainty. Only the founder can settle a disagreement."""
+    if opposite is None:
+        opposite = _opposite_heading(fact)
+    # An inherited heading can conflict too. The generic question is used for it, as it is not this clause's own heading.
+    opposite = opposite or _opposite_heading(fact, _heading_of(fact))
+    if opposite:
+        return ("MEMBERS" if opposite == "BOARD" else "BOARD"), False
+    if getattr(fact, "label", "") in reader.WHOSE:
+        # The reader said whose it is from the sentence itself (direction 222). An older reading is taken as it was.
+        body = reader.WHOSE[fact.label]
+        # A correction naming another body, or both, cannot inherit certainty from the rejected reading's label.
+        if not getattr(fact, "confirmed", True):
+            entered = _named_bodies(fact.entered)
+            if len(entered) > 1:
+                return body or "BOARD", False
+            if body and entered and body not in entered:
+                return next(iter(entered)), False
+        # Where the heading speaks of the other body alone, the founder is still asked (finding 81).
+        board, members = (bool(names.search(_heading_of(fact))) for names in (_OF_BOARD, _OF_MEMBERS))
+        members = members or bool(_MEMBERS.search(_heading_of(fact)))
+        return body or "BOARD", bool(body) and not (members and not board if body == "BOARD" else board and not members)
+    heading = _heading_of(fact)
     told = f"{heading} {fact.quote} {fact.found} {fact.entered}"
     board = re.search(r"trustees|directors|board|committee", heading, re.IGNORECASE)
     if _MEMBERS.search(told) and not board:
@@ -206,7 +253,7 @@ def _body(fact):
 # A quorum is read whole or not at all (commissions 176, 186 and 189). The reader used to look for a number and leave
 # the other words aside, and each word left aside changed a rule: "more than two", "one in three", "two (3)". Every
 # word now has a place in the few sentences below. A sentence with any other word is a gap, and the founder is asked.
-_WORDS = "|".join(sorted(reader._NUMBER_WORDS, key=len, reverse=True))
+_WORDS = reader.WORD_NUMBER  # "twenty-five" whole, as the reader reads it (direction 237).
 _ONE_REF = (r"(?:sub-?)?(?:clause|article|paragraph|para|section|rule|regulation|by-?law|schedule|part|appendix)s? "
             rf"(?:\d+(?:\.\d+)*|{_WORDS})(?: ?\(\w{{1,4}}\))*(?: above| below)?")
 _REFS = _ONE_REF + rf"(?: (?:and|or) (?:{_ONE_REF}|\d+(?:\.\d+)*(?: ?\(\w{{1,4}}\))*))*"
@@ -323,10 +370,10 @@ _MATTER = (rf"(?:(?:at|for) {_MEET} )?(?:(?:a|an|any|each|every|all|the) )?(?:is
 _LEAD = (rf"(?:{_MATTER} (?:(?:shall|may|must|will) )?(?:(?:be|is|are) )?(?:(?:decided|made|taken|passed|determined|carried|agreed)"
          rf"(?: in writing| at {_MEET})? by|needs?|requires?|is|are) )?")
 _OF = (rf"(?: of (?:all (?:of )?)?(?:the )?(?:total )?(?:number of )?(?:votes(?: cast(?: by the {_BODY})?(?: at {_MEET})?)?|those"
-       rf"|(?:the )?{_BODY})(?: present and voting| present| voting| who vote| entitled to vote| (?:then )?in office)?)?")
+       rf"|(?:the )?{_BODY})(?: present and voting| present| voting| who vote| (?:entitled|eligible) to vote| (?:then )?in office)?)?")
 _CARRIED = re.compile(
     rf"(?:\(\w{{1,4}}\) |\d+(?:\.\d+)+\.? |\d+\. )?(?:(?:subject to|under|in accordance with) {_REFS} )?{_LEAD}{_FLOOR}?(?:a |the )?"
-    r"(?:(?P<most>simple majority|majority|more than half|50 ?% ?(?:\+|plus) ?(?:1|one)|half plus one)"
+    r"(?:(?P<most>simple majority|majority vote|majority|more than half|50 ?% ?(?:\+|plus) ?(?:1|one)|half plus one)"
     r"|(?P<share>two[- ]thirds|three[- ]quarters|three[- ]fifths|75 ?%|60 ?%)(?: majority)?)"
     rf"{_OF}(?: at {_MEET})?(?: in writing(?: or (?:in )?electronic form)?| by e-?mail)?", re.IGNORECASE)
 _SHARE_OF = {"two": (2, 3), "three quarters": (3, 4), "75": (3, 4), "three fifths": (3, 5), "60": (3, 5)}
@@ -335,6 +382,10 @@ _SHARE_OF = {"two": (2, 3), "three quarters": (3, 4), "75": (3, 4), "three fifth
 def _plain(value):
     """A sentence without its commas, its last stop and its line breaks, and with "per cent" as a sign."""
     said = re.sub(r"\s*\bper\s?cent\b", "%", value, flags=re.IGNORECASE)
+    # A number, or a share, left in a template's square brackets is that number: "[two] trustees" (direction 222).
+    said = re.sub(rf"\[(\d{{1,3}}|{_WORDS}|one[- ]third|(?:one[- ])?half|two[- ]thirds|three[- ]quarters)\](?=\W|$)", r"\1", said, flags=re.IGNORECASE)
+    # "3) The quorum is": the part's own number is no part of the rule, however the document writes it.
+    said = re.sub(r"^\s*(?:•\s*|(?:\d{1,3}|[a-z]|[ivx]{2,4})\)\s*)", "", said)
     return " ".join(re.sub(r"[.\s]+$", "", re.sub(r"\s*[,;]\s*", " ", said)).split())
 
 
@@ -412,16 +463,20 @@ def read(said, chosen=None, board=True):
             value = _whole(fact, value)
             base, unread_base = _base(value)
         fact_id = getattr(fact, "pk", None)
-        body, sure = _body(fact)
+        opposite = _opposite_heading(fact)
+        body, sure = _body(fact, opposite)
         entry = {"clause": fact.clause.number, "said": value, "body": owner or body, "line": line,
                  "fact": fact_id, "unsure": not sure, "label": dict(LABELS)[line],
-                 "where": "OUTSIDE" if _OUTSIDE.search(f"{fact.clause.heading} {fact.quote} {value}") else "MEETING"}
+                 "where": "OUTSIDE" if _OUTSIDE.search(f"{_heading_of(fact)} {fact.quote} {value}") else "MEETING"}
+        if not sure:
+            entry["opposite_heading"] = opposite
         if not board and entry["body"] == "BOARD":
             if sure:
                 no_board.append(entry)
                 continue
             entry["body"] = "MEMBERS"
-        special = fact.key == "majority" and _SPECIAL.search(f"{fact.clause.heading} {fact.quote}")
+        special = fact.key == "majority" and (getattr(fact, "label", "") in reader.ONE_MATTER.values()
+                                              or _SPECIAL.search(f"{fact.clause.heading} {fact.quote}"))
         setting, why = (None, GAP_KIND) if special else (
             _quorum(value, rounding.get(fact_id)) if fact.key == "quorum" else _majority(_sentence(fact, value)))
         if why in (ASK_ROUNDING, ASK_ROUNDING_HALF, ASK_ROUNDING_PERCENT):
@@ -439,6 +494,8 @@ def read(said, chosen=None, board=True):
             continue
         share = setting.pop("share", None)
         entry.update(setting="CQPT" if fact.key == "quorum" else "CQT", third=bool(setting.pop("third", False)), value=setting)
+        if fact.key == "majority":
+            entry["counted_from"] = base
         if share:
             # Kept on the number's own entry for its words, and as its own entry for main's second provision.
             entry["share"] = share
@@ -457,6 +514,10 @@ def read(said, chosen=None, board=True):
         held = [entry for entry in entries if entry["where"] == "MEETING"]
         if held:
             meeting[key] = held
+        # A majority and its base are one answer. The base is derived from the selected
+        # majority below, never borrowed separately from a different clause or kind of vote.
+        if key[1] == "base":
+            continue
         # The meeting's numbers are borrowed only where INTEVIA can hold every meeting rule the body has for this line.
         borrowed = held if all(entry.get("value") is not None for entry in held) else []
         followed = outside or [dict(entry, from_meeting=True) for entry in borrowed]
@@ -471,7 +532,7 @@ def read(said, chosen=None, board=True):
         followed = [entry for entry in followed if entry not in small]
         usable = [entry for entry in followed if entry.get("value") is not None]
         gaps += [entry for entry in followed if entry.get("value") is None]
-        if len({str(sorted(entry["value"].items(), key=str)) for entry in usable}) > 1:
+        if len({(str(sorted(entry["value"].items(), key=str)), entry.get("counted_from")) for entry in usable}) > 1:
             gaps += [dict(entry, why=GAP_SEVERAL) for entry in usable]
         elif usable and len(usable) == len(followed):
             found[key] = usable[0]
@@ -479,6 +540,10 @@ def read(said, chosen=None, board=True):
             # One rule INTEVIA can hold beside one it cannot, for the same body: neither is taken silently.
             gaps += [dict(entry, why=GAP_SEVERAL) for entry in usable]
     for body in BODIES:
+        majority = found.get((body, "carried"))
+        if majority and majority.get("counted_from"):
+            found[(body, "base")] = dict(majority, line="base", label=dict(LABELS)["base"], setting="BASE",
+                                         value={"threshold_base": majority["counted_from"]})
         # The share is never followed without the number of the same clause, and the number never without its share.
         number, share = found.get((body, "take_part")), found.get((body, "share"))
         if share is not None and (number is None or number.get("fact") != share.get("fact") or not number.get("share")):
@@ -545,6 +610,57 @@ def meeting_lines(reading, body="BOARD"):
             made.append({"label": label, "words": said, "said": entry["said"], "clause": entry["clause"],
                          "why": entry.get("why", "")})
     return made
+
+
+# What INTEVIA may say of a constitution (direction 301). It never says that one is silent unless it read an approved copy.
+READ, UNREAD, NO_CONSTITUTION = "READ", "UNREAD", "NO_CONSTITUTION"
+NOT_READ = "INTEVIA has not read your constitution, so it follows no rule from it."
+NOT_APPROVED = "INTEVIA's copy of your constitution is not approved yet, so INTEVIA follows no rule from it."
+THEY_ARE_USUAL = "These are INTEVIA's usual rules."
+SOME_ARE_OWN = "These are the rules INTEVIA holds now. Not all of them are its usual rules."
+BY_HAND_FIRST = "If your constitution says something else, enter its rules by hand first, before you switch voting on."
+COORDINATOR_FIRST = ("If your constitution says something else, the Organisation Coordinator enters its rules by hand first, "
+                     "before voting is switched on.")
+BY_VOTE_NOW = "Votes are counted by these rules. If your constitution says something else, the rule is changed by a vote."
+
+
+def constitution(organisation):
+    """Whether this organisation has a constitution, and whether INTEVIA read an approved copy of it.
+
+    It has one where the founder said so at Birthing, or where an Article of its own is in force. Where neither is
+    so, no page speaks of its constitution."""
+    if organisation is None:
+        return NO_CONSTITUTION
+    if constitution_import.approved(organisation) is not None:
+        return READ
+    if answers.kept(organisation) is not None:
+        return UNREAD
+    with connection.cursor() as cursor:
+        cursor.execute("""SELECT EXISTS (SELECT 1 FROM public.l_laws_at(%s, public.intevia_clock_statement(),
+            public.intevia_clock_statement()) l WHERE NOT l.inherited AND l.class_name='ARTICLE')""", [organisation.organism_id])
+        return UNREAD if cursor.fetchone()[0] else NO_CONSTITUTION
+
+
+def as_usual(settings):
+    """Whether every rule in these settings is INTEVIA's usual one, with no clause laid over it."""
+    return not settings.get("provisions") and all(settings.get(key, usual) == usual for key, usual in USUAL_VALUES.items())
+
+
+def unread_lines(organisation, settings, may_enter=True):
+    """What a page says where the organisation has a constitution and no copy of it is approved. Empty anywhere else."""
+    if constitution(organisation) != UNREAD:
+        return []
+    first = NOT_APPROVED if constitution_import.open_reading(organisation) is not None else NOT_READ
+    return [first, THEY_ARE_USUAL if as_usual(settings) else SOME_ARE_OWN,
+            BY_VOTE_NOW if settings.get("enabled") else BY_HAND_FIRST if may_enter else COORDINATOR_FIRST]
+
+
+def silent(organisation):
+    """The lines, by body, of which a person said that the approved copy gives no clause. Of no other line may a page say so."""
+    if constitution(organisation) != READ:
+        return set()
+    lines = {key for key, row in checked(organisation).items() if row.clause_id is None}
+    return lines | {(body, "base") for body, line in lines if line == "carried"}
 
 
 def answered(organisation):
@@ -976,7 +1092,7 @@ def suggested(organisation):
     found nothing, ``clauses`` is empty and the suggestion is its usual rule, so a rule the reader missed is seen.
     """
     # Use the same owners as the voting page. Unplaced facts still need a card on which to ask.
-    kept, choices, board, _ = owners(organisation)
+    kept, choices, board, nobodys = owners(organisation)
     clause_of = {fact.pk: fact.clause for fact in kept}
     reading, made = read(kept, choices, board), {}
     for body, line in REQUIRED:
@@ -985,6 +1101,9 @@ def suggested(organisation):
                    if found_body == body and found_line in lines]
         entries += [entry for entry in reading["gaps"] + reading["unsure"] if entry["body"] == body and entry["line"] in lines]
         entries += [entry for key in lines for entry in reading["meeting"].get((body, key), [])]
+        # A clause with no owner yet is a possibility for either body. An otherwise empty card must ask about
+        # it too, even if neither the sentence nor the heading names a body (finding 314).
+        entries = entries or [entry for entry in reading["unsure"] if entry["fact"] in nobodys and entry["line"] in lines]
         clauses = list({clause.pk: clause for clause in (clause_of.get(entry.get("fact")) for entry in entries)
                         if clause is not None}.values())
         if not clauses:
@@ -1047,6 +1166,16 @@ def shown_before_on(organisation, board_uuid, settings):
         shown.append({"body": BODIES[body], "lines": [
             f"{label}: {part_words(part, rule, who)}." for part, label in LABELS if part != "base"]})
     return shown, sha256(repr((shown, left)).encode()).hexdigest()[:24]
+
+
+def asked_of(organisation, board_uuid, settings, seated):
+    """What the Board, at its present size, is asked once voting is on: main's own sentence, or "" for a Board too small to vote.
+
+    It is no part of the mark above. A trustee seated meanwhile changes this sentence and no rule, so the press stands."""
+    if seated < 3 or to_check(organisation):
+        return ""
+    rule = main_counts_by(as_switched_on(organisation, board_uuid, settings), "BOARD", board_uuid)
+    return example("take_part", _own("take_part", rule), seated)
 
 
 def say(organisation, person, body, line, rule, clause=None):

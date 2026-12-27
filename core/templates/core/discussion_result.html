@@ -45,7 +45,7 @@
 </article>{% endif %}
 {% if result.adoption_notice %}{% include "core/components/notice.html" with kind="info" message=result.adoption_notice only %}{% endif %}
 {% if result.publication_notice %}{% include "core/components/notice.html" with kind="info" message=result.publication_notice only %}{% endif %}
-{% if no_action and not settlement %}{% include "core/components/notice.html" with kind="info" message=no_action only %}{% endif %}
+{% if seat_late %}{% include "core/components/notice.html" with kind="info" message=seat_late only %}{% elif no_action and not settlement %}{% include "core/components/notice.html" with kind="info" message=no_action only %}{% endif %}
 {% if suggest_url %}<div class="discussion-actions">{% include "core/components/button.html" with href=suggest_url label="Suggest a Policy revision" only %}</div>{% endif %}
 {% if topic_url and settlement.applied != False or topic_url and settlement.law_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=topic_url variant="secondary" label="Back to Topic" only %}</p>{% endif %}
 {% if office_return %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=office_return.url variant="secondary" label=office_return.label only %}</p>{% endif %}

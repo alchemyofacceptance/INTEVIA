@@ -6,7 +6,7 @@ import logging
 import re
 from contextlib import contextmanager
 from datetime import date, timedelta
-from uuid import uuid4, uuid5
+from uuid import UUID, uuid4, uuid5
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -20,7 +20,7 @@ from django.views.decorators.http import require_http_methods
 from core import models
 from core.cache import personal_response
 from core.founding import answers, progress
-from src.intevia.services import member_navigation as navigation
+from src.intevia.services import discussion, member_navigation as navigation
 from src.intevia.services import organism_governance_service as boards
 from src.intevia.services.clock import database_now
 from src.intevia.services.organism_application_authority import ProductionApplicationAuthorityProvider
@@ -35,6 +35,11 @@ MEANS = ("A trustee shares responsibility for this organisation and votes on the
          "records that.")
 NOT_DONE = "INTEVIA could not record this. Nothing was changed. Open the Board again and check its seats."
 NOT_YOURS = "This offer is no longer open. Nothing was changed."
+OFFER_OVER = ("The term this offer names is over. Nobody was seated. Withdraw the offer below, then ask the Board again with a "
+              "day still to come.")
+OFFER_OVER_YOURS = ("The term this offer names is over, so it can no longer make you a trustee. Ask the Organisation Coordinator "
+                    "about the seat.")
+DAY_TO_COME = "A new trustee's term ends after today. No seat was offered."
 STANDS_NO_MORE = ("This offer was made before the Board could vote, so it can no longer make you a trustee. Ask the "
                   "Organisation Coordinator about the seat.")
 
@@ -54,12 +59,14 @@ def headline(seated, seats, need=FLOOR):
 VOTING_ALL = "This switches voting on for the whole organisation."
 RULES_RECORDED = "How your organisation votes is recorded from your constitution."
 RULES_REFUSED = "Voting is not switched on. INTEVIA could not record these rules from your constitution:"
-RULES_UNREAD = ("Voting is not switched on. INTEVIA could not read your constitution's voting rules just now. "
+RULES_UNREAD = ("Voting is not switched on. INTEVIA could not read how your organisation votes just now. "
                 "Nothing has changed. Try again, or open How your organisation votes, under Organisation settings, "
                 "to record the rules by hand.")
 RULES_CHANGED = ("Voting is not switched on. How your votes will be counted has changed since this page was shown. "
                  "Read it again below, then press.")
 RULES_USUAL = "Your constitution gives no voting rule that INTEVIA read, so INTEVIA's usual rules apply."
+RULES_USUAL_ALONE = "INTEVIA's usual rules apply."
+RULES_AS_HELD = "Votes are counted by the rules shown under How your organisation votes."
 RULES_WHAT_TO_DO = ("Nothing has changed, and voting is still off. Open How your organisation votes, under Organisation "
                     "settings: there you can record the rules by hand and switch voting on with them.")
 SUPPORT_TOLD = ("INTEVIA Support has been told which rule was refused, and will look at it. Ask INTEVIA Support if "
@@ -82,8 +89,7 @@ def next_step(seated, seats, need, smallest, voting, opened, free):
     if smallest is not None and smallest > FLOOR:
         lines.append(f"Your constitution asks for at least {smallest} trustees.")
     if not free:
-        lines.append(f"Your constitution allows at most {seats} trustee{'' if seats == 1 else 's'}. "
-                     "Every seat is filled or offered.")
+        lines.append("Every seat is filled or offered.")
     if opened:
         lines.append(OPEN_LINE)
     elif seated >= need and voting:
@@ -117,6 +123,81 @@ NO_TERM = "Your constitution sets no term."
 NOT_RECORDED = "No end date recorded"
 SOON = 90
 _WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+
+
+# Asked where the Board is opened (his rulings of 8 and 9 November 2026, direction 322). Main keeps the answer.
+CHAIRS = {"yes": True, "no": False}
+CHAIRS_UNANSWERED = ("The Board was not opened. First say whether the chair of each committee must be a trustee: Yes or No. "
+                     "Nothing has changed.")
+CHAIRS_BY_LAW = ("The Board was not opened. {law} now answers the question about the chairs of committees, so your answer was "
+                 "not used. Nothing has changed. Read below what it says, then open the Board.")
+CHAIRS_BY_BIRTH = ("The Board was not opened. The question about the chairs of committees was answered at Birth, so your "
+                   "answer was not used. Nothing has changed. Open the Board again from this page.")
+ALREADY_OPEN = "The Board was open already, so your answer was not used. {held} Nothing has changed."
+
+
+def by_sentence(words):
+    """INTEVIA's own words with an empty line between sentences. Not for words that hold a person's name ("J. Smith")."""
+    return re.sub(r"(?<=[.?]) (?=[A-Z])", "\n\n", words)
+
+
+def chairs_words(required):
+    return "The chair of each committee " + ("must be a trustee." if required else "need not be a trustee.")
+
+
+def _lower(words):
+    return words[0].lower() + words[1:]
+
+
+def chairs_rule(organisation):
+    """What already says whether a committee's chair must be a trustee, before the Board opens: an Article or a Bylaw in
+    force, else the choice made at Birth, as main itself reads them. None where nobody has said it."""
+    row, = _rows("""SELECT said.rule->'required' AS required, v.version_number, b.binding_uuid, b.law_class
+        FROM (SELECT public.cmt_choice(%s,public.intevia_clock_statement(),public.intevia_clock_statement(),true) AS rule) said
+        LEFT JOIN public.core_organismlawbinding b ON b.binding_uuid::text=said.rule->>'binding'
+        LEFT JOIN public.core_libraryresourceversion v ON v.id=b.version_id""", [organisation.pk])
+    if row["law_class"]:
+        article = row["law_class"] == "ARTICLE"
+        required = row["required"] in (True, "true")
+        return {"required": required, "law": "Your constitution" if article else "A Bylaw",
+                "line": f"{'Your constitution' if article else 'A Bylaw of your organisation'} says that {_lower(chairs_words(required))}",
+                "label": "Read it in your constitution" if article else "Read the Bylaw",
+                "url": reverse("organisation_law_version", args=[organisation.organism_id, row["binding_uuid"], row["version_number"]])}
+    birth = models.LOBirthingSnapshot.objects.filter(living_organism=organisation).first()
+    chosen = ((birth.body or {}).get("settings") or {}).get("committee_chair_board_member") if birth else None
+    return {"required": chosen, "law": None} if type(chosen) is bool else None
+
+
+def _open(scope, organisation, circle, sent):
+    """Open the Board by main's own command, with the answer about the chairs of committees where nothing gives it yet.
+    Returns the kind of notice and its words."""
+    rule, answer = chairs_rule(organisation), CHAIRS.get(sent[0]) if len(sent) == 1 else None
+    if circle.state == "ACTIVE":
+        return _already_open(organisation, answer)
+    if rule is None and answer is None:
+        return "error", CHAIRS_UNANSWERED
+    if rule is not None and sent:
+        return "error", CHAIRS_BY_LAW.format(law=rule["law"]) if rule["law"] else CHAIRS_BY_BIRTH
+    from src.intevia.services import circle_commands
+    from src.intevia.services.circle_participation import CircleAccessRefused
+    try:
+        circle_commands.activate(**scope, circle_uuid=circle.circle_uuid, request_uuid=uuid5(circle.circle_uuid, "open-board"),
+                                 committee_chair_board_member=answer)
+    except CircleAccessRefused:
+        circle.refresh_from_db()
+        if circle.state == "ACTIVE":  # Another press opened it first.
+            return _already_open(organisation, answer)
+        raise
+    return "success", OPEN_LINE if rule else f"{OPEN_LINE} {chairs_words(answer)}"
+
+
+def _already_open(organisation, answer):
+    """A press on a Board that is open changes nothing. It says so where it gave another answer than the record holds."""
+    row, = _rows("""SELECT public.cmt_activation_choice(%s,public.intevia_clock_statement(),
+        public.intevia_clock_statement())->>'required' AS held""", [organisation.pk])
+    if answer is None or row["held"] == str(answer).lower():
+        return "success", OPEN_LINE
+    return "info", ALREADY_OPEN.format(held=chairs_words(row["held"] == "true") if row["held"] else "").replace("  ", " ")
 
 
 def _day(day):
@@ -215,12 +296,14 @@ def term_mark(rows):
 
 
 @contextmanager
-def _term_as_shown(organisation, board, membership_id, seat_id, shown):
+def _term_as_shown(organisation, board, membership_id, seat_id, shown, *, asking=None):
     """One press at a time on an organisation's terms, and only on the entry its page showed (direction 209).
 
     An old page must not cut short a term that was recorded or renewed since: a term that has ended is a reason
     to end the seat."""
     with transaction.atomic():
+        if asking is not None:
+            discussion._actor(asking)  # Before the outer lock, not just in ask_board.
         models.LivingOrganism.objects.select_for_update().get(pk=organisation.pk)
         if shown != term_mark(_terms(organisation, board).get((seat_id, membership_id), [])):
             raise TermChanged()
@@ -398,13 +481,20 @@ def trustees(organisation, board, today, coordinator, own=None, person=None):
     """Every seated trustee with what the record says of their term, for the Board's page."""
     terms = _terms(organisation, board)
     names = _names({member for _, member in board["held"]})
+    if coordinator or may_ask(organisation, board, person, "end"):
+        # Only a reader who chooses among them here is told more than the names.
+        names = _told_apart(organisation, names)
     by = {row["id"]: row["name"] for row in _rows(
         f"SELECT p.id, {board_name_or_sql('p.id', '%s', shown_name_sql('p.id'))} AS name FROM public.core_identity p WHERE p.id = ANY(%s)",
         [organisation.pk, [rows[0].recorded_by_id for rows in terms.values()]])} if terms else {}
     listed, going = [], leaving(board)
     opened = board["circle"].state == "ACTIVE"
     # Only a vote that can be used is offered: one the Board can be asked for now, or one it has carried.
-    able = coordinator and can_ask(organisation, board, "end")
+    able = coordinator and may_ask(organisation, board, person, "renew")
+    ending = may_ask(organisation, board, person, "end")
+    # A Coordinator without a seat reads on the seat's own page how it can end, and who can ask.
+    reads_how = coordinator and opened and person is not None and can_ask(organisation, board, "end") and not _sits(
+        organisation, board, person)
     carried = {(row["act"], row["member"]) for row in carried_seat_votes(organisation, board, person)} if (
         coordinator and opened and person is not None) else set()
     for seat_id, member in sorted(board["held"], key=lambda held: names.get(held[1], "")):
@@ -427,9 +517,13 @@ def trustees(organisation, board, today, coordinator, own=None, person=None):
                 row["renew_label"] = ASK["renew"] if opened and able else "Renew"
             # A term that has ended needs no vote, so the plain words stay for it.
             by_vote = opened and not row["term"].get("ended")
-            if not by_vote or able or ("end", member) in carried or own == member:
+            if not by_vote or ending or reads_how or ("end", member) in carried or own == member:
                 row["end_url"] = reverse("board_seat_end", args=[organisation.organism_id, member])
-                row["end_label"] = ASK["end"] if by_vote and able else "End this seat"
+                row["end_label"] = (ASK["end"] if by_vote and ending else
+                                    HOW_IT_ENDS if by_vote and reads_how and ("end", member) not in carried else "End this seat")
+        elif ending and member not in going and own != member:
+            row["end_url"] = reverse("board_seat_end", args=[organisation.organism_id, member])
+            row["end_label"] = ASK["end"]
         listed.append(row)
     return listed
 
@@ -495,19 +589,41 @@ def _open_offers(organisation, board):
             continue
         request = models.CircleJoinRequest.objects.filter(
             circle=board["circle"], membership=offer.membership, seat_rule_uuid=offer.seat_rule_uuid,
-            seat_id=offer.seat_id, recorded_at__gte=offer.offered_at).order_by("-pk").first()
+            seat_id=offer.seat_id, recorded_at__gte=offer.offered_at,
+        ).filter(~Q(consent_reference__startswith="board-seat:") |
+                 Q(consent_reference=_keys(offer, "REQUEST")["request_reference"])).order_by("-pk").first()
         if request and models.CircleAdmissionDecision.objects.filter(request=request).exists():
             continue
         found.append((offer, request))
     return found
 
 
+def _apart(organisation, memberships):
+    # What tells apart two active members whose names read the same: public.disc_member_apart (migration 0304), which
+    # the database asks too when it reads a vote's words. Never reconstruct a removed person's day
+    # beside the vote, even if an active member is actually called "Former member" (AEU).
+    return {row["membership"]: row["apart"] for row in _rows("""
+        SELECT x.membership, public.disc_member_apart(x.membership) AS apart FROM (
+            SELECT m.id AS membership, m.identity_id, count(*) OVER (PARTITION BY public.disc_same_name(public.disc_shown_name(m.identity_id))) AS alike
+              FROM public.core_organismmembership m WHERE m.living_organism_id=%s OFFSET 0) x
+         WHERE x.alike>1 AND x.membership = ANY(%s)
+          AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered gone WHERE gone.identity_id=x.identity_id)""", [organisation.pk, list(memberships)]) if row["apart"]} if memberships else {}
+
+
+def _told_apart(organisation, names):
+    """These names, each with what tells its person from another active member of the same name, where there is one."""
+    apart = _apart(organisation, names)
+    return {member: f"{name} ({apart[member]})" if member in apart else name for member, name in names.items()}
+
+
 def _people(organisation, exclude):
-    return [row for row in _rows(f"""SELECT m.id AS membership, {shown_name_sql("p.id")} AS name
+    rows = [row for row in _rows(f"""SELECT m.id AS membership, {shown_name_sql("p.id")} AS name
         FROM public.core_organismmembership m JOIN public.core_identity p ON p.id=m.identity_id
         WHERE m.living_organism_id=%s
           AND public.disc_member_state(m.living_organism_id,p.id,public.intevia_clock_statement())='ACTIVE'
         ORDER BY 2,1""", [organisation.pk]) if row["membership"] not in exclude]
+    names = _told_apart(organisation, {row["membership"]: row["name"] for row in rows})
+    return [dict(row, name=names[row["membership"]]) for row in rows]
 
 
 def _names(memberships):
@@ -551,16 +667,23 @@ def panel(request, org):
         from core import voting_rules
         from src.intevia.services import cq
         held = cq.settings(credential=request.user, organism_uuid=org)["settings"]
+        context["unread"] = voting_rules.unread_lines(organisation, held)
         context["counted"], context["shown"] = voting_rules.shown_before_on(organisation, board["circle"].circle_uuid, held)
+        context["asked_of"] = voting_rules.asked_of(organisation, board["circle"].circle_uuid, held, seated)
+        from core import board_offices
+        context["not_added"] = board_offices.still_to_add(org)
+    if press == "open":
+        rule = chairs_rule(organisation)
+        context["ask_chairs"], context["chairs_said"] = rule is None, rule if rule and rule["law"] else None
     context.update(press=press, voting_all=VOTING_ALL, declined=_declined(organisation, board, offers))
-    names = _names({offer.membership_id for offer, _ in offers})
+    names = _told_apart(organisation, _names({offer.membership_id for offer, _ in offers}))
     seat_terms = _terms(organisation, board)
     context["offers"] = [{"name": names.get(offer.membership_id, "Member"), "offer": offer.offer_uuid,
                           "offered_at": offer.offered_at,
                           "chosen": chosen_words(org, board["circle"].circle_uuid, offer),
                           "term": term_words(seat_terms.get((offer.seat_id, offer.membership_id), []), today),
                           "accepted_at": request_.effective_at if request_ else None,
-                          "stuck": not stands(board, offer), "used_vote": bool(offer.board_result_uuid)}
+                          "stuck": not stands(board, offer), "over": offered_term_over(offer), "used_vote": bool(offer.board_result_uuid)}
                          for offer, request_ in offers]
     busy = {member for _, member in board["held"]} | {offer.membership_id for offer, _ in offers}
     if board["circle"].state == "ACTIVE" and seated < FLOOR:
@@ -570,12 +693,12 @@ def panel(request, org):
         members = {row["membership"] for row in _people(organisation, busy)}
         chosen_now = [row for row in carried_seat_votes(organisation, board, request.intevia_identity)
                       if row["act"] == "fill" and row["seat"] in free and row["member"] in members]
-        chosen_names = _names({row["member"] for row in chosen_now})
+        chosen_names = _told_apart(organisation, _names({row["member"] for row in chosen_now}))
         spoken = asked_for(organisation, board, request.intevia_identity)
         left = [seat for seat in free if seat not in spoken]
         if free and not left:
             context["spoken"] = SPOKEN_FOR
-        context.update(by_vote=BY_VOTE, ask=ASK["fill"] if left and can_ask(organisation, board, "fill") else None, ready=[
+        context.update(by_vote=BY_VOTE, ask=ASK["fill"] if left and may_ask(organisation, board, request.intevia_identity, "fill") else None, ready=[
             dict(row, name=chosen_names.get(row["member"], "Member"),
                  term=NO_TERM if row["no_term"] else f"The term ends on {_day(row['term_ends_on'])}.",
                  url=reverse("discussion_result", args=[org, board["circle"].circle_uuid, row["thread"], row["result"]]))
@@ -604,7 +727,7 @@ def decisions(organisation, board, person, act=None, membership_id=None):
         values += ["renew" if act == "change" else act, membership_id, board["rule"].rule_uuid]
     rows = _rows(f"""SELECT r.act_uuid AS result, r.thread_uuid AS thread, r.effective_at AS decided_at, {seat_vote_title_sql("t.thread_uuid", "t.title")} AS title,
                CASE WHEN s.act='renew' AND s.words LIKE '{CHANGES}%%' THEN 'change' ELSE s.act END AS act,
-               s.membership_id AS member, s.seat_id AS seat, s.last_day, s.term_ends_on, s.no_term, s.started_at
+               s.membership_id AS member, s.seat_id AS seat, s.last_day, s.term_ends_on, s.no_term, s.started_at, s.changes_term_id AS changes_term
         FROM public.core_cqact r JOIN public.core_discboard b ON b.board_uuid=r.board_uuid
         JOIN public.core_discthread t ON t.thread_uuid=r.thread_uuid
         JOIN public.discp_posts first ON first.thread_uuid=r.thread_uuid AND first.post_number=1
@@ -619,7 +742,14 @@ def decisions(organisation, board, person, act=None, membership_id=None):
 
 
 OVERTAKEN = "The term on the record changed after this question was put, so this vote changes nothing now."
+SEAT_TAKEN = "This seat was taken after the question was put, so this vote fills nothing now."
+TERM_OVER = "The term it names is over, so this vote fills nothing now."
 OVER_ALREADY = "The new term it names was over by the day the vote closed, so this vote renews nothing."
+
+
+def term_is_over(ends_on):
+    """From the day it ends a term is over, as the Board's page says it (term_words)."""
+    return ends_on is not None and ends_on <= database_now().date()
 
 
 def overtaken(organisation, seat_rule, row):
@@ -628,12 +758,22 @@ def overtaken(organisation, seat_rule, row):
     The trustees answered about the term as it stood when the question was put. A vote on a term gives way to any
     entry made since, and a vote to end a seat to any renewal or decision made since (commission 214)."""
     if row["act"] == "fill":
-        return None
+        # A vote to fill a seat is about the vacancy that was there when it was asked. Anybody seated in it since has
+        # ended that vacancy, and it stays ended after they leave (direction 347).
+        gone = models.CircleParticipationEnd.objects.filter(effective_at__lte=row["started_at"]).values("participation_id")
+        if models.CircleParticipation.objects.filter(circle__parent_organism=organisation, circle__kind="GOVERNANCE",
+                                                     seat_id=row["seat"]).exclude(pk__in=gone).exists():
+            return SEAT_TAKEN
+        return TERM_OVER if term_is_over(row["term_ends_on"]) else None
     if row["act"] == "renew" and row["term_ends_on"] is not None and row["term_ends_on"] <= row["decided_at"].date():
         return OVER_ALREADY
-    since = models.BoardSeatTerm.objects.filter(
-        living_organism=organisation, seat_rule_uuid=seat_rule, seat_id=row["seat"], membership_id=row["member"],
-        recorded_at__gt=row["started_at"])
+    entries = models.BoardSeatTerm.objects.filter(
+        living_organism=organisation, seat_rule_uuid=seat_rule, seat_id=row["seat"], membership_id=row["member"])
+    if row.get("changes_term") is not None:
+        # The question holds the entry it changes, so the newest entry is that one or this vote is about another.
+        newest = entries.order_by("-recorded_at", "-pk").values_list("pk", flat=True).first()
+        return None if newest == row["changes_term"] else OVERTAKEN
+    since = entries.filter(recorded_at__gt=row["started_at"])
     if row["act"] == "end":
         since = since.filter(Q(renewal=True) | Q(board_result_uuid__isnull=False))
     return OVERTAKEN if since.exists() else None
@@ -657,10 +797,12 @@ def carried_seat_votes(organisation, board, person):
 
 def asked_for(organisation, board, person):
     """Seats the Board is being asked to fill, or has chosen a person for, and the person: no other vote takes them."""
-    running = _rows("""SELECT s.seat_id AS seat, s.membership_id AS member FROM public.core_boardvotesubject s
+    running = _rows("""SELECT s.seat_id AS seat, s.membership_id AS member, s.act, s.started_at, s.term_ends_on FROM public.core_boardvotesubject s
         JOIN public.cq_phases h ON h.thread_uuid=s.thread_uuid
         WHERE s.living_organism_id=%s AND s.seat_rule_uuid=%s AND s.act='fill'
           AND h.phase IN ('PREPARATION','CLARITY','VOTING')""", [organisation.pk, board["rule"].rule_uuid])
+    # A question that can no longer fill its seat keeps no seat and no person from the next one.
+    running = [row for row in running if not overtaken(organisation, board["rule"].rule_uuid, row)]
     chosen = [row for row in carried_seat_votes(organisation, board, person) if row["act"] == "fill"]
     members = {row["membership"] for row in _people(organisation, {member for _, member in board["held"]})} if chosen else ()
     return {row["seat"]: row["member"] for row in running + [row for row in chosen if row["member"] in members]}
@@ -684,9 +826,14 @@ CHANGES = "The Board changes when "
 SPOKEN_FOR = "The Board has already been asked about every free seat, or has chosen a person for it."
 
 
-def subject_words(act, name, seat_number, seats, last_day=None, term_ends_on=None, no_term=False, was=""):
+def subject_words(act, name, seat_number, seats, last_day=None, term_ends_on=None, no_term=False, was="", apart=None):
     """The Topic's title and the words the trustees vote on, written from what the vote is about."""
     seat = f"seat {seat_number} of {seats}"
+    if apart:
+        # Two members of one name: the title and the last sentence say which of them this is (migration 0304).
+        topic = {"end": END_TOPIC, "fill": TOPIC_TITLE, "renew": RENEW_TOPIC, "change": CHANGE_TOPIC}[act]
+        words = subject_words(act, name, seat_number, seats, last_day, term_ends_on, no_term, was)[1]
+        return (topic + name)[:90 - len(apart) - 3] + f" ({apart})", f"{words} This is the {name} who {apart}."
     if act == "end":
         # An ending vote has no term, so none is written.
         return (END_TOPIC + name)[:90], (f"The Board ends {name}'s seat as a trustee, {seat}. "
@@ -709,9 +856,17 @@ def ask_board(user, person, organisation, board, act, membership_id, last_day=No
     The words are written from the subject, and the subject is kept with the Topic before the vote is put
     forward, so the database knows what this vote is about from its first act. Returns the Topic's thread,
     or None where nothing was started."""
-    if act not in SUBJECT_ACTS + ("change",) or board["circle"].state != "ACTIVE" or not _coordinator(organisation, person):
+    if act not in SUBJECT_ACTS + ("change",) or board["circle"].state != "ACTIVE" or person is None:
+        return None
+    # An ending is any trustee's to ask for, of another trustee, and never a person's without a seat: the database
+    # refuses that too (migration 0304, ruling AAZ2). The rest is the Organisation Coordinator's.
+    if act == "end" and not _sits(organisation, board, person):
+        return None
+    if not _coordinator(organisation, person) and (act != "end" or models.OrganismMembership.objects.filter(
+            pk=membership_id, identity=person).exists()):
         return None
     with transaction.atomic():
+        discussion._actor(user)
         # One at a time for an organisation, as an offer is, so two presses cannot give two votes one seat.
         models.LivingOrganism.objects.select_for_update().get(pk=organisation.pk)
         return _ask_board(user, person, organisation, _board(organisation), act, membership_id, last_day, term_ends_on, no_term)
@@ -749,21 +904,24 @@ def _ask_board(user, person, organisation, board, act, membership_id, last_day, 
         if (term_ends_on is None) != bool(no_term):
             return None
         last_day = None
-    if act == "renew" and term_ends_on is not None and term_ends_on <= database_now().date():
+    if act != "change" and term_is_over(term_ends_on):
         return None
-    was = ""
+    was, changes = "", None
     if act == "change":
         rows = _terms(organisation, board).get((seat_id, membership_id))
         if not rows:
             return None
+        changes = rows[0]
         was = "The record sets no term." if rows[0].no_term else f"On the record it ends on {_day(rows[0].ends_on)}."
     name = _names({membership_id}).get(membership_id, "Member")
     title, words = subject_words(act, name, board["seats"].index(seat_id) + 1, len(board["seats"]), last_day,
-                                 term_ends_on, no_term, was)
+                                 term_ends_on, no_term, was, _apart(organisation, {membership_id}).get(membership_id))
     act = "renew" if act == "change" else act
     scope = dict(credential=user, organism_uuid=organisation.organism_id, circle_uuid=board["circle"].circle_uuid)
+    sits = _sits(organisation, board, person)
     with transaction.atomic():
-        discussion.ensure_board(**scope, request_uuid=uuid4())
+        if sits:  # A Coordinator without a seat asks in the discussion that opened with the Board. They open none.
+            discussion.ensure_board(**scope, request_uuid=uuid4())
         category = next((row["category_uuid"] for row in discussion.board_categories(**scope)["categories"]
                          if row["functional_code"] == "DISCUSSION" and not row.get("retired")), None)
         if category is None:
@@ -775,7 +933,7 @@ def _ask_board(user, person, organisation, board, act, membership_id, last_day, 
         models.BoardVoteSubject.objects.create(
             thread_uuid=thread, living_organism=organisation, act=act, seat_rule_uuid=board["rule"].rule_uuid,
             seat_id=seat_id, membership_id=membership_id, last_day=last_day, term_ends_on=term_ends_on,
-            no_term=bool(no_term), words=words, started_by=person)
+            no_term=bool(no_term), words=words, changes_term=changes, started_by=person)
         cq.put_forward(**scope, thread_uuid=thread, version_uuid=opening["version"], request_uuid=uuid4())
     return thread
 
@@ -783,6 +941,8 @@ def _ask_board(user, person, organisation, board, act, membership_id, last_day, 
 ASK = {"fill": "Ask the Board to choose a trustee", "renew": "Ask the Board to renew this seat",
        "change": "Ask the Board to change this date",
        "end": "Ask the Board to end this seat"}
+HOW_IT_ENDS = "How this seat can end"
+TRUSTEES_ASK = "A trustee can ask the Board to end this seat."
 ALREADY_ASKED = ("The Board is already being asked about this person's seat, and this is that question. No second question "
                  "was started. Read the words and the date it asks about.")
 NOT_ASKED = "The Board's vote was not started. Nothing was changed. Check the seat and the dates, then try again."
@@ -803,6 +963,42 @@ def can_ask(organisation, board, act):
     Board at its smallest size or above for anything else. The database decides again when the vote is put forward."""
     seated = len(board["held"])
     return board["circle"].state == "ACTIVE" and seated >= (FLOOR if act == "fill" else lawful_smallest(organisation))
+
+
+def _sits(organisation, board, person):
+    # The rule's own reading of a place on this Board.
+    return _rows("SELECT public.disc_board_place_ok(%s,%s,%s,public.intevia_clock_statement()) AS yes",
+                 [organisation.pk, board["circle"].pk, person.pk])[0]["yes"]
+
+
+def may_ask(organisation, board, person, act):
+    """Whether this person's press would start this vote now, so that a button is shown to nobody else.
+
+    An ending is the trustees' to ask for (ruling AAZ2). The rest is the Organisation Coordinator's: with a place on the
+    Board as every trustee asks, and without one by the rule of migration 0304."""
+    if person is None or not can_ask(organisation, board, act):
+        return False
+    if _sits(organisation, board, person):
+        return may_end(organisation, person) if act == "end" else _coordinator(organisation, person)
+    return act != "end" and asking_place(organisation.organism_id, person) is not None
+
+
+def may_end(organisation, person):
+    # A suspended or restricted trustee holds the seat and starts nothing. With voting off no vote is put forward.
+    return bool(_rows("""SELECT public.disc_member_state(%s,%s,public.intevia_clock_statement())='ACTIVE'
+        AND public.cq_settings_at(%s,public.intevia_clock_statement())->>'enabled'='true' AS yes""",
+                      [organisation.pk, person.pk, organisation.pk])[0]["yes"])
+
+
+def asking_place(org, person):
+    """The Board's Circle and the category an Organisation Coordinator without a seat asks in, by the database's own rule, or None."""
+    rows = _rows("""SELECT circle.circle_uuid AS circle, c.category_uuid AS category
+        FROM public.core_livingorganism lo JOIN public.core_circle circle ON circle.parent_organism_id=lo.id AND circle.kind='GOVERNANCE'
+        JOIN public.core_discboard b ON b.circle_id=circle.id JOIN public.disc_categories c ON c.board_uuid=b.board_uuid
+        WHERE lo.organism_id=%s AND public.cq_settings_at(lo.id,public.intevia_clock_statement())->>'enabled'='true'
+          AND public.disc_board_asking(lo.id,circle.id,%s,c.category_uuid,gen_random_uuid(),public.intevia_clock_statement()) IS NOT NULL
+        LIMIT 1""", [org, person.pk])
+    return (rows[0]["circle"], rows[0]["category"]) if rows else None
 
 
 def asked(request, organisation, board, act, membership_id, **said):
@@ -828,6 +1024,19 @@ def asked(request, organisation, board, act, membership_id, **said):
     return redirect(reverse("discussion_topic", args=[organisation.organism_id, board["circle"].circle_uuid, thread]))
 
 
+def asked_without_a_seat(thread):
+    """Who put this vote to the Board by the Organisation Coordinator's office, with no seat on it. None for any other."""
+    rows = _rows(f"""SELECT {shown_name_sql('a.actor_id')} AS name FROM public.core_discthread t
+        JOIN public.core_discpostact a ON a.act_uuid=t.creation_act
+        WHERE t.thread_uuid=%s AND a.authority_source->>'route'='BOARD_ASKING'""", [thread])
+    return rows[0]["name"] if rows else None
+
+
+def words_kept(thread):
+    """Whether this question still asks what INTEVIA wrote. The database asks the same before any trustee prepares it."""
+    return _rows("SELECT public.disc_board_words_kept(%s) AS kept", [thread])[0]["kept"]
+
+
 def outcome(org, thread):
     """For the Topic's page: what this vote is about, and what has happened to the seat by it. None for any other vote."""
     subject = models.BoardVoteSubject.objects.filter(
@@ -835,7 +1044,7 @@ def outcome(org, thread):
     if subject is None:
         return None
     organisation = subject.living_organism
-    name = _names({subject.membership_id}).get(subject.membership_id, "Member")
+    name = _told_apart(organisation, _names({subject.membership_id})).get(subject.membership_id, "Member")
     changing = subject.words.startswith(CHANGES)
     lines = ["This vote is about " + {"fill": f"choosing {name} as a trustee",
                                       "renew": f"changing when {name}'s term ends" if changing else f"renewing {name}'s term",
@@ -848,7 +1057,12 @@ def outcome(org, thread):
         return lines + ["The question was withdrawn before the vote, so the seat is unchanged. "
                         "The Board can be asked again from the Board's page."]
     if not closed:
-        return lines + ["The seat changes only if this vote carries."]
+        # A question that has lost its vacancy says so while it is still open.
+        late = overtaken(organisation, subject.seat_rule_uuid, {
+            "act": "fill", "seat": subject.seat_id, "started_at": subject.started_at,
+            "term_ends_on": subject.term_ends_on}) if subject.act == "fill" else None
+        return lines + ([late, "The Board can be asked again from the Board's page."] if late else
+                        ["The seat changes only if this vote carries."])
     if closed[0]["kind"] != "QUALIFIED":
         return lines + ["The vote did not carry, so the seat is unchanged."]
     result = closed[0]["result"]
@@ -857,10 +1071,10 @@ def outcome(org, thread):
         return lines + ["The vote carried. " + REWORDED]
     waits = "An Organisation Coordinator records it from the Board's page."
     about = dict(act="change" if changing else subject.act, seat=subject.seat_id, member=subject.membership_id,
-                 started_at=subject.started_at, term_ends_on=subject.term_ends_on, decided_at=closed[0]["decided_at"])
+                 started_at=subject.started_at, changes_term=subject.changes_term_id, term_ends_on=subject.term_ends_on, decided_at=closed[0]["decided_at"])
     late = None if used(organisation, result) else overtaken(organisation, subject.seat_rule_uuid, about)
     if late:
-        return lines + [f"The vote carried. {late} The Board can be asked again from the Board's page."]
+        return lines + ["The vote carried.", late, "The Board can be asked again from the Board's page."]
     if subject.act == "fill":
         offer = models.BoardSeatOffer.objects.filter(living_organism=organisation, board_result_uuid=result).first()
         if offer is not None and offer.withdrawn_by_id is not None:
@@ -891,6 +1105,13 @@ def outcome(org, thread):
         lines.append(f"The vote carried. The seat has not ended yet. {waits}" if not ended else
                      f"On this vote the seat's end was recorded on {_day(ended[0]['at'].date())}.")
     return lines
+
+
+def overtaken_result(org, thread):
+    """For the result's page: why a carried vote on a seat changes nothing now, in one sentence, or None."""
+    lines = outcome(org, thread) or []
+    return next((line for line in lines if line in (SEAT_TAKEN, TERM_OVER, OVERTAKEN, OVER_ALREADY)), None) if (
+        "The vote carried." in lines) else None
 
 
 def chosen_words(org, circle_uuid, offer):
@@ -932,7 +1153,7 @@ def _declined(organisation, board, offers):
             declined_at__isnull=False).order_by("declined_at", "pk"):
         if offer.membership_id not in busy:
             latest[offer.membership_id] = offer
-    names = _names(set(latest))
+    names = _told_apart(organisation, _names(set(latest)))
     return [{"name": names.get(member, "Member"), "on": offer.declined_at, "withdrawn": offer.withdrawn_by_id is not None}
             for member, offer in latest.items()]
 
@@ -982,8 +1203,7 @@ def _service():
 
 
 def _keys(offer, step):
-    key = uuid5(offer.offer_uuid, step)
-    return dict(request_reference=f"board-seat:{key}", idempotency_key=str(key))
+    return boards.board_seat_keys(offer, step)
 
 
 def offer_seat(person, organisation, membership_id, members_chose_on=None, decision=None, until_next_meeting=False,
@@ -1035,6 +1255,8 @@ def _offer_seat(person, organisation, membership_id, members_chose_on, decision,
         if (term_ends_on is None) != bool(no_term):
             # Every offer says when the term ends, or that the constitution sets none.
             return None
+        if term_is_over(term_ends_on):
+            return None
         made = models.BoardSeatOffer.objects.create(**chose,
             living_organism=organisation, membership_id=membership_id, seat_rule_uuid=board["rule"].rule_uuid,
             seat_id=seat_id, offered_at=database_now(), offered_by=person, members_chose_on=members_chose_on)
@@ -1050,8 +1272,19 @@ def accept(user, organisation, board, offer):
         **_keys(offer, "REQUEST")))
 
 
+class OfferedTermOver(Exception):
+    """The term an offer names is over, so nobody is seated on it."""
+
+
+def offered_term_over(offer):
+    """Whether the term recorded for this offer is over. An offer from before terms were recorded has none."""
+    return term_is_over(boards.offered_term_end(offer))
+
+
 def seat(user, organisation, offer, request_):
     """The Coordinator's decision on the member's request: main's own admission to the seat."""
+    if offered_term_over(offer):
+        raise OfferedTermOver()
     return _service().decide_governance_seat(boards.DecideGovernanceSeatCommand(
         credential=user, living_organism_uuid=organisation.organism_id, request_uuid=request_.request_uuid,
         outcome="ACCEPT", effective_at=database_now(), **_keys(offer, "DECIDE")))
@@ -1087,6 +1320,16 @@ def _term_from(request):
     return ends, none and not text
 
 
+def _late(organisation, decision):
+    # Why the vote a press came with can no longer fill its seat, or None: an older page still shows its button.
+    try:
+        decision = UUID(str(decision))
+    except ValueError:
+        return None
+    row = _rows("SELECT thread_uuid AS thread FROM public.core_cqact WHERE act_uuid=%s AND organism_id=%s", [decision, organisation.pk])
+    return overtaken_result(organisation.organism_id, row[0]["thread"]) if row else None
+
+
 def _unavailable(request, posted=False):
     return render(request, "core/organisation_unavailable.html", {"refused_submission": posted}, status=404)
 
@@ -1110,8 +1353,9 @@ def offer(request, org):
         if "start_vote" in request.POST:
             # The Board's vote on this person, with its words written and what it is about kept with it.
             ends, none = _term_from(request)
-            if (ends is None) != none:
-                messages.error(request, NEEDS_TERM.replace("No seat was offered.", "The vote was not started."))
+            if (ends is None) != none or term_is_over(ends):
+                messages.error(request, by_sentence((DAY_TO_COME if term_is_over(ends) else NEEDS_TERM).replace(
+                    "No seat was offered.", "The vote was not started.")))
                 return redirect(reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees")
             return asked(request, organisation, board, "fill", member, term_ends_on=ends, no_term=none) or redirect(
                 reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees")
@@ -1120,9 +1364,9 @@ def offer(request, org):
             messages.error(request, NEEDS_DECISION)
             return redirect(reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees")
         ends, none = _term_from(request)
-        if not request.POST.get("decision") and (ends is None) != none:
+        if not request.POST.get("decision") and ((ends is None) != none or term_is_over(ends)):
             # On the Board's vote the term is the one voted on, so the form's own date is not asked for.
-            messages.error(request, NEEDS_TERM)
+            messages.error(request, by_sentence(DAY_TO_COME if term_is_over(ends) else NEEDS_TERM))
             return redirect(reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees")
         made = offer_seat(request.intevia_identity, organisation, member, day, request.POST.get("decision") or None,
                           request.POST.get("until_next_meeting") == "yes", ends, none)
@@ -1130,11 +1374,14 @@ def offer(request, org):
         log.warning("Board seat not offered. %s", type(exc).__name__)
         made = None
     if made is None:
-        messages.error(request, "No seat was offered. Check who is already seated or offered a seat, then try again.")
+        late = _late(organisation, request.POST.get("decision"))
+        messages.error(request, by_sentence(f"No seat was offered. {late} Ask the Board again below." if late else
+                                            "No seat was offered. Check who is already seated or offered a seat, then try again."))
     else:
-        name = _names({made.membership_id}).get(made.membership_id, "The member")
-        messages.success(request, f"{name} is offered a seat. They are told on their home page, and are seated "
-                                  "once they accept and you confirm.")
+        name = _told_apart(organisation, _names({made.membership_id})).get(made.membership_id, "The member")
+        # Until Home shows the offer (owed row C1-2206), the Coordinator tells the person where it waits.
+        messages.success(request, f"{name} is offered a seat.\n\nThe offer waits on the organisation's page.\n\n"
+                                  f"Tell {name} to look there.\n\nThey are a trustee once they accept and you confirm.")
     return redirect(reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees")
 
 
@@ -1149,9 +1396,11 @@ def answer(request, org, offer):
         return _unavailable(request, request.method == "POST")
     organisation, board, row, request_ = found
     home = reverse("organisation_home", args=[org])
-    standing = stands(board, row)
+    over = offered_term_over(row)
+    standing = stands(board, row) and not over
+    no_more = OFFER_OVER_YOURS if over else STANDS_NO_MORE
     if request.method == "POST" and request_ is None and not standing and request.POST.get("answer") == "accept":
-        messages.error(request, STANDS_NO_MORE)
+        messages.error(request, no_more)
         return redirect(home)
     if request.method == "POST" and request_ is None:
         try:
@@ -1175,7 +1424,7 @@ def answer(request, org, offer):
         "organisation": navigation.member_organisation_name(credential=request.user, organism_uuid=org),
         "library_org": org, "home": home,
         "offer": row, "accepted": request_ is not None, "means": MEANS,
-        "stands_no_more": None if standing else STANDS_NO_MORE,
+        "stands_no_more": None if standing else no_more,
         "chosen": chosen_words(org, board["circle"].circle_uuid, row),
         "term": term_words(_terms(organisation, board).get((row.seat_id, row.membership_id), []), database_now().date()),
         "by": _rows(f"SELECT {board_name_or_sql('p.id', '%s', shown_name_sql('p.id'))} AS name FROM public.core_identity p WHERE p.id=%s",
@@ -1195,7 +1444,7 @@ def confirm(request, org, offer):
     back = reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees"
     if request.POST.get("press") == "withdraw":
         taken_back = withdraw(request.intevia_identity, organisation, offer)
-        name = _names({row.membership_id}).get(row.membership_id, "The member")
+        name = _told_apart(organisation, _names({row.membership_id})).get(row.membership_id, "The member")
         if taken_back is None:
             messages.error(request, NOT_YOURS)
         else:
@@ -1205,9 +1454,11 @@ def confirm(request, org, offer):
     if request_ is None:
         messages.error(request, "This person has not accepted yet. Nobody was seated.")
         return redirect(back)
-    name = _names({row.membership_id}).get(row.membership_id, "The member")
+    name = _told_apart(organisation, _names({row.membership_id})).get(row.membership_id, "The member")
     try:
         seat(request.user, organisation, row, request_)
+    except OfferedTermOver:
+        messages.error(request, by_sentence(OFFER_OVER))
     except boards.SBGGovernanceRefused as refused:
         # Main's own sentence says what was refused and that nothing changed.
         log.warning("Board seat not confirmed. Main refused the decision.")
@@ -1265,6 +1516,18 @@ def _switch_on(scope, organisation, circle, current, shown):
                             f"INTEVIA's reason: {refused}", RULES_WHAT_TO_DO],
                            stopped=_named(stopped, circle.circle_uuid), reason=getattr(refused, "code", "") or "")
     return True if rules else None
+
+
+def _what_counts(organisation, held):
+    """After the press, where no rule went with it: what votes are counted by. Only an approved copy is said to give none."""
+    from core import voting_rules
+
+    unread = voting_rules.unread_lines(organisation, {**held, "enabled": True})
+    if unread:
+        return " ".join(unread)
+    if not voting_rules.as_usual(held):
+        return RULES_AS_HELD
+    return RULES_USUAL if voting_rules.constitution(organisation) == voting_rules.READ else RULES_USUAL_ALONE
 
 
 class RulesRefused(Exception):
@@ -1328,7 +1591,7 @@ def _tell_support(request, organisation, refused):
 def open_board(request, org, step):
     """The Coordinator switches voting on, or opens the Board, by main's own two commands."""
     from core import voting_rules
-    from src.intevia.services import circle_commands, cq
+    from src.intevia.services import cq
     from src.intevia.services.circle_participation import CircleAccessRefused
 
     organisation = models.LivingOrganism.objects.filter(organism_id=org).first()
@@ -1337,6 +1600,12 @@ def open_board(request, org, step):
         return _unavailable(request, True)
     back = reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees"
     scope, told = dict(credential=request.user, organism_uuid=org), None
+
+    def tell(kind, words):
+        """What opening the Board answers stands one sentence to a line. Switching voting on answers as before."""
+        lined = step != "voting"
+        getattr(messages, kind)(request, by_sentence(words) if lined else words)
+
     try:
         if step == "voting":
             with voting_rules.taking_turns(organisation):
@@ -1348,11 +1617,10 @@ def open_board(request, org, step):
             if followed:
                 messages.success(request, RULES_RECORDED)
             elif not current["settings"]["enabled"]:
-                messages.info(request, RULES_USUAL)
+                messages.info(request, _what_counts(organisation, current["settings"]))
         else:
-            circle_commands.activate(**scope, circle_uuid=board["circle"].circle_uuid,
-                                     request_uuid=uuid5(board["circle"].circle_uuid, "open-board"))
-            messages.success(request, "The Board is open and can vote.")
+            kind, said = _open(scope, organisation, board["circle"], request.POST.getlist("chairs"))
+            tell(kind, said)
     except voting_rules.TurnTaken:
         messages.error(request, voting_rules.TURN_TAKEN)
     except RulesRefused as refused:
@@ -1367,10 +1635,10 @@ def open_board(request, org, step):
     except (cq.CQRefused, CircleAccessRefused) as refused:
         # Main's own sentence says what is still needed.
         log.warning("Board not opened. Main refused the %s step.", step)
-        messages.error(request, str(refused))
+        tell("error", str(refused))
     except Exception as exc:
         log.warning("Board not opened. %s", type(exc).__name__)
-        messages.error(request, NOT_DONE)
+        tell("error", NOT_DONE)
     if told is not None:
         _tell_support(request, organisation, told)
     return redirect(back)
@@ -1390,7 +1658,7 @@ def term(request, org, member):
         return _unavailable(request, request.method == "POST")
     back = reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees"
     today = database_now().date()
-    name = _names({member}).get(member, "This trustee")
+    name = _told_apart(organisation, _names({member})).get(member, "This trustee")
     rows = _terms(organisation, board).get((seat_id, member), [])
     renewing = bool(rows) and (request.GET.get("renew") == "yes" or request.POST.get("renew") == "yes")
     opened = board["circle"].state == "ACTIVE"
@@ -1411,10 +1679,12 @@ def term(request, org, member):
         elif "ask_board" in request.POST and opened and rows:
             try:
                 # The question is put about the term this page showed.
-                with _term_as_shown(organisation, board, member, seat_id, request.POST.get("shown")):
+                with _term_as_shown(organisation, board, member, seat_id, request.POST.get("shown"), asking=request.user):
                     return asked(request, organisation, board, "renew" if renewing else "change", member, term_ends_on=ends,
                                  no_term=none) or redirect(
                         reverse("board_seat_term", args=[org, member]) + ("?renew=yes" if renewing else ""))
+            except discussion.DiscussionUnavailable:
+                return _unavailable(request, True)
             except TermChanged:
                 problem = TERM_CHANGED
         elif chose and (day is None or day > today):
@@ -1455,7 +1725,7 @@ def term(request, org, member):
         "renewing": renewing, "by_vote": by_vote, "earliest": today.isoformat() if opened and not rows else None,
         "term_by_vote": TERM_BY_VOTE if by_vote and not renewing else None,
         "ready": ready(organisation, board, request.intevia_identity, act, member, seat_id) if by_vote else None,
-        "ask": ASK[act] if by_vote and can_ask(organisation, board, act) else None,
+        "ask": ASK[act] if by_vote and may_ask(organisation, board, request.intevia_identity, act) else None,
         "size_line": size_line(len(board["held"]), lawful_smallest(organisation)) if by_vote else None,
         "suggested": suggested_term(organisation, today)}, status=400 if problem else 200)
 
@@ -1466,6 +1736,7 @@ def _end_as_it_stands(request, organisation, member, reason, last_day, decision)
     A renewal waits for the same row, so a term renewed after the page was read is seen here, before the seat is
     ended on an older vote or on a term that is no longer over (commission 215)."""
     with transaction.atomic():
+        discussion._actor(request.user)
         models.LivingOrganism.objects.select_for_update().get(pk=organisation.pk)
         board, today = _board(organisation), database_now().date()
         seat_id = next((seat for seat, held in board["held"] if held == member), None)
@@ -1499,12 +1770,14 @@ def end(request, org, member):
     own = _own_membership(organisation, request) if board else None
     holder = own is not None and own == member
     coordinator = bool(board) and _coordinator(organisation, request.intevia_identity)
+    # A trustee who can ask the Board to end another's seat, and is no Organisation Coordinator.
+    trustee = bool(board) and not coordinator and not holder and may_ask(organisation, board, request.intevia_identity, "end")
     if board is None or member not in {held for _, held in board["held"]} or member in leaving(board) or not (
-            holder or coordinator):
+            holder or coordinator or trustee):
         return _unavailable(request, request.method == "POST")
     back = reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees"
     here = reverse("board_seat_end", args=[org, member])
-    name = _names({member}).get(member, "This trustee")
+    name = _told_apart(organisation, _names({member})).get(member, "This trustee")
     today = database_now().date()
     seat_id = next(seat for seat, held in board["held"] if held == member)
     term = term_words(_terms(organisation, board).get((seat_id, member), []), today)
@@ -1515,7 +1788,7 @@ def end(request, org, member):
             last_day = parse_date(request.POST.get("last_day", "").strip())
         except ValueError:
             last_day = None
-        if "start_vote" in request.POST and coordinator:
+        if "start_vote" in request.POST and (coordinator or trustee):
             if last_day is None or last_day < today:
                 messages.error(request, NEEDS_LAST_DAY)
                 return redirect(here)
@@ -1552,7 +1825,8 @@ def end(request, org, member):
         "below": below_smallest(organisation, board), "offices": offices_ending(organisation, member),
         "today": today.isoformat(), "term": term, "term_over": term_over, "open_board": open_board,
         "ready": ready(organisation, board, request.intevia_identity, "end", member, seat_id)
-        if coordinator and open_board else None,
-        "ask": ASK["end"] if coordinator and open_board and can_ask(organisation, board, "end") else None,
+        if (coordinator or trustee) and open_board else None,
+        "ask": ASK["end"] if (coordinator or trustee) and open_board and may_ask(organisation, board, request.intevia_identity, "end") else None,
+        "trustee": trustee, "trustees_ask": TRUSTEES_ASK if can_ask(organisation, board, "end") else None,
         "size_line": size_line(len(board["held"]), lawful_smallest(organisation)) if coordinator and open_board else None,
         "renew_url": reverse("board_seat_term", args=[org, member]) + "?renew=yes" if coordinator else None})

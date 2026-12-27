@@ -14,7 +14,7 @@ from core.cache import personal_response
 from core.paging import page_list
 from core.vote_tests import outcome_word, result_tests
 from core.ui import INSUFFICIENT_PARTICIPATION, TOPIC_TYPES, danger_card, own_answer_card, result_ring, vote_status_line
-from src.intevia.services import cq, cq_reads, discussion, discussion_posts, library_laws, member_navigation
+from src.intevia.services import cq, cq_reads, discussion, discussion_posts, first_laws, library_laws, member_navigation
 
 
 def _current_policy_link(credential, org, resource):
@@ -293,7 +293,12 @@ def _page(request, org, circle, thread=None):
                               {"back_organisation": _back_organisation(request.user, org)}, status=404)
             _closed_vote_ring(context)
             from core import board_seats
-            context["seat_outcome"] = board_seats.outcome(org, thread)
+            context["asked_by"] = board_seats.asked_without_a_seat(thread)
+            # Only a law that a Coordinator without a seat asked for can carry and put nothing in force for its words (0304).
+            context["seat_outcome"] = board_seats.outcome(org, thread) or (
+                first_laws.not_in_force(thread) if context["asked_by"] else None)
+            # Who asked is history and stays. That any trustee may prepare it lasts while its words do (direction 347).
+            context["trustees_prepare"] = bool(context["asked_by"]) and board_seats.words_kept(thread)
             if (context["vote"] or {}).get("election"):
                 from core import election_pages
                 context["election"] = election_pages.nominations_panel(request, org, circle, thread)
@@ -424,6 +429,8 @@ def discussion_result(request, org, circle, thread, result):
         # An election is never "Carried": its own words say who was elected, or that nobody was.
         from core import election_pages
         context.update(is_election=True, election_result=election_pages.result_page(request, org, circle, thread, result))
+    from core import board_seats
+    context["seat_late"] = board_seats.overtaken_result(org, thread)
     context["settlement"] = settlement_card(request, org, circle, thread, result, record.get("settled_policy"))
     try:
         nav = member_navigation.member_navigation(**scope, include_offices=False)

@@ -9,12 +9,12 @@
   {% include 'core/components/notice.html' with kind='refusal' title='This election cannot be called yet' message=refused only %}
   <p class="discussion-actions link-row">{% include "core/components/button.html" with href=office_url variant="secondary" label="Back to the office" only %}</p>
 {% else %}
-<article class="card" aria-labelledby="rule-heading"><h2 id="rule-heading">What your constitution says</h2>
+<article class="card" aria-labelledby="rule-heading"><h2 id="rule-heading">What your organisation's rule says</h2>
   <dl class="record-facts">
     <dt>Office</dt><dd>{{ office.label }}</dd>
     {% for name, words in facts %}<dt>{{ name }}</dt><dd>{{ words }}</dd>{% endfor %}
   </dl>
-  <p class="meta">INTEVIA read these from your constitution and your voting settings. They cannot be changed here.</p>
+  <p class="meta">These come from your organisation's rule and its voting settings. They cannot be changed here.</p>
 </article>
 {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
 <form class="discussion-form field-stack" method="post" action="{% url 'election_call' office_org office_uuid %}">

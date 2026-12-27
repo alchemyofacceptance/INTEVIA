@@ -81,7 +81,7 @@ class FirstLawTests(TransactionTestCase):
         lo, scope, people, officer, board, category = self.open_board()
         first = first_laws.send(**board, category_uuid=category, key=uuid4(), law_class="POLICY", family="MANAGEMENT",
                                 content="Reserves\n\nWe keep three months of spending.", heading="Adopt: Reserves",
-                                markdown="A new Management Policy.")
+                                markdown="A new Management Policy is put to the Board. Read it in the vote below.")
         cq.withdraw(**board, thread_uuid=first, request_uuid=uuid4())
         row, = first_laws.proposed(lo.organism_id)
         self.assertFalse(row["at_vote"], "Nobody is deciding: the question was withdrawn.")
@@ -104,6 +104,52 @@ class FirstLawTests(TransactionTestCase):
         ballot = motions.open_motion(journey | {"credential": officer.credential}, cq.phase(**journey)["version"], people)
         self.assertEqual(self.qualification(journey, ballot, people)["disposition"], "APPLIED")
         self.assertEqual(first_laws.proposed(lo.organism_id), [])
+
+    def test_two_presses_to_put_a_law_again_open_the_same_new_vote(self):
+        """Two ordinary presses of the same withdrawn Policy's button lead to one new question;
+        a subsequent press still leads there, including where the clock gives the same time."""
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connections
+        from django.test import override_settings
+        from django.urls import reverse
+        from src.intevia.services import cq
+        from tests.test_uc1_office_page import signed_in
+
+        lo, scope, people, officer, board, category = self.open_board()
+        first = first_laws.send(**board, category_uuid=category, key=uuid4(), law_class="POLICY", family="MANAGEMENT",
+                                content="Reserves\n\nWe keep three months of spending.", heading="Adopt: Reserves",
+                                markdown="A new Management Policy is put to the Board. Read it in the vote below.")
+        cq.withdraw(**board, thread_uuid=first, request_uuid=uuid4())
+        row, = first_laws.proposed(lo.organism_id)
+        page = reverse("law_propose_again", args=[lo.organism_id, row["reference"]])
+        start = Barrier(2, timeout=15)
+
+        def press(client):
+            try:
+                start.wait()
+                response = client.post(page)
+                return response.status_code, response.get("Location")
+            finally:
+                connections.close_all()
+
+        with override_settings(ALLOWED_HOSTS=["testserver"]):
+            clients = [signed_in(people[0]), signed_in(people[0])]
+            with ThreadPoolExecutor(2) as pool:
+                calls = [pool.submit(press, client) for client in clients]
+                replies = [call.result(timeout=45) for call in calls]
+            self.assertEqual([status for status, _ in replies], [303, 303])
+            self.assertEqual(replies[0][1], replies[1][1])
+            row, = first_laws.proposed(lo.organism_id)
+            self.assertTrue(row["at_vote"])
+            self.assertNotEqual(row["vote"]["thread"], str(first))
+            self.assertIn(str(row["vote"]["thread"]), replies[0][1])
+            late = signed_in(people[0]).post(page)
+            self.assertEqual((late.status_code, late.get("Location")), replies[0])
+        questions = disc._rows(
+            """SELECT count(*) AS n FROM public.core_cqact WHERE organism_id=%s AND operation='INITIATE'
+               AND request#>>'{attachment,spec,resource}'=%s""", [lo.pk, row["reference"]])
+        self.assertEqual(questions[0]["n"], 2, "One withdrawn vote, one new vote.")
 
     def test_a_second_version_is_still_refused_to_the_coordinator(self):
         """TAR-1: 0191's boundary. Only a first version may be published this way; a successor needs the Board."""
