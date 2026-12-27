@@ -73,7 +73,9 @@ class RoutedFixTests(SimpleTestCase):
             ("circle_page", {"organisation": owner, "circle": circle}, circle["full_name"]),
             ("office_page", {"record": {"office": {"label": "TreasuRer"}}}, "TreasuRer"),
         ):
-            with self.subTest(template=template):
+            # This Circle is no Support team's, so its page offers no team's list.
+            with self.subTest(template=template), patch("core.templatetags.support_ui.models.Circle.objects") as circles:
+                circles.filter.return_value.first.return_value = None
                 path = reverse("f0-organisation")
                 request = RequestFactory().get(path)
                 request.resolver_match = resolve(path)

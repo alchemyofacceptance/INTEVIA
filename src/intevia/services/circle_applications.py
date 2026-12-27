@@ -1,5 +1,6 @@
 """Read and act on ordinary Circle applications under the actor and organisation locks."""
 
+from src.intevia.services.person_names import former_or_sql
 from dataclasses import dataclass
 
 from django.db import DatabaseError, InterfaceError, connection, transaction
@@ -91,9 +92,11 @@ def _requests(scope):
     answer and answered_at are None while a request is open.
     """
     decisions = models.CircleAdmissionDecision.objects.filter(request_id=OuterRef("pk"))
+    # A request that closed because the person's data was removed waits for nobody (direction 236).
+    closed = models.RemovalClosed.objects.filter(kind="CIRCLE_REQUEST").values("closed_uuid")
     return models.CircleJoinRequest.objects.filter(
         circle_id=scope.circle, initiated_by="CIRCLE_MEMBER",
-    ).annotate(
+    ).exclude(request_uuid__in=closed).annotate(
         answer=Subquery(decisions.values("outcome")[:1]),
         answered_at=Subquery(decisions.values("recorded_at")[:1]),
     )
@@ -166,12 +169,11 @@ def _records(scope, at):
             people = {row["membership__identity_id"] for row in rows}
             with connection.cursor() as cursor:
                 cursor.execute("""
-                    SELECT r.identity_id, r.display_name
-                      FROM public.core_identityresolution r
-                     WHERE r.identity_id = ANY(%s)
-                       AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered z
-                                        WHERE z.identity_id = r.identity_id)
-                """, [list(people)])
+                    SELECT i.id, __APPLICANT__
+                      FROM public.core_identity i
+                      LEFT JOIN public.core_identityresolution r ON r.identity_id = i.id
+                     WHERE i.id = ANY(%s)
+                """.replace("__APPLICANT__", former_or_sql("i.id", "r.display_name")), [list(people)])
                 names = dict(cursor.fetchall())
         for row in rows:
             row["name"] = (names.get(row.pop("membership__identity_id")) or "").strip() or "Member"

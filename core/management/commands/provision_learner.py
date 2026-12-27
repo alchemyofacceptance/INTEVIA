@@ -4,6 +4,7 @@ from uuid import uuid4
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 
+from core.management.commands.found_intevia import UNSEEN
 from core.models import LearnerRegistration, PlatformTermsVersion
 from src.intevia.services.identity_service import (
     LearnerRegistrationService,
@@ -34,6 +35,7 @@ class Command(BaseCommand):
             "accepted these platform terms: "
         )
         accepted = confirmation == "ACCEPT"
+        self.stdout.write(UNSEEN)
         password = getpass.getpass("Password: ")
         password_confirmation = getpass.getpass("Password (again): ")
         if not password or password != password_confirmation:

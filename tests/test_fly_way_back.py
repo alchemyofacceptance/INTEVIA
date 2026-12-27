@@ -477,7 +477,7 @@ class WayBackTests(SimpleTestCase):
         """Compare before warning, keep the later gate on a failed read and require the current row only for a copy."""
         self.start()
         self.later = "replace"
-        self.refused("database has changed since the previous version.*restored return or repair forward")
+        self.refused("database has changed since the previous version.*Repair it forward.*Do not use a restored copy")
         self.assertEqual(self.reads, ["live"])
         self.assertEqual(self.machine["config"]["env"]["INTEVIA_MODE"], "live")
         self.assertFalse(self.deploys or self.notice.active or w.receipt().exists())

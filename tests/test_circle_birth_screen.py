@@ -32,7 +32,7 @@ def markup(response):
     return Markup(response.content.decode())
 
 
-_SUPPORT = "If you need help, contact INTEVIA Support at advice&care@example.invalid."
+_SUPPORT = "If you need help, ask INTEVIA Support."
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"], INTEVIA_SUPPORT_ADDRESS="  advice&care@example.invalid  ")
@@ -328,8 +328,11 @@ class BirthScreenTests(TransactionTestCase):
         data = answers(name='River "><script>bad()</script>', purpose="</textarea><script>bad()</script>")
         response = self.refusal(client, lo, token, data)
         page = markup(response)
-        self.assertContains(response, "advice&amp;care@example.invalid",
-                            msg_prefix="Escape the configured support address as ordinary text.")
+        # The help line links to Support's form and shows no address (direction 163). What the person typed stays text.
+        self.assertContains(response, '<a href="%s">ask INTEVIA Support</a>' % reverse("support_ask"),
+                            msg_prefix="The help line must link to Support's form.")
+        self.assertNotContains(response, "advice&care@example.invalid",
+                               msg_prefix="A configured address must never reach the page unescaped.")
         self.assertFalse(page.select("img", src="x"), "A matched name cannot become an image element.")
         self.assertNotContains(response, "<script>bad()", msg_prefix="Submitted markup must stay text.")
         self.assertIn(full, page.select("div", role="alert")[0]["text"], "The authorised name must remain legible.")
@@ -365,13 +368,13 @@ class BirthScreenTests(TransactionTestCase):
         self.assertFalse(markup(response).select("form"), "A confirmed rollback offers only a read.")
 
     def test_blank_support_address(self):
-        """C19: a blank support setting preserves the Coordinator fallback on the birth screen."""
+        """C19: with no support address set, the birth screen still offers INTEVIA Support, because the form needs no address (direction 168)."""
         lo, founder = ordinary_birth()
         client, token = self.open_form(lo, founder)
         with self.settings(INTEVIA_SUPPORT_ADDRESS=""):
             response = self.refusal(client, lo, token, answers(short_label=""))
         self.notice(response, BirthRefused("R41").parts,
-                    help_line="If you need help, contact an Organisation Coordinator.")
+                    help_line=_SUPPORT)
 
     def test_trimmed_birth_answers(self):
         """C20: a padded submission records one active Circle authorised for its exact stored purpose."""

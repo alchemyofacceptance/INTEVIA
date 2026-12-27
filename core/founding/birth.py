@@ -6,7 +6,7 @@ from uuid import uuid4, uuid5
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
-from django.db import connection
+from django.db import connection, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
@@ -48,6 +48,9 @@ RECORD_DIFFERS = ("What is recorded for {what} differs from what you confirmed. 
 NOTHING_CHANGED = "Nothing has changed."
 STALE = "This page was open too long or in another session. Nothing has changed. Check your choices and press again."
 # "Nothing is lost" is said only where the record shows it. Here the record keeps what was recorded so far.
+NOT_KEPT = ("INTEVIA could not save your answers about voting.", "It asks you again before voting is switched on.")
+VOTING_UNREAD = ("INTEVIA could not read your voting rules.", "You can still finish Birth.",
+                 "Then check the rules on How your organisation votes.")
 HALF = "We couldn't finish that step. What was recorded so far is kept. Choose Continue to finish it."
 STOPPED_EFFECT = "What was recorded so far is kept. Choose Continue to finish it."
 BORN_DOCUMENT_OWED = "{name} is born. Its governing document is not recorded yet. Nothing is lost."
@@ -144,7 +147,7 @@ def _page(request, organisation, journey, choices, errors=(), status=200):
     return render(request, "core/founding/birth.html", {
         "journey": journey, "choices": choices, "errors": list(errors), "command": command, "terms": terms,
         "no_terms": NO_TERMS if terms is None else "", "check": check(organisation, request.intevia_identity),
-        "recorded": state, "voting": _voting(organisation),
+        "recorded": state, "voting": _voting(organisation), "voting_unread": VOTING_UNREAD,
         # A copy of the constitution still open: it can be checked now, or after the organisation is born.
         "copy_waiting": constitution_import.open_reading(organisation) is not None and constitution_import.WAITING,
         # Answers kept before Germinate asked who agreed the document: the founder is asked here, once.
@@ -384,9 +387,13 @@ def _open(request, org, organisation):
         return _refused(request, organisation, journey, choices, "Confirmation missing, old or from another session.", STALE)
     try:
         # The founder's choices about the voting rules are kept as they were pressed, whatever Birth then does.
-        voting_rules.keep(organisation, request.intevia_identity, request.POST)
+        # All of them are kept, or none (finding 115).
+        with transaction.atomic():
+            voting_rules.keep(organisation, request.intevia_identity, request.POST)
     except Exception as exc:
         log.error("Birth could not keep the choice of voting rules. %s", type(exc).__name__)
+        if any(request.POST[key] for key in request.POST if key.startswith(("whose-", "round-"))):
+            messages.warning(request, "\n".join(NOT_KEPT))  # A line for each sentence: the page makes each a paragraph.
     terms = terms_in_force()
     if terms is None:
         log.error("Birth refused. No plan terms are recorded.")

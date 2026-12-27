@@ -30,7 +30,7 @@
     <div class="card content-insets">
       <h2 id="my-reading">My Reading List</h2>
       {% if reading.failed %}
-        <aside class="notice refusal" role="alert"><p>Your Reading List could not be opened. The personal check failed. Nothing was changed. Return to You and try again. If you still need help, contact support.</p></aside>
+        <aside class="notice refusal" role="alert"><p>Your Reading List could not be opened. The personal check failed. Nothing was changed. Return to You and try again. If you still need help, <a href="{% url 'support_ask' %}?from=reading">ask INTEVIA Support</a>.</p></aside>
       {% elif reading.present %}
         {% if reading.added %}<aside class="notice success" role="status" id="reading-result" tabindex="-1"><p>Added to your Reading List.</p></aside>{% endif %}
         <p>This document is on your Reading List.</p>

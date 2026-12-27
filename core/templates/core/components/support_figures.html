@@ -1,0 +1,14 @@
+<section class="record-section" aria-labelledby="support-figures">
+  <h2 class="record-heading" id="support-figures">How Support is doing</h2>
+  <p>These are figures of the process, not of any person.</p>
+  <p>{{ figures.period }}</p>
+  <div class="measures">
+    <article class="card measure figure"><div><h3>Open now, at each tier</h3>
+      {% for label, count in figures.open %}<p>{{ label }}: {{ count }}</p>{% endfor %}</div></article>
+    {% for card in figures.cards %}
+    <article class="card measure figure"><div><h3>{{ card.title }}</h3><p>{{ card.value }}</p><p class="meta">{{ card.note }}</p></div></article>
+    {% endfor %}
+    <article class="card measure figure"><div><h3>The commonest causes</h3>
+      {% for cause, count in figures.causes %}<p>{{ cause }}: {{ count }}</p>{% empty %}<p>No fault was reported in this period.</p>{% endfor %}</div></article>
+  </div>
+</section>

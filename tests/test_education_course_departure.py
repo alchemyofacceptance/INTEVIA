@@ -206,3 +206,29 @@ class CourseDepartureTests(taking.TakingFixture, TransactionTestCase):
         self.check_exit(local)
         self.assertEqual(dates.sc_taking_state(abroad.pk, database_now()).status, "LIVE")
         self.assertEqual(models.CourseWithdrawal.objects.count(), 1)
+
+    def test_a_course_somebody_took_stays_on_record_and_the_page_says_so(self):
+        """Direction 357, point 2 (ruling ABZ1). Their place on the Course is still there after a removal, without their name."""
+        from core import removal, removal_pages, removal_press, support as requests
+        from tests import test_removal_press as press
+        self.asker, self.organisation = add_member(self.lo), self.lo
+        self.privacy = models.LivingOrganism.objects.get(pk=self.lo.pk).founder_identity
+        self.accept(self.schedule_class(self.day + timedelta(days=1), self.day + timedelta(days=2)), self.asker)
+        # The class is tomorrow. A place on it and a name on it are on record, and nobody took or taught it yet (finding 117).
+        self.assertTrue([line for line in removal_pages.stays(self.privacy, boards=False) if line.startswith("Courses you were named to teach")])
+        self.asker.credential.set_password(press.PASSWORD)
+        self.asker.credential.save(update_fields=["password"])
+        with patch.object(requests, "tell_team", lambda *a, **k: None), patch.object(
+                requests, "is_privacy_coordinator", lambda identity: identity.pk == self.privacy.pk):
+            self.request = requests.ask_removal(self.asker, key=uuid4())
+            self.assertIn("Courses you enrolled on stay on record, without your name.",
+                          removal_pages.stays(self.asker, boards=False, request=self.request))
+            checks = press.RemovalPressTests.ready(self)
+            press.RemovalPressTests.leave(self)
+            removal.decide(self.privacy, self.request, removal.GRANTED)
+            press.read_it(self.request)
+            removal_press.carry_out(self.privacy, self.request, **checks)
+        self.assertIn("Courses you enrolled on were kept on record, without your name.",
+                      removal_pages.stays(self.asker, boards=False, done=True, request=self.request))
+        self.asker.refresh_from_db()
+        self.assertEqual((models.CourseEnrolment.objects.filter(learner=self.asker).count(), self.asker.display_name), (1, ""))

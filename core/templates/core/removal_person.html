@@ -1,0 +1,123 @@
+{% extends "core/base.html" %}
+{% load f0_ui static %}
+{% comment %}F7: a person's own page for their request to have their personal data removed (direction 183, box 4).
+Drawn by core/removal_pages.py at the request's own address (direction 197, box 2). Every value comes from core/removal.py.{% endcomment %}
+{% block title %}Remove my personal data · Your requests to Support | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent="Your requests to Support" parent_url=up_url current="Remove my personal data" only %}
+<h1 class="record-heading page-title">Remove my personal data</h1>
+<p class="meta"><span class="tag {{ tag }}">{{ state_name }}</span> · {% include "core/components/support_number.html" with number=number only %}</p>
+{% if must_answer_by %}<p class="meta">INTEVIA must answer by {{ must_answer_by|date:"j F Y" }}.</p>{% endif %}
+{% if notice %}{% include "core/components/notice.html" with kind="success" message=notice only %}{% endif %}
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+<section class="card">
+  <h2>Where it stands</h2>
+  {% for line in stands %}<p>{{ line }}</p>{% endfor %}
+  {% if not ended %}{% if has_address %}<p>{% if decided %}INTEVIA emails you once more when your data has been removed.{% else %}INTEVIA emails you when it has decided, and once more when your data has been removed.{% endif %}</p>
+  {% else %}<p>You have no confirmed email address, so INTEVIA can send you no email about this.</p>
+  <p>Read the answer on this page.</p>
+  <p>After your data is removed you cannot sign in to read it.{% if not decided %} When INTEVIA has decided, this page gives you a private link that still works then.{% endif %}</p>{% endif %}{% endif %}
+</section>
+{% if decision_link %}
+<section class="card" id="keep">
+  <h2>Keep these two</h2>
+  <p>With them you can read this decision without signing in, also after your data has been removed.</p>
+  {% if not has_address %}<p>INTEVIA cannot send them to you. Write them down or save them now.</p>{% endif %}
+  <p>The number of your request: <strong>{{ number }}</strong></p>
+  <p>Your private link:</p>
+  <p class="link-row address-copy"><a class="address-copy-text" href="{{ decision_link }}">{{ decision_link }}</a>
+    <button type="button" class="address-copy-button" aria-label="Copy this address" title="Copy this address" hidden><span class="address-copy-plain">{% include "core/components/icon.html" with name="copy" only %}</span><span class="address-copy-done">{% include "core/components/icon.html" with name="copied" only %}</span></button>
+    <span class="address-copy-said" role="status" aria-live="polite" aria-atomic="true"></span></p>
+  <p class="help address-copy-by-hand" hidden>Your browser would not copy it. The address is selected: copy it by hand.</p>
+  <p>You can open it until the end of {{ decision_last_day }}.{% if not ended %} If your data is removed, you can open it for {{ open_days }} days after that.{% endif %}</p>
+  <p>Do not show the link and the number to anybody you do not trust with the decision.</p>
+</section>
+<script src="{% static 'core/address_copy.js' %}" defer></script>
+{% endif %}
+<section class="office-path record-section" aria-labelledby="removal-path">
+  <h2 class="record-heading" id="removal-path">The path here</h2>
+  {% include "core/components/path.html" with rows=path only %}
+</section>
+<section class="record-section" id="said">
+  <h2 class="record-heading">What has been said</h2>
+  {% include "core/components/support_said.html" with said=said asker_is_mine=True only %}
+</section>
+{% if memberships_unread and not ended %}
+<section class="record-section">
+  <h2 class="record-heading">Your organisations</h2>
+  <p>Your data can be removed once you have left each organisation.</p>
+  <p>The list of your organisations could not be read just now.</p>
+  <p>If you cannot leave an organisation by yourself, ask one of its Organisation Coordinators for help.</p>
+</section>
+{% elif memberships and not ended %}
+<section class="record-section">
+  <h2 class="record-heading">Your organisations</h2>
+  <p>Your data can be removed once you have left each organisation.</p>
+  {% if can_leave %}<p>You can leave from here.</p>{% elif not still_in %}<p>You have left each one.</p>{% endif %}
+  <ul class="circle-list">{% for row in memberships %}<li{% if not row.url %} class="content-insets"{% endif %}>{% if row.url %}<a href="{{ row.url }}"><span><strong>{% if row.only_coordinator %}Go to {{ row.name }}{% else %}Leave {{ row.name }}{% endif %}</strong><br><span class="meta">{% if row.only_coordinator %}You are its only Organisation Coordinator. Somebody else must take that office before you can leave.{% elif row.probation %}You are a member on probation.{% else %}You are a member.{% endif %}</span></span><span aria-hidden="true">›</span></a>{% elif row.held %}<span>{{ row.name }}{% for line in row.held %}<br><span class="meta">{{ line }}</span>{% endfor %}</span>{% else %}<span>{{ row.name }}<br><span class="meta">You have left.</span></span>{% endif %}</li>{% endfor %}</ul>
+  <p>If you withdraw this request after you have left, you stay out of these organisations.</p>
+</section>
+{% endif %}
+{% if not ended %}
+<section class="record-section">
+  <h2 class="record-heading">What closes</h2>
+  {% for line in closes %}<p>{{ line }}</p>{% endfor %}
+  <p>If you take this request back first, none of them closes.</p>
+</section>
+<section class="record-section">
+  <h2 class="record-heading">What goes</h2>
+  {% for line in goes %}<p>{{ line }}</p>{% endfor %}
+</section>
+<section class="record-section">
+  <h2 class="record-heading">What stays, and why</h2>
+  {% if was_trustee %}<p>Some records stay, such as what you did as a trustee.</p>
+  <p>The Privacy Coordinator will tell you which.</p>{% endif %}
+  {% if kept_boards %}
+  <p>These Boards keep your name, your offices, your dates, your votes and any nominations on their own record:</p>
+  <ul>{% for name in kept_boards %}<li>{{ name }}</li>{% endfor %}</ul>
+  <p>A Board's record of who its trustees were, and what they decided, belongs to that Board.</p>
+  <p>If showing your name on a Board's record would put you in danger, tell the Privacy Coordinator on this page.</p>
+  {% endif %}
+  {% for line in stays %}<p>{{ line }}</p>{% endfor %}
+  <p>We cannot promise that every trace is gone.</p>
+  <p>INTEVIA makes its best effort, and does everything reasonably possible to remove every trace.</p>
+</section>
+{% endif %}
+{% if open %}
+<form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+  <input type="hidden" name="key" value="{{ key }}">
+  <div class="field"><label for="removal-more">Tell the Privacy Coordinator something</label>
+    <textarea id="removal-more" name="words" rows="3" maxlength="4000">{{ words }}</textarea>
+    <p class="help">Do not put a password or a sign-in code here.</p></div>
+  <div class="button-row">
+    <button class="button primary command">Send</button>
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to your requests' only %}
+  </div>
+</form>
+{% endif %}
+{% if can_withdraw %}
+<section class="record-section">
+  <h2 class="record-heading">If you change your mind</h2>
+  <p>You can take this request back yourself{% if decided %}, at any time until your data has been removed{% else %} while it is open{% endif %}.</p>
+  <p>Nothing will then be removed, and nothing of yours will close.</p>
+  <form method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="withdraw">
+    <div class="button-row"><button class="button secondary">Withdraw this request</button></div></form>
+</section>
+{% endif %}
+{% if can_waive %}
+<section class="record-section">
+  <h2 class="record-heading">If you do not want to wait</h2>
+  <p>You have until {{ dates.think_until|date:"j F Y" }} to think again.</p>
+  <p>You can give those days up.</p>
+  {% if not vacant %}<p>The Privacy Coordinator can then act on your request at once.</p>{% endif %}
+  <p>You can still take the request back while it is open.</p>
+  <form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}<input type="hidden" name="act" value="waive">
+    <div class="field"><label for="removal-password">Your password</label>
+      <input id="removal-password" name="password" type="password" autocomplete="current-password" required>
+      <p class="help">INTEVIA asks for it so that nobody else can do this for you.</p></div>
+    <div class="button-row"><button class="button danger">Give up my days to think again</button></div></form>
+</section>
+{% elif not open %}
+<div class="discussion-actions">{% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to your requests' only %}</div>
+{% endif %}
+{% endblock %}

@@ -24,7 +24,12 @@ def listing(request):
     if identity is None:
         return []
     try:
-        return reads.grouped(reads.my_takings(identity))
+        cards = list(reads.my_takings(identity))
+        # A card INTEVIA cannot show opens one request for that enrolment, however often the page is looked at (C1-1337).
+        from core import support
+        request.support_told = {card.taking for card in cards if not card.shown and support.unshowable_record(
+            "enrolment", card.taking, "Its Course or its organisation could not be confirmed")}
+        return reads.grouped(cards)
     except Exception as error:  # the page stays; the list says it could not load
         _log.error("My Courses could not load (%s). Try the page again later.", type(error).__name__)
         return None

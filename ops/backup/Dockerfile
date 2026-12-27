@@ -7,7 +7,7 @@ ADD --checksum=sha256:b93ae6e06672919c28eb018e7e13af34f1a94fc357f21e28488d339faf
 RUN apt-get update && apt-get install -y --no-install-recommends /tmp/*.deb && rm -rf /var/lib/apt/lists/* /tmp/*.deb && \
     /usr/lib/postgresql/17/bin/pg_dump --version | grep -F ' 17.12 ' && \
     /usr/lib/postgresql/17/bin/psql --version | grep -F ' 17.12' && test "$(age --version)" = 1.2.1
-COPY intevia/fly_database.py ops/backup/export.py ops/backup/recipient.txt ./
-RUN chmod 444 *.py recipient.txt && python -IB export.py --check-recipient
+COPY intevia/fly_database.py ops/backup/export.py ops/backup/recipient.txt ops/backup/removals_list.sql ./
+RUN chmod 444 *.py recipient.txt removals_list.sql && python -IB export.py --check-recipient
 USER 10001:10001
 ENTRYPOINT ["python", "-IB", "/backup/export.py"]

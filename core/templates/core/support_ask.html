@@ -1,0 +1,31 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Ask INTEVIA Support · You | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent="Your requests to Support" parent_url=up_url current="Ask INTEVIA Support" only %}
+<h1 class="record-heading page-title">Ask INTEVIA Support</h1>
+<p>Tell us about a problem, ask a question, or suggest something.</p>
+{% if nobody %}{% include "core/components/notice.html" with kind="warning" lines=nobody only %}
+{% else %}<p>A person at INTEVIA reads every request.</p>{% endif %}
+{% if came_from %}<aside class="notice" role="status"><p>You came here from: {{ came_from }}.</p>{% if told %}
+<p>INTEVIA has already told Support what it refused and why.</p><p>You do not need to describe it again.</p>{% endif %}</aside>{% endif %}
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+<form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+  {{ form.key }}{{ form.came_from }}{{ form.about_record }}
+  <fieldset>
+    <legend>{{ form.kind.label }}</legend>
+    {% for choice in form.kind %}<label class="button-row">{{ choice.tag }} <span>{{ choice.choice_label }}</span></label>{% endfor %}
+    {{ form.kind.errors }}
+  </fieldset>
+  <div class="field">{{ form.about.label_tag }}{{ form.about }}{{ form.about.errors }}</div>
+  <div class="field">{{ form.words.label_tag }}{{ form.words }}
+    <p class="help">{{ form.words.help_text }}</p>{{ form.words.errors }}</div>
+  {% if form.organisation %}<div class="field">{{ form.organisation.label_tag }}{{ form.organisation }}{{ form.organisation.errors }}</div>{% endif %}
+  <p class="help">Support sees your name{% if one_organisation %}, your organisation ({{ one_organisation }}){% elif form.organisation %}, the organisation you choose{% endif %} and what you write here.</p>
+  <p class="help">You can read the reply, and add to your request, under You.</p>
+  <div class="button-row">
+    <button class="button primary command">Send to INTEVIA Support</button>
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to your requests' only %}
+  </div>
+</form>
+{% endblock %}

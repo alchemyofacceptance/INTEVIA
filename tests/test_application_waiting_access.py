@@ -194,8 +194,8 @@ class WaitingAccessTests(TestCase):
             address(org, n) for n in (2, 21, 1, *range(3, 21))]
         self.assertEqual([r["url"] for r in rows], expected,
                          "Compare exact instants before stable ties and count each office case once.")
-        self.assertEqual([r["title"] for r in rows[5:7]], ["Name unavailable"] * 2,
-                         "Severed and unresolved names must stay unavailable.")
+        self.assertEqual([r["title"] for r in rows[5:7]], ["Former member", "Name unavailable"],
+                         "A removed person reads as every page names them, and an unresolved name stays unavailable.")
         self.assertEqual(rows[-1]["organisation"], "Organisation name unavailable",
                          "An absent label must not expose a key.")
         self.assertIn("Applied", rows[-1]["waiting"], "An undated claim has no inferred deadline.")

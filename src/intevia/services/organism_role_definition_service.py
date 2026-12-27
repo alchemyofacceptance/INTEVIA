@@ -60,7 +60,7 @@ from src.intevia.services.organism_command_support import (
 )
 
 # SUPPORT classification is independent of the transaction refusal classes.
-SUPPORT_INTERIM_MESSAGE = "Something went wrong and INTEVIA could not complete this action. No changes have been made to this organisation's offices. This has been recorded with the details needed to investigate; please try again later or contact INTEVIA Support."
+SUPPORT_INTERIM_MESSAGE = "Something went wrong and INTEVIA could not complete this action. No changes have been made to this organisation's offices. This has been recorded with the details needed to investigate; please try again later or ask INTEVIA Support."
 DEFINITION_REFUSAL_MESSAGES = {
     'SR_DEFINITION_KIND_FIXED': ('You cannot change this office from a board office to a custom role, or from a custom role to a board office. An office keeps the kind it was recorded with, and its history is kept. No changes have been made to the office.', 'B'),
     'SR_DESIGNATION_INCOMPLETE': ('This board office could not be recorded. A board office must cite the provision of your constitution that creates it, and which version; this designation does not. No office has been created or changed. Add the citation and submit again — or, if no provision creates this office, record it as a custom role.', 'A'),

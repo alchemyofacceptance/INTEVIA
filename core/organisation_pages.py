@@ -19,6 +19,7 @@ from src.intevia.services import _record_names
 from src.intevia.services import care_assistance, circle_commands, circle_participation, member_navigation as navigation
 from src.intevia.services import organism_coverage as coverage
 from src.intevia.services.organism_membership_service import OrganismMembershipReader
+from src.intevia.services import person_names
 
 log = logging.getLogger(__name__)
 
@@ -135,7 +136,7 @@ def _departure_notices(person, organisation, at):
                 FROM public.c2_seat_facts(%(lo)s,%(at)s,%(at)s) s
                 JOIN public.core_contextualroleassignment a ON a.id=s.assignment_id
             )
-            SELECT d.id, d.effective_at, n.display_name, x.code, x.circle_id
+            SELECT d.id, d.effective_at, __LEFT_NAME__, x.code, x.circle_id
               FROM departures d
               LEFT JOIN public.core_identityresolution n ON n.identity_id=d.identity_id
                 AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered z
@@ -144,7 +145,7 @@ def _departure_notices(person, organisation, at):
                 SELECT FROM held h WHERE h.role_scope=x.scope AND h.role_code=x.code
                   AND h.circle_id IS NOT DISTINCT FROM x.circle_id)
              ORDER BY d.recorded_at DESC, d.id DESC, x.code, x.circle_id
-        """, {"lo": lo.pk, "at": at, "start": at - timedelta(days=14)})
+        """.replace("__LEFT_NAME__", person_names.former_or_sql("d.identity_id", "n.display_name")), {"lo": lo.pk, "at": at, "start": at - timedelta(days=14)})
         departures, circle_names = {}, {}
         for key, effective, display, code, circle in cursor.fetchall():
             person_name = (display or "").strip() or "A member"
@@ -169,6 +170,10 @@ def _departure_notices(person, organisation, at):
 
 
 def _member_page(request, org, circle=None):
+    """Draw an organisation's home, or the page of one of its Circles where ``circle`` is given. 404 for
+    somebody who is not a member, or where main's reader refuses. Most notices and side panels are read apart:
+    where one cannot be read, one line of the log says so and the page stands without it. Other errors are not
+    caught here."""
     try:
         saved = circle_join.receipt(request, org, circle) if circle else None
     except navigation.NavigationUnavailable:
@@ -211,6 +216,22 @@ def _member_page(request, org, circle=None):
                 context["seat_terms"] = board_seats.term_notices(request, org)
         except Exception as exc:
             log.error("Seat offer notice unavailable. %s", type(exc).__name__)
+        try:
+            # Every member is told while INTEVIA Support can look at this organisation's pages. The home stands without it.
+            from core import models as records
+            from core import support_look
+            from django.urls import reverse
+            looked = records.LivingOrganism.objects.get(organism_id=org)
+            if support_look.ever(looked):
+                context["support_looked_url"] = reverse("organisation_support_looks", args=[org])
+                if support_look.is_coordinator(request.intevia_identity, looked):
+                    from core import law_flag
+                    context["flags_read"] = law_flag.open_for_coordinators(looked)
+            context["support_looks"] = [
+                support_look.notice(look) | {"pages_url": reverse("organisation_support_looks", args=[org])}
+                for look in support_look.open_for(looked)]
+        except Exception as exc:
+            log.error("Let Support look notice unavailable. %s", type(exc).__name__)
         context.update(application_entry_status=application_entry.access_status(request),
                        circles=page["circles"], show_settings=page.get("show_settings", False),
                        show_circle_birth=page.get("show_circle_birth", False))

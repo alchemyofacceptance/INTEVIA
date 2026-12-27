@@ -24,6 +24,7 @@ from core import discussion_forms as forms
 from core.cache import personal_response
 from src.intevia.services import cq, discussion, elections, first_laws, member_navigation
 from src.intevia.services import election_pages as election_reads
+from src.intevia.services import person_names
 from src.intevia.services.clock import database_now
 
 log = logging.getLogger(__name__)
@@ -201,6 +202,14 @@ def _base(directory, board, org, office, facts):
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
 def entry(request, org, office):
+    """The Coordinator's page for one office: enter who holds it from before INTEVIA, set that entry aside, or
+    record it once the holder has confirmed.
+
+    Somebody who may not add such an entry gets the page for what is unavailable. A press to record or set aside
+    counts only for the entry that the page showed. A press that did what it asked, or that repeats a recording
+    already made, ends in a redirect (303). A press that did not gets the page again, with 400 for a form to
+    correct and 409 otherwise. A holder can be entered only while an election rule for the office is in force
+    and the office is shown as vacant."""
     posting = request.method == "POST"
     try:
         directory, board, facts, reader, vacant = _read(request, org, office)
@@ -230,7 +239,7 @@ def entry(request, org, office):
         elif mark(waiting) != seen:
             context["problem"], do = CHANGED, None
     if waiting is not None:
-        context.update(waiting=waiting, sentence=sentence(waiting), holder_name=waiting.holder.display_name,
+        context.update(waiting=waiting, sentence=sentence(waiting), holder_name=person_names.shown(waiting.holder, board=waiting.living_organism_id),
                        shown=mark(waiting), can_record=waiting.confirmed_at is not None,
                        key=request.POST.get("key") or uuid4())
         if do == "record" and waiting.confirmed_at is not None:
@@ -266,7 +275,8 @@ def entry(request, org, office):
             living_organism__organism_id=org, office_uuid=office, recognised_at__isnull=False).order_by(
             "-recognised_at", "-pk").first() if cited and not vacant else None
         if just is not None and request.GET.get("recorded"):
-            context.update(recorded=RECORDED.format(name=just.holder.display_name, label=facts["label"]),
+            context.update(recorded=RECORDED.format(name=person_names.shown(just.holder, board=just.living_organism_id),
+                                                     label=facts["label"]),
                            sentence=sentence(just))
         context.update(blocked=HELD if cited else NEEDS_RULE.format(label=facts["label"]),
                        next=needs if cited is None else None)
@@ -309,7 +319,7 @@ def _changed(request, org, office, context):
         context.update(problem=GONE, blocked=GONE_NEXT)
     else:
         context.update(problem=CHANGED, waiting=waiting, sentence=sentence(waiting), shown=mark(waiting),
-                       holder_name=waiting.holder.display_name, can_record=waiting.confirmed_at is not None, key=uuid4())
+                       holder_name=person_names.shown(waiting.holder, board=waiting.living_organism_id), can_record=waiting.confirmed_at is not None, key=uuid4())
     return render(request, "core/office_holder.html", context, status=409)
 
 
@@ -357,6 +367,10 @@ def _confirm(request, org, record, facts, seen):
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
 def confirm(request, org, office):
+    """The page on which the person entered as holder confirms it. Anybody else, or an office with no open
+    entry, gets the page for what is unavailable. The press counts only for the entry that the page showed. An
+    entry already confirmed is drawn again and not confirmed twice. Any other failure to confirm is said on the
+    page with 409. Main's proposal of the person for the office may then stand already (see ``_confirm``)."""
     posting = request.method == "POST"
     try:
         directory, board, facts, reader, _ = _read(request, org, office)
@@ -366,7 +380,7 @@ def confirm(request, org, office):
     except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
         return forms._unavailable(request, org, refused_submission=posting)
     context = _base(directory, board, org, office, facts) | {
-        "record": record, "sentence": sentence(record), "entered_by": record.entered_by.display_name,
+        "record": record, "sentence": sentence(record), "entered_by": person_names.shown(record.entered_by, board=record.living_organism_id),
         "action": reverse("office_holder_confirm", args=(org, office)), "shown": mark(record),
         "done": record.confirmed_at is not None}
     if posting and request.POST.get("shown", "") != context["shown"]:
@@ -384,7 +398,7 @@ def confirm(request, org, office):
         latest = open_record(org, office)
         if latest is None or latest.holder_id != reader.pk:
             return forms._unavailable(request, org, refused_submission=True)
-        context.update(record=latest, sentence=sentence(latest), entered_by=latest.entered_by.display_name,
+        context.update(record=latest, sentence=sentence(latest), entered_by=person_names.shown(latest.entered_by, board=latest.living_organism_id),
                        shown=mark(latest), done=latest.confirmed_at is not None, problem=CHANGED)
     except discussion.DiscussionRefused as refused:
         context["problem"] = (str(refused) if isinstance(refused, cq.CQRefused) else "") or RULE_CHANGED
@@ -399,6 +413,9 @@ def confirm(request, org, office):
 
 
 def for_offices(credential, org, known, can_add, vacant=()):
+    """Add a "holder" entry to the rows in ``known`` that have something to say, and give back nothing. The
+    words go to everybody who is shown the rows. The link to confirm is for that person alone, and the other
+    links are given only where ``can_add`` is true. A row with nothing to say is left as it was."""
     # For "Your Board's offices": beside each office, what its holder's record is waiting for, and the way there.
     reader = models.Identity.objects.filter(credential=credential).first()
     waiting = {record.office_uuid: record for record in models.OfficeHolderRecord.objects.select_related("holder").filter(
@@ -411,7 +428,7 @@ def for_offices(credential, org, known, can_add, vacant=()):
                 row["holder"] = {"label": "Who holds this office today?",
                                  "url": reverse("office_holder", args=(org, row["role"]))}
             continue
-        name = record.holder.display_name
+        name = person_names.shown(record.holder, board=record.living_organism_id)
         if record.confirmed_at is None and reader is not None and record.holder_id == reader.pk:
             row["holder"] = {"words": "You are entered as holding this office.", "label": "Confirm your office",
                              "url": reverse("office_holder_confirm", args=(org, row["role"]))}

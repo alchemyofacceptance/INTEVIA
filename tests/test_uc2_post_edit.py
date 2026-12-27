@@ -76,7 +76,7 @@ class EditPageSupport:
         self.assertEqual((heading["text"].strip(), lines[:3]),
                          ("Your edit could not be saved.", [why, "This request recorded no new version.", action]),
                          "The refusal must say what happened, why, that nothing was recorded and what to do next.")
-        link, = page.select("a", within=notice, classes=("button", "secondary"))
+        link, = page.select("a", within=notice, classes=("button", "primary"))
         self.assertEqual((lines[3], link["attrs"]["href"]), ("Back to Topic", self.url),
                          "A refused edit must return to the independently admitted Topic.")
         self.assertTrue(len(lines) == 5 and lines[4].startswith((HELP_START, "If you have a question about this decision,")),
@@ -375,7 +375,7 @@ class EditPageShellTests(SimpleTestCase):
         alert, = page.select("div", classes=("notice", "refusal"), role="alert")
         rows = page.select("p", within=alert, classes=("next-action", "link-row"))
         self.assertEqual(len(rows), 1, "The expired edit form must offer one action inside the red card.")
-        links = page.select("a", within=rows[0], classes=("button", "secondary"))
+        links = page.select("a", within=rows[0], classes=("button", "primary"))
         self.assertEqual([(n["text"].strip(), n["attrs"]["href"]) for n in links], [
             ("Go back to the Topic to see the post as it stands.", reverse("discussion_topic", args=(org, circle, thread))),
         ], "The action must return to the Topic in the expired edit's address.")
@@ -403,7 +403,7 @@ class EditPageShellTests(SimpleTestCase):
                 response = refusal(request, code)
                 page = Markup(response.content.decode())
                 alert, = page.select("div", classes=("notice", "refusal"), role="alert")
-                link, = page.select("a", within=alert, classes=("button", "secondary"))
+                link, = page.select("a", within=alert, classes=("button", "primary"))
                 self.assertEqual((link["text"], link["attrs"]["href"]),
                                  ("Your organisations in INTEVIA", reverse("f0-organisation")),
                                  "Without an admitted Topic these refusals must disclose no private destination.")

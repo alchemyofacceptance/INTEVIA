@@ -1,6 +1,6 @@
-<aside class="notice {{ kind|default:'info' }}{% if form_width %} form-width{% endif %}"{% if kind == 'refusal' or kind == 'error' %} role="alert"{% else %} role="status"{% endif %}>
-{% if title %}<h2>{{ title }}</h2>{% endif %}{% if lines %}{% for line in lines %}<p>{{ line }}</p>{% endfor %}{% else %}<p>{{ message }}</p>{% endif %}
-{% if effect %}<p>{{ effect }}</p>{% endif %}
-{% if next_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=next_url label=next_label variant='secondary' only %}</p>{% elif next_instruction %}<p>{{ next_instruction }}</p>{% endif %}
-{% if retained %}<p>{{ retained }}</p>{% endif %}
+{% load support_ui %}<aside class="notice {{ kind|default:'info' }}{% if form_width %} form-width{% endif %}"{% if kind == 'refusal' or kind == 'error' %} role="alert"{% else %} role="status"{% endif %}>
+{% if title %}<h2>{{ title }}</h2>{% endif %}{% if lines %}{% with place=came_from|default:"" %}{% for line in lines %}<p>{{ line|ask_support:place }}</p>{% endfor %}{% endwith %}{% elif came_from %}<p>{{ message|ask_support:came_from }}</p>{% else %}<p>{{ message|ask_support }}</p>{% endif %}
+{% if effect %}<p>{{ effect|ask_support }}</p>{% endif %}
+{% if next_url %}<p class="next-action link-row">{% if kind == 'refusal' or kind == 'error' %}{% include 'core/components/button.html' with href=next_url label=next_label variant='primary' only %}{% else %}{% include 'core/components/button.html' with href=next_url label=next_label variant='secondary' only %}{% endif %}</p>{% elif next_instruction %}<p>{{ next_instruction|ask_support }}</p>{% endif %}
+{% if retained %}<p>{{ retained|ask_support }}</p>{% endif %}
 </aside>

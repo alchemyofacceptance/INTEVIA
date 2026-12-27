@@ -1,0 +1,15 @@
+{% comment %}Let Support look, as the team sees it on a request (direction 192, box 4).{% endcomment %}
+{% if look.open %}
+<aside class="notice care" role="status"><h2>You can look at {{ look.organisation }}'s pages</h2>
+<p>{{ look.by }}, an Organisation Coordinator, let INTEVIA Support look on {{ look.since|date:"j F Y" }}.</p>
+<p>You can read, and you cannot change anything.</p>
+<p>Each page you open is written on {{ look.organisation }}'s own record, with your name and the time.</p>
+<p>It ends when this request closes, or on {{ look.last_day|date:"j F Y" }}.</p>
+{% if look.pages_url %}<p class="link-row"><a href="{{ look.pages_url }}">Look at {{ look.organisation }}</a></p>{% endif %}</aside>
+{% elif look.can_ask %}
+<section class="card"><h2>You cannot see {{ look.organisation }}'s pages</h2>
+<p>{{ look.organisation }}'s pages belong to {{ look.organisation }}.</p>
+<p>Only an Organisation Coordinator of {{ look.organisation }} can let INTEVIA Support look, and nobody at INTEVIA can do it for them.</p>
+<p>If you need to look, say so in a reply, and give this address:</p>
+<p class="link-row"><a href="{{ look.give_url }}">{{ look.give_url }}</a></p></section>
+{% endif %}

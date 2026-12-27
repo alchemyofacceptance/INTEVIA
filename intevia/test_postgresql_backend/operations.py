@@ -60,6 +60,7 @@ S015_TRUNCATE_GUARDIANS = {
     "core_studynote": "study_note_keep_anchors",
     "core_studynotebody": "study_note_keep_bodies",
     "core_studynoteact": "study_note_keep_acts",
+    "core_removalcount": "removal_count_no_truncate",
     "core_c500guidance": "c500_keep_all",
     "core_c500bundle": "c500_keep_all",
     "core_c500edition": "c500_keep_all",

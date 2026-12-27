@@ -2,7 +2,11 @@
 
 import getpass
 import hashlib
+import os
 import re
+import secrets
+import sys
+import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -30,6 +34,14 @@ PC, PC_SITE = "pc", contract.PC_SITE
 NOT_THIS_PC = "This is not the Alpha on this PC."
 PC_REMEDY = ("Use intevia.alpha_settings with your own disposable Alpha database on this computer. "
              "On a website, use --stage test or --stage production.")
+# Said before every prompt that shows nothing. A good paste was once taken for a failed one (direction 307).
+UNSEEN = "Nothing shows here while you type or paste. Paste in the way you always do in this window."
+PURPOSE = ("Say why INTEVIA's own organisation exists, in your own words. This is its purpose on the record.\n"
+           "Type or paste it. Then press Enter, and type END {end} on a line of its own.")
+END_IS_A_LINE = "(END is kept as a line of your purpose. To finish, type END {end}.)"
+END_IN_A_WORD = "(That line stays in your purpose, including END {end}. To finish, type END {end} on its own line.)"
+STOPS_HERE = "({reason} Type END {end} on its own line to stop.)"
+PURPOSE_LIMIT, WINDOW_LINE = 4000, 4095
 READY, MISSING = "OK      ", "MISSING "
 INVOCATIONS = Path(__file__).parents[2] / "root_invocations"
 NO_INVOCATION = "No invocation for this site has been issued. The founding stays shut until one is pinned."
@@ -107,16 +119,84 @@ def reading(stage):
         yield PC_SITE if stage == PC else release.app
 
 
+def _number(but=None):
+    # Drawn when asked. A pasted number can coincide with it. Never the number supplied as but.
+    # It is never a year, because a purpose may name one.
+    while (made := str(1000 + secrets.randbelow(9000))) == but or made[:2] in ("19", "20"):
+        pass
+    return made
+
+
+def _cut_by_the_window(line):
+    # A window on Linux or a Mac hands over at most 4,095 bytes of one line, and drops the rest without a word.
+    return os.name == "posix" and sys.stdin.isatty() and len(line.encode("utf-8", "replace")) >= WINDOW_LINE
+
+
+def _refused(words, cut):
+    # Why these words cannot be recorded, or "" where they can.
+    if not words.strip():
+        return "No purpose was given."
+    if cut:
+        return "One line is too long for this window, which may have dropped its end. Press Enter between its paragraphs."
+    if len(words) > PURPOSE_LIMIT:
+        return f"The purpose is {len(words)} characters long. It can have {PURPOSE_LIMIT}."
+    return ""
+
+
+def _purpose(out):
+    """Show the founder the exact purpose before asking for a separate confirmation."""
+    end = _number()
+    out.write(PURPOSE.format(end=end))
+    # A refusal waits for END on its own line. The founder may be pasting, and the lines after this one are then still
+    # waiting: the window's own shell would run them as commands (direction 382).
+    lines, cut, line = [], False, input("Purpose: ")
+    while True:
+        # Each line is measured whole, the last one too, before anything is removed from it (finding 122).
+        cut = cut or _cut_by_the_window(line)
+        if not line.rstrip().endswith(f"END {end}"):
+            lines.append(line)
+            if line.strip() == "END":
+                out.write(END_IS_A_LINE.format(end=end))
+            line = input()
+            continue
+        # An attached END may be pasted text or the founder finishing a paste without a final newline.
+        # Only KEEP accepts the shorter reading. Otherwise preserve both the line and the next input.
+        prefix = line.rstrip().removesuffix(f"END {end}")
+        words = unicodedata.normalize("NFC", "\n".join(lines + ([prefix] if prefix.strip() else [])))
+        reason = _refused(words, cut)
+        if reason and not prefix.strip():
+            raise site.Refusal(reason)
+        if reason:
+            out.write(STOPS_HERE.format(reason=reason, end=end))
+            lines.append(line)
+            line = input()
+            continue
+        keep = _number(but=end)
+        out.write("The purpose, as it will be recorded:\n\n" + words + "\n")
+        if prefix.strip():
+            out.write(f"If END {end} belongs in the text, continue typing or type END {end} on its own line.")
+        answer = input(f"If every word is there, type KEEP {keep} to record it: ")
+        if answer.strip() == f"KEEP {keep}":
+            return words
+        if not prefix.strip():
+            raise site.Refusal("The purpose was not kept.")
+        out.write(END_IN_A_WORD.format(end=end))
+        lines.append(line)
+        line = answer
+
+
 @sensitive_variables("password", "code")
 def prove(person, out):
     # The person's password, then a current authenticator code, both typed unseen. The
     # second-step service counts the misses and stops this as it stops a sign-in.
+    out.write(UNSEEN)
     password = getpass.getpass("Founder's password: ")
     started = second_step.start_sign_in(person, password)
     del password
     if not started:
         raise site.Refusal(STOPPED.get(started.reason, "The founder could not be checked."))
     while True:
+        out.write(UNSEEN)
         code = getpass.getpass("Authenticator code (6 digits): ")
         result = second_step.check(person, started.handle, code)
         del code
@@ -258,13 +338,14 @@ class Command(BaseCommand):
             answer = input("Type ACCEPT to found INTEVIA's own organisation on this site under this invocation: ")
             if answer != "ACCEPT":
                 raise site.Refusal("The invocation was not accepted.")
+            purpose = _purpose(self.stdout)
             prove(person, self.stdout)
             asked = True
             root = root_genesis.execute_for_existing_accounts(root_genesis.ExistingAccountGenesisCommand(
                 organism_uuid=uuid4(), scope=scope, founder_username=person.canonical_username,
                 terms_version_uuid=terms.terms_version_uuid, request_reference=f"found_intevia:{stage}",
                 idempotency_key=f"found_intevia:{stage}:{scope}"[:120],
-                purpose=f"Found INTEVIA's own organisation on {app}.", genesis_terms_accepted=True,
+                purpose=purpose, genesis_terms_accepted=True,
                 instruction=text.encode("utf-8")))
             return _receipt(stage, app, root, person, terms)
         except root_genesis.GenesisRefused as refusal:

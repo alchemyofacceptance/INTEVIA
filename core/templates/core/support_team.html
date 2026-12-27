@@ -1,0 +1,23 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ heading }} · {{ team }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=team parent_url=up_url current=heading only %}
+<h1 class="record-heading page-title">{{ heading }}</h1>
+<p>{{ intro }}</p>
+{% if figures %}{% include "core/components/support_figures.html" with figures=figures only %}{% endif %}
+<section class="record-section">
+  <h2 class="record-heading">Nobody has taken these</h2>
+  {% for row in untaken %}{% include "core/components/support_team_row.html" with row=row only %}{% empty %}<p>Every request has been taken.</p>{% endfor %}
+</section>
+<section class="record-section">
+  <h2 class="record-heading">Being looked at</h2>
+  {% for row in taken %}{% include "core/components/support_team_row.html" with row=row only %}{% empty %}<p>Nothing is being looked at now.</p>{% endfor %}
+</section>
+<section class="record-section" id="closed">
+  <h2 class="record-heading">Closed</h2>
+  <p>{{ closed_count }} request{{ closed_count|pluralize }} {{ closed_count|pluralize:"is,are" }} closed.</p>
+  {% for row in closed %}{% include "core/components/support_team_row.html" with row=row only %}{% empty %}{% if closed_count %}<p class="link-row"><a href="{{ closed_url }}">See closed requests</a></p>{% endif %}{% endfor %}
+</section>
+<div class="button-row">{% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the Circle' only %}</div>
+{% endblock %}

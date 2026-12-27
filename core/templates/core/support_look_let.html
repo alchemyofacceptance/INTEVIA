@@ -1,0 +1,17 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% comment %}An Organisation Coordinator lets Support look, for a request somebody else sent (direction 192, box 4).
+It shows the request's number and the organisation, and neither the request's subject nor who asked.{% endcomment %}
+{% block title %}Let INTEVIA Support look · {{ organisation_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=organisation_name parent_url=home_url current="Let INTEVIA Support look" only %}
+<h1 class="record-heading page-title">Let INTEVIA Support look</h1>
+<p>A member of {{ organisation_name }} has asked INTEVIA Support for help.</p>
+<p class="meta">{% include "core/components/support_number.html" with number=number only %}</p>
+{% if notice %}{% include "core/components/notice.html" with kind="success" message=notice only %}{% endif %}
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+{% if card %}{% include "core/components/support_look_card.html" with card=card csrf_token=csrf_token only %}
+{% else %}<p>This request is closed, so Support cannot be let in for it.</p>{% endif %}
+<div class="discussion-actions">{% include 'core/components/button.html' with href=home_url variant='secondary' label=back_label only %}</div>
+{% if card %}{% include "core/components/support_look_card.html" with card=card part="stop" csrf_token=csrf_token only %}{% endif %}
+{% endblock %}

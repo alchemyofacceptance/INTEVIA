@@ -268,7 +268,7 @@ class AppearanceCsrfTests(SimpleTestCase):
         self.assertEqual(parts, [
             ("h1", "The form could not be submitted."), ("p", "Its security check did not pass."),
             ("p", "This request saved nothing."), ("p", "Back to home"),
-            ("p", "Contact support if the new form is refused."),
+            ("p", "Ask INTEVIA Support if the new form is refused."),
         ], "The You CSRF page must give all five refusal parts in order.")
-        link, = page.select("a", within=alert, classes=("button", "secondary"))
+        link, = page.select("a", within=alert, classes=("button", "primary"))
         self.assertEqual(link["attrs"]["href"], reverse("shell"), "The account refusal must return home safely.")

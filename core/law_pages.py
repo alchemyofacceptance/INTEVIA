@@ -265,4 +265,12 @@ def law_version(request, org, binding, version_number):
         "version_lines": version_words.split("\n") if version_words else [],
         "applies_from": applies_from, "applied_until": page["end_at"],
         "particulars": first_laws.line_for_binding(binding),
+        "flag_url": _flag_offer(request, org, binding, row["version_number"]) if page["status"] == "In force now" else None,
     })
+
+
+def _flag_offer(request, org, binding, version_number):
+    """Give back the address at which this reader can flag this version of the law, or None where they may not
+    or it could not be told."""
+    from core import law_flag_pages
+    return law_flag_pages.offer(getattr(request, "intevia_identity", None), org, binding, version_number)

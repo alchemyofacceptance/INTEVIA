@@ -170,7 +170,7 @@ class HomeWayBackTests(TransactionTestCase):
             organism_id=by_command.living_organism_uuid).get()
         back = reverse("founding-continue", args=[ours.organism_id])
         shown_home = client.get(home)
-        self.assertContains(shown_home, f'<a href="{back}">Continue birthing Brackenlight Trust</a>')
+        self.assertContains(shown_home, f'<a class="button primary" href="{back}">Continue birthing Brackenlight Trust</a>')
         self.assertNotContains(shown_home, "Operator " + key)
         self.assertEqual([row["url"] for row in progress.unfinished(person)], [back])
         outsider, _ = founder_with_terms()

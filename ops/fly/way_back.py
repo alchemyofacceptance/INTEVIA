@@ -115,7 +115,8 @@ def close(record, mode, digest, config, selected, save, key, history):
         except SystemExit as error:
             print("WAY BACK", error, "Holding anyway. The check before opening is still required.", flush=True)
         else:
-            need(live == history, "The database has changed since the previous version. Use the restored return or repair forward.")
+            need(live == history, "The database has changed since the previous version. Repair it forward with a new release. "
+                 "Do not use a restored copy: it stays shut. Read ops/backup/IF_THE_SITE_IS_A_COPY.md.")
     owner, audience = w.plan(r.STAGE, record["commit"], digest)
     need(audience == "live", "Wrong warning audience or window.")
     record.update(arming=True, warning_owner=owner, generation=generation)

@@ -72,6 +72,7 @@ from src.intevia.services.organism_membership_periods import (
 from src.intevia.services.organism_membership_service import S015OperationNotYetImplemented
 from src.intevia.services.organism_role_service import OrganismRoleService
 from src.intevia.services.organism_formation_service import _sbg_readiness_message
+from src.intevia.services.person_names import removed_on
 
 if TYPE_CHECKING:
     from core.models import IntakeEntry
@@ -2847,6 +2848,36 @@ class OrganismApplicationService:
         from command.credential and admits the request (admit_request),
         which commits or recovers its binding and received_at before the
         command runs. Returns _execute_withdraw_application's result.
+
+        The two halves are receive_withdrawal and withdraw_received. A
+        caller with changes of its own to keep with the withdrawal calls
+        them apart; every other caller calls this.
+        """
+        return self._execute_withdraw_application(command, self.receive_withdrawal(command))
+
+    def withdraw_received(
+        self, command: WithdrawApplicationCommand, bound: BoundRequest,
+    ) -> ApplicationCommandResult:
+        """Carry out a received withdrawal inside the caller's transaction.
+
+        Every check of withdraw_application stands: receive_withdrawal
+        made the first ones, and _execute_withdraw_application verifies
+        the binding, locks the actor and the application and qualifies
+        authority as it always does. The caller's transaction then keeps
+        or undoes it with the caller's own changes. Refuses outside one.
+        """
+        if not connections[self._alias].in_atomic_block:
+            from src.intevia.services.organism_command_support import S015CommandAtomicityRequired
+
+            raise S015CommandAtomicityRequired("withdraw_received stands inside its caller's transaction")
+        return self._execute_withdraw_application(command, bound)
+
+    def receive_withdrawal(self, command: WithdrawApplicationCommand) -> BoundRequest:
+        """Receive a withdrawal and keep its receipt. It changes no application.
+
+        Outside any transaction, as every intake: checks the admission
+        state, the entry and the command's shape, resolves the actor and
+        commits or recovers the binding and its received_at.
         """
         from src.intevia.services.command_intake import (
             ACTIVE_ENTRIES,
@@ -2863,8 +2894,7 @@ class OrganismApplicationService:
             raise IntakeAdmissionTechnicalFailure("WITHDRAW_APPLICATION is not active")
         shape = self._validate_shape(entry, command)
         actor_ref = _resolve_actor(self._alias, command.credential)
-        bound = admit_request(self._alias, entry, actor_ref, shape)
-        return self._execute_withdraw_application(command, bound)
+        return admit_request(self._alias, entry, actor_ref, shape)
 
     def _execute_withdraw_application(
         self,
@@ -3390,6 +3420,9 @@ class OrganismApplicationService:
         """
         application = context.application
         applicant = Identity.objects.using(self._alias).get(pk=application.applicant_id)
+        # A person whose data has been removed can never be a member again: nobody can sign in as them to leave.
+        if removed_on(applicant) is not None:
+            raise S015ApplicationRefused("This person's data has been removed from INTEVIA, so they cannot be accepted.")
         membership = OrganismMembership.objects.using(self._alias).filter(
             identity=applicant, living_organism_id=application.living_organism_id,
         ).first()

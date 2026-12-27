@@ -1,0 +1,41 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Ask for your personal data to be removed · You | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent="Your requests to Support" parent_url=up_url current="Ask for your personal data to be removed" only %}
+<h1 class="record-heading page-title">Ask for your personal data to be removed</h1>
+{% if nobody %}<aside class="notice warning" role="status"><p>{{ nobody }}</p>
+<p>You can still send your request.</p>
+<p>It is kept, and only the person who takes that office will see it.</p></aside>
+{% else %}<p>This sends a request to the INTEVIA Privacy Coordinator.</p>
+<p>Nobody else at INTEVIA Support sees it.</p>{% endif %}
+<p>Sending it removes nothing by itself.</p>
+<p>Before your data can be removed, you must leave every organisation you belong to.</p>
+<p>INTEVIA cannot do that for you.</p>
+<p>If you cannot leave one by yourself, ask one of its Organisation Coordinators for help.</p>
+{% if was_trustee %}<p>Some records stay, such as what you did as a trustee.</p>
+<p>The Privacy Coordinator will tell you which.</p>
+{% elif was_trustee is False %}<p>Some records stay.</p>
+<p>Once you have sent your request, its page says which.</p>
+{% endif %}{% for line in stays_unread %}<p>{{ line }}</p>
+{% endfor %}<p>The Privacy Coordinator reads your request and answers you under You.</p>
+{% for line in closes %}<p>{{ line }}</p>{% endfor %}
+<p>You have seven days to think again.</p>
+<p>You can take your request back while it is open, even after those seven days.</p>
+{% if has_address %}<p>INTEVIA emails you when it has decided, and once more when your data has been removed.</p>
+{% else %}<p>You have no confirmed email address, so INTEVIA can send you no email about this.</p>
+<p>Come back to this request to read the answer.</p>
+{% endif %}<p>INTEVIA must answer within one month: if you send it today, by {{ last_day|date:"j F Y" }}.</p>
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+<form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+  <input type="hidden" name="key" value="{{ key }}">
+  <div class="field"><label for="removal-words">Anything you want the Privacy Coordinator to know</label>
+    <textarea id="removal-words" name="words" rows="4" maxlength="4000">{{ words }}</textarea>
+    <p class="help">You can leave this empty.</p>
+    <p class="help">Do not put a password or a sign-in code here.</p></div>
+  <div class="button-row">
+    <button class="button primary command">Send my request</button>
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to your requests' only %}
+  </div>
+</form>
+{% endblock %}

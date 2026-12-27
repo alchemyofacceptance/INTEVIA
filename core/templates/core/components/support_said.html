@@ -1,0 +1,10 @@
+<div class="said">
+  {% for line in said %}
+  <article class="bubble {% if line.note %}support-note{% elif line.mine == asker_is_mine %}from-asker{% else %}from-support{% endif %}">
+    <p class="meta">{{ line.who }}{% if line.note %} · Only INTEVIA sees this{% endif %} · <time datetime="{{ line.at|date:'c' }}">{{ line.when.ago }}</time> ({{ line.when.exact }})</p>
+    {% for paragraph in line.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}
+  </article>
+  {% empty %}
+  <p>Nothing has been said yet.</p>
+  {% endfor %}
+</div>

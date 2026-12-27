@@ -1,0 +1,52 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% comment %}One page of "Let Support look": Support's own read-only view of an organisation, drawn from the record
+(direction 192, box 5). It has no form, no button that writes, and no link to a member's page.{% endcomment %}
+{% block title %}{{ heading }} · {{ look.organisation }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=parent parent_url=parent_url current=heading only %}
+<h1 class="record-heading page-title">{{ heading }}</h1>
+<aside class="notice care" role="status"><h2>You are looking at an organisation's own pages</h2>
+<p>{{ look.by }}, an Organisation Coordinator, let INTEVIA Support look for request {{ look.number }}.</p>
+<p>You can read, and you cannot change anything.</p>
+<p>Each page you open is written on {{ look.organisation }}'s own record, with your name and the time.</p>
+<p>It ends when the request closes, or on {{ look.last_day|date:"j F Y" }}.</p></aside>
+{% if page == "organisation" %}
+<section class="card"><h2>{{ shown.name }}</h2>
+<dl class="record-facts"><dt>Members</dt><dd>{{ shown.members }}</dd></dl></section>
+<section class="record-section"><h2 class="record-heading">Its Circles</h2>
+{% for circle in shown.circles %}<article class="card"><h3>{{ circle.name }}</h3>
+<dl class="record-facts"><dt>What it is</dt><dd>{{ circle.kind }}</dd><dt>Its state</dt><dd>{{ circle.state }}</dd><dt>Seated as its Coordinator</dt><dd>{{ circle.coordinators }}</dd></dl></article>
+{% empty %}<p>It has no Circles.</p>{% endfor %}</section>
+<section class="record-section"><h2 class="record-heading">More to read</h2>
+<ul class="circle-list">{% for label, url in pages %}<li><a href="{{ url }}"><span><strong>{{ label }}</strong></span><span aria-hidden="true">›</span></a></li>{% endfor %}</ul></section>
+{% elif page == "board" %}
+<section class="card"><h2>Trustees</h2>
+{% if shown.trustees %}<dl class="record-facts">{% for seat in shown.trustees %}<dt>{{ seat.name }}</dt><dd>Since {{ seat.since|date:"j F Y" }}</dd>{% endfor %}</dl>
+{% else %}<p>Nobody holds a seat on the Board.</p>{% endif %}</section>
+<section class="card"><h2>Offices</h2>
+{% if shown.offices %}<dl class="record-facts">{% for row in shown.offices %}<dt>{{ row.office }}</dt><dd>{{ row.holder }}</dd>{% endfor %}</dl>
+{% else %}<p>No office is held.</p>{% endif %}</section>
+{% elif page == "voting" %}
+<section class="card"><h2>The settings in force</h2>
+<dl class="record-facts">{% for label, value in shown.facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></section>
+{% elif page == "laws" %}
+<section class="record-section"><h2 class="record-heading">In force now</h2>
+{% if shown.laws %}<ul class="circle-list">{% for row in shown.laws %}<li><a href="{{ row.url }}"><span><strong>{{ row.display_class|default:row.class_name }}, version {{ row.version_number }}</strong><br><span class="meta">In force from {{ row.effective_from|date:"j F Y" }}{% if row.inherited %} · From INTEVIA's own laws{% endif %}</span></span><span aria-hidden="true">›</span></a></li>{% endfor %}</ul>
+{% else %}<p>This organisation has no law in force.</p>{% endif %}</section>
+{% elif page == "law" %}
+<section class="card"><h2>{{ shown.display_class|default:shown.class_name }}, version {{ shown.version_number }}</h2>
+<p class="meta">In force from {{ shown.effective_from|date:"j F Y" }}{% if shown.inherited %} · From INTEVIA's own laws{% endif %}</p>
+<p class="office-clause">{{ shown.content }}</p></section>
+{% elif page == "person" %}
+<section class="card"><h2>The person who asked</h2>
+{% if shown.asked_by_intevia %}<p>INTEVIA itself opened this request.</p>
+{% else %}<dl class="record-facts"><dt>Name</dt><dd>{{ shown.name }}</dd><dt>In this organisation</dt><dd>{{ shown.membership }}</dd><dt>On the Board</dt><dd>{% if shown.trustee %}A trustee{% else %}Not a trustee{% endif %}</dd><dt>Offices</dt><dd>{% if shown.offices %}{{ shown.offices|join:", " }}{% else %}None{% endif %}</dd></dl>{% endif %}</section>
+{% endif %}
+<section class="card"><h2>What you cannot see</h2>
+<p>Anybody's Study Notes or Reading List.</p>
+<p>Any discussion, sealed or open.</p>
+<p>How anybody voted.</p>
+<p>Anybody's email address.</p></section>
+<div class="discussion-actions">{% include 'core/components/button.html' with href=back_url variant='secondary' label=back_label only %}</div>
+{% endblock %}

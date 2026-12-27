@@ -1094,7 +1094,7 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
             self.assertContains(refused, "The wording has changed", status_code=409)
             markup = Markup(refused.content.decode())
             card, = markup.select("div", role="alert")
-            link, = markup.select("a", within=card, classes=("button", "secondary"))
+            link, = markup.select("a", within=card, classes=("button", "primary"))
             self.assertEqual(link["text"], "Review current wording", "A stale form must offer the current vote read.")
             self.assertEqual(len(markup.select("a", href=self.url + "#vote")), 1,
                              "The stale submission must leave only one route to the current wording.")

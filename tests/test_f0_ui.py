@@ -227,8 +227,8 @@ class F0PresentationTests(SimpleTestCase):
         markup=render_to_string("core/components/notice.html",{"kind":"refusal","message":message,"next_url":"/history/","next_label":"Read history","retained":"Your selection is kept."})
         self.assertIn(message,markup,"A refusal must be shown in full without a softened substitute.")
         self.assertIn('notice refusal',markup,"A refusal must use its dedicated error presentation.")
-        links=Markup(markup).select("a",classes=("button","secondary"),href="/history/")
-        self.assertEqual(len(links),1,"The refusal next step must render one secondary-button link to its supplied history URL.")
+        links=Markup(markup).select("a",classes=("button","primary"),href="/history/")
+        self.assertEqual(len(links),1,"The refusal next step must render one primary-button link to its supplied history URL (WS2).")
         self.assertEqual(links[0]["text"].strip(),"Read history","The refusal next-action link must retain its supplied label.")
         self.assertLess(markup.index("Read history"),markup.index("Your selection is kept."),"The actionable next step must come before retained-entry detail.")
 
@@ -765,6 +765,11 @@ class CircleReasonPresentationTests(SimpleTestCase):
         fixture = OrganisationPresentationTests()
         fixture.setUp()
         destination = member_url(fixture.owner["organism_uuid"])
+        # The page's Support link asks whether this Circle is a Support team's (support_ui.py l.14). This test has
+        # no database: no Circle is found, so no team link is drawn.
+        lookup = patch("core.templatetags.support_ui.models.Circle.objects")
+        lookup.start().filter.return_value.first.return_value = None
+        self.addCleanup(lookup.stop)
         for detail in (None, {"state": "ACTIVE", "deadline": None}):
             tree = Markup(fixture.read(detail=detail).content.decode())
             main, = tree.select("main")

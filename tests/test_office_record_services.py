@@ -802,8 +802,9 @@ class OfficeRecordTests(TransactionTestCase):
             cur.execute("SELECT EXISTS (SELECT FROM public.core_identityresolutionsevered WHERE identity_id=%s)", [nominee.pk])
             self.assertTrue(cur.fetchone()[0], "The final case must actually sever the former holder's resolution.")
         redacted = read(old)
-        self.assertEqual(redacted["tenure"], [{"state": "vacant"}, {"state": "former", "starts_at": start, "ends_at": end}],
-                         "Severance must preserve institutional dates and remove the name without a substitute identifier or link.")
+        self.assertEqual(redacted["tenure"], [{"state": "vacant"}, {"state": "former", "starts_at": start, "ends_at": end,
+                                                                  "holder_name": "Former member"}],
+                         "Severance must preserve institutional dates, and say Former member with no identifier or link (direction 180).")
         outward = json.dumps(redacted, default=str)
         for private in (name, nominee.canonical_username, *private_refs):
             self.assertNotIn(str(private), outward,

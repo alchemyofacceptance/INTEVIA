@@ -1,0 +1,28 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% comment %}"What INTEVIA has read here": the organisation's own record of every look, as the path here
+(direction 192, box 6; rulings XD2, XD3). Every member can read it.{% endcomment %}
+{% block title %}What INTEVIA has read here · {{ organisation_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=organisation_name parent_url=home_url current="What INTEVIA has read here" only %}
+<h1 class="record-heading page-title">What INTEVIA has read here</h1>
+<p class="lede">Every member of {{ organisation_name }} can read this.</p>
+<section class="office-path record-section" aria-labelledby="support-looks">
+  <h2 class="record-heading" id="support-looks">The path here</h2>
+  {% if paging.rows %}
+    <p>INTEVIA Support sees this organisation's pages only while an Organisation Coordinator lets it.</p>
+    <p>It reads one law, and nothing else, when a member flags that law to INTEVIA.</p>
+    <div class="office-history-bar">
+      <span>{% if paging.total == 1 %}Showing 1 entry, newest first{% elif paging.pages == 1 %}Showing all {{ paging.total }} entries, newest first{% else %}Showing entries {{ first }} to {{ last }} of {{ paging.total }}, newest first{% endif %}</span>
+      {% include "core/components/list_paging.html" with paging=paging part="size" only %}
+    </div>
+    {% include "core/components/path.html" with rows=paging.rows only %}
+    {% include "core/components/list_paging.html" with paging=paging part="links" only %}
+  {% else %}
+    <p>INTEVIA Support has never looked at this organisation's pages.</p>
+    <p>It can only while an Organisation Coordinator lets it, for one request to Support.</p>
+    <p>It reads one law, and nothing else, when a member flags that law to INTEVIA.</p>
+  {% endif %}
+</section>
+<div class="discussion-actions">{% include 'core/components/button.html' with href=home_url variant='secondary' label="Back to the organisation" only %}</div>
+{% endblock %}

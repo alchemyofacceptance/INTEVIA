@@ -102,7 +102,7 @@ class CirclePeopleTests(TransactionTestCase):
                            [member.identity_id])
             self.assertTrue(cursor.fetchone()[0], "The name link must actually have been severed.")
         response, _, groups = self.people(client, fx.lo, circle)
-        self.assertEqual(groups[-1], "Member", "Keep the place without consulting a stale name or account.")
+        self.assertEqual(groups.count("Former member"), 1, "Keep the place, and say that the person's name is gone (direction 180).")
         for value in ("Withdrawn display name", str(member.identity.identity_id), str(member.membership_uuid)):
             self.assertNotContains(response, value, msg_prefix="No private reference may replace a severed name.")
 

@@ -11,6 +11,17 @@ CANONICAL_USERNAME_VERSION = "canonical_username_v1"
 CANONICAL_USERNAME_MAX_LENGTH = 255
 
 
+def retired_username_fingerprint(canonical_username: str) -> str:
+    """The locked fingerprint of a removed person's username. It cannot be turned back into the username.
+
+    The removal of a person's data stores it, and registration refuses a username that gives the same one, so
+    nobody can take a removed person's username and be mistaken for them (direction 180).
+    """
+    from django.utils.crypto import salted_hmac
+
+    return salted_hmac("intevia.retired-username", canonical_username, algorithm="sha256").hexdigest()
+
+
 def canonical_username_v1(username: str) -> str:
     if not isinstance(username, str):
         raise ValidationError("username must be text")

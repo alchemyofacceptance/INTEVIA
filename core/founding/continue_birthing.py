@@ -46,6 +46,22 @@ def continue_birthing(request, org):
         return press.busy(request, "Continue birthing")
 
 
+def _can_open(request, organisation):
+    # The same two questions that the organisation's own page asks before it opens (finding 82).
+    from core.organisation_pages import _memberships
+    from src.intevia.services import member_navigation
+    try:
+        if organisation.organism_id not in _memberships(request):
+            return False
+        member_navigation.member_organisation_name(credential=request.user, organism_uuid=organisation.organism_id)
+        return True
+    except member_navigation.NavigationUnavailable:
+        return False
+    except Exception as exc:
+        log.error("Continue birthing could not read who can open the organisation. %s", type(exc).__name__)
+        return False
+
+
 def _open(request, org, organisation):
     try:
         journey = progress.read(organisation)
@@ -134,7 +150,7 @@ def _open(request, org, organisation):
         "agreed_choices": list(library_policy.AGREED_BY.items()), "declaration": library_policy.OWN_DOCUMENT,
         "copy_not_recorded": constitution_words.NOT_RECORDED, "copy_button": constitution_words.BUTTON,
         "journey": journey, "command": command, "document_owed": document_owed, "stopped_effect": stopped_effect,
-        "stranded": stranded,
+        "stranded": stranded, "can_open": journey["next"] == progress.BORN and _can_open(request, organisation),
         # INTEVIA's own organisation is founded by its command, and its founder comes here to finish step 1. Nothing
         # has failed, unless a press on this page did.
         "just_founded": (journey["next"] == progress.FINISH_CONCEIVE and organisation.platform_root

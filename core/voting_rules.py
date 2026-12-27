@@ -180,14 +180,27 @@ def words(values, who="people", size=None):
             "base": BASE_WORDS[values["threshold_base"]], "abstain": "Yes" if values["abstention"] else "No"}
 
 
+def _disagree(fact):
+    # The heading speaks of one body, and the sentence of the other alone (finding 81). Or both bodies are named, and
+    # nothing says which of them the rule is for (finding 110).
+    heading, sentence = fact.clause.heading, f"{fact.quote} {fact.found} {fact.entered}"
+    of_board, of_members = bool(_OF_BOARD.search(sentence)), bool(_MEMBERS.search(sentence) or _OF_MEMBERS.search(sentence))
+    if of_board and of_members:
+        return True
+    if not of_board and not of_members:
+        return bool(_OF_BOARD.search(heading) and (_MEMBERS.search(heading) or _OF_MEMBERS.search(heading)))
+    return bool(_OF_BOARD.search(heading)) if of_members else bool(
+        _MEMBERS.search(heading) or _OF_MEMBERS.search(heading)) and not _OF_BOARD.search(heading)
+
+
 def _body(fact):
     """Whose rule the reader takes a fact to be, and whether it is sure. Unsure is the Board's until the founder says."""
     heading = fact.clause.heading
     told = f"{heading} {fact.quote} {fact.found} {fact.entered}"
     board = re.search(r"trustees|directors|board|committee", heading, re.IGNORECASE)
     if _MEMBERS.search(told) and not board:
-        return "MEMBERS", True
-    return "BOARD", bool(board or re.search(r"trustees|directors", told, re.IGNORECASE))
+        return "MEMBERS", not _disagree(fact)
+    return "BOARD", not _disagree(fact) and bool(board or re.search(r"trustees|directors", told, re.IGNORECASE))
 
 
 # A quorum is read whole or not at all (commissions 176, 186 and 189). The reader used to look for a number and leave
@@ -365,7 +378,11 @@ def _base(value):
     return None, (GAP_BASE if every or _NAMED.search(value) else "")
 
 
-def read(said, chosen=None):
+def _each(owner):
+    return owner if isinstance(owner, tuple) else (owner,)
+
+
+def read(said, chosen=None, board=True):
     """What the constitution's answered facts mean for voting, body by body.
 
     ``found``: the rule a vote in Discussion follows, by body and line, with its clause, the words as answered and the
@@ -374,9 +391,14 @@ def read(said, chosen=None):
     nobody has said how to round. ``chosen`` holds the answers given so far. Nothing is written."""
     chosen = chosen or {}
     whose = chosen.get("whose", {})
+    # A clause that people said is the rule of both bodies is read once for each (``owners``, below).
+    said = [(fact, owner) for fact in said for owner in _each(whose.get(getattr(fact, "pk", None)))]
+    # With no ``board`` in the organisation, nothing is taken as a Board's rule (finding 80). A clause that is surely one
+    # is in ``no_board``, for the page to say. A clause that may be the members' is still asked about.
+    no_board = []
     rounding = chosen.get("rounding", {})
     found, gaps, seen = {}, [], {}
-    for fact in said:
+    for fact, owner in said:
         if fact.key not in ("quorum", "majority") or fact.clause is None or fact.clause.left_out_note:
             continue
         value = (fact.found if fact.confirmed else fact.entered).strip()
@@ -390,9 +412,14 @@ def read(said, chosen=None):
             base, unread_base = _base(value)
         fact_id = getattr(fact, "pk", None)
         body, sure = _body(fact)
-        entry = {"clause": fact.clause.number, "said": value, "body": whose.get(fact_id, body), "line": line,
+        entry = {"clause": fact.clause.number, "said": value, "body": owner or body, "line": line,
                  "fact": fact_id, "unsure": not sure, "label": dict(LABELS)[line],
                  "where": "OUTSIDE" if _OUTSIDE.search(f"{fact.clause.heading} {fact.quote} {value}") else "MEETING"}
+        if not board and entry["body"] == "BOARD":
+            if sure:
+                no_board.append(entry)
+                continue
+            entry["body"] = "MEMBERS"
         special = fact.key == "majority" and _SPECIAL.search(f"{fact.clause.heading} {fact.quote}")
         setting, why = (None, GAP_KIND) if special else (
             _quorum(value, rounding.get(fact_id)) if fact.key == "quorum" else _majority(_sentence(fact, value)))
@@ -460,8 +487,11 @@ def read(said, chosen=None):
     gaps = [gap for gap in gaps if gap["line"] != "share"]
     unsure = [entry for entries in seen.values() for entry in entries
               if entry["unsure"] and entry["line"] not in ("base", "share")]
+    # A special majority is still a question about ownership, never a general counting rule.
+    unsure += [gap for gap in gaps if gap["unsure"] and gap["why"] == GAP_KIND]
     asked = [entry for entries in seen.values() for entry in entries if entry.get("ask_rounding") and entry["line"] == "take_part"]
-    return {"found": found, "gaps": gaps, "meeting": meeting, "unsure": unsure, "ask_rounding": asked}
+    return {"found": found, "gaps": gaps, "meeting": meeting, "unsure": unsure, "ask_rounding": asked,
+            "no_board": no_board}
 
 
 def _source(entry):
@@ -530,6 +560,62 @@ def chosen(organisation):
             "rounding": {row.fact_id: row.rounding for row in rows if row.rounding}}
 
 
+def has_board(organisation):
+    return models.Circle.objects.filter(parent_organism=organisation, kind="GOVERNANCE").exists()
+
+
+def bodies_of(organisation):
+    # The bodies whose votes the organisation can hold. No page and no vote speaks of a Board that does not exist.
+    return tuple(body for body in BODIES if body != "BOARD" or has_board(organisation))
+
+
+def _told(organisation):
+    # For each clause and line, the bodies that a person said it is the rule of as they checked it. "Our rule is something
+    # else" says whose rule it is too.
+    copy, bodies, told = constitution_import.approved(organisation), bodies_of(organisation), {}
+    rows = [(key, row) for key, row in _newest(organisation).items() if row.rule.get("something_else") and key[0] in bodies
+            and copy is not None and row.clause_id is not None and row.clause.reading_id == copy.pk]
+    for (body, line), row in [*checked(organisation).items(), *rows]:
+        told.setdefault((row.clause_id, line), set()).add(body)
+    return told
+
+
+def owners(organisation):
+    # Whose rule each confirmed clause is: the one answer for Birth, for "How your organisation votes" and for rules by hand.
+    # First, what a person said as they checked the rule. Then what the founder answered at Birth. Then the clause's own
+    # words, where they leave no doubt. Otherwise nobody has said, and the clause stands in nobody's rules (findings 111
+    # to 113). It gives the facts, the answers for ``read``, whether there is a Board, and the facts with no owner.
+    facts, said, board, told = answered(organisation), chosen(organisation), has_board(organisation), _told(organisation)
+    lines_told = {(body, line) for (_, line), bodies in told.items() for body in bodies}
+    whose, nobodys = {}, set()
+    for fact in facts:
+        if fact.key not in ("quorum", "majority"):
+            continue
+        line, (body, sure) = "take_part" if fact.key == "quorum" else "carried", _body(fact)
+        bodies, answer = set(told.get((fact.clause_id, line), ())), said["whose"].get(fact.pk)
+        before = answer if answer and (board or answer != "BOARD") else body if sure else None
+        if before and (not bodies or sure and (before, line) not in lines_told and (board or before != "BOARD")):
+            # A clause that is surely one body's stays there too, until that body's own line is checked.
+            bodies.add(before)
+        if bodies:
+            whose[fact.pk] = tuple(one for one in BODIES if one in bodies)
+        else:
+            nobodys.add(fact.pk)
+    return facts, {**said, "whose": whose, "at_birth": said["whose"]}, board, nobodys
+
+
+def reading_of(organisation):
+    # The organisation's confirmed facts, each under its owner, for the bodies that it really has.
+    return read(*owners(organisation)[:3])
+
+
+def placed(organisation):
+    # The rules that stand under an owner, and the lines of those that nobody has said an owner for, by fact.
+    facts, said, board, nobodys = owners(organisation)
+    asked = read([fact for fact in facts if fact.pk in nobodys], said, board)["unsure"]
+    return read([fact for fact in facts if fact.pk not in nobodys], said, board), {entry["fact"]: entry for entry in asked}
+
+
 def _keep_answer(fact, answer, value, person):
     """One answer about a clause, with its own person and its own moment. The clause's other answer is not touched."""
     from src.intevia.services.clock import database_now
@@ -540,10 +626,12 @@ def _keep_answer(fact, answer, value, person):
 
 def keep(organisation, person, sent):
     """Keep what the founder said at Step 3. Only an answer the page asked for is taken; nothing else is read."""
-    reading = read(answered(organisation), chosen(organisation))
+    board, said = has_board(organisation), chosen(organisation)["whose"]
+    reading = read(answered(organisation), chosen(organisation), board)
     for entry in reading["unsure"]:
         whose = sent.get(f"whose-{entry['fact']}")
-        if whose in BODIES:
+        # An answer that is on the record already keeps its day.
+        if whose in (BODIES if board else ("MEMBERS",)) and whose != said.get(entry["fact"]):
             _keep_answer(entry["fact"], "whose", whose, person)
     for entry in reading["ask_rounding"]:
         # How a share is rounded, where the clause does not say. Only a way the page offered for that clause is taken.
@@ -564,7 +652,7 @@ def rounding_asked(organisation):
     chosen and the ``mark`` of any answer on the record. Left out: a meeting's rule where the same body has a rule for
     decisions outside a meeting, and a clause whose whole rule a person has already confirmed."""
     said = answered(organisation)
-    reading = read(said, chosen(organisation))
+    reading = reading_of(organisation)
     # A rule for meetings that stands beside the same body's rule for decisions outside one is kept and shown. Discussion
     # does not count by it, so its rounding is not asked here: an answer would change nothing INTEVIA does today.
     outside = {entry["body"] for entry in (*reading["found"].values(), *reading["gaps"], *reading["ask_rounding"])
@@ -628,6 +716,7 @@ def keep_rounding(organisation, person, sent):
     return kept
 
 
+OWNED = {"BOARD": "the Board’s", "MEMBERS": "the members’"}
 SAID_BEFORE_NAMES = "This was said before INTEVIA kept a name for each answer."
 
 
@@ -643,9 +732,17 @@ def chosen_lines(organisation):
         name, day = said(row, answer)
         return f"Said by {name} on {day}." if name else SAID_BEFORE_NAMES
 
-    return [f"Clause {row.fact.clause.number} ({row.fact.label.lower()}) is taken as "
-            f"{'the members’' if row.whose == 'MEMBERS' else 'the Board’s'} rule. {said_by(row, 'whose')}"
-            for row in rows if row.whose] + [
+    whose = owners(organisation)[1]["whose"] if any(row.whose for row in rows) else {}
+
+    def taken(row):
+        # What was checked since is the newer word, and the line says so: no page names two owners for one rule (finding 112).
+        clause, now = f"Clause {row.fact.clause.number} ({row.fact.label.lower()})", whose.get(row.fact_id, ())
+        if row.whose in now:
+            return [f"{clause} is taken as {OWNED[row.whose]} rule. {said_by(row, 'whose')}"]
+        return [f"{clause} was first taken as {OWNED[row.whose]} rule. {said_by(row, 'whose')}"] + [
+            f"{clause} is now taken as {OWNED[body]} rule, as it was checked." for body in now]
+
+    return [line for row in rows if row.whose for line in taken(row)] + [
         f"Clause {row.fact.clause.number}: the share is {ROUNDINGS[row.rounding]}. {said_by(row, 'rounding')}"
         for row in rows if row.rounding]
 
@@ -679,22 +776,41 @@ def meeting_cards(reading):
             for shown in [meeting_lines(reading, body)] if shown]
 
 
+NOBODYS = "Nobody has said whose rule this is."
+NO_BOARD = "Your organisation has no Board, so INTEVIA does not count by this rule."
+
+
+def _clause_line(entry):
+    return f'Clause {entry["clause"]}, {entry["label"].lower()}: "{entry["said"]}"'
+
+
+def no_board_lines(reading):
+    return [_clause_line(entry) for entry in reading["no_board"]]
+
+
 def for_organisation(organisation):
     """What Birthing shows: each body's votes in Discussion, its meeting rule kept beside them, and the gaps."""
-    reading = read(answered(organisation), chosen(organisation))
+    # An organisation with no Board has no Board's votes to show (direction 307). Its members' votes are shown instead.
+    # A clause whose owner INTEVIA is not sure of is a question, and stands in nobody's rules until a person answers.
+    facts, said, board, waiting = owners(organisation)
+    asking, reading = read(facts, said, board), read([fact for fact in facts if fact.pk not in waiting], said, board)
     seats = getattr(answers.kept(organisation), "board_seats", None)
     shown = []
-    for body in BODIES:
+    for body in BODIES if board else ("MEMBERS",):
         at_meeting = meeting_lines(reading, body)
-        if body == "BOARD" or at_meeting or any(found_body == body for found_body, _ in reading["found"]):
+        if body == "BOARD" or not board or at_meeting or any(found_body == body for found_body, _ in reading["found"]):
             shown.append({"body": HEADINGS[body][0], "lines": lines(reading, body, size=seats if body == "BOARD" else None),
                           "meeting": HEADINGS[body][1] if at_meeting else "", "meeting_lines": at_meeting})
-    for gap in reading["gaps"]:
+    gaps = reading["gaps"]
+    for gap in gaps:
         gap["shown"] = f'{BODIES[gap["body"]]}: {gap["label"].lower()}, clause {gap["clause"]}, {WHERE[gap["where"]]}: "{gap["said"]}"'
-    half = (f"With {seats} people on your Board, more than half is {seats // 2 + 1}." if seats else "")
-    return {"bodies": shown, "gaps": reading["gaps"], "half": half, "reading": reading, "unsure": reading["unsure"],
+    half = (f"With {seats} people on your Board, more than half is {seats // 2 + 1}." if seats and board else "")
+    return {"bodies": shown, "gaps": gaps, "half": half, "reading": reading,
+            "unsure": [dict(entry, choices=list(BODIES.items()) if board else [],
+                            answer="" if entry["fact"] in waiting else entry["body"]) for entry in asking["unsure"]],
+            "no_board": no_board_lines(asking), "no_board_why": NO_BOARD,
             "ask_rounding": [dict(entry, ways=[(way, ROUNDINGS[way].capitalize()) for way in entry["ask_rounding"]])
-                             for entry in reading["ask_rounding"]],
+                             for entry in asking["ask_rounding"]],
             "from_constitution": bool(reading["found"] or reading["meeting"]), "no_meeting_vote": NO_MEETING_VOTE}
 
 
@@ -725,6 +841,12 @@ _ABOUT = re.compile(r"quorum|majorit|\bvot(?:e|es|ed|ing)\b|\bdecisions?\b|\bres
 _OF_BOARD = re.compile(r"trustees?|directors?|\bboard\b|committee", re.IGNORECASE)
 _OF_MEMBERS = re.compile(r"(?<!board )\bmembers(?:hip)?\b(?! of the (?:board|committee))", re.IGNORECASE)
 _RULE_KEYS = {"take_part": ("quorum_form", "quorum_value"), "carried": ("threshold", "numerator", "denominator", "threshold_base")}
+
+
+def required(organisation):
+    # The lines to check: those of the bodies that the organisation has.
+    bodies = bodies_of(organisation)
+    return tuple(key for key in REQUIRED if key[0] in bodies)
 
 
 def clause_words(clause):
@@ -825,10 +947,10 @@ def suggested(organisation):
     INTEVIA read all the same, with its clause, for the page to say and the person to choose. Where INTEVIA
     found nothing, ``clauses`` is empty and the suggestion is its usual rule, so a rule the reader missed is seen.
     """
-    said = answered(organisation)
-    reading = read(said, chosen(organisation))
-    clause_of = {fact.pk: fact.clause for fact in said}
-    made = {}
+    # Use the same owners as the voting page. Unplaced facts still need a card on which to ask.
+    kept, choices, board, _ = owners(organisation)
+    clause_of = {fact.pk: fact.clause for fact in kept}
+    reading, made = read(kept, choices, board), {}
     for body, line in REQUIRED:
         lines = (line, "share") if line == "take_part" else (line, "base")
         entries = [entry for (found_body, found_line), entry in reading["found"].items()
@@ -838,20 +960,26 @@ def suggested(organisation):
         clauses = list({clause.pk: clause for clause in (clause_of.get(entry.get("fact")) for entry in entries)
                         if clause is not None}.values())
         if not clauses:
-            made[(body, line)] = {"clauses": [], "rule": usual_rule(line), "ask": "", "found": False, "read": None, "read_clause": None}
+            made[(body, line)] = {"clauses": [], "rule": usual_rule(line), "ask": "", "ask_whose": False, "found": False, "read": None, "read_clause": None}
             continue
         rule = _read_rule(reading, body, line)
         ask = ""
+        # Whose rule it is, is asked whatever else is asked (finding 111).
+        ask_whose = any(entry.get("unsure") for entry in entries) or any(
+            _OF_BOARD.search(both) and _OF_MEMBERS.search(both)
+            for both in (f"{clause.heading} {clause_words(clause)}" for clause in clauses))
         if len(clauses) > 1 or any(len(about(clause)) > 1 for clause in clauses):
             ask = ASK_SEVERAL
-        elif any(_OF_BOARD.search(f"{clause.heading} {clause_words(clause)}")
-                 and _OF_MEMBERS.search(f"{clause.heading} {clause_words(clause)}") for clause in clauses) or any(
-                entry.get("unsure") for entry in entries):
+        elif ask_whose:
             ask = ASK_WHOSE
         elif rule is None:
             ask = ASK_BASE if line == "carried" and (body, "carried") in reading["found"] else ASK_UNREAD
         source = clause_of.get((reading["found"].get((body, line)) or {}).get("fact"))
-        made[(body, line)] = {"clauses": clauses, "rule": None if ask else rule, "ask": ask, "found": True,
+        made[(body, line)] = {"clauses": clauses, "rule": None if ask else rule, "ask": ask, "ask_whose": ask_whose, "found": True,
+                              "whose_before": sorted({(fact.clause.number, choices["at_birth"][fact.pk]) for fact in kept
+                                                      if fact.pk in choices["at_birth"]
+                                                      and fact.clause_id in {clause.pk for clause in clauses}
+                                                      and (fact.key == "quorum") == (line == "take_part")}),
                               "read": rule if ask and source is not None else None, "read_clause": source}
     return made
 
@@ -886,7 +1014,7 @@ def shown_before_on(organisation, board_uuid, settings):
     """
     left = to_check(organisation)
     held, shown = as_switched_on(organisation, board_uuid, settings), []
-    for body in () if left else BODIES:
+    for body in () if left else bodies_of(organisation):
         rule, who = main_counts_by(held, body, board_uuid), WHO[body]
         shown.append({"body": BODIES[body], "lines": [
             f"{label}: {part_words(part, rule, who)}." for part, label in LABELS if part != "base"]})
@@ -1017,7 +1145,9 @@ def checked(organisation):
     # A clause the Board has corrected reads as its right words from the day that vote carried (WF1). A check said
     # beside the copied words falls away with them, and the Board's own vote is then the check.
     project, right = review_marks(organisation)
-    standing = {key: row for key, row in _newest(organisation).items() if not row.rule.get("something_else") and (
+    # A rule once said for a Board stays on the record, and counts for nothing where there is no Board (finding 113).
+    bodies = bodies_of(organisation)
+    standing = {key: row for key, row in _newest(organisation).items() if key[0] in bodies and not row.rule.get("something_else") and (
         row.clause_id is None or (copy is not None and row.clause.reading_id == copy.pk and not row.clause.left_out_note
                                   and corrected_words(row.clause, right.get(row.clause_id)) == row.clause_words))}
     return {**_by_the_boards_vote(organisation, project, right), **standing}
@@ -1025,7 +1155,8 @@ def checked(organisation):
 
 def waiting(organisation):
     """The lines whose newest word is that the rule is something else. INTEVIA does not hold it; Support is offered."""
-    return [key for key, row in _newest(organisation).items() if row.rule.get("something_else")]
+    bodies = bodies_of(organisation)
+    return [key for key, row in _newest(organisation).items() if key[0] in bodies and row.rule.get("something_else")]
 
 
 def to_check(organisation):
@@ -1037,7 +1168,7 @@ def to_check(organisation):
     if constitution_import.approved(organisation) is None:
         return []
     standing = checked(organisation)
-    return [key for key in REQUIRED if key not in standing]
+    return [key for key in required(organisation) if key not in standing]
 
 
 def not_checked_words(left):

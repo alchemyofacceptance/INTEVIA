@@ -175,9 +175,11 @@ class OrganisationPresentationTests(SimpleTestCase):
         projection = {"organisation": self.owner, "circles": [self.circle]}
         if target == "circle":
             projection["selected_circle"] = selected
+        # The Circle is no Support team's, so the page offers no team's list.
         with patch.object(pages, "_memberships", return_value=[org]), \
              patch.object(pages.transaction, "atomic", return_value=nullcontext()), \
              patch.object(pages.navigation, "member_navigation", return_value=projection), \
+             patch.object(models.Circle.objects, "filter", return_value=SimpleNamespace(first=lambda: None)), \
              patch.object(pages.circle_commands, "operating_status_detail", return_value=detail,
                           side_effect=None if detail else pages.circle_participation.CircleAccessRefused()):
             return match.func(request, **match.kwargs)

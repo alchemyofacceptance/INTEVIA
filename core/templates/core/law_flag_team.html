@@ -1,0 +1,33 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% comment %}Support's one page of a flag about a law: the one law flagged, in the version flagged (direction 197, box 5).{% endcomment %}
+{% block title %}The flagged law · {{ number }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=number parent_url=back_url current="The flagged law" only %}
+<h1 class="record-heading page-title">The flagged law</h1>
+{% if refusal %}
+{% include "core/components/notice.html" with kind="refusal" message=refusal only %}
+{% else %}
+<p class="lede">{{ law_name }}, version {{ version }}, of {{ organisation_name }}.</p>
+<aside class="notice info" role="status"><h2>You are reading one law of {{ organisation_name }}</h2>
+<p>A member of {{ organisation_name }} sent it to INTEVIA with a flag.</p>
+<p>You are not shown who.</p>
+<p>You cannot see anything else of {{ organisation_name }} by this flag.</p>
+<p>{{ organisation_name }}'s own record says that INTEVIA read this law, and its Organisation Coordinators were told the first time.</p>
+<p>You can read it until the flag is closed.</p></aside>
+<section class="record-section">
+  <h2 class="record-heading">Its facts</h2>
+  <dl class="record-facts">
+    <dt>Kind of law</dt><dd>{{ law.display_class|default:law.class_name }}</dd>
+    <dt>Version</dt><dd>{{ version }}</dd>
+    <dt>In force from</dt><dd>{{ law.effective_from|date:"j F Y" }}</dd>
+    <dt>Flagged on</dt><dd>{{ flagged_at|date:"j F Y" }}</dd>
+  </dl>
+</section>
+<section class="record-section">
+  <h2 class="record-heading">Its words</h2>
+  <div class="document-text">{% for line in paragraphs %}<p>{{ line }}</p>{% empty %}<p>This law has no words recorded.</p>{% endfor %}</div>
+</section>
+{% endif %}
+<div class="discussion-actions">{% include 'core/components/button.html' with href=back_url variant='secondary' label='Back to the flag' only %}</div>
+{% endblock %}

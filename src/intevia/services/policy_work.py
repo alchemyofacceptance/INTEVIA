@@ -1,5 +1,6 @@
 """Exact local Policy revision and authorship reads for the member pages."""
 
+from src.intevia.services.person_names import former_or_sql
 from uuid import UUID
 
 from django.db import transaction
@@ -49,12 +50,12 @@ def legacy_save_matches(request_uuid, law, reader, roster, digest):
 def contributor_rows(identities, carried, drafter):
     """Name an admitted roster using the current, unsevered identity resolution."""
     rows = library_policy._rows("""
-        SELECT i.id, i.identity_id, coalesce(nullif(btrim(r.display_name),''),'Member') AS name
+        SELECT i.id, i.identity_id, __NAME__ AS name
           FROM public.core_identity i
           LEFT JOIN public.core_identityresolution r ON r.identity_id=i.id AND NOT EXISTS
              (SELECT FROM public.core_identityresolutionsevered s WHERE s.identity_id=i.id)
          WHERE i.id=ANY(%s) ORDER BY i.id
-        """, [sorted(identities)])
+        """.replace("__NAME__", former_or_sql("i.id", "coalesce(nullif(btrim(r.display_name),''),'Member')")), [sorted(identities)])
     for row in rows:
         row["drafter"] = row["id"] == drafter
         row["carried"] = row["id"] in carried

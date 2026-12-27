@@ -20,7 +20,7 @@
       <p>{{ parts.0|short_label_in_notice }} {{ parts.1 }}</p>
       <p>{{ parts.2|short_label_in_notice }}</p>
       <p>{{ parts.3 }}</p>
-      <p>{{ parts.4 }}</p>
+      <p>{% load support_ui %}{{ parts.4|ask_support }}</p>
     </div>
   {% endif %}
   {% if fields %}

@@ -12,7 +12,7 @@ MESSAGES = {
     'Remove the Educator for a self-led Course.': ('A self-led Course has no Educator.', 'Edit the Course. Remove the Educator for a self-led Course.', 'Red H2'),
     'CQ_COURSE_STALE': ('Course visibility has changed since you opened the page.', 'Check the current choice in Course visibility and try again. Your Circle Coordinator can explain the latest decision.', 'Red H5'),
     'CQ_COURSE_UNCHANGED': ('This Circle has already chosen that setting.', 'Check who can see releases now in Course visibility. Your Circle Coordinator can explain the choice.', 'Red H5'),
-    'CQ_COURSE_REASON': ('The reason is missing or too long.', 'Give a reason of up to 999 characters. If you can’t save it, contact INTEVIA support.', 'Red H5'),
+    'CQ_COURSE_REASON': ('The reason is missing or too long.', 'Give a reason of up to 999 characters. If you can’t save it, ask INTEVIA Support.', 'Red H5'),
     'CQ_COURSE_PENDING': ('A vote on this Circle’s course visibility is already under way.', 'Choose View vote to follow it. Your Circle Coordinator can help you find the discussion.', 'Red H5'),
     'CQ_COURSE_HANDOVER': ('Two votes could not decide this question.', 'Check both results in Course visibility. The Circle Coordinator can decide if they have no conflict.', 'Red H5'),
     'CQ_COURSE_RESULTS': ('We couldn’t confirm two undecided votes in order and no conflict for the Coordinator.', 'Check both results and the declarations in Course visibility. Ask the Organisation Coordinator for help if there’s a conflict.', 'Red H5'),
@@ -21,13 +21,13 @@ MESSAGES = {
     'CQ_COURSE_SUBSCRIBER': ('Showing released courses to all organisation members needs subscriber access.', 'See Subscription information. Your Organisation Coordinator can check the organisation’s access.', 'Red H5'),
     'CQ_BODY': ('Only the active Circle that owns these courses can decide this.', 'Open Course visibility from that Circle. Your Organisation Coordinator can help you find it.', 'Red H5'),
     'CQ_DISABLED': ('Voting is switched off.', 'Return to Course visibility. The Circle Coordinator can decide directly.', 'Red H5'),
-    'CQ_SETTINGS_WORDING': ('The words of the proposal don’t match the choice.', 'Start again from Course visibility. If the words still differ, contact INTEVIA support.', 'Red H5'),
-    'CQ_SETTINGS_INPUT': ('We couldn’t prepare the proposed setting.', 'Choose Yes or No again in Course visibility. If that fails, contact INTEVIA support.', 'Red H5'),
-    'CQ_INPUT': ('We couldn’t check all the details on this form.', 'Reopen Course visibility and check your choice. If that fails, contact INTEVIA support.', 'Red H5'),
-    'CQ_REQUEST': ('This form has already been used for another action.', 'Check the current choice before starting again. INTEVIA support can help check a repeated request.', 'Red H5'),
-    'CQ_COMPLETE': ('We couldn’t confirm the authority and full record for this action.', 'Check Course visibility before trying again. Contact INTEVIA support if this continues.', 'Red H5'),
+    'CQ_SETTINGS_WORDING': ('The words of the proposal don’t match the choice.', 'Start again from Course visibility. If the words still differ, ask INTEVIA Support.', 'Red H5'),
+    'CQ_SETTINGS_INPUT': ('We couldn’t prepare the proposed setting.', 'Choose Yes or No again in Course visibility. If that fails, ask INTEVIA Support.', 'Red H5'),
+    'CQ_INPUT': ('We couldn’t check all the details on this form.', 'Reopen Course visibility and check your choice. If that fails, ask INTEVIA Support.', 'Red H5'),
+    'CQ_REQUEST': ('This form has already been used for another action.', 'Check the current choice before starting again. Ask INTEVIA Support to check a repeated request.', 'Red H5'),
+    'CQ_COMPLETE': ('We couldn’t confirm the authority and full record for this action.', 'Check Course visibility before trying again. Ask INTEVIA Support if this continues.', 'Red H5'),
     'DISC_UNAVAILABLE': ('X1', 'X1', 'Red H5'),
-    'committee_refresh.CODE': ('The voting records are being updated.', 'Try again shortly. If this continues, contact INTEVIA support.', 'Red H5'),
+    'committee_refresh.CODE': ('The voting records are being updated.', 'Try again shortly. If this continues, ask INTEVIA Support.', 'Red H5'),
     'The free curriculum belongs to another Circle.': ('X5 for a race. Otherwise “Your Circle doesn’t manage the free curriculum.”', 'Use A22’s named or restricted sentence and choices.', 'H4'),
     'The curriculum has changed.': ('X4', '—', 'H2'),
     'The Course has changed.': ('X4', '—', '–'),
@@ -197,7 +197,7 @@ def recovery(page, exc):
         contact = ("Your Organisation Coordinator can help you check the decision." if page.task in ("clear", "transfer")
                    else "Your Circle Coordinator can help you review it.")
         if "support" in section:
-            contact = "If this continues, contact INTEVIA support."
+            contact = "If this continues, ask INTEVIA Support."
         card = ("We couldn’t " + heading, cause, "This request changed nothing.", *re.split(r"(?<=\.) ", action), contact)
     match = re.search(r"H[1-8]", section)
     if match:

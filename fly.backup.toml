@@ -10,7 +10,8 @@ primary_region = "lhr"
   INTEVIA_POSTGRES_DB = "intevia"
   INTEVIA_POSTGRES_USER = "intevia_backup"
   INTEVIA_POSTGRES_PORT = "5432"
-  INTEVIA_POSTGRES_HOST = "direct.3x9jv028vzp06qp7.flympg.net"
+  # The database is one setting on this app, INTEVIA_DATABASE_TARGET = production:<the open cluster's ID>. The host
+  # follows from it. The copy stops where the website is joined to another database.
   INTEVIA_POSTGRES_SSLMODE = "verify-full"
   INTEVIA_POSTGRES_SSLROOTCERT = "/etc/ssl/certs/ca-certificates.crt"
 

@@ -29,9 +29,9 @@ ERRORS = {
     3: ("Check your answers", "Some details are missing or need changing.", "Nothing was saved.", "Choose a field below and correct it.", "If a choice is missing, ask your Circle Coordinator."),
     4: ("This has changed since you opened it", "Someone saved a newer version.", "Your changes haven’t been saved.", "Compare the two versions before trying again.", "Your Circle Coordinator can help you agree which changes to keep."),
     5: ("Course permissions changed", "Check which Circle can now manage this curriculum.", "Your course hasn’t been saved.", "Your work is still on the form.", "When your Circle has permission again, return to the form to review your work.", "Your Organisation Coordinator can help you contact the owning Circle."),
-    6: ("We couldn’t open this page", "The service is unavailable.", "Nothing changed.", "Try again in a moment.", "If this continues, contact INTEVIA support."),
-    7: ("We couldn’t confirm the result", "The connection ended before we received an answer.", "Your change may have been saved.", "Check the current record before trying again.", "If you’re unsure, contact INTEVIA support."),
-    8: ("Please check this action again", "We couldn’t confirm this form is current.", "Nothing changed.", "Open the page again and review the action.", "If this happens again, contact INTEVIA support."),
+    6: ("We couldn’t open this page", "The service is unavailable.", "Nothing changed.", "Try again in a moment.", "If this continues, ask INTEVIA Support."),
+    7: ("We couldn’t confirm the result", "The connection ended before we received an answer.", "Your change may have been saved.", "Check the current record before trying again.", "If you’re unsure, ask INTEVIA Support."),
+    8: ("Please check this action again", "We couldn’t confirm this form is current.", "Nothing changed.", "Open the page again and review the action.", "If this happens again, ask INTEVIA Support."),
     9: ("You can no longer make this change", "Your access to manage these courses has changed.", "Nothing was saved.", "Go back to Courses to see what you can read.", "Your Organisation Coordinator can help with membership."),
 }
 

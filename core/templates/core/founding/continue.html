@@ -42,6 +42,12 @@
     {% else %}
       <p><strong>{{ journey.name }} is born.</strong></p>
     {% endif %}
+    {% if can_open and not stranded and not command %}
+      {# One primary button on a page: where a press is still owed, that press is it. #}
+      {% url 'organisation_home' journey.organism_uuid as organisation_url %}
+      {% if document_owed or copy_owed %}<div class="button-row">{% include 'core/components/button.html' with href=organisation_url variant='secondary' label='Go to your organisation' only %}</div>
+      {% else %}<div class="button-row">{% include 'core/components/button.html' with href=organisation_url label='Go to your organisation' only %}</div>{% endif %}
+    {% endif %}
   </div>
   {% if copy_waiting %}
   <div class="card field-stack">

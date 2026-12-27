@@ -7,7 +7,7 @@
   {% if problem %}{% include 'core/components/notice.html' with kind="refusal" message=problem only %}{% endif %}
   <form method="post" class="panel content-insets" novalidate>
     {% csrf_token %}
-    {% if form.non_field_errors %}<div class="errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% if form.non_field_errors %}{% include 'core/components/notice.html' with kind="refusal" lines=form.non_field_errors next_instruction=form.what_next only %}{% endif %}
     {% include 'core/components/field.html' with field=form.username only %}
     {% include 'core/components/field.html' with field=form.password only %}
     {% include 'core/components/button.html' with type='submit' label='Sign in' only %}
@@ -17,5 +17,8 @@
   </form>
   {% if accounts.join %}
     <p class="link-row"><a class="button secondary" href="{{ accounts.join }}">Create an account</a></p>
+  {% endif %}
+  {% load support_ui %}{% support_address as support_email %}{% if support_email %}
+    <p class="help">If you cannot sign in, write to <a href="mailto:{{ support_email }}">{{ support_email }}</a> from the email address on your INTEVIA account.</p>
   {% endif %}
 {% endblock %}

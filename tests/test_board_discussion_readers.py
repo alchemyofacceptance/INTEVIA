@@ -206,7 +206,7 @@ class BoardDiscussionReaderPageTests(TransactionTestCase):
                     "Back to Topic" if target else "Back to Board discussion",
                     "If you need help, contact a Circle Coordinator for Board.",
                 ], "The authority refusal must preserve the effect, next action and nearest help.")
-                button, = markup.select("a", within=card, classes=("button", "secondary"))
+                button, = markup.select("a", within=card, classes=("button", "primary"))
                 expected_url = path(owner, board, thread) if target else reverse("board_discussion", args=(org, circle))
                 self.assertEqual(button["attrs"]["href"], expected_url,
                                  "The reader must return to the released read without a submission.")

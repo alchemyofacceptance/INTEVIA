@@ -2380,7 +2380,7 @@ def release(production, *, rehearsal=False):
                       "readiness": "T2 before first release: run fly_health.py ownership query as intevia_web on both databases.",
                       "compatibility": "Before promotion check previous image accepts fly.production.toml or closure can take the site down.",
                       "restore_test": "Record both IDs. Delete only the proved restored copy by ID. Keep original.",
-                      "real_recovery": "Record both IDs. Delete original by ID only after restored cluster proved good and cutover confirmed.",
+                      "real_recovery": "Record both IDs. Delete neither. A restored copy stays shut: read ops/backup/IF_THE_SITE_IS_A_COPY.md.",
                   })
 
     if rehearsal:

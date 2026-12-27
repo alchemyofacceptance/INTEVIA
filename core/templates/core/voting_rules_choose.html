@@ -1,11 +1,15 @@
 {# Step 3: the founder says whose rule a clause is where INTEVIA is not sure. #}
 {% for entry in voting.unsure %}
 <fieldset>
-  <legend>Whose rule is clause {{ entry.clause }}?</legend>
+  <legend>{% if entry.choices %}Whose rule is clause {{ entry.clause }}?{% else %}Is clause {{ entry.clause }} your members' rule?{% endif %}</legend>
   <p class="help">{{ entry.label }}: "{{ entry.said }}". INTEVIA could not tell from the clause.</p>
+  {% if entry.answer and not entry.choices %}<p>It is recorded as your members' rule.</p>
+  <p class="help">INTEVIA asks you to check it again before voting is switched on.</p>{% endif %}
+  {% if not entry.answer %}<p class="help">You can leave this open. INTEVIA then does not use this rule, and asks again before voting is switched on.</p>{% endif %}
   <div class="field">
-    <label><input type="radio" name="whose-{{ entry.fact }}" value="BOARD"{% if entry.body == "BOARD" %} checked{% endif %}><span>The Board's</span></label>
-    <label><input type="radio" name="whose-{{ entry.fact }}" value="MEMBERS"{% if entry.body == "MEMBERS" %} checked{% endif %}><span>The members'</span></label>
+    {% if entry.choices %}<label><input type="radio" name="whose-{{ entry.fact }}" value="BOARD"{% if entry.answer == "BOARD" %} checked{% endif %}><span>The Board's</span></label>
+    <label><input type="radio" name="whose-{{ entry.fact }}" value="MEMBERS"{% if entry.answer == "MEMBERS" %} checked{% endif %}><span>The members'</span></label>
+    {% elif not entry.answer %}<label><input type="checkbox" name="whose-{{ entry.fact }}" value="MEMBERS"><span>Yes, it is the members' rule</span></label>{% endif %}
   </div>
 </fieldset>
 {% endfor %}

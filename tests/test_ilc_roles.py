@@ -251,7 +251,7 @@ class RoleTests(TransactionTestCase):
         actual = (before, severed, response.context["entry"]["roles"]["Enterer"],
                   any(value.encode() in response.content for value in
                       (founder.display_name, founder.canonical_username, founder.credential.username, str(founder.identity_id))))
-        expected = (founder.display_name, True, "Name not available to you", False)
+        expected = (founder.display_name, True, "Former member", False)  # Direction 180: every reader of a removed person says so.
         self.assertEqual(actual, expected, f"Opening the switch after severance should show {expected}; got {actual}.")
 
     def test_read_refusals(self):

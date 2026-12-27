@@ -23,6 +23,12 @@ class ProductAuthenticationForm(AuthenticationForm):
         ),
     )
 
+    @property
+    def what_next(self):
+        """What to do after a refused sign-in: only a wrong username or password is mended by checking them."""
+        return ("Check your username and password, and try again."
+                if self.error_messages["invalid_login"] in self.non_field_errors() else "")
+
 
 class LOApplicationSettingsDraftForm(forms.Form):
     applications_open = forms.TypedChoiceField(

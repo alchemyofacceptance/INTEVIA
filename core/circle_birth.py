@@ -4,7 +4,6 @@ from unicodedata import normalize
 from uuid import UUID, uuid4
 
 from django import forms
-from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.db import DatabaseError, InterfaceError, transaction
@@ -61,13 +60,12 @@ def csrf_refusal(request):
 
 
 def _with_help(parts):
+    """Give back the first four parts of a refusal, then one sentence on where to ask for help. Any part after
+    the fourth is left out. None where there are no parts."""
     if not parts:
         return None
-    # BU, interim until C1-759. Only the birth screen replaces the fifth part.
-    address = (getattr(settings, "INTEVIA_SUPPORT_ADDRESS", "") or "").strip()
-    help_line = (f"If you need help, contact INTEVIA Support at {address}."
-                 if address else "If you need help, contact an Organisation Coordinator.")
-    return (*parts[:4], help_line)
+    # C1-759, direction 168: the email address has given way to the form. The page makes these words the link.
+    return (*parts[:4], "If you need help, ask INTEVIA Support.")
 
 
 def _closed(request, parts, status=409):

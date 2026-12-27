@@ -20,6 +20,7 @@ from django.urls import include, path, re_path
 from core import education_pages as education
 from core import library_pages, reading_list_pages as reading, study_note_pages as notes
 from core import my_courses
+from core import support_pages, law_flag_pages, removal_decision
 from core import application_personal, voting_rules_check, voting_rules_page
 from core import application_office
 from core import application_case
@@ -77,6 +78,7 @@ urlpatterns = [
     path('intevia/<uuid:org>/', organisation_pages.home, name='organisation_home'),
     path('intevia/<uuid:org>/coordinator/', organisation_pages.organisation_recovery, name='organisation_recovery'),
     path('intevia/<uuid:org>/leave/', organisation_pages.organisation_leave, name='organisation_leave'),
+    path('intevia/<uuid:org>/support-looks/', support_pages.organisation_looks, name='organisation_support_looks'),
     path('intevia/<uuid:org>/settings/', organisation_pages.organisation_settings, name='organisation_settings'),
     path('intevia/<uuid:org>/settings/voting/', voting_rules_page.page, name='voting_rules'),
     path('intevia/<uuid:org>/settings/voting/by-hand/', voting_rules_page.by_hand, name='voting_rules_by_hand'),
@@ -107,6 +109,9 @@ urlpatterns = [
     path('intevia/<uuid:org>/laws/proposed/<slug:reference>/again/', policy_add.again, name='law_propose_again'),
     path('intevia/<uuid:org>/laws/<uuid:binding>/versions/<int:version_number>/',
          law_pages.law_version, name='organisation_law_version'),
+    path('intevia/<uuid:org>/laws/<uuid:binding>/versions/<int:version_number>/flag/', law_flag_pages.flag, name='law_flag'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/support/<uuid:request_uuid>/flagged-law/',
+         law_flag_pages.team_law, name='law_flag_team'),
     path('intevia/<uuid:org>/laws/<uuid:binding>/<int:version_number>/revise/',
          policy_pages.revise, name='policy_revise'),
     path('intevia/<uuid:org>/policy-work/<path:reference>/<int:version_number>/',
@@ -119,6 +124,9 @@ urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/add/', service_pages.add, name='service_project_add'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/correct/', service_pages.correct, name='service_project_correct'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/remove/', service_pages.remove, name='service_project_remove'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/support/', support_pages.team, name='support_team'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/support/<uuid:request_uuid>/', support_pages.team_request, name='support_team_request'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/support/<uuid:request_uuid>/look/<slug:page>/', support_pages.look_page, name='support_look_page'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/', service_pages.circle, name='service_circle'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/', service_pages.project, name='service_project'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/send/', service_pages.send, name='service_project_send'),
@@ -178,6 +186,12 @@ urlpatterns = [
     path('you/courses/<uuid:taking>/session/<int:position>/', my_courses.session, name='my_course_session'),
     path('you/courses/<uuid:taking>/evaluation/', my_courses.evaluation, name='my_course_evaluation'),
     path('you/courses/<uuid:taking>/<slug:action>/', my_courses.change, name='my_course_change'),
+    path('removal-decision/', removal_decision.page, name='removal_decision'),
+    path('you/support/', support_pages.index, name='support_requests'),
+    path('you/support/ask/', support_pages.ask, name='support_ask'),
+    path('you/support/remove-my-data/', support_pages.removal, name='support_removal'),
+    path('you/support/<uuid:request_uuid>/', support_pages.request_page, name='support_request'),
+    path('you/support/<uuid:request_uuid>/let-support-look/', support_pages.look_let, name='support_look_let'),
     path('you/reading-list/', reading.index, name='my_reading_list'),
     path('you/reading-list/add/', reading.add, name='reading_list_add'),
     path('you/reading-list/<uuid:entry>/status/', reading.status, name='reading_status'),

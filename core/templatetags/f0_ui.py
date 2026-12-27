@@ -21,6 +21,10 @@ register.filter("topic_type_label", topic_type_label)
 _GLOSSARY_SEEN = object()
 
 
+# A person's own requests to Support sit under You (unit 22).
+SUPPORT_ROUTES = ("support_requests", "support_ask", "support_request", "support_removal")
+
+
 @register.simple_tag(takes_context=True)
 def care_reply_needs_intro(context):
     return "CARE" not in context.render_context.dicts[1].get(_GLOSSARY_SEEN, ())
@@ -90,6 +94,13 @@ def glossary_plain(parser, token):
 
 
 @register.filter
+def terms_text(text, top=2):
+    """Words that a person agrees to, with their headings, and not one word changed (core/terms_text.py)."""
+    from core import terms_text as terms
+    return terms.shown(text, top)
+
+
+@register.filter
 def quote_excerpt(text):
     """Return a folded preview only for quotes longer than 180 characters."""
     limit = 180
@@ -154,12 +165,47 @@ def _library_url(request, memberships, admitted_org):
     return reverse("organisation_library", args=[admitted_org])
 
 
+_SENTENCE_END = __import__("re").compile(r"(?<=[.!?])[\"”’')]?\s+(?=[A-Z0-9“\"‘'(])")
+_NOT_AN_END = ("St.", "Dr.", "Mr.", "Mrs.", "Ms.", "No.", "e.g.", "i.e.", "etc.", "vs.", "Ltd.", "Co.")
+
+
+@register.filter
+def sentences(value):
+    """A refusal's words, one sentence to a paragraph (ruling EM1): what was not done, why, what to do next.
+
+    A list is taken as it is. Text is parted after a full stop, question mark or exclamation mark that is followed
+    by a space and a capital or a figure. A title ("Dr."), an initial ("J.") and a numbered clause ("12.") do not
+    end a sentence, so a person's or an organisation's name is never broken.
+    """
+    if isinstance(value, (list, tuple)):
+        return [str(line) for line in value if str(line).strip()]
+    text, parts, start = str(value or "").strip(), [], 0
+    for found in _SENTENCE_END.finditer(text):
+        before = text[start:found.start()].split()
+        last = before[-1] if before else ""
+        if last in _NOT_AN_END or (len(last) == 2 and last[0].isupper() and last[1] == ".") or last[:-1].isdigit():
+            continue
+        parts.append(text[start:found.start()].strip())
+        start = found.end()
+    parts.append(text[start:].strip())
+    return [part for part in parts if part]
+
+
+@register.filter
+def paragraphs(value):
+    """A message sent as several lines is one card with a paragraph for each line, not a card for each (ruling EM1)."""
+    return [line.strip() for line in str(value or "").split("\n") if line.strip()]
+
+
 # The pages that refuse a read of an organisation or an office. They must look the same to every reader.
 REFUSED_PAGES = {"core/organisation_unavailable.html", "core/office_unavailable.html"}
 
 
 @register.simple_tag(takes_context=True)
 def ui_frame(context):
+    """Give back what the frame of every page needs: the tabs, the domains and which of each is marked, the
+    colour mode and the initials. It gives nobody access: each page checks for itself. Memberships that the
+    database cannot give are read as none."""
     request = context["request"]
     signed_in = request.user.is_authenticated
     identity = getattr(request, "intevia_identity", None) if signed_in else None
@@ -190,13 +236,14 @@ def ui_frame(context):
         "policy_revise": "organisation", "policy_draft_receipt": "organisation",
         "circle_page": "organisation", "circle_birth": "organisation", "library_entry": "organisation",
         "service_org": "organisation", "service_circle": "organisation", "service_project": "organisation", "service_activity": "organisation", "service_new": "organisation", "service_new_where": "organisation", "service_project_correct": "organisation", "service_project_remove": "organisation",
+        "support_team": "organisation", "support_team_request": "organisation",
     }.get(current, "")
     # Personal Library pages sit under You and show the bottom bar (HG capture AA of 13 Dec 2026).
     personal_library = current in {"my_reading_list", "reading_list_add", "reading_status",
                                    "reading_list_remove", "reading_list_unavailable",
                                    "my_study_notes", "document_study_notes", "study_note", "study_note_write",
                                    "study_note_edit", "study_note_remove", "notes_source_missing", "note_missing"}
-    if personal_library:
+    if personal_library or current in SUPPORT_ROUTES:
         active = "you"
     document_route = current in {"library_document", "library_document_version", "library_unavailable"}
     if document_route:
@@ -211,7 +258,7 @@ def ui_frame(context):
         {"id":"history", "label":"History", "icon":"history", "url":reverse("f0-history")},
         {"id":"you", "label":"You" if signed_in else "Sign in", "icon":"you", "url":you_url if signed_in else reverse("login")},
     ]
-    scope = "you" if current in {"f0-you", "glossary"} or personal_library else "organisation"
+    scope = "you" if current in {"f0-you", "glossary", *SUPPORT_ROUTES} or personal_library else "organisation"
     in_discussion = current.startswith("discussion_") or current in {
         "board_discussion", "bundle_split", "bundle_edit", "bundle_policy", "independent_action",
         "restart_payment", "alternative_policy_suggestion", "withdraw_policy_suggestion",
@@ -234,9 +281,9 @@ def ui_frame(context):
         "withdraw_application",
         "my_application",
         "f0-explore", "organisation_directory", "my_applications", "organisation_apply",
-        "f0-organisation", "f0-you", "glossary", "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
+        "f0-organisation", "f0-you", "glossary", *SUPPORT_ROUTES, "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
         "library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
-        "service_org", "service_circle", "service_project", "service_activity", "service_new", "service_new_where", "service_project_correct", "service_project_remove",
+        "service_org", "service_circle", "service_project", "service_activity", "service_new", "service_new_where", "service_project_correct", "service_project_remove", "support_team", "support_team_request",
     } or (current == "circle_birth" and context.get("library_org") is not None) or context.get("catalogue_domains", False)
     if current == "f0-domain":
         scope = request.resolver_match.kwargs.get("scope", "organisation")

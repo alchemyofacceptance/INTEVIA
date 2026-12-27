@@ -14,7 +14,7 @@
 <aside class="notice" role="status">
   {% for line in copy.could_not %}<p>{{ line }}</p>{% endfor %}
   {% if elsewhere %}<p>{{ elsewhere_words }}</p>
-  <p>To ask for your place to be added, write to <a href="mailto:{{ support }}?subject=Please%20add%20my%20place%20to%20the%20constitution%20reader">{{ support }}</a>.</p>{% endif %}
+  <p>To ask for your place to be added, <a href="{% url 'support_ask' %}?from=constitution">ask INTEVIA Support</a>.</p>{% endif %}
 </aside>
 {% endif %}
 <section class="record-section" aria-labelledby="clauses">

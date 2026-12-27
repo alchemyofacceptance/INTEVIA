@@ -406,6 +406,36 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0258_two_answers_two_people"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0257_one_boards_coordinator_and_one_election"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0259_the_board_has_one_acting_coordinator"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0258_two_answers_two_people"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0260_support_requests"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0259_the_board_has_one_acting_coordinator"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0261_support_spells"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0260_support_requests"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0262_support_about_record"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0261_support_spells"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0263_support_removal_requests"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0262_support_about_record"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0264_topic_title_fingerprint_keys"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0263_support_removal_requests"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0265_removal_steps"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0264_topic_title_fingerprint_keys"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0266_kept_names_and_removed_texts"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0265_removal_steps"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0267_a_removed_text_can_be_emptied"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0266_kept_names_and_removed_texts"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0268_name_off_danger"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0267_a_removed_text_can_be_emptied"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0269_let_support_look"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0268_name_off_danger"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0270_removal_post_opened"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0269_let_support_look"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0271_a_flag_about_a_law"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0270_removal_post_opened"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0276_what_a_removal_closed"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0271_a_flag_about_a_law"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0279_the_count_of_removals"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0276_what_a_removal_closed"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0301_a_private_page_with_the_decision"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0279_the_count_of_removals"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -528,6 +558,21 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0160_education_sessions": 890,  # 16 history guards and 13 input, completeness and erasure checks.
                           "0161_circle_course_visibility": 890,  # Functions, two CHECK constraints and a partial unique index. No new triggers.
                           "0162_education_questions": 891,
+                          "0301_a_private_page_with_the_decision": 933,  # One ordinary table; no trigger or seed row.
+                          "0279_the_count_of_removals": 933,  # Three triggers: a row is checked when it is written, never changed or deleted, and the table never emptied.
+                          "0276_what_a_removal_closed": 930,  # Two ordinary tables; no trigger or seed row.
+                          "0271_a_flag_about_a_law": 930,  # One ordinary table and one choice; no trigger or seed row.
+                          "0270_removal_post_opened": 930,  # One ordinary table; no trigger or seed row.
+                          "0269_let_support_look": 930,  # Two ordinary tables; no trigger or seed row.
+                          "0268_name_off_danger": 930,  # One choice added to a column; no table, trigger or seed row.
+                          "0267_a_removed_text_can_be_emptied": 930,  # One column, one function, two triggers replaced under their own names.
+                          "0266_kept_names_and_removed_texts": 930,  # Three tables of plain data, no function and no trigger DDL.
+                          "0265_removal_steps": 930,  # Two tables of plain data, no function and no trigger DDL.
+                          "0264_topic_title_fingerprint_keys": 930,  # One empty column and three function edits.
+                          "0263_support_removal_requests": 930,  # Choices and one blank allowed; no trigger DDL.
+                          "0262_support_about_record": 930,  # One plain column, no function and no trigger DDL.
+                          "0261_support_spells": 930,  # One empty table of plain data, no function and no trigger DDL.
+                          "0260_support_requests": 930,  # Five empty tables of plain data, no function and no trigger DDL.
                           "0259_the_board_has_one_acting_coordinator": 930,  # Three new functions and two function edits; no table, trigger or seed row.
                           "0258_two_answers_two_people": 930,  # Columns and checks of one plain table; no trigger or seed row.
                           "0257_one_boards_coordinator_and_one_election": 930,  # Two functions' text; no table, trigger or seed row.
@@ -1121,6 +1166,8 @@ def check_requirements(s, required_guardians):
             continue
         if (table in {"core_readinglistentry", "core_studynote", "core_studynotebody", "core_studynoteact"}
                 and head in REQUIRED_TRIGGER_COUNT and head < "0157_library_reading_list_and_study_notes"):
+            continue
+        if table == "core_removalcount" and head in REQUIRED_TRIGGER_COUNT and head < "0279_the_count_of_removals":
             continue
         # 0153's new fact tables do not exist in earlier declared heads.
         if (table in {"core_libdocumentauthorclaim", "core_libdocumentpublicationfact"}

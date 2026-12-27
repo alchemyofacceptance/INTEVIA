@@ -211,6 +211,7 @@
  .office-timeline > li { position:relative; margin-inline-start:8px; padding:0 0 24px; padding-inline-start:28px; border-inline-start:1px solid var(--color-control); overflow-wrap:anywhere }
  .office-timeline > li > a + a { display:block; inline-size:fit-content; margin-block-start:var(--space-sm) }
  .office-timeline > li::before { content:""; position:absolute; inset-inline-start:-5px; top:7px; width:9px; height:9px; border-radius:50%; background:var(--color-accent) }
+ .office-timeline > li.ahead::before { background:var(--color-page); border:2px solid var(--color-accent) }
  .office-timeline > li:last-child { padding-bottom:0; border-inline-start-color:transparent }
  .office-timeline > li:last-child::after { content:""; position:absolute; inset-inline-start:-1px; top:0; height:7px; border-inline-start:1px solid var(--color-control) }
  .office-timeline time { display:block; color:var(--color-muted); font-size:.75rem; margin-bottom:6px }
@@ -654,6 +655,29 @@ svg.pop-out-icon {
   background:var(--color-text); color:var(--color-surface); font-size:var(--text-sm);
 }
 
+/* An address to pass on, with a small copy icon in its line (ruling XH2). Not an INTEVIA button. */
+.address-copy { display:grid; grid-template-columns:fit-content(100%) auto; justify-content:start; align-items:center; gap:0 var(--space-sm); }
+.address-copy-said { grid-column:1 / -1; }
+.address-copy-said:empty { display:none; }
+.address-copy-text { overflow-wrap:anywhere; min-inline-size:0; user-select:all; }
+.address-copy-button {
+  display:grid; place-items:center; flex:none; inline-size:max(44px,var(--touch)); block-size:max(44px,var(--touch));
+  border-radius:var(--radius-sm); color:var(--color-primary); cursor:pointer;
+}
+.address-copy-button[hidden] { display:none; }
+
+.address-copy-button:is(:hover,:focus-visible) { background:var(--color-primary-soft); }
+.address-copy-button > span { display:grid; }
+.address-copy-button .address-copy-done, .address-copy-button.copied .address-copy-plain { display:none; }
+.address-copy-button.copied .address-copy-done { display:grid; }
+.address-copy-said { font-size:var(--text-sm); color:var(--color-muted); }
+
+/* The posts a Privacy Coordinator may open to judge a removal request: one row a post. */
+.removal-posts { list-style:none; padding:0; margin-block:var(--space-md); display:grid; gap:var(--space-md); }
+.removal-posts > li { padding:var(--space-md); border:var(--stroke) solid var(--color-line); border-radius:var(--radius-sm); display:grid; gap:var(--space-sm); }
+.removal-posts > li > :is(p,blockquote,form) { margin:0; }
+.removal-posts blockquote { border-inline-start:var(--stripe) solid var(--color-line); padding-inline-start:var(--space-md); overflow-wrap:anywhere; }
+
 /* Shared rhythm for authoring and other stacked forms. */
 .field-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-lg); max-width:48rem; margin-block:var(--space-lg) }
 .field-stack > :is(.notice,p,.button-row,.record-facts,.record-heading,.field-guidance) { margin:0 }
@@ -953,3 +977,17 @@ main:has(> .founding-title) label:has(> input:disabled) { color:var(--color-mute
    and buttons start at the same left edge, on a phone and on a computer. */
 .result-tests.with-status>li{display:grid;grid-template-columns:minmax(0,1fr)}
 .result-tests.with-status>li>.answer{justify-self:start}
+/* Support (unit 22): what has been said, as speech bubbles; a request's own number with its mark; a time as
+   "how long ago" with the exact time beside it (ruling WQ5). The asker's words sit on the right. */
+.said{display:flex;flex-direction:column;gap:var(--space-md);margin-block:var(--space-md)}
+.said .bubble{max-width:42rem;background:var(--color-surface);border:var(--stroke) solid var(--color-line);border-radius:1rem;padding:var(--space-md) var(--space-lg);overflow-wrap:anywhere}
+.said .bubble>:first-child{margin-top:0}.said .bubble>:last-child{margin-bottom:0}
+.said .bubble.from-asker{align-self:flex-end;border-end-end-radius:.25rem;background:var(--color-primary-soft)}
+.said .bubble.from-support{align-self:flex-start;border-end-start-radius:.25rem;border-left:var(--stripe) solid var(--color-primary)}
+.said .bubble.support-note{align-self:flex-start;border-style:dashed;background:var(--color-pending-bg)}
+.request-id{display:inline-flex;align-items:center;gap:.35rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--text-sm);color:var(--color-muted);white-space:nowrap}
+.request-id svg{inline-size:1.1rem;block-size:1.1rem;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
+/* A measure card that holds words and no ring: its words start at the top, so a row of them starts level. */
+.measures>.card.measure.figure{grid-template-columns:minmax(0,1fr);align-items:start}
+/* A tag that warns: amber, the colour of a warning on every page. */
+.tag.warning{background:var(--color-warning-bg);color:var(--color-warning)}

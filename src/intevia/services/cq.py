@@ -14,6 +14,7 @@ from django.db import IntegrityError, connections, transaction
 from src.intevia.services import care_discussion, committee_refresh, cq_reads
 from src.intevia.services import discussion as disc
 from src.intevia.services import timed_events_handoff as handoff
+from src.intevia.services.person_names import seat_vote_words_sql
 
 CLARITY_STAGE = {
     "label": "Clarity stage before the vote",
@@ -1240,7 +1241,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
     rows = disc._rows(
         """SELECT opening.version_uuid, public.c500_independent_proposer(t.thread_uuid,opening.author_id)=%s AS is_author, initiated.act_uuid, v.version_number,
                   coalesce((SELECT i.wording FROM public.c500_independent_words i
-                    WHERE i.child=t.thread_uuid AND i.purpose='PAYMENT'),body.markdown) AS markdown,
+                    WHERE i.child=t.thread_uuid AND i.purpose='PAYMENT'),__WORDING__) AS markdown,
                   (SELECT i.purpose FROM public.c500_independent_words i WHERE i.child=t.thread_uuid) AS independent_purpose,
                   (SELECT ms.mandate::text FROM public.c500_mandate_source ms
                      WHERE ms.thread_uuid=t.thread_uuid AND ms.board_uuid=b.board_uuid) AS typed_mandate,
@@ -1297,7 +1298,8 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                     ELSE opening.version_uuid END
            LEFT JOIN public.core_discbody body ON body.version_uuid=v.version_uuid
            WHERE b.board_uuid=%s AND t.thread_uuid=%s AND c.kind='GOVERNANCE'
-                AND t.topic_type='SUGGESTION' AND NOT (opening.author_hidden OR opening.coordinator_hidden)""",
+                AND t.topic_type='SUGGESTION' AND NOT (opening.author_hidden OR opening.coordinator_hidden)""".replace(
+               "__WORDING__", seat_vote_words_sql("t.thread_uuid", "body.markdown")),
         [actor.pk, actor.pk, board["board_uuid"], thread_uuid],
     )
     if not rows:

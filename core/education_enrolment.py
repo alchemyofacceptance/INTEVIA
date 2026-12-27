@@ -13,6 +13,7 @@ from core.education_pages import address
 from core.my_courses import courses_url
 from src.intevia.services import education_admission as admission, education_calendar as dates
 from src.intevia.services import education_delivery_mode as mode, library_document_reads as library
+from src.intevia.services import person_names
 from src.intevia.services.clock import database_now
 from src.intevia.services.education_circle_authority import CourseRefused, LearnerScope, head, require
 from src.intevia.services.education_release_reads import _committed
@@ -123,6 +124,12 @@ def verdict(p, run, name, message):
 
 
 def enrol(p):
+    """Draw the page to enrol on one offered Course, or enrol the reader on their confirmed press.
+
+    The press counts only for the reading that the page showed. Where that has changed, nobody is enrolled and
+    the page comes back with a notice. A repeated press goes on to the place it was given before. A refusal by
+    the admission service is shown by ``verdict``. A document that the reader cannot open is counted and not
+    named."""
     require(not p.course and not p.group)
     p.cancel = address(p.org, "join")
     run = offered(p).get(pk=UUID(p.q["offer"]))
@@ -173,7 +180,7 @@ def enrol(p):
     plan = checked.dates
     if led:
         post = m.DeliveryEducator.objects.select_related("educator").filter(delivery=run).first()
-        p.card("Educator", (post.educator.display_name or "Member") if post else "Member")
+        p.card("Educator", person_names.shown(post.educator) if post else "Member")
         p.card("Course starts", day(run.starts_on))
         p.card("Last day of the Course", day(run.ends_on))
         zone, names = dates.zone_info(run.class_zone or dates.BASIS), dict(titles(release))

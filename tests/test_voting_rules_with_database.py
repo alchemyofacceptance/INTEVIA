@@ -100,6 +100,27 @@ class VotingRulesOnTheRecordTests(TransactionTestCase):
         self.assertContains(page, "Constitution, clause 15")
         self.assertContains(page, "Your constitution sets this. Change the clause first.")
 
+    def test_a_rule_main_refuses_is_told_to_support_and_the_person_is_shown_how_to_ask(self):
+        """C1-1821: voting stays off, the Coordinator reads the refusal and "Ask INTEVIA Support", and Support holds one fault naming the rule and clause 15 with no words of the constitution."""
+        from unittest import mock
+        lo, scope, people, board = board_with_a_confirmed_constitution()
+        # Every line is said first (direction 196): only a checked rule is sent, and only a sent rule can be refused.
+        yes_to_every_suggestion(lo, people[0])
+        with mock.patch.object(cq, "change_settings", side_effect=cq.CQRefused("CQ_SETTINGS_INPUT")):
+            pressed = switch_voting_on(signed_in(people[0]), lo)
+        self.assertFalse(cq.settings(**scope)["settings"]["enabled"])
+        self.assertContains(pressed, "Voting is not switched on.")
+        # The link carries the reference of this very refusal, which Support gave when it was told (direction 188).
+        self.assertRegex(pressed.content.decode(),
+                         '<a href="' + reverse("support_ask") + r'\?from=voting&amp;about=[^"]+">Ask INTEVIA Support</a>')
+        # One card for the whole refusal, a sentence to a paragraph, and not a card for each line (ruling EM1).
+        self.assertEqual(pressed.content.decode().count('<aside class="notice error"'), 1)
+        self.assertContains(pressed, "<p>Clause 15, for the Board: how many must take part, at least 4 people.</p>", html=True)
+        known = models.SupportFault.objects.get()
+        self.assertEqual(known.times.get().facts, {"The rule": "How many must take part, the Board", "Clause": "15",
+                                                   "Main's reason": "CQ_SETTINGS_INPUT"})
+        self.assertNotIn("four trustees", json.dumps(known.times.get().facts) + known.key + known.title + known.cause)
+
     def test_two_trustees_or_one_third_whichever_is_greater_is_recorded_and_said(self):
         """Direction 172: the Charity Commission's model quorum. The Coordinator's press records the number and the
         share as two rules of clause 15, and the page says it as a person would. The share alone is refused."""

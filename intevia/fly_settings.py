@@ -91,7 +91,8 @@ DATABASES["default"].update(NAME=_db, USER=_user, PASSWORD=_need("INTEVIA_POSTGR
                             HOST=_host, PORT="5432", OPTIONS=_options)
 # T1 serves the same collected assets from both deployments after SecurityMiddleware.
 STATIC_ROOT = BASE_DIR / "static-collected"
-MIDDLEWARE = [MIDDLEWARE[0], "intevia.fly_warning.Warning", "intevia.fly_health.Readiness",
+# Readiness is first: nothing that reads the database answers from a restored copy.
+MIDDLEWARE = [MIDDLEWARE[0], "intevia.fly_health.Readiness", "intevia.fly_warning.Warning",
               "whitenoise.middleware.WhiteNoiseMiddleware", *MIDDLEWARE[1:]]
 # Same host-specific rehearsal marker as local Alpha. Absent means off.
 INTEVIA_TIMED_EVENTS_WAKE = os.environ.get("INTEVIA_ALPHA_TIMED_EVENTS_WAKE") == "rehearsed"

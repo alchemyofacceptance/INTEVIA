@@ -14,6 +14,7 @@ from core import education_access as access, education_forms as f, models as m
 from core.education_pages import ERRORS
 from src.intevia.services import education_calendar as dates, education_delivery_mode as mode
 from src.intevia.services import education_scheduling as sched
+from src.intevia.services import person_names
 from src.intevia.services.clock import database_now
 from src.intevia.services.education_circle_authority import CourseRefused, require
 from src.intevia.services.education_release_reads import _committed
@@ -79,6 +80,12 @@ def offers(p, row):
 
 
 def teaching(p):
+    """Draw the page "Teaching and classes" for one release. It changes nothing.
+
+    A self-led release shows whether a learner can take it alone. One with no way of learning chosen says so and
+    shows no classes. A led one shows its scheduled classes, and the offers to teach and the buttons for them
+    where offers can be read for this release. Only somebody who may release the Course gets a link on each
+    offer. An unknown release raises."""
     row, detail = released(p)
     p.cancel = p.url("release", release=row.reference)
     led = detail.delivery_mode == mode.LED
@@ -124,7 +131,7 @@ def teaching(p):
     for run in runs:
         post = m.DeliveryEducator.objects.select_related("educator").filter(delivery=run).first()
         own = bool(post and post.educator_id == p.actor.pk)
-        name = (post.educator.display_name or "Member") + (" (you)" if own else "") if post else "No Educator"
+        name = person_names.shown(post.educator) + (" (you)" if own else "") if post else "No Educator"
         places = f"{run.seat_cap} places" if run.seat_cap else "Unlimited places"
         opens = f"Enrolment opens {day(run.opens_on)}" if run.opens_on else "No opening date"
         p.card(run.cohort_ref or (f"Class starting {day(run.starts_on)}" if run.starts_on else "Class"),

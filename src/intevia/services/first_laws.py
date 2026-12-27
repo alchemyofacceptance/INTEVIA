@@ -125,7 +125,8 @@ def line(resource_pk):
     row = models.LawParticulars.objects.select_related("entered_by__credential").filter(resource_id=resource_pk).first()
     if row is None:
         return ""
-    name = row.entered_by.credential.get_full_name() or row.entered_by.credential.get_username()
+    from src.intevia.services import person_names
+    name = person_names.shown(row.entered_by)
     parts = [f"{FAMILIES[row.family]} {CLASSES[row.law_class]}." if row.family in FAMILIES else CLASSES[row.law_class] + "."]
     parts.append(f"Entered in INTEVIA by {name} on {_day(row.entered_at)}.")
     return " ".join(parts)

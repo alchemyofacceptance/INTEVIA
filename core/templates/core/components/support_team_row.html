@@ -1,0 +1,7 @@
+<article class="card">
+  <h3><a href="{{ row.url }}">{{ row.about }}</a></h3>
+  {% if row.fault %}<p>{{ row.fault }}</p>{% endif %}
+  <p class="meta">{{ row.kind }} · {{ row.by }} · <time datetime="{{ row.when.at|date:'c' }}">{{ row.when.ago }}</time> ({{ row.when.exact }})</p>
+  <p class="meta">{% include "core/components/support_number.html" with number=row.number only %}{% if row.tier %} · {{ row.tier }}{% endif %}{% if row.last_day %} · Answer by {{ row.last_day|date:"j F Y" }}{% if row.late %} · <span class="tag warning">Past its last day</span>{% endif %}{% endif %}{% if row.taken_by %} · Taken by {{ row.taken_by }}{% endif %}</p>
+  <p><span class="tag {{ row.tag }}">{{ row.status }}</span></p>
+</article>

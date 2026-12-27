@@ -1,0 +1,169 @@
+{% extends "core/base.html" %}
+{% load f0_ui static %}
+{% comment %}F6: the INTEVIA Privacy Coordinator's page for one request to remove a person's data (direction 183, box 4).
+Drawn by core/removal_pages.py at the team's own address of the request (direction 197, box 3). Every value comes from
+core/removal.py and core/removal_press.py.{% endcomment %}
+{% block title %}{{ number }} · Privacy requests | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent="Privacy requests" parent_url=up_url current=number only %}
+<h1 class="record-heading page-title">Remove a person's data</h1>
+<p class="meta"><span class="tag {{ tag }}">{{ state_name }}</span> · {% include "core/components/support_number.html" with number=number only %}</p>
+{% if late %}{% include "core/components/notice.html" with kind="warning" message=late only %}{% endif %}
+{% if notice %}{% include "core/components/notice.html" with kind="success" message=notice only %}{% endif %}
+{% if record_unsent %}{% include "core/components/notice.html" with kind="warning" lines=record_unsent only %}{% endif %}
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+<section class="office-path record-section" aria-labelledby="removal-path">
+  <h2 class="record-heading" id="removal-path">The path here</h2>
+  {% include "core/components/path.html" with rows=path only %}
+</section>
+{% if record_line %}<section class="record-section" id="record">
+  <h2 class="record-heading">The record of this removal</h2>
+  <p>This line is the exact record of what was removed. It holds nobody's name, address or words.</p>
+  <p>If a backup is ever used, a builder needs it to remove this person's data again.</p>
+  <p>INTEVIA tries once to email it to the Privacy Coordinator.</p>
+  <p>If the email "A removal was carried out: {{ number }}" came, keep it.</p>
+  <p>If it did not come, copy the line and keep it outside INTEVIA.</p>
+  <div class="address-copy"><p class="address-copy-text">{{ record_line }}</p>
+    <button type="button" class="address-copy-button" aria-label="Copy this line" title="Copy this line" hidden><span class="address-copy-plain">{% include "core/components/icon.html" with name="copy" only %}</span><span class="address-copy-done">{% include "core/components/icon.html" with name="copied" only %}</span></button>
+    <span class="address-copy-said" role="status" aria-live="polite" aria-atomic="true"></span></div>
+  <p class="help address-copy-by-hand" hidden>Your browser would not copy it. The line is selected: copy it by hand.</p>
+</section>
+<script src="{% static 'core/address_copy.js' %}" defer></script>{% endif %}
+<section class="record-section">
+  <h2 class="record-heading">The person</h2>
+  <dl class="record-facts"><dt>Name</dt><dd>{{ person_name }}</dd></dl>
+  {% if not ended %}<h3>Their organisations</h3>
+  {% if memberships %}<dl class="record-facts">{% for row in memberships %}<dt>{{ row.name }}</dt><dd>{% if row.only_coordinator %}A member now, and its only Organisation Coordinator. They must hand that office on before they can leave.{% elif row.active and not row.can_leave %}They are {{ row.standing }}, and cannot leave by themselves. An Organisation Coordinator of {{ row.name }} has to act first.{% elif row.active %}{% if row.standing %}They are {{ row.standing }}.{% else %}A member now.{% endif %} They must leave before their data can be removed.{% else %}Left.{% endif %}</dd>{% endfor %}</dl>
+  {% else %}<p>They belong to no organisation.</p>{% endif %}
+  <p>Their data can be removed once they have left each organisation.</p>
+  <p>They leave each one themselves: INTEVIA cannot do it for them.</p>
+  <p>Nobody in their organisations is told of this request.</p>{% endif %}
+</section>
+<section class="record-section" id="said">
+  <h2 class="record-heading">What has been said</h2>
+  {% include "core/components/support_said.html" with said=said asker_is_mine=False only %}
+  {% if open %}
+  <form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+    <input type="hidden" name="key" value="{{ key }}">
+    <div class="field"><label for="removal-reply">Reply to the person</label>
+      <textarea id="removal-reply" name="words" rows="3" maxlength="4000">{{ words }}</textarea>
+      <p class="help">Tell them here what stays, and why.</p>
+      {% if has_address %}<p class="help">They read it under You, and INTEVIA emails them that a reply is waiting.</p>
+      {% else %}<p class="help">They read it under You.</p>
+      <p class="help">They have no confirmed email address, so no email tells them.</p>{% endif %}</div>
+    <div class="button-row"><button class="button secondary">Send my reply</button></div>
+  </form>
+  {% endif %}
+</section>
+{% if not ended %}
+<section class="record-section" id="posts">
+  <h2 class="record-heading">Their posts</h2>
+  {% if posts.total %}
+  <p>A post they wrote stays, and shows Former member in place of their name.</p>
+  <p>You see where and when each post was written, and not its words.</p>
+  <p>Open a post only when the person asks you to judge it.</p>
+  <p>Each post you open is written on this request's path, and the person sees that you read it.</p>
+  <p>Tick a post whose own words still say who they are, and its words go in the press.</p>
+  {% include "core/components/list_paging.html" with paging=posts part="size" only %}
+  <ul class="removal-posts" role="list">{% for row in posts.rows %}
+    <li><p><strong>{{ row.where }}</strong>, <time datetime="{{ row.at|date:'c' }}">{{ row.at|date:"j F Y, H:i" }} UTC</time></p>
+      {% if row.gone %}<p class="meta">Its words have already been removed.</p>
+      {% elif row.opened %}<blockquote>{% for line in row.words %}<p>{{ line }}</p>{% endfor %}</blockquote>
+        {% if row.put_forward %}<p class="meta">These words were put forward for a vote, and cannot go.</p>
+        {% elif row.old %}<p class="meta">These words are in the permanent record, and cannot go.</p>
+        {% else %}<input type="hidden" form="removal-ticks" name="shown" value="{{ row.id }}"><label><input type="checkbox" form="removal-ticks" name="go" value="{{ row.id }}"{% if row.go %} checked{% endif %}> These words still say who they are: they go in the press</label>{% endif %}
+      {% else %}<form method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="open-post"><input type="hidden" name="post" value="{{ row.id }}">
+        <button class="button secondary">Read this post's words</button></form>{% endif %}
+    </li>{% endfor %}</ul>
+  <form id="removal-ticks" method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="ticks">
+    <div class="button-row"><button class="button secondary">Save my ticks</button>
+      <p class="meta">{% if ticked == 1 %}1 post is ticked now{% else %}{{ ticked }} posts are ticked now{% endif %}, counting every page of this list.</p></div>
+    <p class="help">Saving changes only the posts on this page of the list.</p></form>
+  {% include "core/components/list_paging.html" with paging=posts part="links" only %}
+  {% else %}<p>They have written no post.</p>{% endif %}
+</section>
+<section class="record-section">
+  <h2 class="record-heading">What INTEVIA holds, and what the press does with it</h2>
+  {% for group in report %}
+  <h3>{{ group.action }}</h3>
+  <dl class="record-facts">{% for row in group.rows %}<dt>{{ row.label }}{% if row.count != None %} ({{ row.count }}){% endif %}</dt><dd>{{ row.why }}</dd>{% endfor %}</dl>
+  {% endfor %}
+  <p>We cannot promise that every trace is gone.</p>
+  <p>INTEVIA makes its best effort, and does everything reasonably possible to remove every trace.</p>
+</section>
+{% endif %}
+{% if thinking_until %}
+<section class="record-section">
+  <h2 class="record-heading">Not yet yours to decide</h2>
+  <p>The person can think again until {{ thinking_until|date:"j F Y" }}.</p>
+  <p>You decide after that, or sooner if they give those days up.</p>
+</section>
+{% endif %}
+{% if deciding %}
+<form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}<input type="hidden" name="act" value="decide">
+  {% if boards %}
+  <fieldset class="field"><legend>Boards that keep their name</legend>
+    <p>A past trustee's name, offices, dates and votes stay on that Board's own record.</p>
+    <p>That is the rule, and you decide nothing here unless the person is in danger.</p>
+    {% for row in boards %}<label><input type="checkbox" name="danger" value="{{ row.id }}"> Take their name off the record of {{ row.name }}: showing it puts them in danger</label>{% endfor %}
+  </fieldset>
+  {% endif %}
+  <div class="field"><label for="removal-outcome">Your decision</label>
+    <select id="removal-outcome" name="outcome" required><option value="">Choose one</option><option value="GRANTED">Granted</option><option value="REFUSED">Refused</option></select></div>
+  <div class="field"><label for="removal-kept">If you refuse: what INTEVIA must keep, in one sentence</label>
+    <input id="removal-kept" name="kept" maxlength="300">
+    <p class="help">Begin with the thing itself, for example: The letter you sent to Support.</p>
+    <p class="help">Write no name, no illness and no place in it.</p></div>
+  <div class="field"><label for="removal-ground">If you refuse: why</label>
+    <select id="removal-ground" name="ground"><option value="">Choose one if you refuse</option><option value="LEGAL_CLAIM">A legal claim</option><option value="LAW_ASKS">The law asks INTEVIA to keep it</option><option value="OTHER">Another reason</option></select></div>
+  <div class="field"><label for="removal-sentence">Another reason, in one sentence</label>
+    <input id="removal-sentence" name="sentence" maxlength="300">
+    <p class="help">Write no name, no illness and no place in it.</p>
+    <p class="help">The person reads both sentences on their request.</p>
+    <p class="help">They are kept with this request and on no other record.</p>
+    <p class="help">A refusal removes nothing, and the person can ask again.</p></div>
+  <div class="button-row">
+    <button class="button primary command">Record my decision</button>
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to privacy requests' only %}
+  </div>
+</form>
+<section class="record-section">
+  <h2 class="record-heading">If it was not the person who asked</h2>
+  <p>Close the request.</p>
+  <p>Nothing is removed.</p>
+  <p>What was written on this request stays with it.</p>
+  <form method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="not-them">
+    <div class="button-row"><button class="button danger">Close: it was not them</button></div></form>
+</section>
+{% endif %}
+{% if pressing %}
+<section class="record-section">
+  <h2 class="record-heading">Carry it out</h2>
+  {% if still_in %}{% include "core/components/notice.html" with kind="warning" lines=still_in only %}{% endif %}
+  {% if not_seen %}{% include "core/components/notice.html" with kind="warning" lines=not_seen only %}{% endif %}
+  <p>One press does all of it.</p>
+  <p>If any part of it fails, nothing is removed and nothing closes.</p>
+  <p>The person can take the request back until you press.</p>
+  {% for line in press_does %}<p>{{ line }}</p>{% endfor %}
+  {% if selected %}<h3>The ticked posts, whose words go</h3>
+  <ul class="removal-posts" role="list">{% for row in selected %}
+    <li><p><strong>{{ row.where }}</strong>, <time datetime="{{ row.at|date:'c' }}">{{ row.at|date:"j F Y, H:i" }} UTC</time></p>
+      <blockquote>{% for line in row.words %}<p>{{ line }}</p>{% endfor %}</blockquote></li>{% endfor %}</ul>
+  {% else %}<p>No post is ticked, so the words of every post stay.</p>{% endif %}
+  <p>It cannot be undone.</p>
+  <div class="discussion-actions">{% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to privacy requests' only %}</div>
+  <form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}<input type="hidden" name="act" value="press"><input type="hidden" name="selection" value="shown">{% for row in selected %}<input type="hidden" name="selected" value="{{ row.id }}">{% endfor %}
+    <div class="field"><label for="removal-number">The request's number</label>
+      <input id="removal-number" name="number" autocomplete="off" required>
+      <p class="help">Type it from the head of this page.</p></div>
+    <div class="field"><label for="removal-own-password">Your password</label>
+      <input id="removal-own-password" name="password" type="password" autocomplete="current-password" required></div>
+    <div class="field"><label for="removal-code">The code from your authenticator</label>
+      <input id="removal-code" name="code" inputmode="numeric" autocomplete="one-time-code" required></div>
+    <div class="button-row"><button class="button danger"{% if still_in or not_seen %} disabled{% endif %}>Remove this person's data</button></div>
+  </form>
+</section>
+{% elif not deciding %}
+<div class="discussion-actions">{% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to privacy requests' only %}</div>
+{% endif %}
+{% endblock %}

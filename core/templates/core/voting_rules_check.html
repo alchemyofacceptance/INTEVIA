@@ -10,6 +10,7 @@
 <p class="lede">INTEVIA read these rules from your constitution.</p>
 <p class="lede">It follows a rule only after you say it is right.</p>
 {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+{% include "core/voting_rules_no_board.html" with lines=no_board why=no_board_why only %}
 {% for row in settle %}
 <article class="card" id="settle-{{ forloop.counter }}">
   <h2>Two rules for one vote: {{ row.label }}</h2>
@@ -48,6 +49,7 @@
   <h3>What INTEVIA would do</h3>
   {% if card.waiting %}<p><strong>You said your rule is something else.</strong> {{ support }}</p>
   {% elif card.ask %}<p><strong>{{ card.ask }}</strong></p>
+  {% if card.ask_whose and card.ask != ask_whose %}<p>{{ ask_whose }}</p>{% endif %}{% for line in card.whose_before %}<p>{{ line }}</p>{% endfor %}
   {% elif card.found %}<p><strong>{{ card.words }}.</strong></p>
   {% else %}<p><strong>Its usual rule: {{ card.words|lower }}.</strong> Is that right?</p>{% endif %}
   {% if card.example %}<p>{{ card.example }}</p>{% endif %}

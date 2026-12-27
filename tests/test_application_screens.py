@@ -471,7 +471,7 @@ class ApplicationScreenTests(TransactionTestCase):
             response = client.get(queue)
             more = client.get(queue, {"after": str(held)})
         html = response.content.decode()
-        self.assertIn("There’s a new application to join Group: Name unavailable.", html,
+        self.assertIn("There’s a new application to join Group: Former member.", html,
                       "Follow the queue's name rule even for a case on another page.")
         self.assertNotIn("Hidden applicant", html, "A severed name must stay hidden.")
         link = reverse("office_application", args=[org, waiting])

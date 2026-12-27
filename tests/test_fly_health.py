@@ -7,11 +7,13 @@ from django.db import connection
 from django.test import RequestFactory, TestCase
 
 from intevia.fly_health import Readiness
+from tests.test_removal_count import made_here
 
 
 class ReadinessTests(TestCase):
     def test_missing_writer_grant_closes_readiness(self):
         """One missing table right or an unusable sequence closes readiness until restored."""
+        made_here(self)
         # Keep the owner connection. Ask PostgreSQL about a built-in non-login role
         # on just these empty fixtures. TestCase rolls back their creation and ACLs.
         def fixtures(execute, sql, params, many, context):
@@ -49,7 +51,7 @@ class ReadinessTests(TestCase):
                 self.assertNotIn("X-Intevia-Core-Applied", response)
                 self.assertEqual(response["Cache-Control"], "private, no-store")
 
-            with connection.execute_wrapper(fixtures), patch.dict(os.environ, T1_SCHEMA=head):
+            with connection.execute_wrapper(fixtures), patch.dict(os.environ, T1_SCHEMA=head, INTEVIA_DATABASE_TARGET="test:volume"):
                 accepted()
                 for name, right in (("health_rows", "SELECT"), ("health_rows", "INSERT"),
                                     ("health_rows", "UPDATE"), ("health_rows", "DELETE"),

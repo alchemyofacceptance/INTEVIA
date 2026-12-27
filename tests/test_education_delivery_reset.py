@@ -81,9 +81,6 @@ class DeliveryResetTests(TransactionTestCase):
 
         actual = reference["triggers"]
         live_head = max(name for app, name in reference["migrations"] if app == "core")
-        self.assertEqual(
-            failures(live_head, actual), [], msg="The current head failed its guardian or trigger count check."
-        )
         older = [row for row in actual if row[0] not in tables]
         delivery = "0165_course_delivery_mode"
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[delivery], state.REQUIRED_TRIGGER_COUNT[archive],
@@ -287,13 +284,71 @@ class DeliveryResetTests(TransactionTestCase):
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[one_leader], state.REQUIRED_TRIGGER_COUNT[two_answers])
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_leader],
                          state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[two_answers])
+        support = "0260_support_requests"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[support], state.REQUIRED_TRIGGER_COUNT[one_leader])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[support],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_leader])
+        spells = "0261_support_spells"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[spells], state.REQUIRED_TRIGGER_COUNT[support])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[spells],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[support])
+        about = "0262_support_about_record"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[about], state.REQUIRED_TRIGGER_COUNT[spells])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[about],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[spells])
+        removal = "0263_support_removal_requests"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[removal], state.REQUIRED_TRIGGER_COUNT[about])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[removal],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[about])
+        title_keys = "0264_topic_title_fingerprint_keys"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[title_keys], state.REQUIRED_TRIGGER_COUNT[removal])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[title_keys],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[removal])
+        removal_steps = "0265_removal_steps"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[removal_steps], state.REQUIRED_TRIGGER_COUNT[title_keys])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[removal_steps],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[title_keys])
+        kept_names = "0266_kept_names_and_removed_texts"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[kept_names], state.REQUIRED_TRIGGER_COUNT[removal_steps])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[kept_names],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[removal_steps])
+        emptied = "0267_a_removed_text_can_be_emptied"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[emptied], state.REQUIRED_TRIGGER_COUNT[kept_names])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[emptied],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[kept_names])
+        name_off_danger = "0268_name_off_danger"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[name_off_danger], state.REQUIRED_TRIGGER_COUNT[emptied])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[name_off_danger],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[emptied])
+        let_support_look = "0269_let_support_look"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[let_support_look], state.REQUIRED_TRIGGER_COUNT[name_off_danger])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[let_support_look],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[name_off_danger])
+        removal_post_opened = "0270_removal_post_opened"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[removal_post_opened], state.REQUIRED_TRIGGER_COUNT[let_support_look])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[removal_post_opened],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[let_support_look])
+        a_flag_about_a_law = "0271_a_flag_about_a_law"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[a_flag_about_a_law], state.REQUIRED_TRIGGER_COUNT[removal_post_opened])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[a_flag_about_a_law],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[removal_post_opened])
+        what_closed = "0276_what_a_removal_closed"
+        count_of_removals = "0279_the_count_of_removals"
+        private_page = "0301_a_private_page_with_the_decision"
+        for later, before in ((what_closed, a_flag_about_a_law), (private_page, count_of_removals)):
+            self.assertEqual(state.REQUIRED_TRIGGER_COUNT[later], state.REQUIRED_TRIGGER_COUNT[before])
+            self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[later], state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[before])
         if live_head in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
                          post_keys, document_keys, link_replacements, root_road, no_successor,
                          election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
                          holders, projects, once, every, resolution, stopping, opened, choice,
                          copied, greater, rounding, check, asked_to_confirm, own_quorum, instruction,
                          pinned, one_reading, at_commit, only_when_needed,
-                         boards_coordinator, trustee_opens, acceptance_record, one_election, two_answers, one_leader):
+                         boards_coordinator, trustee_opens, acceptance_record, one_election, two_answers, one_leader,
+                         support, spells, about, removal,
+                         title_keys, removal_steps, kept_names, emptied, name_off_danger,
+                         let_support_look,
+                         removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -314,10 +369,18 @@ class DeliveryResetTests(TransactionTestCase):
                          holders, projects, once, every, resolution, stopping, opened, choice,
                          copied, greater, rounding, check, asked_to_confirm, own_quorum, instruction,
                          pinned, one_reading, at_commit, only_when_needed,
-                         boards_coordinator, trustee_opens, acceptance_record, one_election, two_answers, one_leader):
+                         boards_coordinator, trustee_opens, acceptance_record, one_election, two_answers, one_leader,
+                         support, spells, about, removal,
+                         title_keys, removal_steps, kept_names, emptied, name_off_danger,
+                         let_support_look,
+                         removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})
+            if live_head in (count_of_removals, private_page):
+                additions.update({("core_removalcount", "removal_count_holds"),
+                                  ("core_removalcount", "removal_count_no_truncate"),
+                                  ("core_removalcount", "removal_count_stays")})
             self.assertTrue(
                 additions <= {(t, n) for t, n, enabled, *_ in actual if enabled == "O"},
                 "The archive, use and decision triggers must all be enabled.",
@@ -334,10 +397,14 @@ class DeliveryResetTests(TransactionTestCase):
                 failures(prior, older), [], msg="The earlier head must still qualify without the six tables."
             )
         else:
-            self.assertFalse(
-                any(text.startswith("REQ-G1 ") for text in failures(prior, older)),
-                msg="An earlier head cannot require the new guardians.",
+            self.fail(
+                f"This test does not know the newest migration, core.{live_head}, so its main part cannot run. "
+                "Add that migration to the two lists beside `live_head in (` in "
+                "tests/test_education_delivery_reset.py, and name any trigger that it adds."
             )
+        self.assertEqual(
+            failures(live_head, actual), [], msg="The current head failed its guardian or trigger count check."
+        )
         for name in sorted(tables):
             keep = [r for r in actual if r[:2] != (name, "sc_keep_history")]
             disabled = keep + [

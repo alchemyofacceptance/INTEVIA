@@ -14,7 +14,7 @@
 {% if error %}
 <section class="notice refusal{% if form %} form-width{% endif %}" role="alert">
   {% if title == error.0 %}<h1 tabindex="-1" autofocus>{{ error.0 }}</h1>{% else %}<h2 tabindex="-1" autofocus>{{ error.0 }}</h2>{% endif %}
-  {% for sentence in error|slice:"1:" %}<p>{{ sentence }}</p>{% endfor %}
+  {% load support_ui %}{% for sentence in error|slice:"1:" %}<p>{{ sentence|ask_support:"education" }}</p>{% endfor %}
   {% for field in form %}{% for line in field.errors %}<p class="link-row"><a href="#{{ field.id_for_label }}">{{ line }}</a></p>{% endfor %}{% endfor %}
   {% if expired %}<a href="{% url 'login' %}">Sign in</a>{% endif %}
   {% if guide %}<a href="{{ guide }}" target="_blank" rel="noopener noreferrer">How courses are owned</a>{% endif %}
