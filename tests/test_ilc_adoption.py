@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from src.intevia.services import cq_reads, discussion, library_laws, policy_provenance, settled_policy
 from tests.ilc_entry_support import joint_office
+from tests.office_record_support import history_list
 from tests.test_ilc_entry import entry_url
 from tests.test_uc1_office_page import signed_in
 from tests.test_uc2_pages import FIXTURE_HASHERS
@@ -103,7 +104,7 @@ class AdoptionTests(TransactionTestCase):
         home = client.get(reverse("office_page", args=(owner.organism_id, office)), {"show": "all"})
         self.assertEqual({p["version"] for p in home.context["record"]["provisions"]}, {1, 3})
         markup = Markup(home.content.decode())
-        history, = markup.select("ol", classes=("office-timeline",))
+        history = history_list(markup)
         expected = entry_url(owner, office, "law_adoption", child["implementation"])
         links = [a["attrs"]["href"] for a in markup.select("a", within=history)
                  if urlsplit(a["attrs"]["href"]).path == expected]

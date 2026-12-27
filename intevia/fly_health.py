@@ -85,6 +85,12 @@ class Readiness:
                            SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
                            WHERE n.nspname='public' AND c.relkind IN ('r','p')
                              AND pg_has_role(r.oid,c.relowner,'MEMBER')),
+                       -- A login takes the powers of every role it is in, and of every role that one is in, by one command.
+                       (SELECT x.rolname FROM pg_roles x
+                        WHERE x.oid<>r.oid AND pg_has_role(r.oid,x.oid,'MEMBER')
+                          AND (x.rolsuper OR x.rolcreaterole OR x.rolcreatedb OR x.rolbypassrls OR x.rolname IN
+                               ('pg_execute_server_program','pg_read_server_files','pg_write_server_files'))
+                        ORDER BY 1 LIMIT 1),
                        has_schema_privilege(r.oid, 'public', 'USAGE'),
                        (SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
                         WHERE n.nspname='public' AND c.relkind IN ('r','p','f','S')
@@ -101,9 +107,12 @@ class Readiness:
                     FROM pg_roles r, pg_database d
                     WHERE r.rolname=current_user AND d.datname=current_database()
                 """)
-                safe, usage, missing = cursor.fetchone()
+                safe, through, usage, missing = cursor.fetchone()
                 if safe is not True:
                     cause = "PostgreSQL version, login limits or ownership check failed"
+                    raise RuntimeError
+                if through is not None:
+                    cause = f"website login has an administrator's powers through the role {through!r}"
                     raise RuntimeError
                 if usage is not True:
                     cause = "website login lacks USAGE on schema public"

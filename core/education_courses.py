@@ -514,7 +514,7 @@ def propose(p, circle, title, wording, attachment=None):
 
 
 def ownership(p):
-    require(settings_access(p))
+    vote_required, _ = auth.settings_route(p.lo, p.actor, presenting=True)
     p.cancel = reverse("organisation_settings", args=[p.org])
     for item in m.Curriculum.objects.filter(organisation=p.lo):
         row = auth.head(item)
@@ -579,6 +579,11 @@ def ownership(p):
                              votes=proposal.choices, voting=proposal.vote_required)
         return p.page("Choose a new owning Circle", "The courses and their history will stay together.")
     require(p.task == "ownership")
+    # The same card as on every settings page (rulings LG4 and LG5). Who decides is main's own settings route:
+    # the Organisation Coordinator, or a vote where the organisation changes its settings by vote.
+    decision = ("Your organisation decides this change by vote." if vote_required else
+                "The Organisation Coordinator decides which Circle takes over a curriculum.")
+    p.notice("Who decides changes here", decision, tone="info")
     return p.page("Course ownership")
 
 

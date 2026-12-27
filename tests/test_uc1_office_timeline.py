@@ -161,6 +161,8 @@ class TimelineTests(SimpleTestCase):
         urls = [[a["attrs"]["href"] for a in page.select("a", within=row)] for row in page.select("li")]
         self.assertEqual(urls, expected, "L12-history exact destinations")
         self.assertNotIn(str(history[-1]["ilc_link"]), page.select("ol")[0]["text"])
+        self.assertIn(ILC_NOTICE, page.select("ol")[0]["text"])
+        self.assertNotIn("Each entry links", self.render(history, decisions=decisions))
 
     def test_topic_uses_the_verbatim_title(self):
         title = "CARE & Board <minutes> — Do we need £84?"

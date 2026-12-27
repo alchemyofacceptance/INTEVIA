@@ -31,6 +31,9 @@ class Charter:
     resource: str
     filename: str
     digest: str
+    # The one line a person reads under the charter's name on the laws page. It has no default, so a new
+    # digest cannot be written here without its line beside it.
+    short: str
 
     @property
     def ratification(self):
@@ -52,10 +55,27 @@ class Charter:
             raise CharterEntryRefused(f"The bytes of {self.filename} differ from the ratified text.")
 
 
+# Each line is the opening line of the charter's version 1.1, which waits for ratification (capture WW5,
+# direction 181). The digests are still version 1.0's. When 1.1 is ratified its digest and its line change
+# here together.
 CHARTERS = (
-    Charter("intevia:charter:free-will", "FREE_WILL_CHARTER.md", "ef09fca88d32a4fe4dbb7e76f3517fc5db0621ad60bbf0d813730d820eb26fc5"),
-    Charter("intevia:charter:care-constitutional", "CARE_CONSTITUTIONAL_CHARTER.md", "01c70ecc68f0dd5d0ec737d3877bd5dfa2d556c8136387e020dc8da3b8ee111b"),
+    Charter("intevia:charter:free-will", "FREE_WILL_CHARTER.md", "ef09fca88d32a4fe4dbb7e76f3517fc5db0621ad60bbf0d813730d820eb26fc5",
+            "Your meaning is your own. Nothing in INTEVIA may take it from you, shape it in secret, or decide it for you."),
+    Charter("intevia:charter:care-constitutional", "CARE_CONSTITUTIONAL_CHARTER.md", "01c70ecc68f0dd5d0ec737d3877bd5dfa2d556c8136387e020dc8da3b8ee111b",
+            "CARE helps people see, remember and decide. It never decides for them."),
 )
+
+
+def in_short(resource, content):
+    # The one line for a charter's text, or None. Only for the exact text whose digest is held beside the line:
+    # a charter under another name, or any other version of its text, has no line here.
+    digest = sha256(content.encode("utf-8")).hexdigest()
+    for charter in CHARTERS:
+        if charter.resource == resource and charter.digest == digest:
+            return charter.short
+    return None
+
+
 _DOCUMENTS = Path(__file__).resolve().parents[3] / "docs" / "constitution"
 
 

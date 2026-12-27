@@ -282,6 +282,7 @@ class OfficeSwitchTests(TransactionTestCase):
         self.assertEqual(self.snapshot(), before, "A conflicting replay must leave the head and both histories intact.")
 
     def test_explicit_default_and_both_already_notices(self):
+        """Choosing the state that is already there answers with one plain notice and records nothing."""
         _, forms = self.forms(self.client)
         self.assertEqual(set(forms), {"off"}, "Default On must offer only the command to turn assistance off.")
         # Exercise the retained POST contract directly with the rendered CSRF token and predecessor.
@@ -296,7 +297,9 @@ class OfficeSwitchTests(TransactionTestCase):
                 page, _ = self.forms(self.client)
                 notices = Markup(page.content.decode()).select("aside", role="status")
                 expected = "Assistance is already " + value + "."
-                self.assertEqual([s["text"].strip() for s in notices], [expected],
+                # The page's own card, "Who decides changes here", is always there. It is not an answer to a press.
+                answers = [s["text"].strip() for s in notices if not s["text"].strip().startswith("Who decides changes here")]
+                self.assertEqual((len(notices), answers), (2, [expected]),
                                  "An already-current response must show exactly one plain notice for the returned state.")
                 self.assertEqual(self.snapshot(), before, "An already-current submission must add no setting or ILC entry.")
                 if value == "on":

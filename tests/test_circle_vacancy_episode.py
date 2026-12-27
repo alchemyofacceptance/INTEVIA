@@ -757,7 +757,7 @@ class CircleVacancyEpisodeTests(TransactionTestCase):
         # A vacant office gives nobody the holder-only claim read. Check the
         # approved formatting independently without bypassing that authority test.
         for reserved, has_parent, next_step in (
-                (True, True, "[LINK PLACEHOLDER: Send to the Board]"),
+                (True, True, "Tell a member of the Board, who can raise it in the Board’s discussion."),
                 (False, True, "Ask an Organisation Coordinator to reseat the Circle before the claim is tried again."),
                 (False, False, "Follow the organisation’s existing Coordinator recovery process.")):
             wording = commands._expired_capacity_message(deadline, reserved, has_parent, claim=True)

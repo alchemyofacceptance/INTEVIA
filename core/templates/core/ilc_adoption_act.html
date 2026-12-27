@@ -9,9 +9,8 @@
   <dl class="record-facts">
     <dt>Adopting body</dt><dd>{{ act.body }}{% if act.through_coordinator %}, acting through its Organisation Coordinator{% endif %}</dd>
     <dt>Adoption route</dt><dd>{{ act.route }}</dd>
-    <dt>Effective</dt><dd>{% include "core/components/office_time.html" with stamp=event.effective_at only %}</dd>
-    <dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=event.recorded_at only %}</dd>
   </dl>
+  {% path_rows "Recorded" event.recorded_at "Effective" event.effective_at as_of=read_at as dated %}{% include "core/components/path.html" with rows=dated only %}
   {% if how_agreed %}{% include "core/components/how_agreed.html" with how=how_agreed only %}{% endif %}
   <details><summary>Record details</summary><dl class="record-facts">
     {% for role, value in event.roles.items %}<dt>{{ role }}</dt><dd>{{ value }}</dd>{% endfor %}

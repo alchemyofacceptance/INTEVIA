@@ -12,6 +12,7 @@ from core.office_journey import office_return
 from src.intevia.services.care_assistance import SettingRefused
 from src.intevia.services.discussion import DiscussionUnavailable
 from src.intevia.services import care_assistance, library_laws, library_policy
+from src.intevia.services.clock import database_now
 from src.intevia.services.library_laws import LawReadUnavailable
 from src.intevia.services.member_navigation import NavigationUnavailable
 from src.intevia.services.ilc_entry_read import ilc_entry_read, known_entry
@@ -50,6 +51,7 @@ def office_entry(request, org, office, kind, key):
     try:
         entry = ilc_entry_read(credential=request.user, address=OfficeSourceAddress(source_org, source_office, kind, source_key))
         origin = office_return(request, source_org) if entry is not None else None
+        read_at = database_now()
     except (DiscussionUnavailable, LawReadUnavailable, NavigationUnavailable, SettingRefused, ObjectDoesNotExist):
         return render(request, template, status=404)
     except DatabaseError:
@@ -60,7 +62,7 @@ def office_entry(request, org, office, kind, key):
     if entry.get("act"):
         how = how_agreed(request.user, source_org, entry["act"]["binding"], entry["act"]["version"])
     return render(request, template, {"entry": entry, "how_agreed": how, "library_org": source_org, "org": source_org, "office": source_office,
-                                      "office_return": origin})
+                                      "office_return": origin, "read_at": read_at})
 
 
 @personal_response
@@ -104,7 +106,7 @@ def adoption_act(request, org, office, binding, version_number):
                 context = {"entry": known_entry(source)}
             else:
                 raise LawReadUnavailable
-            context.update(org=org, office=office, office_return=office_return(request, org))
+            context.update(org=org, office=office, office_return=office_return(request, org), read_at=database_now())
     except (DiscussionUnavailable, LawReadUnavailable, NavigationUnavailable, SettingRefused, ObjectDoesNotExist):
         return render(request, "core/ilc_office_entry.html", status=404)
     except DatabaseError:

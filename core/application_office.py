@@ -178,7 +178,8 @@ def home(request, org, name):
         return None
     except (DatabaseError, InterfaceError) as exc:
         actions.log.warning("Office work unavailable. %s", type(exc).__name__)
-        return None
+        # The page says that it could not show the work. It does not leave the section out unsaid (C1-1590).
+        return {"unread": True}
     return {"summary": (f"{len(waiting)} waiting · {mine} claimed by you" if status == "READY"
                         else "Not accepting applications"), "closed": status == "CLOSED",
             "queue": queue_url(org), "notice": notice}

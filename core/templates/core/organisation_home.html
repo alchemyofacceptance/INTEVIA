@@ -33,7 +33,12 @@
 {% if seat_offer %}{% include "core/components/seat_offer_notice.html" with offer=seat_offer only %}{% endif %}
 {% if birthing %}{% include "core/founding/birthing_card.html" with card=birthing csrf_token=csrf_token only %}{% endif %}
 <a href="{% url "education_org" organisation.organism_uuid %}">Courses</a>
-{% if work %}
+{% if work.unread %}
+<section class="record-section" aria-labelledby="application-work-heading">
+  <h2 class="record-heading" id="application-work-heading">Your work</h2>
+  {% url "organisation_home" organisation.organism_uuid as here %}{% include "core/components/notice.html" with kind="refusal" message="INTEVIA could not show your work." effect="Nothing was changed." next_url=here next_label="Try opening this page again" retained="If this continues, ask INTEVIA Support." only %}
+</section>
+{% elif work %}
 {% include "core/components/application_notices.html" with notice=work.notice only %}
 <section class="record-section" aria-labelledby="application-work-heading">
   <h2 class="record-heading" id="application-work-heading">Your work</h2>
@@ -63,7 +68,7 @@
     </a></li>
   </ul>
 </section>
-{% if show_settings and not work %}
+{% if show_settings and not work or show_settings and work.unread %}
 <section class="record-section" aria-labelledby="settings-heading">
   <h2 class="record-heading" id="settings-heading">Settings</h2>
   <ul class="circle-list">

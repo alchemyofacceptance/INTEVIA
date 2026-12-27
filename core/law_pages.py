@@ -188,6 +188,7 @@ def law_list(request, org):
         with transaction.atomic():
             release = library_laws.our_laws(**scope)
             rows = library_laws.law_display_rows(org, release["laws"])
+            rows = library_laws.register_rows(org, release["laws"], rows)
             # The same test the law's own page uses to say "Inherited from INTEVIA".
             foreign = {law["binding"] for law in release["laws"] if law.get("issuer", org) != org}
             from core.founding import constitution_words

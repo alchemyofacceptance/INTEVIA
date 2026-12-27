@@ -1,0 +1,11 @@
+# The hourly stamp
+
+Every hour INTEVIA writes a list of where every chain of its record stands, has it timestamped by independent services, and publishes the list and the receipts in a separate public repository. Anyone can then check that the record has not been rewritten, without asking INTEVIA.
+
+- **The receipts and how to check them:** the public receipts repository. Its pages are kept here, in `receipts/`: `README.md` (what the stamps show, how to check them, what they do not show), `verify.sh` (the Bash check using OpenSSL, standard shell tools and Git for history), `services.txt` (the services that count, by the SHA-256 of their certificate), `check.yml` (the hourly check that runs in that repository) and `LAPSES.md`.
+- **The program:** `stamp.py`. `stamp.py run` reads, lists, checks against the last list, asks each service, checks each reply and publishes. If another run published a list meanwhile, it publishes nothing among the hours: its own list and receipts go into `late/`, and where its hour still has no list, it makes one afresh. A missing reply or a service timeout leaves the other replies in place. A receipt from a real service that `services.txt` does not name is `unnamed`, and the hour is `incomplete`. Once in 24 hours the same run then reads the whole record, and publishes the result beside the list as `whole.txt`. Whatever stops that reading, the hour is already published. The database may go on with it until its own limit. All its parts together have 20 minutes (`WHOLE_LIMIT`), so that it ends before the next hour's run. `stamp.py full` does that reading alone and prints its time.
+- **What the whole reading costs:** 100,000 entries took 16.5 seconds on a small Linux machine (25 December 2026). The hourly look took 0.4 seconds on the same record.
+- **The login it uses:** `grants.sql`. The grants cover the thirteen pairs of tables and the functions listed there. Check the database’s existing public privileges separately.
+- **Where it runs:** `Dockerfile` and `fly.stamp.toml` at the top of the repository.
+
+Until the real timestamp service is ordered, the settings point at a demo service and a practice repository. A demo receipt proves the machinery only.

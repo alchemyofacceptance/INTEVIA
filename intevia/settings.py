@@ -12,6 +12,10 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from django.core.validators import URLValidator
+from django.core.exceptions import ValidationError
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -188,6 +192,30 @@ INSTALLED_APPS += ["email_foundation"]
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 DEFAULT_FROM_EMAIL = "INTEVIA <accounts@localhost>"
 INTEVIA_SUPPORT_ADDRESS = os.environ.get("INTEVIA_SUPPORT_ADDRESS", "support@openintevia.org")
+
+# The release every page names in its footer (ruling IL2): v1.0 through Alpha, then v1.0.n until v1.1.
+# This line is the one place the number is held. A release changes it here and nowhere else.
+INTEVIA_RELEASE = "v1.0"
+# The source code of the running version, linked from every footer (ruling HN1). The upstream repository unless
+# whoever runs this copy names their own.
+INTEVIA_SOURCE_URL = os.environ.get("INTEVIA_SOURCE_URL", "") or "https://github.com/alchemyofacceptance/INTEVIA"
+
+
+def valid_source_address(value):
+    """Check the configured footer destination without visiting it or echoing it."""
+    try:
+        URLValidator(schemes=["https"])(value)
+        address = urlsplit(value)
+        return (address.scheme == "https" and bool(address.hostname) and address.username is None
+                and address.port != 0 and not address.netloc.endswith(":") and chr(92) not in value)
+    except (ValidationError, ValueError):
+        return False
+
+
+# Where the public receipts of the hourly stamp are read from, for `manage.py stamp_watch` (direction 182). It is
+# the address of the receipts repository's files, for example
+# https://raw.githubusercontent.com/<owner>/<receipts repository>/main. Empty: the watch reads nothing.
+INTEVIA_RECEIPTS_ADDRESS = os.environ.get("INTEVIA_RECEIPTS_ADDRESS", "")
 INTEVIA_EMAIL_BASE_URL = "http://localhost:8000"
 # The confirmation link's life, and the limits on asking for another.
 INTEVIA_EMAIL_CHALLENGE_SECONDS = 1800

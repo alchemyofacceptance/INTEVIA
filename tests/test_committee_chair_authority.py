@@ -22,12 +22,12 @@ STATUS = ("This committee’s Circle is dormant. "
     "Its recovery period ended at {when} without a chair. "
     "It cannot currently exercise its mandate. "
     "The body named in the forming law appoints the chair, and if that body’s own Circle is dormant it must be reseated first. "
-    "To tell the Board, review and send this notice: [LINK PLACEHOLDER: Send to the Board].")
+    "Tell a member of the Board, who can raise it in the Board’s discussion.")
 CLAIM = ("You could not claim this work. "
     "The committee lost its chair and its recovery period ended at {when}. "
     "This attempt left the work assignment unchanged. "
     "The body named in the forming law appoints the chair, and if that body’s own Circle is dormant it must be reseated first. "
-    "To tell the Board, review and send this notice: [LINK PLACEHOLDER: Send to the Board].")
+    "Tell a member of the Board, who can raise it in the Board’s discussion.")
 LANDED_GAP = "The committee chair's place is empty. Ask the Board to fill it under the forming law."
 LANDED_ENDED = {"code": "CMT_ENDED", "reason": "This committee’s mandate has ended. Refer new work to the Board."}
 UNAVAILABLE = "This request cannot use the selected Circle or membership. Check the organisation and selection."

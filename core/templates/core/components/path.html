@@ -1,8 +1,8 @@
 {% comment %}The path here: INTEVIA's one way to show a list of dates (ruling XD3, direction 192). Lines and dots, the
 newest at the top and the oldest at the bottom. The caller gives ``rows`` already in that order.
 
-Each row: ``at`` (a moment) or ``day`` (a date); ``ahead`` (true for a date still to come: an open dot, and the word
-"By" before the date, so nothing rests on the dot alone); ``strong`` (one line); ``sentences`` (a list, one sentence a
+Each row: ``at`` (a moment) or ``day`` (a date); ``ahead`` (true for one still to come: an open dot, and the words
+"Still to come:" before a moment or "By" before a date, so nothing rests on the dot alone); ``strong`` (one line); ``sentences`` (a list, one sentence a
 paragraph); ``link`` (``url`` and ``words``); ``note`` (small words under it).
 
 A caller with its own kind of entry names its template in ``entry`` and includes this component without ``only``:

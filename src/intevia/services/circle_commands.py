@@ -914,7 +914,7 @@ def _expired_capacity_message(deadline, reserved, parent_available, *, claim):
                     f"The committee lost its chair and its recovery period ended at {when}. "
                     "This attempt left the work assignment unchanged. "
                     "The body named in the forming law appoints the chair, and if that body’s own Circle is dormant it must be reseated first. "
-                    "To tell the Board, review and send this notice: [LINK PLACEHOLDER: Send to the Board].")
+                    "Tell a member of the Board, who can raise it in the Board’s discussion.")
         if parent_available:
             return (f"{start} The Circle’s recovery period ended at {when} without a Coordinator. {effect} "
                     "Ask an Organisation Coordinator to reseat the Circle before the claim is tried again. "
@@ -927,7 +927,7 @@ def _expired_capacity_message(deadline, reserved, parent_available, *, claim):
                 f"Its recovery period ended at {when} without a chair. "
                 "It cannot currently exercise its mandate. "
                 "The body named in the forming law appoints the chair, and if that body’s own Circle is dormant it must be reseated first. "
-                "To tell the Board, review and send this notice: [LINK PLACEHOLDER: Send to the Board].")
+                "Tell a member of the Board, who can raise it in the Board’s discussion.")
     if parent_available:
         return (f"This Circle is dormant. Its recovery period ended at {when} without a Coordinator. "
                 "The Circle’s active powers are unavailable. Ask an Organisation Coordinator about reseating. "

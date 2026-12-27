@@ -1,0 +1,27 @@
+# Lives in the receipts repository as .github/workflows/check.yml. It reads public files only: no secret, no write access.
+name: Check the stamps
+on:
+  schedule:
+    - cron: '20 * * * *'
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # The whole history: it shows a published file that was deleted or changed afterwards.
+      - name: Every hour checks, and the stamp has not stopped
+        shell: bash
+        run: |
+          set -o pipefail
+          ended=0
+          bash verify.sh . | tail -n 60 || ended=$?
+          # 1: something is wrong, or the stamp has stopped, or no list of the last three hours has a receipt. 2: nothing was checked. 3: nothing wrong was found, but something
+          # is not proved: an hour has no list or no receipt, or lacks one service's, or one hour is late, or the reading of the whole record is overdue. It is said on the run's own page, and in LAPSES.md.
+          if [ "$ended" = 3 ]; then echo "::warning::Not everything is proved. The last lines of the check say which."; elif [ "$ended" != 0 ]; then exit "$ended"; fi

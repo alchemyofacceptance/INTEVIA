@@ -642,14 +642,15 @@ def _plain(facts):
     return {str(key)[:40]: str(value)[:200] for key, value in (facts or {}).items() if isinstance(value, (str, int))}
 
 
-def fault(key, title, cause, *, organisation=None, facts=None, once=False):
+def fault(key, title, cause, *, organisation=None, facts=None, once=False, complete=None):
     """INTEVIA reports a fault it can name. It never raises: a fault's report must not break the page that met it.
 
     The first report makes the fault and its one request, at tier 2, and tells the team. Each later report adds
     one time, with its organisation and facts, to the same fault; a closed request is opened again, and the team is
     told of that once: a later report of a fault that is already open tells nobody (return 320, point 1). With
-    `once`, a fault already known is left as it is: a record that cannot be shown is one request, not one for
-    each look at it. Returns the reference of this very time it happened, for the page to pass to the form a
+    `once`, a known fault gets no new occurrence. If `complete` names a missing fact, add it to the latest
+    occurrence without changing its time or reopening the request.
+    Returns the reference of this very occurrence, for the page to pass to the form a
     person may then fill in (`fault_for`); True where the fault was known and no new time was added; False where
     Support could not be told.
 
@@ -680,6 +681,13 @@ def fault(key, title, cause, *, organisation=None, facts=None, once=False):
                                                   why="Named by INTEVIA")
                 tell_team(request)
             elif once and not fresh:
+                # Under the fault lock, add a first observation to the latest occurrence.
+                # Never replace a fact, count another occurrence or reopen a closed request.
+                if complete and complete in (facts or {}):
+                    last = known.times.order_by("-at", "-pk").first()
+                    if last and complete not in last.facts:
+                        last.facts.update(_plain({complete: facts[complete]}))
+                        last.save(update_fields=["facts"])
                 return True
             met = models.SupportFaultTime.objects.create(fault=known, living_organism=organisation, facts=_plain(facts), at=at)
             if request.status == Status.CLOSED:

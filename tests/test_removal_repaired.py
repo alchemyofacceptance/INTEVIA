@@ -293,16 +293,21 @@ class WaitingApplicationTests(Office):
         """Finding 275. Main takes the organisations' locks in one order. Two applications made in the other order
         stopped every press for that person."""
         from tests.test_law_acts import ordinary_birth
-        self._start()
-        self.office(self.founder)
-        owners = sorted([self.owner, ordinary_birth(offering_choice="FREE")[0]], key=lambda lo: lo.organism_id, reverse=True)
-        for owner in owners:
-            self.owner = owner
-            self.service.submit_application(self._submission(self.person))
-        held = self.granted_request(self.person, self.founder)
-        self.press(self.founder, held)
-        self.assertEqual(removal.state(held), removal.CARRIED_OUT)
-        self.assertEqual(models.RemovalClosed.objects.filter(request=held, kind="APPLICATION").count(), 2)
+        for descending in (True, False):
+            with self.subTest(descending=descending):
+                self._start()
+                self.office(self.founder)
+                owners = sorted([self.owner, ordinary_birth(offering_choice="FREE")[0]],
+                                key=lambda lo: lo.organism_id, reverse=descending)
+                keys = []
+                for owner in owners:
+                    self.owner = owner
+                    keys.append(self.service.submit_application(self._submission(self.person)).application_uuid)
+                held = self.granted_request(self.person, self.founder)
+                self.press(self.founder, held)
+                self.assertEqual(removal.state(held), removal.CARRIED_OUT)
+                self.assertEqual(set(models.RemovalClosed.objects.filter(request=held, kind="APPLICATION")
+                                     .values_list("closed_uuid", flat=True)), set(keys))
 
 
 class WaitingCircleRequestTests(Office):

@@ -1,0 +1,11 @@
+# The timestamp services whose receipts count. verify.sh counts no other.
+#
+# One line for each service, four parts, one space between them, nothing before them and nothing after:
+#   its name, as in certs/<name>.pem and in each hour's <name>.tsr: small letters and numbers, in parts joined by a hyphen
+#   the hour from which it counts, UTC, as 2027-01-12T14:00:00Z: never earlier than the newest list here when the line is added
+#   the SHA-256 of the file certs/<name>.pem, in small letters
+#   the service's own page, where the same number stands
+#
+# A line is only ever added. It is never changed or taken out, and its certificate file is never changed: a clone shows it.
+# A service with a new certificate gets a new name and a new line. A demo service is never named here.
+# A remark begins with # and a space. Anything else in this file is a fault.

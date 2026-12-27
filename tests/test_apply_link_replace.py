@@ -160,8 +160,8 @@ class ApplyLinkReplaceTests(TransactionTestCase):
         form = client.get(settings)
         closed = client.post(settings, {"intent": form.context["intent"], "opened_off": "0", "listed_off": "0"})
         self.assertFalse(closed.context["opened"], "Applications must now be closed.")
-        self.assertContains(closed, "The link you shared before will work again when applications reopen, "
-                                    "unless you replace it.")
+        self.assertContains(closed, "A current Apply link can work again when applications reopen. "
+                                    "A replaced link stays invalid.")
         self.assertContains(closed, f'<a class="button secondary" href="{url}">Replace link</a>', html=True)
         done = client.post(url, {"intent": client.get(url).context["intent"]})
         self.assertContains(done, "Your Apply link is replaced.")
@@ -172,3 +172,33 @@ class ApplyLinkReplaceTests(TransactionTestCase):
         client.post(settings, {"intent": form.context["intent"], "opened_off": "0", "listed_off": "0", "opened": "1"})
         self.assertIsNone(self.reader.read_apply_target(first, self.visitor), "The old link stays dead on reopening.")
         self.assertEqual(self.reader.application_link(self.org, self.owner), self._signed(f"{self.org}:g1"))
+
+    def test_an_open_but_unavailable_route_never_invites_sharing(self):
+        """A missing prerequisite leaves the opening in place. Replacement must still retire the old link."""
+        from unittest.mock import patch
+
+        client = signed_in(self.owner)
+        settings = reverse("application_settings", args=[self.org])
+        copy = reverse("application_link", args=[self.org])
+        replace = reverse("application_link_replace", args=[self.org])
+        wait = "Wait until people can apply before sharing the link."
+        old = self.reader.application_link(self.org, self.owner)
+        intent = client.get(settings).context["copy_intent"]
+        with patch.object(reads.OrganismApplicationReader, "_discover", return_value=[]):
+            self.assertIsNone(self.reader.read_apply_target(old, self.visitor))
+            self.assertContains(client.get(settings), wait)
+            for accept in ("text/html", "application/json"):
+                with self.subTest(accept=accept):
+                    reply = client.post(copy, {"intent": intent}, HTTP_ACCEPT=accept)
+                    self.assertEqual(reply.status_code, 409)
+                    self.assertContains(reply, wait, status_code=409)
+                    if accept == "application/json":
+                        self.assertNotIn("link", reply.json())
+                    else:
+                        self.assertNotContains(reply, "mailto:", status_code=409)
+            done = client.post(replace, {"intent": client.get(replace).context["intent"]})
+            self.assertContains(done, "Your Apply link is replaced.")
+            self.assertContains(done, wait)
+            self.assertNotContains(done, "Share this link with people")
+        self.assertIsNone(self.reader.read_apply_target(old, self.visitor))
+        self.assertContains(client.get(settings), "Share this link with people")
