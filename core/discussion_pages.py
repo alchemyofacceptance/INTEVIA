@@ -14,7 +14,7 @@ from core.cache import personal_response
 from core.paging import page_list
 from core.vote_tests import outcome_word, result_tests
 from core.ui import INSUFFICIENT_PARTICIPATION, TOPIC_TYPES, danger_card, own_answer_card, result_ring, vote_status_line
-from src.intevia.services import cq, cq_reads, discussion, discussion_posts, library_laws, member_navigation
+from src.intevia.services import cq, cq_reads, discussion, discussion_posts, first_laws, library_laws, member_navigation
 
 
 def _current_policy_link(credential, org, resource):
@@ -56,6 +56,8 @@ def _read_page(credential, org, circle, thread):
                 count = open_votes.get(row["thread_uuid"])
                 if count:
                     row["vote_status"] = vote_status_line(count["answered"], count["eligible"])
+        from core import vote_words
+        vote_words.retitle([row for category in categories for row in category["topics"]])
         context["categories"] = categories
         template = "core/board_discussion.html"
     else:
@@ -63,6 +65,8 @@ def _read_page(credential, org, circle, thread):
         topic = detail["topic"]
         if topic["title"] is None:
             raise discussion.DiscussionUnavailable()
+        from core import vote_words
+        vote_words.retitle([topic])
         category = next((row for row in categories if row["category_uuid"] == topic["category_uuid"]), None)
         if category is None:
             raise discussion.DiscussionUnavailable()
@@ -192,6 +196,8 @@ def care_version(request, org, circle, thread, post, version):
         if row is None:
             raise discussion.DiscussionUnavailable()
         row["care_card"] = _care_card(scope, thread, row)
+        from core import vote_words
+        vote_words.retitle([detail["topic"]])
     except discussion.DiscussionUnavailable:
         return render(request, "core/discussion_unavailable.html",
                       {"back_organisation": _back_organisation(request.user, org)}, status=404)
@@ -287,7 +293,12 @@ def _page(request, org, circle, thread=None):
                               {"back_organisation": _back_organisation(request.user, org)}, status=404)
             _closed_vote_ring(context)
             from core import board_seats
-            context["seat_outcome"] = board_seats.outcome(org, thread)
+            context["asked_by"] = board_seats.asked_without_a_seat(thread)
+            # Only a law that a Coordinator without a seat asked for can carry and put nothing in force for its words (0304).
+            context["seat_outcome"] = board_seats.outcome(org, thread) or (
+                first_laws.not_in_force(thread) if context["asked_by"] else None)
+            # Who asked is history and stays. That any trustee may prepare it lasts while its words do (direction 347).
+            context["trustees_prepare"] = bool(context["asked_by"]) and board_seats.words_kept(thread)
             if (context["vote"] or {}).get("election"):
                 from core import election_pages
                 context["election"] = election_pages.nominations_panel(request, org, circle, thread)
@@ -299,6 +310,8 @@ def _page(request, org, circle, thread=None):
             context["reply_command"] = issue_form(request, "reply", org, circle, thread=thread)
         from core import discussion_edit
         discussion_edit.offer(request, context, org, circle, thread)
+        from core import vote_words
+        vote_words.put_on_topic(context, vote_words.attached(thread), request.user, org)
     else:
         group_forum(context["categories"], request.GET)
         context["forum_reader"] = salted_hmac("forum-display-preferences", str(request.user.pk)).hexdigest()
@@ -416,6 +429,8 @@ def discussion_result(request, org, circle, thread, result):
         # An election is never "Carried": its own words say who was elected, or that nobody was.
         from core import election_pages
         context.update(is_election=True, election_result=election_pages.result_page(request, org, circle, thread, result))
+    from core import board_seats
+    context["seat_late"] = board_seats.overtaken_result(org, thread)
     context["settlement"] = settlement_card(request, org, circle, thread, result, record.get("settled_policy"))
     try:
         nav = member_navigation.member_navigation(**scope, include_offices=False)
@@ -432,6 +447,11 @@ def discussion_result(request, org, circle, thread, result):
             context["topic_url"] = reverse("discussion_topic", args=(org, circle, thread))
             # Capture AW1: the result page names its Topic, only to a reader who may open the Topic.
             context["topic_title"] = detail["topic"]["title"]
+    from core import vote_words
+    found = vote_words.attached(thread)
+    vote_words.put_on_result(record, found, request.user, org)
+    if context.get("topic_title"):
+        context["topic_title"] = vote_words.title(found, context["topic_title"])
     effect = record.get("settled_policy")
     if (effect and effect.get("applied") is True and effect.get("law")
             and effect["kind"] in ("PUBLISH_AND_ADOPT_POLICY", "BUNDLED_BALLOT")):

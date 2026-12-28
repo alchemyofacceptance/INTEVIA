@@ -66,7 +66,7 @@
 {% endif %}
 {% if facts %}<details><summary>Show details</summary><dl class="record-facts">{% for label, fact in facts %}<dt>{{ label }}</dt><dd>{{ fact }}</dd>{% endfor %}</dl></details>{% endif %}
 {% if timeline %}
-<section><h2>Path here</h2><ol class="office-timeline">
+<section><h2 class="record-heading">The path here</h2><ol class="office-timeline">
 {% for item in timeline %}<li><div class="office-entry-number">{% if item.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</div>
 {% if item.date %}<time>{{ item.date|utc|date:"j M Y, H:i" }} UTC</time>{% endif %}<p>{{ item.line }}</p>{% if item.detail %}<p>{{ item.detail }}</p>{% endif %}</li>{% endfor %}
 </ol></section>

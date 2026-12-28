@@ -388,7 +388,7 @@ class CommitteeTests(TransactionTestCase):
 
         def choose_at_activation(request):
             with self.assertRaisesMessage(circles.CircleAccessRefused,
-                    "Choose whether committee chairs must be Board members before activating GOVERNANCE."):
+                    "First say whether the chair of each committee must be a trustee: Yes or No."):
                 circles.activate(**request)
             self.assertFalse(models.CircleStateEvent.objects.filter(event_uuid=request["request_uuid"]).exists())
             self.assertEqual(circles.activate(**request, committee_chair_board_member=True), request["request_uuid"])

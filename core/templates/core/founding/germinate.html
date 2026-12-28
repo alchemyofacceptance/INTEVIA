@@ -11,6 +11,7 @@
 <p><strong>Step 2 of 3: Germinate.</strong> Say how you will make decisions. Your answers set up the rules INTEVIA will keep for you.</p>
 {% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
 {% if saved_without %}{% include 'core/components/notice.html' with kind='info' message=saved_without only %}{% endif %}
+{% if copy_kept %}{% include 'core/components/notice.html' with kind='info' message=copy_kept only %}{% endif %}
 {% if size_differs %}{% include 'core/components/notice.html' with kind='warning' message=size_differs effect="Change the numbers, or press Germinate again to go on." only %}{% endif %}
 <form method="post" action="{% url 'founding-germinate' journey.organism_uuid %}" novalidate>
   {% if size_seen %}<input type="hidden" name="size_seen" value="{{ size_seen }}">{% endif %}
@@ -29,11 +30,11 @@
       </div>
     </fieldset>
     {% if state.ask_board %}
-      <aside class="notice info" role="status">
+      {% if import_open %}<aside class="notice info" role="status">
         <p>INTEVIA can read your constitution from its file and fill in what it finds.</p>
         <p>You check every clause before anything is used.</p>
         <p class="next-action link-row"><a class="button secondary" href="{% url 'founding-constitution' journey.organism_uuid %}">Read it from its file</a></p>
-      </aside>
+      </aside>{% elif import_shut %}{% include 'core/components/notice.html' with lines=import_shut only %}{% endif %}
       <div class="field">
         <label for="germinate-title">Title of your governing document</label>
         <input type="text" id="germinate-title" name="title" maxlength="200" value="{{ state.title }}">
@@ -119,6 +120,7 @@
         <p><strong>Voting.</strong> Your Board decides by vote. Voting starts off and has its own switch. The Board can be opened once voting is on and {{ state.minimum }} people are seated.</p>
       {% endif %}
     {% endif %}
+    {% if ask_on_board %}{% include 'core/founding/on_that_board.html' with answer=state.on_board name=journey.name seats=state.seats can_vote_at=can_vote_at only %}{% endif %}
     {% if state.with_board %}
       <div class="button-row">
         <button class="button command primary" type="submit" name="act" value="germinate">Germinate</button>

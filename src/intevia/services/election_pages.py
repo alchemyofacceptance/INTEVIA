@@ -47,9 +47,21 @@ def calls(*, credential, organism_uuid, code):
     return next((row for row in rows if row["is_open"]), None), rows[0]["thread_uuid"] if rows else None
 
 
-def open_call(*, credential, organism_uuid, code):
+def open_call(*, credential, organism_uuid, code, circle_uuid=None):
     """The Topic of an election for this office that is still in nominations, Clarity or voting, or None."""
-    return calls(credential=credential, organism_uuid=organism_uuid, code=code)[0]
+    called = calls(credential=credential, organism_uuid=organism_uuid, code=code)[0]
+    if called and circle_uuid:
+        try:
+            current = nominations(credential=credential, organism_uuid=organism_uuid, circle_uuid=circle_uuid,
+                                  thread_uuid=called["thread_uuid"])
+        except disc.DiscussionUnavailable:
+            return called
+        if current:
+            called["unfinished"] = current["open"] and any(r["unfinished"] for r in current["rows"])
+            shared = [r for r in current["rows"] if r["shared"] and not r["withdrawn"]]
+            called["shared"] = bool(shared)
+            called["withdraw_closed"] = all(r.get("withdraw_closed") for r in shared)
+    return called
 
 
 def one_at_a_time(*, credential, organism_uuid, code):
@@ -152,8 +164,42 @@ def nominations(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
         FROM public.core_cqact n JOIN public.core_organismmembership m ON m.id=(n.facts->>'member')::bigint
         JOIN public.core_identity p ON p.id=m.identity_id
         WHERE n.thread_uuid=%s AND n.operation='ELECT_NOMINATE' ORDER BY n.ordinal""", [thread_uuid])
+    # During voting the writer accepts only a nomination on the open ballot, before its deadline.
+    # An accepted name without a required second, for example, is not on that ballot.
+    if election["phase"] == "VOTING":
+        live = {entry["nomination"] for entry in disc._rows("""
+            SELECT candidate->>'nomination' AS nomination
+              FROM public.cq_phases h JOIN public.core_cqact o USING(act_uuid)
+              CROSS JOIN LATERAL jsonb_array_elements(o.facts->'slate') candidate
+             WHERE h.thread_uuid=%s AND h.phase='VOTING' AND h.deadline>public.intevia_clock_statement()
+            """, [thread_uuid])}
+        for row in election["rows"]:
+            row["withdraw_closed"] = str(row["nomination"]) not in live
+    # A pre-0320 office act may have committed alone. Only a unique citation can speak for
+    # a nomination. Never lend a later answer to an earlier election of the same person.
+    assignments = [r["assignment"] for r in election["rows"] if r["assignment"]]
+    offices = {}
+    if assignments:
+        offices = {r["assignment"]: r for r in disc._rows("""
+            SELECT a.assignment_uuid AS assignment,
+                (SELECT count(*) FROM public.core_cqact x WHERE x.organism_id=%s
+                 AND x.operation IN ('ELECT_NOMINATE','ELECT_CONSENT')
+                 AND x.facts->>'assignment'=a.assignment_uuid::text) AS uses,
+                (SELECT k.action FROM public.core_officeappointmentconsent k
+                 WHERE k.assignment_id=a.id AND greatest(k.effective_at,k.recorded_at)<=public.intevia_clock_statement()
+                 ORDER BY k.ordinal DESC LIMIT 1) AS answer
+            FROM public.core_contextualroleassignment a WHERE a.assignment_uuid=ANY(%s)
+            """, [election["organism_id"], assignments])}
     for row in election["rows"]:
-        row["withdrawn"] = row["withdrawn"] or row["ended_vote"]
+        office = offices.get(row["assignment"], {})
+        row["shared"] = office.get("uses", 1) > 1
+        action = None if row["shared"] else office.get("answer")
+        row["withdrew_consent"] = action == "WITHDRAW"
+        # The office recorded that the nominee left, and the election did not: only the nominee can finish that.
+        row["half_left"] = action in ("DECLINE", "WITHDRAW") and not row["withdrawn"] and not row["ended_vote"]
+        row["withdrawn"] = row["withdrawn"] or row["ended_vote"] or row["half_left"]
+        row["unfinished"] = (action == "CONSENT" and not row["stood"]
+                             and not row["accepted"] and not row["withdrawn"])
     election["on_body"] = plan.get("route") != "CQ_GOVERNANCE_CIRCLE" or bool(disc._rows(
         """SELECT 1 FROM public.core_circleparticipation t JOIN public.core_organismmembership m ON m.id=t.membership_id
             WHERE t.circle_id=%s AND m.identity_id=%s AND t.effective_at<=public.intevia_clock_statement()

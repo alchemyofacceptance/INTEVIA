@@ -48,7 +48,8 @@ def read(request, org, name):
             if not document_owed:
                 # Read, and on the record: what an earlier press could not confirm is now known.
                 governing_document.carry_unconfirmed(request, organisation, False)
-            constitution_waiting = constitution_import.open_reading(organisation) is not None
+            constitution_waiting = constitution_import.waits(organisation)
+            constitution_kept = constitution_import.kept_shut(organisation)
             constitution_owed = not constitution_waiting and constitution_words.owed(request.user, organisation)
             opened, intent = _apply_link(request, org)
             accepted = models.ApplicationDecision.objects.filter(
@@ -83,6 +84,7 @@ def read(request, org, name):
         "agreed_choices": list(library_policy.AGREED_BY.items()), "declaration": library_policy.OWN_DOCUMENT,
         "constitution_waiting": constitution_waiting and constitution_import.WAITING,
         "constitution_check_url": reverse("founding-constitution-list", args=[org]),
+        "constitution_kept": constitution_kept,
         "constitution_owed": constitution_owed, "constitution_button": constitution_words.BUTTON,
         "constitution_not_recorded": constitution_words.NOT_RECORDED,
         "applications_open": opened, "applications_done": applications_done, "copy_intent": intent,

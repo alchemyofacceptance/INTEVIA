@@ -11,6 +11,7 @@
 <p><strong>Step 3 of 3: Birth.</strong> Choose how people join and what help you want. Then check it and birth it.</p>
 {% if no_terms %}{% include 'core/components/notice.html' with kind='refusal' message=no_terms only %}{% endif %}
 {% if copy_waiting %}{% url 'founding-constitution-list' journey.organism_uuid as check_url %}{% include 'core/components/notice.html' with message=copy_waiting effect="You can check it now, or after your organisation is born." next_url=check_url next_label='Check and approve it' only %}{% endif %}
+{% if copy_kept %}{% include 'core/components/notice.html' with message=copy_kept only %}{% endif %}
 {% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
 <form method="post" action="{% url 'founding-birth' journey.organism_uuid %}" novalidate>
   {% csrf_token %}
@@ -71,7 +72,9 @@
     {% else %}
     {% if voting.from_constitution or voting.gaps %}<p>Read from your constitution, as you confirmed it. Check each line against your document.</p>
     {% elif voting.unsure or voting.no_board or voting.ask_rounding %}<p>INTEVIA's usual rules are shown. It could not follow a rule that you confirmed, and says why below.</p>
-    {% else %}<p>INTEVIA found no voting rule in what you confirmed, so its usual rules are shown.</p>{% endif %}
+    {% elif voting.not_read %}<p>{{ voting.not_read }}</p>
+    {% elif voting.nothing_found %}<p>INTEVIA found no voting rule in what you confirmed, so its usual rules are shown.</p>
+    {% elif voting.usual %}<p>{{ voting.usual }}</p>{% endif %}
     {% include 'core/voting_rules_lines.html' with voting=voting only %}
     {% include 'core/voting_rules_choose.html' with voting=voting only %}
     <p class="help">These are recorded when you switch voting on. {% if voting.correct_url %}<a href="{{ voting.correct_url }}">Correct what INTEVIA read</a>{% endif %}</p>

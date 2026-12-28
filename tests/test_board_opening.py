@@ -42,7 +42,7 @@ class BoardOpeningWordsTests(SimpleTestCase):
         lines, press = board_seats.next_step(3, 5, 5, 5, True, False, ["trustee-3"])
         self.assertEqual((lines, press), (["Your constitution asks for at least 5 trustees."], None))
         full, _ = board_seats.next_step(5, 5, 5, 5, True, True, [])
-        self.assertIn("Your constitution allows at most 5 trustees. Every seat is filled or offered.", full)
+        self.assertIn("Every seat is filled or offered.", full)
 
     def test_a_trustee_the_members_chose_is_said_to_be_chosen_by_the_members(self):
         """Where the members chose the person, the page says so with the day, and never that the Coordinator appointed them."""

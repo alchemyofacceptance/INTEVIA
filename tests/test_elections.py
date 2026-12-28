@@ -43,6 +43,22 @@ def _receipts(lo):
 class ElectionTests(TransactionTestCase):
     topic = clarity.CQClarityTests.topic
 
+    def test_a_removed_elected_person_is_read_as_former_member(self):
+        """Direction 372, point 4: after the name lookup is deleted, the elected person's result post ends with 'Former member.'"""
+        lo, founder, scope, circle, citation = fx.owner(rules={fx.ARTICLE: fx.seat()})
+        trustee, third = law.add_member(lo), law.add_member(lo)
+        election = fx.call(self, scope, citation)
+        fx.nominate(election, trustee)
+        ballot = fx.open_election(election)
+        for person in [founder, trustee, third]:
+            fx.cast(election, ballot, person)
+        result = cq_reads.vote_status(**election)["result"]
+        # The test cuts the name alone, as tests/test_uc2_posts_who_when.py does: no name is kept for a Board here.
+        with connection.cursor() as cursor:
+            cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [trustee.pk])
+        post = next(p for p in posts.read_thread(**election)["posts"] if p.get("post_uuid") == result["post_uuid"])
+        self.assertTrue(post["markdown"].endswith("Elected member: Former member."), post["markdown"])
+
     def test_member_election_seats_trustee_before_activation(self):
         """ELECT-01. A cited member vote fills an elected seat while the Board is dormant. Uncited and unsupported calls refuse.
 

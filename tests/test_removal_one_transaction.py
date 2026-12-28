@@ -310,6 +310,7 @@ class SelectionAndEmailTests(repaired.Office):
         self.assertEqual(self.gone(), {first: True})
 
     def test_stop_a_look_while_the_press_holds_the_post_organisation(self):
+        """Ending temporary support access waits while removal holds the organisation; afterwards the access has ended, the support request is closed, removal is carried out and only the selected one of two posts is gone."""
         other = support.ask(self.asker, key=uuid4(), kind="QUESTION", about="A question",
                             words="Please explain.", organisation=self.organisation)
         look = support_look.let_in(self.officer, other, key=uuid4())
@@ -348,6 +349,7 @@ class SelectionAndEmailTests(repaired.Office):
                            words="Please explain.", organisation=self.organisation)
 
     def test_let_in_when_removal_holds_the_organisation(self):
+        """Opening temporary support access waits while removal holds the organisation; it is then refused without creating access, removal is carried out, and only the selected one of two posts is gone."""
         other = self.other_request()
         first, second = self.two_posts()
         hit, go, p, q = Event(), Event(), [], []
@@ -374,6 +376,7 @@ class SelectionAndEmailTests(repaired.Office):
         self.assertEqual(self.gone(), {first: True, second: False})
 
     def test_let_in_first_then_removal_closes_the_look(self):
+        """Removal waits while temporary support access is opening, then ends that access because its request is closed, carries out removal, and removes only the selected one of two posts."""
         other = self.other_request()
         first, second = self.two_posts()
         hit, go, p, q = Event(), Event(), [], []

@@ -73,6 +73,7 @@ class RemovalStateTests(TransactionTestCase):
         self.assertNotContains(after, "What goes")
 
     def test_the_person_withdraws_and_nothing_was_removed(self):
+        """Withdrawal closes the request, reports to the person that it is withdrawn and nothing was removed, and refuses a second withdrawal."""
         removal.withdraw(self.asker, self.request)
         self.assertEqual(removal.for_the_person(self.request), ["Your request is withdrawn.", "Nothing was removed."])
         self.request.refresh_from_db()
@@ -80,7 +81,29 @@ class RemovalStateTests(TransactionTestCase):
         with self.assertRaisesMessage(support.Refused, "already withdrawn"):
             removal.withdraw(self.asker, self.request)
 
+    def test_another_office_holder_cannot_decide(self):
+        """A founder who holds another office, but is not the fixture Privacy Coordinator, cannot decide a ready request."""
+        from core import support_look
+        from tests.test_law_acts import ordinary_birth
+        organisation, officer = ordinary_birth()
+        self.assertTrue(support_look.is_coordinator(officer, organisation))
+        removal.waive(self.asker, self.request, password="a test value, not a secret")
+        self.assertTrue(support.is_privacy_coordinator(self.privacy))
+        self.assertFalse(support.is_privacy_coordinator(officer))
+        self.assertEqual(removal.state(self.request), removal.WITH_COORDINATOR)
+        before = list(models.SupportRequest.objects.filter(pk=self.request.pk).values())
+        steps = list(models.RemovalStep.objects.filter(request=self.request).order_by("pk").values())
+        grounds = list(models.RemovalGround.objects.filter(request=self.request).order_by("pk").values())
+        with self.assertRaisesMessage(support.Refused, "Only the INTEVIA Privacy Coordinator"):
+            removal.decide(officer, self.request, removal.REFUSED,
+                           [(removal.Ground.OTHER, None, "A reason.")], kept="A letter.")
+        self.assertEqual(list(models.SupportRequest.objects.filter(pk=self.request.pk).values()), before)
+        self.assertEqual(list(models.RemovalStep.objects.filter(request=self.request).order_by("pk").values()), steps)
+        self.assertEqual(list(models.RemovalGround.objects.filter(request=self.request).order_by("pk").values()), grounds)
+        self.assertEqual(removal.state(self.request), removal.WITH_COORDINATOR)
+
     def test_only_the_privacy_coordinator_decides_and_what_is_kept_has_a_fixed_ground(self):
+        """The tested person without the Privacy Coordinator office cannot decide; a refusal without a kept item is refused. A legal-claim refusal records the kept item without the supplied sentence, and tells the person the legal reason without suggesting they were a trustee."""
         removal.waive(self.asker, self.request, password="a test value, not a secret")
         with self.assertRaisesMessage(support.Refused, "Only the INTEVIA Privacy Coordinator"):
             removal.decide(self.asker, self.request, removal.GRANTED)

@@ -23,10 +23,12 @@ from django.views.decorators.http import require_http_methods
 from core import discussion_forms as forms
 from core import election_rule, models
 from core.cache import personal_response
+from core.founding import progress
 from src.intevia.services import constitution_reader as reader
 from src.intevia.services import discussion, first_laws, member_navigation
 from src.intevia.services import election_pages as election_reads
 from src.intevia.services import organism_role_definition_service as definitions
+from src.intevia.services.organism_authority import S015AuthorityDenied
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +36,9 @@ STANDARD = [("CHAIR", "Chair"), ("VICE_CHAIR", "Vice Chair"), ("TREASURER", "Tre
 OWN = "OWN"
 NO_DOCUMENT = ("Record your governing document first. An office is created by a clause of it, "
                "and INTEVIA has no governing document for this organisation yet.")
+VOTING_ON = ("Voting is on, so no office can be added here. From the moment voting is switched on, your organisation decides its "
+             "offices by vote, and INTEVIA has no page for that vote yet.")
+NOT_ADDED = "The office was not added. Nothing was changed."
 FAILURE = "We could not add this office. Nothing was changed. Please try again."
 FOUND_FAILURE = "We could not add these offices. Nothing was changed. Please try again."
 FOUND_PART = "Added: {added}. Not added: {missing}. Add the rest from the list below."
@@ -203,6 +208,23 @@ def constitution(org):
     return str(rows[0]["version_id"]), clauses
 
 
+def still_to_add(org):
+    """The offices the constitution names, that this page can add and that are not added yet, by their names."""
+    try:
+        with transaction.atomic():
+            taken = [row["code"] for row in election_rule.offices(org)]
+            return [row["label"] for row in suggestions(said(org)[1], taken) if row["kind"] != "members"]
+    except DatabaseError as unread:
+        log.warning("The constitution's offices could not be read. %s", type(unread).__name__)
+        return []
+
+
+def voting_on(org):
+    # Main's own answer to "do the members decide such a change now?" for an office: voting is on.
+    organisation = models.LivingOrganism.objects.filter(organism_id=org).first()
+    return bool(organisation and progress.voting_switch(organisation))
+
+
 def may_add(credential, org):
     rows = discussion._rows("""
         SELECT public.lib_policy_source(lo.id,i.id,'COORDINATOR_ROUTE',public.intevia_clock_statement(),
@@ -281,7 +303,9 @@ def page(request, org):
         known = [election_rule.office_facts(row) | {"role": row["role_uuid"]} for row in election_rule.offices(org)]
     except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
         return forms._unavailable(request, org, refused_submission=posting)
-    can_add = may_add(request.user, org)
+    coordinator = may_add(request.user, org)
+    decided_by_vote = coordinator and voting_on(org)
+    can_add = coordinator and not decided_by_vote
     version, clauses = constitution(org)
     kept = carried(request.GET)
     here = reverse("board_offices", args=(org,)) + ("?" + urlencode(kept) if kept else "")
@@ -295,7 +319,7 @@ def page(request, org):
             from core import office_holders
             vacant = {row["office_definition_uuid"] for row in member_navigation.member_navigation(
                 credential=request.user, organism_uuid=org, include_offices=True)["board_offices"] if row.get("vacant")}
-            office_holders.for_offices(request.user, org, known, can_add, vacant)
+            office_holders.for_offices(request.user, org, known, coordinator, vacant)
     except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable, DatabaseError) as unread:
         # The page stands without the constitution's reading: offices are then added by hand, as before.
         log.warning("The constitution's offices could not be read. %s", type(unread).__name__)
@@ -315,12 +339,17 @@ def page(request, org):
                "rules_url": reverse("election_rules", args=(org,)) + ("?" + urlencode(kept) if kept else "")
                if sum(1 for row in known if (row.get("step") or {}).get("label") == STATE_RULE) > 1 else "",
                "mentioned": read.mentioned if read else [], "cannot": read.cannot if read and copy else [],
-               "no_document": NO_DOCUMENT if can_add and version is None else ""}
-    # Where somebody holds the Chair's office and nobody can act, this page says what the Board's own page says.
+               "no_document": NO_DOCUMENT if can_add and version is None else "",
+               "decided_by_vote": VOTING_ON if decided_by_vote else ""}
+    # Where nobody can act for the Board, this page says what the Board's own page says. It never links to itself (C1-2319).
     from core import election_pages
     part = election_pages.chairs_part(request.user, org, board["circle_uuid"])
-    if part and part["held"] and not part["who"]:
-        context["nobody_acts"] = part
+    if part and not part["who"]:
+        way = part["way"] if (part["way"] or {}).get("url") != reverse("board_offices", args=(org,)) else None
+        context["nobody_acts"] = part | {"way": way}
+    if posting and decided_by_vote:
+        # The page shows no such button now. A press from an older page is answered here, and nothing is asked of main.
+        return render(request, "core/board_offices.html", context | {"problem": NOT_ADDED}, status=409)
     if posting and request.POST.get("do") == "found":
         from django.contrib import messages
 
@@ -347,7 +376,7 @@ def page(request, org):
             for row in agreed:
                 add_office(request.user, org, uuid5(key, row["code"]), row["code"], row["clause"], version)
         except (definitions.S015RoleDefinitionRefused, definitions.S015RoleDefinitionMalformed, PermissionError,
-                DatabaseError, ValueError) as refused:
+                S015AuthorityDenied, DatabaseError, ValueError) as refused:
             log.warning("Offices from the constitution not added. %s", type(refused).__name__)
             # Each office is its own command, so some may be in. The offices are read again and the page says
             # which were added and which were not (direction 173). It never says "nothing was changed" unread.
@@ -379,6 +408,10 @@ def page(request, org):
                 add_office(request.user, org, data["key"], data["code"], data["clause"], version)
             except (definitions.S015RoleDefinitionRefused, definitions.S015RoleDefinitionMalformed) as refused:
                 context["problem"] = str(refused) or FAILURE
+                return render(request, "core/board_offices.html", context, status=409)
+            except S015AuthorityDenied:
+                # Voting was switched on between the page and the press.
+                context.update(decided_by_vote=VOTING_ON, form=None, problem=NOT_ADDED)
                 return render(request, "core/board_offices.html", context, status=409)
             except (PermissionError, DatabaseError) as refused:
                 log.warning("Office not added. %s", refused)

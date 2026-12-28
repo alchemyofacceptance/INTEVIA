@@ -27,7 +27,7 @@ class ApproveWhatWasReadTests(TransactionTestCase):
         return copy, {**data, "checked": "yes", "revision": page.context["revision"], **said}
 
     def test_a_clause_added_after_the_approval_page_was_opened_is_not_approved_unread(self):
-        """TAR-1: Astra's case. A clause added while the approval page was open became law unread. The approval now says the copy changed, approves nothing, and shows the list again."""
+        """TAR-1, direction 140, box 4: the reported fault was a clause becoming law unread. A stale approval returns to the list with a warning and approves nothing; a fresh approval succeeds."""
         self.send(documents.ELM_ROAD)
         self.check_all()
         copy, data = self.form()
@@ -45,7 +45,7 @@ class ApproveWhatWasReadTests(TransactionTestCase):
         self.assertIsNotNone(copy.approved_at)
 
     def test_an_edit_still_in_hand_when_the_copy_is_approved_is_refused_at_the_lock(self):
-        """TAR-1: Astra's case, at the lock. An Add that had read the open copy went on after the approval and its clause became law. Every edit now locks the copy and looks again: once it is approved the edit is refused and adds nothing."""
+        """TAR-1, direction 140, box 4, approval-lock case: the reported fault was an edit proceeding after approval. The edit's lock refuses an already approved copy and the number of clauses remains unchanged."""
         self.send(documents.ELM_ROAD)
         self.check_all()
         copy, data = self.form()
@@ -56,7 +56,7 @@ class ApproveWhatWasReadTests(TransactionTestCase):
         self.assertEqual(copy.clauses.count(), clauses)
 
     def test_the_title_the_founder_corrected_is_the_title_in_the_law_and_the_library(self):
-        """TAR-1: Astra's case. The founder corrected the title at approval, and the law kept the rejected one. The law's words and the Library now carry the corrected title."""
+        """TAR-1, direction 140, box 4: the reported fault was the law retaining the title the founder rejected. The corrected title begins the approved wording and appears in the organisation's Library after birth."""
         self.send(documents.ELM_ROAD)
         self.check_all()
         copy, data = self.form()
@@ -120,7 +120,7 @@ class ApproveWhatWasReadTests(TransactionTestCase):
         self.assertNotEqual(after[4][0], fifth.number, "Another clause now stands fifth.")
         typed = {"save": {"number": fifth.number, "heading": fifth.heading, "words": fifth.words},
                  "leave-out": {"note": "Replaced by the 2023 resolution."}, "join": {},
-                 "split": {"at": "1", "number": "5A", "heading": ""},
+                 "split": {"at": "1", "named": "1", "number-1": "5A", "heading-1": ""},
                  "add": {"number": "99", "heading": "Meetings", "words": "The trustees meet on Thursdays.", "after": "5"}}
         for name, page in pages.items():
             with self.subTest(name):

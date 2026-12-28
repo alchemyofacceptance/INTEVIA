@@ -15,6 +15,8 @@ from src.intevia.services.law_acts import LawProposal
 FAMILIES = {"CORE": "Core", "GOVERNANCE": "Governance", "MANAGEMENT": "Management"}
 CLASSES = {"POLICY": "Policy", "BYLAW": "Bylaw"}
 PROPOSED = "Proposed. Not in force."
+# Kept on the result by the database (migration 0304), and read back on the Topic word for word.
+WORDS_MOVED = "The words the Board voted on no longer say what this law says, so it is not in force. Ask the Board again."
 AGAIN = "It is put to the Board again, with the same words."
 
 
@@ -122,7 +124,7 @@ def _day(value):
 
 def line(resource_pk):
     """The line shown beneath a law's text, or nothing where no particulars were recorded."""
-    row = models.LawParticulars.objects.select_related("entered_by__credential").filter(resource_id=resource_pk).first()
+    row = models.LawParticulars.objects.filter(resource_id=resource_pk).first()
     if row is None:
         return ""
     from src.intevia.services import person_names
@@ -144,7 +146,7 @@ def proposed(organism_uuid, reference=None):
                (SELECT jsonb_build_object('thread', i.thread_uuid, 'circle', c.circle_uuid,
                     'lost', (SELECT min(x.effective_at) FROM public.core_cqact x WHERE x.thread_uuid=i.thread_uuid
                               AND x.facts->'count'->>'kind' IS NOT NULL
-                              AND NOT public.cq3_qualified(x.facts->'count'->>'kind')),
+                              AND (NOT public.cq3_qualified(x.facts->'count'->>'kind') OR x.facts->>'reason'=%s)),
                     'stopped', (SELECT jsonb_build_object('at', x.effective_at, 'how', x.operation) FROM public.core_cqact x
                                  WHERE x.thread_uuid=i.thread_uuid AND x.operation IN ('WITHDRAW','CLOSE')
                                  ORDER BY x.effective_at LIMIT 1))
@@ -152,13 +154,13 @@ def proposed(organism_uuid, reference=None):
                   JOIN public.core_circle c ON c.id=b.circle_id
                  WHERE i.operation='INITIATE' AND i.organism_id=lo.id AND i.request#>>'{attachment,kind}'='LAW'
                    AND i.request#>>'{attachment,spec,resource}'=r.resource_id
-                 ORDER BY i.effective_at DESC LIMIT 1) AS vote
+                 ORDER BY i.ordinal DESC LIMIT 1) AS vote
           FROM public.core_lawparticulars p JOIN public.core_libraryresource r ON r.id=p.resource_id
           JOIN public.core_livingorganism lo ON lo.id=p.organism_id
           JOIN public.core_libraryresourceversion v ON v.id=r.current_version_id
          WHERE lo.organism_id=%s AND r.state='published' AND (%s::text IS NULL OR r.resource_id=%s)
            AND NOT EXISTS (SELECT FROM public.core_organismlawbinding b WHERE b.resource_id=r.id)
-         ORDER BY r.id""", [organism_uuid, reference, reference])
+         ORDER BY r.id""", [WORDS_MOVED, organism_uuid, reference, reference])
     for row in rows:
         vote = row["vote"] if isinstance(row["vote"], dict) else None
         # A question withdrawn by its author, or closed by the Board's Coordinator, ends with no vote and no count
@@ -181,8 +183,38 @@ def title(content):
         return content.split("\n", 1)[0]
 
 
+def question(organism_uuid, reference):
+    """The title and words the Board is asked with, made by the database from version 1 (public.disc_law_question).
+    None for a law whose words INTEVIA does not write, such as a Bylaw that is no election rule."""
+    rows = discussion._rows("SELECT public.disc_law_question(lo.id,%s,'1') AS made FROM public.core_livingorganism lo"
+                            " WHERE lo.organism_id=%s", [reference, organism_uuid])
+    made = rows[0]["made"] if rows else None
+    return json.loads(made) if isinstance(made, str) else made
+
+
+def says_it(organism_uuid, reference, heading, markdown):
+    """Whether a title and words say this published version. None where INTEVIA does not write them."""
+    rows = discussion._rows("SELECT public.disc_law_said(lo.id,%s,'1',%s,%s) AS said FROM public.core_livingorganism lo"
+                            " WHERE lo.organism_id=%s", [reference, heading, markdown, organism_uuid])
+    return rows[0]["said"] if rows else None
+
+
+def not_in_force(thread):
+    """For the Topic's page: why a carried vote on a first law put nothing in force, or None (migration 0304)."""
+    rows = discussion._rows("""SELECT 1 AS found FROM public.core_cqact r
+        JOIN public.core_cqact i ON i.thread_uuid=r.thread_uuid AND i.operation='INITIATE'
+         AND i.request#>>'{attachment,kind}'='LAW' AND i.request#>>'{attachment,spec,version}'='1'
+        WHERE r.thread_uuid=%s AND r.operation='SETTLE' AND r.facts->>'disposition'='NO_EFFECT' AND r.facts->>'reason'=%s LIMIT 1""",
+                            [thread, WORDS_MOVED])
+    return ["The vote carried.", *WORDS_MOVED.replace(". ", ".|").split("|")] if rows else None
+
+
 def put(*, credential, organism_uuid, circle_uuid, category_uuid, key, reference, law_class, content, heading, markdown):
-    """Open main's own Topic in the Board's discussion with the adoption of this published text attached."""
+    """Open main's own Topic in the Board's discussion with the adoption of this published text attached.
+
+    A title or words that say something else than the published version are refused, whoever asks (direction 347)."""
+    if says_it(organism_uuid, reference, heading, markdown) is False:
+        raise discussion.DiscussionRefused(code="DISC_POST_INPUT")
     thread = uuid5(key, "thread")
     scope = dict(credential=credential, organism_uuid=organism_uuid, circle_uuid=circle_uuid, thread_uuid=thread)
     topic = discussion_posts.start_topic(**scope, category_uuid=category_uuid, post_uuid=uuid5(key, "post"),

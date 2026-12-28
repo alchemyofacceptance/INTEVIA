@@ -131,6 +131,7 @@ EDIT_REASONS = {
                                "votes on exactly these words. They cannot be edited."),
     "LAW_VOTE_WORDS": (409, "If this vote carries, the attached Bylaw or Policy comes into force. "
                             "So the words of this vote can't be changed."),
+    "VOTE_WORDS": (409, "This vote is decided by its own record, whatever its words say. So its words cannot be edited."),
     "BOARD_SEAT_WORDS": (409, "INTEVIA wrote these words from the seat, the person and the dates, so that the vote "
                               "changes exactly that seat. They cannot be edited."),
     "CQ_WINDOW_LOCKED": (409, "The Clarity period has ended, so this wording can no longer change."),
@@ -146,6 +147,7 @@ EDIT_ACTIONS = {
     "CQ_LOCKED": "To change the wording, start a new Suggestion.",
     "LAW_VOTE_WORDS": "To ask the Board something different, start a new Suggestion.",
     "BOARD_SEAT_WORDS": "To ask the Board something different, start a new vote from the Board's page.",
+    "VOTE_WORDS": "To ask something different, start a new vote.",
     "REVIEW_VOTE_WORDS": "To ask the Board something different, reopen an article in the review and send it again.",
     "CQ_WINDOW_LOCKED": "To change the wording, start a new Suggestion.",
     "CQ_EDIT_DUE": "To change the wording, start a new Suggestion.",
@@ -165,6 +167,7 @@ VOTE_REASONS = {
     "CQ_INITIATOR": "Only the author or a Coordinator permitted by this organisation can put this Suggestion forward.",
     "CQ_EXISTS": "This Suggestion has already been put to a vote.",
     "CQ_PREPARATION": "The vote is no longer within its preparation period.",
+    "already_prepared": "This vote has already been marked as prepared.",
     "CQ_PREPARE_SUGGESTION": "Only the author can mark this Suggestion as prepared.",
     "CQ_PREPARE_OFFICE": "Only the officer or administrator authorised for this vote can mark it as prepared.",
     "CQ_VERSION": "The wording has changed since you opened this form.",
@@ -301,6 +304,7 @@ def refusal(request, code, context=None, entered=None, swept=False):
                     only = {"CQ_PREPARE_SUGGESTION": "can mark this Suggestion as prepared", "CQ_CLARITY_OFFICE": "can take this action",
                             "CQ_FINISH_OFFICE": "can open this vote"}[code]
                     who = part["who"]
+                    context["nobody_way"] = None if who else part["way"]  # The way on, beside the sentence (C1-2319).
                     if code == "CQ_PREPARE_SUGGESTION":
                         who = f"the author or {who}" if who else "the author"
                     why = f"Only {who} {only}. {part['sentence']}" if who else f"Nobody {only} now. {part['sentence']}"
@@ -381,7 +385,7 @@ def refusal(request, code, context=None, entered=None, swept=False):
     subject = "access"
     if edit and code in ("CQ_VOTE_LOCKED", "CQ_LOCKED", "CQ_WINDOW_LOCKED", "CQ_EDIT_DUE",
                          "CQ_CLOSED_LOCKED", "edit_wording_ended", "BOARD_SEAT_WORDS", "REVIEW_VOTE_WORDS",
-                         "LAW_VOTE_WORDS"):
+                         "LAW_VOTE_WORDS", "VOTE_WORDS"):
         subject = "decision"
     if vote and code not in _PARTICIPATION:
         subject = "Policy" if context.get("policy_vote_intent") in ("adopt", "publish") else "decision"

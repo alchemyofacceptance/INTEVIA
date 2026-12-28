@@ -71,7 +71,7 @@ ELM_ROAD = pdf([[
     "2 Objects", "The object of the charity is to help young people in Elm Road.",
     "3 General meetings of members", "(1) An annual general meeting must be held not more than 15 months after the last.",
     "(2) Section 185 to 188 of the Charities Act 2011 apply to the charity.",
-    "4 Charity trustees", "(1) There must be not less than two nor more than nine ordinary trustees.",
+    "4 Charity trustees", "(1) There must be not less than two nor more than nine charity trustees.",
     "5 Reappointment of charity trustees", "(1) A trustee may serve a maximum of four terms.",
     "6 Liability of members to contribute to the assets of the charity if it is wound up",
     "No member is liable to contribute to the assets of the charity.",
@@ -120,8 +120,8 @@ class ConstitutionReaderTests(TestCase):
 
     def test_a_share_of_all_the_trustees_is_a_majority_and_a_quorum_or_retirement_is_not(self):
         """Direction 174: "passed by two-thirds of all the trustees" is found with what it is counted from, without
-        the word "majority". Trustees who retire, and a quorum, are not read as a majority."""
-        majorities = [(fact.value, fact.clause) for fact in reader.read(SHARES).facts if fact.key == "majority"]
+        the word "majority". Trustees who retire, and a quorum, are not read as a majority. It is for resolutions in writing, so it is asked."""
+        majorities = [(fact.read_as, fact.clause) for fact in reader.read(SHARES).facts if fact.key == "majority"]
         self.assertEqual(majorities, [("two-thirds of all the trustees", "3")])
 
     def test_a_word_file_with_articles_in_roman_numerals(self):
@@ -152,7 +152,7 @@ class ConstitutionReaderTests(TestCase):
                 reader.read(data)
             self.assertEqual(refused.exception.code, code)
         self.assertEqual(reader.REFUSALS["SCAN"],
-                         "This file is a picture of the page. INTEVIA cannot read its words. You can paste the text instead.")
+                         "This file is a picture of the page, so INTEVIA cannot read its words.")
 
     def test_a_doubtful_clause_says_so_and_nothing_is_invented(self):
         """Where a number is skipped the next clause says so, and a numbered sentence is never taken for a heading."""

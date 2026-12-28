@@ -117,7 +117,8 @@ class ApplyLinkReplaceTests(TransactionTestCase):
         with self.settings(APPLICATION_LINK_SIGNING_KEY=" "):
             failed = client.post(url, press)
         self.assertContains(failed, "We could not replace the Apply link.", status_code=503)
-        self.assertContains(failed, "Nothing has changed, and the old link still works.", status_code=503)
+        self.assertContains(failed, "Nothing has changed.", status_code=503)
+        self.assertNotContains(failed, "old link still works", status_code=503)
         self.assertContains(failed, 'class="notice refusal"', status_code=503)
         self.assertFalse(ApplyLinkReplacement.objects.exists())
         self.assertEqual(self.reader.read_apply_target(first, self.visitor).state, "READY")
@@ -138,6 +139,27 @@ class ApplyLinkReplaceTests(TransactionTestCase):
         with self.assertRaisesMessage(reads.S015ApplicationRefused, reads.APPLY_LINK_ALREADY_REPLACED):
             self.reader.replace_application_link(self.org, self.owner, expected=0)
         self.assertEqual(ApplyLinkReplacement.objects.count(), 1)
+
+    def test_a_failed_replacement_does_not_promise_a_closed_apply_link_works(self):
+        """With applications closed and the signing key missing, replacement changes nothing and does not say the old link works."""
+        client = signed_in(self.owner)
+        settings = reverse("application_settings", args=[self.org])
+        url = reverse("application_link_replace", args=[self.org])
+        first = self.reader.application_link(self.org, self.owner)
+        self.assertEqual(self.reader.read_apply_target(first, self.visitor).state, "READY")
+        form = client.get(settings)
+        closed = client.post(settings, {"intent": form.context["intent"], "opened_off": "0", "listed_off": "0"})
+        self.assertFalse(closed.context["opened"])
+        self.assertIsNone(self.reader.read_apply_target(first, self.visitor))
+        intent = client.get(url).context["intent"]
+        with self.settings(APPLICATION_LINK_SIGNING_KEY=" "):
+            failed = client.post(url, {"intent": intent})
+        self.assertContains(failed, "We could not replace the Apply link.", status_code=503)
+        self.assertContains(failed, "Nothing has changed.", status_code=503)
+        self.assertNotContains(failed, "old link still works", status_code=503)
+        self.assertFalse(ApplyLinkReplacement.objects.exists())
+        self.assertIsNone(self.reader.read_apply_target(first, self.visitor))
+        self.assertFalse(client.get(settings).context["opened"])
 
     def test_a_page_from_another_session_is_out_of_date_and_is_not_called_replaced(self):
         """Direction 139, box 4: a press that is not this session's offers the page afresh. Direction 213: it says only that nothing has changed, because this page cannot know that the link works."""

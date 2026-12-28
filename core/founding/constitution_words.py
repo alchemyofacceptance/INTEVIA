@@ -151,7 +151,7 @@ def for_founder(request, org, binding):
         organism_id=org, founder_identity=request.intevia_identity).first()
     if organisation is None:
         return {}
-    if constitution_import.open_reading(organisation) is not None:
+    if constitution_import.waits(organisation):
         return {"words": constitution_import.WAITING, "label": "Check and approve it",
                 "url": reverse("founding-constitution-list", args=[org])}
     if owed(request.user, organisation):

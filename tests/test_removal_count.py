@@ -63,6 +63,7 @@ class TheRecordTests(press.RemovalPressTests):
         return models.RemovalCount.objects.get(request_uuid=self.request.request_uuid)
 
     def test_the_line_and_its_mark_are_written_with_the_removal_and_never_changed(self):
+        """A carried-out removal has a numbered line with its request number, granted outcome and matching check mark. Asking again returns the same number; changing the mark or deleting the record is refused."""
         row = self.pressed()
         self.assertEqual((row.n, row.line["n"], row.line["number"], row.line["outcome"]), (1, 1, self.request.number, "GRANTED"))
         self.assertEqual((row.mark, row.line["mark"]), (mark(None, row.text),) * 2)
@@ -74,6 +75,7 @@ class TheRecordTests(press.RemovalPressTests):
                 change(models.RemovalCount.objects.all())
 
     def test_a_press_that_fails_after_the_number_leaves_no_number(self):
+        """If carrying out a removal fails after counting, the count rolls back and the request remains granted."""
         checks = self.granted()
         self.leave()
         with patch.object(removal_press, "_say_removed", side_effect=RuntimeError("x")), self.assertRaises(RuntimeError):
@@ -81,13 +83,77 @@ class TheRecordTests(press.RemovalPressTests):
         self.assertEqual((models.RemovalCount.objects.count(), removal.state(self.request)), (0, removal.GRANTED))
 
     def test_only_a_removal_that_was_carried_out_takes_a_number(self):
+        """A granted but unexecuted request and an unknown request cannot be counted as carried-out removals."""
         self.granted()
         for asked in (self.request.request_uuid, uuid4()):
             with self.assertRaisesMessage(DatabaseError, "only a removal that was carried out takes a number"), \
                     transaction.atomic(), connection.cursor() as cursor:
                 cursor.execute("SELECT public.removal_counted(%s)", [asked])
 
+    def test_refused_and_withdrawn_requests_take_no_removal_number(self):
+        """Refused and withdrawn requests cannot be counted as carried out by either tested record-writing route."""
+        original = self.pressed()
+        from tests.test_law_acts import add_member
+        self.asker = add_member(self.organisation)
+        self.request = support.ask_removal(self.asker, key=uuid4())
+        self.asker.credential.set_password(press.PASSWORD)
+        self.asker.credential.save(update_fields=["password"])
+        self.ready()
+        removal.decide(self.privacy, self.request, removal.REFUSED,
+                       [(removal.Ground.OTHER, None, "A reason.")], kept="A letter.")
+        self.assertEqual(removal.state(self.request), removal.REFUSED)
+        refused = self.request.request_uuid
+        self.request = support.ask_removal(self.asker, key=uuid4())
+        removal.withdraw(self.asker, self.request)
+        self.assertEqual(removal.state(self.request), removal.WITHDRAWN)
+        before = list(models.RemovalCount.objects.order_by("n").values())
+        for asked in (refused, self.request.request_uuid):
+            with self.subTest(request=asked):
+                with self.assertRaisesMessage(DatabaseError, "only a removal that was carried out takes a number"), \
+                        transaction.atomic(), connection.cursor() as cursor:
+                    cursor.execute("SELECT public.removal_counted(%s)", [asked])
+                self.refused("no matching completion", "carried-out", asked)
+                self.assertEqual(list(models.RemovalCount.objects.order_by("n").values()), before)
+        self.assertEqual(list(models.RemovalCount.objects.order_by("n").values()), before)
+        self.assertEqual([row["n"] for row in before], [original.n])
+
+    def test_the_nightly_list_keeps_several_removals_once_in_order(self):
+        """Three carried-out removals appear once each in count order, with the right count and without their supplied private words."""
+        from tests.test_law_acts import add_member
+        private_details = []
+        for i in range(3):
+            if i:
+                self.asker = add_member(self.organisation)
+                self.asker.credential.set_password(press.PASSWORD)
+                self.asker.credential.save(update_fields=["password"])
+                self.request = support.ask_removal(self.asker, key=uuid4())
+            name = "PrivateNameMarker" + str(i)
+            address = "PrivateAddressMarker" + str(i) + "@example.invalid"
+            words = "PrivateWordsMarker" + str(i)
+            private_details.extend([name, address, words, self.asker.canonical_username, str(self.asker.identity_id)])
+            models.Identity.objects.filter(pk=self.asker.pk).update(display_name=name)
+            self.asker.credential.email = address
+            self.asker.credential.save(update_fields=["email"])
+            self.asker.refresh_from_db()
+            self.assertEqual((self.asker.display_name, self.asker.credential.email), (name, address))
+            support.add(self.asker, self.request, key=uuid4(), words=words)
+            self.assertTrue(models.SupportMessage.objects.filter(request=self.request, author=self.asker,
+                                                                  words=words).exists())
+            checks = self.granted()
+            self.leave()
+            removal_press.carry_out(self.privacy, self.request, **checks)
+        rows = list(models.RemovalCount.objects.order_by("n"))
+        text = list_in_sql(FIRST_HOME)
+        header, *lines = text.splitlines()
+        self.assertEqual(json.loads(header)["lines"], 3)
+        self.assertEqual([row.n for row in rows], [1, 2, 3])
+        self.assertEqual(lines, [row.text for row in rows])
+        self.assertEqual(len(set(lines)), 3)
+        for private in private_details:
+            self.assertNotIn(private, text)
+
     def test_the_nightly_list_holds_every_line_and_no_name_address_or_word(self):
+        """For one removal, the nightly list contains the recorded line and exactly the permitted fields, omits the supplied personal details, and distinguishes the original home from the tested uncleared home."""
         models.Identity.objects.filter(pk=self.asker.pk).update(display_name="Tamsin Quillfeather")
         self.asker.credential.email = "tamsin@example.invalid"
         self.asker.credential.save(update_fields=["email"])
@@ -220,14 +286,17 @@ class TheRecordTests(press.RemovalPressTests):
     # Direction 339, point 1 (return 338, O1): what would break the record is refused, whoever writes it.
 
     def test_a_kind_that_is_not_one_of_the_four_is_refused(self):
+        """The database refuses the tested unrecognised kind of removal record."""
         self.refused("removal_count_kind", "carried_out", uuid4())
 
     def test_a_claim_alone_has_no_request(self):
+        """The database refuses a claim linked to a request, and each of the three request-related kinds without a request."""
         for row in (("claim", uuid4()), ("carried-out", None), ("asked", None), ("taken-back", None)):
             with self.subTest(row[0]):
                 self.refused("removal_count_a_claim_alone_has_no_request", *row)
 
     def test_a_number_that_is_not_the_next_is_refused(self):
+        """The database refuses the tested out-of-sequence numbers before and after the first record."""
         self.refused("the next number is 1, and not 2", "asked", uuid4(), n=2)
         self.by_hand("asked", uuid4())
         for n in (-1, 1, 3):
@@ -235,6 +304,7 @@ class TheRecordTests(press.RemovalPressTests):
                 self.refused(f"the next number is 2, and not {n}", "asked", uuid4(), n=n)
 
     def test_a_text_that_names_another_number_kind_or_request_than_its_row_is_refused(self):
+        """The database refuses the tested record text that names a different number, kind or request, or omits its request."""
         mine, other = uuid4(), uuid4()
         for said in (f'{{"n":2,"kind":"asked","request":"{mine}"}}', f'{{"n":1,"kind":"claim","request":"{mine}"}}',
                      f'{{"n":1,"kind":"asked","request":"{other}"}}', '{"n":1,"kind":"asked"}'):
@@ -247,6 +317,7 @@ class TheRecordTests(press.RemovalPressTests):
         self.refused("each key once", "asked", mine, said=f'{{"n":7,"n":1,"kind":"asked","request":"{mine}"}}')
 
     def test_a_line_that_is_not_the_text_is_refused(self):
+        """The database refuses the tested record whose line and stored text disagree."""
         self.refused("the line is not the text", "asked", uuid4(), line='{"n": 1, "kind": "asked"}')
 
     def test_a_mark_that_does_not_hold_is_refused(self):
@@ -256,6 +327,7 @@ class TheRecordTests(press.RemovalPressTests):
         self.refused("the mark does not hold", "asked", uuid4(), before="intevia-removal-count-v1")
 
     def test_a_mark_that_is_not_the_ending_of_the_text_is_refused(self):
+        """The database refuses a record whose check mark was made from different text."""
         self.by_hand("asked", uuid4())
         with self.assertRaisesMessage(DatabaseError, "the mark does not hold"), transaction.atomic(), connection.cursor() as cursor:
             mine = uuid4()
@@ -265,6 +337,7 @@ class TheRecordTests(press.RemovalPressTests):
                            "VALUES (2, %s, 'asked', %s, %s::jsonb, %s, now())", [mine, made, body, body])
 
     def test_the_table_is_never_emptied(self):
+        """The database refuses to empty the whole count table and retains its existing row."""
         self.by_hand("asked", uuid4())
         with self.assertRaisesMessage(DatabaseError, "never changed or deleted"), transaction.atomic(), connection.cursor() as cursor:
             cursor.execute("TRUNCATE public.core_removalcount")
@@ -358,6 +431,7 @@ class TheRecordTests(press.RemovalPressTests):
         self.assertEqual((removal.state(self.request), models.RemovalCount.objects.count()), (removal.CARRIED_OUT, 1))
 
     def test_the_line_can_be_read_on_the_coordinators_page(self):
+        """The record-line reader returns nothing before removal is carried out. Afterwards the coordinator's page includes the line and shows the unsent-email notice only for the tested request for that notice; the returned result says the record was not kept by email."""
         checks = self.granted()
         self.leave()
         self.assertEqual(removal_press.record_line(self.request), "", "Nothing before it is carried out.")
@@ -387,10 +461,14 @@ class TheRecordTests(press.RemovalPressTests):
         self.assertEqual(time(line["page_ends"]), models.RemovalDecisionLink.objects.get().ends_at, "The end as the press set it.")
 
     def test_the_sentence_of_another_reason_is_in_no_line_list_or_email(self):
+        """The supplied earlier reason and kept-item sentences and their distinct markers are absent from the later removal record, list and email."""
         self.with_address(self.privacy, "officer@example.invalid")
         self.ready()  # First a refusal, which holds the two sentences. Then they ask again, and that request is granted.
-        removal.decide(self.privacy, self.request, removal.REFUSED, [(removal.Ground.OTHER, None, "Ottoline asked for one letter.")],
-                       kept="The letter Ottoline sent.")
+        reason = "Ottoline gave ReasonMarkerForEarlierRequest."
+        kept = "The letter held KeptItemMarkerForEarlierRequest."
+        removal.decide(self.privacy, self.request, removal.REFUSED, [(removal.Ground.OTHER, None, reason)], kept=kept)
+        old = models.RemovalGround.objects.get(request=self.request)
+        self.assertEqual((old.sentence, old.kept), (reason, kept))
         self.request = support.ask_removal(self.asker, key=uuid4())
         checks = self.ready()
         removal.decide(self.privacy, self.request, removal.GRANTED)
@@ -401,8 +479,11 @@ class TheRecordTests(press.RemovalPressTests):
             removal_press.carry_out(self.privacy, self.request, **checks)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(models.RemovalCount.objects.get().line["grounds"], [])
-        for text in (list_in_sql(FIRST_HOME), *(message.subject + message.body for message in mail.outbox)):
-            self.assertNotIn("Ottoline", text)
+        representations = (models.RemovalCount.objects.get().text, list_in_sql(FIRST_HOME),
+                           *(message.subject + message.body for message in mail.outbox))
+        for text in representations:
+            for private in ("Ottoline", "ReasonMarkerForEarlierRequest", "KeptItemMarkerForEarlierRequest", reason, kept):
+                self.assertNotIn(private, text)
 
     def test_the_count_does_not_begin_where_a_removal_was_carried_out_already(self):
         """Return 315, box 1, owed 5. The migration's first step stops, and says why. On an empty start it says nothing."""
@@ -436,6 +517,7 @@ class TheExactInstructionTests(one.SelectionAndEmailTests):
         self.assertEqual(json.loads(list_in_sql(FIRST_HOME).splitlines()[1]), line)
 
     def test_a_board_where_the_name_came_off_is_in_the_line(self):
+        """The resulting removal record lists the selected Board under names taken off, with no entries for names kept or other grounds."""
         self.two_posts()
         board = models.LivingOrganism.objects.order_by("pk").first()
         models.RemovalGround.objects.create(request=self.held, ground=NAME_OFF, living_organism=board, at=support._now())
@@ -462,10 +544,12 @@ class ACopyStaysShutTests(TransactionTestCase):
         self.addCleanup(back)
 
     def test_the_database_made_here_opens_in_its_two_places_and_in_no_other(self):
+        """The database marked as made here passes the opening check for its original home and the test volume, and fails for the three other tested home values."""
         self.assertEqual([open_at(home) for home in (FIRST_HOME, "test:volume", "production:newcluster01", "test:other", "")],
                          [True, True, False, False, False])
 
     def test_a_copy_put_into_the_first_cluster_or_the_test_site_stays_shut(self):
+        """The opening check refuses a restored copy for all three tested home values, and its nightly list reports that it is not cleared."""
         self.restored()
         self.assertEqual([open_at(home) for home in (FIRST_HOME, "test:volume", "production:newcluster01")], [False] * 3)
         self.assertEqual(json.loads(list_in_sql(FIRST_HOME).splitlines()[0])["opened"], "NOT_CLEARED",
@@ -492,6 +576,7 @@ class ACopyStaysShutTests(TransactionTestCase):
         self.assertTrue(open_at(FIRST_HOME))
 
     def test_no_page_opens_on_a_copy_and_a_site_that_becomes_one_is_shut(self):
+        """In the simulated running site, changing to a restored copy closes readiness and the tested sign-in route, produces the update notice, and logs the mismatch and compared numbers."""
         def login(execute, sql, params, many, context):  # The page's checks of the login are answered for it.
             return execute("SELECT true, NULL, true, NULL" if "FROM pg_roles" in sql else sql, params, many, context)
         with connection.cursor() as cursor:
@@ -516,6 +601,35 @@ class ACopyStaysShutTests(TransactionTestCase):
             self.assertEqual(ask("/_ready")["X-Intevia-Home"], FIRST_HOME, "Shut, it still says where it is.")
             self.assertEqual(ask("/login/").status_code, 503, "A program that was already running shuts too.")
             self.assertIn(b"INTEVIA is being updated", ask("/login/").content)
+
+    def test_signed_in_persons_request_page_is_shut_on_a_restored_copy(self):
+        """With a simulated restored table, an authenticated request page closes after readiness rechecks it and on a fresh wrapper."""
+        from django.urls import reverse
+        from tests.test_law_acts import ordinary_birth
+        from tests.test_uc1_office_page import signed_in
+        _, person = ordinary_birth()
+        with patch.object(support, "tell_team", lambda *a, **k: None):
+            request = support.ask_removal(person, key=uuid4(), words="PrivateRequestMarkerForRestore")
+        client = signed_in(person)
+        path = reverse("support_request", args=[request.request_uuid])
+        calls = []
+
+        def page(request):
+            calls.append(request.path)
+            return client.get(request.path)
+
+        site = fly_health.Readiness(page)
+        make = lambda address: RequestFactory().get(address, HTTP_HOST="testserver")
+        with patch.dict(os.environ, INTEVIA_DATABASE_TARGET=FIRST_HOME), override_settings(ALLOWED_HOSTS=["testserver"]):
+            self.assertContains(site(make(path)), "PrivateRequestMarkerForRestore")
+            self.assertEqual(calls, [path])
+            self.restored()
+            with self.assertLogs("intevia.fly_health", level="ERROR"):
+                self.assertEqual(site(make("/_ready")).status_code, 503)
+            for wrapper in (site, fly_health.Readiness(page)):
+                closed = wrapper(make(path))
+                self.assertNotContains(closed, "PrivateRequestMarkerForRestore", status_code=503)
+            self.assertEqual(calls, [path], "Neither closed wrapper reaches the private page.")
 
     def test_a_copy_shuts_a_running_site_whatever_else_is_wrong_with_it(self):
         """Return 315, box 1, owed 6. One grant is missing on the copy too. The readiness page asks first whether it is a copy."""
@@ -543,6 +657,7 @@ class ACopyStaysShutTests(TransactionTestCase):
 
 class NobodyIsSentToACommandThatIsNotThereTests(SimpleTestCase):
     def test_no_program_page_email_or_note_names_the_way_back(self):
+        """The source scan finds none of four retired restore identifiers in the folders and file types it checks."""
         root = Path(settings.BASE_DIR)
         for folder in ("core", "intevia", "ops", "src", ".github"):
             for path in (root / folder).rglob("*"):

@@ -9,11 +9,22 @@
     {% for row in board.chosen %}<p><strong>{{ row.name }}</strong> · {{ row.by }} {% if row.url %}<a href="{{ row.url }}">{{ row.on|date:"j F Y" }}</a>{% else %}<time datetime="{{ row.on|date:'c' }}">{{ row.on|date:"j F Y" }}</time>{% endif %}.{% if row.why %} {{ row.why }}{% endif %}{% if row.until %} The place runs until the next members' meeting.{% endif %} Seated on the Organisation Coordinator's confirmation.</p>{% endfor %}
     {% if board.press == "voting" %}<form method="post" action="{% url 'board_voting_on' board.org %}">{% csrf_token %}<input type="hidden" name="shown" value="{{ board.shown }}">
       {% if board.counted %}<h3>How votes will be counted</h3>
-      {% for body in board.counted %}<p><strong>{{ body.body }}</strong>{% for line in body.lines %}<br>{{ line }}{% endfor %}</p>{% endfor %}{% endif %}
+      {% for body in board.counted %}<p><strong>{{ body.body }}</strong>{% for line in body.lines %}<br>{{ line }}{% endfor %}{% if forloop.first and board.asked_of %}<br>{{ board.asked_of }}{% endif %}</p>{% endfor %}{% endif %}
+      {% if board.unread %}{% url 'voting_rules_by_hand' board.org as by_hand %}{% include "core/components/notice.html" with kind="warning" lines=board.unread next_url=by_hand next_label="Record the rules by hand" only %}{% endif %}
+      {% if board.not_added %}<aside class="notice warning"><p>Your constitution names {% if board.not_added|length == 1 %}an office that is{% else %}offices that are{% endif %} not added yet: {{ board.not_added|join:", " }}.</p><p>Add {% if board.not_added|length == 1 %}it{% else %}them{% endif %} first. Once voting is on, no office can be added.</p><p class="link-row"><a href="{% url 'board_offices' board.org %}">Your Board's offices</a></p></aside>{% endif %}
       {% include "core/components/button.html" with type="submit" variant="primary" label="Switch voting on" only %}
       <p class="help">{{ board.voting_all }} Then open the Board from this page.</p></form>
-    {% elif board.press == "open" %}<form method="post" action="{% url 'board_open' board.org %}">{% csrf_token %}
-      {% include "core/components/button.html" with type="submit" variant="primary" label="Open the Board" only %}</form>{% endif %}
+    {% elif board.press == "open" %}<form method="post" action="{% url 'board_open' board.org %}"{% if board.ask_chairs %} class="field-stack"{% endif %}>{% csrf_token %}
+      {% if board.ask_chairs %}<fieldset>
+        <legend><strong>Must the chair of each committee be a trustee?</strong></legend>
+        <div id="chairs-help"><p class="help">Yes: only a trustee may chair a committee.</p><p class="help">No: the chair may be somebody who is not a trustee.</p><p class="help">Your answer holds for all committees.</p></div>
+        <div class="field">
+          <label><input type="radio" name="chairs" value="yes" aria-describedby="chairs-help" checked><span>Yes</span></label>
+          <label><input type="radio" name="chairs" value="no" aria-describedby="chairs-help"><span>No</span></label>
+        </div>
+        <p class="help">If your constitution answers this, give its answer.</p><p class="help">INTEVIA has no page yet for changing it once the Board is open.</p>
+      </fieldset>{% elif board.chairs_said %}<p>{{ board.chairs_said.line }} <a href="{{ board.chairs_said.url }}">{{ board.chairs_said.label }}</a></p>{% endif %}
+      <div class="discussion-actions">{% include "core/components/button.html" with type="submit" variant="primary" label="Open the Board" only %}</div></form>{% endif %}
     {% if board.trustees %}<dl class="record-facts">
       {% for row in board.trustees %}<dt>{{ row.name }}</dt>
       <dd>{{ row.term.text }}{% if row.term.renewed %}<br><span class="meta">{{ row.term.renewed }}{% if row.term.chosen %} {{ row.term.chosen.by }} {% if row.term.chosen.url %}<a href="{{ row.term.chosen.url }}">{{ row.term.chosen.on|date:"j F Y" }}</a>{% else %}{{ row.term.chosen.on|date:"j F Y" }}{% endif %}.{% endif %}</span>{% elif row.term.changed %}<br><span class="meta">{{ row.term.changed }}</span>{% endif %}{% if row.leaves_on %}<br><strong>Leaves the Board after {{ row.leaves_on|date:"j F Y" }}.</strong>{% endif %}{% if row.url %} · <a href="{{ row.url }}">{% if row.term.missing %}Add the term's end{% else %}{{ row.change_label|default:"Change" }}{% endif %}</a>{% endif %}{% if row.renew_url %} · <a href="{{ row.renew_url }}">{{ row.renew_label|default:"Renew" }}</a>{% endif %}{% if row.end_url %} · <a href="{{ row.end_url }}">{{ row.end_label|default:"End this seat" }}</a>{% endif %}{% if row.notice_url and not row.end_url %} · <a href="{{ row.notice_url }}">Give notice to leave my seat</a>{% endif %}</dd>{% endfor %}
@@ -27,9 +38,9 @@
     <ul class="result-tests with-status" aria-labelledby="trustees-heading">
       {% for row in board.offers %}
       <li>{% if row.accepted_at %}<span class="answer consented">✓ Accepted</span>{% else %}<span class="answer answered">Waiting</span>{% endif %}
-        <div><p><strong>{{ row.name }}</strong> · offered a seat on <time datetime="{{ row.offered_at|date:'c' }}">{{ row.offered_at|date:"j F Y" }}</time>{% if row.accepted_at %}<br>Accepted on <time datetime="{{ row.accepted_at|date:'c' }}">{{ row.accepted_at|date:"j F Y" }}</time>.{% if not row.stuck %} Not a trustee until you confirm.{% endif %}{% elif not row.stuck %}<br>Not a trustee until they accept and you confirm.{% endif %}{% if row.stuck %}<br>This offer was made before the Board could vote, so nobody can be seated on it now. Withdraw it, and the seat can be filled again.{% endif %}<br>{{ row.term.text }}{% if not row.term.missing and not row.term.sentence %}.{% endif %}{% if row.chosen %}<br>{{ row.chosen.by }} {% if row.chosen.url %}<a href="{{ row.chosen.url }}">{{ row.chosen.on|date:"j F Y" }}</a>{% else %}{{ row.chosen.on|date:"j F Y" }}{% endif %}.{% if row.chosen.why %} {{ row.chosen.why }}{% endif %}{% if row.chosen.until %} The place runs until the next members' meeting.{% endif %}{% endif %}</p>
+        <div><p><strong>{{ row.name }}</strong> · offered a seat on <time datetime="{{ row.offered_at|date:'c' }}">{{ row.offered_at|date:"j F Y" }}</time>{% if row.accepted_at %}<br>Accepted on <time datetime="{{ row.accepted_at|date:'c' }}">{{ row.accepted_at|date:"j F Y" }}</time>.{% if not row.stuck and not row.over %} Not a trustee until you confirm.{% endif %}{% elif not row.stuck and not row.over %}<br>Not a trustee until they accept and you confirm.{% endif %}{% if row.stuck %}<br>This offer was made before the Board could vote, so nobody can be seated on it now. Withdraw it, and the seat can be filled again.{% elif row.over %}<br>The term it names is over, so nobody can be seated on it now. Withdraw it, and the seat can be filled again.{% endif %}<br>{{ row.term.text }}{% if not row.term.missing and not row.term.sentence %}.{% endif %}{% if row.chosen %}<br>{{ row.chosen.by }} {% if row.chosen.url %}<a href="{{ row.chosen.url }}">{{ row.chosen.on|date:"j F Y" }}</a>{% else %}{{ row.chosen.on|date:"j F Y" }}{% endif %}.{% if row.chosen.why %} {{ row.chosen.why }}{% endif %}{% if row.chosen.until %} The place runs until the next members' meeting.{% endif %}{% endif %}</p>
         <form class="field-stack" method="post" action="{% url 'board_seat_confirm' board.org row.offer %}">{% csrf_token %}
-          <div class="button-row">{% if row.accepted_at and not row.stuck %}{% include "core/components/button.html" with type="submit" variant="primary" label="Seat this trustee" only %}{% endif %}
+          <div class="button-row">{% if row.accepted_at and not row.stuck and not row.over %}{% include "core/components/button.html" with type="submit" variant="primary" label="Seat this trustee" only %}{% endif %}
           <button class="button command secondary" type="submit" name="press" value="withdraw">Withdraw this offer</button></div>
           {% if row.used_vote %}<p class="help">The Board's vote is used once the offer is made. After you withdraw it, the seat needs a new vote.</p>{% endif %}</form></div>
       </li>
@@ -45,7 +56,7 @@
     <p>The Board's vote carried on <a href="{{ row.url }}">{{ row.decided_at|date:"j F Y" }}</a>. {{ row.term }}</p>
     <div class="field"><label><input type="checkbox" name="until_next_meeting" value="yes"> <span>Our constitution lets the trustees fill this place only until the next members' meeting</span></label></div>
     <div class="discussion-actions"><button class="button command primary" type="submit">Offer the seat to {{ row.name }}</button></div>
-    <p class="help">{{ row.name }} is told on their home page, and is a trustee once they accept and you confirm.</p>
+    <p class="help">The offer waits on the organisation's page.</p><p class="help">Tell {{ row.name }} to look there.</p><p class="help">{{ row.name }} is a trustee once they accept and you confirm.</p>
   </form>
   {% endfor %}
   {% if board.coordinator and not board.full %}
@@ -57,7 +68,7 @@
     {% if board.people %}
     <div class="field"><label><span>Member</span><select name="member" required>
       {% for person in board.people %}<option value="{{ person.membership }}">{{ person.name }}</option>{% endfor %}</select></label>
-    <p class="help">{% if board.ask %}The Board votes on this person. Once the vote carries, you offer them the seat here.{% else %}The person is told on their home page. They are a trustee once they accept and you confirm.{% endif %}</p></div>
+    {% if board.ask %}<p class="help">The Board votes on this person. Once the vote carries, you offer them the seat here.</p>{% else %}<p class="help">The offer waits on the organisation's page.</p><p class="help">Tell the person to look there.</p><p class="help">They are a trustee once they accept and you confirm.</p>{% endif %}</div>
     <div class="field"><label><span>When does their term end?</span><input type="date" name="term_ends_on" value="{{ board.term.value }}"></label>
     <p class="help">{% if board.term %}{{ board.term.source }} Change it if it is wrong.{% else %}INTEVIA holds no term from your constitution, so give the date.{% endif %}</p>
     <label class="button-row"><input type="checkbox" name="no_term" value="yes"> Our constitution sets no term</label></div>

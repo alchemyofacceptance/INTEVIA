@@ -1,0 +1,7 @@
+{% if row.shared %}
+<p>This office record belongs to more than one nomination.</p>
+{% if not row.withdraw_closed %}<p>The nominee can withdraw their name in the election.</p>{% endif %}
+{% elif row.unfinished or row.state == "unfinished" %}
+{% if open %}<p>The nominee still needs to accept the nomination or withdraw their name.</p>
+{% else %}<p>Nominations closed before the nominee accepted.</p>{% endif %}
+{% endif %}

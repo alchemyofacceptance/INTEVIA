@@ -19,14 +19,19 @@ from django.views.decorators.http import require_http_methods
 
 from core import corrected_clauses, models, voting_rules
 from core.cache import personal_response
+from core.founding import constitution_import
 from src.intevia.services import cq, discussion, library_laws, member_navigation
 from src.intevia.services.organism_command_support import _lock_actor, _lock_registered_organism
 from src.intevia.services.person_names import shown_name_sql
 
 log = logging.getLogger(__name__)
 UNTIL_CHECKED = voting_rules.USUAL + ", until your constitution's rules are checked."
+SILENT, UNREAD = ". Your constitution does not say.", ". It was not read from your constitution."
 SET_BY_CLAUSE = "Your constitution sets this. Change the clause first."
 KEYS = {"CQPT": "take_part", "CQPT_SHARE": "take_part", "CQT": "carried", "BASE": "base", "ABSTENTION": "abstain"}
+ROUNDING_UNREAD = "INTEVIA could not check one thing on this page"
+ROUNDING_UNREAD_LINES = ("INTEVIA could not read whether your constitution leaves the rounding of a share open.",
+                         "The rest of this page was read as usual.", "Open this page again later.")
 CHANGED = {"take_part": ("quorum_form", "quorum_value"), "carried": ("threshold", "numerator", "denominator"),
            "base": ("threshold_base",), "abstain": ("abstention",)}
 
@@ -38,8 +43,11 @@ def _law_links(credential, org):
             for row in rows if not row["inherited"]}
 
 
-def body_lines(settings, body, links, corrected=None, who="people", size=None):
-    """One body's four lines from main's settings: the organisation's own values, with a provision's laid over them."""
+def body_lines(settings, body, links, corrected=None, who="people", size=None, silent=(), unread=False):
+    """One body's four lines from main's settings: the organisation's own values, with a provision's laid over them.
+
+    ``silent`` names the lines of which an approved copy was read and gives no clause. Only there does a page say that
+    the constitution does not say (direction 301). ``unread`` is a constitution with no approved copy."""
     values = {key: settings[key] for key in voting_rules.USUAL_VALUES}
     values.update({key: None for key in voting_rules.SHARE_KEYS})
     cited = {}
@@ -56,7 +64,7 @@ def body_lines(settings, body, links, corrected=None, who="people", size=None):
         lines.append({"label": label, "words": said[key], "clause": law and law["provision"],
                       "url": links.get(str(law["binding"])) if law and "binding" in law else None,
                       "corrected": corrected_clauses.note(corrected, law["provision"]) if law else None,
-                      "source": "" if law else (voting_rules.USUAL + ". Your constitution does not say." if said[key] == usual[key]
+                      "source": "" if law else (voting_rules.USUAL + (SILENT if key in silent else UNREAD if unread else ".") if said[key] == usual[key]
                                                 else "Your organisation's own choice. No clause is cited."),
                       "locked": SET_BY_CLAUSE if law else ""})
     days = settings.get("vote_days") or voting_rules.USUAL_VOTE_DAYS
@@ -124,6 +132,19 @@ def _is_coordinator(organisation, request):
     return bool(organisation and board_seats._coordinator(organisation, request.intevia_identity))
 
 
+def _asked(organisation):
+    """The rounding questions still open: an empty list where there is none, and None where they cannot be read."""
+    # The page still opens where this cannot be read (C1-2320), and a notice says so (ruling ADQ, C1-2455).
+    if organisation is None:
+        return []
+    try:
+        with transaction.atomic():
+            return voting_rules.rounding_asked(organisation)
+    except Exception as exc:
+        log.error("The question about rounding could not be read. %s", type(exc).__name__)
+        return None
+
+
 def _constitution_lines(organisation):
     # What the page says of the constitution beside the rules votes follow, from one reading: the rules for a Board that does
     # not exist, the rules that nobody has said an owner for, and the rules for votes at a meeting (findings 80, 81 and 112).
@@ -163,7 +184,8 @@ def page(request, org):
             # Read before anything below uses it (direction 182: it was once read after its first use).
             organisation = models.LivingOrganism.objects.filter(organism_id=org).first()
             chose = voting_rules.chosen_lines(organisation) if organisation else []
-            asked = voting_rules.rounding_asked(organisation) if organisation else []
+            earlier = voting_rules.earlier_lines(organisation) if organisation else []
+            asked = _asked(organisation)
             current = cq.settings(**scope)
             history = cq.settings_history(**scope)
             links = _law_links(request.user, org)
@@ -183,16 +205,20 @@ def page(request, org):
     preview = (voting_rules.as_switched_on(organisation, board_uuid, settings)
                if organisation and not settings.get("enabled") else settings)
     bodies = []
+    state = voting_rules.constitution(organisation)
+    quiet = voting_rules.silent(organisation)
+    said_of = lambda body: {"silent": {line for whose, line in quiet if whose == body}, "unread": state == voting_rules.UNREAD}
     if board is not None:
         bodies.append({"heading": voting_rules.HEADINGS["BOARD"][0],
                        "lines": body_lines(preview, ("ALL_BOARDS", str(board["circle_uuid"])), links, corrected,
-                                           "trustees", _seats(organisation))})
-    bodies.append({"heading": voting_rules.HEADINGS["MEMBERS"][0], "lines": body_lines(preview, ("ALL_BOARDS", "LO"), links, corrected, "members")})
+                                           "trustees", _seats(organisation), **said_of("BOARD"))})
+    bodies.append({"heading": voting_rules.HEADINGS["MEMBERS"][0], "lines": body_lines(preview, ("ALL_BOARDS", "LO"), links, corrected, "members",
+                                                                                             **said_of("MEMBERS"))})
     unchecked = voting_rules.to_check(organisation) if organisation and not settings.get("enabled") else []
     if unchecked:
         # Until its rules are checked, INTEVIA does not say that a constitution is silent (direction 196).
         for line in (line for body in bodies for line in body["lines"]):
-            if line["source"].startswith(voting_rules.USUAL + ". "):
+            if line["source"].startswith(voting_rules.USUAL + "."):
                 line["source"] = UNTIL_CHECKED
     try:
         differs = difference(organisation, board, settings, history)
@@ -213,20 +239,23 @@ def page(request, org):
     if may_record and not unchecked:
         # Checked, and main holds another rule: the same page asks which is right.
         unchecked = voting_rules.differences(organisation, board_uuid, preview)
+    by_hand_url = reverse("voting_rules_by_hand", args=[org]) if may_record else None
     cited = any(line["clause"] for body in bodies for line in body["lines"])
     return render(request, "core/voting_rules.html", {
         "organisation": owner, "library_org": org, "bodies": bodies, "on": bool(settings.get("enabled")), "cited": cited,
         "steps": path(history, names), "differs": differs,
-        "chose": chose,
+        "chose": chose, "earlier": earlier,
         # A share nobody has said how to round (C1-1835). The Organisation Coordinator is asked; others are told who can say.
         "ask_rounding": asked, "rounding": {"ask_rounding": asked}, "may_round": bool(asked) and _is_coordinator(organisation, request),
+        "rounding_unread": asked is None and ROUNDING_UNREAD, "rounding_unread_lines": ROUNDING_UNREAD_LINES,
         "rounding_url": reverse("voting_rules_rounding", args=[org]),
-        "ask_coordinator": [voting_rules.ROUNDING_ASK_COORDINATOR.format(clause=entry["clause"]) for entry in asked],
+        "ask_coordinator": [voting_rules.ROUNDING_ASK_COORDINATOR.format(clause=entry["clause"]) for entry in asked or ()],
         "no_board": no_board, "no_board_why": voting_rules.NO_BOARD, "unanswered": nobodys,
         "unanswered_effect": "INTEVIA does not count votes by it." if settings.get("enabled") else
                              "INTEVIA does not use it until your Organisation Coordinator says.",
         "meetings": meetings, "no_meeting_vote": voting_rules.NO_MEETING_VOTE,
-        "by_hand_url": reverse("voting_rules_by_hand", args=[org]) if may_record else None,
+        "by_hand_url": by_hand_url,
+        "unread": voting_rules.unread_lines(organisation, settings, may_record), "read": state == voting_rules.READ,
         "check_url": reverse("voting_rules_check", args=[org]) if unchecked and may_record else None,
         "board_url": reverse("circle_page", args=[org, board["circle_uuid"]]) if board else None,
         "settings_url": reverse("organisation_settings", args=[org]),
@@ -320,7 +349,7 @@ class ByHandForm(django_forms.Form):
     take_part_value = django_forms.IntegerField(
         required=False, min_value=1, label="That number or percentage",
         help_text="By hand, a number of people is 3 or more and a percentage is 51 to 100. INTEVIA holds a smaller "
-                  "number or share only as a clause of your constitution.")
+                  "number or share only as a clause of a constitution.")
     carried = django_forms.ChoiceField(
         label="What counts as carried?", widget=django_forms.RadioSelect, initial="MAJORITY",
         # The same list as the page where each rule is checked (addition A to direction 196).
@@ -373,7 +402,7 @@ BY_HAND_DIFFERS = ("These rules differ from what was confirmed from your constit
                    "Read both below, then record them only if the rules you entered are the right ones.")
 BY_HAND_CHANGED = ("The rules INTEVIA holds have changed since this page was shown. Nothing is recorded yet. It now holds: "
                    "{held}. Press again only if the rules you entered are the right ones.")
-BY_HAND_UNCOMPARED = ("INTEVIA could not compare these rules with your constitution just now. Nothing has changed. "
+BY_HAND_UNCOMPARED = ("INTEVIA could not compare these rules with what was checked before just now. Nothing has changed. "
                       "Please try again.")
 
 
@@ -482,6 +511,8 @@ def _by_hand(request, org, taken=False):
     context = {"organisation": owner, "library_org": org, "back": back, "settings_url": reverse("organisation_settings", args=[org]),
                # Where a copy is approved, a rule this page cannot hold is said beside its clause on the other page.
                "check_url": reverse("voting_rules_check", args=[org]) if voting_rules.clauses_to_name(organisation) else None,
+               "constitution": voting_rules.constitution(organisation), "copy_kept": constitution_import.open_reading(organisation) is not None,
+               "unread": voting_rules.unread_lines(organisation, current["settings"]),
                "key": request.POST.get("key") or uuid4(), "seen": str(current["version"]) if not posting else request.POST.get("seen", "")}
     if current["settings"].get("enabled"):
         return render(request, "core/voting_rules_by_hand.html", context | {"closed": BY_HAND_ONLY_OFF}, status=409 if posting else 200)

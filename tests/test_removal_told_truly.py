@@ -1,8 +1,9 @@
-"""What a removal says and keeps, each true of this person alone (findings 94 to 107 and 117 to 121 of GPT Astra, directions 369 and 382).
+"""What a removal says and keeps, each true of this person alone (findings 94 to 107 and 117 to 121 of directions 369 and 382).
 
-Most of these claims are GPT Astra's own tests, in the form of this folder. Each fails on the tree she read.
+Most are tests from the original reviews, adapted to this folder. Each was reported to fail on the tree then reviewed.
 """
 from datetime import timedelta
+from itertools import product
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -24,6 +25,12 @@ from tests import test_sr_office_guards as offices
 from tests.test_uc1_office_page import signed_in
 
 WITH_NOW = "Your request is with the Privacy Coordinator now."
+
+
+def cut_name(person):
+    """What a removal does to a name: its row goes, and every reader reads "Former member"."""
+    with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [person.pk])
 
 
 def stays(person, **how):
@@ -119,27 +126,142 @@ class TheBoardTests(TransactionTestCase):
         self.removed()
         self.assertEqual(read(), (stored, board_seats.subject_words("fill", "Former member", 4, 4, no_term=True)[1]))
 
+    def test_a_name_that_two_members_had_leaves_every_page_of_the_vote_that_told_them_apart(self):
+        """Finding 266. The Board votes on one of two members of one name, so its words end by saying which of them this is.
+        Once that person is removed, the Topic, its result and the Board's page hold the name nowhere. The other member keeps it."""
+        from tests import cq_settings_support as ballots
+        name = "Quillon Marchbanks"
+        self.organisation, founder, self.asker, member, _, _ = chooses.BoardChoosesTests.open_board_with_a_carried_decision(self)
+        self.privacy_is(founder)
+        namesake = chooses.laws.add_member(self.organisation)
+        for person in (self.asker, namesake):
+            decisions.named(person, name)
+        owner, board = self.organisation, board_seats._board(self.organisation)
+        circle = board["circle"].circle_uuid
+        people = [row.membership.identity for row in models.CircleParticipation.objects.filter(
+            circle=board["circle"], seat_id__isnull=False).select_related("membership__identity").order_by("pk")]
+        thread = board_seats.ask_board(founder.credential, founder, owner, board, "fill", member.pk, no_term=True)
+        stored = models.BoardVoteSubject.objects.get(thread_uuid=thread).words
+        self.assertIn(f"This is the {name} who joined ", stored)
+        scope = dict(credential=founder.credential, organism_uuid=owner.organism_id, circle_uuid=circle, thread_uuid=thread)
+        version, = [row["version_uuid"] for row in board_seats._rows(
+            "SELECT version_uuid FROM public.discp_posts WHERE thread_uuid=%s", [thread])]
+        result = ballots.settle(scope, ballots.open_motion(scope, version, people), people)
+        pages = [reverse("discussion_topic", args=[owner.organism_id, circle, thread]),
+                 reverse("discussion_result", args=[owner.organism_id, circle, thread, result["post_uuid"]]),
+                 reverse("circle_page", args=[owner.organism_id, circle])]
+        for page in pages[:2]:
+            self.assertContains(signed_in(founder).get(page), f"This is the {name} who joined ")
+        self.removed()
+        for page in pages[:2]:
+            with self.subTest(page):
+                read = signed_in(founder).get(page)
+                self.assertNotContains(read, name)
+                self.assertNotContains(read, "who joined ")
+                self.assertContains(read, "Former member takes the seat only once they accept it.")
+        self.assertEqual(models.BoardVoteSubject.objects.get(thread_uuid=thread).words, stored)
+        # On the Board's page the name can stand once more, for the member who is still here.
+        self.assertNotContains(signed_in(founder).get(pages[2]), f"Appoint a trustee: {name}")
+        namesake.refresh_from_db()
+        self.assertEqual(namesake.display_name, name)
+        # The Topic also derives a fresh description beside the vote. It cannot give back the day.
+        decisions.named(namesake, "Former member")
+        self.assertNotIn("(joined ", " ".join(board_seats.outcome(owner.organism_id, thread)))
+
+    def test_the_name_of_a_coordinator_who_asked_without_a_seat_leaves_the_vote(self):
+        """Finding 266. "... asked without a seat on the Board" and "Asked by ..." read "Former member" once that person is removed."""
+        from tests import test_the_coordinator_asks_the_board as asks
+        name = "Quillon Marchbanks"
+        clerk = asks.opened()
+        decisions.named(clerk.person, name)
+        thread = asks.ask(clerk, "fill", asks.newcomer(clerk), no_term=True)
+        page = reverse("discussion_topic", args=[clerk.org, clerk.board.circle_uuid, thread])
+        reader = signed_in(clerk.trustees[0])
+        self.assertContains(reader.get(page), f"{name} asked without a seat on the Board.")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM public.core_cqact a WHERE a.thread_uuid=%s AND to_jsonb(a)::text LIKE %s", [thread, f"%{name}%"])
+            self.assertEqual(cursor.fetchone()[0], 0, "No act of the vote holds the name itself.")
+        cut_name(clerk.person)
+        read = reader.get(page)
+        self.assertNotContains(read, name)
+        self.assertContains(read, "Former member asked without a seat on the Board.")
+        self.assertContains(read, "Asked by Former member as Organisation Coordinator.")
+
 
 class TheNameInAVoteTests(TransactionTestCase):
-    def test_the_name_alone_goes_from_the_words_of_a_vote_whatever_the_name_is(self):
-        """Finding 96. The readers' own SQL, over stand-ins for its three tables, and names that try to mislead it."""
-        from datetime import date
-        day = date(2027, 5, 12)
-        how = dict(last_day=day, term_ends_on=day, was="On the record it ends on 12 May 2026.")
+    def removed_reader(self, shown):
         sql = person_names.seat_vote_words_sql("v.thread_uuid", "v.words")
         for table, stand_in in (
                 ("public.core_boardvotesubject about_", "(SELECT 1 AS thread_uuid, 1 AS membership_id, %s::text AS act, %s::text AS words) about_"),
                 ("public.core_organismmembership whose_", "(SELECT 1 AS id, 1 AS identity_id, 1 AS living_organism_id) whose_"),
                 ("public.core_identityresolutionsevered gone_", "(SELECT 1 AS identity_id) gone_"),
-                (person_names.seat_name_sql("whose_.identity_id", "whose_.id"), "'Former member'")):
+                (person_names.seat_name_sql("whose_.identity_id", "whose_.id"), shown)):
             self.assertIn(table, sql)
             sql = sql.replace(table, stand_in)
+        return sql
+
+    def test_a_kept_trustee_name_does_not_keep_the_day_in_a_vote_or_a_quote(self):
+        """AEU. A kept name survives, a copied identifying sentence goes, and withheld words stay withheld."""
+        sql = self.removed_reader("'Alder North'")
+        plain = board_seats.subject_words("renew", "Alder North", 2, 4, no_term=True)[1]
+        stored = plain + " This is the Alder North who joined on 4 March 2026."
+        extra = " Other wording about somebody who joined on 4 March 2026."
+        for text, expected in ((stored, plain), (stored + extra, plain + extra), (plain, plain), (None, None)):
+            with self.subTest(text=text), connection.cursor() as cursor:
+                cursor.execute(f"SELECT {sql} FROM (SELECT 1 AS thread_uuid, %s::text AS words) v",
+                               ["renew", stored, text])
+                self.assertEqual(cursor.fetchone()[0], expected)
+
+    def test_the_final_distinction_alone_is_omitted_where_the_name_contains_ordinary_words(self):
+        """AEU. The final identifying sentence goes, including in a copied vote; the rest stands, with or without a kept name."""
+        from datetime import date
+        name = "Alder who joined North"
+        how = dict(last_day=date(2027, 5, 12), term_ends_on=date(2027, 5, 12),
+                   was="On the record it ends on 12 May 2026.")
+        sql = self.removed_reader("v.shown")
+        for shown in (name, "Former member"):
+            for act in ("fill", "end", "renew", "change"):
+                stored = board_seats.subject_words(act, name, 2, 4, **how, apart="joined on 4 March 2026")[1]
+                plain = board_seats.subject_words(act, shown, 2, 4, **how)[1]
+                extra = " Other wording stands."
+                for text, expected in ((stored, plain), (stored + extra, plain + extra), (None, None)):
+                    with self.subTest(act=act, kept=shown == name, text=text), connection.cursor() as cursor:
+                        cursor.execute(
+                            f"SELECT {sql} FROM (SELECT 1 AS thread_uuid, %s::text AS words, %s::text AS shown) v",
+                            ["renew" if act == "change" else act, stored, text, shown])
+                        self.assertEqual(cursor.fetchone()[0], expected)
+
+    def test_the_same_vote_without_its_distinguishing_sentence_keeps_every_other_word(self):
+        """AEU and finding 96. An opening version containing the vote without its last sentence changes only the name positions."""
+        sql = self.removed_reader("'Former member'")
+        for act in ("fill", "renew"):
+            stored = board_seats.subject_words(act, "Bo", 2, 4, no_term=True, apart="joined on 4 March 2026")[1]
+            earlier = board_seats.subject_words(act, "Bo", 2, 4, no_term=True)[1]
+            expected = board_seats.subject_words(act, "Former member", 2, 4, no_term=True)[1]
+            with self.subTest(act=act), connection.cursor() as cursor:
+                cursor.execute(f"SELECT {sql} FROM (SELECT 1 AS thread_uuid, %s::text AS words) v",
+                               [act, stored, earlier])
+                self.assertEqual(cursor.fetchone()[0], expected)
+
+    def test_the_name_alone_goes_from_the_words_of_a_vote_whatever_the_name_is(self):
+        """Finding 96. Without a distinguishing sentence every word outside the name stands."""
+        self.check_words((None,))
+
+    def test_removal_omits_only_the_identifying_sentence_and_renders_the_name_as_before(self):
+        """AEU. All four seat decisions keep every other word even for names that resemble the wording."""
+        self.check_words(("joined on 4 March 2026", "joined first of two on 4 March 2026", "joined number 6 of 6 on 14 May 2026"))
+
+    def check_words(self, endings):
+        from datetime import date
+        day = date(2027, 5, 12)
+        how = dict(last_day=day, term_ends_on=day, was="On the record it ends on 12 May 2026.")
+        sql = self.removed_reader("'Former member'")
         for name in ("Bo", "May", "a", "4", "Ann (Annie) Lee", "Ann [x", "J. R. Hart.", "100% Sam %s", "Zoë Núñez", "A\\1 B\\", "S*m+?",
                      "Ann O'Dea", "Ann Ann", "Ann takes the seat", "Ann takes the seat only once they accept it.",
                      "Ann as a trustee, in seat 3 of 4. The", (" as a trustee, in seat 1 of 2." * 3)[1:]):
-            for act in ("fill", "end", "renew", "change"):
-                with self.subTest(name=name, act=act), connection.cursor() as cursor:
-                    words = board_seats.subject_words(act, name, 2, 4, **how)[1]
+            for act, apart in product(("fill", "end", "renew", "change"), endings):
+                with self.subTest(name=name, act=act, apart=apart), connection.cursor() as cursor:
+                    words = board_seats.subject_words(act, name, 2, 4, **how, apart=apart)[1]
                     cursor.execute(f"SELECT {sql} FROM (SELECT 1 AS thread_uuid, %s::text AS words) v",
                                    ["renew" if act == "change" else act, words, words])
                     self.assertEqual(cursor.fetchone()[0], board_seats.subject_words(act, "Former member", 2, 4, **how)[1])

@@ -102,7 +102,7 @@
   <p class="help">Custom course evaluations come in INTEVIA v1.1.</p>
 </section>
 <section class="record-section" aria-labelledby="steps-heading">
-  <h2 id="steps-heading" class="record-heading">Path here</h2>
+  <h2 id="steps-heading" class="record-heading">The path here</h2>
   <ol class="office-timeline">
     {% for at, words in steps %}<li><div class="office-entry-number">{{ words }}</div><time datetime="{{ at|utc|date:'c' }}">{{ at|utc|date:"j M Y, H:i" }} UTC</time></li>{% endfor %}
   </ol>

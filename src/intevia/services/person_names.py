@@ -33,6 +33,22 @@ def shown_name_sql(person):
     )
 
 
+def shown_names(people):
+    """The name to show for each person id, read in one query; ids of None are left out."""
+    from src.intevia.services import discussion
+
+    ids = sorted({pk for pk in people if pk is not None})
+    if not ids:
+        return {}
+    return {row["id"]: row["name"] for row in discussion._rows(
+        f"SELECT p.id, {shown_name_sql('p.id')} AS name FROM public.core_identity p WHERE p.id=ANY(%s)", [ids])}
+
+
+def shown_name(person_id):
+    """The name to show for one person, or the unnamed-member words."""
+    return shown_names([person_id]).get(person_id, UNNAMED_MEMBER)
+
+
 def seat_name_sql(person, membership):
     """Return SQL for the name shown on a Board's own record of its seats.
 
@@ -110,7 +126,7 @@ def vote_name_sql(person, organisation, discussion):
             f" THEN {board_name_or_sql(person, organisation, plain)} ELSE {plain} END)")
 
 
-#: How a Board's vote about a seat begins and ends its one mention of the person (core/board_seats.py, subject_words):
+#: How a Board's vote about a seat begins and ends its first mention of the person (core/board_seats.py, subject_words):
 #: the act, the words before the name, the words after it, and the title before the name. A test holds the two together.
 _SEAT_VOTES = (
     ("fill", "The Board chooses ", " as a trustee, in seat ", "Appoint a trustee: "),
@@ -157,15 +173,30 @@ def seat_vote_words_sql(thread, words):
     shown = seat_name_sql("whose_.identity_id", "whose_.id")
     # INTEVIA wrote these words, so where the name stands is known: after the words before it, and in a vote that fills a
     # seat once more in the last sentence. The name goes from those places alone: "Bo" also stands in "Board" (finding 96).
-    ending = " takes the seat only once they accept it."
-    was = (r"substring(substr(about_.words,length(form_.head)+1) from ('^(.+)' || form_.tail || "
-           r"'[0-9]+ of [0-9]+[.] ' || CASE WHEN form_.act='fill' THEN "
-           r"'.+ \1 takes the seat only once they accept it[.]$' ELSE '' END))")
-    was = f"coalesce({was},nullif(split_part(substr(about_.words,length(form_.head)+1),form_.tail,1),''))"
-    named = f"overlay({words} placing {shown} from length(form_.head)+1 for length({was}))"
-    fill = f"overlay({named} placing {shown} from length({named})-length('{ending}')-length({was})+1 for length({was}))"
-    said = (f"CASE WHEN {words}<>about_.words THEN replace({words},{was},{shown}) "
-            f"WHEN form_.act='fill' THEN {fill} ELSE {named} END")
+    # Where two members had one name, one sentence more says which of them this is, and holds the name again (finding 266).
+    ending, which, joined = " takes the seat only once they accept it.", " This is the ", " who joined [^.]+[.]$"
+    rest = "substr(about_.words,length(form_.head)+1)"
+    seat = r"'^(.+)' || form_.tail || '[0-9]+ of [0-9]+[.] ' || "
+    fills = r"'.+ \1 takes the seat only once they accept it[.]"
+    apart = f"substring({rest} from ({seat}CASE WHEN form_.act='fill' THEN {fills}' ELSE '.+' END || '{which}\\1{joined}'))"
+    was = (f"substring({rest} from ({seat}CASE WHEN form_.act='fill' THEN {fills}$' ELSE '' END))")
+    was = f"coalesce({apart},{was},nullif(split_part({rest},form_.tail,1),''))"
+    # AEU. Identify the final sentence from the original vote, never from a reader's other words.
+    # A kept trustee name can stay, but the identifying day must go even then.
+    # The delimiter may also be part of a person's name. Only its final occurrence starts the joining day.
+    marker = " who joined "
+    more = (f"CASE WHEN {apart} IS NOT NULL THEN '{marker}'||"
+            f"reverse(split_part(reverse(about_.words),reverse('{marker}'),1)) END")
+    suffix = f"'{which}'||who_.was||who_.more"
+    own = f"left(about_.words,length(about_.words)-coalesce(length({suffix}),0))"
+    named = f"overlay(mine_.own placing {shown} from length(form_.head)+1 for length(who_.was))"
+    fill = f"overlay({named} placing {shown} from length({named})-length('{ending}')-length(who_.was)+1 for length(who_.was))"
+    # The complete vote with or without its identifying sentence has known name positions. Preserve the existing
+    # fallback for other versions, omitting an exact copy of the identifying sentence.
+    other = f"CASE WHEN who_.more IS NULL THEN {words} ELSE replace({words},{suffix},'') END"
+    said = (f"(SELECT CASE WHEN {words}<>about_.words AND {words}<>mine_.own THEN replace({other},who_.was,{shown}) "
+            f"WHEN form_.act='fill' THEN {fill} ELSE {named} END"
+            f" FROM (SELECT {was} AS was, {more} AS more) who_ CROSS JOIN LATERAL (SELECT {own} AS own) mine_)")
     return (_seat_vote_sql(thread, words, said)
             + f" AND {words} IS NOT NULL),{words})")
 

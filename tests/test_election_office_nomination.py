@@ -89,10 +89,10 @@ class OfficeNominationTests(TransactionTestCase):
 
         # A member who is not a trustee truly cannot: their page says so, shows no button, and a press records nothing.
         outside = member.get(page)
-        if outside.status_code == 200:
-            self.assertContains(outside, "Only a trustee can open nominations for this office.")
-            self.assertNotContains(outside, "Nominate for Treasurer</button>")
-        self.assertIn(member.post(page, {"key": str(uuid4()), "person": str(nominee.identity_id)}).status_code, (404, 409))
+        self.assertContains(outside, "Only a trustee can open nominations for this office.")
+        self.assertNotContains(outside, "Nominate for Treasurer</button>")
+        sent = {"key": str(uuid4()), "seen": "none", "last": "none", "person": str(nominee.identity_id)}
+        self.assertContains(member.post(page, sent), "Only a trustee can open nominations for this office.", status_code=409)
         self.assertIsNone(election_pages.open_call(credential=founder, organism_uuid=org, code=setup.TREASURER_CODE))
 
         # A trustee who holds neither office opens the election, by putting their own name forward (VT1). This

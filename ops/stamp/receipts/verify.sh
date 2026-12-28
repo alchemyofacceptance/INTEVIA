@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # Checks every hour of INTEVIA's public stamps with openssl. Run:  bash verify.sh   (in a copy of this repository)
 #
+# There are two ways through the record. The quick one reads ordinary hour paths in batches and uses the shared
+# list and status rules, checking bytes and line counts as well. An hour without a complete, matching stream row
+# goes through the separate checks, with their full diagnostics. For a long queue, four readers check receipts;
+# a missing or incomplete reply from a reader is checked individually. Only the parent writes the report, in order.
+#
 # One line an hour, then what the whole history shows and does not show. It ends in one of four ways:
 #   0  every hour has a list that follows the one before it, and a receipt that holds from a service that INTEVIA names;
 #      the newest list is not late, the last reading of the whole record is not overdue, and this copy's history was read
 #   3  nothing wrong was found, but not everything is proved: what is not is named. One hour that is late comes here, and
 #      so does a copy whose history was not read
-#   1  something is wrong, or the stamp has stopped, or no service signed anything in the last three hours
-#   2  nothing was checked: this computer lacks a tool, or the line ends of this file were changed. It says nothing of the record
+#   1  something is wrong, or the stamp has stopped, or no list of the last three hours has both a reported success
+#      and a reply that holds (including a demo or a reply whose certificate day cannot be shown)
+#   2  nothing was checked: this computer lacks a tool, the line ends of this file were changed, or the requested folder could
+#      not be entered. It says nothing of the record
 #
 # What an hour can be, and what is said of it. FAULT means that the check ends with 1. Every fault is named again at the end.
 #   its list            follows | opening | follows after N missing hours (counted) | DOES NOT FOLLOW (fault)
@@ -21,19 +28,22 @@
 #                       RECEIPT GONE: the hour's own status says that there was one (fault)
 #   its status line     a mismatch, now or remembered by a later hour (fault) | incomplete | none, or another hour's (fault)
 #   its whole reading   none due | found unchanged | begun, no result | failed | a mismatch (fault) | its result gone (fault)
-#   its files           a name that no file here may have (fault)
-#                       deleted, changed or added after they were published (fault), where this copy holds the history
+#   its files           a name that no file here may have (fault); a link or a special record file is refused before it is read
+#                       deleted, changed or added after they were published (fault), where this copy holds the history, except
+#                       for a whole.txt that is first added while its hour is still among the last two lists
 # And of the whole history:
 #   the newest hour     one hour late (counted) | two whole hours with no list: stopped (ends with 1)
 #                       no receipt, or not from every service (counted) | no service in three hours (ends with 1)
-#                       a service that INTEVIA's own run calls silent (counted, and INTEVIA Support is told)
+#                       a service that INTEVIA's own run calls silent (counted; the watch, when running, can tell INTEVIA Support)
 #                       later than this computer's clock (counted)
 #   the whole record    last read more than 48 hours before the newest list, or never (counted)
 #   the history         one that begins with lists already in it, so that all of it could have been written in one go (counted)
-#                       not read: a ZIP, a shallow clone, no git, or a git that refuses or fails (counted)
+#                       not read: a ZIP, a shallow clone, no git, a partial copy without the needed objects, or a git that
+#                       refuses or fails (counted); the check does not fetch missing objects
 #                       files that lie here and that it does not hold (counted)
 #   .gitattributes      missing, or without its line (counted): a clone on Windows may then be no true copy
-#   the services        a line of any other form, or one that was taken out, or that names a day already past (fault)
+#   the services        a current line of any other form, a valid line changed or taken out, or a service named after its day (fault)
+#                       a historical line of another form is said too, but names no service and no receipt rests on it
 # What it can never know: whether a list was true when it was made, when an unsigned list was written, whether a
 # certificate here is really the service's own, and whether this history was made hour by hour: whoever writes commits
 # chooses their dates. The last lines say what to compare, and with what.
@@ -44,6 +54,9 @@ set -u
 export LC_ALL=C
 # Check this copy even when called from a shell opened by another Git operation.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+# Read the copy already here: Git must not repair a partial clone by fetching objects, or refresh its index.
+# The empty transport allowlist also guards Git versions without the no-lazy-fetch switch.
+export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL="" GIT_OPTIONAL_LOCKS=0
 cd "${1:-$(dirname "$0")}" || exit 2
 secs() { date -u -d "$1" +%s 2>/dev/null || date -u -j -f %Y-%m-%dT%H:%M:%SZ "$1" +%s 2>/dev/null; }
 # openssl's "Jan 12 10:03:11 2027 GMT", as seconds. Any part of a second is left out.
@@ -81,17 +94,39 @@ faults=0 hours=0 proved=0 unsigned=0 missing=0 last=incomplete newest="" newest_
 clock=$(date -u +%s) recent=0 answered=0 absent="" silent="" newest_good=0
 before="" before_period="" before_at="" run=0 from="" to=""
 
-fault() { line="$line$1" bad=1 because="$because; $(echo "$1" | sed 's/^[ ,]*//; s/ *$//')"; }  # Something wrong in this hour: said in its line, and again at the end.
+fault() {
+  local reason=$1
+  reason=${reason#"${reason%%[! ,]*}"}
+  reason=${reason%"${reason##*[! ]}"}
+  line="$line$1" bad=1 because="$because; $reason"
+}  # Something wrong in this hour: said in its line, and again at the end.
 blame() { at_fault=$((at_fault + 1)); if [ "$at_fault" -le 20 ]; then why="$why
   $1"; fi; }
+ask="Ask INTEVIA Support, support@openintevia.org, and send these last lines. LAPSES.md says what INTEVIA knows of each hour that went wrong."
+stop_faults() {
+  echo "What is wrong:$why"
+  if [ "$at_fault" -gt 20 ]; then echo "  and $((at_fault - 20)) more, in capitals above."; fi
+  echo "RESULT: SOMETHING IS WRONG. Until it is explained, do not rely on the hours named here. Keep this copy: it shows what stood here today."
+  echo "$ask"; exit 1
+}
 
 # A service's name has one form: small letters and numbers, in parts joined by single hyphens. Every published file has one of
 # the names below, so that none can pass for something that it is not. What a computer itself puts into a folder is passed over.
 NAME='[a-z0-9]{1,20}(-[a-z0-9]{1,20}){0,3}'
 HOUR_FILE="(manifest\.txt|request\.tsq|status\.txt|whole\.txt|$NAME\.(tsr|rejected))"
-odd=$({ find stamps certs late ! -type d 2>/dev/null | grep -avE '/(\.DS_Store|Thumbs\.db|desktop\.ini)$' |
-  grep -avE "^(stamps/[0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9]{2}/$HOUR_FILE|late/[0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9]{2}/[0-9]+/($HOUR_FILE|why\.txt)|certs/$NAME\.pem)$"
-  find stamps certs late -type l 2>/dev/null; } | sort -u)
+# Do not open a link or a special file just to report that it has no place here.
+# This also covers linked directories and the two top-level record files we read below.
+not_plain=$(find stamps certs late ! -type d ! -type f 2>/dev/null
+  for path in services.txt .gitattributes; do
+    if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then printf '%s\n' "$path"; fi
+  done)
+if [ -n "$not_plain" ]; then
+  blame "FILES THAT HAVE NO PLACE HERE, by their name or their kind. No receipt among them is counted:$(echo "$not_plain" | tr -cd '[:print:]\n' | head -n 20 | sed 's/^/\
+    /')"
+  stop_faults
+fi
+odd=$(find stamps certs late ! -type d 2>/dev/null | grep -avE '/(\.DS_Store|Thumbs\.db|desktop\.ini)$' |
+  grep -avE "^(stamps/[0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9]{2}/$HOUR_FILE|late/[0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9]{2}/[0-9]+/($HOUR_FILE|why\.txt)|certs/$NAME\.pem)$" | sort -u)
 if [ -n "$odd" ]; then
   faults=$((faults + 1)); blame "FILES THAT HAVE NO PLACE HERE, by their name or their kind. No receipt among them is counted:$(echo "$odd" | tr -cd '[:print:]\n' | head -n 20 | sed 's/^/\
     /')"
@@ -100,7 +135,7 @@ fi
 # The services that INTEVIA names. services.txt holds remarks (# and a space), empty lines, and lines of one form, one space between
 # the parts: name, the hour from which it counts, the SHA-256 of its file in certs/, its page. Anything else is a fault.
 SERVICE="^$NAME [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:00:00Z [0-9a-f]{64} https://[!-~]+$"
-services=0 s_name=() s_since=() s_right=() said_services=""
+services=0 s_name=() s_day=() s_since=() s_right=() said_services=""
 place_of() { local i=0; at_place=-1; while [ "$i" -lt "$services" ]; do if [ "${s_name[$i]}" = "$1" ]; then at_place=$i; return; fi; i=$((i + 1)); done; }
 if [ "$(cat services.txt 2>/dev/null | tr -d '\n\040-\176' | wc -c | tr -d ' ')" -gt 0 ]; then
   faults=$((faults + 1)); blame "services.txt: IT HOLDS SOMETHING THAT IS NOT PLAIN TEXT, or its line ends were changed"; fi
@@ -112,7 +147,7 @@ while IFS= read -r entry || [ -n "$entry" ]; do
     faults=$((faults + 1)); blame "services.txt: A LINE CANNOT BE READ, or names a service twice: $(echo "$name" | tr -cd '[:print:]')"; continue
   fi
   right=yes; if [ "$(sum "certs/$name.pem")" != "$print" ]; then right=no faults=$((faults + 1)); blame "certs/$name.pem: NOT THE CERTIFICATE THAT services.txt NAMES, or it is gone"; fi
-  s_name[$services]=$name s_since[$services]=$since_at s_right[$services]=$right; services=$((services + 1))
+  s_name[$services]=$name s_day[$services]=$since s_since[$services]=$since_at s_right[$services]=$right; services=$((services + 1))
   said_services="$said_services
   $name, from $since. The SHA-256 of certs/$name.pem should be on the service's own page:
     $print
@@ -152,53 +187,305 @@ $(one_of "$run" "hour has" "hours have") no receipt that proves a time: $from$([
   run=0
 }
 
-for folder in stamps/*/*/*/*/; do
+# Convert a checked UTC calendar date without starting date for every list and receipt.
+# Leave unusual input to the same system date parsers as before.
+utc() {
+  local y=$((10#$1)) m=$((10#$2)) d=$((10#$3)) h=$((10#$4)) min=$((10#$5)) sec=$((10#$6))
+  local offset=(0 0 31 59 90 120 151 181 212 243 273 304 334)
+  local days=(0 31 28 31 30 31 30 31 31 30 31 30 31)
+  local leap=0 prev=$((y-1))
+  (( y >= 1970 && m >= 1 && m <= 12 && h < 24 && min < 60 && sec < 60 )) || return 1
+  if (( y%4 == 0 && (y%100 != 0 || y%400 == 0) )); then days[2]=29; leap=1; fi
+  (( d >= 1 && d <= days[m] )) || return 1
+  # There were 477 leap years through 1969.
+  epoch=$(( ((y-1970)*365 + prev/4 - prev/100 + prev/400 - 477 + offset[m] + (m>2)*leap + d-1)*86400 + h*3600 + min*60 + sec ))
+}
+iso_time() {
+  utc "${1:0:4}" "${1:5:2}" "${1:8:2}" "${1:11:2}" "${1:14:2}" "${1:17:2}" || epoch=$(secs "$1")
+}
+receipt_time() {
+  local pattern='^([A-Z][a-z][a-z])  ?([0-9][0-9]?) ([0-9][0-9]):([0-9][0-9]):([0-9][0-9])([.][0-9]+)? ([0-9]{4}) GMT$' month
+  if [[ $1 =~ $pattern ]]; then
+    case ${BASH_REMATCH[1]} in
+      Jan) month=1;; Feb) month=2;; Mar) month=3;; Apr) month=4;; May) month=5;; Jun) month=6;;
+      Jul) month=7;; Aug) month=8;; Sep) month=9;; Oct) month=10;; Nov) month=11;; Dec) month=12;; *) month=0;;
+    esac
+    if utc "${BASH_REMATCH[7]}" "$month" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}" "${BASH_REMATCH[5]}"; then
+      at_secs=$epoch; return
+    fi
+  fi
+  at_secs=$(signed "$1")
+}
+
+# Give awk byte and newline counts independent of its text reader. In particular a reader
+# which consumes CR cannot silently approve CRLF. Bound each command line for Windows.
+# Only conventional, numeric hour paths enter this stream. No text from a file becomes code.
+batch() {
+  local dir path
+  local files=() manifests=()
+  for dir in "$@"; do
+    for path in "${dir}manifest.txt" "${dir}status.txt" "${dir}whole.txt"; do
+      if [ -f "$path" ]; then
+        files[${#files[@]}]=$path
+        case "$path" in */manifest.txt) manifests[${#manifests[@]}]=$path ;; esac
+      fi
+    done
+  done
+  if [ "${#files[@]}" -gt 0 ]; then wc -lc "${files[@]}" 2>/dev/null; fi
+  if [ "${#manifests[@]}" -gt 0 ]; then openssl dgst -sha256 -r "${manifests[@]}" 2>/dev/null; fi
+  printf 'folder %s\n' "$@"
+}
+batches() {
+  local dir count=0
+  local group=()
+  for dir in "${folders[@]}"; do
+    [[ "$dir" =~ $regular ]] && [ -d "$dir" ] || continue
+    group[$count]=$dir; count=$((count+1))
+    if [ "$count" = 128 ]; then batch "${group[@]}"; group=(); count=0; fi
+  done
+  if [ "$count" -gt 0 ]; then batch "${group[@]}"; fi
+}
+regular='^stamps/[0-9]{4}/[0-9]{2}/[0-9]{2}/[0-9]{2}/$'
+
+# The same two tests are used in the stream and for separate reads. Keep chain lengths
+# as strings: a nineteen-digit count cannot safely be compared as an awk number.
+rules='
+function manifest_row(row) {
+  if(/[^ -~]/ || /  / || /^ / || / $/){odd=1}
+  if(row==3 && ($1!="boundary" || NF!=2 || length($2)!=27 || substr($2,20,1)!=".")){odd=1}
+  if(row==5 && ($1!="schema" || NF!=2 || length($2)!=64 || $2!~/^[0-9a-f]+$/)){odd=1}
+  if(row==6){if($1=="chains" && NF==2 && $2~/^(0|[1-9][0-9]*)$/)c=$2}
+  if(row>6){
+    n++
+    if($1!="chain" || NF!=4 || $3!~/^[0-9]+$/)countbad=1
+    if($2 in seen)twice=1
+    seen[$2]=1
+    if(length($2)!=32 || $2!~/^[0-9a-f]+$/ || ("x" $2)<=("x" prev))odd=1
+    if($3=="0" ? $4!="none" : ($3!~/^[1-9][0-9]*$/ || length($3)>19 || length($4)!=71 || $4!~/^s015r1:[0-9a-f]+$/))odd=1
+    prev=$2
+  }
+}
+function shape() {
+  return (twice?"twice":(countbad||c==""||c!=n+0?"count":(odd?"format":"good")))
+}
+function status_ok(    i,a,mismatch,partial) {
+  split("",reported)
+  if($1!=period || $2!="checked" || $3!=boundary)return 0
+  i=4
+  while(i<=NF && $i!~/^previous=/){
+    split($i,a,"=")
+    if($i!~/^[a-z0-9-]+=(ok|missing|unnamed|invalid)$/ || a[1] in reported)return 0
+    reported[a[1]]=a[2]
+    if(a[2]!="ok")partial=1
+    i++
+  }
+  if(i==4 || $i!~/^previous=(held|opening|mismatch)$/)return 0
+  mismatch=($i=="previous=mismatch")
+  i++
+  if($i!~/^whole=(begun|not-read)$/)return 0
+  i++
+  if($i!~/^last-whole=(never|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:00:00Z)$/)return 0
+  i++
+  if($i~/^mismatched-hours=[1-9][0-9]*$/){i++; if($i!~/^last-mismatch=/)return 0; i++}
+  while(i<=NF && $i~/^silent=/){
+    split(substr($i,8),a,":")
+    if(!(a[1] in reported) || reported[a[1]]=="ok")return 0
+    i++
+  }
+  if($i!=("result=" (mismatch?"mismatch":(partial?"incomplete":"stamped"))))return 0
+  while(++i<=NF)if(!mismatch || $i!~/^(gone|shorter|rewritten):[0-9a-f]+$/)return 0
+  return 1
+}'
+
+# Hold only the previous list of chains. A file with unexpected bytes, an unusual path
+# or a failed batch read goes through the individual checks below, with their full
+# diagnostics. Never infer success from a missing row of the stream.
+scan() {
+  batches | awk "$rules"'
+  function clear(a, k) { for(k in a) delete a[k] }
+  function single(path,   line,extra,ok) {
+    if(lines[path]!=1) return 0
+    ok=((getline line < path)>0 && (getline extra < path)==0)
+    close(path)
+    if(!ok || length(line)+1!=bytes[path] || line~/[^ -~]/)return 0
+    $0=line
+    return 1
+  }
+  function inspect(dir,   list,file,row,size,rc,period_line,made_line,named_line,status,whole,past,key,g,s,r) {
+    list=dir "manifest.txt"
+    if(!(list in bytes))return 0
+    clear(seen); clear(heads); clear(tips)
+    odd=twice=countbad=n=0; c=prev=""
+    while((rc=(getline < list))>0) {
+      row++; size+=length($0)+1
+      if(row==1 && $0!="intevia-stamp 1")odd=1
+      if(row==2)period_line=$0
+      if(row==3)made_line=$0
+      if(row==4)named_line=$0
+      manifest_row(row)
+      if(row>6){heads[$2]=$3; tips[$2]=$4}
+    }
+    close(list)
+    if(rc<0 || row!=lines[list] || size!=bytes[list] || shape()!="good")return 0
+    if(period_line!~/^period / || named_line!~/^previous .+/ || made_line!~/^boundary .*[.][0-9]*Z$/)return 0
+    period=substr(period_line,8); boundary=substr(made_line,10)
+    if(!single(dir "status.txt") || !status_ok())return 0
+    status=$0
+    file=dir "whole.txt"
+    if(file in bytes){
+      if(!single(file))return 0
+      whole=$0
+      if(whole==period " whole=match" || whole==period " whole=mismatch" || index(whole,period " whole=mismatch ")==1)
+        completed[dir]=period
+    }
+    # Only the exact earlier hour at its expected path can answer last-whole.
+    if(match(status,/ last-whole=[0-9][^ ]*/)){
+      past=substr(status,RSTART+12,RLENGTH-12)
+      key=substr(past,1,13); gsub(/[-T]/,"/",key)
+      if(completed["stamps/" key "/"]==past)match_past=past
+    }
+    for(key in older){
+      if(!(key in heads))g++
+      else if(length(heads[key])<length(older[key]) ||
+        (length(heads[key])==length(older[key]) && ("x" heads[key])<("x" older[key])))s++
+      else if(("x" heads[key])==("x" older[key]) && tips[key]!=oldtips[key])r++
+    }
+    clear(older); clear(oldtips)
+    for(key in heads){older[key]=heads[key]; oldtips[key]=tips[key]}
+    # STREAM ROW: ten fields, in the order of the Bash read into scanned through lost below.
+    print dir,period,boundary,substr(named_line,10),status,whole,match_past,digest[list],prior,g+0 " gone, " s+0 " shorter, " r+0 " rewritten"
+    prior=list
+    return 1
+  }
+  BEGIN {OFS=sprintf("%c",28)}
+  # Only tool output and fixed paths arrive here, never file contents.
+  {sub(/\r$/, "")}
+  $1=="folder" {
+    dir=$2; match_past=""
+    if(!inspect(dir))print dir
+    next
+  }
+  NF==3 && $1~/^[0-9]+$/ && $2~/^[0-9]+$/ {lines[$3]=$1; bytes[$3]=$2; next}
+  NF==2 && length($1)==64 && $1~/^[0-9a-f]+$/ {sub(/^[*]/,"",$2); digest[$2]=$1}
+  '
+}
+
+# The two openssl calls for a signed time cannot be combined: verification needs
+# the signing instant. On long histories keep four independent readers busy.
+# Only the parent writes the report, in the same order as a single reader.
+check_reply() {
+  local reply=$1 name=$2 loose=$3 list=${1%/*}/manifest.txt details row
+  details=$(openssl ts -reply -in "$reply" -text 2>/dev/null)
+  at=""
+  while IFS= read -r row; do
+    case "$row" in "Time stamp: "*) at="${at:+$at$'\n'}${row#Time stamp: }" ;; esac
+  done <<< "$details"
+  receipt_time "$at"
+  if number "$at_secs"; then
+    holds "$list" "$reply" "certs/$name.pem" "$at_secs" "$loose"
+  elif openssl ts -verify -data "$list" -in "$reply" -CAfile "certs/$name.pem" $loose >/dev/null 2>&1; then
+    held_by=unknown
+  else held_by=bad; fi
+}
+reader() {
+  local i reply name loose
+  for ((i=$1; i<queued; i+=4)); do
+    reply=${queue[i]}; name=${reply##*/}; name=${name%.tsr}
+    case "-$name-" in *-demo-*) loose="-partial_chain" ;; *) loose="" ;; esac
+    check_reply "$reply" "$name" "$loose"
+    # The time text is data, never shell syntax. NUL ends each field.
+    printf '%s\0' "$reply" "$held_by" "$at_secs" "$at" || return
+  done
+}
+# A temporary line on a terminal only. Erase it before writing the next report line.
+progress() {
+  if [ -t 2 ]; then printf '\r%-48s\r' "$1" >&2; fi
+}
+progress "Counting hours and receipts..."
+folders=(stamps/*/*/*/*/)
+total=${#folders[@]}
+queue=() queued=0 taken=0
+for reply in stamps/*/*/*/*/*.tsr; do
+  [[ "${reply%/*}/" =~ $regular ]] && [ -f "$reply" ] && [ ! -L "$reply" ] || continue
+  name=${reply##*/}; name=${name%.tsr}
+  [[ "$name" =~ ^$NAME$ ]] || continue
+  case "-$name-" in *-demo-*) ;; *)
+    place_of "$name"
+    [ "$at_place" -ge 0 ] && [ "${s_right[$at_place]}" = yes ] || continue
+    # Leave a receipt from before the named hour to the ordinary checks below.
+    day=${reply#stamps/}; day=${day%/*}; day=${day//\//-}
+    day="${day:0:10}T${day:11:2}:00:00Z"
+    [[ "$day" < "${s_day[$at_place]}" ]] && continue ;;
+  esac
+  queue[$queued]=$reply; queued=$((queued+1))
+done
+if [ "$queued" -ge 32 ]; then
+  exec 3< <(reader 0) 4< <(reader 1) 5< <(reader 2) 6< <(reader 3)
+fi
+take_reply() {
+  local fd source
+  if [ "$queued" -ge 32 ] && [ "$taken" -lt "$queued" ] && [ "${queue[$taken]}" = "$reply" ]; then
+    fd=$((3+taken%4)); taken=$((taken+1))
+    if IFS= read -r -d '' source <&"$fd" && [ "$source" = "$reply" ] &&
+       IFS= read -r -d '' held_by <&"$fd" && IFS= read -r -d '' at_secs <&"$fd" &&
+       IFS= read -r -d '' at <&"$fd"; then return; fi
+  fi
+  # A short read, an unusual path or a short history: perform the very same check here.
+  check_reply "$reply" "$name" "$loose"
+}
+
+before_hash=""
+exec 7< <(scan)
+for folder in "${folders[@]}"; do
   [ -d "$folder" ] || continue
   list="${folder}manifest.txt" hours=$((hours + 1)) line="" undated=0 good=0 bad=0 wrong=0 read=0 started="" made_at="" follows=0 proof="" because=""
-  period=$(sed -n '2s/^period //p' "$list" 2>/dev/null | tr -cd '[:print:]')
-  named=$(sed -n '4s/^previous //p' "$list" 2>/dev/null | tr -cd '[:print:]')
-  made=$(sed -n '3s/^boundary \(.*\)\.[0-9]*Z$/\1Z/p' "$list" 2>/dev/null)
-  if [[ "$period" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:00:00Z$ ]]; then started=$(secs "$period"); fi
-  if [[ "$made" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then made_at=$(secs "$made"); fi
+  progress "Checking hour $hours of $total..."
+  fast=no known="" fingerprint="" prior="" whole_line="" status_line=""
+  # STREAM ROW: the ten fields printed by inspect() in scan above, in the same order.
+  if [[ "$folder" =~ $regular ]] &&
+     IFS=$'\034' read -r scanned period boundary named status_line whole_line known fingerprint prior lost <&7 &&
+     [ "$scanned" = "$folder" ] && [ -n "$period" ] && [ -n "$lost" ]; then
+    fast=yes
+    made="${boundary%.*}Z"
+  else
+    known="" fingerprint="" prior=""
+    period=$(sed -n '2s/^period //p' "$list" 2>/dev/null | tr -cd '[:print:]')
+    named=$(sed -n '4s/^previous //p' "$list" 2>/dev/null | tr -cd '[:print:]')
+    made=$(sed -n '3s/^boundary \(.*\)\.[0-9]*Z$/\1Z/p' "$list" 2>/dev/null)
+  fi
+  if [[ "$period" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:00:00Z$ ]]; then iso_time "$period"; started=$epoch; fi
+  if [[ "$made" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then iso_time "$made"; made_at=$epoch; fi
   hour="$period"
   if ! number "$started"; then hour="$folder" started=""; fi
 
   # The list: can it be read, is it in its own place, and does it follow the one before it?
   if [ ! -f "$list" ]; then fault "NO LIST"
   else
-    if [ -z "$started" ] || [ "$(sed -n 1p "$list")" != "intevia-stamp 1" ]; then fault "ITS LIST CANNOT BE READ  "
-    elif [ "$folder" != "stamps/$(echo "${period%%:*}" | tr -- '-T' '//')/" ]; then fault "IN ANOTHER HOUR'S FOLDER  "; fi
+    place=${period%%:*}; place=${place//-/\/}; place=${place//T/\/}
+    if [ -z "$started" ] || { [ "$fast" != yes ] && [ "$(sed -n 1p "$list")" != "intevia-stamp 1" ]; }; then fault "ITS LIST CANNOT BE READ  "
+    elif [ "$folder" != "stamps/$place/" ]; then fault "IN ANOTHER HOUR'S FOLDER  "; fi
     if ! number "$made_at"; then fault "THE TIME IT WAS MADE CANNOT BE READ  "; made_at=""
     elif [ "${made%%:*}" != "${period%%:*}" ]; then fault "THE TIME IT WAS MADE IS NOT IN ITS HOUR  "; made_at=""; fi
     # Require the exact wire format even for a list with a receipt. In particular, no prose in a chain field.
-    shape=$(awk '
-      /[^ -~]/ || /  / || /^ / || / $/ {odd=1}
-      NR==3 && ($1!="boundary" || NF!=2 || length($2)!=27 || substr($2,20,1)!="."){odd=1}
-      NR==5 && ($1!="schema" || NF!=2 || length($2)!=64 || $2!~/^[0-9a-f]+$/){odd=1}
-      NR==6{if($1=="chains" && NF==2 && $2~/^(0|[1-9][0-9]*)$/)c=$2}
-      NR>6{
-        n++
-        if($1!="chain" || NF!=4 || $3!~/^[0-9]+$/)countbad=1
-        if($2 in seen)twice=1
-        seen[$2]=1
-        if(length($2)!=32 || $2!~/^[0-9a-f]+$/ || ("x" $2)<=("x" prev))odd=1
-        if($3=="0" ? $4!="none" : ($3!~/^[1-9][0-9]*$/ || length($3)>19 || length($4)!=71 || $4!~/^s015r1:[0-9a-f]+$/))odd=1
-        prev=$2
-      }
-      END{print (twice?"twice":(countbad||c==""||c!=n+0?"count":(odd?"format":"good")))}' "$list")
-    case "$shape" in
-      twice) fault "NAMES A CHAIN TWICE  " ;;
-      count) fault "NOT AS MANY CHAINS AS IT SAYS  " ;;
-      good) if [ "$(tail -c 1 "$list" | wc -l)" -ne 1 ]; then fault "LIST FORMAT: NO FINAL LINE END  "; fi ;;
-      *) fault "LIST FORMAT IS WRONG  " ;;
-    esac
+    if [ "$fast" != yes ]; then
+      shape=$(awk "$rules"' {manifest_row(NR)} END{print shape()}' "$list")
+      case "$shape" in
+        twice) fault "NAMES A CHAIN TWICE  " ;;
+        count) fault "NOT AS MANY CHAINS AS IT SAYS  " ;;
+        good) if [ "$(tail -c 1 "$list" | wc -l)" -ne 1 ]; then fault "LIST FORMAT: NO FINAL LINE END  "; fi ;;
+        *) fault "LIST FORMAT IS WRONG  " ;;
+      esac
+    fi
+    if [ -n "$before" ] && [ -z "$before_hash" ]; then before_hash=$(openssl dgst -sha256 -r "$before" | cut -c1-64); fi
     if [ -z "$before" ]; then
       if [ "$named" = opening ]; then line="${line}opening"; else fault "EARLIER LISTS MISSING"; fi
-    elif [ "$named" = "$before_period $(openssl dgst -sha256 -r "$before" | cut -c1-64)" ]; then
+    elif [ "$named" = "$before_period $before_hash" ]; then
       follows=1 gap=0
       if number "$started" && number "$before_at"; then gap=$(((started - before_at) / 3600 - 1)); fi
       if [ "$gap" -gt 0 ]; then missing=$((missing + gap)); line="${line}follows after $(one_of "$gap" "missing hour" "missing hours")"; else line="${line}follows"; fi
-      lost=$(awk 'NR==FNR{if($1=="chain"){n[$2]=$3;h[$2]=$4};next} $1=="chain"{if($2 in n){if(length($3)<length(n[$2])||(length($3)==length(n[$2])&&("x"$3)<("x"n[$2])))s++;else if(("x"$3)==("x"n[$2])&&$4!=h[$2])r++;delete n[$2]}} END{for(c in n)g++;print g+0" gone, "s+0" shorter, "r+0" rewritten"}' "$before" "$list")
+      if [ "$prior" != "$before" ]; then
+        lost=$(awk 'NR==FNR{if($1=="chain"){n[$2]=$3;h[$2]=$4};next} $1=="chain"{if($2 in n){if(length($3)<length(n[$2])||(length($3)==length(n[$2])&&("x"$3)<("x"n[$2])))s++;else if(("x"$3)==("x"n[$2])&&$4!=h[$2])r++;delete n[$2]}} END{for(c in n)g++;print g+0" gone, "s+0" shorter, "r+0" rewritten"}' "$before" "$list")
+      fi
       if [ "$lost" != "0 gone, 0 shorter, 0 rewritten" ]; then fault ", CHAINS: $lost"; fi
     else fault "DOES NOT FOLLOW THE LIST BEFORE"
     fi
@@ -208,7 +495,8 @@ for folder in stamps/*/*/*/*/; do
   held=0 demo=0
   for reply in "$folder"*.tsr "$folder"*.rejected; do
     [ -e "$reply" ] || continue
-    held=$((held + 1)) name=$(basename "${reply%.*}")
+    held=$((held + 1)) name=${reply%.*}; name=${name##*/}
+    case "$name" in *$'\n'*) name=$(basename "${reply%.*}") ;; esac
     if ! [[ "$name" =~ ^$NAME$ ]] || [ -L "$reply" ]; then line="$line  A FILE THAT HAS NO PLACE HERE"; continue; fi  # a fault already, above
     if [ "${reply##*.}" = rejected ]; then line="$line  $name=REJECTED"; continue; fi
     case "-$name-" in *-demo-*) loose="-partial_chain" demos=$((demos + 1)) ;; *) loose="" ;; esac  # a demo alone may rest on its signing certificate
@@ -218,12 +506,8 @@ for folder in stamps/*/*/*/*/; do
       if [ "${s_right[$at_place]}" != yes ]; then fault "  $name=NOT THE CERTIFICATE THAT INTEVIA NAMES"; continue; fi
       if number "$started" && [ "$started" -lt "${s_since[$at_place]}" ]; then line="$line  $name=NOT YET NAMED IN THIS HOUR"; continue; fi
     fi
-    at=$(openssl ts -reply -in "$reply" -text 2>/dev/null | sed -n 's/^Time stamp: //p')
-    at_secs=$(signed "$at")
-    if ! number "$at_secs"; then
-      if openssl ts -verify -data "$list" -in "$reply" -CAfile "certs/$name.pem" $loose >/dev/null 2>&1; then fault "  $name=ITS TIME CANNOT BE COMPARED"; else fault "  $name=FAILS ITS CHECK"; fi
-      continue; fi
-    holds "$list" "$reply" "certs/$name.pem" "$at_secs" "$loose"
+    take_reply
+    if [ "$held_by" = unknown ]; then fault "  $name=ITS TIME CANNOT BE COMPARED"; continue; fi
     if [ "$held_by" = bad ]; then fault "  $name=FAILS ITS CHECK"; continue; fi
     if [ -z "$made_at" ]; then fault "  $name=ITS TIME CANNOT BE COMPARED"; continue; fi
     if [ $((at_secs - made_at)) -gt "$LATE" ] || [ $((made_at - at_secs)) -gt "$EARLY" ]; then fault "  $name=SIGNED AT ANOTHER TIME ($at)"; continue; fi
@@ -233,50 +517,31 @@ for folder in stamps/*/*/*/*/; do
   if [ "$held" = 0 ]; then line="$line  NO RECEIPT"; fi
 
   # What INTEVIA's own run said of this hour. It is INTEVIA's word: it can add a fault here, and never take one away.
-  said=$(first "${folder}status.txt") result="" begun=0 absent="" spoke=0 silent=""
+  if [ "$fast" = yes ]; then said=$status_line; else said=$(first "${folder}status.txt"); fi
+  result="" begun=0 absent="" spoke=0 silent=""
   if [ -z "$said" ]; then fault "  NO STATUS LINE"
   else
-    boundary=$(sed -n '3s/^boundary //p' "$list" 2>/dev/null)
-    if ! one_line "${folder}status.txt" || ! awk -v period="$period" -v boundary="$boundary" '
-      {
-        if($1!=period || $2!="checked" || $3!=boundary)exit 1
-        i=4
-        while(i<=NF && $i!~/^previous=/){
-          split($i,a,"=")
-          if($i!~/^[a-z0-9-]+=(ok|missing|unnamed|invalid)$/ || a[1] in seen)exit 1
-          seen[a[1]]=a[2]
-          if(a[2]!="ok")partial=1
-          i++
-        }
-        if(i==4 || $i!~/^previous=(held|opening|mismatch)$/)exit 1
-        mismatch=($i=="previous=mismatch")
-        i++
-        if($i!~/^whole=(begun|not-read)$/)exit 1
-        i++
-        if($i!~/^last-whole=(never|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:00:00Z)$/)exit 1
-        i++
-        if($i~/^mismatched-hours=[1-9][0-9]*$/){i++; if($i!~/^last-mismatch=/)exit 1; i++}
-        while(i<=NF && $i~/^silent=/){
-          split(substr($i,8),a,":")
-          if(!(a[1] in seen) || seen[a[1]]=="ok")exit 1
-          i++
-        }
-        if($i!=("result=" (mismatch?"mismatch":(partial?"incomplete":"stamped"))))exit 1
-        while(++i<=NF)if(!mismatch || $i!~/^(gone|shorter|rewritten):[0-9a-f]+$/)exit 1
-      }' "${folder}status.txt"; then fault "  ITS STATUS IS INCONSISTENT"; fi
+    if [ "$fast" != yes ]; then
+      boundary=$(sed -n '3s/^boundary //p' "$list" 2>/dev/null)
+      if ! one_line "${folder}status.txt" || ! awk -v period="$period" -v boundary="$boundary" "$rules"' {if(!status_ok())exit 1}' "${folder}status.txt"; then fault "  ITS STATUS IS INCONSISTENT"; fi
+    fi
     set -f
     for word in $said; do
       case "$word" in
         *=missing | *=invalid | *=unnamed) absent="$absent $word" ;;
-        *=ok) spoke=1; if [ ! -e "$folder${word%=ok}.tsr" ]; then fault "  ${word%=ok}=RECEIPT GONE"; fi ;;
-        silent=*:*) silent="$silent, $(word=${word#silent=}; echo "${word%%:*} since ${word#*:}")" ;;  # stamp.py alone says after how many lists. The website reads the same word.
+        *=ok) [[ "${word%=ok}" =~ ^[a-z0-9-]+$ ]] || continue
+          spoke=1; if [ ! -e "$folder${word%=ok}.tsr" ]; then fault "  ${word%=ok}=RECEIPT GONE"; fi ;;
+        silent=*:*) detail=${word#silent=}; silent="$silent, ${detail%%:*} since ${detail#*:}" ;;  # stamp.py alone says after how many lists. The website reads the same word.
         result=*) result=${word#result=} ;;
         previous=mismatch) wrong=1 ;;
         whole=begun) begun=1 ;;
-        last-whole=[0-9]*) past=$(echo "${word#last-whole=}" | cut -c1-13 | tr -- '-T' '//')
+        last-whole=[0-9]*) past=${word#last-whole=}
+          # An inconsistent status has already been faulted. Only an hour in the declared form names a path.
+          [[ "$past" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:00:00Z$ ]] || continue
+          past=${past:0:13}; past=${past//-/\/}; past=${past//T/\/}
           if [ ! -e "stamps/$past/whole.txt" ]; then fault "  THE RESULT OF THE WHOLE READING AT ${word#last-whole=} IS GONE"
           elif [[ ! "${word#last-whole=}" < "$period" ]] ||
-               ! grep -Eq "^${word#last-whole=} whole=(match$|mismatch( |$))" "stamps/$past/whole.txt"; then
+               { [ "$known" != "${word#last-whole=}" ] && ! grep -Eq "^${word#last-whole=} whole=(match$|mismatch( |$))" "stamps/$past/whole.txt"; }; then
             fault "  NO COMPLETED WHOLE READING BEFORE THIS LIST AT ${word#last-whole=}"
           fi ;;
         last-mismatch=*) faults=$((faults + 1)); case "$wrongs " in *" ${word#last-mismatch=} "*) ;; *) fault "  A MISMATCH AT ${word#last-mismatch=} IS NO LONGER SHOWN THERE"; wrongs="$wrongs ${word#last-mismatch=}" ;; esac ;;
@@ -294,8 +559,12 @@ for folder in stamps/*/*/*/*/; do
     esac
   fi
   if [ -e "${folder}whole.txt" ]; then
-    said=$(first "${folder}whole.txt")
-    if ! one_line "${folder}whole.txt"; then fault "  THE RESULT OF ITS WHOLE READING CANNOT BE READ"
+    if [ "$fast" = yes ] && [ -n "$whole_line" ]; then said=$whole_line; whole_valid=yes
+    else
+      said=$(first "${folder}whole.txt")
+      if one_line "${folder}whole.txt"; then whole_valid=yes; else whole_valid=no; fi
+    fi
+    if [ "$whole_valid" = no ]; then fault "  THE RESULT OF ITS WHOLE READING CANNOT BE READ"
     elif [ "$begun" != 1 ]; then fault "  WHOLE READING WITHOUT A BEGINNING IN ITS STATUS"
     fi
     case "$said" in
@@ -322,10 +591,14 @@ for folder in stamps/*/*/*/*/; do
   # Fewer such hours are counted, and are no alarm.
   if number "$started" && [ "$started" -le "$clock" ] && [ $((clock - started)) -lt "$LIST_STOPPED" ]; then recent=1; if [ "$spoke" = 1 ] && [ $((good + undated + demo)) -gt 0 ]; then answered=1; fi; fi
   if [ "$bad" = 1 ]; then faults=$((faults + 1)); blame "$hour: ${because#; }"; fi
+  progress ""
   echo "$hour  $line"
   newest="$hour" newest_at="$started"; if [ "$hours" = 1 ]; then first_list="$list" first_hour="$hour"; fi
-  if [ -f "$list" ]; then before="$list" before_period="$period" before_at="$started"; fi
+  if [ -f "$list" ]; then before="$list" before_period="$period" before_at="$started" before_hash=$fingerprint; fi
 done
+if [ "$hours" = 0 ]; then progress ""; fi
+exec 7<&-
+if [ "$queued" -ge 32 ]; then exec 3<&- 4<&- 5<&- 6<&-; fi
 unproved ""
 
 echo
@@ -388,6 +661,7 @@ else
 fi
 if [ "$history" = yes ]; then
   tab=$'\t'
+  progress "Checking the history of this copy..."
   touched=$(keep log --first-parent -m --no-renames --diff-filter=DMT --name-only --format= HEAD -- stamps late certs) || unread=1
   # The files that lie here, against the bytes that the newest commit holds.
   held=$(set -o pipefail; keep ls-tree -r HEAD -- stamps late certs services.txt | sed "s/^[0-9]* [a-z]* \([0-9a-f]*\)$tab/\1 /") || unread=1
@@ -396,7 +670,7 @@ if [ "$history" = yes ]; then
   if hashes=$(set -o pipefail; echo "$lying" | sed '/^$/d' | keep hash-object --no-filters --stdin-paths); then
     here=$(set -o pipefail; comm -23 <(echo "$held" | sort) <(paste -d ' ' <(echo "$hashes") <(echo "$lying") | sort) | cut -d ' ' -f 2-) || unread=1
   else unread=1; fi
-  touched=$(printf '%s\n%s\n' "$touched" "$here" | sed '/^$/d' | sort -u)
+  touched=$(set -o pipefail; printf '%s\n%s\n' "$touched" "$here" | sed '/^$/d' | sort -u) || unread=1
   # An hour is published in one commit. Its whole.txt alone may follow, before a second later list is there.
   added=$(set -o pipefail; keep log --reverse --first-parent -m --no-renames --diff-filter=A --name-only --format=tformat:commit: HEAD -- stamps late | awk '
     $0=="commit:"{n++;next} $0==""{next}
@@ -404,6 +678,7 @@ if [ "$history" = yes ]; then
      if(!(dir in first)){first[dir]=n;if(dir~/^stamps/)place[dir]=++count}
      else if(first[dir]!=n&&!(file=="whole.txt"&&(dir in place)&&!(dir in whole)&&count-place[dir]<2))print
      if(file=="whole.txt")whole[dir]=1}') || unread=1
+  progress ""
   if [ -n "$touched" ]; then
     faults=$((faults + 1)); blame "$(one_of "$(echo "$touched" | wc -l | tr -d ' ')" "PUBLISHED FILE WAS" "PUBLISHED FILES WERE") DELETED OR CHANGED AFTERWARDS:$(listing "$touched")"; fi
   if [ -n "$added" ]; then
@@ -447,7 +722,20 @@ if [ "$history" = yes ]; then
   if [ "$unread" = 1 ]; then echo "THE HISTORY OF THIS COPY COULD NOT BE READ by the git on this computer, so nothing here shows whether a file was deleted, changed or added afterwards."
   elif [ -z "$touched$added" ]; then echo "No list, receipt, status or certificate was deleted, changed or added after its hour was published, in the history that this copy holds."; fi
   if [ "$other_form" = 1 ]; then echo "services.txt holds or once held a line that is not of the one form. Such a line names no service, and no receipt rests on it."; fi
-  altered() { [ -n "$(keep log --first-parent -m --no-renames --diff-filter=DMT --name-only --format= HEAD -- "$1")$(keep diff --name-only HEAD -- "$1")" ]; }
+  # The check's own files are compared as bytes too. A worktree diff can invoke a configured clean filter
+  # and refresh the index. Neither is needed to compare these two fixed paths with HEAD.
+  altered() {
+    local target=$1 record mode kind expected path actual
+    [ -n "$(keep log --first-parent -m --no-renames --diff-filter=DMT --name-only --format= HEAD -- "$target")" ] && return 0
+    record=$(keep ls-tree HEAD -- "$target") || return 1
+    [ -n "$record" ] || return 1  # no tracked file in HEAD
+    IFS=$' \t' read -r mode kind expected path <<< "$record"
+    [ "$kind" = blob ] && [ -f "$target" ] && [ ! -L "$target" ] || return 0
+    actual=$(keep hash-object --no-filters "$target") || return 1
+    [ "$actual" = "$expected" ] || return 0
+    if [ "$(keep config --bool core.filemode)" = false ]; then return 1; fi
+    if [ "$mode" = 100755 ]; then [ ! -x "$target" ]; else [ -x "$target" ]; fi
+  }
   if altered verify.sh; then echo "This check itself was changed since it was first published. The same file is in INTEVIA's code repository: compare the two."; fi
   if altered .gitattributes; then echo ".gitattributes was changed since it was first published. The same file is in INTEVIA's code repository: compare the two."; fi
 else
@@ -475,13 +763,7 @@ compare() {  # What no copy can show by itself, and what a trustee holds it agai
   else echo "  3. The newest commit, which this copy cannot give, for its history was not read. A full clone gives it. Without it, a status that a new history put right would not show."; fi
   echo "     Write them all down today, with the date, and keep them where INTEVIA cannot change them. If nobody kept any, nothing shows whether an earlier history was replaced."
 }
-ask="Ask INTEVIA Support, support@openintevia.org, and send these last lines. LAPSES.md says what INTEVIA knows of each hour that went wrong."
-if [ "$faults" -gt 0 ]; then
-  echo "What is wrong:$why"
-  if [ "$at_fault" -gt 20 ]; then echo "  and $((at_fault - 20)) more, in capitals above."; fi
-  echo "RESULT: SOMETHING IS WRONG. Until it is explained, do not rely on the hours named here. Keep this copy: it shows what stood here today."
-  echo "$ask"; exit 1
-fi
+if [ "$faults" -gt 0 ]; then stop_faults; fi
 if [ "$hours" = 0 ]; then echo "RESULT: NOT COMPLETE. There is no list here at all."; echo "$ask"; exit 1; fi
 if [ "$stopped" = 1 ]; then
   echo "RESULT: THE STAMP HAS STOPPED, or this copy is old. Nothing here shows what happened to the record since $newest. Nothing was found changed before that. First take a new copy of this repository and check again. If it still says this, the stamp has stopped, or later lists were taken out. The watch, when running, checks the last three hours of status reports for Support. You can also ask yourself:"

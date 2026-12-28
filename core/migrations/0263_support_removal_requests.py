@@ -1,3 +1,4 @@
+# Add removal request choices and allow an empty support tier.
 # Unit 22, Support, box S7 (direction 168): a removal request has no tier. Choices and one blank allowed. Forward only.
 
 from django.db import migrations, models

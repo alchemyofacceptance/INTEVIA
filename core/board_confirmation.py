@@ -2,7 +2,7 @@
 import json
 import logging
 from datetime import datetime
-from uuid import uuid5
+from uuid import UUID, uuid5
 
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, IntegrityError, transaction
@@ -200,7 +200,7 @@ def waiting(org):
 def may_ask(credential, org):
     from core import policy_add
     place = policy_add.standing(credential, org)
-    return bool(place and place["open"] and policy_add.board_place(credential, org))
+    return bool(place and place["open"] and policy_add.asking_place(credential, org))
 
 
 def status(org, binding, coordinator):
@@ -361,31 +361,38 @@ def confirms_nothing(thread):
 def open_vote(credential, org, board):
     """Open main's own Topic in the Board's discussion, listing every waiting document, with an ordinary vote.
 
-    ``board`` is the Board's Circle and the category a Topic may start in. Returns the Topic, or None where
-    nothing waits. Main decides who may start the Topic and put it to the vote.
+    ``board`` is the Board's Circle and the category a Topic may start in. Returns the Topic, the one that is there
+    where every document is before the Board already, or None where nothing waits and nothing was asked. Main decides
+    who may start the Topic and put it to the vote.
+
+    What waits, the number of the asking, the question and its list are one transaction with the organisation's turn,
+    so two presses at once cannot put the same documents to the Board twice (direction 347).
     """
-    rows = waiting(org)
-    number = len(askings(org)) + 1
-    if not rows:
-        return None
-    thread = _thread(org, number)
-    name = member_navigation.member_organisation_name(credential=credential, organism_uuid=org)["full_name"]
-    markdown = "\n".join([
-        "These documents were agreed before this organisation used INTEVIA, and were entered here as shown.",
-        "", *_listed(rows, name, org), "",
-        "A vote in favour confirms that each was entered correctly. It changes no law: they are in force already.",
-        "", "It confirms the documents listed here, in the versions linked below, and no other.",
-    ])
     from core import models
     from src.intevia.services.clock import database_now
     with transaction.atomic():
+        discussion._actor(credential)  # Actor before organisation, as in the law and Topic commands.
+        owner = models.LivingOrganism.objects.select_for_update().get(organism_id=org)
+        rows, asked = waiting(org), askings(org)
+        if not rows:
+            there = next((one for one in reversed(asked) if not one["altered"] and (
+                one["result"] is None or one["result"]["carried"])), None)
+            return there and UUID(str(there["thread"]))
+        thread = _thread(org, len(asked) + 1)
+        name = member_navigation.member_organisation_name(credential=credential, organism_uuid=org)["full_name"]
+        markdown = "\n".join([
+            "These documents were agreed before this organisation used INTEVIA, and were entered here as shown.",
+            "", *_listed(rows, name, org), "",
+            "A vote in favour confirms that each was entered correctly. It changes no law: they are in force already.",
+            "", "It confirms the documents listed here, in the versions linked below, and no other.",
+        ])
         scope = dict(credential=credential, organism_uuid=org, circle_uuid=board[0], thread_uuid=thread)
         topic = discussion_posts.start_topic(
             **scope, category_uuid=board[1], post_uuid=uuid5(thread, "post"), request_uuid=uuid5(thread, "topic"),
             title=HEADING, markdown=markdown, topic_type="SUGGESTION")
         cq.put_forward(**scope, version_uuid=topic["version"], request_uuid=uuid5(thread, "vote"))
         # What went into this asking, by exact version: the vote confirms these and no other.
-        at, owner = database_now(), models.LivingOrganism.objects.get(organism_id=org)
+        at = database_now()
         models.BoardConfirmationItem.objects.bulk_create([
             models.BoardConfirmationItem(thread_uuid=thread, living_organism=owner, resource_id=row["id"],
                                          version_id=_versions(row)[-1]["version"], at=at) for row in rows])
@@ -398,10 +405,10 @@ def ask(request, org):
     """One press by the Organisation Coordinator."""
     from core import policy_add
     place = policy_add.standing(request.user, org)
-    board = policy_add.board_place(request.user, org) if place and place["open"] else None
+    board = policy_add.asking_place(request.user, org) if place and place["open"] else None
     try:
         thread = open_vote(request.user, org, board) if board else None
-    except (IntegrityError, DatabaseError, discussion.DiscussionRefused, library_policy.PolicyRefused,
+    except (IntegrityError, DatabaseError, discussion.DiscussionRefused, discussion.DiscussionUnavailable, library_policy.PolicyRefused,
             member_navigation.NavigationUnavailable) as refused:
         log.warning("Board not asked to confirm. %s", type(refused).__name__)
         thread = None

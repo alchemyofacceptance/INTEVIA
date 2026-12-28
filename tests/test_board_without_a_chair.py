@@ -129,7 +129,17 @@ class BoardWithoutAChairTests(TransactionTestCase):
         self.assertIn(said, topic)
         self.assertIn(f'href="{way}"', topic)
         self.assertNotIn("the Board Chair can mark", topic)
-        self.assertIn("Only the author can mark this Suggestion as prepared. The Board has no Chair.", self.refused(third, journey))
+        refused = self.refused(third, journey)
+        self.assertIn("Only the author can mark this Suggestion as prepared. The Board has no Chair.", refused)
+        self.assertIn(f'href="{way}"', refused, "C1-2319: the refusal carries the way on.")
+        offices = self.words(self.page(third, "board_offices"))
+        self.assertIn("Nobody can act for the Board now", offices)
+        self.assertIn(f'href="{way}">Nominate for Chair', offices)
+        here = reverse("board_offices", args=[self.lo.organism_id])
+        with patch("core.election_pages._way_to_a_chair", return_value={"url": here, "label": "Your Board's offices"}):
+            alone = self.words(self.page(third, "board_offices"))
+        self.assertIn("Nobody can act for the Board now", alone)
+        self.assertNotIn(f'href="{here}">Your Board\'s offices', alone, "C1-2319: the page does not link to itself.")
         nominate = self.words(signed_in(stands).get(way))
         self.assertIn("You can put your own name forward.", nominate)
         self.assertIn(said, nominate)
@@ -204,6 +214,8 @@ class ChairWhoCannotActTests(TransactionTestCase):
         said["refusal"] = self.refused(reader, self.journey)
         for name, words in said.items():
             self.assertIn(sentence, words, name)
+            # A trustee may ask the Board to end any seat, with a Chair or without (ruling AAZ2). That is no way on from here.
+            words = words.replace("Ask the Board to end this seat", "")
             for wrong in ("does the Chair's part", "or the Board Chair", "stands in as", "The Board has no Chair", "Ask "):
                 self.assertNotIn(wrong, words, name)
 

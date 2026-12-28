@@ -20,7 +20,7 @@ class StandingTests(SimpleTestCase):
     def test_each_nomination_says_where_it_stands(self):
         """TAR-1: direction 120 box 2. The card tells a trustee who has accepted and who has yet to answer."""
         row = {"withdrawn": False, "stood": False, "accepted": False}
-        self.assertEqual([election_nominate.standing(row | change) for change in (
+        self.assertEqual([election_nominate.standing(row | change, "Chair") for change in (
             {}, {"accepted": True}, {"stood": True}, {"withdrawn": True})],
             ["Asked, and has not answered yet", "Accepted", "Put their own name forward", "Withdrawn"])
 
@@ -282,7 +282,7 @@ class NominationFormTests(TransactionTestCase):
         self.assertEqual(self.slate(), (None, []))
 
     def test_a_persons_own_first_name_opens_the_election_or_nothing(self):
-        """46. The office's own proposal goes first and alone. Where the election refuses after it, none is open, and the next press uses that proposal."""
+        """46 and 358. A refused first press leaves neither election nor proposal. A retry creates one of each."""
         self.start()
         person = self.trustees[0]
         sent = self.form(self.clients[0].get(self.url), person)
@@ -290,7 +290,7 @@ class NominationFormTests(TransactionTestCase):
         before = made.count()
         with patch.object(election_pages.elections, "nominate", side_effect=cq.CQRefused("ELECT_CANDIDATE")):
             self.assertEqual(self.clients[0].post(self.url, sent).status_code, 409)
-        self.assertEqual((self.slate(), made.count()), ((None, []), before + 1))
+        self.assertEqual((self.slate(), made.count()), ((None, []), before))
         self.assertEqual(self.clients[0].post(self.url, sent).status_code, 303)
         self.assertEqual((self.slate()[1], made.count()), ([person.identity_id], before + 1))
 

@@ -155,7 +155,7 @@ def law_proposed(request, org, reference):
         rows = []
     if not rows:
         return _unavailable(request)
-    from core import board_confirmation
+    from core import policy_add
     row = rows[0]
     words = row["content"].split("\n", 1)[1].strip() if "\n" in row["content"] else ""
     return render(request, "core/law_proposed.html", {
@@ -165,13 +165,13 @@ def law_proposed(request, org, reference):
         "vote_url": reverse("discussion_topic", args=(org, row["vote"]["circle"], row["vote"]["thread"])) + "#vote"
         if row["vote"] else None,
         # The button stands only where its press can work (direction 213): the Board is open and this person may ask.
-        "can_again": first_laws.can_put_again(row) and board_confirmation.may_ask(request.user, org)})
+        "can_again": first_laws.can_put_again(row) and policy_add.may_put_again(request.user, org)})
 
 
 def _add_policy(credential, org):
     from core import policy_add
     place = policy_add.standing(credential, org)
-    if place is None or (place["open"] and policy_add.board_place(credential, org) is None):
+    if place is None or (place["open"] and policy_add.asking_place(credential, org) is None):
         return None
     if place["open"]:
         return {"why": policy_add.OPEN, "label": "Write a Policy"}

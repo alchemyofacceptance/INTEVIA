@@ -37,7 +37,7 @@ class RoomToFinishTests(SimpleTestCase):
         return str(refused.exception)
 
     def test_a_migration_window_too_short_is_refused_before_anything_closes_with_the_seconds_needed(self):
-        """TAR-1: Astra's case. A window giving a migration 80 seconds was admitted. It is now refused at admission, in plain words with the seconds needed; a window that holds every limit is admitted."""
+        """TAR-1, direction 136, box 3: the reported fault was admitting a migration window too short for the work. Admission refuses the 80-second allowance with the reason and required time, and accepts the tested adequate window."""
         t = base.stamp(16, 14, 10)
         self.assertEqual(self.refused(window(t, "migration", forward=80), t), refusal(
             "a migration", 80, "to send the login, check it, migrate and see the end", 1500))
@@ -75,7 +75,7 @@ class RoomToFinishTests(SimpleTestCase):
         self.assertLess(fly_migrate.DELIVER_SECONDS, 40)
 
     def test_a_login_that_dribbles_in_is_refused_once_the_whole_wait_has_passed(self):
-        """TAR-1: Astra's case. Each wait on the socket was short, so a login arriving a byte at a time could outlast the limit. The whole wait now has one limit."""
+        """TAR-1, direction 136, box 3: the reported fault was a login arrival lasting beyond the total wait. In the simulated slow arrival the total deadline is enforced, and no acknowledgement is sent."""
         clock = [1000.0]
         waits = []
 

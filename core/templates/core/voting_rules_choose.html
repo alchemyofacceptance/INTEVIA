@@ -2,7 +2,7 @@
 {% for entry in voting.unsure %}
 <fieldset>
   <legend>{% if entry.choices %}Whose rule is clause {{ entry.clause }}?{% else %}Is clause {{ entry.clause }} your members' rule?{% endif %}</legend>
-  <p class="help">{{ entry.label }}: "{{ entry.said }}". INTEVIA could not tell from the clause.</p>
+  <p class="help">{{ entry.label }}: "{{ entry.said }}"{% if entry.said|last != "." %}.{% endif %} {% if entry.opposite_heading == "BOARD" %}The heading of this clause speaks of the Board. This sentence speaks of the members.{% elif entry.opposite_heading == "MEMBERS" %}The heading of this clause speaks of the members. This sentence speaks of the Board.{% else %}INTEVIA could not tell from the clause.{% endif %}</p>
   {% if entry.answer and not entry.choices %}<p>It is recorded as your members' rule.</p>
   <p class="help">INTEVIA asks you to check it again before voting is switched on.</p>{% endif %}
   {% if not entry.answer %}<p class="help">You can leave this open. INTEVIA then does not use this rule, and asks again before voting is switched on.</p>{% endif %}
@@ -17,7 +17,7 @@
 {% for entry in voting.ask_rounding %}
 <fieldset>
   <legend>How is the share in clause {{ entry.clause }} rounded?</legend>
-  <p class="help">"{{ entry.said }}". Read your constitution and say what it means. INTEVIA does not choose for you, and does not count by this clause until you say.</p>
+  <p class="help">"{{ entry.said }}"{% if entry.said|last != "." %}.{% endif %} Read your constitution and say what it means. INTEVIA does not choose for you, and does not count by this clause until you say.</p>
   {% if entry.no_nearest %}<p class="help">{{ entry.no_nearest }}</p>{% endif %}
   {% if entry.mark %}<input type="hidden" name="seen-{{ entry.fact }}" value="{{ entry.mark }}">{% endif %}
   <div class="field">

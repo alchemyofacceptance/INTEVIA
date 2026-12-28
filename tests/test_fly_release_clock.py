@@ -32,7 +32,7 @@ class OneClockTests(SimpleTestCase):
                                r.fly_latest(T) + .44 + record["slot"]["dispatch_ms"]/1000 + r.RUNNER_LAG_SECONDS, places=5)
 
     def test_a_later_reply_dated_a_second_earlier_is_read_and_one_too_old_is_not(self):
-        """TAR-1: Astra's case. After a reply dated second 18, a reply dated 17 arriving later is taken; one dated before the first could have been made is refused."""
+        """TAR-1, direction 136, box 2: the reported clock fault concerned replies dated out of order. In the simulated sequence, a reply dated second 17 after one dated 18 is accepted; a reply outside the allowed age is refused."""
         with patch.object(r.time, "time", return_value=T+19.2) as wall, patch.object(r.time, "monotonic", return_value=100) as tick:
             timer = r.Timing({})
             timer.dated(datetime.fromtimestamp(T+18, timezone.utc), 99.9)
@@ -51,7 +51,7 @@ class BackupAskedForTests(SimpleTestCase):
         return base.RunnerEvidenceTests.backup_path(self, events, **more)
 
     def test_a_full_that_began_before_the_site_was_certainly_shut_is_not_taken_and_fly_is_asked_once(self):
-        """TAR-1: Astra's case. A lone new full that began before the latest moment the last list could have been made is refused; one that began after it is taken; the request goes once each time."""
+        """TAR-1, direction 136, box 2: the reported fault was accepting a backup begun too early. The simulated early backup is refused and the eligible one is accepted, with one backup request in each case."""
         record, calls = self.path(["base"]*4+["early"])
         self.assertIn("outside the request", record["errors"][0])
         self.assertEqual(calls.count("POST"), 1)

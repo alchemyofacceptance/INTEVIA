@@ -28,6 +28,19 @@ TAKING_TABLES = (
 class DeliveryResetTests(TransactionTestCase):
     refused = releases.ReleaseTests.refused
 
+    def test_the_route_and_every_joined_head_follow_the_graph(self):
+        """The route and the ledger agree with Django at each forward step, even when numbers decrease."""
+        from django.db.migrations.loader import MigrationLoader
+        from verification.route import Route
+
+        graph = MigrationLoader(None).graph
+        leaf, = graph.leaf_nodes("core")
+        self.assertEqual(Route.core_head(), leaf[1])
+        names = [name for app, name in graph.forwards_plan(leaf) if app == "core"]
+        for name in state.JOINED:
+            applied = names[:names.index(name) + 1]
+            self.assertEqual(state.core_head(sorted(applied)), name)
+
     def test_guardian_inventory(self):
         """U8-DB-07. Reset and isolation require each new enabled guardian from 0163 onward."""
         events = {model._meta.db_table for model in TAKING_TABLES}
@@ -80,7 +93,17 @@ class DeliveryResetTests(TransactionTestCase):
             return [e for e in errors if e.startswith(("REQ-G1 ", "REQ-T2 "))]
 
         actual = reference["triggers"]
-        live_head = max(name for app, name in reference["migrations"] if app == "core")
+        live_head = state.core_head(name for app, name in reference["migrations"] if app == "core")
+        # A missing predecessor cannot be hidden by a later file with a smaller number and the same trigger count.
+        def head_errors(snapshot, expected):
+            with patch.dict(os.environ, {state.EXPECTED_HEAD_ENV: expected}):
+                return [e for e in state.check_requirements(snapshot, required) if e.startswith("REQ-D4 ")]
+
+        self.assertEqual(head_errors(reference, live_head), [])
+        if live_head == state.JOINED[-1]:
+            self.assertTrue(head_errors(reference, state.JOINED[1]))
+            incomplete = [row for row in reference["migrations"] if tuple(row) != ("core", state.JOINED[1])]
+            self.assertTrue(head_errors(dict(reference, migrations=incomplete), live_head))
         older = [row for row in actual if row[0] not in tables]
         delivery = "0165_course_delivery_mode"
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[delivery], state.REQUIRED_TRIGGER_COUNT[archive],
@@ -338,6 +361,50 @@ class DeliveryResetTests(TransactionTestCase):
         for later, before in ((what_closed, a_flag_about_a_law), (private_page, count_of_removals)):
             self.assertEqual(state.REQUIRED_TRIGGER_COUNT[later], state.REQUIRED_TRIGGER_COUNT[before])
             self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[later], state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[before])
+        one_nomination = "0320_nomination_and_answer_history"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[one_nomination], state.REQUIRED_TRIGGER_COUNT[private_page] + 2)
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_nomination],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[private_page])
+        cannot_be_right = "0280_a_number_that_cannot_be_right"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[cannot_be_right], state.REQUIRED_TRIGGER_COUNT[one_nomination])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[cannot_be_right],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[one_nomination])
+        every_page = "0281_every_page_of_a_clause"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[every_page], state.REQUIRED_TRIGGER_COUNT[cannot_be_right])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[every_page],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[cannot_be_right])
+        by_founder = "0282_what_the_founder_did_to_a_clause"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[by_founder], state.REQUIRED_TRIGGER_COUNT[every_page])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[by_founder],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[every_page])
+        why_asked = "0283_why_a_number_is_not_offered"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[why_asked], state.REQUIRED_TRIGGER_COUNT[by_founder])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[why_asked],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[by_founder])
+        read_again = "0284_a_clause_can_be_read_again"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[read_again], state.REQUIRED_TRIGGER_COUNT[why_asked])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[read_again],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[why_asked])
+        meaning = "0300_what_a_casting_vote_means"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[meaning], state.REQUIRED_TRIGGER_COUNT[read_again])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[meaning],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[read_again])
+        given_to = "0285_an_answer_and_the_words_it_was_given_to"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[given_to], state.REQUIRED_TRIGGER_COUNT[meaning])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[given_to],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[meaning])
+        on_board = "0302_are_you_yourself_on_that_board"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[on_board], state.REQUIRED_TRIGGER_COUNT[given_to])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[on_board],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[given_to])
+        coordinator_opens = "0303_the_organisation_coordinator_opens_the_board"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[coordinator_opens], state.REQUIRED_TRIGGER_COUNT[on_board])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[coordinator_opens],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[on_board])
+        coordinator_asks = "0304_the_organisation_coordinator_asks_the_board"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[coordinator_asks], state.REQUIRED_TRIGGER_COUNT[coordinator_opens])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[coordinator_asks],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[coordinator_opens])
         if live_head in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
                          post_keys, document_keys, link_replacements, root_road, no_successor,
                          election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
@@ -348,7 +415,10 @@ class DeliveryResetTests(TransactionTestCase):
                          support, spells, about, removal,
                          title_keys, removal_steps, kept_names, emptied, name_off_danger,
                          let_support_look,
-                         removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page):
+                         removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page,
+                         one_nomination, cannot_be_right,
+                         every_page, by_founder, why_asked, read_again, meaning, given_to, on_board,
+                         coordinator_opens, coordinator_asks):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -373,11 +443,19 @@ class DeliveryResetTests(TransactionTestCase):
                          support, spells, about, removal,
                          title_keys, removal_steps, kept_names, emptied, name_off_danger,
                          let_support_look,
-                         removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page):
+                         removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page,
+                         one_nomination, cannot_be_right,
+                         every_page, by_founder, why_asked, read_again, meaning, given_to, on_board,
+                         coordinator_opens, coordinator_asks):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})
-            if live_head in (count_of_removals, private_page):
+            if live_head in (one_nomination, cannot_be_right, every_page, by_founder, why_asked, read_again,
+                             meaning, given_to, on_board, coordinator_opens, coordinator_asks):
+                additions.update({("core_cqact", "elect_proposal_once"),
+                                  ("core_votingrulechoice", "keep_clause_answer")})
+            if live_head in (count_of_removals, private_page, one_nomination, cannot_be_right, every_page, by_founder, why_asked, read_again,
+                             meaning, given_to, on_board, coordinator_opens, coordinator_asks):
                 additions.update({("core_removalcount", "removal_count_holds"),
                                   ("core_removalcount", "removal_count_no_truncate"),
                                   ("core_removalcount", "removal_count_stays")})

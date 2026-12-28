@@ -1,3 +1,4 @@
+# Create support work spells and their open-spell constraint.
 # Unit 22, Support, box S2 (direction 163): one plain table for spells of work. No function, no trigger. Forward only.
 
 import django.db.models.deletion

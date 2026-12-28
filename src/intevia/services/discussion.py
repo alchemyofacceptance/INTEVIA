@@ -31,6 +31,7 @@ MESSAGES = {
     "CQ_VOTE_LOCKED": "This wording is locked because voting has opened. Start a new Suggestion to change it.",
     "REVIEW_VOTE_WORDS": "INTEVIA wrote these words from the Board's review of its constitution, and the Board votes on exactly these words. They cannot be edited. To ask the Board something different, reopen an article in the review and send it again.",
     "LAW_VOTE_WORDS": "This vote puts the attached Bylaw or Policy in force, whatever its words say. So its words cannot be edited. To ask the Board something different, start a new Suggestion.",
+    "VOTE_WORDS": "This vote is decided by its own record, whatever its words say. So its words cannot be edited.",
     "BOARD_SEAT_WORDS": "INTEVIA wrote these words from the seat, the person and the dates, so that the vote changes exactly that seat. They cannot be edited. To ask the Board something different, start a new vote from the Board's page.",
     "CQ_LOCKED": "This wording is locked because clarity was reached on it. Start a new Suggestion to change it.",
     "DISC_POST_INPUT": "Supply a title of 1 to 90 characters, a topic, question or suggestion type, and Markdown text.",

@@ -706,6 +706,8 @@ svg.pop-out-icon {
  font-weight:var(--weight); width:100%; min-width:0; min-height:44px;
 }
 .field-stack > fieldset { margin:0; padding:0; border:0; min-inline-size:0 }
+/* A box to type in stands under "No" once it is chosen. A browser that does not know :has() shows it always. */
+.field-stack fieldset:has(input[value="no"]:not(:checked)) > .field.if-no { display:none }
 .field-stack > fieldset > .field-stack { margin:0; padding-block-start:8px }
 .field-stack .contributors-heading + ul { padding-inline-start:0; list-style:none }
 .field-stack .policy-declaration label {
@@ -955,6 +957,12 @@ main:has(> .founding-title) label:has(> input:disabled) { color:var(--color-mute
 /* Inherited laws sit in one card that opens to their list (HG captures UF and UG, 23 Dec 2026).
    The list inside takes the card's own frame, so the reader sees one box, not a box in a box. */
 .card.inherited-laws { padding:0 }
+/* The same card, where its name is a group's heading and no link: the words in the page's colour, as every other group has
+   them (his answer of 25 Dec 2026, addendum 1 to direction 222). */
+.inherited-laws.forum-group { margin-block:0 }
+.inherited-laws.forum-group + .inherited-laws.forum-group { border-block-start:var(--stroke) solid var(--color-line); margin-block-start:var(--space-md); padding-block-start:0 }
+.inherited-laws.forum-group[open] { display:block }
+.inherited-laws.forum-group > summary { color:inherit }
 .inherited-laws > summary { padding:var(--space-md); color:var(--color-primary); font-weight:var(--weight) }
 .inherited-laws > p { margin:0; padding:0 var(--space-md) var(--space-md) }
 .inherited-laws > .circle-list { border:0; border-block-start:var(--stroke) solid var(--color-line);
@@ -996,3 +1004,18 @@ main:has(> .founding-title) label:has(> input:disabled) { color:var(--color-mute
 .measures>.card.measure.figure{grid-template-columns:minmax(0,1fr);align-items:start}
 /* A tag that warns: amber, the colour of a warning on every page. */
 .tag.warning{background:var(--color-warning-bg);color:var(--color-warning)}
+/* The agreement tag holds an office's own name, which may be long: it wraps inside its card. */
+.result-tests.with-status>li>.answer.answered{white-space:normal}
+/* A question whose answers are each said beside it. What the chosen answer means is shown as it is chosen, before the
+   press, and with no script. A browser that cannot do this shows all of them, each under its own answer's name
+   (direction 313). */
+@supports selector(:has(:checked)) {
+  .told-by-answer .told-label{display:none}
+  .told-by-answer:not(:has(input[value="yes"]:checked))>.notice[data-answer="yes"],
+  .told-by-answer:not(:has(input[value="no"]:checked))>.notice[data-answer="no"],
+  .told-by-answer:not(:has(input[value="not_yet"]:checked))>.notice[data-answer="not_yet"],
+  .told-by-answer:has(input:checked):not(:has(input[value="yes"]:checked))>.help[data-answer="yes"],
+  .told-by-answer:has(input:checked):not(:has(input[value="no"]:checked))>.help[data-answer="no"],
+  .told-by-answer:has(input:checked):not(:has(input[value="not_yet"]:checked))>.help[data-answer="not_yet"],
+  .told-by-answer:has(input:checked)>.help[data-answer]>strong{display:none}
+}

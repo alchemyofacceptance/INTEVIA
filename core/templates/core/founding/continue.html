@@ -63,6 +63,7 @@
     </form>
   </div>
   {% endif %}
+  {% if copy_kept %}<div class="card field-stack">{% include 'core/components/notice.html' with message=copy_kept only %}</div>{% endif %}
 {% else %}
   <h1 class="record-heading page-title founding-title">Birth an organisation</h1>
   {% if error %}{% include 'core/components/notice.html' with kind='refusal' message=error only %}{% endif %}

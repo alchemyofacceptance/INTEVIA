@@ -50,7 +50,7 @@ class BornAndTheCardTests(TransactionTestCase):
 
     def with_a_board(self):
         births.BirthTests.germinated(self, constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04",
-                                     board="yes", smallest="3", seats="5")
+                                     board="yes", on_board="yes", smallest="3", seats="5")
 
     def test_a_document_adopted_and_not_read_back_is_could_not_confirm(self):
         """The adoption answered yes and the read shows nothing: the founder is never told "not recorded yet"."""

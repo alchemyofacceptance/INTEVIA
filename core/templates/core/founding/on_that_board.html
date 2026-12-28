@@ -1,0 +1,30 @@
+{# "Are you yourself on that Board?" (direction 313). Each answer's meaning is shown as it is chosen: core/styles/theme.css, told-by-answer. #}
+<div class="field-stack told-by-answer">
+  <fieldset>
+    <legend>Are you yourself on that Board?</legend>
+    <p class="help">A member of the Board may be called a trustee, a director, a governor or a committee member.</p>
+    <div class="field">
+      <label><input type="radio" name="on_board" value="yes" aria-describedby="on-board-yes"{% if answer == "yes" %} checked{% endif %}><span>Yes, I am on the Board</span></label>
+      <label><input type="radio" name="on_board" value="no" aria-describedby="on-board-no"{% if answer == "no" %} checked{% endif %}><span>No, I am setting this up for the Board</span></label>
+      <label><input type="radio" name="on_board" value="not_yet" aria-describedby="on-board-not-yet"{% if answer == "not_yet" %} checked{% endif %}><span>Not yet: I am to be appointed</span></label>
+    </div>
+  </fieldset>
+  <p class="help" id="on-board-yes" data-answer="yes"><strong>Yes:</strong> INTEVIA records you as a trustee, in the Board's first seat. You offer the other seats.</p>
+  <p class="help" id="on-board-no" data-answer="no"><strong>No:</strong> You hold no seat, and no vote on the Board. You offer the seats to the Board's own members, and each accepts.</p>
+  <p class="help" id="on-board-not-yet" data-answer="not_yet"><strong>Not yet:</strong> You hold no seat now. One can be offered to you later, as to anybody else.</p>
+  <aside class="notice warning" role="status" data-answer="yes">
+    <p class="told-label">If you answer Yes:</p>
+    <p><strong>INTEVIA will record that you are a trustee of {{ name }}.</strong></p>
+    <p>That is a statement about your duties, on a record that cannot be changed afterwards. If you are setting this up for the Board, choose “No”.</p>
+  </aside>
+  <aside class="notice info" role="status" data-answer="no">
+    <p class="told-label">If you answer No:</p>
+    <p><strong>You hold no seat on the Board.</strong> You stay its Organisation Coordinator.</p>
+    <p>After Birth you offer the {{ seats }} seats to the Board's members. The Board can vote once {{ can_vote_at }} have taken their seats.</p>
+  </aside>
+  <aside class="notice info" role="status" data-answer="not_yet">
+    <p class="told-label">If you answer Not yet:</p>
+    <p><strong>You hold no seat on the Board for now.</strong> You stay its Organisation Coordinator.</p>
+    <p>When you are appointed, the seat is offered to you and you accept it, as every trustee does.</p>
+  </aside>
+</div>

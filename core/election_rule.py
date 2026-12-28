@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 
 from django import forms as django_forms
 from django.contrib.auth.decorators import login_required
-from django.db import DatabaseError, IntegrityError
+from django.db import DatabaseError, IntegrityError, transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
@@ -421,8 +421,8 @@ def rule(request, org):
     try:
         directory = member_navigation.member_navigation(credential=request.user, organism_uuid=org)
         board = next((c for c in directory["circles"] if c["kind"] == "GOVERNANCE"), None)
-        if board is None or not any(row["can_start_topic"] for row in forms._board_listing(
-                request.user, org, board["circle_uuid"], governance_only=True)["categories"]):
+        from core import policy_add
+        if board is None or policy_add.asking_place(request.user, org) is None:
             raise discussion.DiscussionUnavailable()
         known = [office_facts(row) for row in offices(org)]
     except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
@@ -460,7 +460,6 @@ def rule(request, org):
         context.update(beside=beside_it, differs=differs,
                        follows_lines=[] if form.cleaned_data.get("different") else context["voting_lines"] or [])
         context["shown"] = shown_mark(context)
-        from core import policy_add
         place = policy_add.standing(request.user, org)
         can_send = bool(place and place["open"])
         context.update(can_send=can_send, no_vote="" if can_send else COORDINATOR_ONLY)
@@ -470,14 +469,30 @@ def rule(request, org):
         if request.POST.get("do") == "vote" and can_send:
             try:
                 key = UUID(request.POST.get("key", ""))
-                thread = first_laws.send(
-                    credential=request.user, organism_uuid=org, circle_uuid=board["circle_uuid"],
-                    category_uuid=policy_add.board_place(request.user, org)[1], key=key, law_class="BYLAW",
-                    content=context["recorded"], heading=("Adopt: " + wording["title"])[:90],
-                    markdown=topic_words(context["lines"], differs))
+                from core import board_offices
+                with transaction.atomic():
+                    discussion._actor(request.user)
+                    discussion._lock_registered_organism("default", org)
+                    # Both rule pages share the same turn. A group may have put this office before the Board
+                    # while this individual check was open, or another individual check may have done so.
+                    pending = next((law for law in first_laws.proposed(org) if law["at_vote"]
+                                    and board_offices._names_office(law["content"], office["code"])), None)
+                    if pending:
+                        if (pending["reference"] != first_laws.reference("BYLAW", key)
+                                or pending["content"] != context["recorded"]):
+                            context["problem"] = CHANGED_SINCE
+                            context["can_send"] = False
+                            return render(request, "core/election_rule.html", context, status=409)
+                        thread = pending["vote"]["thread"]
+                    else:
+                        thread = first_laws.send(
+                            credential=request.user, organism_uuid=org, circle_uuid=board["circle_uuid"],
+                            category_uuid=policy_add.asking_place(request.user, org)[1], key=key, law_class="BYLAW",
+                            content=context["recorded"], heading=("Adopt: " + wording["title"])[:90],
+                            markdown=topic_words(context["lines"], differs))
             except (ValueError, TypeError, IntegrityError, DatabaseError, library_policy.PolicyRefused,
-                    discussion.DiscussionRefused) as refused:
-                log.warning("Election rule not sent. %s", refused)
+                    discussion.DiscussionRefused, discussion.DiscussionUnavailable) as refused:
+                log.warning("Election rule not sent. %s", type(refused).__name__)
                 context["problem"] = NOT_SENT
                 return render(request, "core/election_rule.html", context, status=409)
             response = HttpResponseRedirect(reverse("discussion_topic", args=(org, board["circle_uuid"], thread)) + "#vote")

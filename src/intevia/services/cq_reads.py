@@ -8,7 +8,7 @@ from django.db import connections, transaction
 from src.intevia.services import discussion as disc
 from src.intevia.services.decision_words import vote_reason
 from src.intevia.services.law_records import _records
-from src.intevia.services.person_names import seat_vote_words_sql, vote_name_sql
+from src.intevia.services.person_names import UNNAMED_MEMBER, seat_vote_words_sql, vote_name_sql
 
 RESULT_LABELS = {
     "QUALIFIED": "Carried.",
@@ -116,6 +116,13 @@ def _present(row):
     row["post_type"] = "GROUP_GAZE"
     row["event_kind"] = row.get("event_kind") or "DECISION"
     row["hidden"] = False
+    if count["kind"] == "NO_DECISION_SLATE_CHANGED":
+        # Every member view, including the shared post, goes through this projection.
+        row["count"] = {"kind": count["kind"], "winner": None}
+        row.pop("participants", None)
+        row["markdown"] = RESULT_LABELS[count["kind"]]
+        row["reporting_link_label"] = "Election ballot privacy"
+        return row
     if count["kind"] == "NO_DECISION_BOARD_ACTIVATED":
         row.pop("participants", None)
         row["markdown"] = row["effect_reason"]
@@ -146,7 +153,12 @@ def _present(row):
         row["reporting_link_label"] = "Election ballot privacy"
         row["post_type"] = "GROUP_GAZE"
         if count.get("winner"):
-            row["markdown"] += f" Elected member: {count['winner']}."
+            # The result holds the person's reference; the name is read when it is shown.
+            # On a Board's own Discussion a past trustee keeps their name, as in the list of nominations beside it.
+            found = disc._rows("SELECT " + vote_name_sql("p.id", "a.organism_id", "a.board_uuid") + " AS name "
+                               "FROM public.core_identity p JOIN public.core_cqact a ON a.act_uuid=%s "
+                               "WHERE p.identity_id=%s", [row["post_uuid"], count["winner"]])
+            row["markdown"] += f" Elected member: {found[0]['name'] if found else UNNAMED_MEMBER}."
         return row
     if row["reporting_rule"]["value"] == "TOTALS_ONLY":
         row.pop("participants")

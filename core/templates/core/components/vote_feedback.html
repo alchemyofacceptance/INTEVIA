@@ -1,12 +1,13 @@
 <div class="notice vote-feedback">
   {% if rule_opened %}<p>All {{ vote.opening_count }} eligible {{ vote.electorate_label }} were clear, so voting opened on this wording.</p>{% endif %}
   {% if vote.phase == "PREPARATION" and not vote.specialist_preparation and not vote.election and vote.read_at < vote.deadline %}
-    <p>Discuss the Suggestion here first. Its author{% if vote.chairs_part %}{% if vote.chairs_part.who %} or {{ vote.chairs_part.who }}{% endif %}{% elif governance_board %} or the Board Chair{% endif %} can mark it prepared for Clarity or voting; if the preparation deadline passes first, it moves on as unprepared.{% if vote.chairs_part.sentence %} {{ vote.chairs_part.sentence }}{% endif %}{% if vote.chairs_part.way %} <a href="{{ vote.chairs_part.way.url }}">{{ vote.chairs_part.way.label }}</a>{% endif %}</p>
+    {% if trustees_prepare %}<p>Discuss the Suggestion here first. {{ asked_by }} asked without a seat on the Board. Any trustee can mark it prepared. If nobody does, it moves on by itself when the preparation deadline passes.</p>
+    {% else %}<p>Discuss the Suggestion here first. Its author{% if vote.chairs_part %}{% if vote.chairs_part.who %} or {{ vote.chairs_part.who }}{% endif %}{% elif governance_board %} or the Board Chair{% endif %} can mark it prepared for Clarity or voting; if the preparation deadline passes first, it moves on as unprepared.{% if vote.chairs_part.sentence %} {{ vote.chairs_part.sentence }}{% endif %}{% if vote.chairs_part.way %} <a href="{{ vote.chairs_part.way.url }}">{{ vote.chairs_part.way.label }}</a>{% endif %}</p>{% endif %}
   {% elif vote.stepped_out %}<p>A member has stepped out of this decision, and all {{ vote.count.eligible }} remaining {{ vote.electorate_label }} are clear. Voting opens automatically after Clarity ends{% if vote.can_proceed %}, or you can open it now{% elif not vote.chairs_part %}, or sooner if the {{ vote.office_label }} opens it{% elif vote.chairs_part.who %}, or sooner if {{ vote.chairs_part.who }} opens it{% endif %}.</p>
   {% elif vote.own_clear %}<p>You said you're clear on this wording.{% if vote.read_at < vote.deadline %} If something becomes unclear, you can still ask a question.{% endif %}</p>{% endif %}
   {% if vote.own_conflict %}<p>You have declared a conflict and stepped out of this decision.</p>{% endif %}
   {% if vote.ballot_form %}<p>Your answer is recorded once and cannot be changed.</p>{% endif %}
   {% if vote.ballot_note %}<p>{{ vote.ballot_note }}</p>{% endif %}
   {% if vote.result_due %}<p>Voting has closed. The result has not been recorded yet.</p>{% endif %}
-  {% if vote.editable_wording %}<p class="vote-edit-note">{% if vote.policy_kind %}The motion wording can still change until voting opens. The Policy text is fixed.{% else %}The wording can still change until voting opens.{% endif %}</p>{% endif %}
+  {% if vote.editable_wording and not trustees_prepare and not vote.election_rule %}<p class="vote-edit-note">{% if vote.policy_kind %}The motion wording can still change until voting opens. The Policy text is fixed.{% else %}The wording can still change until voting opens.{% endif %}</p>{% endif %}
 </div>

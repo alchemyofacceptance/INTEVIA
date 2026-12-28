@@ -34,6 +34,8 @@ from django.contrib.auth.models import User
 from django.db import DatabaseError, IntegrityError, connections, transaction
 
 from core.models import (
+    BoardSeatOffer,
+    BoardSeatTerm,
     Circle,
     CircleAdmissionDecision,
     CircleJoinRequest,
@@ -705,6 +707,39 @@ class _AuthoredParts:
     detail: str | None
     act: str
     organism_state: str | None = None
+
+
+def board_seat_keys(offer, step):
+    """The same key links consent to one offer, including when two offers share a timestamp."""
+    key = uuid5(offer.offer_uuid, step)
+    return dict(request_reference=f"board-seat:{key}", idempotency_key=str(key))
+
+
+def offered_term_end(offer):
+    """The latest term for this offer's seat and member, as on the Board page."""
+    return BoardSeatTerm.objects.using(offer._state.db).filter(
+        living_organism_id=offer.living_organism_id, seat_rule_uuid=offer.seat_rule_uuid, seat_id=offer.seat_id,
+        membership_id=offer.membership_id).order_by("-recorded_at", "-pk").values_list("ends_on", flat=True).first()
+
+
+def _check_seat_offer(organism, request, alias):
+    """Under the organisation lock, after authority and before writing a fresh acceptance."""
+    from src.intevia.services.clock import database_now
+
+    offer = BoardSeatOffer.objects.using(alias).filter(
+        living_organism=organism, seat_rule_uuid=request.seat_rule_uuid, seat_id=request.seat_id,
+        membership_id=request.membership_id, declined_at__isnull=True).order_by("-offered_at", "-pk").first()
+    linked = request.consent_reference.startswith("board-seat:")
+    if not linked and offer is None:
+        return  # A founding request without an offer.
+    if (offer is None or offer.offered_at > request.recorded_at
+            or (linked and request.consent_reference != board_seat_keys(offer, "REQUEST")["request_reference"])):
+        raise SBGGovernanceRefused(S015AuthorityRefusalCode.SBG_SEAT_ROUTE_UNAVAILABLE,
+                                   "This acceptance does not belong to the current offer. Nobody was seated.")
+    ends = offered_term_end(offer)
+    if ends is not None and ends <= database_now(alias).date():
+        raise SBGGovernanceRefused(S015AuthorityRefusalCode.SBG_SEAT_ROUTE_UNAVAILABLE,
+                                   "The term this offer names is over. Nobody was seated. Withdraw the offer and ask again.")
 
 
 class SBGGovernanceRefused(Exception):
@@ -2271,6 +2306,8 @@ class OrganismGovernanceService:
             if seating_context is None:
                 raise RuntimeError("the selected governance seating route was not validated")
             circle, rule = seating_context
+            if command.outcome == "ACCEPT" and route == "GOVERNANCE_CONSTITUTIONAL":
+                _check_seat_offer(organism, join_request, self._alias)
             self_decision = _governance_self_decision(applicant_membership, actor)
             admission = CircleAdmissionDecision.objects.using(self._alias).create(
                 request=join_request,

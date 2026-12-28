@@ -7637,6 +7637,9 @@ class FoundingAnswers(models.Model):
     agreed_by = models.CharField(max_length=20, blank=True, default="", db_default="")
     # Which resolution agreed it, as the founder's minutes name it. Empty where the founder does not know.
     agreed_resolution = models.CharField(max_length=300, blank=True, default="", db_default="")
+    # "Are you yourself on that Board?": yes, no or not_yet, as the founder says where there is a Board. Only "yes"
+    # seats them. Empty where there is no Board, and on a row kept before the question was asked (migration 0302).
+    founder_on_board = models.CharField(max_length=8, blank=True, default="", db_default="")
 
     class Meta:
         default_permissions = ()
@@ -7731,6 +7734,8 @@ class BoardVoteSubject(models.Model):
     term_ends_on = models.DateField(null=True, blank=True)
     no_term = models.BooleanField(default=False)
     words = models.TextField()
+    # Which entry of the record a change of date is about: the newest one when the question was put (direction 347).
+    changes_term = models.ForeignKey(BoardSeatTerm, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     started_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
     started_at = ClockDateTimeField(auto_now_add=True)
 
@@ -7818,6 +7823,10 @@ class ConstitutionImport(models.Model):
     pages = models.PositiveIntegerField(null=True)
     before_the_first_clause = models.TextField(blank=True, default="", db_default="")
     could_not = models.JSONField(default=list)
+    # How many clauses INTEVIA itself found, whatever the founder has split, joined or added since. Empty on an older copy.
+    clauses_found = models.PositiveIntegerField(null=True)
+    # Which edition of INTEVIA's reader the questions come from. An open copy of an earlier one is compared before it is approved.
+    read_by = models.CharField(max_length=20, blank=True, default="", db_default="")
     read_at = models.DateTimeField()
     approved_at = models.DateTimeField(null=True)
     approved_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True)
@@ -7851,6 +7860,22 @@ class ConstitutionClause(models.Model):
     checked = models.BooleanField(default=False, db_default=False)
     added_by_person = models.BooleanField(default=False, db_default=False)
     left_out_note = models.TextField(blank=True, default="", db_default="")
+    last_page = models.PositiveIntegerField(null=True)
+    # Why INTEVIA thinks this may be no clause at all: an address, or a contents list. Empty where it has no such doubt.
+    doubted = models.TextField(blank=True, default="", db_default="")
+    # What the founder did to this clause: split it, or joined another to it. Told as theirs, and never as INTEVIA's doubt.
+    by_person = models.JSONField(default=list, db_default=models.Value([], output_field=models.JSONField()))
+    # The small heading a clause with no heading of its own stands under. It says whose meeting a rule is about, so that the
+    # clause can be read again when its words change.
+    section = models.TextField(blank=True, default="", db_default="")
+
+    @property
+    def pages(self):
+        """"page 4", "pages 4 and 5" or "pages 4 to 7": every page the clause stands on. Empty for a Word file."""
+        first, last = self.page, self.last_page or self.page
+        if not first or last <= first:
+            return f"page {first}" if first else ""
+        return f"pages {first} {'and' if last == first + 1 else 'to'} {last}"
 
     class Meta:
         default_permissions = ()
@@ -7871,6 +7896,18 @@ class ConstitutionFact(models.Model):
     quote = models.TextField(blank=True, default="", db_default="")
     confirmed = models.BooleanField(null=True)
     entered = models.TextField(blank=True, default="", db_default="")
+    # What the person says that the clause means, where its words can be read in two ways (constitution_import.MEANINGS). Empty
+    # until they say it, and for every other rule.
+    meaning = models.CharField(max_length=32, blank=True, default="", db_default="")
+    # What was read and cannot be right ("1215"). It is shown and never offered, so "found" is then empty and
+    # nothing can use it. Where both are empty, INTEVIA looked for something usual and did not find it (direction 222).
+    read_as = models.TextField(blank=True, default="", db_default="")
+    # Why it is not offered, in one sentence. Empty where the number itself cannot be right (direction 237).
+    why = models.TextField(blank=True, default="", db_default="")
+    # The heading and the words of the clause that the answer was given to. An answer holds only for them (direction 266).
+    given_to = models.TextField(blank=True, default="", db_default="")
+    # Why this is asked again, with the answer that was given before. Empty once it is answered.
+    asked_again = models.TextField(blank=True, default="", db_default="")
 
     class Meta:
         default_permissions = ()
@@ -7908,6 +7945,18 @@ class VotingRuleChoice(models.Model):
                            ~Q(rounding="") & Q(rounding_by__isnull=False, rounding_at__isnull=False)), name="voting_rule_choice_rounding_said"),
                        models.CheckConstraint(condition=Q(rounding__in=["", "UP", "DOWN", "NEAREST"]),
                                               name="voting_rule_choice_rounding")]
+
+
+class EarlierClauseAnswer(models.Model):
+    fact = models.ForeignKey(ConstitutionFact, on_delete=models.PROTECT, related_name="+")
+    answer = models.CharField(max_length=8)
+    value = models.CharField(max_length=8)
+    speaker = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    said_at = models.DateTimeField()
+    unnamed = models.BooleanField()
+
+    class Meta:
+        default_permissions = ()
 
 
 class VotingRuleCheck(models.Model):

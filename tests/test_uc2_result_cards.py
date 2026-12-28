@@ -94,7 +94,7 @@ class OwnAnswerCardTests(SimpleTestCase):
 
 
 class AnswerCardAtTheDeadlineTests(SimpleTestCase):
-    """PB9-04 (HG capture BK of 25 Nov 2026; GPT Astra's posts-box part 2 review, P2-2): the card's wording follows the deadline."""
+    """PB9-04 (HG capture BK of 25 Nov 2026; the posts-box part 2 review, P2-2): the card's wording follows the deadline."""
 
     def at(self, seconds, own, **row):
         """The vote section read ``seconds`` from the deadline, by a member whose own answer is ``own``."""

@@ -1,3 +1,4 @@
+# Create five support tables for requests and faults.
 # Unit 22, Support, box S1 (direction 157, addendum 161): five plain tables. No function, no trigger, no guard. Forward only.
 
 import django.db.models.deletion

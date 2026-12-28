@@ -336,6 +336,10 @@ def panel(request, org, circle, thread):
             # An election's preparation is its nominations. The stage and its times are unchanged.
             vote["line"] = vote["line"].replace("Preparation deadline passed", "Nominations closed").replace(
                 "Preparation · Deadline", "Nominations · Close")
+            # Direction 375: an election's words are its record's, so none are to be written or changed.
+            vote["editable_wording"] = False
+            if vote["wording_heading"] == "Wording to be decided":
+                vote["wording_heading"] = "What this election decides"
         if vote.get("outcome") == INSUFFICIENT_PARTICIPATION and not vote.get("election"):
             # The page adds the counts from the result post once it has read it (discussion_pages._closed_vote_ring).
             # An election never takes the red card (HG capture BW of 25 Nov 2026, BW3).
@@ -521,7 +525,10 @@ def submit(request, org, circle, thread, operation):
     except discussion.DiscussionRefused as exc:
         if exc.code == "DISC_UNAVAILABLE":
             return private_refusal()
-        return forms.refusal(request, exc.code, context)
+        code = exc.code
+        if operation == "PREPARED" and code == "CQ_PREPARATION" and cq.was_prepared(org, thread):
+            code = "already_prepared"
+        return forms.refusal(request, code, context)
     except IntegrityError as error:
         try:
             cq.translate_refusal(error)

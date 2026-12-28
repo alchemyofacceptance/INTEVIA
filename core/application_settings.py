@@ -38,7 +38,6 @@ _LINK_FAILED = ("We could not create the Apply link. The link service is unavail
 _KEY_MISSING = "APPLICATION_LINK_SIGNING_KEY is not configured."
 _REPLACE = "Replace your Apply link"
 _REPLACE_FAILED = "We could not replace the Apply link."
-_REPLACE_KEPT = "Nothing has changed, and the old link still works."
 _REPLACE_UNKNOWN = "We could not confirm whether the Apply link was replaced."
 _REPLACE_CHECK = "Check the latest settings before you share a link."
 _REPLACED_CLOSED = "Applications are closed, so there is no link to share until you open them."
@@ -344,7 +343,7 @@ def replace_link(request, org):
             return office.denied(request)
         actions.log.warning("Apply link not replaced. The link service is unavailable.")
         return actions.message(request, _REPLACE, parents, _REPLACE_FAILED, "Try again", request.path,
-                               status=503, effect=_REPLACE_KEPT)
+                               status=503, effect=_OUT_OF_DATE_KEPT)
     except (DatabaseError, InterfaceError) as exc:
         actions.log.warning("Apply link replacement result unknown. %s", type(exc).__name__)
         return actions.message(request, _REPLACE, parents, _REPLACE_UNKNOWN, _REVIEW, back, kind="warning",

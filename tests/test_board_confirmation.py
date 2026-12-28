@@ -53,7 +53,8 @@ class BoardConfirmsTests(TransactionTestCase):
         self.assertTrue(waiting["ask_url"])
         self.assertEqual(confirmation.status(org, binding, lambda: False)["ask_url"], "")
         thread = confirmation.open_vote(scope["credential"], org, (board["circle_uuid"], category))
-        self.assertIsNone(confirmation.open_vote(scope["credential"], org, (board["circle_uuid"], category)))
+        # A second press is led to the question that is there (direction 347).
+        self.assertEqual(confirmation.open_vote(scope["credential"], org, (board["circle_uuid"], category)), thread)
         journey = board | {"thread_uuid": thread}
         self.assertIn("The Board has been asked to confirm it.", confirmation.status(org, binding, lambda: True)["line"])
         ballot = motions.open_motion(journey | {"credential": officer.credential}, cq.phase(**journey)["version"],

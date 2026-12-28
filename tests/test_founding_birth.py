@@ -102,7 +102,7 @@ class BirthTests(TransactionTestCase):
 
     def test_a_board_is_born_and_its_document_follows(self):
         """With a Board, Birth stands even when the governing document fails; the red card's button then records it."""
-        self.germinated(constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes", smallest="3", seats="3")
+        self.germinated(constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes", on_board="yes", smallest="3", seats="3")
         opened = self.client.get(self.url)
         self.assertContains(opened, "3 seats. The Board can be opened once voting is on and 3 people are seated.")
         self.assertContains(opened, "Trust deed, 4 March 2019. Recorded when you birth it.")

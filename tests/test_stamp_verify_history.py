@@ -1,6 +1,8 @@
 """The public check reads the history of a copy: what was deleted, changed or added later, and whether a service's line ever counted."""
 from hashlib import sha256
 import os
+import re
+from unittest.mock import patch
 from pathlib import Path
 import shutil
 import subprocess
@@ -268,6 +270,146 @@ class VerifyHistoryTests(StampVerifyCase):
         for reader in ("", drops_cr):
             with self.subTest(reader=reader):
                 self.ends(1, "sk WAS NAMED AFTER ITS DAY", never=("RESULT: every hour",), lacks=reader)
+
+    def test_a_tool_that_dies_while_the_changed_files_are_listed_is_no_pass(self):
+        """Finding 330. A published receipt gained a line that its check does not read. The list of changed files was found,
+        and lost again when sort or sed failed. The check then said that nothing was changed, and ended with 0."""
+        self.hour(0)
+        copy = self.clone()
+        self.ends(0, at=copy)
+        receipt = next(copy.glob("stamps/*/*/*/*/sk.tsr"))
+        receipt.write_bytes(receipt.read_bytes() + b"one more line\n")
+        self.ends(1, "1 PUBLISHED FILE WAS DELETED OR CHANGED AFTERWARDS", at=copy)
+        for tool, last in (("sort", "-u"), ("sed", "/^$/d")):
+            # It fails once, where the names are gathered, and works before and after, as when a computer is short of memory.
+            dies = f"""{tool}() {{ if [ "${{here:+yes}}${{versions-}} $*" = "yes {last}" ]; then return 1; fi; command {tool} "$@"; }}"""
+            with self.subTest(tool=tool):
+                self.ends(3, "THE HISTORY OF THIS COPY COULD NOT BE READ", never=("RESULT: every hour", "No list, receipt"), at=copy, lacks=dies)
+
+    def test_a_partial_copy_does_not_fetch_missing_history(self):
+        """A locally made partial copy has an earlier service-list blob missing. The check reads only
+        what is here, ends incomplete, and leaves the Git metadata as it found it."""
+        self.commit()
+        earlier = subprocess.run(["git", "rev-parse", "HEAD:services.txt"], cwd=self.root,
+                                 check=True, capture_output=True, text=True).stdout.strip()
+        self.hour(0)
+        self.commit()
+        with (self.root / "services.txt").open("ab") as listed:
+            listed.write(b"# a later remark\n")
+        self.commit()
+        self.hour(1, last="2027-01-12T10:00:00Z")
+        self.commit()
+        self.git("config", "uploadpack.allowFilter", "true")
+        self.git("config", "uploadpack.allowAnySHA1InWant", "true")
+        with tempfile.TemporaryDirectory() as kept, patch.dict(os.environ, {
+                "GIT_ALLOW_PROTOCOL": "file", "GIT_NO_LAZY_FETCH": "0"}):
+            copy = Path(kept) / "copy"
+            made = subprocess.run(["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout",
+                                   self.root.as_uri(), str(copy)], capture_output=True, text=True)
+            if made.returncode and ("unknown option" in made.stderr or "filter is not supported" in made.stderr):
+                self.skipTest("This Git cannot make a partial clone.")
+            self.assertEqual(made.returncode, 0, made.stderr)
+            self.git("checkout", "--quiet", "HEAD", cwd=copy)
+
+            def missing():
+                checked = subprocess.run(["git", "cat-file", "-e", earlier], cwd=copy,
+                                         env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""},
+                                         capture_output=True)
+                return checked.returncode != 0
+
+            def stored():
+                return {str(path.relative_to(copy)): sha256(path.read_bytes()).hexdigest()
+                        for path in (copy / ".git").rglob("*") if path.is_file()}
+
+            self.assertTrue(missing(), "The local fixture must actually lack an earlier blob.")
+            before = stored()
+            self.ends(3, "THE HISTORY OF THIS COPY COULD NOT BE READ", never=("RESULT: every hour",), at=copy)
+            self.assertTrue(missing(), "The missing object must not be fetched, even from this local fixture.")
+            self.assertEqual(stored(), before, "A read must leave the copy's Git metadata unchanged.")
+
+    def test_comparing_the_check_itself_does_not_run_a_clean_filter_or_refresh_the_index(self):
+        """The fixed paths are compared as bytes. The harmless configured filter is not run, the index
+        bytes stand, and an actual change to the check or its checkout rule is still named."""
+        attributes = self.root / ".gitattributes"
+        attributes.write_bytes(attributes.read_bytes() + b"\nverify.sh filter=fixture\n")
+        self.commit()
+        self.hour(0)
+        self.commit()
+        self.git("config", "filter.fixture.clean", "cat")
+        check = self.root / "verify.sh"
+        # Require Git to check content rather than using the index's cached stat information.
+        stat = check.stat()
+        os.utime(check, (stat.st_atime, stat.st_mtime + 4))
+        index = self.root / ".git" / "index"
+        before = sha256(index.read_bytes()).hexdigest()
+        with tempfile.TemporaryDirectory() as kept:
+            trace = Path(kept) / "trace.txt"
+            with patch.dict(os.environ, {"GIT_TRACE": str(trace)}):
+                self.ends(0, "RESULT: every hour", never=("This check itself was changed",), at=self.root)
+                self.assertEqual(sha256(index.read_bytes()).hexdigest(), before)
+                check.write_bytes(check.read_bytes() + b"\n# a local fixture comment\n")
+                self.ends(0, "This check itself was changed since it was first published", at=self.root)
+                attributes.write_bytes(attributes.read_bytes() + b"# a local fixture remark\n")
+                self.ends(0, ".gitattributes was changed since it was first published", at=self.root)
+            self.assertTrue(trace.is_file(), "Git's trace must have been held.")
+            calls = trace.read_text(errors="replace").splitlines()
+            self.assertFalse(any(re.search(r"run_command: ['\"]?cat['\"]?(?:\s|$)", line) for line in calls),
+                             "The configured clean filter must never have run.")
+
+    def test_a_linked_record_file_is_refused_before_the_report_reads_it(self):
+        """A link, including one of the two top-level files, is refused before the ordinary report.
+        The benign file outside the copy stands, and the same copy with regular files still completes."""
+        self.commit()
+        hour = self.hour(0)
+        self.commit()
+        for path in (self.root / "services.txt", hour / "status.txt", self.root / "certs/sk.pem",
+                     self.root / ".gitattributes"):
+            with self.subTest(path=path.name), tempfile.TemporaryDirectory() as kept:
+                original = path.read_bytes()
+                outside = Path(kept) / "ordinary-fixture.txt"
+                outside.write_bytes(original)
+                path.unlink()
+                try:
+                    try:
+                        path.symlink_to(outside)
+                    except (OSError, NotImplementedError):
+                        self.skipTest("This computer cannot create a test link.")
+                    self.ends(1, "FILES THAT HAVE NO PLACE HERE, by their name or their kind", path.name,
+                              never=("hours checked:", "hour checked:", "The services that INTEVIA names"), at=self.root)
+                    self.assertEqual(outside.read_bytes(), original)
+                finally:
+                    if path.is_symlink():
+                        path.unlink()
+                    path.write_bytes(original)
+        self.ends(0, "RESULT: every hour", at=self.root)
+
+    def test_a_top_level_record_file_of_the_wrong_kind_is_not_opened(self):
+        """An ordinary directory in place of the service list is refused before the ordinary report."""
+        self.commit()
+        self.hour(0)
+        self.commit()
+        listed = self.root / "services.txt"
+        original = listed.read_bytes()
+        listed.unlink()
+        listed.mkdir()
+        self.ends(1, "FILES THAT HAVE NO PLACE HERE, by their name or their kind", "services.txt",
+                  never=("hours checked:", "hour checked:", "The services that INTEVIA names"), at=self.root)
+        listed.rmdir()
+        listed.write_bytes(original)
+        self.ends(0, "RESULT: every hour", at=self.root)
+
+    def test_an_invalid_status_does_not_name_a_path_for_a_receipt_or_whole_reading(self):
+        """An inconsistent status is refused without inventing missing-file reports for a non-date
+        and a non-service token. The earlier hour is still read."""
+        self.hour(0)
+        hour = self.hour(1, last="2027-01-12T10:00:00Z")
+        self.ends(0)
+        status = hour / "status.txt"
+        original = status.read_bytes()
+        status.write_bytes(original.replace(b"last-whole=2027-01-12T10:00:00Z", b"last-whole=2027-not-a-day")
+                           .replace(b"sk=ok", b"sk=ok not_valid?=ok"))
+        self.ends(1, "ITS STATUS IS INCONSISTENT", "2027-01-12T10:00:00Z  opening",
+                  never=("THE RESULT OF THE WHOLE READING AT 2027-not-a-day IS GONE", "not_valid?=RECEIPT GONE"))
 
     def test_git_honours_the_attributes_rule_with_either_line_end(self):
         """The checkout rule itself can have CRLF. It still protects the stamped bytes."""

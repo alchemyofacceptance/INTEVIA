@@ -30,11 +30,12 @@ class ReviewTests(SimpleTestCase):
         ):
             def target(request, org, circle, thread, post, context):
                 context.update(topic={"topic_type": "SUGGESTION"}, vote=vote)
-                return ({"post_uuid": post, "post_number": 1, "hidden": hidden, "thread_uuid": thread},
-                        {"own": {post} if own else set()})
+                return ({"post_uuid": post, "post_number": 1, "hidden": hidden, "thread_uuid": thread,
+                         "markdown": "Approve one payment."}, {"own": {post} if own else set()})
 
-            # A real post carries its Topic. This payment is no vote on a seat and no review's closing vote.
+            # A real post carries its Topic and words. No record decides this payment; it is no seat or review vote.
             with self.subTest(case=case), patch.object(discussion_edit, "_target", target), \
+                    patch("core.vote_words.fixed_by_record", return_value=False), \
                     patch.object(discussion_edit.discussion_posts, "seat_vote_words", return_value=False), \
                     patch.object(discussion_edit.discussion_posts, "review_vote_words", return_value=False), \
                     patch.object(discussion_edit.discussion_posts, "law_vote_words", return_value=False), \

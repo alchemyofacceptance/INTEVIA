@@ -11,7 +11,7 @@ setting. The line counts answers only and never shows how anyone answered. PB6D-
 no database. PB6D-06 reads the real page; its fixture is built through the real services, rows per
 test, with no owner or superuser power.
 
-Part PB-9 (HG capture BK of 25 Nov 2026; GPT Astra's posts-box part 2 review, P2-4): PB9-03 pins the
+Part PB-9 (HG capture BK of 25 Nov 2026; the posts-box part 2 review, P2-4): PB9-03 pins the
 advance sentence for a fraction of one half or lower, which adds "A tie is not carried." No database.
 """
 from datetime import timedelta

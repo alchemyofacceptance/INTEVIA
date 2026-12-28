@@ -1,3 +1,5 @@
+"""Forms for signing in and drafting an organisation's membership application settings and questions."""
+
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm
 

@@ -270,7 +270,9 @@ def projected_forms(*, office_id=None):
          mock.patch.object(discussion_forms, "atomic", nullcontext), \
          mock.patch.object(discussion_forms, "_occupied", return_value=True), \
          mock.patch("core.board_seats.outcome", return_value=None), \
+         mock.patch("core.board_seats.asked_without_a_seat", return_value=None), \
          mock.patch("core.board_confirmation.panel", return_value=None), \
+         mock.patch("core.vote_words.attached", return_value=None), \
          mock.patch("django.contrib.auth.middleware.get_user", return_value=user), \
          mock.patch("core.session.IdentityAccessMiddleware._valid_identity", return_value=identity), \
          mock.patch.object(discussion_forms, "_board_listing", return_value={"categories": [row], "reads_without_board_place": False, "circle_kind": "GOVERNANCE"}), \
@@ -344,7 +346,7 @@ class OfficeTypeFormTests(SimpleTestCase):
 
 
 class RefusalFixWitnessTests(SimpleTestCase):
-    """VC fix v1.0 witnesses (Gemini step 2, O1): the help line, the plain default, kept text and prerender."""
+    """VC fix v1.0 witnesses (step 2, O1): the help line, the plain default, kept text and prerender."""
 
     def test_help_line_names_the_nearest_coordinator(self):
         """The help line uses the nearest admitted scope without guessing pronunciation."""
@@ -1175,6 +1177,8 @@ class TopicClarityFocusTests(SimpleTestCase):
         with mock.patch.object(discussion_pages, "_read_page", return_value=("core/discussion_topic.html", context)), \
              mock.patch.object(discussion_vote.cq, "board_topic_vote", return_value=facts), \
              mock.patch("core.board_confirmation.panel", return_value=None), \
+             mock.patch("core.vote_words.attached", return_value=None), \
+             mock.patch("core.board_seats.asked_without_a_seat", return_value=None), \
              mock.patch("core.board_seats.outcome", return_value=None):  # No vote on a Board seat, as for any Topic.
             response = discussion_pages._page(request, *self.ids)
         return Markup(response.content.decode())

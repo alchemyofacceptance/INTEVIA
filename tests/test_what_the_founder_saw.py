@@ -62,6 +62,7 @@ class TermsTests(SimpleTestCase):
 
 class NoticeWidthTests(SimpleTestCase):
     def test_the_reminder_is_as_wide_as_the_card_above_it(self):
+        """The reminder template contains the class used for a form-width notice; actual width is not measured."""
         self.assertIn('class="notice info form-width"', render_to_string("core/accounts/reminder.html"))
 
 
@@ -81,6 +82,7 @@ class UnseenPromptTests(SimpleTestCase):
         self.assertEqual([said for _, said in order], [1, 2, 3])
 
     def test_registering_a_person_says_so_too(self):
+        """The command displays the warning that typed passwords are not shown before the tested password entries, and refuses entries that do not match."""
         out = StringIO()
 
         def typed(prompt):
@@ -175,6 +177,7 @@ class PurposeTests(SimpleTestCase):
         self.assertEqual(words, "Run the weekEND 6138\nfor all")
 
     def test_no_words_and_too_many_stop_the_founding(self):
+        """The founding command refuses the tested purpose consisting of blank and whitespace-only lines and a purpose of 4,001 characters, with the appropriate explanation."""
         for answers, reason in ((("", " ", "END <number>"), "No purpose was given."),
                                 (("x" * 4001, "END <number>"), "It can have 4000.")):
             with self.subTest(reason), self.assertRaisesMessage(found_intevia.site.Refusal, reason):
@@ -195,6 +198,8 @@ class PagesTests(TransactionTestCase):
         return reverse(name, args=[self.lo.organism_id])
 
     def germinate(self, **sent):
+        if sent.get("board") == "yes":
+            sent.setdefault("on_board", "yes")
         page = self.at("founding-germinate")
         self.client.post(page, {"command": self.client.get(page).context["command"], "act": "germinate", **sent})
         return self.client.get(self.at("founding-birth"))
@@ -225,7 +230,7 @@ class PagesTests(TransactionTestCase):
     def confirmed(self, *clauses, board):
         """Germinate, with these clauses (heading, sentence) confirmed as the quorum. Returns the Birth page and the facts."""
         self.germinate(constitution="yes", agreed="MEMBERS", title="Rules", date="2020-05-01",
-                       **({"board": "yes", "smallest": "3", "seats": "5"} if board else {"board": "no", "votes": "no"}))
+                       **({"board": "yes", "on_board": "yes", "smallest": "3", "seats": "5"} if board else {"board": "no", "votes": "no"}))
         now = database_now()
         kept = models.ConstitutionFile.objects.create(living_organism=self.lo, sha256="0" * 64, name="ours.pdf", kind="pdf", size=1,
                                                       content=b"%", added_at=now, added_by=self.person)
@@ -284,6 +289,27 @@ class PagesTests(TransactionTestCase):
         row = models.VotingRuleChoice.objects.get(fact=fact)
         self.assertEqual((row.whose, row.whose_by), ("MEMBERS", self.person))
 
+    def test_birth_explains_both_disagreements_and_leaves_open_rules_unused(self):
+        """AES. Only opposing bodies get a specific reason, with one stop and no presumed answer."""
+        members = "The quorum at a general meeting is ten members."
+        board = "The quorum at a Board meeting is four trustees."
+        other = "The quorum is five people"
+        _, facts = self.confirmed(("Board meetings", members), ("General meetings", board),
+                                  ("Quorum", other), board=True)
+        for fact, label in zip(facts, ("Quorum at members' meetings", "Quorum at Board meetings", "Quorum at a meeting")):
+            fact.label = label
+            fact.save(update_fields=["label"])
+        page = self.client.get(self.at("founding-birth"))
+        for fact in facts:
+            self.assertContains(page, f'name="whose-{fact.pk}"')
+        self.assertEqual(self.as_a_browser_sends(page), {})
+        self.assertFalse(page.context["voting"]["reading"]["found"])
+        self.assertContains(page, f'"{members}" The heading of this clause speaks of the Board. This sentence speaks of the members.')
+        self.assertContains(page, f'"{board}" The heading of this clause speaks of the members. This sentence speaks of the Board.')
+        self.assertContains(page, f'"{other}". INTEVIA could not tell from the clause.')
+        self.assertNotContains(page, '.". INTEVIA')
+        self.assertNotContains(page, '.". The heading')
+
     def test_a_clause_whose_heading_and_sentence_disagree_is_shown_and_asked(self):
         """Finding 81. The heading names the Board too, and the sentence speaks of a general meeting alone."""
         page, (fact,) = self.confirmed(("General meetings of members and Board meetings",
@@ -302,11 +328,13 @@ class PagesTests(TransactionTestCase):
         self.assertNotContains(self.client.get(self.at("founding-continue")), "Go to your organisation")
 
     def test_a_board_that_exists_is_still_shown_at_birth(self):
+        """For an existing five-person Board, the germination page includes the Board voting explanation and says that more than half is three."""
         check = self.germinate(constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04", board="yes", smallest="3", seats="5")
         self.assertContains(check, "When the Board votes in Discussion")
         self.assertContains(check, "With 5 people on your Board, more than half is 3.")
 
     def test_intevias_own_terms_are_shown_so_at_conceive_and_on_the_join_page(self):
+        """The founding and join pages both display the supplied example terms' headings and the beginning of its paragraph."""
         body = "# INTEVIA's terms\n\n## 2. What it costs\n\nNothing during the Beta."
         terms = models.PlatformTermsVersion(terms_version_uuid=uuid4(), version_label="Made up", text_body=body, is_fixture=True)
         with patch("core.founding.conceive.terms_in_force", return_value=terms), patch("core.accounts.join._terms", return_value=terms):
@@ -558,6 +586,31 @@ class OneOwnerTests(TransactionTestCase):
         self.assertEqual([self.card(body)["found"] for body in ("BOARD", "MEMBERS")], [True, True])
         self.assertEqual([(body["lines"][0]["words"], body["lines"][0]["clause"]) for body in self.votes().context["bodies"]],
                          [("At least 10 people", "1"), ("At least 10 people", "1")])
+
+    def test_a_clause_left_open_is_on_the_card_of_the_body_its_heading_names(self):
+        """Finding 314. Both cards show it and ask whose it is. Neither says that INTEVIA found nothing, or offers a usual rule."""
+        nothing = "INTEVIA found nothing in your constitution about this."
+        for heading, words, owner, other in (("Management Committee", "The quorum is three members", "BOARD", "MEMBERS"),
+                                             ("General meetings", "The quorum is three trustees", "MEMBERS", "BOARD")):
+            for said, left in ((owner, other), (other, owner)):
+                with self.subTest(heading, said=said):
+                    self.setUp()
+                    fact, = self.born((heading, words))
+                    page = self.client.get(self.at("voting_rules_check"))
+                    self.assertContains(page, nothing, 2)  # The two majorities, of which this constitution says nothing.
+                    for body in ("BOARD", "MEMBERS"):
+                        card = self.card(body)
+                        self.assertEqual([clause["pk"] for clause in card["clauses"]], [fact.clause_id])
+                        self.assertEqual((card["ask"], card["ask_whose"], card["rule"]), (voting_rules.ASK_WHOSE, True, None))
+                    self.say(self.card(owner), say="change", whose=said, tp="ABSOLUTE", tp_value="3")
+                    self.assertEqual((self.card(said)["found"], self.card(left)["found"]), (True, False))
+
+    def test_a_body_with_a_rule_of_its_own_is_not_asked_about_an_open_clause(self):
+        """Finding 314, beside it. The Board's own clause stands as INTEVIA read it, and the open one is asked on the members' card."""
+        own, open_ = self.born(("Board meetings", "The quorum is four trustees"), ("Board meetings", "The quorum is ten members"))
+        self.assertEqual([clause["pk"] for clause in self.card()["clauses"]], [own.clause_id])
+        self.assertEqual(self.card()["rule"], {"quorum_form": "ABSOLUTE", "quorum_value": 4})
+        self.assertEqual([clause["pk"] for clause in self.card("MEMBERS")["clauses"]], [open_.clause_id])
 
     def test_without_a_board_the_preview_is_the_members_checked_rule(self):
         """Findings 123 and 127, with no Board: one card, one preview, and both are the members'."""

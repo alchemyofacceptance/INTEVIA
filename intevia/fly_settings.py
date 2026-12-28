@@ -99,6 +99,8 @@ MIDDLEWARE = [MIDDLEWARE[0], "intevia.fly_health.Readiness", "intevia.fly_warnin
               "whitenoise.middleware.WhiteNoiseMiddleware", *MIDDLEWARE[1:]]
 # Same host-specific rehearsal marker as local Alpha. Absent means off.
 INTEVIA_TIMED_EVENTS_WAKE = os.environ.get("INTEVIA_ALPHA_TIMED_EVENTS_WAKE") == "rehearsed"
+# No organisation on the test site or Production imports a constitution before the switches (capture ZT). No secret opens it.
+INTEVIA_CONSTITUTION_IMPORT_OPEN = False
 
 MIDDLEWARE.insert(MIDDLEWARE.index("django.middleware.csrf.CsrfViewMiddleware") + 1,
                   "intevia.fly_drafts.Submission")

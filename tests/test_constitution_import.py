@@ -59,7 +59,7 @@ class ConstitutionImportTests(TransactionTestCase):
         writer.add_blank_page(width=595, height=842)
         writer.write(blank)
         refused = self.send(blank.getvalue())
-        self.assertContains(refused, "This file is a picture of the page. INTEVIA cannot read its words.", status_code=400)
+        self.assertContains(refused, "This file is a picture of the page, so INTEVIA cannot read its words.", status_code=400)
         self.assertContains(refused, "Nothing was saved.", status_code=400)
         self.assertNotContains(refused, "paste", status_code=400)
         self.assertFalse(models.ConstitutionFile.objects.exists())
@@ -72,7 +72,7 @@ class ConstitutionImportTests(TransactionTestCase):
         address = reverse("founding-constitution-clause", args=[self.lo.organism_id, trustees.position])
         smallest, largest = trustees.facts.order_by("pk")
         self.assertContains(self.client.get(address), "INTEVIA found: <strong>2</strong>", html=False)
-        corrected = "(1) There must be not less than three nor more than nine ordinary trustees."
+        corrected = "(1) There must be not less than three nor more than nine charity trustees."
         unanswered = self.client.post(address, {"number": "4", "heading": "Charity trustees", "words": corrected})
         self.assertContains(unanswered, "Answer each thing INTEVIA found", status_code=400)
         saved = self.client.post(address, {
@@ -119,7 +119,7 @@ class ConstitutionImportTests(TransactionTestCase):
         # Answer "yes" to everything found and save each clause as it stands, as a founder who agrees would.
         for clause in models.ConstitutionClause.objects.filter(reading__living_organism=self.lo, checked=False):
             data = {"number": clause.number, "heading": clause.heading, "words": clause.words}
-            data.update({f"fact-{fact.pk}": "yes" for fact in clause.facts.all()})
+            data.update({f"fact-{fact.pk}": "yes" if fact.found else "none" for fact in clause.facts.all()})
             page = self.address("founding-constitution-clause", clause.position)
             data["shown"] = self.client.get(page).context.get("shown", "")
             self.assertRedirects(self.client.post(page, data),
@@ -158,10 +158,10 @@ class ConstitutionImportTests(TransactionTestCase):
         joined = models.ConstitutionClause.objects.get(reading__living_organism=self.lo, position=2)
         self.assertEqual(joined.words, before[1] + "\n3 General meetings of members\n" + before[2])
         self.assertEqual(models.ConstitutionClause.objects.filter(reading__living_organism=self.lo).count(), 6)
-        self.client.post(split, {"at": "2", "number": "3", "heading": "General meetings of members", **self.shown(split)})
+        self.client.post(split, {"at": "1", "named": "1", "number-1": "3", "heading-1": "General meetings of members", **self.shown(split)})
         rows = list(models.ConstitutionClause.objects.filter(reading__living_organism=self.lo))
         self.assertEqual([row.position for row in rows], [1, 2, 3, 4, 5, 6, 7])
-        self.assertEqual((rows[1].words, rows[2].number), (before[1] + "\n3 General meetings of members", "3"))
+        self.assertEqual((rows[1].words, rows[2].number, rows[2].heading), (before[1], "3", "General meetings of members"))
         self.assertEqual(rows[2].words, before[2])
         self.assertFalse(rows[1].checked or rows[2].checked)
 
@@ -207,7 +207,7 @@ class ConstitutionImportTests(TransactionTestCase):
         self.assertContains(law, "Where each clause came from")
         self.assertContains(law, "I am recording it; I do not claim to have written it.")
         self.assertContains(law, "clause 4, page 1")
-        self.assertContains(law, "There must be not less than two nor more than nine ordinary trustees.")
+        self.assertContains(law, "There must be not less than two nor more than nine charity trustees.")
         library = self.client.get(reverse("organisation_library", args=[self.lo.organism_id]))
         self.assertContains(library, "Constitution of the Elm Road Youth Club")
         self.assertContains(library, "Open the original document, our-constitution.pdf")
@@ -240,7 +240,7 @@ class ConstitutionImportTests(TransactionTestCase):
         self.assertNotContains(back, "Check and approve it")
         binding = words.names(self.lo.organism_id)["binding"]
         law = self.client.get(reverse("organisation_law_version", args=[self.lo.organism_id, binding, 1]))
-        self.assertContains(law, "There must be not less than two nor more than nine ordinary trustees.")
+        self.assertContains(law, "There must be not less than two nor more than nine charity trustees.")
 
     def test_a_copy_that_birth_could_not_record_has_its_own_button(self):
         """The copy fails to record at Birth: the organisation is born all the same, and one press records the copy alone."""
@@ -268,7 +268,7 @@ class ConstitutionImportTests(TransactionTestCase):
         page = self.client.get(germinate)
         self.assertNotContains(page, "INTEVIA follows what you entered.")
         typed = {"command": page.context["command"], "act": "germinate", "constitution": "yes", "agreed": "BOARD",
-                 "title": page.context["state"]["title"], "date": page.context["state"]["date"], "board": "yes",
+                 "title": page.context["state"]["title"], "date": page.context["state"]["date"], "board": "yes", "on_board": "yes",
                  "smallest": "3", "seats": "9"}
         said = self.client.post(germinate, typed)
         self.assertContains(said, "Your constitution, clause 4, page 1, says the Board has 2 to 9 trustees. "

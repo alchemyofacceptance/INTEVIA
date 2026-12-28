@@ -2,6 +2,7 @@
 
 import logging
 
+from django.conf import settings
 from django.urls import NoReverseMatch, reverse
 
 from core import models
@@ -16,11 +17,19 @@ BIRTH_ROUTE = "founding-birth"
 FINISH_CONCEIVE, GERMINATE, BIRTH, BORN = "FINISH_CONCEIVE", "GERMINATE", "BIRTH", "BORN"
 # What the coming-back page says of a step that was started and not finished.
 ON_STEP = {FINISH_CONCEIVE: "step 1: Conceive", GERMINATE: "step 2: Germinate", BIRTH: "step 3: Birth"}
-# The founder's own seat is the first seat of the arrangement Germinate records.
+# The same step, as Home names what waits for the founder.
+NEXT_STEP = {FINISH_CONCEIVE: "Step 1 of 3, Conceive, is not finished.", GERMINATE: "Step 2 of 3, Germinate, is next.",
+             BIRTH: "Step 3 of 3, Birth, is next."}
+# The founder's own seat, where they are on the Board, is the first seat of the arrangement Germinate records.
 FOUNDER_SEAT = "trustee-0"
 BOARD_FLOOR = 3
 LAST_PRESS = {FINISH_CONCEIVE: "Conceive this organisation", GERMINATE: "Conceive this organisation",
               BIRTH: "Germinate", BORN: "Birth this organisation"}
+
+
+def import_open():
+    # Whether a constitution can be read from its file here. Anything but a plain yes is shut (direction 294).
+    return getattr(settings, "INTEVIA_CONSTITUTION_IMPORT_OPEN", False) is True
 
 
 def voting_switch(organisation):
@@ -43,12 +52,19 @@ def _address(route, organisation):
         return None
 
 
+def founders_seat_owed(kept):
+    """Whether Germinate seats the founder. "No" and "not yet" seat nobody. With no answer, a row kept before the
+    question or no row at all, the founder is seated as before (direction 313)."""
+    return kept is None or kept.founder_on_board not in ("no", "not_yet")
+
+
 def board_owed(organisation):
     """For a journey with a Board: what Germinate has still to record, in order. Empty when nothing is owed.
 
     The move to Birthing is ready as soon as governance is in force and a Board exists, with its
     founder's seat still empty. Germinate is finished only when the arrangement, the Board and the
-    founder's own seat, in the first seat under that arrangement, are all on the record.
+    founder's own seat, in the first seat under that arrangement, are all on the record. A founder who
+    said "no" or "not yet" is owed no seat, and the step is finished without one.
     """
     kept = models.FoundingAnswers.objects.filter(living_organism=organisation).first()
     rule = models.GovernedRule.objects.filter(
@@ -65,9 +81,9 @@ def board_owed(organisation):
         owed.append("arrangement")
     if circle is None:
         owed.append("Board")
-    if rule is None or circle is None or not models.CircleParticipation.objects.filter(
+    if founders_seat_owed(kept) and (rule is None or circle is None or not models.CircleParticipation.objects.filter(
             circle=circle, seat_id=FOUNDER_SEAT, seat_rule_uuid=rule.rule_uuid,
-            membership__identity_id=organisation.founder_identity_id).exists():
+            membership__identity_id=organisation.founder_identity_id).exists()):
         owed.append("founder's seat")
     return owed
 
@@ -141,14 +157,30 @@ def unfinished(person, at=None):
         journey = read(organisation, at)
         if journey["next"] != BORN:
             rows.append(dict(journey, url=reverse("founding-continue", args=[organisation.organism_id]),
-                             label="Continue birthing " + journey["name"]))
+                             label="Continue birthing " + journey["name"], waits=NEXT_STEP[journey["next"]]))
     return rows
+
+
+def copies_to_check(person):
+    if not import_open():
+        return []  # Nobody can check a copy now, so Home asks nobody to.
+    # For Home: each constitution of this founder that INTEVIA has read and nobody has approved yet, before Birth or after it.
+    names = {}
+    for held in models.LOFoundingContentVersion.objects.filter(
+            living_organism__founder_identity=person).order_by("-version").values_list("living_organism_id", "name"):
+        names[held[0]] = held[1]
+    rows = models.ConstitutionImport.objects.filter(
+        living_organism__founder_identity=person, approved_at__isnull=True, set_aside_at__isnull=True).order_by("pk")
+    return [{"url": reverse("founding-constitution-list", args=[row.living_organism.organism_id]),
+             "label": "Check the constitution of " + names.get(row.living_organism_id, "your organisation"),
+             "waits": "INTEVIA has read it, and it waits for you to check and approve it."}
+            for row in rows.select_related("living_organism")]
 
 
 def home_links(person):
     # Home stands without the links. Driver errors can contain private parameters.
     try:
-        return unfinished(person)
+        return unfinished(person) + copies_to_check(person)
     except Exception as exc:
         log.error("Continue birthing links unavailable. %s", type(exc).__name__)
         return []

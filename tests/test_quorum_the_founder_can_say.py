@@ -1,4 +1,4 @@
-"""An ordinary charity's quorum has a true answer (direction 212, from Gemini's final review, point C.4)."""
+"""An ordinary charity's quorum has a true answer (direction 212, from the final review, point C.4)."""
 from datetime import timedelta
 from unittest import mock
 from uuid import uuid4

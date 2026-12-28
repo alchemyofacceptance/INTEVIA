@@ -195,6 +195,7 @@ class SupportFaultTests(TeamFixture, TransactionTestCase):
 
     @override_settings(INTEVIA_RECEIPTS_ADDRESS="https://receipts.example/main")
     def test_mismatch_codes_on_the_support_card_are_whole(self):
+        """The information prepared for the support card preserves all ten mismatch codes from the tested report, in order."""
         from io import StringIO
         from unittest.mock import patch
         from django.core.management import call_command

@@ -10,6 +10,7 @@ Nothing here writes. core/service_project_review.py makes the one call that send
 import json
 import logging
 import re
+from difflib import SequenceMatcher
 from types import SimpleNamespace
 
 from django.db import DatabaseError, IntegrityError, transaction
@@ -47,6 +48,11 @@ def _flat(words):
     return " ".join((words or "").split()).lower()
 
 
+def _most_like(told, sentences):
+    return max((sentence[:600] for sentence in sentences), default=None,
+               key=lambda sentence: SequenceMatcher(None, told, _flat(sentence), autojunk=False).ratio())
+
+
 def _corrected_fact(fact, parts):
     """The fact as the right words give it; the fact itself where no corrected part holds its sentence; None where
     the part was corrected and INTEVIA reads no such rule in the right words."""
@@ -60,14 +66,16 @@ def _corrected_fact(fact, parts):
     if part is None:
         return fact, False
     right = part.get("right") or ""
-    sentences = reader._sentences(right)
+    # A clause can say "quorum" twice and set it once, and can give two majorities. The corrected rule is the one of
+    # this kind that is most like the rule the founder confirmed (direction 222), read whole (direction 237).
     if fact.key == "quorum":
-        said = next((sentence[:600] for sentence in sentences if re.search(r"\bquorum\b", sentence, re.IGNORECASE)), None)
+        said = _most_like(told, list(reader.quorum_rules(right, fact.clause.heading)[0].values()) or [
+            sentence for sentence in reader._sentences(right) if re.search(r"\bquorum\b", sentence, re.IGNORECASE)])
         found = said
     else:
-        said = next((sentence[:600] for sentence in sentences if re.search(reader.MAJORITY, sentence, re.IGNORECASE)), None)
-        found = re.search(reader.MAJORITY, said, re.IGNORECASE)[0].strip() if said else None
-    if not found:
+        said = _most_like(told, reader.rules(right, "majority"))
+        found = reader.majority_in(said) if said else None
+    if not found or reader._CUT in said:  # Where a number ends is not sure, so no rule is read.
         return None, True
     return SimpleNamespace(pk=fact.pk, key=fact.key, label=fact.label, found=found, entered="", confirmed=True,
                            quote=said, clause=fact.clause), True

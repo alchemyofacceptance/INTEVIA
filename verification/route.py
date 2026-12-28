@@ -505,8 +505,8 @@ class Route:
 
     @staticmethod
     def core_head():
-        names = sorted(n[:-3] for n in os.listdir(os.path.join(ROOT, "core", "migrations")) if re.match(r"^\d{4}_\w+\.py$", n))
-        return names[-1] if names else None
+        from verification.core_head import core_head
+        return core_head(n[:-3] for n in os.listdir(os.path.join(ROOT, "core", "migrations")) if re.match(r"^\d{4}_\w+\.py$", n))
 
     def environment(self):
         env = {"platform": platform.platform(), "python": sys.version.split()[0], "python_executable": sys.executable,

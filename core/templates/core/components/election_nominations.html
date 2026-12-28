@@ -5,7 +5,7 @@
     <form class="discussion-actions" method="post" action="{{ row.accept_url }}">
       {% csrf_token %}<input type="hidden" name="command" value="{{ row.command }}">
       {% include "core/components/button.html" with type="submit" variant="primary" label="Accept nomination" only %}
-      <button class="button secondary" type="submit" formaction="{{ row.decline_url }}">Decline</button>
+      {% if row.decline_url %}<button class="button secondary" type="submit" formaction="{{ row.decline_url }}">Decline</button>{% endif %}
     </form>
   </aside>{% endif %}{% endfor %}
   <div class="card vote-card">
@@ -14,11 +14,14 @@
     {% if election.rows %}
     <ul class="result-tests with-status" aria-labelledby="slate-heading">
       {% for row in election.rows %}
-      <li>{% if row.state == "accepted" %}<span class="answer consented">✓ Accepted</span>{% elif row.state == "withdrawn" %}<span class="answer declined">Withdrawn</span>{% else %}<span class="answer answered">Waiting</span>{% endif %}
+      <li>{% if row.state == "accepted" %}<span class="answer consented">✓ Accepted</span>{% elif row.state == "unfinished" %}<span class="answer answered">Agreed to hold the office of {{ election.office }}</span>{% elif row.half_left %}<span class="answer answered">Withdrawal unfinished</span>{% elif row.state == "withdrawn" %}<span class="answer declined">Withdrawn</span>{% else %}<span class="answer answered">Waiting</span>{% endif %}
         <p><strong>{{ row.name }}</strong> · {% if row.stood %}stood{% else %}nominated by {{ row.nominated_by }}{% endif %} on <time datetime="{{ row.at|date:'c' }}">{{ row.at|date:"j F Y" }}</time>{% if row.statement %}<br>“{{ row.statement }}”{% endif %}{% if row.state == "waiting" %}<br>Not a candidate until they accept.{% endif %}{% if row.second == "given" %}<br>Seconded by {{ row.seconded_by }}{% elif row.second == "needed" %}<br>Needs a second{% elif row.second == "missing" %}<br>Not seconded{% endif %}</p>
+        {% include "core/components/election_unfinished.html" with row=row open=election.open only %}
         {% if row.second_url %}<form method="post" action="{{ row.second_url }}">{% csrf_token %}<input type="hidden" name="command" value="{{ row.second_command }}">
           {% include "core/components/button.html" with type="submit" variant="secondary" label="Second this nomination" only %}</form>{% endif %}
-        {% if row.withdraw_url %}<form method="post" action="{{ row.withdraw_url }}">{% csrf_token %}<input type="hidden" name="command" value="{{ row.command }}">
+        {% if row.withdraw_url %}{% if row.state == "accepted" %}<p>If you withdraw during voting, the vote ends and nobody is elected.</p>{% endif %}
+        {% if row.half_left %}<p>Your withdrawal is not finished.</p><p>Press Withdraw my name to finish it.</p>{% endif %}
+        <form method="post" action="{{ row.withdraw_url }}">{% csrf_token %}<input type="hidden" name="command" value="{{ row.command }}">
           {% include "core/components/button.html" with type="submit" variant="secondary" label="Withdraw my name" only %}</form>{% endif %}
       </li>
       {% endfor %}

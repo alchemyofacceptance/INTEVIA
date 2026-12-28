@@ -185,6 +185,9 @@ INTEVIA_DESIGN_CATALOGUE = False
 # TIMED EVENTS host switch. Off until the host rehearsal has passed on that host.
 INTEVIA_TIMED_EVENTS_WAKE = False
 INTEVIA_ORBIT_MAX_MEMBERS = 9
+# Whether a constitution can be read from its file (direction 294). Shut unless this machine says "open", until the switches
+# are in. The Fly settings keep it shut whatever the environment says.
+INTEVIA_CONSTITUTION_IMPORT_OPEN = os.environ.get("INTEVIA_CONSTITUTION_IMPORT") == "open"
 
 # Email is Django's own. Local work prints each message to the console; Django's test runner keeps
 # messages in memory. Only the Fly settings point Django's SMTP backend at a mail server.

@@ -17,6 +17,7 @@ class TopicTitleTests(TransactionTestCase):
     refused = discussion_posts_tests.DiscussionPostTests.refused
 
     def test_the_title_is_on_the_page_and_only_its_fingerprint_is_in_the_record(self):
+        """The listed Topic shows its title, while its permanent act contains the matching fingerprint rather than the title words. The same request returns the same receipt; the tested changed request and attempted direct recording of title words are refused."""
         lo, owner = fixtures.ordinary_birth()
         args = self.board(lo, owner)
         start = args | {"thread_uuid": uuid4(), "post_uuid": uuid4(), "request_uuid": uuid4(),
