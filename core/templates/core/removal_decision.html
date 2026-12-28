@@ -5,7 +5,7 @@ Drawn by core/removal_decision.py. Nothing on it says whose request it is.{% end
 {% block content %}
 <h1 class="record-heading page-title">INTEVIA's decision on your personal data</h1>
 {% if number %}
-<p class="meta"><span class="tag">{{ state_name }}</span> · {% include "core/components/support_number.html" with number=number only %}</p>
+<p class="meta"><span class="tag neutral">{{ state_name }}</span> · {% include "core/components/support_number.html" with number=number only %}</p>
 <section class="card">
   <h2>The decision</h2>
   {% for line in stands %}<p>{{ line }}</p>{% endfor %}

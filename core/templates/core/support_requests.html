@@ -22,7 +22,8 @@
   <h2 class="record-heading">Your personal data</h2>
   <p>You can ask INTEVIA to remove your personal data.</p>
   <p>That request goes to the INTEVIA Privacy Coordinator, and nobody else in Support sees it.</p>
-  <p class="link-row"><a href="{{ removal_url }}">Ask for your personal data to be removed</a></p>
+  <p>Your INTEVIA account closes when your data is removed.</p>
+  <div class="button-row">{% include 'core/components/button.html' with href=removal_url variant='danger' label='Ask for your personal data to be removed' only %}</div>
 </section>
 <div class="button-row">
   {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to You' only %}

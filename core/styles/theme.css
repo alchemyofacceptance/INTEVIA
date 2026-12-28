@@ -998,8 +998,9 @@ main:has(> .founding-title) label:has(> input:disabled) { color:var(--color-mute
 .said .bubble.from-asker{align-self:flex-end;border-end-end-radius:.25rem;background:var(--color-primary-soft)}
 .said .bubble.from-support{align-self:flex-start;border-end-start-radius:.25rem;border-left:var(--stripe) solid var(--color-primary)}
 .said .bubble.support-note{align-self:flex-start;border-style:dashed;background:var(--color-pending-bg)}
-.request-id{display:inline-flex;align-items:center;gap:.35rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--text-sm);color:var(--color-muted);white-space:nowrap}
-.request-id svg{inline-size:1.1rem;block-size:1.1rem;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
+/* The number stands on the line of the words beside it, and the mark is set to the middle of that line. */
+.request-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--text-sm);color:var(--color-muted);white-space:nowrap}
+.request-id svg{display:inline-block;vertical-align:-.22em;margin-inline-end:-.15rem;inline-size:1.1rem;block-size:1.1rem;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
 /* A measure card that holds words and no ring: its words start at the top, so a row of them starts level. */
 .measures>.card.measure.figure{grid-template-columns:minmax(0,1fr);align-items:start}
 /* A tag that warns: amber, the colour of a warning on every page. */

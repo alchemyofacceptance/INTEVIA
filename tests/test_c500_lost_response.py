@@ -1,7 +1,6 @@
 """A trustee gets a verifiable answer when the connection fails during the save."""
 from contextlib import contextmanager
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
 
 from django.core import mail as django_mail
 from django.db import IntegrityError, OperationalError, connection
@@ -72,20 +71,14 @@ class LostResponseTests(TransactionTestCase):
 
     def contact(self, response, *, unknown):
         page = problem_card(self, response, unknown)
-        links = [a for a in page.select("a") if a["attrs"].get("href", "").startswith("mailto:")]
-        self.assertEqual(len(links), 1, f"Opening a doubtful-save refusal should offer one support link; got {len(links)}.")
-        link, = links
-        self.assertNotIn("button", link["attrs"].get("class", "").split(),
-                         f"Reading the support action should find a content link; got {link['attrs'].get('class')}.")
-        target = urlsplit(link["attrs"]["href"])
-        self.assertEqual(target.path, "board-support@example.invalid",
-                         f"Contacting support should use the configured recipient; got {target.path}.")
-        subject = parse_qs(target.query)
-        self.assertEqual(set(subject), {"subject"}, f"The support link should carry only a safe subject; got {set(subject)}.")
+        ask = reverse("support_ask") + "?from=vote"
+        links = [a for a in page.select("a") if a["attrs"].get("href", "") == ask]
+        self.assertEqual(len(links), 1, f"Opening a doubtful-save refusal should offer the form to Support once; got {len(links)}.")
+        self.assertEqual([a["attrs"]["href"] for a in page.select("a") if a["attrs"].get("href", "").startswith("mailto:")], [],
+                         "Support is asked on its form, so the page should offer no email link beside it.")
         ref = str(response.context["reference"])
-        self.assertEqual(subject["subject"], [("Vote result could not be confirmed" if unknown else
-                                              "Vote result could not be recorded") + f" ({ref})"],
-                         f"Contacting support should identify the outcome and public reference; got {subject}.")
+        self.assertContains(response, f"Support reference: {ref}", count=1, status_code=503,
+                            msg_prefix="The page should show the reference that Support asks for.")
         for words in (PRIVATE_ERROR, "Two quotations", "Keep both quotations", "[#approval]"):
             self.assertNotContains(response, words, status_code=503, msg_prefix="The support notice must omit private diagnostics and wording.")
         return ref
