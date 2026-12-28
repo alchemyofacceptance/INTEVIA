@@ -46,7 +46,7 @@
     {% endif %}
   </div>
   <p class="help">You can ask for another after one minute, up to five a day.</p>
-  {% if not form %}{% include 'core/components/button.html' with href=back variant="secondary" label="Go back" only %}{% endif %}
+  {% if not form %}<div class="button-row">{% include 'core/components/button.html' with href=back variant="secondary" label="Go back" only %}</div>{% endif %}
 </form>
 {% if not confirmed %}{% include 'core/accounts/reminder.html' %}{% endif %}
 {% include 'core/accounts/sign_out.html' %}

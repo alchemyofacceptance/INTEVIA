@@ -2,13 +2,15 @@
 
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import timedelta
 from importlib import import_module
 from uuid import UUID, uuid4
 
 from django.db import IntegrityError, connection, transaction
 from django.test import TransactionTestCase
 
-from core import models
+from core import board_seats, models
+from intevia.test_postgresql_backend import clock
 from src.intevia.services import circle_commands as circles
 from src.intevia.services import (
     cq,
@@ -176,7 +178,7 @@ class CQAuthorityTests(TransactionTestCase):
         binding = article["spec"]["proposal"]
 
         def makeup(at):
-            return disc._rows("SELECT public.c108_board_makeup(%s,%s,statement_timestamp()) AS rule",
+            return disc._rows("SELECT public.c108_board_makeup(%s,%s,public.intevia_clock_statement()) AS rule",
                               [lo.pk, at])[0]["rule"]
 
         self.assertEqual(makeup(silent_at)["problem"], "CIRCLE_G4_MAKEUP_MISSING")
@@ -342,7 +344,7 @@ class CQAuthorityTests(TransactionTestCase):
         # Bypass both service admission and cq_execute. No SETTINGS row is inserted.
         rows = disc._rows(
             """INSERT INTO public.core_cqact(act_uuid,organism_id,operation,actor_id,
-             actor_epoch,received_at,request) VALUES (%s,%s,'SETTINGS',%s,%s,statement_timestamp(),
+             actor_epoch,received_at,request) VALUES (%s,%s,'SETTINGS',%s,%s,public.intevia_clock_statement(),
              jsonb_build_object('predecessor',%s::uuid,'changes','{"enabled":false}'::jsonb))
              RETURNING operation""",
             [raw, lo.pk, actor.pk, actor.access_epoch, version],
@@ -438,7 +440,7 @@ class CQAuthorityTests(TransactionTestCase):
             cur.execute(
                 """INSERT INTO public.core_cqact(act_uuid,organism_id,board_uuid,thread_uuid,operation,
               actor_id,actor_epoch,received_at,request) SELECT %s,organism_id,board_uuid,thread_uuid,'IMPLEMENT',
-              actor_id,actor_epoch,statement_timestamp(),jsonb_build_object('result',act_uuid)
+              actor_id,actor_epoch,public.intevia_clock_statement(),jsonb_build_object('result',act_uuid)
               FROM public.core_cqact WHERE act_uuid=%s""",
                 [uuid4(), result["post_uuid"]],
             )
@@ -517,7 +519,7 @@ class CQAuthorityTests(TransactionTestCase):
             cur.execute(
                 """INSERT INTO public.core_cqact(act_uuid,organism_id,board_uuid,thread_uuid,operation,
               actor_id,actor_epoch,received_at,request) SELECT %s,organism_id,board_uuid,thread_uuid,'IMPLEMENT',
-              actor_id,actor_epoch,statement_timestamp(),jsonb_build_object('result',act_uuid,'version',2)
+              actor_id,actor_epoch,public.intevia_clock_statement(),jsonb_build_object('result',act_uuid,'version',2)
               FROM public.core_cqact WHERE act_uuid=%s""",
                 [uuid4(), result["post_uuid"]],
             )
@@ -629,7 +631,7 @@ class CQAuthorityTests(TransactionTestCase):
         )
         pub_result = self.qualification(publish, ballot, people)
         self.assertFalse(law.query_one("""SELECT public.c108_stand_down_authorised(
-            %s,%s,statement_timestamp(),statement_timestamp())""", [pub_result["post_uuid"], circle.pk]))
+            %s,%s,public.intevia_clock_statement(),public.intevia_clock_statement())""", [pub_result["post_uuid"], circle.pk]))
         self.assertEqual(pub_result["disposition"], "APPLIED")
         published = cq_reads.implementation_record(
             **publish, result_uuid=pub_result["post_uuid"]
@@ -964,7 +966,7 @@ class CQAuthorityTests(TransactionTestCase):
         self.gi_cycle(board, people, citation, "CQ_CIRCLE")
 
     def test_below_three_referral_and_office_limits(self):
-        """DISC3-07. A new body starts afresh. Recusals and the boundary on personal authority follow the matter."""
+        """A new body starts afresh, but recusals and the boundary on personal authority follow the referred matter."""
         lo, scope, people, circle = self.ordinary(3, board=True)
         fourth = law.add_member(lo)
         founder, officer, recused = people
@@ -983,7 +985,33 @@ class CQAuthorityTests(TransactionTestCase):
             request_uuid=uuid4(),
             basis="Proposed supplier",
         )
+        self.assertEqual(cq_reads.vote_status(**original)["phase"], "VOTING",
+                         "Recusal alone no longer ends a vote while three trustees still hold their seats.")
+        # Open both Procedure witnesses while the Board is still lawfully seated.
+        # They will share the real seat ending without losing their separate recusals.
+        procedures = []
+        for member, destination in ((recused, "LO_COORDINATOR"), (founder, "NONE")):
+            doc = law.Document(founder)
+            proposal = law.adoption(lo, doc, law_class="PROCEDURE")
+            attachment = {"kind": "LAW", "spec": proposal.content(), "text": doc.first.content}
+            journey, vote = self.ballot(board, attachment, people, category_id=board_category)
+            cq.declare_conflict(
+                **(journey | {"credential": member.credential}), request_uuid=uuid4(),
+                basis="Interest in the procedure",
+            )
+            self.assertEqual(cq_reads.vote_status(**journey)["phase"], "VOTING")
+            procedures.append((destination, proposal, attachment, journey, vote))
+        member = models.OrganismMembership.objects.get(living_organism=lo, identity=recused)
+        board_seats.end_seat(recused.credential, lo, board_seats._board(lo), member.pk,
+                             "notice", support.database_now().date())
+        # The recused person remains an LO member; the referral must still carry their conflict.
+        self.assertEqual(cq_reads.vote_status(**original)["phase"], "VOTING")
+        deadline = max(cq_reads.vote_status(**j)["deadline"] for j in
+                       [original, *(item[3] for item in procedures)])
+        clock.advance_to(deadline + timedelta(seconds=1))
+        cq.catch_up(credential=officer.credential)
         loss = self.closed(original, opened)
+        self.assertEqual(loss["count"]["board_total"], 2)
         self.assertEqual(
             (
                 loss["count"]["kind"],
@@ -1098,21 +1126,9 @@ class CQAuthorityTests(TransactionTestCase):
         )
         # An unprotected Procedure can reach the sole LO Coordinator, but the
         # Board's loss itself adopts nothing. A recused Coordinator cannot act.
-        for member, destination in ((recused, "LO_COORDINATOR"), (founder, "NONE")):
-            doc = law.Document(founder)
-            proposal = law.adoption(lo, doc, law_class="PROCEDURE")
-            attachment = {
-                "kind": "LAW",
-                "spec": proposal.content(),
-                "text": doc.first.content,
-            }
-            journey, vote = self.ballot(board, attachment, people, category_id=board_category)
-            cq.declare_conflict(
-                **(journey | {"credential": member.credential}),
-                request_uuid=uuid4(),
-                basis="Interest in the procedure",
-            )
+        for destination, proposal, attachment, journey, vote in procedures:
             refused = self.closed(journey, vote)
+            self.assertEqual(refused["count"]["board_total"], 2)
             self.assertEqual(refused["referral_destination"], destination)
             self.assertEqual(self.binding_count(attachment), 0)
             request = law.command(

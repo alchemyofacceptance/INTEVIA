@@ -154,8 +154,10 @@ class TheLockTests(TransactionTestCase):
                 self.assertNotIn(said, shown)
             self.germinated()
             # The organisation has a Board only now, so only now is a rule the Board's.
-            votes = voting_rules.for_organisation(self.lo)["reading"]["found"]
-            self.assertEqual(votes[("BOARD", "take_part")]["value"]["quorum_value"], 3)
+            # The clause stands under "Meetings", so its number is kept for the Board's meetings, and not for Discussion.
+            read = voting_rules.for_organisation(self.lo)["reading"]
+            self.assertEqual([rule["value"]["quorum_value"] for rule in read["meeting"][("BOARD", "take_part")]], [3])
+            self.assertNotIn(("BOARD", "take_part"), read["found"])
             birth = words(self.client.get(self.at("founding-birth")))
             self.assertIn("Read from your constitution, as you confirmed it.", birth)
             self.assertNotIn(pages.BY_HAND, birth)

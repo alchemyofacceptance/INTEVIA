@@ -16,9 +16,10 @@ ADOPTION_SHA256 = '3544c14ac5f2ec8083b6bad2666afb062a907f73e578aaf84ada37e929f3b
 # site's, under the stage "pc"; the set-up for demonstrations knows such a founding by this scope.
 PC_SCOPE = "PC_ALPHA_REHEARSAL"
 # The PC's instruction was issued on 24 December 2026 (capture XB1) and is given to the database by migration
-# 0243, for a PC's own Alpha database alone. No instruction for the test or the production site is pinned.
+# 0243, for a PC's own Alpha database alone. The test site is pinned by 0305; Production is not pinned.
 SITE_INVOCATIONS = {
     "pc": (PC_SCOPE, "pc.txt", "7b2d28a54f7590195e18c61aebfe90455cb7de84c7cdb989f7809123b36e541a"),
+    "test": ("TEST_SITE_FOUNDING", "test.txt", "3947777bbb18e5ce9c87d6f1ff27e386f8b8ca68438156a5a5abfd7ede84eb4e"),
 }
 # The name the PC's own instruction carries on its "Site:" line. No Fly application has this name.
 PC_SITE = "intevia-alpha-on-this-pc"

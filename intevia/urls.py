@@ -17,6 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path, re_path
 
+from core import board_clarity
 from core import education_pages as education
 from core import library_pages, reading_list_pages as reading, study_note_pages as notes
 from core import my_courses
@@ -166,6 +167,7 @@ urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/prepare/', discussion_vote.submit, {"operation": "PREPARED"}, name='discussion_prepare'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/record-result/', discussion_vote.submit, {"operation": "RECORD_DUE"}, name='discussion_record_result'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/answer/', discussion_vote.submit, {"operation": "ANSWER"}, name='discussion_answer'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/clarity/', board_clarity.page, name='discussion_clarity'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/clarity/confirm/', discussion_vote.submit, {"operation": "CONFIRM"}, name='discussion_confirm_clarity'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/clarity/question/', discussion_vote.submit, {"operation": "QUESTION"}, name='discussion_clarity_question'),
     *[

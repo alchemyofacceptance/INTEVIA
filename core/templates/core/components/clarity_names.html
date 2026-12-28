@@ -1,0 +1,2 @@
+<h3 class="record-heading">{{ heading }} · {{ people|length }}</h3>
+<ul class="button-row">{% for person in people %}<li>{% include "core/components/clarity_name.html" %}</li>{% empty %}<li>Nobody</li>{% endfor %}</ul>

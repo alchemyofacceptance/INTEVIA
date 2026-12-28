@@ -666,10 +666,13 @@ def panel(request, org):
     if press == "voting":
         from core import voting_rules
         from src.intevia.services import cq
-        held = cq.settings(credential=request.user, organism_uuid=org)["settings"]
+        from core.voting_rules_page import _named_rules
+        current = cq.settings(credential=request.user, organism_uuid=org)
+        held = current["settings"]
+        named = _named_rules(organisation, current["version"])
         context["unread"] = voting_rules.unread_lines(organisation, held)
-        context["counted"], context["shown"] = voting_rules.shown_before_on(organisation, board["circle"].circle_uuid, held)
-        context["asked_of"] = voting_rules.asked_of(organisation, board["circle"].circle_uuid, held, seated)
+        context["counted"], context["shown"] = voting_rules.shown_before_on(organisation, board["circle"].circle_uuid, held, named)
+        context["asked_of"] = voting_rules.asked_of(organisation, board["circle"].circle_uuid, held, seated, named)
         from core import board_offices
         context["not_added"] = board_offices.still_to_add(org)
     if press == "open":
@@ -1499,7 +1502,9 @@ def _switch_on(scope, organisation, circle, current, shown):
     differ = voting_rules.differences(organisation, circle.circle_uuid, {**current["settings"], **rules})
     if differ:
         raise RulesRefused([voting_rules.TWO_RULES], ask=True)
-    if shown != voting_rules.shown_before_on(organisation, circle.circle_uuid, current["settings"])[1]:
+    from core.voting_rules_page import _named_rules
+    named = _named_rules(organisation, current["version"])
+    if shown != voting_rules.shown_before_on(organisation, circle.circle_uuid, current["settings"], named)[1]:
         raise RulesRefused([RULES_CHANGED])
     try:
         # The request is named from the version it changes, so a second press changes nothing more.

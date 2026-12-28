@@ -1,0 +1,36 @@
+{% if record.next %}
+  <p>{{ record.next }}</p>
+  {% if "PROCEED" in record.office_steps %}
+    {% include "core/components/clarity_effect.html" %}
+  {% elif "EXTEND" in record.office_steps %}<p>{{ record.condition }}</p>{% endif %}
+{% endif %}
+{% for step in steps %}
+<section class="record-section"{% if step.cancel %} id="clarity-confirmation"{% endif %}>
+  {% if step.operation == "PROCEED" %}
+    <h2 class="record-heading">Go on to the vote</h2>
+    {% include "core/components/clarity_effect.html" %}
+  {% elif step.operation == "EXTEND" %}
+    <h2 class="record-heading">Give trustees more time</h2>
+    <p>Trustees have another {{ record.duration }} to ask questions or say the wording is clear.</p>
+    <p>{{ record.condition }}</p>
+  {% elif step.cancel %}
+    <h2 class="record-heading">Close without a vote?</h2>
+    <p>Clarity will end.</p>
+    <p>No ballot will open on this Suggestion.</p>
+  {% else %}
+    <h2 class="record-heading">End the Suggestion</h2>
+    <p>The Suggestion ends without a vote and can be started again.</p>
+  {% endif %}
+  <div class="card">
+    {% if step.href %}
+      {% include "core/components/button.html" with href=step.href variant=step.variant label=step.label only %}
+    {% else %}
+      <form method="post" action="{{ step.url }}" class="button-row">
+        {% csrf_token %}<input type="hidden" name="vote_command" value="{{ step.token }}">
+        {% include "core/components/button.html" with type="submit" variant=step.variant label=step.label only %}
+        {% if step.cancel %}{% include "core/components/button.html" with href=step.cancel variant="secondary" label="Cancel" only %}{% endif %}
+      </form>
+    {% endif %}
+  </div>
+</section>
+{% endfor %}

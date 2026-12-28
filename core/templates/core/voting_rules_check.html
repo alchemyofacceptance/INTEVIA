@@ -37,7 +37,7 @@
   <h3>What your constitution says</h3>
   {% for clause in card.clauses %}<blockquote class="office-clause">{% if card.clauses|length > 1 %}<strong>Clause {{ clause.number }}</strong>
 {% endif %}{{ clause.words }}</blockquote>
-  {% empty %}<p>INTEVIA found nothing in your constitution about this.</p>{% endfor %}
+  {% empty %}<p>{% if card.body == "BOARD" %}INTEVIA found no rule for the Board's votes in Discussion.{% else %}INTEVIA found nothing in your constitution about this.{% endif %}</p>{% endfor %}
   {% if card.checked %}
   {% if card.checked.beside %}<blockquote class="office-clause"><strong>Clause {{ card.checked.clause }}</strong>
 {{ card.checked.beside }}</blockquote>{% endif %}
@@ -79,12 +79,12 @@
       <select id="{{ card.anchor }}-clause" name="clause"><option value="">Choose</option>{% for clause in card.clauses %}<option value="{{ clause.pk }}">Clause {{ clause.number }}</option>{% endfor %}</select></div>{% endif %}
     {% if card.line == "take_part" %}
     <div class="edu-field"><label for="{{ card.anchor }}-tp">For a vote in Discussion, how many must take part?</label>
-      <select id="{{ card.anchor }}-tp" name="tp"><option value="">Choose</option>{% for key, words in take_part %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>
+      <select id="{{ card.anchor }}-tp" name="tp"><option value="">Choose</option>{% for key, words in card.take_part_options %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>
     <div class="edu-field"><label for="{{ card.anchor }}-tp-value">That number or percentage</label>
       <input id="{{ card.anchor }}-tp-value" name="tp_value" type="number" min="1" max="999" inputmode="numeric">
       <p class="help">Leave this empty for more than half.</p></div>
     <fieldset class="field-stack"><legend>Only for a number or a share, whichever is greater</legend>
-      <div class="edu-field"><label for="{{ card.anchor }}-share">The share of those who may vote</label>
+      <div class="edu-field"><label for="{{ card.anchor }}-share">{{ card.share_label }}</label>
         <select id="{{ card.anchor }}-share" name="tp_share"><option value="">Choose</option>{% for key, words in shares %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>
       <div class="edu-field"><label for="{{ card.anchor }}-share-percent">Another percentage, from 1 to 99</label>
         <input id="{{ card.anchor }}-share-percent" name="tp_share_percent" type="number" min="1" max="99" inputmode="numeric"></div>
@@ -98,7 +98,7 @@
       <input id="{{ card.anchor }}-percent" name="agree_percent" type="number" min="51" max="100" inputmode="numeric">
       <p class="help">Only where you chose another percentage.</p></div>
     <div class="edu-field"><label for="{{ card.anchor }}-base">Of whom?</label>
-      <select id="{{ card.anchor }}-base" name="base"><option value="">Choose</option>{% for key, words in bases %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>
+      <select id="{{ card.anchor }}-base" name="base"><option value="">Choose</option>{% for key, words in card.base_options %}<option value="{{ key }}">{{ words }}</option>{% endfor %}</select></div>
     {% endif %}
     <p class="help">If your rule is none of these, choose “Our rule is something else”. INTEVIA does not hold it yet, and voting waits for this line.</p>
     <div class="button-row"><button class="button command primary" type="submit" name="say" value="change">Save this as our rule</button>{% if card.rule or card.checked %}

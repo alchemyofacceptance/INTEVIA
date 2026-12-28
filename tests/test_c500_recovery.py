@@ -175,7 +175,7 @@ class RecoveryBallotTests(TransactionTestCase):
             cq.catch_up(credential=last["credential"])
         result, = settle(scope)
         self.assertEqual(result["facts"]["count"]["participated"], 2)
-        self.assertEqual(result["facts"]["count"]["kind"], "NOT_QUALIFIED_INSUFFICIENT_PARTICIPATION")
+        self.assertEqual(result["facts"]["count"]["kind"], "NOT_QUALIFIED_VOTE")
         self.assertEqual(cq_reads.vote_status(**scope, ballot_uuid=last["ballot_uuid"])["phase"], "RESULT")
 
     def test_preparation_and_clarity_are_filtered_and_commands_remain_unspent(self):

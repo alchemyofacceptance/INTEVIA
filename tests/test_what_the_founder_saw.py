@@ -359,7 +359,7 @@ class PagesTests(TransactionTestCase):
         self.assertEqual((row.accepted_text, row.text_sha256), (text, digest))
 
 
-OPEN = ("Meetings", "The quorum is 10 people")
+OPEN = ("Voting", "The quorum is 10 people")
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
@@ -405,7 +405,7 @@ class OneOwnerTests(TransactionTestCase):
 
     def test_two_open_clauses_are_asked_about_with_their_owner(self):
         """Finding 111. INTEVIA asks which clause, and whose vote. A press that does not say whose keeps nothing."""
-        self.born(("Written resolutions", "The quorum is 10 people"), ("Meetings", "The quorum is 12 people"))
+        self.born(("Written resolutions", "The quorum is 10 people"), ("Voting", "The quorum is 12 people"))
         card, page = self.card(), self.client.get(self.at("voting_rules_check"))
         self.assertContains(page, "Which clause does this rule come from?")
         self.assertContains(page, "Whose vote is this rule for?")
@@ -591,13 +591,15 @@ class OneOwnerTests(TransactionTestCase):
         """Finding 314. Both cards show it and ask whose it is. Neither says that INTEVIA found nothing, or offers a usual rule."""
         nothing = "INTEVIA found nothing in your constitution about this."
         for heading, words, owner, other in (("Management Committee", "The quorum is three members", "BOARD", "MEMBERS"),
-                                             ("General meetings", "The quorum is three trustees", "MEMBERS", "BOARD")):
+                                             ("Members' decisions", "The quorum is three trustees", "MEMBERS", "BOARD")):
             for said, left in ((owner, other), (other, owner)):
                 with self.subTest(heading, said=said):
                     self.setUp()
                     fact, = self.born((heading, words))
                     page = self.client.get(self.at("voting_rules_check"))
-                    self.assertContains(page, nothing, 2)  # The two majorities, of which this constitution says nothing.
+                    # The two majorities, of which this constitution says nothing.
+                    self.assertContains(page, nothing, 1)
+                    self.assertContains(page, "INTEVIA found no rule for the Board's votes in Discussion.", 1)
                     for body in ("BOARD", "MEMBERS"):
                         card = self.card(body)
                         self.assertEqual([clause["pk"] for clause in card["clauses"]], [fact.clause_id])
@@ -607,7 +609,7 @@ class OneOwnerTests(TransactionTestCase):
 
     def test_a_body_with_a_rule_of_its_own_is_not_asked_about_an_open_clause(self):
         """Finding 314, beside it. The Board's own clause stands as INTEVIA read it, and the open one is asked on the members' card."""
-        own, open_ = self.born(("Board meetings", "The quorum is four trustees"), ("Board meetings", "The quorum is ten members"))
+        own, open_ = self.born(("Trustees' decisions", "The quorum is four trustees"), ("Trustees' decisions", "The quorum is ten members"))
         self.assertEqual([clause["pk"] for clause in self.card()["clauses"]], [own.clause_id])
         self.assertEqual(self.card()["rule"], {"quorum_form": "ABSOLUTE", "quorum_value": 4})
         self.assertEqual([clause["pk"] for clause in self.card("MEMBERS")["clauses"]], [open_.clause_id])

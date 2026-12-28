@@ -13,7 +13,7 @@ from src.intevia.services.law_acts import AdoptLawCommand, LawProposal, Organism
 from src.intevia.services.library_service import LibraryService
 
 
-RATIFIED_ON = date(2026, 6, 27)
+RATIFIED_ON = date(2026, 12, 28)
 
 
 class CharterEntryRefused(RuntimeError):
@@ -55,13 +55,11 @@ class Charter:
             raise CharterEntryRefused(f"The bytes of {self.filename} differ from the ratified text.")
 
 
-# Each line is the opening line of the charter's version 1.1, which waits for ratification (capture WW5,
-# direction 181). The digests are still version 1.0's. When 1.1 is ratified its digest and its line change
-# here together.
+# Each short line is in the ratified charter whose digest stands beside it.
 CHARTERS = (
-    Charter("intevia:charter:free-will", "FREE_WILL_CHARTER.md", "ef09fca88d32a4fe4dbb7e76f3517fc5db0621ad60bbf0d813730d820eb26fc5",
+    Charter("intevia:charter:free-will", "FREE_WILL_CHARTER.md", "de64d13af0476274deb270960b9aa32f2d51ad82e19a41d7e7253c9dee064f09",
             "Your meaning is your own. Nothing in INTEVIA may take it from you, shape it in secret, or decide it for you."),
-    Charter("intevia:charter:care-constitutional", "CARE_CONSTITUTIONAL_CHARTER.md", "01c70ecc68f0dd5d0ec737d3877bd5dfa2d556c8136387e020dc8da3b8ee111b",
+    Charter("intevia:charter:care-constitutional", "CARE_CONSTITUTIONAL_CHARTER.md", "d1bbda7d353f498d53e4f6d9a4643968e58c1aab57675230ecda9f23d64ca2e9",
             "CARE helps people see, remember and decide. It never decides for them."),
 )
 

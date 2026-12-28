@@ -61,6 +61,12 @@ class CountedByWhatWasSaid(TransactionTestCase):
         sent = {"settle": asked["id"], "mark": asked["mark"], "right": "said"}
         self.assertEqual(founder.post(check, sent | {"mark": "0" * 24}).status_code, 409)
         self.assertEqual(founder.post(check, sent).status_code, 302)
+        version = cq.settings(**scope)["version"]
+        record, = discussion._rows(
+            "SELECT request->'changes' AS changes FROM public.core_cqact WHERE act_uuid=%s", [version])
+        self.assertEqual(record["changes"], {"threshold": "MAJORITY", "numerator": None, "denominator": None,
+                                             "threshold_base": "VOTES_CAST"},
+                         "The unchanged votes-cast basis is also a person's choice on the record.")
         self.assertEqual(founder.post(check, sent).status_code, 409, "A second press does nothing more.")
         self.assertContains(founder.get(check), "With your 3 trustees, if all 3 vote, 2 must agree.")
         fixture.switch_voting_on(founder, lo)

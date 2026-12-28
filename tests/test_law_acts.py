@@ -488,7 +488,7 @@ class LawActTests(TransactionTestCase):
                 source = (Path(__file__).resolve().parents[1] / "docs/constitution" / charter.filename).read_bytes()
                 self.assertEqual(version.content.encode("utf-8"), source)
                 self.assertEqual(sha256(source).hexdigest(), charter.digest)
-                self.assertTrue(source.startswith(b"\xef\xbb\xbf") and source.endswith(b"\n"))
+                self.assertTrue(not source.startswith(b"\xef\xbb\xbf") and source.endswith(b"\n"))
                 self.assertTrue(version.evidence_references.filter(reference=charter.ratification,
                                     transition__command="create_library_resource", supplied_by=founder).exists())
                 copies = [row for row in local if row["library_reference"] == charter.resource]
@@ -498,7 +498,7 @@ class LawActTests(TransactionTestCase):
                 self.assertEqual(len(events), 2)
                 for event in events:
                     self.assertEqual(event.effective_at, event.recorded_at)
-                    self.assertGreater(event.effective_at.date(), charter_entry.RATIFIED_ON)
+                    self.assertGreaterEqual(event.effective_at.date(), charter_entry.RATIFIED_ON)
                 platform, = [row for row in inherited if row["library_reference"] == charter.resource]
                 self.assertTrue(platform["inherited"])
                 self.assertEqual(platform["binding"], next(row["binding"] for row in copies if row["scope"] == "PLATFORM"))

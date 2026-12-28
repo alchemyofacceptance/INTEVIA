@@ -162,6 +162,9 @@ def recovery(page, exc):
     if key not in MESSAGES:
         return refuse(page.request)
     cause, action, section = MESSAGES[key]
+    if key == "CQ_THREE" and page.task == "visibility" and (page.context.get("circle") or {}).get("kind") == "GOVERNANCE":
+        from src.intevia.services.decision_words import BOARD_MINIMUM
+        cause = BOARD_MINIMUM
     if cause.startswith("X1"):
         return refuse(page.request)
     if key in {"CQ_INPUT", "CQ_REQUEST", "CQ_COMPLETE"} and page.task != "visibility":

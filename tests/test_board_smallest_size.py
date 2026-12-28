@@ -47,14 +47,21 @@ class BoardSmallestSizeTests(TransactionTestCase):
         return row["count"] if isinstance(row["count"], dict) else json.loads(row["count"])
 
     def test_an_election_to_an_office_closing_below_the_smallest_size_is_not_counted_either(self):
-        """TAR-1, migration 0194, election-rule case: the reported fault was a Chair being appointed by three after a four-person Board lost a trustee. The rule returns no decision when tested with an election result below that size."""
+        """The closing-cut gate must refuse a qualified office election once its four-seat Board has fallen to three."""
         journey, opening = self.topic("Buy a photocopier")
         cq.put_forward(**journey, request_uuid=uuid4(), version_uuid=opening["version"])
-        ballots.settle(journey, ballots.open_motion(journey, opening["version"], self.people), self.people)
+        ballot = ballots.open_motion(journey, opening["version"], self.people)
         self.one_trustee_leaves()
+        ballots.settle(journey, ballot, self.people)
+        count = self.count(journey)
+        self.assertEqual((count["kind"], count["counted_as"], count["board_seated"], count["board_smallest"]),
+                         ("NO_DECISION_BOARD_BELOW_SMALLEST", "QUALIFIED", 3, 4))
+        # Give the gate the same pre-gate qualified count, shaped as an office election.
+        # The real seat notice preceded this ballot's close; the later read is not its cut.
         row, = board_seats._rows("""SELECT public.board_smallest_gate(jsonb_populate_record(a, jsonb_build_object(
-              'facts', a.facts || '{"event_kind":"ELECTION"}'::jsonb)), public.intevia_clock_statement())
-              ->'count'->>'kind' AS kind FROM public.core_cqact a WHERE a.thread_uuid=%s AND a.operation='SETTLE'""",
+              'facts', jsonb_set(a.facts || '{"event_kind":"ELECTION"}'::jsonb,'{count,kind}','"QUALIFIED"'::jsonb))),
+              public.intevia_clock_statement())->'count'->>'kind' AS kind
+              FROM public.core_cqact a WHERE a.thread_uuid=%s AND a.operation='SETTLE'""",
                                  [journey["thread_uuid"]])
         self.assertEqual(row["kind"], "NO_DECISION_BOARD_BELOW_SMALLEST")
 

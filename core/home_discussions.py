@@ -63,7 +63,11 @@ def _vote_state(panel):
             line = PREPARE_LINES.get(panel["confirmation"].get("destination"), PREPARE_LINE)
             state.update(waiting=line + (" · " + due_line(deadline) if deadline else ""), deadline=deadline)
     elif phase == "CLARITY" and panel.get("count"):
-        count = clarity_count_line(panel["count"]["confirmed"], panel["count"]["eligible"])
+        figures = panel["count"]
+        if panel.get("board_clarity"):
+            count = f"{figures['confirmed']} of {figures['board_total']} trustees are clear"
+        else:
+            count = clarity_count_line(figures["confirmed"], figures["eligible"])
         state.update(status="Clarity · " + count, deadline=deadline)
         if panel.get("confirm_version") and not panel.get("own_clear"):
             state["waiting"] = count + " · " + NOT_CONFIRMED

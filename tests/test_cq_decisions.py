@@ -1089,7 +1089,7 @@ class CQDecisionTests(TransactionTestCase):
     test_atomic_vote_result_and_readable_history_at_head.ISOLATION_FULL_CAPTURE = True
 
     def test_governance_result_audience_for_unseated_member(self):
-        """DISC2-20. An LO member without a seat can follow a GOVERNANCE result and its rule."""
+        """An organisation member without a seat can follow a Board result, including a two-voter decision, and its rule."""
         lo, scope, people, circle = board_support.ordinary(3, board=True)
         viewer = fixtures.add_member(lo)
         board_support.appoint_board_chairs(lo, people[0], people[1])
@@ -1165,11 +1165,14 @@ class CQDecisionTests(TransactionTestCase):
             )
 
         for operation, phase, kind in (
-            ("NO_BALLOT", "RESULT", "NO_DECISION_FEWER_THAN_THREE"),
+            ("SETTLE", "RESULT", "QUALIFIED"),
             ("CLOSE", "CLOSED", "NO_DECISION_COORDINATOR_CLOSED"),
+            ("NO_BALLOT", "RESULT", "NO_DECISION_FEWER_THAN_THREE"),
         ):
             motion, observer, version, window = begin()
-            if operation == "NO_BALLOT":
+            new_ballot = None
+            expected_dates = [operation]
+            if operation == "SETTLE":
                 cq.declare_conflict(
                     **(motion | {"credential": people[2].credential}),
                     basis="Related party",
@@ -1181,6 +1184,18 @@ class CQDecisionTests(TransactionTestCase):
                         version_uuid=version,
                         request_uuid=uuid4(),
                     )
+                new_ballot = cq_reads.vote_status(**motion)["ballot"]
+                self.assertIsNotNone(new_ballot, "Two of three can vote under the Board rule.")
+                self.assertEqual(cq_reads.vote_status(**observer)["phase"], "VOTING")
+                for trustee in people[:2]:
+                    self.cast(motion, new_ballot, trustee)
+                expected_dates = ["OPEN_VOTE", "SETTLE"]
+            elif operation == "NO_BALLOT":
+                # Keep the distinct unseated-reader no-ballot witness: now a seat must end.
+                self.leave(lo, people[2])
+                for trustee in cq_settings_support.response_members(motion["thread_uuid"], people[:2]):
+                    cq.confirm_clarity(**(motion | {"credential": trustee.credential}),
+                                       version_uuid=version, request_uuid=uuid4())
                 with clarity.elapsed_clarity(window, response_due=True):
                     cq.catch_up(credential=officer.credential)
             else:
@@ -1189,13 +1204,16 @@ class CQDecisionTests(TransactionTestCase):
             history = cq.phase(**observer)
             self.assertEqual(
                 (history["phase"], [e["operation"] for e in history["phase_dates"]]),
-                (phase, [operation]),
+                (phase, expected_dates),
             )
             status = cq_reads.vote_status(**observer)
             outcome = status["result_uuid"]
             self.assertEqual(
-                (status["ballot"], status["result"]["count"]["kind"]), (None, kind)
+                (status["ballot"], status["result"]["count"]["kind"]), (new_ballot, kind)
             )
+            if new_ballot is not None:
+                count = status["result"]["count"]
+                self.assertEqual((count["board_total"], count["eligible"], count["qualified"]), (3, 2, 2))
             self.assertEqual(
                 cq_reads.reporting_decision(**observer, result_uuid=outcome)["version"],
                 rule["version"],

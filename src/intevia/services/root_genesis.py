@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from django.db import connection, transaction
 
-from core import models
+from core import models, reserved_names
 from core import root_genesis_contract as contract
 from src.intevia.services.identity_service import LearnerRegistrationService
 from src.intevia.services.organism_application_authority import fixture_terms_permitted
@@ -414,9 +414,11 @@ def execute_for_existing_accounts(command):
         if type(command.instruction) is not bytes or sha256(command.instruction).hexdigest() != pin:
             raise GenesisRefused("The founding instruction's bytes do not match the one pinned for this scope; "
                                  'nothing was created.')
-        # The instruction names the scope, the founder and the terms, each on a line of its own. The database
-        # rule reads the same three lines (migration 0242).
+        # The service also reads the site's own name; the database reads the scope, founder and terms.
         named = command.instruction.decode('utf-8').split('\n')
+        site = reserved_names.this_site()
+        if not site or f'Site: {site}' not in named:
+            raise GenesisRefused('The pinned founding instruction does not name this site; nothing was created.')
         for line in (f'Scope: {command.scope}', f'Founder: {founder.canonical_username}',
                      f'Terms version: {terms.version_label}'):
             if line not in named:

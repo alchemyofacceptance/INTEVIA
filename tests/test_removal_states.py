@@ -69,6 +69,9 @@ class RemovalStateTests(TransactionTestCase):
         self.assertEqual(me.post(own, {"act": "withdraw"})["Location"], own + "?withdrawn=1")
         after = me.get(own + "?withdrawn=1")
         self.assertContains(after, "You have withdrawn this request. Nothing was removed.")
+        listed = me.get(reverse("support_requests"))
+        self.assertContains(listed, "· Withdrawn</small>")
+        self.assertNotContains(listed, "· Closed</small>")
         self.assertNotContains(after, "Withdraw this request")
         self.assertNotContains(after, "What goes")
 

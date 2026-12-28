@@ -405,6 +405,30 @@ class DeliveryResetTests(TransactionTestCase):
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[coordinator_asks], state.REQUIRED_TRIGGER_COUNT[coordinator_opens])
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[coordinator_asks],
                          state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[coordinator_opens])
+        test_instruction = "0305_the_test_sites_founding_instruction_pinned"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[test_instruction], state.REQUIRED_TRIGGER_COUNT[coordinator_asks])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[test_instruction],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[coordinator_asks])
+        charter_pins = "0306_the_charters_version_1_1_pinned"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[charter_pins], state.REQUIRED_TRIGGER_COUNT[test_instruction])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[charter_pins],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[test_instruction])
+        board_count = "0330_board_discussion_count"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[board_count], state.REQUIRED_TRIGGER_COUNT[charter_pins])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[board_count],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[charter_pins])
+        board_floors = "0331_board_discussion_floors"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[board_floors], state.REQUIRED_TRIGGER_COUNT[board_count])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[board_floors],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[board_count])
+        board_questions = "0332_board_clarity_questions"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[board_questions], state.REQUIRED_TRIGGER_COUNT[board_floors])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[board_questions],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[board_floors])
+        website_rights = "0334_the_website_may_run_its_functions"
+        self.assertEqual(state.REQUIRED_TRIGGER_COUNT[website_rights], state.REQUIRED_TRIGGER_COUNT[board_questions])
+        self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[website_rights],
+                         state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[board_questions])
         if live_head in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
                          post_keys, document_keys, link_replacements, root_road, no_successor,
                          election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
@@ -418,7 +442,8 @@ class DeliveryResetTests(TransactionTestCase):
                          removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page,
                          one_nomination, cannot_be_right,
                          every_page, by_founder, why_asked, read_again, meaning, given_to, on_board,
-                         coordinator_opens, coordinator_asks):
+                         coordinator_opens, coordinator_asks, test_instruction, charter_pins,
+                         board_count, board_floors, board_questions, website_rights):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -446,16 +471,19 @@ class DeliveryResetTests(TransactionTestCase):
                          removal_post_opened, a_flag_about_a_law, what_closed, count_of_removals, private_page,
                          one_nomination, cannot_be_right,
                          every_page, by_founder, why_asked, read_again, meaning, given_to, on_board,
-                         coordinator_opens, coordinator_asks):
+                         coordinator_opens, coordinator_asks, test_instruction, charter_pins,
+                         board_count, board_floors, board_questions, website_rights):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})
             if live_head in (one_nomination, cannot_be_right, every_page, by_founder, why_asked, read_again,
-                             meaning, given_to, on_board, coordinator_opens, coordinator_asks):
+                             meaning, given_to, on_board, coordinator_opens, coordinator_asks, test_instruction, charter_pins,
+                         board_count, board_floors, board_questions, website_rights):
                 additions.update({("core_cqact", "elect_proposal_once"),
                                   ("core_votingrulechoice", "keep_clause_answer")})
             if live_head in (count_of_removals, private_page, one_nomination, cannot_be_right, every_page, by_founder, why_asked, read_again,
-                             meaning, given_to, on_board, coordinator_opens, coordinator_asks):
+                             meaning, given_to, on_board, coordinator_opens, coordinator_asks, test_instruction, charter_pins,
+                         board_count, board_floors, board_questions, website_rights):
                 additions.update({("core_removalcount", "removal_count_holds"),
                                   ("core_removalcount", "removal_count_no_truncate"),
                                   ("core_removalcount", "removal_count_stays")})

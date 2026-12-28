@@ -11,18 +11,18 @@ from verification.ci_budget import BudgetError, _require, _unique
 KIT = "VC_ME_BOX_TEST_KIT_v1_7"
 ROOT = Path(__file__).resolve().parents[1]
 
-# Landing A only, by the Human Governor's approval of 25 Dec 2026 (captures YM5 and ZP). The PC timings of box
-# OPENING_LANDING_1_RUN6_OVER_1880FA1F were measured on main's own tree. They may price the one landing whose only
-# parent is that main and which changes nothing but the files named here: prices only, never proof that a test
-# passes. Once main moves, no candidate has this parent and the case cannot apply. Owed: remove it at the next
-# change to this file.
+# Release 6 only, by the Human Governor's approval of 28 Dec 2026 (capture AHS). It replaces landing A's case (YM5 and
+# ZP), which ended when main moved. PC run r6c passed on the tree named here, and GitHub then found one test with an old
+# expectation. Its timings may price the one landing whose only parent is that main and which differs from the measured
+# tree in nothing but the files named here: prices only, never proof that a test passes. Once main moves, no candidate
+# has this parent and the case cannot apply. Owed: remove it at the next change to this file.
 PRICE_ONLY = {
-    "parent": "737e4f43cdbfb3de8c5937b752b314a4fec55af9",
-    "tree": "9c2e15d2e64cd1235eee90e9b80e35639c8c5dca",
-    "summary_sha256": "36bb279978b3d5ce25f358c2220338496c9ac43ac0c9861b6c89f2d3a5976144",
-    "timings_sha256": "7d035e843c20a431807a5edcd4b87733c35967dbc951e734db59d35a365ab86a",
-    "paths": ("tests/test_ci_scope.py", "verification/ci_budget_run.py", "verification/ci_budget_run_checks.py",
-              "verification/ci_scope.json", "verification/ci_scope.py"),
+    "parent": "b3a25d8997806d16cae42baf924fd48715a68048",
+    "tree": "5ee177ea9d40070a3b124d0a09eda2a62448979a",
+    "summary_sha256": "d88909ba132609def528810a2856713fedbcd77e71bdab35a6b6bae220f82b82",
+    "timings_sha256": "a42f09bd8a9cce72b0af0b72a58bbd044728bed6678e49d522a4f52aec2e4c31",
+    "paths": ("tests/test_constitution_import_shut.py", "verification/ci_budget_run.py",
+              "verification/ci_budget_run_checks.py"),
 }
 
 
@@ -81,19 +81,17 @@ def _git(*args):
 
 
 def _facts():
-    """What Git says about the commit being priced: its tree, its parents and every path it changes."""
-    parent = PRICE_ONLY["parent"]
+    """From Git: the priced commit's tree, its parents and every path that differs from the measured tree."""
     return {
         "head_tree": _git("rev-parse", "--verify", "HEAD^{tree}").strip(),
         "parents": _git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:],
-        "parent_tree": _git("rev-parse", "--verify", parent + "^{tree}").strip(),
-        "changed": [name for name in _git("diff-tree", "-r", "--no-renames", "--name-only", "-z", parent, "HEAD"
-                                          ).split("\0") if name],
+        "changed": [name for name in _git("diff-tree", "-r", "--no-renames", "--name-only", "-z", PRICE_ONLY["tree"],
+                                          "HEAD^{tree}").split("\0") if name],
     }
 
 
 def _evidence_tree(summary, tree, timing_hash, summary_hash):
-    """The tree the evidence must name: the candidate's own, or main's for the one price-only landing."""
+    """The tree the evidence must name: the candidate's own, or the measured one for the one price-only landing."""
     pinned = PRICE_ONLY["tree"]
     if summary.get("candidate_tree") != pinned or tree == pinned:
         return tree
@@ -103,11 +101,10 @@ def _evidence_tree(summary, tree, timing_hash, summary_hash):
     _require(facts["head_tree"] == tree, "Price-only evidence refused: the checkout is not the candidate tree")
     _require(facts["parents"] == [PRICE_ONLY["parent"]],
              "Price-only evidence refused: the candidate's only parent must be main " + PRICE_ONLY["parent"])
-    _require(facts["parent_tree"] == pinned, "Price-only evidence refused: that main has another tree")
     extra = sorted(set(facts["changed"]) - set(PRICE_ONLY["paths"]))
-    _require(not extra, "Price-only evidence refused: the candidate also changes " + ", ".join(extra[:5]))
-    print("Price-only evidence: timings measured on main", PRICE_ONLY["parent"], "tree", pinned,
-          "are used as prices for candidate tree", tree + ". They are not proof that any test passes.")
+    _require(not extra, "Price-only evidence refused: the candidate also differs in " + ", ".join(extra[:5]))
+    print("Price-only evidence: timings measured on tree", pinned, "are used as prices for candidate tree",
+          tree + ". They are not proof that any test passes.")
     return pinned
 
 

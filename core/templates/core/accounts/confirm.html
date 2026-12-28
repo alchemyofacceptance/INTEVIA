@@ -17,8 +17,15 @@
   {% include "core/accounts/path.html" with parent="Check your email" current="Confirm" %}
   <div id="link-problem">
     <h1 class="record-heading page-title">Confirm your email address</h1>
+    {% if invalid or record.challenge_id %}
     <p>That link has run out. Send a new one.</p>
     <a href="{{ back }}">Check your email</a>
+    {% else %}
+    <p>You are signed in as {{ request.user.username }}, and no email address waits to be confirmed there.</p>
+    <p>If you opened a different account, sign in to that one, then open the link again.</p>
+    <p>If you have already confirmed your address, there is nothing more to do.</p>
+    {% url 'f0-you' as you_url %}<div class="button-row">{% include 'core/components/button.html' with href=you_url variant="secondary" label="Go to You" only %}</div>
+    {% endif %}
     <noscript>Please enable JavaScript and reopen the email link.</noscript>
   </div>
   {% if record.challenge_id and record.pending_address %}

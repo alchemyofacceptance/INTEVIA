@@ -16,7 +16,7 @@ from tests import test_voting_rules_with_database as fixture
 from tests.test_uc1_office_page import signed_in
 
 GREATER = "The quorum is two trustees, or the number nearest to one third of the trustees, whichever is greater"
-BEFORE = "The trustees may act only at a meeting at which there is a quorum. "
+BEFORE = "The trustees may act only when the quorum for their decisions is met. "
 AFTER = ". Every question is decided by a majority of the votes cast."
 READ = "At least 2 trustees, or one third of them, to the nearest whole person, whichever is greater"
 MODEL = {"quorum_form": "ABSOLUTE", "quorum_value": 2, "quorum_share_numerator": 1, "quorum_share_denominator": 3,
@@ -80,15 +80,19 @@ class TheQuorumHasATrueAnswer(TransactionTestCase):
         used = voting_rules.main_counts_by(held, "BOARD", board.circle_uuid)
         self.assertEqual((held["enabled"], {key: used[key] for key in MODEL}), (True, MODEL))
         # Eleven trustees: one third, to the nearest whole person, is four. Three are not enough, though the clause's
-        # own number is two and main always asks for three.
+        # own number is two. The Board also needs a majority of eleven to carry.
         local = scope | {"circle_uuid": board.circle_uuid}
         circle_commands.activate(**local, request_uuid=uuid4())
-        three, four = (self.closed_with(local, people, title, agree) for title, agree in (("Buy a copier", 3), ("Buy a heater", 4)))
-        clock.advance_to(max(cq_reads.vote_status(**vote)["deadline"] for vote in (three, four)) + timedelta(seconds=1))
+        three, four, six = (self.closed_with(local, people, title, agree) for title, agree in (
+            ("Buy a copier", 3), ("Buy a heater", 4), ("Buy shelving", 6)))
+        clock.advance_to(max(cq_reads.vote_status(**vote)["deadline"] for vote in (three, four, six)) + timedelta(seconds=1))
         cq.catch_up(credential=people[0].credential)
-        counted = [cq_reads.vote_status(**vote)["result"]["count"] for vote in (three, four)]
-        self.assertEqual([(count["participated"], count["required"], count["kind"] == "QUALIFIED") for count in counted],
-                         [(3, 4, False), (4, 4, True)])
+        counted = [cq_reads.vote_status(**vote)["result"]["count"] for vote in (three, four, six)]
+        # Four meets the constitutional quorum but not the new default majority of eleven.
+        self.assertEqual([(count["participated"], count["required"], count["kind"]) for count in counted],
+                         [(3, 4, "NOT_QUALIFIED_INSUFFICIENT_PARTICIPATION"),
+                          (4, 4, "NOT_QUALIFIED_VOTE"), (6, 4, "QUALIFIED")])
+        self.assertEqual([count["board_total"] for count in counted], [11, 11, 11])
 
     def test_the_founder_can_say_a_number_or_a_share_that_intevia_did_not_read(self):
         """The same choice by its parts: the number, the share and how it is rounded. A part left out is asked for."""

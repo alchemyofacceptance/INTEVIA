@@ -93,7 +93,7 @@ class FirstLawTests(TransactionTestCase):
             self.assertContains(shown, "The question was withdrawn before the Board voted.")
             self.assertContains(shown, "Put it to the Board's vote again")
             # Direction 213, box 2: the button stands only where its press can work.
-            for name, found in (("board_place", None), ("standing", {"board": True, "open": False})):
+            for name, found in (("asking_place", None), ("standing", {"board": True, "open": False})):
                 with patch.object(policy_add, name, return_value=found):
                     self.assertNotContains(me.get(page), "Put it to the Board's vote again")
             self.assertEqual(me.post(reverse("law_propose_again", args=[lo.organism_id, row["reference"]])).status_code, 303)

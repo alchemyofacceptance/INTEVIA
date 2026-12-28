@@ -12,6 +12,7 @@
   <p class="next-action link-row">{% include 'core/components/button.html' with href=topic_url label='Back to Topic' variant='secondary' only %}</p>
   {% if acknowledged %}<p>Support has been told.</p>{% endif %}
   <p class="link-row">{% include 'core/components/button.html' with href=ask_url label='Ask INTEVIA Support' variant='secondary' only %}</p>
+  {% load support_ui %}{% support_address as support_email %}{% if support_email %}<p>If the form does not open, write to <a href="{{ contact_url }}">{{ support_email }}</a>.</p>{% endif %}
   <p class="meta">Support reference: {{ reference }}</p>
 </div>
 {% endblock %}

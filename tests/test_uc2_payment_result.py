@@ -99,7 +99,9 @@ class DueResultPageTests(TransactionTestCase):
 
     def test_b9_01_result_page_shows_this_results_own_times_and_wording(self):
         """D12. The Topic's link opens this exact result: its times and its wording, nothing of another's."""
-        case = open_board_vote(overdue=True)
+        # This witness is about the no-decision page, not the new Board default:
+        # explicitly record the participation rule it is meant to exercise.
+        case = open_board_vote(overdue=True, changes={"quorum_form": "ABSOLUTE", "quorum_value": 3})
         trustee = case.people[2]
         other = second_overdue_vote(case)
         # Advisor, box 9 part 2, finding 2: the recording falls two minutes after the close, so the live Topic
@@ -123,9 +125,8 @@ class DueResultPageTests(TransactionTestCase):
         # Part PB-6b: nobody answered, so the red card leads the section; the status line is the vote card's first line.
         danger, = topic.select("div", within=vote_section, id="vote-danger")
         self.assertEqual([p["text"] for p in topic.select("p", within=danger)],
-                         ["Insufficient participation. No decision was reached.",
-                          f"{mine['count']['participated']} of {mine['count']['eligible']} eligible Board members took part. "
-                          f"{mine['count']['required']} {'was' if mine['count']['required'] == 1 else 'were'} required."],
+                         ["Insufficient participation.", "No decision was reached.",
+                          f"{mine['count']['participated']} took part and {mine['count']['required']} were needed."],
                          "Insufficient participation must be marked on the red card, with this result's own counts.")
         vote_card, = topic.select("div", within=vote_section, classes=("card", "vote-card"))
         line = topic.select("p", within=vote_card)[0]["text"]
@@ -155,8 +156,11 @@ class DueResultPageTests(TransactionTestCase):
                          "\"Result recorded\" must be the stored result's own recorded time.")
         self.assertEqual(row_time(page, rows["Voting closed"]), mine["closed_at"],
                          "\"Voting closed\" must be the closing time stored with this result.")
-        self.assertEqual([node["text"].strip() for node in page.select("div", classes=("card", "motion-wording"))],
-                         ["Approve one payment."], "The page must show the wording this vote was held on, in its own card.")
+        wording, = page.select("div", classes=("motion-wording",))
+        self.assertEqual(wording["text"].strip(), "Approve one payment.")
+        self.assertNotIn("card", wording["attrs"]["class"].split())
+        self.assertIn("card", wording["parents"][-1]["attrs"]["class"].split())
+        self.assertEqual(wording["parents"][-1]["attrs"]["aria-labelledby"], "result-wording")
         self.assertIn([node["text"].strip() for node in page.select("h2", id="result-wording")],
                       (["Wording decided"], ["Wording voted on"]),
                       "A wording never edited carries no version label (capture AC, Q6).")
