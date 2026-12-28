@@ -209,25 +209,25 @@ class RunChecks(unittest.TestCase):
 
 PINS = dict(run.PRICE_ONLY)
 MAIN = "1" * 40
-MAIN_TREE = "2" * 40
+MEASURED = "2" * 40
 CANDIDATE = "c" * 40
 
 
 class PriceOnlyChecks(unittest.TestCase):
-    """Landing A's one case: timings measured on main's tree price its direct child, and nothing else."""
+    """Release 6's one case: the measured tree's timings price the landing that differs only in the named files."""
 
     def setUp(self):
         self.raw = json.dumps({"tests." + k: v for k, v in _controls().items()}).encode()
         self.summary = self._summary(self.raw)
-        self.facts = {"head_tree": CANDIDATE, "parents": [MAIN], "parent_tree": MAIN_TREE,
-                      "changed": ["verification/ci_scope.json", "verification/ci_scope.py"]}
-        pins = dict(parent=MAIN, tree=MAIN_TREE, summary_sha256=_digest(self.summary),
+        self.facts = {"head_tree": CANDIDATE, "parents": [MAIN],
+                      "changed": ["tests/test_constitution_import_shut.py", "verification/ci_budget_run.py"]}
+        pins = dict(parent=MAIN, tree=MEASURED, summary_sha256=_digest(self.summary),
                     timings_sha256=_digest(self.raw))
         patcher = patch.dict(run.PRICE_ONLY, pins)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def _summary(self, raw, tree=MAIN_TREE):
+    def _summary(self, raw, tree=MEASURED):
         count = len(json.loads(raw))
         return json.dumps({**SUMMARY, "candidate_tree": tree, "timings_sha256": _digest(raw),
                            "tests": {"ran": count, "listed": count}}).encode()
@@ -242,7 +242,7 @@ class PriceOnlyChecks(unittest.TestCase):
             return run.measured([tree, "out", timing_hash, "summary", summary_hash], set(_controls()), REFS)
 
     def test_accepted(self):
-        """Main's own timings price the one direct child that changes only the named files."""
+        """The measured tree's timings price the one landing that differs from it only in the named files."""
         times, zeros = self._measure()
         self.assertEqual((sorted(times), zeros), (sorted(_controls()), 0), "The approved evidence was not read")
 
@@ -262,11 +262,9 @@ class PriceOnlyChecks(unittest.TestCase):
                 self._measure(facts={**self.facts, "parents": parents})
 
     def test_another_tree(self):
-        """Evidence from any other tree, a main with another tree, or a different checkout is refused."""
+        """Evidence from any other tree, or a different checkout, is refused."""
         with self.subTest("evidence"), self.assertRaisesRegex(BudgetError, "different candidate"):
             self._measure(summary=self._summary(self.raw, "b" * 40))
-        with self.subTest("main"), self.assertRaisesRegex(BudgetError, "that main has another tree"):
-            self._measure(facts={**self.facts, "parent_tree": "b" * 40})
         with self.subTest("checkout"), self.assertRaisesRegex(BudgetError, "not the candidate tree"):
             self._measure(facts={**self.facts, "head_tree": "b" * 40})
 
@@ -287,24 +285,24 @@ class PriceOnlyChecks(unittest.TestCase):
 
     def test_one_more_changed_file(self):
         """Any path beyond the named files is refused and named, the timing inventory included."""
-        for path in ("core/models.py", "tests/test_added.py", "verification/ci_timings.json",
+        for path in ("core/models.py", "tests/test_added.py", "verification/ci_scope.json",
+                     "verification/ci_timings.json",
                      ".github/workflows/s015-verification.yml"):
-            with self.subTest(path=path), self.assertRaisesRegex(BudgetError, "also changes " + re.escape(path)):
+            with self.subTest(path=path), self.assertRaisesRegex(BudgetError, "also differs in " + re.escape(path)):
                 self._measure(facts={**self.facts, "changed": self.facts["changed"] + [path]})
 
     def test_named_files(self):
-        """The allowance names the approved main, its tree, the two evidence files and the five files of landing A."""
+        """The allowance names the approved main, the measured tree, the two evidence files and the three files."""
         self.assertEqual(PINS, {
-            "parent": "737e4f43cdbfb3de8c5937b752b314a4fec55af9",
-            "tree": "9c2e15d2e64cd1235eee90e9b80e35639c8c5dca",
-            "summary_sha256": "36bb279978b3d5ce25f358c2220338496c9ac43ac0c9861b6c89f2d3a5976144",
-            "timings_sha256": "7d035e843c20a431807a5edcd4b87733c35967dbc951e734db59d35a365ab86a",
-            "paths": ("tests/test_ci_scope.py", "verification/ci_budget_run.py",
-                      "verification/ci_budget_run_checks.py", "verification/ci_scope.json",
-                      "verification/ci_scope.py")})
+            "parent": "b3a25d8997806d16cae42baf924fd48715a68048",
+            "tree": "5ee177ea9d40070a3b124d0a09eda2a62448979a",
+            "summary_sha256": "d88909ba132609def528810a2856713fedbcd77e71bdab35a6b6bae220f82b82",
+            "timings_sha256": "a42f09bd8a9cce72b0af0b72a58bbd044728bed6678e49d522a4f52aec2e4c31",
+            "paths": ("tests/test_constitution_import_shut.py", "verification/ci_budget_run.py",
+                      "verification/ci_budget_run_checks.py")})
 
     def test_git_facts(self):
-        """The facts come from Git itself: tree, sole parent and every changed path of the commit priced."""
+        """The facts come from Git itself: tree, sole parent and every path that differs from the measured tree."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
 
@@ -319,13 +317,16 @@ class PriceOnlyChecks(unittest.TestCase):
             git("add", "-A")
             git("commit", "-q", "-m", "main")
             main = git("rev-parse", "HEAD")
+            (root / "kept.txt").write_bytes(b"measured\n")
+            (root / "same.txt").write_bytes(b"same\n")
+            git("add", "-A")
+            measured = git("write-tree")
             (root / "sub").mkdir()
             (root / "sub" / "new file.txt").write_bytes(b"two\n")
             (root / "kept.txt").write_bytes(b"three\n")
             git("add", "-A")
             git("commit", "-q", "-m", "candidate")
-            with patch.object(run, "ROOT", root), patch.dict(run.PRICE_ONLY, parent=main):
+            with patch.object(run, "ROOT", root), patch.dict(run.PRICE_ONLY, tree=measured):
                 facts = run._facts()
             self.assertEqual(facts, {"head_tree": git("rev-parse", "HEAD^{tree}"), "parents": [main],
-                                     "parent_tree": git("rev-parse", main + "^{tree}"),
                                      "changed": ["kept.txt", "sub/new file.txt"]})

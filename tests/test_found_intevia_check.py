@@ -181,6 +181,8 @@ class FoundingCheckTests(TransactionTestCase):
         text = "\n".join(["A test invocation. It is not the Human Governor's.", f"Site: {terms.STAGES['test'].app}",
                           f"Scope: {SCOPE}", f"Founder: {founder}", f"Terms version: {terms.STAGES['test'].label}", ""])
         (folder / "test.txt").write_bytes(text.encode())
+        # The founding service reads the site's own name, so this process stands in for the test site.
+        self.enterContext(patch("core.reserved_names.this_site", new=lambda: terms.STAGES["test"].app))
         self.enterContext(patch.object(found_intevia, "INVOCATIONS", folder))
         self.enterContext(patch.object(contract, "SITE_INVOCATIONS",
                                        {"test": (SCOPE, "test.txt", sha256(text.encode()).hexdigest())}))

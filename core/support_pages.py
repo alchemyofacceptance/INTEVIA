@@ -35,6 +35,13 @@ def _when(at, now):
     return {"ago": support.ago(at, now), "exact": support.exact(at), "at": at} if at else None
 
 
+def _ended(one):
+    """How a closed request to remove personal data ended: in the word its own page uses, not "Closed" alone."""
+    from core import removal
+    how = removal.state(one)
+    return removal.NAMES[how] if how in (removal.WITHDRAWN, removal.REFUSED, removal.CARRIED_OUT) else support.STANDS[one.status]
+
+
 def _row(one, now=None):
     """Give back one of the person's own requests as their list and its page show it. A request to remove data
     that is not closed yet is said to be with the Privacy Coordinator, or to wait for one, whether or not it is
@@ -44,6 +51,7 @@ def _row(one, now=None):
             "sent": one.created_at, "when": _when(one.created_at, now),
             "stands": ("Waiting for a Privacy Coordinator" if one.kind == "REMOVAL" and one.status == "NOT_TAKEN" and support.nobody_yet(one.kind)
                        else "With the Privacy Coordinator" if one.kind == "REMOVAL" and one.status in ("NOT_TAKEN", "TAKEN")
+                       else _ended(one) if one.kind == "REMOVAL" and one.status == "CLOSED"
                        else support.STANDS[one.status]),
             "tag": TAGS[one.status], "url": reverse("support_request", args=[one.request_uuid]),
             "removal": one.kind == "REMOVAL", "last_day": support.last_day(one)}

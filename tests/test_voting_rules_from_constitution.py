@@ -13,8 +13,7 @@ def fact(key, said, number, heading="Proceedings of trustees"):
     return SimpleNamespace(key=key, found=said, entered="", confirmed=True, quote=said, clause=clause)
 
 
-MEETING_ALONE = ("the rule for meetings. Your constitution gives no rule for decisions outside a meeting, "
-                 "so votes in Discussion use the meeting's numbers")
+BOTH = "for votes in Discussion and at meetings"
 
 
 class VotingRulesFromTheConstitutionTests(SimpleTestCase):
@@ -102,7 +101,7 @@ class VotingRulesFromTheConstitutionTests(SimpleTestCase):
     def test_a_written_vote_does_not_borrow_a_meeting_majoritys_base(self):
         """A majority and its counting base must come from the same rule, not separate kinds of vote."""
         written = fact("majority", "Decisions in writing are made by a two thirds majority.", "12")
-        meeting = fact("majority", "Decisions are made by a majority of all the trustees.", "13")
+        meeting = fact("majority", "Decisions are made by a majority of all the trustees.", "13", heading="Board meetings")
         written.pk, meeting.pk = 12, 13
         reading = voting_rules.read([written, meeting])
         self.assertEqual(reading["found"][("BOARD", "carried")]["clause"], "12")
@@ -135,10 +134,10 @@ class VotingRulesFromTheConstitutionTests(SimpleTestCase):
         reading = voting_rules.read([fact("quorum", "The quorum is four trustees", "12"),
                                      fact("majority", "two-thirds majority", "13")])
         self.assertEqual([(line["label"], line["words"], line["source"]) for line in voting_rules.lines(reading)], [
-            ("How many must take part", "At least 4 people", "Clause 12, " + MEETING_ALONE),
-            ("What counts as carried", "At least two thirds", "Clause 13, " + MEETING_ALONE),
+            ("How many must take part", "At least 4 people", "Clause 12, " + BOTH),
+            ("What counts as carried", "At least two thirds", "Clause 13, " + BOTH),
             # Clause 13 gives a share and nothing it is counted from: the page says so, and uses main's (direction 166).
-            ("What it is counted from", "The votes cast", "Clause 13 does not say what it is counted from. INTEVIA's usual rule"),
+            ("What it is counted from", "All the trustees", "Clause 13 does not say what it is counted from. INTEVIA's usual rule"),
             ("May a person abstain", "No", "INTEVIA's usual rule"),
             ("How long a vote lasts", "7 days. It is counted sooner when everyone has answered.", "INTEVIA's usual rule")])
         self.assertEqual(reading["gaps"], [])
@@ -150,7 +149,7 @@ class VotingRulesFromTheConstitutionTests(SimpleTestCase):
         reading = voting_rules.read([kept])
         self.assertEqual(reading["found"][("BOARD", "carried")]["said"], "two-thirds majority of all the trustees")
         self.assertEqual(reading["found"][("BOARD", "base")]["value"], {"threshold_base": "ELIGIBLE"})
-        self.assertEqual(voting_rules.lines(reading)[2]["words"], "Everyone who may vote")
+        self.assertEqual(voting_rules.lines(reading)[2]["words"], "All the trustees")
 
     def test_two_thirds_of_all_the_trustees_is_read_without_the_word_majority(self):
         """Direction 174: "two-thirds of all the trustees" is two thirds of everyone who may vote, with or without "majority"."""
@@ -192,7 +191,8 @@ class VotingRulesFromTheConstitutionTests(SimpleTestCase):
         self.assertEqual([(gap["clause"], gap["why"]) for gap in one_part["gaps"]], [("12", voting_rules.GAP_PART)])
         # A third with no "whichever is greater" is still a third, and "at any one meeting" is not a number of people.
         plain = voting_rules.read([fact("quorum", "One third of the trustees at any one meeting", "12")])
-        self.assertEqual(plain["found"][("BOARD", "take_part")]["value"]["quorum_value"], 33)
+        self.assertEqual(plain["found"], {})
+        self.assertEqual(plain["meeting"][("BOARD", "take_part")][0]["value"]["quorum_value"], 33)
 
     def test_a_clause_number_or_any_second_number_is_never_the_quorum(self):
         """Commission 186: "Subject to clause 2, the quorum is at least three" is three. Where a second number is left, it is a gap."""
@@ -261,20 +261,20 @@ class VotingRulesFromTheConstitutionTests(SimpleTestCase):
     def test_both_rules_are_kept_each_for_its_own_kind_of_vote(self):
         """Direction 150: in writing, a majority of all the trustees (clause 13); at a meeting, two thirds (clause 15). Neither is lost."""
         reading = voting_rules.read([
-            fact("majority", "a two-thirds majority of the trustees present and voting", "15"),
+            fact("majority", "a two-thirds majority of the trustees present and voting", "15", heading="Board meetings"),
             fact("majority", "a simple majority of all the trustees, in writing or electronic form", "13")])
         carried, base = voting_rules.lines(reading)[1], voting_rules.lines(reading)[2]
-        self.assertEqual((carried["words"], carried["source"]), ("More than half", "Clause 13, for decisions outside a meeting"))
-        self.assertEqual(base["words"], "Everyone who may vote")
+        self.assertEqual((carried["words"], carried["source"]), ("More than half", "Clause 13, for votes in Discussion"))
+        self.assertEqual(base["words"], "All the trustees")
         self.assertEqual([(line["label"], line["words"], line["clause"]) for line in voting_rules.meeting_lines(reading)],
-                         [("What counts as carried", "At least two thirds", "15")])
+                         [("What counts as carried", "At least two thirds", "15"), ("What it is counted from", "The votes cast", "15")])
 
     def test_one_third_and_two_people_are_each_held_for_the_board(self):
         """Direction 148: "one third of the trustees" and "two trustees" are held, each with main's own waiver of its floor of three."""
         third = voting_rules.read([fact("quorum", "one third of the trustees", "15")])
         self.assertEqual(third["found"][("BOARD", "take_part")]["value"],
                          {"quorum_form": "PERCENT", "quorum_value": 33, "waive_minimum": True})
-        self.assertEqual(voting_rules.lines(third)[0]["words"], "At least one third of those who may vote")
+        self.assertEqual(voting_rules.lines(third)[0]["words"], "At least one third of all trustees in office when the vote closes")
         two = voting_rules.read([fact("quorum", "The quorum is two trustees", "15")])
         self.assertEqual(two["found"][("BOARD", "take_part")]["value"],
                          {"quorum_form": "ABSOLUTE", "quorum_value": 2, "waive_minimum": True})

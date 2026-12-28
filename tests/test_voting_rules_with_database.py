@@ -331,7 +331,11 @@ class VotingRulesOnTheRecordTests(TransactionTestCase):
         lo, scope, people, board = board_with_a_confirmed_constitution(
             quorum="The quorum is two trustees or one third of the trustees, whichever is the greater")
         copy, page = models.ConstitutionImport.objects.get(living_organism=lo), reverse("voting_rules", args=[lo.organism_id])
-        self.assertEqual(len(voting_rules.rounding_asked(lo)), 1)
+        copy.clauses.filter(number="15").update(heading="Board meetings")
+        self.assertEqual(voting_rules.rounding_asked(lo), [])
+        reading = voting_rules.reading_of(lo)
+        self.assertNotIn(("BOARD", "take_part"), reading["found"])
+        self.assertTrue(reading["meeting"][("BOARD", "take_part")][0]["ask_rounding"])
         said = "The quorum for a decision in writing is three trustees"
         clause = models.ConstitutionClause.objects.create(reading=copy, position=2, number="16", heading="Decisions without a meeting",
                                                           words=said + ".", checked=True)

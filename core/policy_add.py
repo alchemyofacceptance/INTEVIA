@@ -114,7 +114,7 @@ def board_place(credential, org):
 def asking_place(credential, org):
     """As board_place, and for an Organisation Coordinator without a seat the place the database's rule 0304 gives them.
 
-    Only a page that starts one of the Board's prepared votes asks here. Every other caller keeps board_place."""
+    Only a page that starts an allowed prepared Board vote asks here. Other callers keep board_place."""
     from core import board_seats, models
     place = board_place(credential, org)
     person = None if place else models.Identity.objects.filter(credential=credential).first()
@@ -179,11 +179,13 @@ def again(request, org, reference):
             discussion._actor(request.user)
             _lock_registered_organism("default", org)
             place = standing(request.user, org)
-            board = board_place(request.user, org) if place and place["open"] else None
+            board = asking_place(request.user, org) if place and place["open"] else None
             rows = first_laws.proposed(org, reference) if board else []
             if not rows:
                 return forms._unavailable(request, org, refused_submission=True)
             row = rows[0]
+            if not _again_allowed(request.user, org, row):
+                return forms._unavailable(request, org, refused_submission=True)
             if row["at_vote"] and row["vote"]:
                 # A press beside the first, or after it, goes to the question already there.
                 thread = row["vote"]["thread"]
@@ -209,10 +211,19 @@ def again(request, org, reference):
     return response
 
 
-def may_put_again(credential, org):
-    """Whether this person's press of "Put it to the Board's vote again" would work: it asks for a place on the Board."""
+def _again_allowed(credential, org, row):
+    """Keep the wider route to questions the database permits a Coordinator without a seat to ask."""
+    if board_place(credential, org):
+        return True
+    return row["law_class"] == "POLICY" or (
+        row["law_class"] == "BYLAW" and bool(first_laws.question(org, row["reference"])))
+
+
+def may_put_again(credential, org, row=None):
+    """Offer another vote only where this person and this law may use the Board's asking place."""
     place = standing(credential, org)
-    return bool(place and place["open"] and board_place(credential, org))
+    return bool(place and place["open"] and asking_place(credential, org)
+                and (row is None or _again_allowed(credential, org, row)))
 
 
 def _kept_words(before):

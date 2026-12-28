@@ -73,18 +73,19 @@ class FourSmallerMendsTests(TransactionTestCase):
         self.assertNotIn("not added yet", after)
 
     def test_a_board_of_three_reads_how_many_are_asked(self):
-        """C1-2230. Main's own sentence, for the trustees seated now. One seated meanwhile does not undo the press."""
+        """The number needed to agree changes with the seats. The rule and the earlier press still stand."""
         clerk = Clerk(voting=False)
-        said = "With your 3 trustees, 3 must take part. Your rule alone gives 2. INTEVIA asks for at least three people to take part, so it uses 3."
+        said = "With your 3 trustees, 2 must agree."
         first = clerk.client.get(reverse("circle_page", args=[clerk.lo.organism_id, clerk.board.circle_uuid]))
         self.assertIn(said, text(first))
+        self.assertNotIn("3 must take part", text(first))
         place = newcomer(clerk)
         clerk.client.post(reverse("board_seat_offer_make", args=[clerk.lo.organism_id]), {"member": place, "no_term": "yes"})
         offer = models.BoardSeatOffer.objects.get(membership_id=place)
         member = signed_in(models.OrganismMembership.objects.get(pk=place).identity)
         member.post(reverse("board_seat_offer", args=[clerk.lo.organism_id, offer.offer_uuid]), {"answer": "accept"})
         clerk.client.post(reverse("board_seat_confirm", args=[clerk.lo.organism_id, offer.offer_uuid]))
-        self.assertIn("With your 4 trustees, 3 must take part.", board_page(clerk))
+        self.assertIn("With your 4 trustees, 3 must agree.", board_page(clerk))
         switch_voting_on(clerk.client, clerk.lo, first)
         self.assertIn("Enough trustees are seated and voting is on.", board_page(clerk))
 

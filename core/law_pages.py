@@ -165,7 +165,7 @@ def law_proposed(request, org, reference):
         "vote_url": reverse("discussion_topic", args=(org, row["vote"]["circle"], row["vote"]["thread"])) + "#vote"
         if row["vote"] else None,
         # The button stands only where its press can work (direction 213): the Board is open and this person may ask.
-        "can_again": first_laws.can_put_again(row) and policy_add.may_put_again(request.user, org)})
+        "can_again": first_laws.can_put_again(row) and policy_add.may_put_again(request.user, org, row)})
 
 
 def _add_policy(credential, org):

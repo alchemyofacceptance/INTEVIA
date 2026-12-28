@@ -11,6 +11,8 @@ rule the ballot fixed when voting opened (the ballot act's ``facts->'rules'``). 
 here: the result's ``kind`` says which test failed, and these builders only word it.
 """
 
+from src.intevia.services.decision_words import empty_vote
+
 # The shared chips: INTEVIA's answer chips in the kinds the stylesheet already has.
 MET = {"state": "met", "key": "consented", "symbol": "✓", "label": "Met"}
 NOT_MET = {"state": "not_met", "key": "declined", "symbol": "✕", "label": "Not met"}
@@ -52,6 +54,9 @@ def _abstentions(count):
 def participation_sentence(count, label="Board members"):
     """How many took part and how many were required, from the result's own count."""
     required = count["required"]
+    if "board_total" in count:
+        verb = "was" if required == 1 else "were"
+        return f"{count['participated']} took part{_abstentions(count)} and {required} {verb} needed."
     needed = ("No minimum was required." if required == 0
               else f"{required} {'was' if required == 1 else 'were'} required.")
     return f"{count['participated']} of {count['eligible']} eligible {label} took part{_abstentions(count)}. {needed}"
@@ -112,6 +117,8 @@ def result_tests(count, rule, label="Board members"):
     kind = (count or {}).get("kind")
     if kind not in COUNTED_KINDS or not rule or "participated" not in count:
         return None
+    if "board_total" in count and rule.get("total") == "SEATED_AT_CLOSE":
+        return _board_result(count, rule)
     if kind == FEWER_THAN_THREE:
         left = count["eligible"]
         because = "fewer than three eligible members remained"
@@ -122,7 +129,7 @@ def result_tests(count, rule, label="Board members"):
     if kind == INSUFFICIENT:
         return [_row(NOT_MET, participation), _untested(rule, "participation was not met")]
     if kind == TIE:
-        tied = f"The vote was tied, {count['qualified']} to {count['not_qualified']}. A tie is not carried."
+        tied = empty_vote(count) or f"The vote was tied, {count['qualified']} to {count['not_qualified']}. A tie is not carried."
         return [_row(MET, participation), _row(NOT_MET, tied + _abstention_note(count, rule))]
     carried = kind == CARRIED
     return [_row(MET, participation), _row(MET if carried else NOT_MET, _majority_sentence(count, rule, carried))]
@@ -134,13 +141,15 @@ def _tie_could_meet(rule):
     return bool(numerator and denominator) and 2 * numerator <= denominator
 
 
-def vote_rule_rows(eligible, required, rule, label="Board members"):
+def vote_rule_rows(eligible, required, rule, label="Board members", *, board_total=None):
     """The rows of "How this vote will be decided" while voting is open (capture AY3), or None.
 
     ``rule`` is the rule the open ballot fixed and ``required`` the engine's own count of how many
-    must take part. With fewer than three eligible the engine reaches no decision whatever is
-    answered, so no rule is promised.
+    must take part. For ballots counted from all seated trustees the three-person floor
+    belongs to the Board, even when only two trustees can answer.
     """
+    if rule and rule.get("total") == "SEATED_AT_CLOSE" and required is not None:
+        return _board_rows(rule, board_total, required) if board_total is not None else None
     if not rule or required is None or eligible is None or eligible < 3:
         return None
     if required == 0:
@@ -173,3 +182,75 @@ def progress_line(answered, required):
     if answered == 0:
         return f"{so_far} {more} {'is' if more == 1 else 'are'} needed for the vote to count."
     return f"{so_far} {more} more {'is' if more == 1 else 'are'} needed for the vote to count."
+
+
+def board_open_words(ballot):
+    """Show the current numbers without looking at anyone's choice or predicting the result."""
+    from src.intevia.services.decision_words import trustee_lines, votes_needed
+
+    total, eligible = ballot["board_total"], ballot["eligible"]
+    rule, required, answered = ballot["rule"], ballot["required"], ballot["answered"]
+    words = {"trustees": trustee_lines(total, eligible),
+             "joining": "A trustee who joins during this vote counts in the total at the close but cannot vote on it."}
+    if total < 3:
+        words["warning"] = "A Board needs at least 3 trustees in office."
+        return words
+    fixed = rule["threshold_base"] == "ELIGIBLE"
+    needed = votes_needed(rule, total) if fixed else None
+    able = ("Nobody can vote" if not eligible else "Only 1 trustee can vote" if eligible == 1
+            else f"Only {eligible} trustees can vote")
+    if fixed and needed > eligible:
+        votes = "vote for is" if needed == 1 else "votes for are"
+        words["warning"] = f"{able}, but {needed} {votes} needed."
+    elif required > eligible:
+        words["warning"] = f"{able}, but {required} must take part."
+    words["progress"] = (f"{answered} trustees have answered." if answered != 1 else "1 trustee has answered.")
+    if not answered:
+        words["progress"] = "Nobody currently eligible has answered." if eligible else "Nobody can vote now."
+    more = required - answered
+    if more > 0:
+        words["remaining"] = f"{more} more must answer to meet the minimum."
+    elif required:
+        words["remaining"] = "The minimum number of trustees has taken part."
+    return words
+
+
+def _board_rows(rule, total, required):
+    """Show a number for a fixed base and the actual rule when the base depends on future answers."""
+    from src.intevia.services.decision_words import votes_needed
+
+    if total < 3:
+        return None
+    if rule["threshold_base"] == "ELIGIBLE":
+        needed = votes_needed(rule, total)
+        threshold = f"{needed} of the {total} trustees must vote for the proposal."
+    else:
+        share = f"At least {_fraction(rule)}" if rule["threshold"] == "FRACTION" else "More than half"
+        basis = "those who take part" if rule["threshold_base"] == "PARTICIPANTS" else "the votes cast"
+        threshold = f"{share} of {basis} must be for the proposal."
+    rows = [_row(NEEDED, threshold)]
+    if _tie_could_meet(rule):
+        rows.append(_row(NEEDED, "A tie does not carry the proposal."))
+    if required:
+        noun = "trustee" if required == 1 else "trustees"
+        rows.append(_row(NEEDED, f"At least {required} {noun} must take part."))
+        if rule.get("abstention"):
+            rows.append(_row(NEEDED, "Abstentions count towards taking part."))
+    return rows
+
+
+def _board_result(count, rule):
+    """Respect the recorded result and omit the participation test when there was no minimum."""
+    kind, yes, no = count["kind"], count["qualified"], count["not_qualified"]
+    if kind == FEWER_THAN_THREE:
+        return [_row(NOT_TESTED, "The Board had fewer than 3 trustees in office.")]
+    rows = []
+    if count["required"]:
+        rows.append(_row(NOT_MET if kind == INSUFFICIENT else MET, participation_sentence(count)))
+    if kind == INSUFFICIENT:
+        rows.append(_row(NOT_TESTED, "The majority was not tested because too few trustees took part."))
+    elif kind == TIE:
+        rows.append(_row(NOT_MET, empty_vote(count) or f"The vote was tied at {yes} for and {no} against."))
+    else:
+        rows.append(_row(MET if kind == CARRIED else NOT_MET, f"{yes} voted for the proposal."))
+    return rows

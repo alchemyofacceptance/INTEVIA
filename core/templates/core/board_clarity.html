@@ -1,0 +1,47 @@
+{% extends "core/base.html" %}
+{% block title %}Clarity | INTEVIA{% endblock %}
+{% block content %}
+<p class="link-row"><a href="{{ topic_url }}">‹ Back to the Topic</a></p>
+<h1 class="page-title record-heading">Clarity</h1>
+{% if record.problem %}<div class="notice refusal" role="alert"><p>{{ record.problem }}</p></div>{% endif %}
+<p class="meta">Board discussion{% if record.office == "CHAIR" %} · You are the Chair{% elif record.office %} · You are acting for the Chair{% elif record.named %} · You are a trustee{% endif %}</p>
+<h2 class="record-heading">{% if organisation %}{% firstof organisation.full_name organisation.short_label %} · {% endif %}{{ topic_title }}</h2>
+{% if wording %}<div class="motion-wording">{{ wording|linebreaks }}</div>{% endif %}
+<section class="record-section" aria-labelledby="clarity-period">
+  <h2 class="record-heading" id="clarity-period">{{ record.title }}</h2>
+  <div class="{% if record.settled %}notice success{% else %}card{% endif %}">
+    <p class="meta">{{ record.clock }}</p>
+    {% if record.lead %}<p><strong>{{ record.lead }}</strong></p>{% endif %}
+    {% if record.minimum %}<p>{{ record.minimum }}</p>{% endif %}
+    {% if record.counts and not record.named %}<p>{{ record.clear }} of {{ record.total }} trustees are clear.</p>{% endif %}
+    {% if record.live %}
+      {% if record.asked %}<p>If a question is still open when the period ends, the Chair can extend Clarity by {{ record.duration }}.</p>{% endif %}
+      <p>If the wording changes, everyone must read it again.</p>
+      <p>Questions on the old wording end and trustees must say again whether the new wording is clear.</p>
+    {% endif %}
+  </div>
+</section>
+{% if record.named %}
+<section class="record-section" aria-labelledby="responses">
+  <h2 class="record-heading" id="responses">How the trustees answered</h2>
+  <article class="card">
+    <h3 class="record-heading">Open questions · {{ record.groups.questions|length }}</h3>
+    {% for person in record.groups.questions %}
+      <p><strong>{% include "core/components/clarity_name.html" %}</strong></p>
+      {% if person.url %}<div class="motion-wording">{{ person.text|linebreaks }}</div>
+        <p class="link-row"><a href="{{ person.url }}">Read the question in the Topic</a></p>
+      {% else %}<p>The question text is unavailable.</p>{% endif %}
+    {% empty %}<p>None</p>{% endfor %}
+    {% include "core/components/clarity_names.html" with heading="Clear" people=record.groups.clear only %}
+    {% include "core/components/clarity_names.html" with heading="No answer" people=record.groups.silent only %}
+  {% if record.groups.earlier %}{% include "core/components/clarity_names.html" with heading="Answered on earlier wording" people=record.groups.earlier only %}{% endif %}
+  {% if record.groups.excluded %}{% include "core/components/clarity_names.html" with heading="Unable to take part" people=record.groups.excluded only %}{% endif %}
+  </article>
+</section>
+{% endif %}
+{% include "core/components/clarity_steps.html" %}
+{% if record.no_vote %}<p>The Suggestion ended without a vote and can be started again.</p>{% endif %}
+{% if record.kept %}<p>{{ record.kept }}</p>{% endif %}
+{% if record.timeout %}<p>{{ record.timeout }}</p>{% endif %}
+{% if record.go_vote %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=topic_url variant="primary" label="Go to the vote" only %}</p>{% endif %}
+{% endblock %}

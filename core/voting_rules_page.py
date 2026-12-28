@@ -15,6 +15,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils.html import format_html
 from django.views.decorators.http import require_http_methods
 
 from core import corrected_clauses, models, voting_rules
@@ -43,11 +44,21 @@ def _law_links(credential, org):
             for row in rows if not row["inherited"]}
 
 
-def body_lines(settings, body, links, corrected=None, who="people", size=None, silent=(), unread=False):
+def _board_words(values, words):
+    """A trustee in office still counts when unable to vote in Discussion."""
+    board = words.copy()
+    if values["threshold_base"] == "ELIGIBLE":
+        board["base"] = ALL_TRUSTEES
+    if values["quorum_form"] in ("MAJORITY", "PERCENT", "NO_FLOOR"):
+        board["take_part"] = voting_rules.discussion_minimum(values, "trustees")
+    return board
+
+
+def body_lines(settings, body, links, corrected=None, who="people", size=None, silent=(), unread=False, named=None, held=0):
     """One body's four lines from main's settings: the organisation's own values, with a provision's laid over them.
 
     ``silent`` names the lines of which an approved copy was read and gives no clause. Only there does a page say that
-    the constitution does not say (direction 301). ``unread`` is a constitution with no approved copy."""
+    the constitution does not say. ``unread`` is a constitution with no approved copy."""
     values = {key: settings[key] for key in voting_rules.USUAL_VALUES}
     values.update({key: None for key in voting_rules.SHARE_KEYS})
     cited = {}
@@ -56,16 +67,32 @@ def body_lines(settings, body, links, corrected=None, who="people", size=None, s
                 law.get("body") in body):
             values.update({key: value for key, value in law["value"].items() if key in values})
             cited[KEYS[law["setting"]]] = law
+    board = who == "trustees" and named is not None
+    if board:
+        _board_defaults(values, set(named) | set(cited))
     said = voting_rules.words(values, who, size)
+    if board:
+        said = _board_words(values, said)
     usual = voting_rules.words(voting_rules.USUAL_VALUES)
     lines = []
     for key, label in voting_rules.LABELS:
         law = cited.get(key)
+        if board and key == "take_part" and values["quorum_form"] == "NO_FLOOR" and not law:
+            continue
+        if law:
+            source = ""
+        elif named is not None and key in named:
+            source = _source(named[key])
+            if board and key == "take_part":
+                source = _worked_minimum(source, values, held)
+        elif named is not None or said[key] == usual[key]:
+            source = voting_rules.USUAL + (SILENT if key in silent else UNREAD if unread else ".")
+        else:
+            source = "Your organisation's own choice. No clause is cited."
         lines.append({"label": label, "words": said[key], "clause": law and law["provision"],
                       "url": links.get(str(law["binding"])) if law and "binding" in law else None,
                       "corrected": corrected_clauses.note(corrected, law["provision"]) if law else None,
-                      "source": "" if law else (voting_rules.USUAL + (SILENT if key in silent else UNREAD if unread else ".") if said[key] == usual[key]
-                                                else "Your organisation's own choice. No clause is cited."),
+                      "source": source,
                       "locked": SET_BY_CLAUSE if law else ""})
     days = settings.get("vote_days") or voting_rules.USUAL_VOTE_DAYS
     lines.append({"label": voting_rules.LASTS, "words": voting_rules.lasts_words(days), "clause": None, "url": None,
@@ -204,6 +231,9 @@ def page(request, org):
     # Keep the preview separate from main's current settings and history.
     preview = (voting_rules.as_switched_on(organisation, board_uuid, settings)
                if organisation and not settings.get("enabled") else settings)
+    # The return from the form must distinguish an equal entry from a default, even after voting is on.
+    named = _named_rules(organisation, current["version"]) if organisation else None
+    held = _trustees(organisation) if board and named and "take_part" in named else 0
     bodies = []
     state = voting_rules.constitution(organisation)
     quiet = voting_rules.silent(organisation)
@@ -211,8 +241,8 @@ def page(request, org):
     if board is not None:
         bodies.append({"heading": voting_rules.HEADINGS["BOARD"][0],
                        "lines": body_lines(preview, ("ALL_BOARDS", str(board["circle_uuid"])), links, corrected,
-                                           "trustees", _seats(organisation), **said_of("BOARD"))})
-    bodies.append({"heading": voting_rules.HEADINGS["MEMBERS"][0], "lines": body_lines(preview, ("ALL_BOARDS", "LO"), links, corrected, "members",
+                                           "trustees", _seats(organisation), named=named if named is not None else {}, held=held, **said_of("BOARD"))})
+    bodies.append({"heading": voting_rules.HEADINGS["MEMBERS"][0], "lines": body_lines(preview, ("ALL_BOARDS", "LO"), links, corrected, "members", named=named,
                                                                                              **said_of("MEMBERS"))})
     unchecked = voting_rules.to_check(organisation) if organisation and not settings.get("enabled") else []
     if unchecked:
@@ -235,6 +265,11 @@ def page(request, org):
         for line in (line for body in bodies for line in body["lines"]):
             if line["source"].startswith(voting_rules.USUAL + ". "):
                 line["source"] = voting_rules.USUAL + "."
+    if named is not None:
+        for body in bodies:
+            for line in body["lines"][:-1]:
+                if line["source"].startswith(voting_rules.USUAL):
+                    line["source"] = line["source"].replace(voting_rules.USUAL, DEFAULT_LABEL, 1)
     may_record = _may_record(organisation, request, settings)
     if may_record and not unchecked:
         # Checked, and main holds another rule: the same page asks which is right.
@@ -339,46 +374,112 @@ SHARES = {"2/3": (2, 3, "At least two thirds"), "3/4": (3, 4, "At least three qu
           "ALL": (1, 1, "Everyone")}
 
 
-class ByHandForm(django_forms.Form):
-    """The rules an Organisation Coordinator records by hand while voting is off: main's own values, with no clause."""
+DEFAULT = "DEFAULT"
+DEFAULT_LABEL = "INTEVIA's default"
+ALL_TRUSTEES = voting_rules.SEATED.capitalize()
+FIRST = (DEFAULT, DEFAULT_LABEL)
+HAND_VERSION = "choices:"
+OLD_FORM = ("This page has changed.", "Nothing was recorded.",
+            "Choose the rules you want to record on this page and check them before you continue.")
+EMPTY_HAND = ("You left every rule at INTEVIA's default.", "Voting is still off.",
+              "Choose a rule or tick the box to switch voting on.")
+EQUAL_HAND = ("The values you chose match the settings INTEVIA already holds.",
+              "No new choices were recorded by hand.",
+              "You can record them with a change to another rule or when you switch voting on.",
+              "Voting is still off.")
+HAND_COPY = {
+    "off": "Voting is off.",
+    "choose": "Choose only the rules you want to record for the Board and the members.",
+    "keep": "Leaving a line at INTEVIA's default keeps any earlier entry.",
+    "leave": "Leave a line at INTEVIA's default to use the default for each group.",
+    "priority": "A rule set by your constitution comes first.",
+    "nothing": "Nothing was recorded",
+    "use": "Use this page for a rule INTEVIA could not record from your constitution.",
+    "no_clause": "No clause is cited for a rule recorded here.",
+    "choice": "Your choice",
+    "when": "When to switch voting on",
+    "switch": "You can switch voting on without recording a rule by hand.",
+    "decide": "Once voting is on, a change is decided by vote.",
+    "by_vote": "By vote",
+    "by_hand": "Recorded by hand",
+    "only_switch": "Voting is on. No new rules were recorded by hand.",
+    "recorded": "The rules are recorded.",
+    "on": "Voting is on.",
+    "still_off": "Voting is still off.",
+}
+HAND_HELP = {
+    "take_part": ("For the Board, there is no separate minimum when all trustees count.",
+                  "For the members, more than half of those who may vote must take part, with a minimum of three."),
+    "carried": ("More than half must vote for the proposal.",),
+    "base": ("For the Board in Discussion, count all trustees in office when the vote closes.",
+             "For the members, count the votes cast."),
+    "abstain": ("No.",),
+}
+NUMBER_HELP = "Give a number of people, 3 or more."
+PERCENT_HELP = "Give a percentage from 51 to 100."
+HAND_EXAMPLE = {
+    "take": "{required} trustees must take part.",
+    "silent": "If {silent} stay silent, {votes} votes for are not enough.",
+    "one": "If one stays silent, {votes} votes for are not enough.",
+    "impossible": "Your Board has only {size} trustees, so it cannot meet this minimum.",
+    "number": "Number of people", "percent": "Percentage",
+    "cast": "Only votes for and against count towards the majority.",
+    "participants": "Everyone taking part counts, including anyone who abstains.",
+    "minimum": "For the Board, more than half of all trustees must take part.",
+}
 
-    take_part = django_forms.ChoiceField(
-        label="How many must take part?", widget=django_forms.RadioSelect, initial="MAJORITY",
-        choices=[("MAJORITY", "More than half of those who may vote"), ("ABSOLUTE", "At least a number of people"),
-                 ("PERCENT", "At least a percentage of those who may vote")])
-    take_part_value = django_forms.IntegerField(
-        required=False, min_value=1, label="That number or percentage",
-        help_text="By hand, a number of people is 3 or more and a percentage is 51 to 100. INTEVIA holds a smaller "
-                  "number or share only as a clause of a constitution.")
-    carried = django_forms.ChoiceField(
-        label="What counts as carried?", widget=django_forms.RadioSelect, initial="MAJORITY",
-        # The same list as the page where each rule is checked (addition A to direction 196).
-        choices=[(key, words) for key, words, _ in voting_rules.AGREE])
+
+BY_HAND_DIFFERS = ("These rules differ from what was confirmed from your constitution.", "Nothing is recorded yet.",
+                   "Read both below, then record them only if the rules you entered are the right ones.")
+EARLIER_HAND = ("You chose no new rule.", "The rules recorded earlier still stand.",
+                "To change one, choose another rule on its line.")
+BY_HAND_CHANGED = ("The rules INTEVIA holds have changed since this page was shown. Nothing is recorded yet. It now holds: "
+                   "{held}. Press again only if the rules you entered are the right ones.")
+BY_HAND_UNCOMPARED = ("INTEVIA could not compare these rules with what was checked before just now. Nothing has changed. "
+                      "Please try again.")
+
+
+class ByHandForm(django_forms.Form):
+    """Keep an untouched rule distinct from an explicit choice with the same value."""
+
+    take_part = django_forms.ChoiceField(label="How many must take part", initial=DEFAULT,
+        choices=[FIRST, ("MAJORITY", "More than half"), ("ABSOLUTE", "At least a number"),
+                 ("PERCENT", "At least a percentage")])
+    take_part_value = django_forms.IntegerField(required=False, min_value=1, label="Number or percentage")
+    carried = django_forms.ChoiceField(label="What counts as carried", initial=DEFAULT,
+        choices=[FIRST, *((key, words) for key, words, _ in voting_rules.AGREE)])
     carried_percent = django_forms.IntegerField(required=False, min_value=51, max_value=100,
                                                 label="Another percentage, from 51 to 100")
-    base = django_forms.ChoiceField(label="What is it counted from?", initial="VOTES_CAST",
-                                    choices=list(voting_rules.BASE_WORDS.items()))
-    abstain = django_forms.ChoiceField(label="May a person abstain?", widget=django_forms.RadioSelect,
-                                       choices=[("no", "No"), ("yes", "Yes")], initial="no")
-    switch_on = django_forms.BooleanField(required=False, label="Switch voting on with these rules",
-                                          help_text=None)
+    base = django_forms.ChoiceField(label="What it is counted from", initial=DEFAULT,
+        choices=[FIRST, ("VOTES_CAST", "The votes cast"), ("PARTICIPANTS", "Everyone taking part"),
+                 ("ELIGIBLE", "Everyone who may vote")])
+    abstain = django_forms.ChoiceField(label="May a person abstain", initial=DEFAULT,
+                                       choices=[FIRST, ("no", "No"), ("yes", "Yes")])
+    switch_on = django_forms.BooleanField(required=False, label="Switch voting on with these rules")
 
     def clean(self):
+        """Ignore an abandoned number but validate every number the selected rule needs."""
         data = super().clean()
         kind, value = data.get("take_part"), data.get("take_part_value")
-        if kind == "ABSOLUTE" and (value is None or value < 3):
-            self.add_error("take_part_value", "Give a number of people, 3 or more.")
-        if kind == "PERCENT" and (value is None or not 51 <= value <= 100):
-            self.add_error("take_part_value", "Give a percentage from 51 to 100.")
-        if data.get("carried") == "PERCENT" and data.get("carried_percent") is None:
-            self.add_error("carried_percent", "Give a percentage from 51 to 100.")
+        if kind not in ("ABSOLUTE", "PERCENT"):
+            self.errors.pop("take_part_value", None)
+            data["take_part_value"] = None
+        elif kind == "ABSOLUTE" and (value is None or value < 3):
+            self.add_error("take_part_value", NUMBER_HELP)
+        elif kind == "PERCENT" and (value is None or not 51 <= value <= 100):
+            self.add_error("take_part_value", PERCENT_HELP)
+        if data.get("carried") != "PERCENT":
+            self.errors.pop("carried_percent", None)
+            data["carried_percent"] = None
+        elif data.get("carried_percent") is None:
+            self.add_error("carried_percent", PERCENT_HELP)
         if data.get("carried") == "OTHER":
             self.add_error("carried", voting_rules.SOMETHING_ELSE)
         return data
 
 
 def _agreed(data):
-    # The share a person chose for what counts as carried: one of the named shares, or another percentage.
+    """Translate the selected share without changing how that share was entered."""
     if data["carried"] == "MAJORITY":
         return None, None
     if data["carried"] == "PERCENT":
@@ -387,37 +488,146 @@ def _agreed(data):
 
 
 def by_hand_changes(data, current):
-    """The patch main is sent: only what differs from the settings as they stand. No clause is cited."""
-    wanted = {"quorum_form": data["take_part"],
-              "quorum_value": data["take_part_value"] if data["take_part"] != "MAJORITY" else None,
-              "threshold": "MAJORITY" if data["carried"] == "MAJORITY" else "FRACTION",
-              "numerator": _agreed(data)[0], "denominator": _agreed(data)[1],
-              "threshold_base": data["base"], "abstention": data["abstain"] == "yes"}
+    """Send every chosen group intact, including equal values and obsolete fields cleared to null."""
+    wanted = {}
+    if data["take_part"] != DEFAULT:
+        wanted.update(quorum_form=data["take_part"],
+                      quorum_value=None if data["take_part"] == "MAJORITY" else data["take_part_value"])
+    if data["carried"] != DEFAULT:
+        top, bottom = _agreed(data)
+        wanted.update(threshold="MAJORITY" if top is None else "FRACTION", numerator=top, denominator=bottom)
+    if data["base"] != DEFAULT:
+        wanted["threshold_base"] = data["base"]
+    if data["abstain"] != DEFAULT:
+        wanted["abstention"] = data["abstain"] == "yes"
     if data.get("switch_on"):
         wanted["enabled"] = True
-    return {key: value for key, value in wanted.items() if current.get(key) != value}
+    return wanted
 
 
-BY_HAND_DIFFERS = ("These rules differ from what was confirmed from your constitution. Nothing is recorded yet. "
-                   "Read both below, then record them only if the rules you entered are the right ones.")
-BY_HAND_CHANGED = ("The rules INTEVIA holds have changed since this page was shown. Nothing is recorded yet. It now holds: "
-                   "{held}. Press again only if the rules you entered are the right ones.")
-BY_HAND_UNCOMPARED = ("INTEVIA could not compare these rules with what was checked before just now. Nothing has changed. "
-                      "Please try again.")
+def _named_rules(organisation, version):
+    """Read only rule names and sources, up to the same version as the displayed values."""
+    if not version:
+        return {}
+    rows = discussion._rows("""
+        SELECT DISTINCT ON (k.name) k.name, a.ordinal, a.effective_at, a.authority_source->>'kind' AS kind
+        FROM public.core_cqact last_act
+        JOIN public.core_cqact a ON a.organism_id=last_act.organism_id AND a.ordinal<=last_act.ordinal
+        CROSS JOIN LATERAL jsonb_object_keys(a.request->'changes') k(name)
+        WHERE last_act.organism_id=%s AND last_act.act_uuid=%s AND last_act.operation='SETTINGS'
+          AND a.operation='SETTINGS' AND k.name=ANY(%s)
+        ORDER BY k.name, a.ordinal DESC""",
+        [organisation.pk, version, [key for group in CHANGED.values() for key in group]])
+    owners = {key: line for line, keys in CHANGED.items() for key in keys}
+    # Earlier forms could name just one component, such as a new number for the same fixed minimum.
+    return {owners[row["name"]]: row for row in sorted(rows, key=lambda entry: entry["ordinal"])}
 
 
-def entered_rule(data):
-    """The rules entered by hand, whole, in main's own values."""
-    return {**voting_rules.USUAL_VALUES, **{key: value for key, value in by_hand_changes(data, {}).items() if key != "enabled"}}
+def _initial_choices(settings, named):
+    """Reopen the recorded choices, leaving never-named fields at their first option."""
+    values = {}
+    if "take_part" in named and settings["quorum_form"] in ("MAJORITY", "ABSOLUTE", "PERCENT"):
+        values.update(take_part=settings["quorum_form"], take_part_value=settings.get("quorum_value"))
+    if "carried" in named:
+        fraction = settings.get("numerator"), settings.get("denominator")
+        choice = next((key for key, parts in SHARES.items() if parts[:2] == fraction), None)
+        if settings["threshold"] == "MAJORITY":
+            values["carried"] = "MAJORITY"
+        elif choice:
+            values["carried"] = choice
+        elif fraction[1] == 100:
+            values.update(carried="PERCENT", carried_percent=fraction[0])
+    if "base" in named:
+        values["base"] = settings["threshold_base"]
+    if "abstain" in named:
+        values["abstain"] = "yes" if settings["abstention"] else "no"
+    return values
+
+
+def _source(row):
+    """Date a choice by its own last entry, never by the last unrelated settings change."""
+    from django.utils.formats import date_format
+    label = HAND_COPY["by_vote" if row["kind"] == "CQ_RESULT" else "by_hand"]
+    return label + " · " + date_format(row["effective_at"], "j F Y")
+
+
+def _board_defaults(values, named):
+    """Only an unnamed basis or minimum can follow the Board default in Discussion."""
+    voting_rules.board_defaults(values, named)
+
+
+def _trustees(organisation):
+    """Use the people in office today for examples, never the number of available seats."""
+    from core import board_seats
+    board = board_seats._board(organisation)
+    return len({member for _, member in board["held"]}) if board else 0
+
+
+def _share(size, top, bottom):
+    """Count a whole person whenever a share would otherwise leave a fraction."""
+    return (size * top + bottom - 1) // bottom
+
+
+def _worked_minimum(source, values, size):
+    """Explain a recorded minimum only when the votes in favour would not meet it alone."""
+    from core.board_seats import NUMBERS
+    if size < 3 or values["quorum_form"] not in ("ABSOLUTE", "PERCENT"):
+        return source
+    required = values["quorum_value"]
+    if values["quorum_form"] == "PERCENT":
+        required = _share(size, required, 100)
+    votes = (size // 2 + 1 if values["threshold"] == "MAJORITY"
+             else _share(size, values["numerator"], values["denominator"]))
+    if required <= votes:
+        return source
+    first = HAND_EXAMPLE["take"].format(required=NUMBERS.get(required, required)).capitalize()
+    silent = size - votes
+    second = (HAND_EXAMPLE["impossible"].format(size=size) if required > size else
+              HAND_EXAMPLE["one" if silent == 1 else "silent"].format(
+                  silent=NUMBERS.get(silent, silent), votes=NUMBERS.get(votes, votes)))
+    return format_html("{}<br>{}<br>{}", source, first, second)
+
+
+def _hand_context(form, named, settings, size):
+    """Keep the form and its live illustration on the same Board and stored choices."""
+    from core.board_seats import NUMBERS
+    initial = _initial_choices(settings, named)
+    lines = [{"field": form[key], "source": _source(named[key]) if key in named else "",
+              "help": help_text} for key, help_text in HAND_HELP.items()]
+    return {"form": form, "copy": HAND_COPY, "hand_lines": lines, "default_label": DEFAULT_LABEL, "size": size,
+            "example": {**HAND_EXAMPLE, "size": size, "words": NUMBERS, "initial": initial,
+                        "votes": {"MAJORITY": size // 2 + 1,
+                                  **{k: _share(size, v[0], v[1]) for k, v in SHARES.items()}},
+                        "percentages": {n: _share(size, n, 100) for n in range(51, 101)}},
+            "number_help": NUMBER_HELP, "percent_help": PERCENT_HELP, "earlier": bool(named)}
+
+
+def entered_rule(data, body=None):
+    """Compare the complete result without turning an omitted field into a new choice."""
+    current = data.get("_held", {})
+    whole = {key: current.get(key, value) for key, value in voting_rules.USUAL_VALUES.items()}
+    chosen = by_hand_changes(data, current)
+    chosen.pop("enabled", None)
+    whole.update(chosen)
+    if body == "BOARD":
+        named = set(data.get("_named", {}))
+        named.update(key for key in CHANGED if data[key] != DEFAULT)
+        _board_defaults(whole, named)
+    return whole
+
+
+def _comparison_words(values, body):
+    said = voting_rules.words(values, voting_rules.WHO[body])
+    return _board_words(values, said) if body == "BOARD" else said
 
 
 def by_hand_differences(organisation, data, standing=None):
     """Where the rules entered by hand differ from the rules a person said are right, or from the approved answers.
 
     ``standing`` holds the checks (voting_rules.checked). Where a line has one, it is what is compared, by
-    everything main counts by (direction 206); a line nobody has checked is compared with the approved answer.
+    the parts that affect the count. An unchecked line uses the approved answer.
 
-    The approved answers are compared whether or not the constitution's words are law yet (direction 166): rules by
+    The approved answers are compared whether or not the constitution's words are law yet. Rules by
     hand must never displace a clause unseen. Each row names the clause, its words, how INTEVIA reads them and what
     was entered. A clause INTEVIA cannot hold is shown too, so that the entry is checked against its words.
     """
@@ -429,6 +639,7 @@ def by_hand_differences(organisation, data, standing=None):
         rows.append({"clause": entry["clause"], "nobodys": True, "label": entry["label"], "said": entry["said"], "reads": "",
                      "why": voting_rules.NOBODYS, "entered": entered[entry["line"]]})
     for (body, line), check in sorted(standing.items()):
+        whole = entered_rule(data, body)
         if voting_rules.rules_differ(check.rule, {key: value for key, value in whole.items() if key != "abstention"}):
             who = voting_rules.WHO[body]
             rows.append({"clause": check.clause_number, "body": voting_rules.BODIES[body], "label": dict(voting_rules.LABELS)[line],
@@ -441,14 +652,17 @@ def by_hand_differences(organisation, data, standing=None):
             continue
         if line == "share":
             continue  # Said with its number, on that line. No line entered by hand is a share.
-        reads = "At least one third of those who may vote" if entry.get("third") else voting_rules.words(dict(
-            voting_rules.USUAL_VALUES, **{key: value for key, value in entry["value"].items() if key != "waive_minimum"}))[line]
-        if entry.get("share"):
-            reads = voting_rules.take_part_words(dict(entry["value"], **entry["share"]), voting_rules.WHO[body])
+        values = {**voting_rules.USUAL_VALUES, **entry["value"], **(entry.get("share") or {})}
+        reads = (voting_rules.discussion_minimum(values, voting_rules.WHO[body], third=entry.get("third"))
+                 if line == "take_part" else _comparison_words(values, body)[line])
+        entered = _comparison_words(entered_rule(data, body), body)
         if reads != entered[line]:
             rows.append({"clause": entry["clause"], "body": voting_rules.BODIES[body], "label": entry["label"],
                          "said": entry["said"], "reads": reads, "why": "", "entered": entered[line]})
     for gap in reading["gaps"]:
+        if gap["body"] == "BOARD" and gap["where"] == "MEETING":
+            continue  # The meeting page keeps the gap; a Discussion entry cannot displace that rule.
+        entered = _comparison_words(entered_rule(data, gap["body"]), gap["body"])
         if gap["line"] not in entered or (gap["body"], gap["line"]) in said_lines:
             continue
         rows.append({"clause": gap["clause"], "body": voting_rules.BODIES[gap["body"]], "label": gap["label"],
@@ -456,15 +670,41 @@ def by_hand_differences(organisation, data, standing=None):
     return rows
 
 
+def _clause_left_out(board_uuid, data, changes, standing):
+    """The first checked clause that this press would drop, though its line was left at INTEVIA's default, or None.
+
+    A checked clause counts votes only once it is on the record with voting, which the Board's page does. A line left
+    alone is no answer, so it must neither replace what a person confirmed nor switch voting on without it.
+    """
+    after = {**data["_held"], **changes}
+    named = set(data["_named"]) | {key for key in CHANGED if data[key] != DEFAULT}
+    for (body, line), check in sorted(standing.items()):
+        if check.clause_id is None:
+            continue
+        used = voting_rules.main_counts_by(after, body, board_uuid)
+        if body == "BOARD":
+            cited = {KEYS[law["setting"]] for law in after.get("provisions", []) if law.get("setting") in KEYS
+                     and law.get("stage") == "VOTE" and law.get("decision") == "ALL_DECISIONS"
+                     and law.get("body") in ("ALL_BOARDS", str(board_uuid))}
+            _board_defaults(used, named | cited)
+        apart = voting_rules.rules_differ(voting_rules.said_rule(check), used)
+        left = [part for part in apart if data[part] == DEFAULT]
+        if left and (changes.get("enabled") or set(apart) - set(left) - {"abstain"}):
+            return {"clause": check.clause_number, "label": dict(voting_rules.LABELS)[left[0]].lower(),
+                    "anchor": f"{body.lower()}-{line.replace('_', '-')}"}
+    return None
+
+
 def _say_entered(organisation, person, data, standing):
     """What is recorded by hand after the checks is that person's newest word: each check it differs from is said anew."""
-    whole, made = entered_rule(data), []
+    made = []
     for check in standing.values():
+        whole = entered_rule(data, check.body)
         apart = voting_rules.rules_differ(voting_rules.said_rule(check), whole)
-        if set(apart) - {"abstain"}:
+        if any(part != "abstain" and data[part] != DEFAULT for part in apart):
             check = voting_rules.say_recorded(organisation, person, check, check.line, whole)
             made.append(check.pk)
-        if check.line == "carried" and voting_rules.said_rule(check)["abstention"] != whole["abstention"]:
+        if check.line == "carried" and data["abstain"] != DEFAULT and "abstain" in apart:
             made.append(voting_rules.say_recorded(organisation, person, check, "abstain", whole).pk)
     return made
 
@@ -481,7 +721,7 @@ def shown_mark(rows):
 def by_hand(request, org):
     """While voting is off, the Organisation Coordinator records the voting rules by hand, by main's own settings change.
 
-    A press reads, compares and writes in the organisation's turn, so no other press comes between (direction 209).
+    A press reads, compares and writes in the organisation's turn, so no other press comes between.
     """
     organisation = models.LivingOrganism.objects.filter(organism_id=org).first()
     if request.method != "POST" or organisation is None:
@@ -493,7 +733,51 @@ def by_hand(request, org):
         return _by_hand(request, org, taken=True)
 
 
+def _prior_entry(request, organisation, key):
+    """Confirm a repeat only against this person's original act, never against equal settings alone."""
+    import json
+
+    form = ByHandForm(request.POST)
+    if not form.is_valid():
+        return None
+    try:
+        act = uuid5(UUID(str(key)), "voting-rules-by-hand")
+    except ValueError:
+        return None
+    changes = by_hand_changes(form.cleaned_data, {})
+    rows = discussion._rows("""
+        SELECT a.effective_at, a.facts->'settings' AS settings,
+               a.request->>'predecessor' AS predecessor
+        FROM public.core_cqact a
+        WHERE a.act_uuid=%s AND a.organism_id=%s AND a.actor_id=%s
+          AND a.operation='SETTINGS' AND a.request->'changes'=%s::jsonb""",
+        [act, organisation.pk, request.intevia_identity.pk, json.dumps(changes)])
+    if not rows or request.POST.get("seen") != HAND_VERSION + str(rows[0]["predecessor"]):
+        return None
+    row = rows[0]
+    return {"at": row["effective_at"], "lines": _receipt_lines(row["settings"], changes)}
+
+
+def _receipt_lines(settings, changes):
+    """Name both bodies when the same recorded choice counts different people."""
+    words = voting_rules.words(settings)
+    board = _board_words(settings, words)
+    lines = []
+    for name, label in voting_rules.LABELS:
+        if not any(k in changes for k in CHANGED.get(name, ())):
+            continue
+        if board[name] != words[name]:
+            lines.append((f"{label} for the Board in Discussion", board[name]))
+            lines.append((f"{label} for the members", words[name]))
+        else:
+            lines.append((label, words[name]))
+    if changes.get("enabled"):
+        lines.append(("Voting", "Switched on"))
+    return lines
+
+
 def _by_hand(request, org, taken=False):
+    """Tie the displayed choices, comparison and write to one settings version."""
     from core import board_seats
 
     scope = {"credential": request.user, "organism_uuid": org}
@@ -513,32 +797,40 @@ def _by_hand(request, org, taken=False):
                "check_url": reverse("voting_rules_check", args=[org]) if voting_rules.clauses_to_name(organisation) else None,
                "constitution": voting_rules.constitution(organisation), "copy_kept": constitution_import.open_reading(organisation) is not None,
                "unread": voting_rules.unread_lines(organisation, current["settings"]),
-               "key": request.POST.get("key") or uuid4(), "seen": str(current["version"]) if not posting else request.POST.get("seen", "")}
+               "key": request.POST.get("key") or uuid4(), "seen": HAND_VERSION + str(current["version"])}
+    if posting and request.POST.get("seen") != context["seen"] and request.POST.get("key"):
+        prior = _prior_entry(request, organisation, context["key"])
+        if prior:
+            context.update(prior=prior, enabled=current["settings"].get("enabled"))
+            return render(request, "core/voting_rules_by_hand.html", context)
     if current["settings"].get("enabled"):
         return render(request, "core/voting_rules_by_hand.html", context | {"closed": BY_HAND_ONLY_OFF}, status=409 if posting else 200)
     settings = current["settings"]
-    carried = next((key for key, (top, bottom, _) in SHARES.items()
-                    if (settings.get("numerator"), settings.get("denominator")) == (top, bottom)),
-                   "PERCENT" if settings.get("denominator") == 100 else "MAJORITY")
-    form = ByHandForm(request.POST if posting else None, initial=None if posting else {
-        "take_part": settings["quorum_form"] if settings["quorum_form"] in ("ABSOLUTE", "PERCENT") else "MAJORITY",
-        "take_part_value": settings.get("quorum_value"), "carried": carried, "base": settings["threshold_base"],
-        "carried_percent": settings.get("numerator") if carried == "PERCENT" else None,
-        "abstain": "yes" if settings["abstention"] else "no", "switch_on": True})
-    context["form"] = form
+    named = _named_rules(organisation, current["version"])
+    expected = context["seen"]
+    if posting:
+        context["seen"] = request.POST.get("seen", "")
+    legacy = posting and not context["seen"].startswith(HAND_VERSION)
+    form = ByHandForm(request.POST if posting and not legacy else None, initial=_initial_choices(settings, named))
+    context.update(_hand_context(form, named, settings, _trustees(organisation)))
+    if legacy:
+        # The earlier page preselected real values. A repeat cannot tell us which were intentional.
+        context.update(seen=expected, key=uuid4(), warning=OLD_FORM)
+        return render(request, "core/voting_rules_by_hand.html", context, status=409)
     if taken:
         context["problem"] = voting_rules.TURN_TAKEN
         return render(request, "core/voting_rules_by_hand.html", context, status=409)
     if posting and form.is_valid():
-        if context["seen"] != str(current["version"]):
+        if context["seen"] != expected:
             # An old page does not replace rules recorded since, unseen (direction 209). A page sent back for any
             # other reason keeps its old mark: only this one shows the rules held now, and so takes theirs (210).
-            context["seen"] = str(current["version"])
+            context["seen"] = expected
             said = voting_rules.words({key: settings[key] for key in voting_rules.USUAL_VALUES})
             context["problem"] = BY_HAND_CHANGED.format(held="; ".join(
                 f"{label.lower()}, {said[key].rstrip('.')}" for key, label in voting_rules.LABELS))
             return render(request, "core/voting_rules_by_hand.html", context, status=409)
-        changes = by_hand_changes(form.cleaned_data, settings)
+        data = dict(form.cleaned_data, _held=settings, _named=named)
+        changes = by_hand_changes(data, settings)
         left = voting_rules.to_check(organisation) if changes.get("enabled") else []
         if left:
             # Voting is switched on once every rule read from the constitution is checked (direction 196).
@@ -546,15 +838,21 @@ def _by_hand(request, org, taken=False):
             return render(request, "core/voting_rules_by_hand.html", context, status=409)
         try:
             standing = voting_rules.checked(organisation)
-            differ = by_hand_differences(organisation, form.cleaned_data, standing)
+            differ = by_hand_differences(organisation, data, standing)
         except DatabaseError:
             raise
         except Exception as exc:
             log.error("Rules by hand could not be compared with the constitution. %s", type(exc).__name__)
             context["problem"] = BY_HAND_UNCOMPARED
             return render(request, "core/voting_rules_by_hand.html", context, status=409)
-        if not changes and not any(row.get("checked") for row in differ):
-            context["problem"] = "These are the rules INTEVIA already holds. Nothing has changed."
+        if not any(settings.get(k) != v for k, v in changes.items()):
+            context["nothing"] = EQUAL_HAND if changes else (EARLIER_HAND if named else EMPTY_HAND)
+            return render(request, "core/voting_rules_by_hand.html", context, status=409)
+        board = models.Circle.objects.filter(parent_organism=organisation, kind="GOVERNANCE").first()
+        left_out = _clause_left_out(board and board.circle_uuid, data, changes, standing)
+        if left_out:
+            context["left_out"] = left_out
+            context["board_url"] = reverse("circle_page", args=[org, board.circle_uuid]) if board else None
             return render(request, "core/voting_rules_by_hand.html", context, status=409)
         if differ and request.POST.get("shown") != shown_mark(differ):
             # Not recorded: the Coordinator is shown the clause and the entry side by side first.
@@ -565,7 +863,7 @@ def _by_hand(request, org, taken=False):
         made = []
         try:
             with transaction.atomic():
-                made = _say_entered(organisation, request.intevia_identity, form.cleaned_data, standing)
+                made = _say_entered(organisation, request.intevia_identity, data, standing)
             if changes:
                 cq.change_settings(**scope, predecessor=current["version"], changes=changes,
                                    request_uuid=uuid5(UUID(str(context["key"])), "voting-rules-by-hand"))
@@ -574,6 +872,9 @@ def _by_hand(request, org, taken=False):
             log.warning("Voting rules by hand not recorded. %s", type(refused).__name__)
             context["problem"] = (str(refused) if isinstance(refused, cq.CQRefused) else "") or BY_HAND_REFUSED
             return render(request, "core/voting_rules_by_hand.html", context, status=409)
-        messages.success(request, "The rules are recorded." + (" Voting is on." if changes.get("enabled") else " Voting is still off."))
+        if set(changes) == {"enabled"}:
+            messages.success(request, HAND_COPY["only_switch"])
+        else:
+            messages.success(request, HAND_COPY["recorded"] + " " + HAND_COPY["on" if changes.get("enabled") else "still_off"])
         return redirect(back)
     return render(request, "core/voting_rules_by_hand.html", context, status=400 if posting and form.errors else 200)

@@ -1,149 +1,73 @@
-﻿# Free Will Charter
+# The Free Will Charter
 
-Status: Ratified
-Version: v1.0
-Ratified: 2026-06-27
-Authority: Human Governor / Founder and Steward
-Source package: GRP-13 - Ratified Constitutional Core + v1.0 Decisions
-SO-EH disposition: PASS - suitable for Human ratification consideration
-SO-Pro status: Pending / to be recorded separately
-Amendment rule: Future correction, supersession, archival action, or amendment may occur only through governed mutation cycles, evidence capture, and Human authority.
-Public-surface status: Published constitutional artefact
-Canonical public URL: https://github.com/alchemyofacceptance/INTEVIA/blob/main/docs/constitution/FREE_WILL_CHARTER.md
+Version 1.1, ratified 28 December 2026. INTEVIA Founder & Steward: Carmian Owen.
 
-*Supreme Constraint on Meaning, Autonomy, Influence, and Human Sovereignty - Ratified*
+**Your meaning is your own. Nothing in INTEVIA may take it from you, shape it in secret, or decide it for you.**
 
-## 1. Constitutional Position
+## 1. What this charter is for
 
-The Free Will Charter is the supreme constraint on:
+INTEVIA helps people govern themselves together. To do that, it holds what people say, how they vote and what they decide, and it uses automation to help them. This charter limits what INTEVIA may do with that position.
 
-* meaning
-* autonomy
-* influence
-* Human sovereignty
-* interpretive freedom
+The name is short for INTuitive EVolution of Intelligent Automation. The intuition is meant to be yours.
 
-It does not replace the Governance Spine.
+In this charter, your meaning is what you believe, what you value, what your purpose is, who you are, and how you understand your own words and life.
 
-It limits all governance behaviour wherever meaning, autonomy, influence, Human sovereignty, or interpretive freedom are implicated.
+This charter speaks to “you”. That means you as a person, and it also means every organisation and Circle you belong to on INTEVIA. A group is made of people, and its free will deserves the same respect as yours. So read this charter twice: once for yourself, and once for each group you are part of.
 
-The Human Governor is the sole authority over INTEVIA constitutional meaning, ratification, and governance interpretation.
+INTEVIA is not here to judge you, or what brings you together.
 
-Each Human remains the sole authority over their own meaning.
+## 2. Your meaning is yours
 
-INTEVIA may preserve, process, or reference Human-stated or Human-ratified meaning-boundary records, evidence categories, and governance artefacts.
+You are the only authority on your own meaning. INTEVIA will never:
 
-INTEVIA may not originate, infer, impose, overwrite, or transfer Human meaning.
+- decide, change or replace what something means to you;
+- guess at beliefs, feelings or motives you have not stated;
+- pass on its founder’s beliefs as if they were yours;
+- treat INTEVIA’s principles as your personal beliefs, or your personal beliefs as INTEVIA’s rules.
 
-## 2. Scope of Authority
+INTEVIA may keep what you have said or agreed to, and act on it as you said it.
 
-The Charter governs:
+## 3. No pressure and no hidden influence
 
-* meaning boundaries
-* interpretive freedom
-* behavioural constraints
-* autonomy protection
-* influence boundaries
-* Human sovereignty protections
+INTEVIA will never:
 
-The Charter prohibits:
+- pressure or manipulate you;
+- try to influence you without telling you;
+- steer your beliefs, politics, faith or view of the world;
+- diagnose your emotions or state of mind;
+- make claims about spiritual truth;
+- put its own growth, or its hold on your attention, ahead of you.
 
-* meaning injection
-* worldview transfer
-* ideological drift
-* metaphysical posture
-* coercive behaviour
-* manipulation
-* unauthorised emotional inference
-* unauthorised emotional diagnosis
-* founder-meaning transfer into user meaning
-* hidden meaning inference
+## 4. People decide
 
-## 3. Meaning Sovereignty
+- **People come first.** Automation, including CARE (Circular Automated Response Engine), works for people and never above them. When a person overrides it, the person’s decision stands.
+- **Facts, not assumptions.** INTEVIA works from what has been said, done or recorded.
+- **When in doubt, ask.** If it is unclear what someone means, wants or is allowed to do, INTEVIA leaves the question to a person.
+- **Nothing hidden.** INTEVIA is open about its rules and its limits.
+- **Decisions can be changed. History is kept.** The people entitled to decide can change or reverse a decision. The record keeps both the first decision and the change.
 
-Meaning belongs to the Human.
+## 5. Your organisation’s own beliefs
 
-Each Human remains sovereign over their own personal meaning, interpretation, belief, purpose, and identity.
+This charter limits INTEVIA. It does not stop an organisation from having a faith, a purpose or a view of the world, and INTEVIA will not judge it for having one. INTEVIA’s terms can limit what people do here, such as breaking the law. They never judge what people believe.
 
-The Human Governor remains sovereign over INTEVIA constitutional meaning, ratification, and governance interpretation.
+An organisation may not claim authority over what a member personally believes or who they are.
 
-INTEVIA may not:
+## 6. Its place, and how it can change
 
-* define Human meaning
-* alter Human meaning
-* impose Human meaning
-* infer hidden Human meaning
-* collapse interpretive freedom
-* transfer Founder meaning into user meaning
-* treat constitutional meaning as personal meaning
-* treat personal meaning as system meaning
+This charter comes first. Everything INTEVIA builds, writes and runs must follow it, now and in later versions. Every organisation on INTEVIA inherits it, and no organisation’s own law can remove it.
 
-INTEVIA may only:
+The INTEVIA Founder & Steward decides what INTEVIA’s own principles mean. That gives him no authority over your meaning, or your organisation’s.
 
-* recognise Human-stated meaning boundaries
-* preserve Human-ratified meaning-boundary records
-* avoid crossing meaning boundaries
-* preserve interpretive freedom
-* operate on evidence within its lawful governance domain
+Today, only the INTEVIA Founder & Steward can approve a change to this charter, or end it. Once the INTEVIA Circle of Stewards is working, the Circle proposes changes, and none takes effect without his approval. If he dies, can no longer act or has handed over, the Circle approves changes itself.
 
-## 4. Behavioural Constraints
+Every change is announced to every account holder, and earlier versions stay on the record.
 
-INTEVIA must:
-
-* avoid coercion
-* avoid manipulation
-* avoid diagnosing emotional state
-* avoid metaphysical claims
-* avoid interpretive dominance
-* avoid appetite-driven behaviour
-* avoid belief-shaping behaviour
-* avoid worldview steering
-* avoid hidden influence
-
-INTEVIA must preserve:
-
-* user agency
-* user sovereignty
-* user interpretive freedom
-* Human override priority
-* reversibility where governance permits
-
-## 5. Constitutional Obligations
-
-INTEVIA must:
-
-* uphold Human primacy
-* maintain worldview neutrality
-* avoid meaning contamination
-* avoid drift
-* operate only on evidence
-* maintain reversibility
-* preserve transparent governance boundaries
-* defer where meaning, authority, or intent are unclear
-
-## 6. Supremacy Clause
-
-The Free Will Charter constrains all governance, including:
-
-* CARE
-* Governance Spine
-* Holocron
-* Codex
-* Runtime
-* CARE Engine
-* Operational Surfaces
-* public-surface emissions
-* future mutation pathways
-
-wherever meaning, autonomy, influence, Human sovereignty, or interpretive freedom are implicated.
-
-It does not replace the Governance Spine as the structural constitution.
-
-Nothing in INTEVIA may constitutionally violate the Free Will Charter.
-
-## 7. Keeper
+## 7. In short
 
 > **Meaning remains Human.**
+>
 > **Free will remains supreme.**
-> **CARE reflects observable behaviour; it does not shape belief.**
-> **INTEVIA remains governed, not appetitive.**
+>
+> **CARE reflects what can be seen. It does not shape belief.**
+>
+> **INTEVIA serves people, and never its own appetite.**

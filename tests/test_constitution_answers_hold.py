@@ -27,7 +27,8 @@ class AnswersHold(TransactionTestCase):
         return [(fact.found, fact.entered, fact.confirmed) for fact in self.clause(number).facts.filter(key="quorum")]
 
     def finish(self):
-        """Every clause is checked with yes, or "it does not say", until the copy is approved. Gives what Step 3 follows."""
+        """Every clause is checked with yes, or "it does not say", until the copy is approved. Gives the
+        number Step 3 holds for each body, at a meeting or in Discussion: these clauses stand under a heading of meetings."""
         for _ in range(4):
             self.check_all()
             self.approve()
@@ -36,8 +37,9 @@ class AnswersHold(TransactionTestCase):
         self.assertIsNotNone(pages.approved(self.lo))
         # The Board is made after this step, at Germinate. Its rules are read as they will be then (finding 80).
         with patch.object(voting_rules, "has_board", return_value=True):
-            found = voting_rules.for_organisation(self.lo)["reading"]["found"]
-        return {body: entry["value"]["quorum_value"] for (body, line), entry in found.items() if line == "take_part"}
+            reading = voting_rules.for_organisation(self.lo)["reading"]
+        held = [(key, entry) for key, entries in reading["meeting"].items() for entry in entries] + [*reading["found"].items()]
+        return {body: entry["value"]["quorum_value"] for (body, line), entry in held if line == "take_part" and entry.get("value")}
 
     def divide(self, number, act, **sent):
         page = self.at("founding-constitution-divide", self.clause(number).position, act)

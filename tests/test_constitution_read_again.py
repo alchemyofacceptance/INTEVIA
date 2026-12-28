@@ -107,8 +107,10 @@ class ReadAgain(TransactionTestCase):
         self.assertEqual({key: pages.filled(self.lo)[0][key] for key in ("smallest", "seats")}, {"smallest": "5", "seats": "12"})
         # The Board is made after this step, at Germinate. Its rules are read as they will be then (finding 80).
         with patch.object(voting_rules, "has_board", return_value=True):
-            found = voting_rules.for_organisation(self.lo)["reading"]["found"]
-        self.assertEqual(found[("BOARD", "take_part")]["value"]["quorum_value"], 5)
+            reading = voting_rules.for_organisation(self.lo)["reading"]
+        # The clause stands under the heading of meetings, so its number is the meeting's and no rule for Discussion.
+        self.assertEqual([entry["value"]["quorum_value"] for entry in reading["meeting"][("BOARD", "take_part")]], [5])
+        self.assertNotIn(("BOARD", "take_part"), reading["found"])
 
     def test_an_answer_whose_words_stand_is_kept(self):
         """A mistake put right in another sentence asks nothing again."""

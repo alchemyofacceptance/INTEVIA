@@ -40,6 +40,20 @@ LARGER = "Your clause lets the trustees set a larger number. If they have, press
 VOTES = {"BOARD": "For the Board's votes in Discussion", "MEMBERS": "For the members' votes in Discussion"}
 
 
+def _options(body, ask_whose):
+    basis = "those who may vote"
+    if ask_whose:
+        basis = "all trustees in office at the close for a Board vote, or eligible members for a members’ vote"
+    elif body == "BOARD":
+        basis = voting_rules.SEATED
+    return {
+        "take_part_options": [(key, label.replace("those who may vote", basis)) for key, label in TAKE_PART],
+        "base_options": [(key, basis.capitalize() if key == "ELIGIBLE" and (body == "BOARD" or ask_whose) else label)
+                         for key, label in voting_rules.BASE_WORDS.items()],
+        "share_label": "The share of " + basis,
+    }
+
+
 def _name(person):
     """Give back the name to show for who said a rule is right, or "the Board's vote" where there is no person."""
     if person is None:
@@ -48,7 +62,7 @@ def _name(person):
     return person_names.shown(person)
 
 
-def cards(organisation, size=None, settings=None, board_uuid=None):
+def cards(organisation, size=None, settings=None, board_uuid=None, version=None):
     """One card for each line that must be checked: the whole clause, what INTEVIA would do, and what was said.
 
     With main's ``settings`` each worked example is by the rule main would really use, clauses laid over them."""
@@ -57,7 +71,9 @@ def cards(organisation, size=None, settings=None, board_uuid=None):
     newest = {key: row.pk for key, row in voting_rules._newest(organisation).items()}
     held = voting_rules.as_switched_on(organisation, board_uuid, settings) if settings else None
     made, standing, wait = voting_rules.suggested(organisation), voting_rules.checked(organisation), voting_rules.waiting(organisation)
-    named = [{"pk": clause.pk, "number": clause.number, "heading": clause.heading} for clause in voting_rules.clauses_to_name(organisation)]
+    from core.voting_rules_page import _named_rules
+    choices = _named_rules(organisation, version)
+    named = voting_rules.clauses_to_name(organisation)
     shown = []
     bodies = voting_rules.bodies_of(organisation)
     for body, line in voting_rules.required(organisation):
@@ -67,10 +83,21 @@ def cards(organisation, size=None, settings=None, board_uuid=None):
         label = dict(voting_rules.LABELS)[line].lower()
         clauses = [{"pk": clause.pk, "number": clause.number, "heading": clause.heading, "words": voting_rules.clause_words(clause)}
                    for clause in one["clauses"]]
-        words = voting_rules.rule_words(line, one["rule"], who).rstrip(".") if one["rule"] else ""
-        # A rule said beside a clause is laid over the general settings; one with no clause is counted by them.
-        used = voting_rules.main_counts_by(held, body, board_uuid) if held else {}
-        suggestion = one["rule"] and (voting_rules.used_example(line, one["rule"], one["rule"] if clauses else used, seats, who))
+        # A clause's rule is the person's to check. A no-clause acknowledgement
+        # retains its stored usual-rule marker, but shows the Board default, not the
+        # old raw members' values. A named choice remains a choice.
+        used = voting_rules.main_counts_by(held or {}, body, board_uuid, choices)
+        def displayed(rule):
+            shown_rule = dict(rule)
+            if body == "BOARD":
+                if line == "carried" and "base" not in choices and used.get("threshold_base") == "ELIGIBLE":
+                    shown_rule["threshold_base"] = "ELIGIBLE"
+                if line == "take_part" and "take_part" not in choices and used.get("quorum_form") == "NO_FLOOR":
+                    shown_rule.update(quorum_form="NO_FLOOR", quorum_value=None)
+            return shown_rule
+        shown_rule = (displayed(one["rule"]) if not clauses else one["rule"]) if one["rule"] else None
+        words = voting_rules.rule_words(line, shown_rule, who).rstrip(".") if shown_rule else ""
+        suggestion = shown_rule and voting_rules.used_example(line, shown_rule, shown_rule if clauses else used, seats, who)
         card = {
             "id": f"{body}.{line}", "anchor": f"{body.lower()}-{line.replace('_', '-')}", "line": line, "body": body,
             "heading": (f"Clause {clauses[0]['number']}" if len(clauses) == 1 else voting_rules.BODIES[body]) + f": {label}",
@@ -82,26 +109,30 @@ def cards(organisation, size=None, settings=None, board_uuid=None):
             "read_words": voting_rules.rule_words(line, one["read"], who).rstrip(".") if one["read"] else "",
             "read_example": voting_rules.example(line, one["read"], seats, who) if one["read"] else "",
             # Where INTEVIA found nothing, the person may still name the clause that gives their rule.
-            "name_clause": [] if clauses else named,
+            "name_clause": [] if clauses else [
+                {"pk": clause.pk, "number": clause.number, "heading": clause.heading} for clause in named
+                if body != "BOARD" or voting_rules.board_clause_applies(clause, line)],
             "ask_whose": one["ask_whose"], "waiting": (body, line) in wait,
             "whose_before": [WHOSE_BEFORE.format(which=f"clause {number}" if len(clauses) > 1 else "this",
                                                    owner=voting_rules.OWNED[whose])
                              for number, whose in one.get("whose_before", ())] if one["ask_whose"] else [],
+            **_options(body, one["ask_whose"]),
             "checked": None,
         }
         # A mark of exactly what was shown: the clause's words and the suggestion. A press keeps a rule only
         # when the page it came from showed these, and nobody has said another since (direction 209).
-        card["mark"] = sha256(repr((card["id"], [(c["pk"], c["words"]) for c in clauses], one["rule"], one["ask"], one["read"], one["ask_whose"],
+        card["mark"] = sha256(repr((card["id"], [(c["pk"], c["words"]) for c in clauses], one["rule"], words, one["ask"], one["read"], one["ask_whose"],
                                     # Where the person also says whose vote it is, either body's rule may be replaced.
                                     [newest.get((whose, line)) for whose in (
                                         bodies if one["ask_whose"] else (body,))])
                                    ).encode()).hexdigest()[:24]
         if check is not None:
-            card["checked"] = {"words": voting_rules.rule_words(line, check.rule, who).rstrip("."), "by": _name(check.checked_by),
+            checked_rule = displayed(check.rule) if check.clause_id is None and check.rule == voting_rules.usual_rule(line) else check.rule
+            card["checked"] = {"words": voting_rules.rule_words(line, checked_rule, who).rstrip("."), "by": _name(check.checked_by),
                                "at": check.checked_at, "clause": check.clause_number,
                                # A clause the person named, which INTEVIA found nothing in, is shown whole beside its rule.
                                "beside": "" if check.clause_id in {c["pk"] for c in clauses} else check.clause_words,
-                               "example": voting_rules.used_example(line, check.rule, used, seats, who)}
+                               "example": voting_rules.used_example(line, checked_rule, used, seats, who)}
         shown.append(card)
     return shown
 
@@ -139,11 +170,12 @@ def settle(scope, organisation, person, current, rows, sent):
     if sent["right"] == "hand":
         voting_rules.say_recorded(organisation, person, row["check"], row["part"], row["used"])
         return SETTLED["hand"]
+    # The whole answer is a choice, including fields whose values are already held.
+    # The Board's ballot distinguishes such a named choice from an unnamed default.
     keys = {"take_part": ("quorum_form", "quorum_value"), "abstain": ("abstention",),
             "carried": ("threshold", "numerator", "denominator", "threshold_base")}[row["part"]]
     try:
-        cq.change_settings(**scope, predecessor=current["version"], changes={key: row["said"].get(key) for key in keys
-                                                                             if row["said"].get(key) != current["settings"].get(key)},
+        cq.change_settings(**scope, predecessor=current["version"], changes={key: row["said"].get(key) for key in keys},
                            request_uuid=uuid5(organisation.organism_id, f"as-said:{current['version']}:{row['id']}"))
     except (cq.CQRefused, DatabaseError) as refused:
         log.warning("The rule a person said was not recorded. %s", type(refused).__name__)
@@ -236,7 +268,8 @@ def keep(organisation, person, card, sent):
     else:
         raise ValueError(CHOOSE)
     voting_rules.say(organisation, person, body, card["line"], rule, clause)
-    return "Kept. " + voting_rules.rule_words(card["line"], rule, voting_rules.WHO[body]).rstrip(".") + "."
+    return "Kept. " + (card["words"] if press == "yes" and card["rule"] is not None else
+                       voting_rules.rule_words(card["line"], rule, voting_rules.WHO[body]).rstrip(".")) + "."
 
 
 @personal_response
@@ -276,9 +309,8 @@ def _page(request, org, taken=False):
     board = next((circle for circle in directory["circles"] if circle["kind"] == "GOVERNANCE"), None)
     context = {"organisation": owner, "library_org": org, "back": back,
                "board_url": reverse("circle_page", args=[org, board["circle_uuid"]]) if board else None,
-               "take_part": TAKE_PART, "shares": [(key, words) for key, words, _ in SHARES],
+               "shares": [(key, words) for key, words, _ in SHARES],
                "roundings": [(key, words.capitalize()) for key, words in voting_rules.ROUNDINGS.items()], "agree": [(key, words) for key, words, _ in voting_rules.AGREE],
-               "bases": list(voting_rules.BASE_WORDS.items()),
                "support": voting_rules.SOMETHING_ELSE, "ask_whose": voting_rules.ASK_WHOSE}
     if current["settings"].get("enabled"):
         return render(request, "core/voting_rules_check.html", context | {"closed": ON}, status=409 if posting else 200)
@@ -286,7 +318,7 @@ def _page(request, org, taken=False):
     try:
         context["bodies"] = [(key, voting_rules.BODIES[key]) for key in voting_rules.bodies_of(organisation)]
         context["no_board"] = voting_rules.no_board_lines(voting_rules.reading_of(organisation))
-        shown = cards(organisation, size, current["settings"], board_uuid)
+        shown = cards(organisation, size, current["settings"], board_uuid, current["version"])
         rows = settling(organisation, board_uuid, current, size)
     except DatabaseError as exc:
         log.error("The rules to check could not be read. %s", type(exc).__name__)

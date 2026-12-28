@@ -9,7 +9,7 @@ from django.db import IntegrityError, connection, transaction
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
-from core import discussion_forms
+from core import board_seats, discussion_forms
 from core.models import Circle, CircleStateEvent, ContextualRoleAssignment, LivingOrganismEvent, OrganismMembership
 from src.intevia.services import circle_commands, cq, cq_reads, discussion, discussion_posts, elections
 from tests import committee_support, election_support
@@ -150,6 +150,7 @@ class BoardVotePageTests(TransactionTestCase):
 
     @override_settings(PASSWORD_HASHERS=FIXTURE_HASHERS)
     def test_changed_electorate_requires_an_updated_prompt(self):
+        """The same stale preparation form is refused when a real loss of a seat changes its promise."""
         owner, board, founder, coordinator, trustee = seated_board(chair_indices=(1,))
         support = post_support.DiscussionPostTests()
         args = support.board(owner, coordinator, board) | {"credential": trustee.credential}
@@ -161,18 +162,25 @@ class BoardVotePageTests(TransactionTestCase):
         before = chair.get(url)
         self.assertContains(before, "Proceed to vote")
         endpoint, earlier = command_form(before, "vote_command")
-        cq.declare_conflict(**(scope | {"credential": founder.credential}), request_uuid=uuid4(),
-                            basis="I supplied the estimate.")
+        # A conflict leaves three trustees in office and no longer changes this promise.
+        # A real seat ending does: the two remaining trustees cannot open an ordinary decision.
+        member = OrganismMembership.objects.get(living_organism=owner, identity=founder)
+        board_seats.end_seat(founder.credential, owner, board_seats._board(owner), member.pk,
+                             "notice", database_now().date())
         self.assertEqual(chair.post(endpoint, earlier).status_code, 409)
         self.assertEqual(cq.phase(**scope)["phase"], "PREPARATION", "An obsolete promise to open voting must record no act.")
         after = chair.get(url)
-        self.assertContains(after, "Fewer than three eligible voters remained.")
+        minimum = "A Board vote needs at least 3 trustees in office and at least 1 who can vote."
+        self.assertContains(after, minimum)
         self.assertContains(after, "Proceed without a vote", count=1)
         endpoint, current = command_form(after, "vote_command")
         self.assertEqual(chair.post(endpoint, current).status_code, 303)
         status = cq_reads.vote_status(**scope)
         self.assertIsNone(status["ballot"])
         self.assertEqual(status["result"]["count"]["kind"], "NO_DECISION_FEWER_THAN_THREE")
+        self.assertTrue(cq_reads.board_decision(topic["thread"]))
+        self.assertIn(minimum, status["result"]["markdown"])
+        self.assertContains(chair.get(url.split("?")[0]), minimum)
 
     @override_settings(PASSWORD_HASHERS=FIXTURE_HASHERS)
     def test_other_trustee_cannot_preview_or_submit_preparation(self):
@@ -1062,7 +1070,7 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
         self.journey()
         founder, chair, _ = self.people
         second = self.submit_clear(signed_in(founder))
-        self.assertContains(second, "2 of 3 are clear.", count=1)
+        self.assertContains(second, "2 of 3 trustees are clear.", count=1)
         self.assertEqual(cq.phase(**self.scope)["phase"], "CLARITY", "Two members cannot open the three-member vote.")
         opened = self.submit_clear(signed_in(chair))
         self.assertEqual(cq.phase(**self.scope)["phase"], "VOTING", "The last confirmation must open voting.")
@@ -1102,7 +1110,7 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
             self.assertContains(client.get(link["attrs"]["href"]), "Approve the revised payment.")
         self.assertEqual((self.stored_responses(), self.replies()), ([], []), "Stale forms must leave both stores empty.")
         page = self.submit_clear(client)
-        self.assertContains(page, "2 of 3 are clear.", count=1)
+        self.assertContains(page, "2 of 3 trustees are clear.", count=1)
         receipt, = self.stored_responses()
         self.assertEqual(receipt["version"], str(current["version"]), "Only the current version may acquire assent.")
 
@@ -1138,7 +1146,7 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
                          ("QUESTION", str(self.topic["version"]), body, reply["xid"]),
                          "The marker for this wording and the ordinary reply must share the database transaction.")
         self.assertNotEqual(marker["act_uuid"], reply["act_uuid"], "The two writes require distinct receipt keys.")
-        self.assertContains(client.get(self.url), "1 of 3 are clear.", count=1, msg_prefix="A question gives no assent.")
+        self.assertContains(client.get(self.url), "1 of 3 trustees are clear.", count=1, msg_prefix="A question gives no assent.")
         for trustee in self.people[:2]:
             self.confirm_as(trustee)
         self.assertEqual(cq.phase(**self.scope)["phase"], "VOTING")
@@ -1154,7 +1162,7 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
         self.confirm_as(founder)
         client = signed_in(reader)
         visible = client.get(self.url)
-        self.assertContains(visible, "2 of 3 are clear.", count=1)
+        self.assertContains(visible, "2 of 3 trustees are clear.", count=1)
         card, = Markup(visible.content.decode()).select("section", id="vote")
         self.assertTrue(all(p.display_name not in card["text"] for p in self.people),
                         "The count must not list the members who responded.")
@@ -1175,7 +1183,7 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
         for trustee in (founder, chair):
             self.confirm_as(trustee)
         chair_client = signed_in(chair)
-        self.assertContains(chair_client.get(self.url), "3 of 4 are clear.", count=1)
+        self.assertContains(chair_client.get(self.url), "3 of 4 trustees are clear.", count=1)
         # A second, already-open ballot in the very same Board saw all four members.
         support = post_support.DiscussionPostTests()
         prior = support.start(self.args, topic_type="SUGGESTION", markdown="Publish the minutes.")
@@ -1193,16 +1201,18 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
         self.assertTrue(CircleParticipationEnd.objects.filter(participation=place).exists(),
                         "The fourth trustee must actually leave the Board.")
         self.assertEqual(cq.phase(**self.scope)["phase"], "CLARITY", "Departure alone keeps Clarity open in this part.")
-        first = "A member has stepped out of this decision, and all 3 remaining Board members are clear. "
-        for client, ending in ((chair_client, "or you can open it now."),
-                               (signed_in(other), "or sooner if the Board Chair opens it.")):
+        first = "All 3 remaining eligible trustees are clear. The number who must be clear is counted from all trustees in office."
+        for client, ending in ((chair_client, " You can open the vote now."),
+                               (signed_in(other), "")):
             page = Markup(client.get(self.url).content.decode())
             card, = page.select("section", id="vote")
             lines = [p["text"] for p in page.select("p", within=card)]
-            self.assertEqual(lines[1:3], ["3 of 3 are clear.", first + "Voting opens automatically after Clarity ends, " + ending],
+            self.assertEqual(lines[1:3], ["3 of 3 trustees are clear.", first + ending],
                              "Explain the standing of the remaining members immediately below the count.")
             self.assertNotIn(self.own_status, card["text"], "The stepped-out explanation replaces personal status.")
-            self.assertEqual(bool(page.select("form", within=card, action=self.endpoint("discussion_clarity_proceed"))),
+            self.assertTrue(page.select("a", within=card, href=self.endpoint("discussion_clarity")))
+            detail = Markup(client.get(self.endpoint("discussion_clarity")).content.decode())
+            self.assertEqual(bool(detail.select("form", action=self.endpoint("discussion_clarity_proceed"))),
                              client is chair_client, "Only the Board Chair can open this stepped-out vote.")
         former = signed_in(leaving)
         former_page = former.get(self.url)
@@ -1270,7 +1280,7 @@ class BoardClarityResponseTests(BoardClarityFixture, TransactionTestCase):
                          "A confirmed trustee can still send a question and return to this vote.")
         current = reader.get(sent["Location"])
         self.assertNotContains(current, self.own_status, msg_prefix="The latest question withdraws the earlier clear.")
-        self.assertContains(current, "1 of 3 are clear.", msg_prefix="The withdrawn clear also leaves the count.")
+        self.assertContains(current, "1 of 3 trustees are clear.", msg_prefix="The withdrawn clear also leaves the count.")
         self.assertEqual([row["operation"] for row in self.stored_responses()], ["CONFIRM", "QUESTION"],
                          "Keep both responses in order.")
         self.assertEqual([row["markdown"] for row in self.replies()], [question], "Record the question once as a reply.")
@@ -1323,8 +1333,10 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
 
     def posted(self, client, operation, payload):
         response = client.post(self.endpoint("discussion_clarity_" + operation), payload)
-        self.assertEqual((response.status_code, response.get("Location")), (303, self.url + "#vote"),
-                         "The command must return to the same Topic's vote.")
+        destination = (self.endpoint("discussion_clarity") if operation in ("proceed", "extend", "close")
+                       else self.url + "#vote")
+        self.assertEqual((response.status_code, response.get("Location")), (303, destination),
+                         "The command must return to its own record.")
         assert_private(self, response)
         return response
 
@@ -1358,7 +1370,7 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
             self.confirm_as(person)
         with clarity_support.elapsed_clarity(self.window, response_due=False):
             for client in readers:
-                page = client.get(self.url)
+                page = client.get(self.endpoint("discussion_clarity"))
                 self.assertNotContains(page, self.endpoint("discussion_clarity_proceed"))
                 self.assertNotContains(page, self.endpoint("discussion_clarity_extend"))
                 self.assertNotContains(page, "?clarity=close")
@@ -1387,7 +1399,7 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
         member = signed_in(self.people[0])
         route = "discussion_clarity_conflict"
         initial = member.get(self.url)
-        self.assertContains(initial, "1 of 3 are clear.", count=1, msg_prefix="The count starts with all three seated trustees.")
+        self.assertContains(initial, "1 of 3 trustees are clear.", count=1, msg_prefix="The count starts with all three seated trustees.")
         self.assertNotContains(initial, self.endpoint(route), msg_prefix="The red choice opens a form without submitting.")
         opened = self.open_vote_form(initial, "Declare a conflict")
         fields = self.fields(opened, route)
@@ -1408,13 +1420,13 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
                          [("CONFLICT", self.people[0].pk, reason)], "The member's conflict and reason must occur once.")
         own = member.get(self.url)
         line = "You have declared a conflict and stepped out of this decision."
-        self.assertContains(own, "1 of 2 are clear.", count=1)
+        self.assertContains(own, "1 of 3 trustees are clear.", count=1)
         self.assertContains(own, line, count=1)
         self.assertContains(own, reason, count=1, msg_prefix="The declarer must see their own reason in Clarity.")
         self.assertNotContains(own, "?clarity=conflict", msg_prefix="The declarer cannot open a second declaration.")
         for other in self.people[1:]:
             peer = signed_in(other).get(self.url)
-            self.assertContains(peer, "1 of 2 are clear.", count=1)
+            self.assertContains(peer, "1 of 3 trustees are clear.", count=1)
             self.assertNotContains(peer, reason, msg_prefix="Neither the Chair nor another trustee may receive the reason.")
             self.assertNotContains(peer, line, msg_prefix="A peer must not inherit the declarer's status.")
             self.assertFalse(Markup(peer.content.decode()).select("div", classes=("vote-reason",)),
@@ -1437,13 +1449,17 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
         denied = ordinary.post(url, self.forced(peer, "PROCEED"))
         self.assertEqual(denied.status_code, 409, "A peer cannot open this vote with a signed form.")
         self.assertEqual(self.actions(), before_refusal, "A peer’s forced request cannot open a ballot.")
-        self.assertContains(peer, "or sooner if the Board Chair opens it.")
+        self.assertContains(peer, "The number who must be clear is counted from all trustees in office.")
+        self.assertNotContains(peer, "You can open the vote now.")
         self.assertNotContains(peer, url, msg_prefix="The Circle Coordinator may read D4 but has no Proceed command.")
         client = signed_in(chair)
         page = client.get(self.url)
-        self.assertContains(page, "3 of 3 are clear.", count=1)
-        self.assertContains(page, "or you can open it now.")
-        self.assertContains(page, "Proceed to vote", count=1)
+        self.assertContains(page, "3 of 3 trustees are clear.", count=1)
+        self.assertContains(page, "You can open the vote now.")
+        self.assertNotContains(page, url)
+        self.assertNotContains(ordinary.get(self.endpoint("discussion_clarity")), url)
+        page = client.get(self.endpoint("discussion_clarity"))
+        self.assertContains(page, "Open the vote", count=1)
         before = self.actions()
         self.posted(client, "proceed", self.fields(page, "discussion_clarity_proceed"))
         new = self.actions()[len(before):]
@@ -1458,15 +1474,16 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
         client = signed_in(self.people[1])
         page = client.get(self.url)
         route = "discussion_clarity_proceed"
-        self.assertContains(page, "3 of 4 are clear.", count=1)
+        self.assertContains(page, "3 of 4 trustees are clear.", count=1)
+        page = client.get(self.endpoint("discussion_clarity"))
         self.assertNotContains(page, self.endpoint(route), msg_prefix="A partial count cannot offer an early Proceed.")
         before = self.actions()
         forced = client.post(self.endpoint(route), self.forced(page, "PROCEED"))
         self.assertEqual(forced.status_code, 409, "The same early command must be refused at the writer.")
         self.assertEqual(self.actions(), before, "An early attempt must leave the Clarity window intact.")
         with clarity_support.elapsed_clarity(self.window, response_due=False):
-            ready = client.get(self.url)
-            self.assertContains(ready, "Proceed to vote", count=1, msg_prefix="Three of four suffice after the deadline.")
+            ready = client.get(self.endpoint("discussion_clarity"))
+            self.assertContains(ready, "Open the vote", count=1, msg_prefix="Three of four suffice after the deadline.")
             self.posted(client, "proceed", self.fields(ready, route))
             self.assertEqual(cq.phase(**self.scope)["phase"], "VOTING")
 
@@ -1482,26 +1499,28 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
         member = signed_in(self.people[2])  # Circle Coordinator, distinct from the Chair.
         close = "discussion_clarity_close"
         extend = "discussion_clarity_extend"
-        early = chair.get(self.url)
+        detail = self.endpoint("discussion_clarity")
+        early = chair.get(detail)
         self.assertNotContains(early, self.endpoint(extend))
         self.assertNotContains(early, "?clarity=close")
         with clarity_support.elapsed_clarity(self.window, response_due=False):
             before = self.actions()
-            peer = member.get(self.url + "?clarity=close")
+            peer = member.get(detail)
             for op in ("CLOSE", "EXTEND"):
                 endpoint = self.endpoint("discussion_clarity_" + op.lower())
                 self.assertNotContains(peer, endpoint, msg_prefix="The Circle Coordinator has no Chair command.")
                 denied = member.post(endpoint, self.forced(peer, op, confirmed=op == "CLOSE"))
                 self.assertEqual(denied.status_code, 409, "A signed form must recheck the effective Board office.")
             self.assertEqual(self.actions(), before, "The forced commands must leave both the head and ledger untouched.")
-            initial = chair.get(self.url)
+            initial = chair.get(detail)
             self.assertNotContains(initial, self.endpoint(close), msg_prefix="The initial page must not issue a close POST.")
             close_link, = [n["attrs"]["href"] for n in Markup(initial.content.decode()).select("a")
                            if n["text"].strip() == "Close without a vote"]
             preview = chair.get(close_link)
-            self.assertContains(preview, "Clarity will end. No ballot will open on this Suggestion.")
+            self.assertContains(preview, "Clarity will end.")
+            self.assertContains(preview, "No ballot will open on this Suggestion.")
             cancel, = [n["attrs"]["href"] for n in Markup(preview.content.decode()).select("a") if n["text"].strip() == "Cancel"]
-            self.assertEqual(cancel, self.url + "#vote")
+            self.assertEqual(cancel, detail)
             chair.get(cancel)
             unconfirmed = chair.post(self.endpoint(close), self.forced(initial, "CLOSE"))
             self.assertEqual(unconfirmed.status_code, 400, "The close route requires the signed confirmation.")
@@ -1513,12 +1532,17 @@ class BoardClarityCommandTests(BoardClarityFixture, TransactionTestCase):
             self.assertGreater(cq.phase(**self.scope)["deadline"], previous, "Extend must move the deadline forward.")
             after_extend = self.actions()
             stale = chair.post(self.endpoint(close), self.fields(preview, close))
-            self.assertContains(stale, "The Clarity window or the wording has changed", status_code=409,
+            self.assertContains(stale, "Clarity has changed, so this step was not taken.", status_code=409,
                                 msg_prefix="Extending Clarity must expire the earlier close confirmation.")
             self.assertEqual(self.actions(), after_extend, "The expired confirmation must leave the extended window open.")
         with clarity_support.elapsed_clarity(extended["act_uuid"], response_due=False):
-            current = chair.get(self.url + "?clarity=close")
+            link, = [n["attrs"]["href"] for n in Markup(chair.get(detail).content.decode()).select("a")
+                     if n["text"].strip() == "Close without a vote"]
+            current = chair.get(link)
             self.posted(chair, "close", self.fields(current, close))
+            closed = chair.get(detail)
+            self.assertContains(closed, "No vote opened")
+            self.assertNotContains(closed, "vote_command")
             events = self.actions()
             self.assertEqual((events[-1]["operation"], events[-1]["facts"]["phase"], events[-1]["facts"]["ballot"]),
                              ("CLOSE", "CLOSED", None), "The confirmed close must end the Suggestion without a ballot.")
@@ -1602,7 +1626,7 @@ class AuthorClarityAndConflictTests(BoardClarityFixture, TransactionTestCase):
         self.journey()
         client = signed_in(self.people[2])
         page = client.get(self.url)
-        self.assertContains(page, "1 of 3 are clear.", count=1, msg_prefix="The eligible author is already clear.")
+        self.assertContains(page, "1 of 3 trustees are clear.", count=1, msg_prefix="The eligible author is already clear.")
         self.assertEqual(self.stored_responses(), [], "The first display must not create a response.")
         self.assertNotContains(page, self.endpoint("discussion_confirm_clarity"))
         self.assertNotContains(page, "?clarity=question", msg_prefix="Authoring supplies clarity.")
@@ -1637,7 +1661,7 @@ class AuthorClarityAndConflictTests(BoardClarityFixture, TransactionTestCase):
             predecessor=self.topic["version"], request_uuid=uuid4(), markdown="Approve only the second invoice.")
         version = updated["version"]
         page = signed_in(first).get(self.url)
-        self.assertContains(page, "1 of 3 are clear.", count=1, msg_prefix="Only the author remains clear on an edit.")
+        self.assertContains(page, "1 of 3 trustees are clear.", count=1, msg_prefix="Only the author remains clear on an edit.")
         self.assertEqual([r["version"] for r in self.stored_responses()], [str(self.topic["version"])],
                          "The new wording must have no explicit confirmations.")
         for person in (last, first):
@@ -1699,26 +1723,25 @@ class AuthorClarityAndConflictTests(BoardClarityFixture, TransactionTestCase):
             self.assertNotContains(peer, basis, msg_prefix="The private reason must never enter another reader's page.")
             self.assertNotContains(peer, personal)
 
-    def test_recused_author_leaves_the_count_and_last_conflict_can_open(self):
+    def test_recused_author_stays_in_total_and_last_conflict_can_open(self):
         self.journey(size=5)
         first, second, author, third, declarer = self.people
         self.conflict(author)
         page = signed_in(first).get(self.url)
-        self.assertContains(page, "0 of 4 are clear.", count=1, msg_prefix="A recused author contributes no implicit clarity.")
+        self.assertContains(page, "0 of 5 trustees are clear.", count=1, msg_prefix="A recused author contributes no implicit clarity.")
         for person in (first, second, third):
             self.confirm_as(person)
         self.assert_conflict_opening(declarer, (first, second, third), uuid4(), self.records())
 
-    def test_last_conflict_leaving_two_records_only_the_declaration(self):
+    def test_last_conflict_leaving_two_opens_on_the_author_and_other_clear_trustee(self):
+        """A three-seat Board's final conflict opens exactly once with its two still-eligible trustees."""
         self.journey()
         first, declarer, author = self.people
         self.confirm_as(first)
-        before = self.records()
-        self.conflict(declarer)
-        self.assertEqual([r["operation"] for r in self.records()[len(before):]], ["CONFLICT"],
-                         "Two clear remaining members cannot cause an opening or a no-ballot result.")
-        self.assertEqual(cq.phase(**self.scope)["phase"], "CLARITY")
-        self.assertContains(signed_in(author).get(self.url), "2 of 2 are clear.", count=1)
+        self.assert_conflict_opening(declarer, (first, author), uuid4(), self.records())
+        self.assertEqual(cq.phase(**self.scope)["phase"], "VOTING")
+        self.assertContains(signed_in(author).get(self.url),
+                            "All 2 eligible Board members were clear, so voting opened on this wording.", count=1)
 
     def test_conflict_with_an_outstanding_question_stays_in_clarity(self):
         self.journey(size=4)
@@ -1732,7 +1755,7 @@ class AuthorClarityAndConflictTests(BoardClarityFixture, TransactionTestCase):
         self.assertEqual([r["operation"] for r in self.records()[len(before):]], ["CONFLICT"],
                          "A remaining trustee's latest question prevents the rule from opening.")
         self.assertEqual(cq.phase(**self.scope)["phase"], "CLARITY")
-        self.assertContains(signed_in(first).get(self.url), "2 of 3 are clear.", count=1)
+        self.assertContains(signed_in(first).get(self.url), "2 of 4 trustees are clear.", count=1)
 
     def test_conflict_with_a_silent_remaining_member_stays_in_clarity(self):
         self.journey(size=4)

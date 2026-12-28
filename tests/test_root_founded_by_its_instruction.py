@@ -58,6 +58,7 @@ class RootFoundedByItsInstructionTests(TransactionTestCase):
             **road.terms_command._values(road.terms_command.STAGES["test"], body), effective_from=road.database_now())
         self.founder, self.password = self.person("first_founder")
 
+    @patch("core.reserved_names.this_site", new=lambda: "a-test-site")
     def test_a_pinned_instruction_founds_it_once_with_no_successor_and_leaves_the_founding_authority(self):
         """TAR-1: BS3, TT1, TT3. With his instruction pinned for the site, the founder's existing account founds INTEVIA's own organisation: three offices, no successor named, and the founding authority every later organisation on the site rests on. Another person's instruction, or a second try, founds nothing."""
         self.confirm_address()
@@ -126,8 +127,55 @@ class RootFoundedByItsInstructionTests(TransactionTestCase):
             self.assertIsNone(held, f"{database} is not a PC's Alpha database and must hold no instruction.")
             cursor.execute("SELECT prosrc FROM pg_proc WHERE oid=%s::regprocedure", [RULE])
             self.assertIn(f"('{scope}','{pin}')", cursor.fetchone()[0])
-        self.assertEqual(set(contract.SITE_INVOCATIONS), {"pc"}, "No website's instruction is pinned.")
+        self.assertEqual(set(contract.SITE_INVOCATIONS), {"pc", "test"}, "Production has no pinned instruction.")
 
+    def test_the_test_sites_issued_instruction_is_pinned_in_the_service_and_database(self):
+        """TAR-1: The issued bytes name their site, founder and terms, and only their own scope is pinned."""
+        scope, name, pin = contract.SITE_INVOCATIONS["test"]
+        data = (Path(road.terms_command.FILES).parent / "root_invocations" / name).read_bytes()
+        self.assertEqual((scope, name, len(data), sha256(data).hexdigest()),
+                         ("TEST_SITE_FOUNDING", "test.txt", 971,
+                          "3947777bbb18e5ce9c87d6f1ff27e386f8b8ca68438156a5a5abfd7ede84eb4e"))
+        self.assertEqual(sha256(data).hexdigest(), pin)
+        lines = data.decode("utf-8").splitlines()
+        for line in ("Site: intevia-alpha-test", f"Scope: {scope}", "Founder: intevia_founder_steward",
+                     "Terms version: ALPHA-TEST-1", "Issued on: 28 December 2026"):
+            self.assertEqual(lines.count(line), 1)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT public.r_genesis_site_instruction(%s), public.r_genesis_site_instruction(%s)",
+                           [scope, "PRODUCTION_SITE_FOUNDING"])
+            self.assertEqual(cursor.fetchone(), (pin, None))
+        self.assertNotIn("production", contract.SITE_INVOCATIONS)
+
+    def test_the_test_sites_instruction_cannot_found_on_another_or_unknown_site(self):
+        """TAR-1: Test-site bytes cannot found on Production, on the PC, or where the site is unknown."""
+        self.confirm_address()
+        second_step_support.turn_on(self, self.founder, self.password)
+        scope, name, _ = contract.SITE_INVOCATIONS["test"]
+        data = (Path(road.terms_command.FILES).parent / "root_invocations" / name).read_bytes()
+        command = root_genesis.ExistingAccountGenesisCommand(
+            organism_uuid=uuid4(), scope=scope, founder_username="intevia_founder_steward",
+            terms_version_uuid=self.terms.terms_version_uuid, request_reference="test-request",
+            idempotency_key="test-key", purpose="Test founding.", genesis_terms_accepted=True, instruction=data)
+        # The issued text names its founder. Keep the real account, its confirmed address, second step and
+        # acceptance, while standing in for that name so this test isolates the site's check.
+        with patch.object(self.founder, "canonical_username", "intevia_founder_steward"), \
+             patch.object(root_genesis, "_existing_account", return_value=self.founder), \
+             patch.object(root_genesis, "_found_by_instruction", return_value="site accepted") as found:
+            for site in ("intevia-alpha-production", contract.PC_SITE, None):
+                with self.subTest(site=site), patch("core.reserved_names.this_site", return_value=site):
+                    with self.assertRaisesRegex(root_genesis.GenesisRefused,
+                                                "does not name this site; nothing was created"):
+                        root_genesis.execute_for_existing_accounts(command)
+                    self.nothing_founded()
+            found.assert_not_called()
+            # A positive control reaches the founding call with the same instruction and prerequisites.
+            with patch("core.reserved_names.this_site", return_value="intevia-alpha-test"):
+                self.assertEqual(root_genesis.execute_for_existing_accounts(command), "site accepted")
+            found.assert_called_once()
+            self.nothing_founded()
+
+    @patch("core.reserved_names.this_site", new=lambda: contract.PC_SITE)
     def test_after_his_own_founding_the_set_up_goes_on_and_never_gives_his_account_a_public_secret(self):
         """TAR-1: WW1, direction 184. After he founds INTEVIA on the PC with his own account, the demonstration set-up takes that founding as it is, his account is not counted among the demonstration accounts, and the set-up's own terms become the ones the account page offers, as the demonstration people need."""
         from core.accounts.second_step import demonstration

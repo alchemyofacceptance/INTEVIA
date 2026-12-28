@@ -12,6 +12,7 @@ from django.views.decorators.http import require_safe
 
 from core.cache import personal_response
 from core.paging import page_list
+from src.intevia.services.decision_words import board_result_lines, empty_vote, trustee_lines
 from core.vote_tests import outcome_word, result_tests
 from core.ui import INSUFFICIENT_PARTICIPATION, TOPIC_TYPES, danger_card, own_answer_card, result_ring, vote_status_line
 from src.intevia.services import cq, cq_reads, discussion, discussion_posts, first_laws, library_laws, member_navigation
@@ -219,18 +220,31 @@ def _closed_vote_ring(context):
     and receives no ring. This reads nothing itself.
     """
     vote = context.get("vote")
-    if not vote or vote.get("phase") != "RESULT" or vote.get("ballot_uuid") is None or vote.get("election"):
+    if not vote or vote.get("phase") != "RESULT" or vote.get("ballot_uuid") is None:
         return
     ballot = str(vote["ballot_uuid"])
     post = next((row for row in reversed(context["posts"]) if row.get("post_type") == "GROUP_GAZE"
                  and not row["hidden"] and row.get("ballot") == ballot), None)
     if post is None:
         return
+    count = post.get("count") or {}
+    kind = count.get("kind")
+    if vote.get("outcome") == kind and "qualified" in count and kind in ("NOT_QUALIFIED_TIE", "NO_DECISION_FEWER_THAN_THREE"):
+        from core.discussion_vote import casting_note, vote_line
+        vote["line"] = vote_line(vote, count)
+        if kind == "NOT_QUALIFIED_TIE" and not empty_vote(count) and vote.get("body_kind") == "BOARD":
+            vote["casting_note"] = casting_note(context["board_org"])
+    if vote.get("election"):
+        return
     if vote.get("danger"):
         # The red card's second sentence, from this result's own counts.
         vote["danger"] = danger_card(post.get("count"), RING_ELECTORATE)
     if post.get("tally"):
-        vote["ring"] = result_ring(post["tally"], RING_ELECTORATE)
+        label = RING_ELECTORATE
+        if "board_total" in (post.get("count") or {}):
+            label = "trustees who could vote"
+            vote["trustees"] = trustee_lines(post["count"]["board_total"], post["count"]["eligible"], closed=True)
+        vote["ring"] = result_ring(post["tally"], label)
 
 
 def _back_organisation(credential, org):
@@ -382,16 +396,21 @@ def _result_context(record):
     differs = closed is not None and recorded is not None and _minute(recorded) != _minute(closed)
     time_word, first_time = result_time(record["count"]["kind"], record["effective_at"], recorded, record.get("disposition"))
     decided = record["count"]["kind"] in _DECIDED
+    board = ("board_total" in record["count"] and (record.get("rule") or {}).get("total") == "SEATED_AT_CLOSE"
+             and record.get("event_kind", "DECISION") == "DECISION")
     return {
         # The first time row (``times.took_effect``) is named by ``time_word``. For a result with no decision
         # it is the "Result recorded" row and carries the recorded time, so there is no second row of that name.
         "time_word": time_word,
         "times": {"took_effect": first_time,
                   "voting_closed": closed, "result_recorded": recorded if differs and decided else None},
-        "wording_heading": "Wording decided" if decided else "Wording voted on",
+        "wording_heading": ("Wording decided" if decided else
+                            "Wording voted on" if record.get("ballot") is not None else "Wording at closure"),
         "no_action": NO_ACTION if record.get("carried_no_attached_act") else None,
         # The closed vote's ring (part PB-5), from the result's own tally.
-        "ring": result_ring(record["tally"], RING_ELECTORATE) if record.get("tally") else None,
+        "trustees": board_result_lines(record["count"], record["rule"]) if board else None,
+        "ring": result_ring(record["tally"], "trustees who could vote" if board else RING_ELECTORATE)
+                if record.get("tally") else None,
         # Captures AP1 and AQ4: the red card above the Decision card; its Outcome row then reads "No decision".
         # Never for an election, whose Outcome row keeps its own stored sentence (captures AT1 and BW3).
         "danger": (danger_card(record["count"], RING_ELECTORATE)
@@ -485,7 +504,7 @@ def discussion_result(request, org, circle, thread, result):
             voted["policy_title"], body = law_heading(policy)
             voted["parts"] = law_display_parts(request.user, org, body)
         context["voted_instrument"] = voted
-    if (record.get("count") or {}).get("kind") == "NOT_QUALIFIED_TIE":
+    if (record.get("count") or {}).get("kind") == "NOT_QUALIFIED_TIE" and not empty_vote(record["count"]):
         from core.discussion_vote import casting_note
         context["casting_note"] = casting_note(org)
     if context.get("topic_url") and (record.get("count") or {}).get("kind") in ("QUALIFIED", "NOT_QUALIFIED_VOTE", "NOT_QUALIFIED_TIE"):

@@ -196,13 +196,13 @@ class ResultPageSummaryTests(SimpleTestCase):
     """PB6C-05 to PB6C-08: the page, the red card, the read of the rule and the style rules."""
 
     def test_pb6c_05_the_summary_sits_in_the_decision_card_with_shared_chips_and_the_outcome_word(self):
-        """Captures AT1 and AT2. Under the dates, before the ring: a heading and a chip beside each sentence; Outcome is one word."""
+        """Under the dates, before the ring, a heading and a chip beside each sentence; Outcome is one word."""
         page = result_page(count("QUALIFIED", 5, 2, 1, 1), tally={"eligible": 5, "for": 2, "against": 1, "abstain": 1, "no_answer": 1,
                                                                     "abstain_allowed": True, "names": None})
         decision = next(card for card in page.select("article", classes=("card",)) if page.select("h2", within=card)[0]["text"] == "Decision")
         order = [node for node in page.nodes if node["parents"] and node["parents"][-1] is decision]
         self.assertEqual([node["tag"] + "." + ".".join(classes(node)) for node in order],
-                         ["h2.", "dl.record-facts", "h3.", "ul.result-tests", "div.participation-summary"],
+                         ["h2.record-heading", "dl.record-facts", "h3.record-heading", "ul.result-tests", "div.participation-summary"],
                          "The summary follows the outcome and dates and comes before the ring.")
         self.assertEqual(order[2]["text"], "How this result was reached")
         self.assertEqual([(chip, words) for chip, words, _ in shown_tests(page)],
@@ -262,7 +262,7 @@ class ResultPageSummaryTests(SimpleTestCase):
                          "A reader who may not open the Topic is not shown its title.")
 
     def test_pb6c_08_the_red_card_counts_abstentions_and_the_rule_read_is_the_ballots_own(self):
-        """Capture AX2 and the direction's rule on sources. The red card's words; the rule is read from the ballot act, never a setting."""
+        """The red card's words; the rule is read from the ballot act, never a setting."""
         self.assertEqual(danger_card(count("NOT_QUALIFIED_INSUFFICIENT_PARTICIPATION", 4, 1, 0, 1))["counts"],
                          "2 of 4 eligible Board members took part, including 1 abstention. 3 were required.")
         board, thread, post = uuid4(), uuid4(), uuid4()
@@ -285,7 +285,7 @@ class ResultPageSummaryTests(SimpleTestCase):
         from tests.test_uc2_result_cards import closed_section, LOW, LOW_COUNT, LOW_TALLY
         page, section = closed_section(LOW, LOW_COUNT, LOW_TALLY)
         heading, = page.select("h3", within=section, id="vote-wording-heading")
-        self.assertEqual(classes(heading), ["card-heading"], "The Topic's wording heading keeps its level and takes the card-heading size.")
+        self.assertEqual(classes(heading), ["card-heading", "record-heading"], "The Topic's wording heading keeps its level and takes the card-heading size.")
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"], PASSWORD_HASHERS=FIXTURE_HASHERS, INTEVIA_TIMED_EVENTS_WAKE=False)

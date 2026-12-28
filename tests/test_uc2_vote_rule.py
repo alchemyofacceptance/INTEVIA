@@ -140,7 +140,7 @@ class OpenVoteRulePageTests(SimpleTestCase):
         self.assertIsNone(rule_block(*open_section(eligible=2, answered=1)), "Below three eligible no rule is promised.")
 
     def test_pb6d_05_the_read_takes_the_rule_from_the_ballot_and_the_number_from_the_engine(self):
-        """The direction's rule on sources. Every reader of the section receives both; neither comes from a setting."""
+        """Every reader of the section receives both; neither comes from a setting."""
         row = {"read_at": 1, "ballot_uuid": uuid4(), "clarity_reader": False}
         counted = [{"attempt": 1, "abstention": True, "eligible": 4, "answered": 2, "own_answer": None, "rule": DEFAULT_RULE, "required": 3}]
         with mock.patch.object(cq.disc, "_rows", return_value=counted) as read:
@@ -149,8 +149,11 @@ class OpenVoteRulePageTests(SimpleTestCase):
         self.assertEqual((ballot["rule"], ballot["required"]), (DEFAULT_RULE, 3), "A read-only reader receives the rule and the number required.")
         self.assertNotIn("own_answer", ballot, "The rule adds nothing personal to a read-only reader's ballot.")
         self.assertIn("(o.facts->'rules')-'provisions'-'applied_provisions' AS rule", statement, "The rule is the open ballot's own.")
-        self.assertIn("public.cq_count_decision(o.facts->'rules',c.eligible,0,0,0)->>'required'", statement,
+        self.assertIn("public.cq_count_decision(o.facts->'rules',coalesce(seats.board_total,c.eligible),0,0,0)->>'required'", statement,
                       "The number required is counted by the engine's own function from the ballot's rule.")
+        self.assertIn("public.cq_board_total(o.board_uuid,cut.at_cut)", statement)
+        self.assertIn("public.cq_ballot_entries(o.act_uuid,cut.at_cut)", statement)
+        self.assertNotIn("board_total", ballot)
         self.assertNotIn("cq_settings", statement, "Today's settings are never read for an open ballot's rule.")
 
 
@@ -159,22 +162,24 @@ class OpenVoteRuleRealPageTests(TransactionTestCase):
     """PB6D-06: the real Topic while a Board of three votes, before and after enough have answered."""
 
     def test_pb6d_06_the_open_votes_page_states_the_recorded_rule_and_counts_towards_it(self):
-        """Capture AY3. The rows are the builders' words for the ballot's own rule; the line moves as answers arrive."""
-        case = open_board_vote()
+        """The progress line changes with each answer while the original ballot rule stays fixed."""
+        # Exercise the live page's explicitly recorded floor, independent of the Board default.
+        case = open_board_vote(changes={"quorum_form": "ABSOLUTE", "quorum_value": 3})
         status = cq_reads.vote_status(**case.scope)
         stored = disc._rows("SELECT (facts->'rules')-'provisions'-'applied_provisions' AS rule FROM public.core_cqact WHERE act_uuid=%s",
                             [status["ballot"]])[0]["rule"]
-        expected = vote_rule_rows(3, 3, stored)
+        expected = vote_rule_rows(3, 3, stored, board_total=3)
         reader = signed_in(case.people[2])
         page = Markup(reader.get(case.url).content.decode())
         heading, rows, line = rule_block(page, page.select("section", id="vote")[0])
         self.assertEqual((heading, [text for _, _, text in rows]), ("How this vote will be decided", [row["text"] for row in expected]))
-        self.assertEqual(line[0], "So far nobody has answered. 3 are needed for the vote to count.",
-                         "A Board of three needs all three by the default rule's floor of three.")
+        self.assertEqual(line[0], "Nobody currently eligible has answered.")
+        self.assertIn("3 more must answer to meet the minimum.", [p["text"] for p in page.select("p")])
         for person in case.people[:2]:
             cq.answer(**(case.scope | {"credential": person.credential}), ballot_uuid=status["ballot"], choice="QUALIFIED", request_uuid=uuid4())
         page = Markup(reader.get(case.url).content.decode())
         line = rule_block(page, page.select("section", id="vote")[0])[2][0]
-        self.assertEqual(line, "So far 2 have answered. 1 more is needed for the vote to count.")
+        self.assertEqual(line, "2 trustees have answered.")
+        self.assertIn("1 more must answer to meet the minimum.", [p["text"] for p in page.select("p")])
         for words in CHOICE_WORDS:
             self.assertNotIn(words, line)

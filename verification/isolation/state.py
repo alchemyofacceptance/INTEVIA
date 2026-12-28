@@ -459,6 +459,18 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0303_the_organisation_coordinator_opens_the_b
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0302_are_you_yourself_on_that_board"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0304_the_organisation_coordinator_asks_the_board"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0303_the_organisation_coordinator_opens_the_board"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0305_the_test_sites_founding_instruction_pinned"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0304_the_organisation_coordinator_asks_the_board"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0306_the_charters_version_1_1_pinned"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0305_the_test_sites_founding_instruction_pinned"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0330_board_discussion_count"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0306_the_charters_version_1_1_pinned"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0331_board_discussion_floors"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0330_board_discussion_count"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0332_board_clarity_questions"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0331_board_discussion_floors"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0334_the_website_may_run_its_functions"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0332_board_clarity_questions"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -585,6 +597,12 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0302_are_you_yourself_on_that_board": 935,  # One column of plain data, no trigger DDL.
                           "0303_the_organisation_coordinator_opens_the_board": 935,  # One function, two rules edited, no trigger DDL.
                           "0304_the_organisation_coordinator_asks_the_board": 935,  # Eleven functions, five rules edited, one empty column, no trigger DDL.
+                          "0305_the_test_sites_founding_instruction_pinned": 935,  # One rule edit, no trigger DDL.
+                          "0306_the_charters_version_1_1_pinned": 935,  # One rule edit, no trigger DDL.
+                          "0330_board_discussion_count": 935,  # Functions and rule edits, no trigger DDL.
+                          "0331_board_discussion_floors": 935,  # Functions and rule edits, no trigger DDL.
+                          "0332_board_clarity_questions": 935,  # Functions and rule edits, no trigger DDL.
+                          "0334_the_website_may_run_its_functions": 935,  # Rights on six functions, no trigger DDL.
                           "0285_an_answer_and_the_words_it_was_given_to": 935,  # Three columns of plain data, no trigger DDL.
                           "0300_what_a_casting_vote_means": 935,  # One column of plain data, no trigger DDL.
                           "0284_a_clause_can_be_read_again": 935,  # One column of plain data and one default, no trigger DDL.

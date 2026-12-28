@@ -1,5 +1,3 @@
-DRAFT. NOT ISSUED. This file founds nothing until the Human Governor issues it and it is pinned.
-
 Founding instruction for INTEVIA's own organisation, on the test site.
 
 I, Carmian Owen, Human Governor of INTEVIA, instruct that INTEVIA's own organisation be founded on the site
@@ -14,7 +12,7 @@ This instruction is for the test site only. It founds nothing on any other site.
 INTEVIA's own organisation on the production site, once.
 
 Site: intevia-alpha-test
-Scope: ____________________
-Founder: ____________________
+Scope: TEST_SITE_FOUNDING
+Founder: intevia_founder_steward
 Terms version: ALPHA-TEST-1
-Issued on: ____________________
+Issued on: 28 December 2026

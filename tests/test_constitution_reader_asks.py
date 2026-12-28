@@ -26,12 +26,18 @@ def facts(reading, *keys):
     return [(fact.label, fact.value, fact.read_as) for fact in reading.facts if fact.key in keys and (fact.value or fact.read_as or fact.why)]
 
 
-def followed(reading):
-    """What Step 3 follows once every "found" is answered with yes, and what it says it cannot hold."""
+def projected(reading):
+    """Read the confirmed facts into the two distinct kinds of vote."""
     said = [SimpleNamespace(pk=at, key=fact.key, label=fact.label, found=fact.value, entered="", confirmed=True, quote=fact.quote,
-                            clause=SimpleNamespace(number=fact.clause, heading=reading.clauses[fact.at].heading, left_out_note=""))
+                            clause=SimpleNamespace(number=fact.clause, heading=reading.clauses[fact.at].heading,
+                                                   section=reading.clauses[fact.at].section, left_out_note=""))
             for at, fact in enumerate(reading.facts) if fact.value and fact.at is not None]
-    answer = voting_rules.read(said)
+    return voting_rules.read(said)
+
+
+def followed(reading):
+    """What Step 3 follows for Discussion and what it cannot hold."""
+    answer = projected(reading)
     return ({key: entry["value"].get("quorum_value") for key, entry in answer["found"].items() if key[1] == "take_part"},
             [(gap["body"], gap["line"]) for gap in answer["gaps"]], [entry["fact"] is not None for entry in answer["unsure"]])
 
@@ -104,7 +110,9 @@ class WholeRuleTests(SimpleTestCase):
         self.assertEqual(facts(reading, "quorum", "majority", "casting_vote"), [
             ("Quorum at Board meetings", "The quorum is three trustees;", ""), ("How the Board decides", "a majority of the votes cast", ""),
             ("If the votes are equal at a Board meeting", "whoever chairs the meeting has a casting vote", "")])
-        self.assertEqual(followed(reading)[0], {("BOARD", "take_part"): 3})
+        self.assertEqual(followed(reading)[0], {})
+        self.assertEqual(projected(reading)["meeting"][("BOARD", "take_part")][0]["value"]["quorum_value"], 3)
+        self.assertEqual(projected(reading)["meeting"][("BOARD", "carried")][0]["value"]["threshold"], "MAJORITY")
 
     def test_a_committees_quorum_is_not_the_boards(self):
         """Owed 2. The Board's own quorum is offered, and the committee's is not."""
@@ -157,8 +165,10 @@ class WhichClauseTests(SimpleTestCase):
                             (["Decisions at the meetings of the board of charity trustees of the trust"], {}),
                             (["Board meetings"], {"last": "The people who may speak are (a) members, and (b) guests"})):
             with self.subTest(above[0], **more):
-                found, _, _ = followed(self.under(*above, **more))
-                self.assertEqual(found, {("MEMBERS", "take_part"): 20, ("BOARD", "take_part"): 4})
+                reading = self.under(*above, **more)
+                found, _, _ = followed(reading)
+                self.assertEqual(found, {("MEMBERS", "take_part"): 20})
+                self.assertEqual(projected(reading)["meeting"][("BOARD", "take_part")][0]["value"]["quorum_value"], 4)
 
     def test_where_the_body_is_not_certain_step_three_asks(self):
         """S2. A line that may be a heading, or a heading over a rule for the other body, lends nothing to the members."""

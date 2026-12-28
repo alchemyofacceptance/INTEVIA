@@ -360,6 +360,9 @@ BEGIN
         FROM information_schema.role_table_grants g
         WHERE g.table_schema='public' AND g.table_name='core_courseenrolment'
           AND g.privilege_type IN ('SELECT','INSERT') AND g.grantee<>'PUBLIC'
+          -- The owner holds these rights already, and Fly Managed Postgres refuses any GRANT to its own schema_admin.
+          AND g.grantee::text <> (SELECT t.tableowner::text FROM pg_catalog.pg_tables t
+                                  WHERE t.schemaname='public' AND t.tablename='core_courseenrolment')
     LOOP
         EXECUTE format('GRANT %s ON TABLE public.core_personalextension, public.core_personalfinaldate,
                        public.core_personalfinish, public.core_coursewithdrawal, public.core_coursedateobservation TO %I',
