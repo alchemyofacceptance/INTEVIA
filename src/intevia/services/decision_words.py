@@ -205,7 +205,20 @@ def public_reason(reason):
     return _UNKNOWN
 
 
-def vote_reason(reason):
+BOARD_MINIMUM = "A Board vote needs at least 3 trustees in office and at least 1 who can vote."
+
+
+def empty_vote(count):
+    """Explain a recorded zero tie only where the closing figures establish what happened."""
+    if (count.get("kind") != "NOT_QUALIFIED_TIE" or count.get("qualified") != 0
+            or count.get("not_qualified") != 0 or "participated" not in count or "eligible" not in count):
+        return ""
+    if count["participated"]:
+        return "No votes for or against counted at the close."
+    return "Nobody eligible at the close answered." if count["eligible"] else "Nobody could vote at the close."
+
+
+def vote_reason(reason, *, board=False):
     """Return a vote's recorded reason for a reader.
 
     A no-ballot code or a legacy sentence gives its current
@@ -217,9 +230,11 @@ def vote_reason(reason):
 
     if not isinstance(reason, str):
         return public_reason(reason)
+    if board and reason in {"CQ_THREE", MESSAGES["CQ_THREE"], BOARD_MINIMUM}:
+        return BOARD_MINIMUM
     # A no-ballot reason can itself be the refusal code. Settlement
     # normally has only the published sentence, without the code.
-    if reason in {"CQ_LAW", "CQ_FULL_AUDIENCE", "CQ_CDPT", "CQ_THREE"}:
+    if reason in {"CQ_LAW", "CQ_FULL_AUDIENCE", "CQ_CDPT", "CQ_THREE", "CQ_OPEN_QUESTION"}:
         return MESSAGES[reason]
     if reason in _LEGACY_CODES:
         return MESSAGES[_LEGACY_CODES[reason]]
@@ -228,3 +243,48 @@ def vote_reason(reason):
     if reason in MESSAGES.values():
         return reason
     return public_reason(reason)
+
+
+def trustee_lines(total, eligible, *, closed=False):
+    """Keep trustees in office separate from people allowed to answer this ballot."""
+    noun = "trustee" if total == 1 else "trustees"
+    verb = ("was" if total == 1 else "were") if closed else ("is" if total == 1 else "are")
+    when = "when voting closed" if closed else "now"
+    can, cannot = ("could", "could not") if closed else ("can", "cannot")
+    access = (f"All {total} {can} vote." if total == eligible and total > 1 else
+              f"{eligible} {can} vote and {total - eligible} {cannot}.")
+    if closed and total and not eligible:
+        access = f"None of the {total} could vote." if total > 1 else "The trustee could not vote."
+    return [f"{total} {noun} {verb} in office {when}.", access]
+
+
+def votes_needed(rule, base):
+    """Describe the recorded threshold using whole votes, without deciding the outcome."""
+    if rule["threshold"] == "FRACTION":
+        denominator = rule["denominator"]
+        return (base * rule["numerator"] + denominator - 1) // denominator
+    return base // 2 + 1
+
+
+def board_result_lines(count, rule):
+    """Use the closing totals, never today's trustees or the names in an answer list."""
+    total = count["board_total"]
+    lines = trustee_lines(total, count["eligible"], closed=True)
+    if total < 3:
+        lines.append("A Board needs at least 3 trustees in office.")
+        return lines
+    if rule.get("threshold_base") == "ELIGIBLE":
+        base = total
+    elif rule.get("threshold_base") == "PARTICIPANTS":
+        base = count["participated"]
+    else:
+        base = count["qualified"] + count["not_qualified"]
+    if base:
+        needed = votes_needed(rule, base)
+        basis = {"ELIGIBLE": "trustees", "PARTICIPANTS": "person who took part" if base == 1 else "people who took part"}.get(
+            rule.get("threshold_base"), "vote cast" if base == 1 else "votes cast")
+        votes = "vote for was" if needed == 1 else "votes for were"
+        lines.append(f"{needed} {votes} needed out of {base} {basis}.")
+    else:
+        lines.append("There were no votes to count towards the majority.")
+    return lines

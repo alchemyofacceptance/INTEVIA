@@ -207,7 +207,8 @@ CARRIED_ANSWERS = ((0, "QUALIFIED"), (2, "QUALIFIED"), (1, "NOT_QUALIFIED"))
 def closed_board_vote(answers=CARRIED_ANSWERS):
     """Seat a Board of four, open one Suggestion's vote with Clarity off, and close it at its deadline.
 
-    By default two answer For, one Against and one does not answer, so the vote is carried with a
+    Under an explicitly recorded votes-cast rule and quorum of three, two answer For, one Against
+    and one does not answer, so the vote is carried with a
     non-answerer. ``answers`` names other trustees and choices, by the trustee's place in ``people``.
     The fixture follows ``tests.test_uc2_ballot_reads.open_board_vote``, with a fourth trustee. The
     INTEVIA Clock is moved to the ballot's own deadline, and the due result is recorded by the rule's
@@ -215,7 +216,9 @@ def closed_board_vote(answers=CARRIED_ANSWERS):
     """
     owner, scope, people, board = boards.ordinary(4, board=True)
     founder, coordinator = people[0], people[1]
-    cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(), changes={"enabled": True, "clarity_stage": False})
+    cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(), changes={
+        "enabled": True, "clarity_stage": False, "threshold_base": "VOTES_CAST",
+        "quorum_form": "ABSOLUTE", "quorum_value": 3})
     circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())
     boards.appoint_board_coordinator(owner, board, founder, coordinator)
     support = post_support.DiscussionPostTests()
@@ -243,8 +246,9 @@ class ClosedVoteRingPageTests(TransactionTestCase):
     """PB5-02 and PB5-03: the real Topic and result pages after a Board vote has closed, under NAMED reporting."""
 
     def expected(self, case, last="unchanged"):
+        """Keep the ring tied to those who could vote, even after a name changes."""
         first, second, third, fourth = [person.display_name for person in case.people]
-        return {"words": ("img", "4 Board members: 2 For, 1 Against, 1 Didn't answer"), "centre": ["4"],
+        return {"words": ("img", "4 trustees who could vote: 2 For, 1 Against, 1 Didn't answer"), "centre": ["4"],
                 "arcs": [("ring-segment consented glass", "50.000"), ("ring-segment declined glass", "25.000"),
                          ("ring-segment pending", "25.000")],
                 "counts": [("For", "2"), ("Against", "1"), ("Didn't answer", "1")],

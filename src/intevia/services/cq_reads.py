@@ -6,7 +6,7 @@ import unicodedata
 from django.db import connections, transaction
 
 from src.intevia.services import discussion as disc
-from src.intevia.services.decision_words import vote_reason
+from src.intevia.services.decision_words import BOARD_MINIMUM, board_result_lines, empty_vote, vote_reason
 from src.intevia.services.law_records import _records
 from src.intevia.services.person_names import UNNAMED_MEMBER, seat_vote_words_sql, vote_name_sql
 
@@ -26,9 +26,31 @@ NO_BALLOT_LABELS = {
     "NO_DECISION_COORDINATOR_CLOSED": "The Coordinator closed the Suggestion during Clarity.",
     "NO_DECISION_FEWER_THAN_THREE": "Fewer than three eligible voters remained.",
     "NO_DECISION_PROVISION_ENDED": "A cited constitutional provision was no longer in force.",
+    "NO_DECISION_OPEN_QUESTION": "A question was still open when the time for responding ended.",
     "NO_DECISION_CLARITY_THRESHOLD": "Too few eligible members were clear on the final wording.",
     "NO_DECISION_MOTION_UNAVAILABLE": "The motion was unavailable to its full electorate.",
 }
+
+
+def board_decision(thread):
+    """For an admitted Topic only, distinguish a Board confirmation from a true election."""
+    rows = disc._rows("""SELECT public.cq_board_vote(c.board_uuid,t.thread_uuid) AS ordinary
+                         FROM public.core_discthread t JOIN public.disc_categories c USING(category_uuid)
+                         WHERE t.thread_uuid=%s""", [thread])
+    return bool(rows and rows[0]["ordinary"])
+
+
+def no_ballot_label(kind, *, board=False):
+    if board and kind == "NO_DECISION_FEWER_THAN_THREE":
+        return BOARD_MINIMUM
+    return NO_BALLOT_LABELS.get(kind)
+
+
+def result_label(kind, count):
+    if kind == "NO_DECISION_FEWER_THAN_THREE" and "board_total" in count:
+        return "The Board had fewer than 3 trustees in office. No decision was reached."
+    why = empty_vote(count)
+    return f"Not carried. {why}" if why else RESULT_LABELS.get(kind)
 
 
 def result_scope_query(actor, organism_uuid, circle_uuid, thread_uuid, *, discussion_read=False,
@@ -88,6 +110,8 @@ def _scope(actor, organism_uuid, circle_uuid, thread_uuid, *, discussion_read=Fa
 # commitment salts are never returned. Totals-only result facts contain no names.
 _RESULT = """SELECT a.act_uuid AS post_uuid,a.effective_at,a.recorded_at,a.thread_uuid,(a.facts->>'post_number')::integer AS post_number,
  a.facts->>'event_kind' AS event_kind, a.facts->'invalid_provisions' AS invalid_provisions, a.facts->'ballot' AS ballot,a.facts->'attempt' AS attempt,a.facts->'count' AS count,
+ CASE WHEN a.operation='NO_BALLOT' OR a.facts->>'reason'='CQ_THREE'
+      THEN public.cq_board_vote(a.board_uuid,a.thread_uuid) ELSE false END AS board_decision,
  a.facts->'reporting_rule' AS reporting_rule,a.facts->'group_gaze' AS participants,
  a.facts->'opened_at' AS opened_at,a.facts->'deadline' AS deadline,a.facts->'closed_at' AS closed_at,
  a.facts->'settled_at' AS settled_at,a.facts->'restart' AS restarted,
@@ -96,11 +120,19 @@ _RESULT = """SELECT a.act_uuid AS post_uuid,a.effective_at,a.recorded_at,a.threa
         'wording_version',a.facts->'referral'->'wording_version','wording_fingerprint',a.facts->'referral'->'wording_fingerprint',
         'attachment_fingerprint',a.facts->'referral'->'attachment_fingerprint') END AS referral,
  a.facts->>'disposition' AS disposition, a.facts->>'reason' AS effect_reason,
- a.facts->'retry_requested' AS retry_requested,a.facts->'version' AS wording_version
+ a.facts->'retry_requested' AS retry_requested,a.facts->'version' AS wording_version,
+ CASE WHEN a.facts->'count' ? 'board_total' THEN (
+     SELECT jsonb_build_object('threshold',r->'threshold','threshold_base',r->'threshold_base',
+                               'numerator',r->'numerator','denominator',r->'denominator')
+     FROM public.core_cqact b CROSS JOIN LATERAL (SELECT b.facts->'rules' AS r) rules
+     WHERE b.act_uuid=(a.facts->>'ballot')::uuid AND b.board_uuid=a.board_uuid
+       AND b.thread_uuid=a.thread_uuid AND r->>'total'='SEATED_AT_CLOSE'
+ ) END AS board_rule
  FROM public.core_cqact a WHERE a.operation IN ('SETTLE','CLOSE','NO_BALLOT') AND a.board_uuid=%s AND a.thread_uuid=%s"""
 
 
 def _present(row):
+    board = row.pop("board_decision", False)
     if row.get("referral_destination") is None:
         row.pop("referral_destination", None)
         row.pop("referral", None)
@@ -109,8 +141,9 @@ def _present(row):
     if row.get("effect_reason") is None:
         row.pop("effect_reason", None)
     else:
-        row["effect_reason"] = vote_reason(row["effect_reason"])
+        row["effect_reason"] = vote_reason(row["effect_reason"], board=board)
     count = row["count"]
+    board_rule = row.pop("board_rule", None)
     if count["kind"] != "NO_DECISION_PROVISION_ENDED":
         row.pop("invalid_provisions")
     row["post_type"] = "GROUP_GAZE"
@@ -130,20 +163,31 @@ def _present(row):
         return row
     if row["ballot"] is None:
         row.pop("participants")
-        row["markdown"] = (
-            f"No vote opened. {NO_BALLOT_LABELS[count['kind']]} No decision was reached."
-        )
+        reason = no_ballot_label(count["kind"], board=board)
+        if count["kind"] == "NO_DECISION_CLARITY_THRESHOLD" and "clarity_board_total" in count:
+            reason = "Too few trustees were clear on the final wording."
+        row["markdown"] = f"No vote opened. {reason} No decision was reached."
         if count["kind"] == "NO_DECISION_CLARITY_THRESHOLD":
+            total = count.get("clarity_board_total", count["clarity_eligible"])
+            body = "trustees" if "clarity_board_total" in count else "eligible members"
             row["markdown"] += (
-                f" The stage required {count['clarity_required']} of {count['clarity_eligible']} eligible members to be clear."
+                f" The stage required {count['clarity_required']} of {total} {body} to be clear."
                 f" It counted {count['clarity_confirmed']}."
             )
         row["reporting_link_label"] = "Election ballot privacy" if row["event_kind"] == "ELECTION" else "View reporting decision"
         return row
     row["markdown"] = (
-        f"{RESULT_LABELS[count['kind']]} {count['participated']} of "
+        f"{result_label(count['kind'], count)} {count['participated']} of "
         f"{count['eligible']} eligible took part. {count['required']} required."
     )
+    if board_rule and row["event_kind"] == "DECISION" and "qualified" in count:
+        kind = count["kind"]
+        outcome = ("No decision was reached." if kind == "NO_DECISION_FEWER_THAN_THREE"
+                   else result_label(kind, count))
+        lines = board_result_lines(count, board_rule)
+        if count["required"]:
+            lines.append(f"{count['participated']} took part out of a minimum of {count['required']}.")
+        row["markdown"] = "\n\n".join([*outcome.replace(". ", ".\n").splitlines(), *lines])
     if count["kind"] == "NO_DECISION_BOARD_BELOW_SMALLEST" and count.get("board_smallest"):
         seated = count["board_seated"]
         row["markdown"] += (f" The Board had {seated} trustee{'' if seated == 1 else 's'}. Its constitution asks "

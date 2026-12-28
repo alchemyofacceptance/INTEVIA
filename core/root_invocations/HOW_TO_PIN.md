@@ -18,13 +18,15 @@ and writes nothing, if anything below is not so. The pin itself has three parts:
    `public.r_genesis_site_instruction(text)`. With `edit_rules` (core/migrations/_c500_rule_edits.py):
    the old text is `(NULL::text,NULL::text))` and the new text is
    `('<scope>','<sha256>'),(NULL::text,NULL::text))`. The digest to pin as its predecessor is of the
-   rule's text as the last migration left it. The PC's instruction was pinned first, by migration 0243, so the
-   next pin's predecessor is the rule as 0243 left it.
+   rule's text as the last migration left it. The test site's instruction was pinned by migration 0305; the
+   next pin must expect the rule body SHA-256
+   `ccee7fa05799d2276ff24e956b8bb31e3aa1bfef2ba16ea09bf69d367ea475e8`.
 
 The script writes six files: those three (`core/root_invocations/test.txt`, `core/root_genesis_contract.py` and the
 migration), and three that follow from them: the migration's two lines in `verification/isolation/state.py`, the check
-of them in `tests/test_education_delivery_reset.py`, and one line of `tests/test_root_founded_by_its_instruction.py`,
-which until then says that no website is pinned.
+of them in `tests/test_education_delivery_reset.py`, and the pinned-site check in
+`tests/test_root_founded_by_its_instruction.py`. The founding service also reads the instruction's `Site:` line
+against the name `reserved_names.this_site()` gives; an unknown or different site is refused.
 
 **Whose the founder's username is.** A pinned instruction names the founder's username, and that alone gives it to
 nobody. The site must also hold the founder's own email address, in the setting `INTEVIA_FOUNDER_SECRET_ADDRESS`, which
@@ -33,7 +35,10 @@ address is confirmed. With no address set, nobody can take the name. The address
 so on the PC too.
 
 Then `found_intevia --stage <stage> --check --founder <username>` says READY, or names the first thing missing.
-The two drafts in this folder, for the test and the production site, are not issued. A file whose name begins `DRAFT` is never pinned.
+A file whose name begins `DRAFT` is never pinned.
+
+**Test site.** The Human Governor issued its instruction on 28 December 2026 (capture AGZ). It is `test.txt`;
+its bytes are pinned in the contract and in the database by migration 0305. Production has no issued pin here.
 
 ## The Alpha on one PC (ruling WW1)
 

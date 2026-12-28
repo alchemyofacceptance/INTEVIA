@@ -13,6 +13,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import DatabaseError, connections
 from django.test import Client, RequestFactory, TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils.html import escape
 
 from core import application_entry, reserved_names as names
 from core.accounts.address import is_address_confirmed
@@ -112,6 +113,24 @@ class AccountPagesTests(TransactionTestCase):
         self.assertContains(duplicate.post("/join/", self.join_form(duplicate)),
                             "That username is taken.", status_code=400)
         self.assertNotIn(SESSION_IDENTITY_KEY, duplicate.session)
+
+    def test_a_reserved_username_or_name_is_refused_with_its_reason(self):
+        """A person who may not take a name is told why, and that nothing was registered."""
+        for fields in ({"username": "intevia_help"}, {"name": "INTEVIA Support"}):
+            with self.subTest(fields=fields):
+                page = self.client.post("/join/", self.join_form() | fields)
+                self.assertContains(page, escape(names.INTEVIA_WORDS), count=1, status_code=400)
+                self.assertNotContains(page, "Choose a different name or username", status_code=400)
+        self.assertEqual(Identity.objects.count(), self.initial_identities)
+        self.assertEqual(django_mail.outbox, [])
+
+    def test_a_link_opened_under_another_account_is_not_called_run_out(self):
+        """Somebody signed in elsewhere learns which account is open, and what to do with the link."""
+        self.client.post(reverse("login"), {"username": "holder", "password": "governed-test-password"})
+        page = self.client.get("/join/confirm/")
+        self.assertContains(page, "You are signed in as holder, and no email address waits to be confirmed there.", 1)
+        self.assertContains(page, "sign in to that one, then open the link again.", 1)
+        self.assertNotContains(page, "That link has run out")
 
     def test_his_username_is_his_alone_and_only_where_his_instruction_names_him(self):
         """The join page gives INTEVIA_Founder_Steward to a site whose pinned instruction names it, and refuses it, and names like it, anywhere else."""

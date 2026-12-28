@@ -183,6 +183,7 @@ VOTE_REASONS = {
     "CQ_ELECTORATE": "You are outside the eligible membership for this decision.",
     "CQ_WINDOW": "The Clarity period is still open and the conditions for this action have not been met.",
     "CQ_RESPONSE_DUE": "The time for responding to Clarity has ended.",
+    "CQ_OPEN_QUESTION": "An open question holds the vote until an extension of Clarity has ended.",
     "CQ_CDPT": "Too few eligible members have confirmed this wording.",
     "CQ_THREE": "At least three eligible members are needed to open the vote.",
     "CQ_LAW": "A provision on which this vote relies is no longer in force.",
@@ -219,13 +220,14 @@ def _binding(request, operation, org, circle, thread):
 
 
 def issue_form(request, operation, org, circle, *, thread=None, office=None, version=None, confirmation=None, window=None,
-               ballot=None):
+               ballot=None, clarity_stamp=None):
     return signing.dumps({
         "binding": _binding(request, operation, org, circle, thread),
         "request": str(uuid4()), "thread": str(thread or uuid4()), "post": str(uuid4()),
         **({"version": str(version)} if version is not None else {}),
         **({"window": str(window)} if window is not None else {}),
         **({"ballot": str(ballot)} if ballot is not None else {}),
+        **({"clarity_stamp": clarity_stamp} if clarity_stamp is not None else {}),
         **({"confirmation": confirmation} if confirmation is not None else {}),
         "office": str(office) if office is not None else None,
     }, salt=FORM_SALT)
@@ -295,6 +297,16 @@ def refusal(request, code, context=None, entered=None, swept=False):
         status, why = REASONS.get(code, default)
         if vote:
             why = VOTE_REASONS.get(code, why)
+            if code == "CQ_THREE" and context.get("governance_board"):
+                from src.intevia.services import cq_reads
+                from src.intevia.services.decision_words import BOARD_MINIMUM
+                thread = (context.get("topic") or {}).get("thread_uuid")
+                try:
+                    ordinary = cq_reads.board_decision(thread) if thread else not context.get("election")
+                    if ordinary:
+                        why = BOARD_MINIMUM
+                except DatabaseError:
+                    why = "Too few people can vote under the rules for this decision."
             if code == "CQ_PREPARE_SUGGESTION" and context.get("governance_board"):
                 why = "Only the author or the current Board Chair can mark this Suggestion as prepared."
             if code in ("CQ_PREPARE_SUGGESTION", "CQ_CLARITY_OFFICE", "CQ_FINISH_OFFICE") and context.get("governance_board"):

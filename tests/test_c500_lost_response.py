@@ -1,6 +1,7 @@
 """A trustee gets a verifiable answer when the connection fails during the save."""
 from contextlib import contextmanager
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.core import mail as django_mail
 from django.db import IntegrityError, OperationalError, connection
@@ -74,9 +75,16 @@ class LostResponseTests(TransactionTestCase):
         ask = reverse("support_ask") + "?from=vote"
         links = [a for a in page.select("a") if a["attrs"].get("href", "") == ask]
         self.assertEqual(len(links), 1, f"Opening a doubtful-save refusal should offer the form to Support once; got {len(links)}.")
-        self.assertEqual([a["attrs"]["href"] for a in page.select("a") if a["attrs"].get("href", "").startswith("mailto:")], [],
-                         "Support is asked on its form, so the page should offer no email link beside it.")
         ref = str(response.context["reference"])
+        # The form needs the same database that has just failed, so an email address stands beside it.
+        email, = [a["attrs"]["href"] for a in page.select("a") if a["attrs"].get("href", "").startswith("mailto:")]
+        target = urlsplit(email)
+        self.assertEqual(target.path, "board-support@example.invalid",
+                         f"Writing to Support should use the configured address; got {target.path}.")
+        self.assertEqual(parse_qs(target.query), {"subject": [("Vote result could not be confirmed" if unknown else
+                                                               "Vote result could not be recorded") + f" ({ref})"]},
+                         "The email should carry the outcome and the reference in its subject, and nothing else.")
+        self.assertContains(response, "If the form does not open, write to", count=1, status_code=503)
         self.assertContains(response, f"Support reference: {ref}", count=1, status_code=503,
                             msg_prefix="The page should show the reference that Support asks for.")
         for words in (PRIVATE_ERROR, "Two quotations", "Keep both quotations", "[#approval]"):

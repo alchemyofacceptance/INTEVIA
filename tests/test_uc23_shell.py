@@ -459,6 +459,22 @@ class VoteTransportTests(SimpleTestCase):
 
 
 class ResultCardProjectionTests(SimpleTestCase):
+    def test_no_ballot_words_distinguish_the_board_total_and_the_open_question(self):
+        """The result reader says all trustees only when the recorded count actually uses them."""
+        from src.intevia.services import cq_reads
+        base = {"kind": "NO_DECISION_CLARITY_THRESHOLD", "clarity_required": 5,
+                "clarity_eligible": 6, "clarity_confirmed": 4}
+        for count, expected in (
+            (base | {"clarity_board_total": 9}, "The stage required 5 of 9 trustees to be clear."),
+            (base, "The stage required 5 of 6 eligible members to be clear."),
+            ({"kind": "NO_DECISION_OPEN_QUESTION"}, "A question was still open when the time for responding ended."),
+        ):
+            with self.subTest(kind=count):
+                result = cq_reads._present({"count": count, "ballot": None, "invalid_provisions": None,
+                                            "participants": None})
+                self.assertIn(expected, result["markdown"])
+                self.assertNotIn("participants", result)
+
     def test_hidden_result_keeps_its_number_and_has_no_link(self):
         org, circle, thread, category, post = (uuid4() for _ in range(5))
         request = RequestFactory().get(reverse("discussion_topic", args=(org, circle, thread)))
@@ -638,7 +654,19 @@ class VotePanelPresentationTests(SimpleTestCase):
                                  f"A member has stepped out of this decision, and all 3 remaining {noun} are clear. "
                                  f"Voting opens automatically after Clarity ends, or sooner if the {office} opens it.")
 
+    def test_new_board_clarity_uses_the_seated_total_and_does_not_promise_opening(self):
+        """The new marker changes the denominator and removes an unconditional promise of voting."""
+        waiting = self.vote_markup(
+            phase="CLARITY", body_kind="BOARD", election=False, board_clarity=True,
+            count={"confirmed": 3, "eligible": 3, "board_total": 7},
+            stepped_out=True, can_proceed=False, read_at=self.when, deadline=self.later)
+        self.assertEqual(waiting.select("p")[1]["text"], "3 of 7 trustees are clear.")
+        self.assertEqual(waiting.select("p")[2]["text"],
+                         "All 3 remaining eligible trustees are clear. The number who must be clear is counted from all trustees in office.")
+        self.assertNotIn("Voting opens automatically", waiting.select("section")[0]["text"])
+
     def test_vote_feedback_groups_each_sections_messages_by_speaker(self):
+        """The wording belongs in one card and the reader must see the applicable feedback first."""
         confirmed = "You said you're clear on this wording."
         question = " If something becomes unclear, you can still ask a question."
         conflict = "You have declared a conflict and stepped out of this decision."
@@ -674,7 +702,8 @@ class VotePanelPresentationTests(SimpleTestCase):
                 if feedback:
                     self.assertEqual([p["text"] for p in page.select("p", within=feedback[0])], expected,
                                      "Put the reader's applicable messages together, in their own paragraphs.")
-                wording, = page.select("div", classes=("motion-wording", "card"))
+                wording, = page.select("div", classes=("motion-wording",))
+                self.assertNotIn("card", wording["attrs"]["class"].split())
                 self.assertEqual(wording["text"].strip(), "Member's words.", "Only the human wording belongs in its glass.")
                 notices = [n for n in page.nodes if "notice" in n["attrs"].get("class", "").split()]
                 self.assertEqual(notices, feedback, "The edit note must not create a second notice.")
@@ -697,6 +726,7 @@ class VotePanelPresentationTests(SimpleTestCase):
                 for placed in status:
                     self.assertEqual(glass(placed), [card], "Phase, date and count sit in the vote card, and in no other glass.")
                 title, = page.select("h3", id="vote-wording-heading")
+                self.assertEqual(glass(wording), [section], "The wording and heading share a single card.")
                 self.assertEqual(glass(title), [section], "The wording's heading sits inside the wording's own card.")
 
     def test_response_row_orders_only_the_available_controls(self):
@@ -783,12 +813,15 @@ class VotePanelPresentationTests(SimpleTestCase):
                         "An unavailable question must not hide an admitted confirmation.")
 
     def test_private_reason_sits_between_system_feedback_and_wording(self):
+        """A private explanation stays distinct from the proposed wording and needs no nested card."""
         reason = "My business quoted <b>for this work</b>."
         for phase in ("CLARITY", "VOTING"):
             with self.subTest(phase=phase):
                 page = self.vote_markup(phase=phase, own_conflict=True, own_conflict_reason=reason)
                 feedback, = page.select("div", classes=("notice", "vote-feedback"))
-                own, = page.select("div", classes=("card", "vote-reason"))
+                own, = page.select("div", classes=("vote-reason",))
+                self.assertNotIn("card", own["attrs"]["class"].split())
+                self.assertIn("vote-card", own["parents"][-1]["attrs"]["class"].split())
                 title, = page.select("h3", id="vote-wording-heading")
                 self.assertEqual(own["text"].strip(), reason, "The declarer's words must be escaped as text.")
                 self.assertFalse(page.select("b", within=own))
@@ -986,7 +1019,7 @@ class VotePanelPresentationTests(SimpleTestCase):
 
 
 class PreparationPromptTests(SimpleTestCase):
-    def render_prompt(self, destination, days=None):
+    def render_prompt(self, destination, days=None, *, board_clarity=False):
         from core import discussion_vote
 
         org, circle, thread = uuid4(), uuid4(), uuid4()
@@ -994,7 +1027,7 @@ class PreparationPromptTests(SimpleTestCase):
         request.user = AnonymousUser()
         request.session = SimpleNamespace(session_key="fixture")
         facts = {"destination": destination, "days": days, "version": str(uuid4())}
-        row = {"operation": "PREPARED", "phase": "PREPARATION", "confirmation": facts}
+        row = {"operation": "PREPARED", "phase": "PREPARATION", "confirmation": facts, "board_clarity": board_clarity}
         with mock.patch.object(discussion_vote.cq, "board_topic_vote", return_value=row) as read:
             vote = discussion_vote.panel(request, org, circle, thread)
         self.assertTrue(read.call_args.kwargs["preview_prepared"])
@@ -1030,6 +1063,14 @@ class PreparationPromptTests(SimpleTestCase):
                 cancels = page.select("a", within=form, classes=("button", "secondary"))
                 self.assertEqual([link["text"] for link in cancels], ["Cancel"])
                 self.assertTrue(cancels[0]["attrs"]["href"].endswith("/#vote"))
+
+    def test_new_board_clarity_prompt_does_not_promise_a_vote_at_expiry(self):
+        """The preparation preview says the rule that the new Board Suggestion actually uses."""
+        page = self.render_prompt("CLARITY", 7, board_clarity=True)
+        prompt, = page.select("article", id="prepare")
+        words = [p["text"] for p in page.select("p", within=prompt)]
+        self.assertIn("Enough of all trustees must be clear for voting to open. An open question holds the vote unless the Chair goes on after an extension has ended.", words)
+        self.assertNotIn("Voting opens when everyone is clear, or when Clarity ends.", words)
 
     def test_no_ballot_prompt_names_the_actual_reason(self):
         reasons = {
@@ -1156,7 +1197,7 @@ class TopicClarityFocusTests(SimpleTestCase):
         self.version = uuid4()
         self.window = uuid4()
 
-    def open_topic(self, address, *, actions=(), question=False, can_reply=True):
+    def open_topic(self, address, *, actions=(), question=False, can_reply=True, board_clarity=False):
         from core import discussion_vote
 
         org, circle, thread = self.ids
@@ -1170,6 +1211,8 @@ class TopicClarityFocusTests(SimpleTestCase):
         }
         facts = {"phase": "CLARITY", "clarity_actions": actions, "clarity_version": self.version,
                  "clarity_window": self.window, "question_version": self.version if question else None}
+        if board_clarity:
+            facts.update(body_kind="BOARD", board_clarity=True)
         request = RequestFactory().get(address)
         request.resolver_match = resolve(self.topic_url)
         request.user = AnonymousUser()
@@ -1216,7 +1259,19 @@ class TopicClarityFocusTests(SimpleTestCase):
                 self.assertEqual(len(page.select("form", action=self.reply_url)), int(can_reply))
                 self.assertFalse(page.select("article", id="clarity-confirmation"))
 
+    def test_seated_questions_move_only_the_chairs_steps_to_clarity(self):
+        """The link replaces the Chair’s actions while the trustee’s declaration stays on the Topic."""
+        page = self.open_topic(self.topic_url, board_clarity=True,
+                               actions=("CONFLICT", "PROCEED", "EXTEND", "CLOSE"))
+        panel, = page.select("section", id="vote")
+        link, = page.select("a", within=panel, href=reverse("discussion_clarity", args=self.ids))
+        self.assertEqual(link["text"], "View Clarity")
+        self.assertIn("Declare a conflict", panel["text"])
+        for label in ("Open the vote", "Proceed to vote", "Extend Clarity", "Close without a vote"):
+            self.assertNotIn(label, panel["text"])
+
     def test_chairs_admitted_buttons_follow_the_ruled_order_and_variants(self):
+        """A Suggestion begun under the previous rule keeps its own buttons and their order."""
         for actions, expected in (
             (("CONFLICT", "PROCEED", "EXTEND", "CLOSE"),
              ["Proceed to vote", "Extend Clarity", "Declare a conflict", "Close without a vote"]),

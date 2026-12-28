@@ -144,6 +144,8 @@ def join(request):
             form.add_error("password", "Choose a stronger password: " + error.message.split("requirements: ")[-1])
         elif error.code == "REG_USERNAME_UNAVAILABLE":
             form.add_error("username", "That username is taken. Choose another.")
+        elif error.code == "REG_NAME_RESERVED":
+            form.add_error(None, error.message)
         else:
             form.add_error(None, "Choose a different name or username.")
     except MailRefused:

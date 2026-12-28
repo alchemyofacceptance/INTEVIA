@@ -1,6 +1,9 @@
 """Fly readiness must refuse a partially usable schema."""
 
 import os
+import re
+from importlib import import_module
+from pathlib import Path
 from unittest.mock import patch
 
 from django.db import connection
@@ -11,6 +14,19 @@ from tests.test_removal_count import made_here
 
 
 class ReadinessTests(TestCase):
+    def test_the_website_is_given_every_function_that_the_code_calls(self):
+        """A function whose rights were taken from everybody and that INTEVIA's code calls by name is one that migration 0334 gives to the website's own login. A new one needs a new migration, and its name in this test."""
+        root = Path(__file__).resolve().parents[1]
+        code = "\n".join(path.read_text(encoding="utf-8") for folder in ("core", "src", "intevia")
+                         for path in (root / folder).rglob("*.py") if "migrations" not in path.parts)
+        called = set(re.findall(r"\bpublic\.(\w+)\(", code))
+        with connection.cursor() as cursor:
+            cursor.execute("""SELECT DISTINCT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                              WHERE n.nspname='public' AND NOT has_function_privilege('pg_read_all_settings',p.oid,'EXECUTE')""")
+            closed = {name for name, in cursor.fetchall()}
+        given = set(re.findall(r"'public\.(\w+)\(", import_module("core.migrations.0334_the_website_may_run_its_functions").SQL))
+        self.assertEqual(called & closed, given)
+
     def test_missing_writer_grant_closes_readiness(self):
         """One missing table right or an unusable sequence closes readiness until restored."""
         made_here(self)

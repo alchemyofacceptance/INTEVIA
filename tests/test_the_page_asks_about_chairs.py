@@ -291,7 +291,9 @@ class TheWholeRoadByThePagesTests(TransactionTestCase):
         names = {person.name for person in [author, *others]}
         for reader in {author, founder}:
             reader.go(topic)
-            self.assertIn("Carried. 3 of 3 eligible took part.", reader.said)
+            # The result says that it carried, and then who could vote (direction 492: both, as the sentence before did).
+            self.assertIn("Carried.", reader.said)
+            self.assertIn("3 trustees were in office when voting closed. All 3 could vote.", reader.said)
             self.assertEqual("Only Board members can contribute." in reader.said, reader is founder and said != "yes")
         author.go(topic)
         self.assertTrue(all(name in author.said for name in names))

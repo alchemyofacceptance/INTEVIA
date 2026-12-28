@@ -175,8 +175,8 @@ class InheritedLawsShownTests(TransactionTestCase):
             for charter in charter_entry.CHARTERS:
                 self.assertContains(page, "In short: " + charter.short, count=1)
                 self.assertNotContains(page, charter.resource + " ·", msg_prefix="The line stands in place of the code.")
-            # Neither line is in the text that was ratified, and the page says so (return 233, point 11).
-            self.assertContains(page, "This line is INTEVIA’s summary, not the charter’s own words.", count=len(charter_entry.CHARTERS))
+            # These lines now appear in the ratified charters, so they are not labelled as somebody else's summary.
+            self.assertNotContains(page, "This line is INTEVIA’s summary, not the charter’s own words.")
 
 
 class InheritedLawLineTests(SimpleTestCase):

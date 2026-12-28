@@ -134,7 +134,7 @@ class TheCheckPage(TransactionTestCase):
     def test_the_example_on_the_page_is_what_mains_own_counting_does_to_a_ballot(self):
         """The page says "With your 5 trustees, 4 must agree". Main's own counting of a ballot of five carries
         with that many in favour and does not with one fewer; and the same for how many must take part, where
-        main asks for three although the rule alone gives two."""
+        three trustees in office need two replies, while members still need three."""
         from django.db import connection
         import json
         import re
@@ -163,12 +163,17 @@ class TheCheckPage(TransactionTestCase):
         self.assertEqual(voting_rules.rule_words("take_part", model, "trustees"),
                          "At least 2 trustees, or one third of them, to the nearest whole person, whichever is greater.")
         self.assertEqual(voting_rules.example("take_part", model, 9), "With your 9 trustees, 3 must take part.")
-        # Sixty per cent of three trustees is two. Main asks for three to take part, and the example says so.
+        # Sixty per cent of three trustees is two. Members still need three replies.
         sixty = voting_rules.rule_of("take_part", {"quorum_form": "PERCENT", "quorum_value": 60})
         said = voting_rules.example("take_part", sixty, 3)
-        self.assertEqual(said, "With your 3 trustees, 3 must take part. Your rule alone gives 2. INTEVIA asks for at least "
-                               "three people to take part, so it uses 3.")
+        self.assertEqual(said, "With your 3 trustees, 2 must take part.")
+        self.assertEqual(voting_rules.example("take_part", sixty, 3, "members"),
+                         "With your 3 members, 3 must take part. Your rule alone gives 2. INTEVIA asks for at least "
+                         "three people to take part, so it uses 3.")
         sent = dict(voting_rules.USUAL_VALUES, **dict(voting_rules.provisions_of("take_part", sixty))["CQPT"])
+        board = dict(sent, waive_minimum=True, total="SEATED_AT_CLOSE")
+        self.assertEqual(main_counts(board, 3, 1, 0), "NOT_QUALIFIED_INSUFFICIENT_PARTICIPATION")
+        self.assertEqual(main_counts(board, 3, 2, 0), "QUALIFIED")
         self.assertEqual(main_counts(sent, 3, 2, 0), "NOT_QUALIFIED_INSUFFICIENT_PARTICIPATION")
         self.assertEqual(main_counts(sent, 3, 3, 0), "QUALIFIED")
 

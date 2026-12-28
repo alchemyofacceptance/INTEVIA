@@ -8,8 +8,8 @@
 <h1 class="page-title record-heading">Election result</h1>{% else %}{% record_breadcrumb "Vote result" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
 <h1 class="page-title record-heading">Vote result</h1>{% endif %}
 {% if topic_url and topic_title %}<p class="lede discussion-office" id="result-topic">Topic: {% if settlement.applied == False and not settlement.law_url %}{{ topic_title }}{% else %}<a href="{{ topic_url }}">{{ topic_title }}</a>{% endif %}</p>{% endif %}
-{% if danger %}<div class="notice refusal" id="vote-danger" role="status"><p><strong>{{ danger.lead }}</strong> {{ danger.rest }}</p>{% if danger.counts %}<p>{{ danger.counts }}</p>{% endif %}</div>{% endif %}
-<article class="card"><h2>Decision</h2>
+{% if danger %}<div class="notice refusal" id="vote-danger" role="status"><p><strong>{{ danger.lead }}</strong>{% if danger.separate %}</p><p>{% else %} {% endif %}{{ danger.rest }}</p>{% if danger.counts %}<p>{{ danger.counts }}</p>{% endif %}</div>{% endif %}
+<article class="card"><h2 class="record-heading">Decision</h2>
   <dl class="record-facts">
     <dt>Deciding body</dt><dd>{{ result.deciding_body.full_name }}{% if organisation %} · {{ organisation.full_name }}{% endif %}</dd>
     <dt>Outcome</dt><dd>{% if is_election %}{% if election_result %}{% if election_result.lead %}<strong>{{ election_result.lead }}</strong> {% endif %}{{ election_result.outcome }}{% else %}Open the election's Topic to read its result.{% endif %}{% elif outcome_word %}{{ outcome_word }}{% elif danger %}No decision{% else %}{{ result.markdown }}{% endif %}</dd>
@@ -21,15 +21,17 @@
   <ul class="circle-list" aria-labelledby="election-totals-heading">{% for line in election_result.totals %}<li class="content-insets"><span>{{ line }}</span></li>{% endfor %}</ul>{% endif %}
   {% if election_result.took_part %}<p class="meta">{{ election_result.took_part }} The totals show no names.</p>{% endif %}
   {% if election_result.office_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=election_result.office_url variant="secondary" label="View the office record" only %}</p>{% endif %}
-  {% if tests %}<h3 id="result-tests-heading">How this result was reached</h3>
+  {% for fact in trustees %}<p>{{ fact }}</p>{% endfor %}
+  {% if tests %}<h3 class="record-heading" id="result-tests-heading">How this result was reached</h3>
   {% include "core/components/vote_tests.html" with tests=tests heading="result-tests-heading" only %}{% endif %}
   {% if casting_note %}{% include "core/components/notice.html" with kind="warning" message=casting_note only %}{% endif %}
   {% if ring %}{% include "core/components/vote_ring.html" with ring=ring only %}{% endif %}
+  {% if trustees and result.reporting_rule.value == "TOTALS_ONLY" %}<p>The totals show no names.</p>{% endif %}
   {% if own_answer_card %}<div class="notice {{ own_answer_card.kind }}" id="own-answer" role="status"><p>{{ own_answer_card.text }}</p></div>{% endif %}
 </article>
 {% if settlement %}{% include "core/components/settled_policy.html" with effect=settlement %}
 {% if voted_instrument %}<article class="card" aria-labelledby="result-wording">
-  <h2 id="result-wording">Wording voted on · Version {{ voted_instrument.version }}</h2>
+  <h2 class="record-heading" id="result-wording">Wording voted on · Version {{ voted_instrument.version }}</h2>
   <h3>Policy wording proposed (not adopted) · Version {{ voted_instrument.policy_edition }}</h3>
   {% if voted_instrument.parts is not None %}{% if voted_instrument.policy_title %}<p><strong>{{ voted_instrument.policy_title }}</strong></p>{% endif %}
   {% include "core/components/law_text.html" with parts=voted_instrument.parts office_return=office_return only %}
@@ -39,9 +41,9 @@
 </article>{% endif %}
 {% elif result.wording is not None %}<article class="card" aria-labelledby="result-wording">
   {% if result.decision_sentence %}<h2 class="card-heading">{% if result.count.kind == "QUALIFIED" %}What was decided{% else %}What the proposal would have done{% endif %}</h2>
-  <div class="card motion-wording">{{ result.decision_sentence|linebreaks }}</div>{% endif %}
-  <h2 id="result-wording">{{ wording_heading }}{% if result.wording_version_number >= 2 %} · Version {{ result.wording_version_number }}{% endif %}</h2>
-  <div class="card motion-wording">{{ result.wording|linebreaks }}</div>
+  <div class="motion-wording">{{ result.decision_sentence|linebreaks }}</div>{% endif %}
+  <h2 class="record-heading" id="result-wording">{{ wording_heading }}{% if result.wording_version_number >= 2 %} · Version {{ result.wording_version_number }}{% endif %}</h2>
+  <div class="motion-wording">{{ result.wording|linebreaks }}</div>
 </article>{% endif %}
 {% if result.adoption_notice %}{% include "core/components/notice.html" with kind="info" message=result.adoption_notice only %}{% endif %}
 {% if result.publication_notice %}{% include "core/components/notice.html" with kind="info" message=result.publication_notice only %}{% endif %}

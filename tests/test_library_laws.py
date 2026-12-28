@@ -48,8 +48,8 @@ class LibraryGovernanceTextTests(SimpleTestCase):
         historical = root / "docs/superseded/GRP_13_CHARTER_AMENDMENT_AUTHORITY_DRAFT.md"
         self.assertTrue(historical.read_text(encoding="utf-8").startswith("Status: Historical."))
         for filename, pin in (
-            ("FREE_WILL_CHARTER.md", "ef09fca88d32a4fe4dbb7e76f3517fc5db0621ad60bbf0d813730d820eb26fc5"),
-            ("CARE_CONSTITUTIONAL_CHARTER.md", "01c70ecc68f0dd5d0ec737d3877bd5dfa2d556c8136387e020dc8da3b8ee111b"),
+            ("FREE_WILL_CHARTER.md", "de64d13af0476274deb270960b9aa32f2d51ad82e19a41d7e7253c9dee064f09"),
+            ("CARE_CONSTITUTIONAL_CHARTER.md", "d1bbda7d353f498d53e4f6d9a4643968e58c1aab57675230ecda9f23d64ca2e9"),
         ):
             with self.subTest(charter=filename):
                 self.assertEqual(sha256((root / "docs/constitution" / filename).read_bytes()).hexdigest(), pin)
@@ -80,6 +80,27 @@ class LibraryGovernanceTextTests(SimpleTestCase):
 
 
 class LibraryLawsTests(TransactionTestCase):
+    def test_the_charter_pins_hold_the_issued_files_and_refuse_the_earlier_texts(self):
+        """Each database pin agrees with the service and issued bytes; neither earlier charter is accepted."""
+        root = Path(__file__).resolve().parents[1]
+        for charter in charter_entry.CHARTERS:
+            with self.subTest(charter=charter.filename):
+                current = (root / "docs/constitution" / charter.filename).read_bytes()
+                old_name = charter.filename.replace(".md", "_v1_0.md")
+                old = (root / "docs/superseded" / old_name).read_bytes()
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT public.l_charter_pin(%s), "
+                                   "encode(sha256(convert_to(%s,'UTF8')),'hex')",
+                                   [charter.resource, old.decode("utf-8")])
+                    database_pin, old_digest = cursor.fetchone()
+                self.assertEqual((database_pin, charter.digest), (sha256(current).hexdigest(),) * 2)
+                self.assertEqual(old_digest, sha256(old).hexdigest())
+                self.assertNotEqual(old_digest, database_pin)
+                self.assertIsNone(charter.check(current))
+                with self.assertRaises(charter_entry.CharterEntryRefused):
+                    charter.check(old)
+                self.assertIsNone(charter_entry.in_short(charter.resource, old.decode("utf-8")))
+
     def test_our_laws_exact_versions_at_two_cuts(self):
         """LIB-01. Bound text at both cuts; own, Circle and inherited provenance."""
         lo, coordinator = law_fixtures.ordinary_birth()

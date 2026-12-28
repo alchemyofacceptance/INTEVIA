@@ -475,6 +475,11 @@ class EachUnderTheirOwnNameTests(TransactionTestCase):
             cq.confirm_clarity(**self.on_board(person), thread_uuid=second["thread_uuid"], request_uuid=uuid4(), version_uuid=words["version"])
         cq.raise_clarity_question(**self.on_board(third), thread_uuid=second["thread_uuid"], request_uuid=uuid4(), version_uuid=words["version"])
         with test_cq_clarity.elapsed_clarity(window, response_due=False):
+            with self.assertRaises(cq.CQRefused) as denied:
+                cq.finish_clarity(**self.on_board(turn[1]), request_uuid=uuid4(), thread_uuid=second["thread_uuid"])
+            self.assertEqual(denied.exception.code, "CQ_OPEN_QUESTION")
+            window = act("EXTEND", cq.extend_clarity, thread_uuid=second["thread_uuid"])
+        with test_cq_clarity.elapsed_clarity(window, response_due=False):
             act("PROCEED", cq.finish_clarity, thread_uuid=second["thread_uuid"])
         election = fx.call(self, self.on_board(author), self.citation, provision="Chair", place="CHAIR")
         for named in (author, third):

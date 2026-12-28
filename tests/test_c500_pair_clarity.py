@@ -93,3 +93,20 @@ class PairClarityTests(TransactionTestCase):
         with elapsed_clarity(window,response_due=True):
             cq.catch_up(credential=scope["credential"])
         self.assertEqual(freeze(scope)[0],{"operation":"OPEN_VOTE","pair":str(pair)})
+
+    def test_a_joint_suggestion_question_holds_the_pair_until_extension(self):
+        """The new Board hold applies to the exact pair and cannot be bypassed by its joint ballot."""
+        scope, pair, window, last = self.three_of_four()
+        question = cq.raise_clarity_question(**(scope | {"credential": last}), request_uuid=uuid4(), version_uuid=pair)
+        with elapsed_clarity(window, response_due=False):
+            with self.assertRaises(cq.CQRefused) as denied:
+                cq.finish_clarity(**scope, request_uuid=uuid4())
+            self.assertEqual(denied.exception.code, "CQ_OPEN_QUESTION")
+            extension = cq.extend_clarity(**scope, request_uuid=uuid4())
+        self.assertEqual(freeze(scope), [])
+        with elapsed_clarity(extension, response_due=False):
+            ballot = cq.finish_clarity(**scope, request_uuid=uuid4())
+        self.assertEqual(freeze(scope), [{"operation": "PROCEED", "pair": str(pair)}])
+        row, = discussion._rows("SELECT facts FROM public.core_cqact WHERE act_uuid=%s", [ballot])
+        self.assertEqual(row["facts"]["open_questions"][0]["question"], str(question))
+        self.assertEqual(row["facts"]["clarity_board_total"], 4)

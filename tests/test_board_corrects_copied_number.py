@@ -162,11 +162,11 @@ class TheBoardCorrectsItsOwnCopiedNumberTests(CopiedAsThree, TransactionTestCase
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class TheCheckSaidWhoseRuleItIsTests(CopiedAsThree, TransactionTestCase):
-    """The rule stands under a heading of the members' meetings, and speaks of trustees. The founder said beside the
+    """The rule stands under a heading of the members' decisions, and speaks of trustees. The founder said beside the
     clause that it is the Board's."""
 
     def configure(self, scope, changes):
-        models.ConstitutionClause.objects.filter(reading__living_organism=self.lo, number="1").update(heading="General meetings")
+        models.ConstitutionClause.objects.filter(reading__living_organism=self.lo, number="1").update(heading="Decisions of the members")
         return super().configure(scope, changes)
 
     def test_the_boards_vote_corrects_a_rule_that_a_person_said_is_the_boards(self):

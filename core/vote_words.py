@@ -77,6 +77,14 @@ def _rule_words(values, part, who="people"):
         raise ValueError("missing quorum")
     if part == "carried" and values["threshold"] == "FRACTION" and not (values["numerator"] and values["denominator"]):
         raise ValueError("missing fraction")
+    if who == "trustees":
+        # The Board needs three in office, not three answers, even for a percentage.
+        if part == "base" and values["threshold_base"] == "ELIGIBLE":
+            return "all trustees in office when voting closes"
+        if part == "take_part" and values["quorum_form"] == "MAJORITY":
+            return "more than half of all trustees in office when voting closes"
+        if part == "take_part" and values["quorum_form"] == "PERCENT":
+            return f"at least {values['quorum_value']}% of all trustees in office when voting closes"
     words = _after_colon(voting_rules.words(values, who)[part])
     if (part == "take_part" and not values.get("waive_minimum")
             and values["quorum_form"] in ("MAJORITY", "PERCENT")):
@@ -182,7 +190,13 @@ def _settings(spec, org, board=None, **_):
         for key in CHANGED[part]:
             if key in changes:
                 values[key] = changes.pop(key)
-        said.append(f"{dict(voting_rules.LABELS)[part].rstrip('?')}: {_rule_words(values, part)}")
+        label = dict(voting_rules.LABELS)[part].rstrip("?")
+        if board and (part == "take_part" and values["quorum_form"] in ("MAJORITY", "PERCENT")
+                      or part == "base" and values["threshold_base"] == "ELIGIBLE"):
+            said.append(f"{label} for the Board in Discussion: {_rule_words(values, part, 'trustees')}")
+            said.append(f"{label} for the members: {_rule_words(values, part, 'members')}")
+        else:
+            said.append(f"{label}: {_rule_words(values, part)}")
     # A part that cannot be put in words would leave a person voting on half a change, so nothing is said.
     if changes or not (said or cited):
         raise ValueError("settings not readable")

@@ -2,5 +2,5 @@
 <h3 class="record-heading">{{ heading }}</h3>
 <p class="meta">{{ no_meeting_vote }} This rule is kept for when it can.</p>
 <dl class="record-facts founding-check">
-  {% for line in lines %}<dt>{{ line.label }}</dt><dd>{% if line.words %}{{ line.words }}{% else %}"{{ line.said }}"{% endif %} <span class="meta">Clause {{ line.clause }}{% if line.why %}. {{ line.why }}{% endif %}</span></dd>{% endfor %}
+  {% for line in lines %}<dt>{{ line.label }}</dt><dd>{% if line.words %}{{ line.words }}{% else %}"{{ line.said }}"{% endif %} <span class="meta">Clause {{ line.clause }}{% if line.scope %}, {{ line.scope }}{% endif %}{% if line.meeting_only %}. INTEVIA does not use it for votes in Discussion{% endif %}{% if line.why %}. {{ line.why }}{% endif %}</span></dd>{% endfor %}
 </dl>

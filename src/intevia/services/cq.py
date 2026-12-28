@@ -14,6 +14,7 @@ from django.db import IntegrityError, connections, transaction
 from src.intevia.services import care_discussion, committee_refresh, cq_reads
 from src.intevia.services import discussion as disc
 from src.intevia.services import timed_events_handoff as handoff
+from src.intevia.services.decision_words import BOARD_MINIMUM
 from src.intevia.services.person_names import seat_vote_words_sql
 
 CLARITY_STAGE = {
@@ -168,6 +169,7 @@ MESSAGES = {
                          "in a new trustee. Nothing was changed. Ask an Organisation Coordinator to start that vote "
                          "from the Board's page.",
     "CQ_WINDOW": "The clarity period has not ended and not everyone is clear.",
+    "CQ_OPEN_QUESTION": "An open question holds the vote until an extension of Clarity has ended.",
     "CQ_CDPT": "The required clarity confirmations have not been reached.",
     "CQ_WITHDRAW_AUTHOR": "Only this Suggestion's eligible author may withdraw it.",
     "CQ_WITHDRAW_PHASE": "A Suggestion can be withdrawn only during preparation or clarity.",
@@ -252,14 +254,19 @@ def command_atomic():
     return committee_refresh.atomic(_refresh_busy)
 
 
-def translate_refusal(error):
+def translate_refusal(error, *, thread=None):
+    """Raise the published refusal. ``thread`` is the admitted Topic, where the caller knows it: too few voters for a
+    Board's decision has its own words, and an election's, a committee's or the members' keep theirs."""
     if committee_refresh.rolled_back(error):
         raise _refresh_busy(committee_refresh.BUSY) from None
     code = getattr(getattr(error.__cause__, "diag", None), "message_primary", None)
     if code == "DISC_UNAVAILABLE":
         raise disc.DiscussionUnavailable() from error
     if code in MESSAGES:
-        raise CQRefused(code) from error
+        refused = CQRefused(code)
+        if code == "CQ_THREE" and thread is not None and cq_reads.board_decision(thread):
+            refused.args = (BOARD_MINIMUM,)
+        raise refused from error
     disc.translate_refusal(error)
 
 
@@ -475,7 +482,7 @@ def _command(
         # A caller that owns an outer transaction owns the final commit as usual.
         raise CQRefused(code)
     except IntegrityError as exc:
-        translate_refusal(exc)
+        translate_refusal(exc, thread=thread_uuid)
 
 
 def change_settings(
@@ -899,8 +906,10 @@ def _preparation_preview(board, thread, actor, owner):
                          WHERE NOT public.cq_law_current(%s,law,public.intevia_clock_statement())
                       ) THEN 'NO_DECISION_PROVISION_ENDED'
                       WHEN access_level='COORDINATORS' THEN 'NO_DECISION_MOTION_UNAVAILABLE'
-                      WHEN jsonb_array_length(public.cq_open_roster(facts,board_uuid,thread_uuid,
-                               public.intevia_clock_statement()))<3 THEN 'NO_DECISION_FEWER_THAN_THREE'
+                      WHEN NOT public.cq_enough(board_uuid,thread_uuid,
+                               jsonb_array_length(public.cq_open_roster(facts,board_uuid,thread_uuid,
+                                 public.intevia_clock_statement())),public.intevia_clock_statement())
+                        THEN 'NO_DECISION_FEWER_THAN_THREE'
                       ELSE 'VOTING' END AS destination
                FROM prep
            ) SELECT version,destination,CASE WHEN destination='CLARITY' THEN days END AS days FROM destination""",
@@ -1000,11 +1009,14 @@ def _clarity_responses(board, thread, actor, row):
     counts = disc._rows(
         """SELECT coalesce(public.c500_pair_at(first.thread_uuid),first.version_uuid) AS version_uuid, count(m.entry)::int AS eligible,
                   count(m.entry) FILTER (
-                      WHERE (public.c500_pair_at(first.thread_uuid) IS NULL AND (m.entry->>'person')::bigint=first.author_id) OR last.is_clear
+                      WHERE (public.c500_pair_at(first.thread_uuid) IS NULL AND (m.entry->>'person')::bigint=
+                         public.c500_independent_proposer(first.thread_uuid,first.author_id)) OR last.is_clear
                   )::int AS confirmed,
                   coalesce(bool_or(last.is_clear) FILTER (WHERE (m.entry->>'person')::bigint=%s),
                            false) AS own_clear,
-                  count(m.entry) FILTER (WHERE (m.entry->>'person')::bigint=%s)>0 AS in_roster
+                  count(m.entry) FILTER (WHERE (m.entry->>'person')::bigint=%s)>0 AS in_roster,
+                  public.cq_enough(%s,%s,count(m.entry)::int,%s) AS enough,
+                  CASE WHEN %s THEN public.cq_board_total(%s,%s) END AS board_total
            FROM public.cq_phases h
            JOIN public.discp_posts first ON first.thread_uuid=h.thread_uuid AND first.post_number=1
            LEFT JOIN LATERAL jsonb_array_elements(public.cq_roster(h.board_uuid,h.thread_uuid,%s)) m(entry) ON true
@@ -1018,8 +1030,8 @@ def _clarity_responses(board, thread, actor, row):
            WHERE h.organism_id=%s AND h.board_uuid=%s AND h.thread_uuid=%s AND h.phase='CLARITY'
              AND NOT first.author_hidden AND NOT first.coordinator_hidden
            GROUP BY first.thread_uuid,first.version_uuid""",
-        [actor.pk, actor.pk, at, at,
-         board["organism_id"], board["board_uuid"], thread],
+        [actor.pk, actor.pk, board["board_uuid"], thread, at, bool(row.get("board_clarity")),
+         board["board_uuid"], at, at, at, board["organism_id"], board["board_uuid"], thread],
     )
     if not counts:
         return {}
@@ -1028,6 +1040,9 @@ def _clarity_responses(board, thread, actor, row):
     pair = row.get("attachment_kind") == "BUNDLED_BALLOT"
     own_clear = count.pop("own_clear") and (pair or not row["is_author"])
     in_roster = count.pop("in_roster")
+    enough = count.pop("enough")
+    if count.get("board_total") is None:
+        count.pop("board_total", None)
     # Use the real writer predicates. The basis here is only for the read probe.
     actions = []
     if in_roster and _vote_command_allowed(board, thread, actor, "CONFLICT", {"basis": "Declared by member"}, at):
@@ -1039,7 +1054,7 @@ def _clarity_responses(board, thread, actor, row):
         actions.append("WITHDRAW")
     result = {"count": count, "own_clear": own_clear,
               "clarity_actions": actions, "clarity_window": row["clarity_window"], "clarity_version": version}
-    if count["confirmed"] == count["eligible"] and count["eligible"] >= 3 and at < row["response_deadline"]:
+    if count["confirmed"] == count["eligible"] and enough and at < row["response_deadline"]:
         result["stepped_out"] = True
         result["can_proceed"] = "PROCEED" in actions
     if (pair or not row["is_author"]) and at < row["deadline"]:
@@ -1096,19 +1111,21 @@ def _open_ballot(board, thread, actor, row):
     rows = disc._rows(
         """SELECT (o.facts->>'attempt')::int AS attempt,
                   coalesce((o.facts->'rules'->>'abstention')::boolean,false) AS abstention,
-                  c.eligible, c.answered,
+                  c.eligible, c.answered, seats.board_total,
                   CASE WHEN public.c500_governed_topic(o.thread_uuid) THEN public.c500_recovery_state(o.organism_id) END AS recovery,
                   EXISTS(SELECT FROM public.c500_pause_window(o)) AS resumed,
                   (o.facts->'rules')-'provisions'-'applied_provisions' AS rule,
-                  (public.cq_count_decision(o.facts->'rules',c.eligible,0,0,0)->>'required')::int AS required,
+                  (public.cq_count_decision(o.facts->'rules',coalesce(seats.board_total,c.eligible),0,0,0)->>'required')::int AS required,
                   CASE WHEN %s THEN (SELECT a.request->>'choice' FROM public.core_cqact a
                        WHERE a.operation='ANSWER' AND a.request->>'ballot'=o.act_uuid::text
                          AND a.actor_id=%s AND a.recorded_at<=%s
                        ORDER BY a.ordinal LIMIT 1) END AS own_answer
            FROM public.core_cqact o
+           CROSS JOIN LATERAL (SELECT least(%s,(o.facts->>'deadline')::timestamptz) AS at_cut) cut
+           CROSS JOIN LATERAL (SELECT CASE WHEN o.facts->'rules'->>'total'='SEATED_AT_CLOSE'
+                THEN public.cq_board_total(o.board_uuid,cut.at_cut) END AS board_total) seats
            CROSS JOIN LATERAL (SELECT count(*)::int AS eligible, count(e.choice)::int AS answered
-                FROM public.cq_ballot_entries(o.act_uuid,
-                       least(%s,(o.facts->>'deadline')::timestamptz)) e) c
+                FROM public.cq_ballot_entries(o.act_uuid,cut.at_cut) e) c
            WHERE o.act_uuid=%s AND o.board_uuid=%s AND o.thread_uuid=%s
              AND o.operation IN ('PROCEED','OPEN_VOTE','REOPEN_VOTE')
              AND o.facts->>'event_kind'='DECISION'""",
@@ -1124,6 +1141,8 @@ def _open_ballot(board, thread, actor, row):
               # part by that rule for the electorate as it stands, counted by the engine's own function.
               # Neither is personal, and neither is read from today's settings.
               "rule": facts["rule"], "required": facts["required"]}
+    if facts.get("board_total") is not None:
+        ballot["board_total"] = facts["board_total"]
     ballot["recovery"] = facts.get("recovery")
     ballot["resumed"] = bool(facts.get("resumed"))
     if row["clarity_reader"]:
@@ -1251,6 +1270,8 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                   (SELECT i.purpose FROM public.c500_independent_words i WHERE i.child=t.thread_uuid) AS independent_purpose,
                   (SELECT ms.mandate::text FROM public.c500_mandate_source ms
                      WHERE ms.thread_uuid=t.thread_uuid AND ms.board_uuid=b.board_uuid) AS typed_mandate,
+                  coalesce(initiated.facts->>'board_clarity_rule'='SEATED_QUESTIONS'
+                    AND (initiated.facts#>>'{settings,clarity_gate}')::boolean,false) AS board_clarity,
                   initiated.request ? 'attachment' AS attached,
                   initiated.request->'attachment'->>'kind' AS attachment_kind,
                   CASE WHEN initiated.request->'attachment' @> '{"kind":"LAW","spec":{"operation":"ADOPT","law_class":"BYLAW"}}'::jsonb
@@ -1273,6 +1294,8 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                   (head.facts->>'closed_at')::timestamptz AS closed_at,
                   head.operation AS head_operation, head.facts#>>'{count,kind}' AS outcome,
                   ballot.act_uuid AS ballot_uuid,
+                  (ballot.facts->>'event_kind'='DECISION' AND
+                   ballot.facts#>>'{rules,total}'='SEATED_AT_CLOSE') AS seated_decision,
                   (ballot.facts->>'deadline')::timestamptz AS ballot_deadline,
                   CASE WHEN c.kind='GOVERNANCE' THEN 'BOARD'
                        WHEN public.cmt_live((public.cmt_current(c.id,public.intevia_clock_statement(),
@@ -1341,6 +1364,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
             "phase", "deadline", "response_deadline", "read_at", "effective_at", "closed_at",
             "head_operation", "outcome", "ballot_uuid", "version_number", "markdown",
         )})
+        panel["board_clarity"] = row["board_clarity"]
         panel["specialist_preparation"] = row["attachment_kind"] in ("ELECTION", "COMMITTEE")
         if row["policy_kind"] and row["phase"] in ("PREPARATION", "CLARITY", "VOTING"):
             panel.update({name: row[name] for name in (
@@ -1364,6 +1388,12 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                 panel["own_conflict"] = bool(own)
                 if own:
                     panel["own_conflict_reason"] = own[0]["basis"]
+        if row["phase"] == "VOTING" and row.get("seated_decision") and row["attachment_kind"] == "ELECTION":
+            # A Board confirmation can use the election road. Project only its shared facts here.
+            shared = _open_ballot(board, thread_uuid, actor, dict(row, clarity_reader=False))
+            if shared:
+                panel["confirmation_counts"] = {k: shared[k] for k in
+                                                ("board_total", "eligible", "answered", "required", "rule")}
         if (row["phase"] == "VOTING" and row["ballot_uuid"] is not None
                 and row["attachment_kind"] != "ELECTION"):
             ballot = _open_ballot(board, thread_uuid, actor, row)

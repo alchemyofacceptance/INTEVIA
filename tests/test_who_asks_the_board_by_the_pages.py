@@ -2,7 +2,7 @@
 the confirmation, and every trustee an ending (direction 334, box 2, his ruling AAZ2)."""
 from datetime import timedelta
 from threading import Barrier, Thread
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.db import connections
 from django.test import TransactionTestCase, override_settings
@@ -155,7 +155,7 @@ class WhoAsksTheBoardByThePagesTests(TransactionTestCase):
         clerk = opened(second=True)
         self.assertIsNone(policy_add.board_place(clerk.person.credential, clerk.org))
         self.assertTrue(policy_add.asking_place(clerk.person.credential, clerk.org))
-        self.assertFalse(policy_add.may_put_again(clerk.person.credential, clerk.org))
+        self.assertTrue(policy_add.may_put_again(clerk.person.credential, clerk.org))
         clerk.end_first()
         member = law.add_member(clerk.lo)
         for person in (clerk.person, member):
@@ -237,3 +237,79 @@ class WhoAsksTheBoardByThePagesTests(TransactionTestCase):
         self.assertEqual(sorted("No second question was started." in page for page in said), [False, True])
         votes = discussion._rows("SELECT count(*) AS n FROM public.core_cqact WHERE operation='INITIATE' AND organism_id=%s", [clerk.lo.pk])
         self.assertEqual(votes[0]["n"], 1)
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class AskingTheBoardAgainTests(TransactionTestCase):
+    def test_a_coordinator_without_a_seat_can_put_the_same_policy_again(self):
+        """A lost Policy is offered again, with the same words and only one new vote."""
+        from src.intevia.services import cq
+        from tests import cq_settings_support as ballots
+
+        clerk = opened()
+        page = reverse("policy_add", args=[clerk.org])
+        data = WORDS | {"key": str(uuid4()), "do": "record", "road": "TO_THE_BOARD"}
+        self.assertEqual(clerk.client.post(page, data).status_code, 303)
+        original, = first_laws.proposed(clerk.org)
+        scope = clerk.scope(clerk.trustees[0]) | {"thread_uuid": UUID(str(original["vote"]["thread"]))}
+        ballot = ballots.open_motion(scope, cq.phase(**scope)["version"], clerk.trustees)
+        ballots.settle(scope, ballot, clerk.trustees, ["NOT_QUALIFIED"] * len(clerk.trustees))
+        lost, = first_laws.proposed(clerk.org)
+        law_page = reverse("law_proposed", args=[clerk.org, lost["reference"]])
+        press = reverse("law_propose_again", args=[clerk.org, lost["reference"]])
+        self.assertContains(clerk.client.get(law_page), "Put it to the Board's vote again")
+        outsider = signed_in(law.add_member(clerk.lo))
+        self.assertNotContains(outsider.get(law_page), "Put it to the Board's vote again")
+        self.assertNotEqual(outsider.post(press).status_code, 303)
+        sent = [clerk.client.post(press) for _ in range(2)]
+        self.assertEqual([r.status_code for r in sent], [303, 303])
+        self.assertEqual(sent[0]["Location"], sent[1]["Location"])
+        again, = first_laws.proposed(clerk.org)
+        self.assertEqual(again["content"], original["content"])
+        self.assertNotEqual(again["vote"]["thread"], original["vote"]["thread"])
+        questions = discussion._rows("""SELECT count(*) AS n FROM public.core_cqact
+          WHERE organism_id=%s AND operation='INITIATE' AND request#>>'{attachment,spec,resource}'=%s""",
+          [clerk.lo.pk, lost["reference"]])
+        self.assertEqual(questions[0]["n"], 2)
+
+    def lose(self, clerk):
+        """The Board votes the one waiting law down."""
+        from src.intevia.services import cq
+        from tests import cq_settings_support as ballots
+
+        row, = first_laws.proposed(clerk.org)
+        scope = clerk.scope(clerk.trustees[0]) | {"thread_uuid": UUID(str(row["vote"]["thread"]))}
+        ballot = ballots.open_motion(scope, cq.phase(**scope)["version"], clerk.trustees)
+        ballots.settle(scope, ballot, clerk.trustees, ["NOT_QUALIFIED"] * len(clerk.trustees))
+        return reverse("law_proposed", args=[clerk.org, row["reference"]]), reverse("law_propose_again", args=[clerk.org, row["reference"]])
+
+    def test_a_coordinator_without_a_seat_can_put_an_election_rule_again_and_again(self):
+        """The database takes the election rule's words a second time and a third."""
+        clerk = opened(first=lambda lo, person: board_offices.add_office(person.credential, lo.organism_id, uuid4(), "CHAIR", "12.3", "1"))
+        page = reverse("election_rule", args=[clerk.org])
+        answers = {"office": "CHAIR", "clause": "12.3", "win": "MAJORITY", "base": "VOTES_CAST", "abstention": "yes", "quorum": "MAJORITY",
+                   "term_unit": "years", "second": "no", "nomination_days": "7", "vacancy": "BY_ELECTION", "key": str(uuid4())}
+        shown = clerk.client.post(page, answers | {"do": "check"}).context["shown"]
+        self.assertEqual(clerk.client.post(page, answers | {"do": "vote", "shown": shown}).status_code, 303)
+        for _ in range(2):
+            law_page, press_page = self.lose(clerk)
+            self.assertContains(clerk.client.get(law_page), "Put it to the Board's vote again")
+            self.assertEqual(clerk.client.post(press_page).status_code, 303)
+
+    def test_a_coordinator_without_a_seat_is_not_offered_another_bylaw_again(self):
+        """The database would refuse it, so the page has no button and a press starts nothing."""
+        clerk, key, words = opened(), uuid4(), "Meetings\n\nThe Board meets monthly."
+        entered = {"credential": clerk.person.credential, "organism_uuid": clerk.org, "key": key}
+        version = first_laws.draft(**entered, law_class="BYLAW", content=words, family="")
+        first_laws.publish(**entered, version=version)
+        trustee = clerk.trustees[0].credential
+        circle, category = policy_add.board_place(trustee, clerk.org)
+        first_laws.put(credential=trustee, organism_uuid=clerk.org, circle_uuid=circle, category_uuid=category, key=key,
+                       reference=version.resource.resource_id, law_class="BYLAW", content=words,
+                       heading="Adopt: Meetings", markdown="A Bylaw on meetings.")
+        law_page, press_page = self.lose(clerk)
+        before, = first_laws.proposed(clerk.org)
+        self.assertNotContains(clerk.client.get(law_page), "Put it to the Board's vote again")
+        self.assertEqual(clerk.client.post(press_page).status_code, 404)
+        after, = first_laws.proposed(clerk.org)
+        self.assertEqual(after["vote"]["thread"], before["vote"]["thread"])

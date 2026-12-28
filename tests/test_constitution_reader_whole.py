@@ -72,12 +72,18 @@ OURS = (
 )
 
 
-def followed(reading):
-    """What Step 3 follows once every "found" is answered with yes: each body's number, and whose rule is asked about."""
+def projected(reading):
+    """Read the confirmed facts into the two distinct kinds of vote."""
     said = [SimpleNamespace(pk=at, key=fact.key, label=fact.label, found=fact.value, entered="", confirmed=True, quote=fact.quote,
-                            clause=SimpleNamespace(number=fact.clause, heading=reading.clauses[fact.at].heading, left_out_note=""))
+                            clause=SimpleNamespace(number=fact.clause, heading=reading.clauses[fact.at].heading,
+                                                   section=reading.clauses[fact.at].section, left_out_note=""))
             for at, fact in enumerate(reading.facts) if fact.value and fact.at is not None]
-    answer = voting_rules.read(said)
+    return voting_rules.read(said)
+
+
+def followed(reading):
+    """Each body's Discussion number, unresolved owners, and gaps."""
+    answer = projected(reading)
     return ({body: entry["value"]["quorum_value"] for (body, line), entry in answer["found"].items() if line == "take_part"},
             [entry["clause"] for entry in answer["unsure"]], answer["gaps"])
 
@@ -100,7 +106,11 @@ class FortyClauses(SimpleTestCase):
                 self.assertEqual([fact.value for fact in here if fact.value], [" ".join(words.split()) if one is ALL else one for one in offered])
                 self.assertEqual([(fact.read_as, fact.why) for fact in here if fact.read_as or fact.why], asked)
                 numbers, _, gaps = followed(reading)
-                self.assertEqual(numbers, follows)
+                meeting = {"D13": 4, "D14": 4, "D15": 4}.get(name)
+                discussion = {body: number for body, number in follows.items() if body != "BOARD" or meeting is None}
+                self.assertEqual(numbers, discussion)
+                if meeting is not None:
+                    self.assertEqual(projected(reading)["meeting"][("BOARD", "take_part")][0]["value"]["quorum_value"], meeting)
                 self.assertEqual(bool(gaps), reads == ASKED and any(fact.value and fact.key in ("quorum", "majority") for fact in here))
 
     def test_astras_twenty(self):
@@ -141,7 +151,8 @@ class WholeHeadings(SimpleTestCase):
             for title in ("MEETINGS OF THE BOARD.", "Board meetings."):
                 with self.subTest(title):
                     reading = self.under(title, make)
-                    self.assertEqual(followed(reading)[:2], ({"MEMBERS": 13, "BOARD": 4}, []))
+                    self.assertEqual(followed(reading)[:2], ({"MEMBERS": 13}, []))
+                    self.assertEqual(projected(reading)["meeting"][("BOARD", "take_part")][0]["value"]["quorum_value"], 4)
                     self.assertEqual((reading.clauses[3].words, reading.clauses[4].heading), ("Each member may speak once.", title[:-1]))
             for title in ("The Council.", "Trustees of the charity.", "GOVERNANCE."):
                 with self.subTest(title):
@@ -176,7 +187,8 @@ class WholeHeadings(SimpleTestCase):
                     reading = reader.read(make([*first, *part, "1. Meetings of charity trustees", "The quorum is six trustees."]), ENGLAND)
                     self.assertEqual([one.number for one in reading.clauses], ["1", "2", "3", "1"])
                     self.assertIn(reader.STARTS_AGAIN, reading.clauses[3].unsure)
-                    self.assertEqual(followed(reading)[0], {"BOARD": 6})
+                    self.assertEqual(followed(reading)[0], {})
+                    self.assertEqual(projected(reading)["meeting"][("BOARD", "take_part")][0]["value"]["quorum_value"], 6)
 
     def test_the_next_clause_may_say_more(self):
         """Finding 3, where each paragraph has a number of its own. "In the first year three shall suffice" leans on the clause above."""

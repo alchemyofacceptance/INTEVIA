@@ -475,14 +475,14 @@ class InsufficientParticipationPageTests(TransactionTestCase):
     """PB6B-06: the real Topic and result pages after a Board vote that too few answered."""
 
     def test_pb6b_06_one_answer_of_four_shows_the_red_card_on_both_pages_and_the_answer_only_to_its_member(self):
-        """Captures AH Q19, AP1, AQ4 and AR2. One of four answers: the red card leads both pages; only the answerer sees an answer card."""
+        """One of four answers: the red card leads both pages; only the answerer sees an answer card."""
         case = closed_board_vote(answers=((0, "QUALIFIED"),))
         result = cq_reads.result_post(**case.scope, result_uuid=case.status["result_uuid"])
         count = result["count"]
         self.assertEqual((case.status["phase"], count["kind"], count["participated"], count["eligible"]), ("RESULT", LOW, 1, 4),
                          "The fixture must have recorded a result that one of four answered and that reached no decision.")
-        lines = ["Insufficient participation. No decision was reached.",
-                 f"1 of 4 eligible Board members took part. {count['required']} {'was' if count['required'] == 1 else 'were'} required."]
+        lines = ["Insufficient participation.", "No decision was reached.",
+                 f"1 took part and {count['required']} were needed."]
         for person, answer in ((case.people[0], [("You answered For.", ["notice", "success"])]), (case.people[1], [])):
             with self.subTest(answered=bool(answer)):
                 reader = signed_in(person)

@@ -49,6 +49,8 @@ def danger_card(count=None, label="Board members"):
         # The same words as the result page's participation row, abstentions included (capture AX2).
         from core.vote_tests import participation_sentence
         card["counts"] = participation_sentence(count, label)
+        if "board_total" in count:
+            card["separate"] = True
     return card
 
 

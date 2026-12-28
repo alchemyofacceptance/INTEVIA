@@ -115,6 +115,15 @@ class HomeCardAssemblyTests(SimpleTestCase):
             self.addCleanup(patch.stop)
         return home_discussions.cards(object())
 
+    def test_home_uses_the_same_seated_clarity_total_as_the_topic(self):
+        """The new Board count must not shrink on Home merely because someone has a conflict."""
+        panel = {"phase": "CLARITY", "board_clarity": True, "deadline": NOW,
+                 "count": {"confirmed": 2, "eligible": 3, "board_total": 5},
+                 "own_clear": False, "confirm_version": uuid4()}
+        state = home_discussions._vote_state(panel)
+        self.assertEqual(state["status"], "Clarity · 2 of 5 trustees are clear")
+        self.assertTrue(state["waiting"].startswith("2 of 5 trustees are clear"))
+
     def test_a_circle_topic_is_listed_under_its_circles_name_and_never_waits(self):
         """Outside the Board, Home lists only the reader's own Topics, names the Circle, and reads no vote."""
         self.readers["board_categories"] = dict(self.readers["board_categories"], circle_kind="GENERIC")

@@ -59,7 +59,7 @@ class AFoundersPagesTests(TransactionTestCase):
         return self.client.post(reverse("voting_rules_by_hand", args=[self.lo.organism_id]), sent, follow=True)
 
     def test_yes_we_have_one_and_nobody_has_read_it(self):
-        """O2's test 1. Each page says so before the switch, and none says that the constitution is silent."""
+        """An unread copy is never called silent, even when no minimum applies to the Board."""
         with shut.SHUT:
             self.germinated()
             self.born()
@@ -68,7 +68,12 @@ class AFoundersPagesTests(TransactionTestCase):
                 for said in (rules.NOT_READ, rules.THEY_ARE_USUAL, rules.BY_HAND_FIRST):
                     self.assertIn(said, shown)
                 self.assertNotIn(SAYS_NOTHING, shown)
-            self.assertEqual(text(self.votes()).count("It was not read from your constitution."), 8)
+            overview = self.votes()
+            board, members = overview.context["bodies"]
+            self.assertEqual(board["lines"][0]["label"], "What counts as carried")
+            self.assertEqual(board["lines"][1]["words"], "All trustees in office when the vote closes")
+            self.assertEqual(members["lines"][2]["words"], "The votes cast")
+            self.assertEqual(text(overview).count("It was not read from your constitution."), 7)
             # The rules by hand are recorded with voting off: the page no longer calls them all usual, and still says it was not read.
             shown = text(self.recorded())
             self.assertIn(rules.NOT_READ, shown)

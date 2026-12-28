@@ -137,6 +137,7 @@ class VoteRingPageTests(TransactionTestCase):
     """B8D-01. The real Topic page while voting is open, under NAMED reporting."""
 
     def test_b8d_01_the_open_vote_shows_the_count_ring_and_no_name(self):
+        """The ring describes available voters without revealing identities or promising a separate minimum."""
         case = open_board_vote()
         founder, coordinator, trustee = case.people
         ballot = cq_reads.vote_status(**case.scope)["ballot"]
@@ -148,7 +149,7 @@ class VoteRingPageTests(TransactionTestCase):
         section, = page.select("section", id="vote")
         rings = page.select("div", within=section, classes=("participation-ring",))
         self.assertEqual([(ring["attrs"].get("role"), ring["attrs"].get("aria-label")) for ring in rings],
-                         [("img", "1 of 3 Board members have answered")],
+                         [("img", "1 of 3 trustees who can vote have answered")],
                          "While voting is open the vote section must show one ring that states its count in words.")
         self.assertEqual([(node["attrs"]["class"], node["attrs"]["stroke-dasharray"].split()[0])
                           for node in page.select("circle", within=section, classes=("ring-segment",))],
@@ -163,8 +164,10 @@ class VoteRingPageTests(TransactionTestCase):
                           if "have answered" in p["text"] and p["attrs"].get("id") != "vote-progress"], [],
                          "The plain count line must be gone: the ring replaces it.")
         self.assertEqual([p["text"] for p in page.select("p", within=section, id="vote-progress")],
-                         ["So far 1 has answered. 2 more are needed for the vote to count."],
-                         "A Board of three needs three to take part; one has answered.")
+                         ["1 trustee has answered."],
+                         "The Board default needs no separate participation minimum.")
+        self.assertIn("2 of the 3 trustees must vote for the proposal.", section["text"])
+        self.assertNotIn("more are needed for the vote to count", section["text"])
         names = [person.display_name for person in case.people]
         self.assertTrue(all(names), "Each fixture trustee needs a display name for this witness to mean anything.")
         self.assertEqual([name for name in names if name in section["text"] or name in rings[0]["attrs"]["aria-label"]],

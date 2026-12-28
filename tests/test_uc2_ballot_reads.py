@@ -211,7 +211,7 @@ class BallotReadTests(TransactionTestCase):
             found = [value for value in withheld if value in repr(panel)]
             self.assertEqual(found, [], "While voting is open the Topic's vote read must not carry any participant's "
                                         "name or identity, whatever the reporting rule.")
-            self.assertEqual(set(panel["ballot"]), BALLOT_KEYS | OWN_KEYS,
+            self.assertEqual(set(panel["ballot"]), BALLOT_KEYS | OWN_KEYS | {"board_total"},
                              f"Reading the open named ballot must return the shared ballot and recovery facts "
                              f"plus only this reader's own state; got fields {sorted(panel['ballot'])}.")
             self.assertEqual((panel["ballot"]["eligible"], panel["ballot"]["answered"]), (3, 1),
@@ -255,7 +255,7 @@ class BallotReadTests(TransactionTestCase):
         fixture_membership_state(case.owner, founder, trustee, OrganismMembership.State.SUSPENDED)
         restricted = self.panel(case, trustee)
         self.assertIn("ballot", restricted or {}, "A suspended Board member must still be shown the ballot that heads the Topic.")
-        self.assertEqual(set(restricted["ballot"]), BALLOT_KEYS,
+        self.assertEqual(set(restricted["ballot"]), BALLOT_KEYS | {"board_total"},
                          f"Reading the overdue ballot while suspended must return shared counts, rules and "
                          f"recovery state without personal fields; got {sorted(restricted['ballot'])}.")
         # Advisor box 8 part 2 (8c gate): a suspended reader is not offered the press.

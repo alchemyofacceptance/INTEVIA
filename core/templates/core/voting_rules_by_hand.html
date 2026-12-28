@@ -5,27 +5,189 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "Record the voting rules by hand" organisation.short_label home "How your organisation votes" back %}
 <h1 class="record-heading page-title">Record the voting rules by hand</h1>
-{% if closed %}{% include "core/components/notice.html" with kind="info" message=closed next_url=back next_label="How your organisation votes" only %}
+{% if prior %}
+  <aside class="notice info" role="status">
+    <h2 class="record-heading">These rules were already recorded</h2>
+    <p>INTEVIA recorded your first request once.</p>
+    <p>{% if enabled %}Voting is on.{% else %}Voting is still off.{% endif %}</p>
+  </aside>
+  <h2 class="record-heading">What was recorded</h2>
+  <section class="card">
+    <dl class="record-facts">
+      {% for label, value in prior.lines %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+      <dt>Recorded by hand</dt><dd>{% include "core/components/office_time.html" with stamp=prior.at only %}</dd>
+    </dl>
+  </section>
+  {% include "core/components/button.html" with href=back label="How your organisation votes" only %}
+{% elif closed %}
+  {% include "core/components/notice.html" with kind="info" message=closed next_url=back next_label="How your organisation votes" only %}
 {% else %}
-{% if constitution == "UNREAD" %}{% include "core/components/notice.html" with kind="warning" form_width=True lines=unread only %}{% endif %}
-<aside class="notice form-width">{% if constitution == "NO_CONSTITUTION" %}<h2>Enter your organisation's own rules</h2>{% else %}<h2>Copy in what your constitution says</h2>{% endif %}{% if constitution == "READ" %}<p>Use this where INTEVIA could not record a rule from your constitution itself.</p>{% endif %}<p>These rules apply to every vote, the Board's and the members'. No clause is cited for them.</p><p>Once voting is on, a change is decided by vote.</p></aside>
-<aside class="notice form-width"><h2>What this page cannot hold</h2><p>This page cannot hold a number or a share, whichever is greater.</p>
-{% if check_url %}<p>If that is your rule, say it beside its clause, and not here.</p><p class="next-action link-row">{% include "core/components/button.html" with href=check_url label="Check how your organisation votes" variant="secondary" only %}</p>
-{% else %}<p>INTEVIA holds such a rule only beside a clause of an approved copy of a constitution.{% if constitution == "UNREAD" %}{% if copy_kept %} Your copy is kept, and it is not approved yet.{% else %} It has no copy of yours.{% endif %}{% endif %}</p><p>If that is your rule, do not switch voting on yet. Ask INTEVIA Support.</p>{% endif %}</aside>
-{% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
-{% if differ %}{% include "core/components/notice.html" with kind="warning" form_width=True message=differs only %}
-<div class="card form-width field-stack"><h2>What was confirmed and what you entered</h2>
-{% for row in differ %}<dl class="fact-list"><div><dt>{% if row.clause %}Clause {{ row.clause }}, {% endif %}{% if row.body %}{{ row.body }}: {% endif %}{{ row.label|lower }}</dt><dd>{% if row.said %}“{{ row.said }}”{% else %}No clause is cited.{% endif %}</dd></div>
-<div><dt>{% if row.checked %}Said to be right{% elif row.reads %}INTEVIA reads this as{% elif row.nobodys %}Whose rule{% else %}INTEVIA cannot hold this{% endif %}</dt><dd>{% if row.reads %}{{ row.reads }}{% else %}{{ row.why }}{% endif %}</dd></div>
-<div><dt>You entered</dt><dd>{{ row.entered }}</dd></div></dl>{% endfor %}</div>{% endif %}
-<form class="field-stack edu-stack" method="post" novalidate>{% csrf_token %}<input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="seen" value="{{ seen }}">{% if shown %}<input type="hidden" name="shown" value="{{ shown }}">{% endif %}
-{% for field in form %}<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
-  {% if field.name == "switch_on" %}<label>{{ field }}<span>{{ field.label }}</span></label>
-  {% elif field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}
-  {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
-  {{ field.errors }}
-</div>{% endfor %}
-<div class="button-row"><button class="button primary" type="submit">{% if differ %}I have read both. Record the rules I entered{% else %}Record these rules{% endif %}</button>
-<a class="button secondary" href="{{ back }}">Cancel</a></div></form>
+<style>
+  .hand-rules {display:grid;grid-template-columns:minmax(0,1fr);gap:24px;max-width:48rem}
+  .hand-rules h2 {color:var(--color-accent);margin:0}
+  .hand-rules p {margin:0}
+  .hand-rules p+p {margin-top:8px}
+  .hand-rules [hidden] {display:none}
+  .hand-rules .button-row {justify-content:flex-start}
+  .hand-rules a:not(.button) {color:var(--color-primary);text-decoration:underline}
+  .hand-rules select {width:100%;max-width:100%}
+  .hand-rules input[type=number] {max-width:10rem}
+  .hand-rules .switch {display:flex;gap:10px;align-items:center}
+  .hand-rules input[type=checkbox] {width:1.2rem;height:1.2rem;flex:none}
+  .hand-rules #participation-example:not(:empty) {border-inline-start:3px solid var(--color-accent);padding-inline-start:14px}
+</style>
+<div class="hand-rules">
+  <div>
+    <p>{{ copy.off }}</p>
+    <p>{{ copy.choose }}</p>
+    {% if earlier %}<p>{{ copy.keep }}</p>
+    {% else %}<p>{{ copy.leave }}</p>{% endif %}
+    {% if constitution != "NO_CONSTITUTION" %}<p>{{ copy.priority }}</p>{% endif %}
+  </div>
+  {% if warning %}{% include "core/components/notice.html" with kind="warning" lines=warning only %}{% endif %}
+  {% if nothing %}{% include "core/components/notice.html" with kind="info" title=copy.nothing lines=nothing only %}{% endif %}
+  {% if left_out %}
+    <aside class="notice refusal" role="alert">
+      <h2 class="record-heading">Voting is still off</h2>
+      <p>Nothing was recorded.</p>
+      <p><a href="{{ check_url|default:back }}#{{ left_out.anchor }}">Clause {{ left_out.clause }}</a> gives your rule for this line: {{ left_out.label }}.</p>
+      <p>You left it at INTEVIA's default.</p>
+      {% if board_url %}<p>Choose your rule on that line, or switch voting on from <a href="{{ board_url }}">your Board’s page</a>, which uses the clause.</p>
+      {% else %}<p>Choose your rule on that line.</p>{% endif %}
+    </aside>
+  {% endif %}
+  {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+  {% if constitution == "UNREAD" %}{% include "core/components/notice.html" with kind="warning" lines=unread only %}{% endif %}
+  <section class="card field-stack">
+    <h2 class="record-heading">{% if constitution == "NO_CONSTITUTION" %}Enter your organisation's own rules{% else %}Copy in what your constitution says{% endif %}</h2>
+    <div>
+      {% if constitution == "READ" %}<p>{{ copy.use }}</p>{% endif %}
+      <p>{{ copy.no_clause }}</p>
+      <p>This page cannot hold a number or a share, whichever is greater.</p>
+      {% if check_url %}
+        <p>If that is your rule, say it beside its clause on <a href="{{ check_url }}">Check how your organisation votes</a>.</p>
+      {% else %}
+        <p>INTEVIA holds such a rule only beside a clause of an approved copy of a constitution.</p>
+        {% if constitution == "UNREAD" %}{% if copy_kept %}<p>Your copy is kept, and it is not approved yet.</p>{% else %}<p>It has no copy of yours.</p>{% endif %}{% endif %}
+        <p>If that is your rule, do not switch voting on yet.</p>
+        <p>Ask INTEVIA Support.</p>
+      {% endif %}
+    </div>
+  </section>
+  {% if differ %}
+    {% include "core/components/notice.html" with kind="warning" lines=differs only %}
+    <section class="card field-stack">
+      <h2 class="record-heading">What was confirmed and what you entered</h2>
+      {% for row in differ %}
+        <dl class="fact-list">
+          <div><dt>{% if row.clause %}<a href="{% if row.said %}#clause-{{ forloop.counter }}{% else %}{{ check_url|default:back }}{% endif %}">Clause {{ row.clause }}</a>, {% endif %}{% if row.body %}{{ row.body }} · {% endif %}{{ row.label|lower }}</dt>
+          <dd id="clause-{{ forloop.counter }}" tabindex="-1">{% if row.said %}“{{ row.said }}”{% else %}No clause is cited.{% endif %}</dd></div>
+          <div><dt>{% if row.checked %}Said to be right{% elif row.reads %}INTEVIA reads this as{% elif row.nobodys %}Whose rule{% else %}INTEVIA cannot hold this{% endif %}</dt>
+          <dd>{% if row.reads %}{{ row.reads }}{% else %}{{ row.why }}{% endif %}</dd></div>
+          <div><dt>You entered</dt><dd>{{ row.entered }}</dd></div>
+        </dl>
+      {% endfor %}
+    </section>
+  {% endif %}
+  {% if size %}<p><strong>{{ organisation.short_label }} · {{ size }} trustee{{ size|pluralize }}</strong></p>{% endif %}
+  <h2 class="record-heading">Choose your rules</h2>
+<form class="card field-stack" id="hand-rules" method="post" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="key" value="{{ key }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
+  {% if shown %}<input type="hidden" name="shown" value="{{ shown }}">{% endif %}
+  {% for line in hand_lines %}
+    {% with field=line.field %}
+    <section class="field-stack" aria-labelledby="heading-{{ field.name }}">
+      <h2 class="record-heading" id="heading-{{ field.name }}">{{ field.label }}</h2>
+      <div class="field"><label for="{{ field.id_for_label }}">{{ copy.choice }}<span class="sr-only"> · {{ field.label }}</span></label>{{ field }}{{ field.errors }}</div>
+      {% if field.name == "take_part" %}
+        <div class="field" id="participation-number">
+          <label id="number-label" for="{{ form.take_part_value.id_for_label }}">{{ form.take_part_value.label }}</label>
+          {{ form.take_part_value }}{{ form.take_part_value.errors }}
+          <p id="number-help" class="help">{{ number_help }}</p><p id="percent-help" class="help">{{ percent_help }}</p>
+        </div>
+        <div id="participation-example" aria-live="polite"></div>
+      {% elif field.name == "carried" %}
+        <div class="field" id="required-share">{{ form.carried_percent.label_tag }}{{ form.carried_percent }}{{ form.carried_percent.errors }}</div>
+      {% elif field.name == "base" %}<p class="help" id="basis-note" hidden></p>{% endif %}
+      {% if line.source %}<p class="meta link-row"><a href="{{ back }}">{{ line.source }}</a></p>{% endif %}
+      <div>
+        <p class="meta"><strong>{{ default_label }}</strong></p>
+        {% for text in line.help %}<p class="help"{% if field.name == "take_part" and forloop.first %} id="board-minimum"{% endif %}>{{ text }}</p>{% endfor %}
+      </div>
+    </section>
+    {% endwith %}
+  {% endfor %}
+  <section class="field-stack">
+    <h2 class="record-heading">{{ copy.when }}</h2>
+    <label class="switch">{{ form.switch_on }}{{ form.switch_on.label }}</label>
+    <div><p>{{ copy.switch }}</p><p>{{ copy.decide }}</p></div>
+  </section>
+  <div class="button-row">
+    <button class="button {% if form.switch_on.value %}success{% else %}primary{% endif %}" type="submit">{% if differ %}I have read both. Record the rules I entered{% else %}Record these rules{% endif %}</button>
+    <a class="button secondary" href="{{ back }}">Cancel</a>
+  </div>
+</form>
+</div>
+{{ example|json_script:"hand-example" }}
+<script>
+(() => {
+  // Only illustrate the choices. No calculated value is submitted or used to decide a vote.
+  const byId = id => document.getElementById(id);
+  const form = byId("hand-rules"), fields = form.elements;
+  const data = JSON.parse(byId("hand-example").textContent);
+  const usual = byId("board-minimum").textContent;
+  const word = n => data.words[n] || String(n);
+  const number = name => Number(fields[name].value);
+  const effective = name => fields[name].value === "DEFAULT" ? data.initial[name] : fields[name].value;
+  const output = byId("participation-example");
+  const say = text => {
+    const line = document.createElement("p");
+    line.textContent = text.charAt(0).toUpperCase() + text.slice(1);
+    output.append(line);
+  };
+  const show = () => {
+    const submit = form.querySelector('button[type="submit"]');
+    submit.classList.toggle("success", fields.switch_on.checked);
+    submit.classList.toggle("primary", !fields.switch_on.checked);
+    const kind = fields.take_part.value, percent = kind === "PERCENT";
+    byId("participation-number").hidden = !percent && kind !== "ABSOLUTE";
+    byId("number-label").textContent = percent ? data.percent : data.number;
+    byId("percent-help").hidden = !percent;
+    byId("number-help").hidden = percent;
+    byId("required-share").hidden = fields.carried.value !== "PERCENT";
+    const basis = effective("base") || "ELIGIBLE";
+    const note = byId("basis-note");
+    note.textContent = basis === "VOTES_CAST" ? data.cast : basis === "PARTICIPANTS" ? data.participants : "";
+    note.hidden = !note.textContent;
+    byId("board-minimum").textContent = basis === "ELIGIBLE" ? usual : data.minimum;
+    output.replaceChildren();
+    const size = data.size, rule = effective("take_part");
+    if (size < 3 || !["ABSOLUTE", "PERCENT"].includes(rule)) return;
+    const value = kind === "DEFAULT" ? data.initial.take_part_value : number("take_part_value");
+    if (!Number.isSafeInteger(value) || value < 3 || (rule === "PERCENT" && (value < 51 || value > 100))) return;
+    const required = rule === "PERCENT" ? data.percentages[value] : value;
+    if (required > size) {
+      say(data.take.replace("{required}", word(required)));
+      say(data.impossible.replace("{size}", size));
+      return;
+    }
+    const choice = effective("carried") || "MAJORITY";
+    if (choice === "OTHER") return;
+    const share = fields.carried.value === "DEFAULT" ? data.initial.carried_percent : number("carried_percent");
+    if (choice === "PERCENT" && (!Number.isInteger(share) || share < 51 || share > 100)) return;
+    const votes = choice === "PERCENT" ? data.percentages[share] : data.votes[choice];
+    if (required <= votes) return;
+    say(data.take.replace("{required}", word(required)));
+    const silent = size - votes;
+    say((silent === 1 ? data.one : data.silent).replace("{silent}", word(silent)).replace("{votes}", word(votes)));
+  };
+  form.addEventListener("input", show);
+  form.addEventListener("change", show);
+  window.addEventListener("pageshow", show);
+  show();
+})();
+</script>
 {% endif %}
 {% endblock %}

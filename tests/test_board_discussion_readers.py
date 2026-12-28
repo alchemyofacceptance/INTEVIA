@@ -79,11 +79,15 @@ class BoardDiscussionReadBoundaryTests(SimpleTestCase):
             (services + "cq_reads.py", "result_scope_query"),
         ], "A new reader of the broader predicate requires its own reason and review.")
         self.assertCountEqual(keywords, [(services + "cq.py", "board_topic_vote"),
+                                        # The Clarity page belongs to the Topic: it asks board_topic_vote first, repeats
+                                        # the same scope, and names people only to an active trustee who holds a seat
+                                        # (direction 482).
+                                        (services + "board_clarity.py", "read"),
                                         # The election's panel stands on the Topic: whoever may read the Topic reads
                                         # its nominations, and nobody else does (capture CR; reviewed, direction 203).
                                         (services + "election_pages.py", "nominations"),
                                         (services + "cq_reads.py", "_scope")],
-                              "Only the Topic panel and the election panel on it opt in; _scope forwards the caller's choice.")
+                              "Only the Topic panel, its Clarity page and the election panel opt in; _scope forwards the caller's choice.")
 
     def test_read_only_words_follow_the_board_flag_on_both_pages(self):
         """The Board line appears once even for an empty index, and replaces the old line on a Topic."""

@@ -14,9 +14,10 @@ from django.utils.formats import date_format
 from core.cache import personal_response
 from core import discussion_forms as forms
 from core import publication_vote, vote_result_problem
+from src.intevia.services import board_clarity
 from src.intevia.services import timed_events_handoff as handoff, vote_result_recovery
 from core.law_pages import policy_display_parts
-from core.vote_tests import TIE, progress_line, vote_rule_rows
+from core.vote_tests import TIE, board_open_words, progress_line, vote_rule_rows
 from core.ui import INSUFFICIENT_PARTICIPATION, ballot_choice_labels, count_ring, danger_card, own_answer_card, vote_status_line
 from core.ui_views import is_prefetch
 from src.intevia.services import committee_refresh, cq, cq_reads, discussion, discussion_posts, library_laws
@@ -32,7 +33,11 @@ def _minute(value):
     return value.astimezone(timezone.utc).replace(second=0, microsecond=0)
 
 
-def _vote_card(vote):
+def _board_decision(vote):
+    return vote.get("body_kind") == "BOARD" and (not vote.get("election") or vote.get("board_confirmation", False))
+
+
+def _vote_card(vote, count=None):
     """Read the stage once for the status line, wording heading and edit note."""
     phase = vote["phase"]
     deadline = vote.get("deadline")
@@ -72,8 +77,13 @@ def _vote_card(vote):
             status = "Decided"
         else:
             status = "Vote ended"
-        outcome = None if status == "No vote opened" else cq_reads.RESULT_LABELS.get(kind)
-        outcome = outcome or cq_reads.NO_BALLOT_LABELS.get(kind)
+        outcome = None if status == "No vote opened" else cq_reads.result_label(kind, count or {})
+        if kind == TIE and _board_decision(vote) and not count:
+            # The head alone does not distinguish silence from equal votes.
+            outcome = "Not carried."
+        outcome = outcome or cq_reads.no_ballot_label(kind, board=_board_decision(vote))
+        if kind == "NO_DECISION_CLARITY_THRESHOLD" and vote.get("board_clarity"):
+            outcome = "Too few trustees were clear on the final wording."
         if kind == "NO_DECISION_BOARD_ACTIVATED":
             outcome = "The Board became active. No decision was reached."
         if kind == INSUFFICIENT_PARTICIPATION and not vote.get("election"):
@@ -108,9 +118,9 @@ def _vote_card(vote):
     return line, "Wording voted on" if vote.get("ballot_uuid") else "Wording at closure", False
 
 
-def vote_line(vote):
+def vote_line(vote, count=None):
     """Return just the status line for callers that do not render the card."""
-    return _vote_card(vote)[0]
+    return _vote_card(vote, count)[0]
 
 
 CLARITY_LABELS = {
@@ -133,7 +143,7 @@ def _clarity_forms(vote, request, org, circle, thread):
     controls = []
     admitted = vote.get("clarity_actions", ())
     for operation, label in CLARITY_LABELS.items():
-        if operation not in admitted:
+        if operation not in admitted or (vote.get("clarity_url") and operation in board_clarity.STEPS):
             continue
         slug = operation.lower()
         control = {"operation": operation, "label": label,
@@ -167,6 +177,22 @@ BALLOT_NOTES = {
 }
 
 
+def _live_numbers(vote, ballot):
+    """Share the same public arithmetic without changing who is offered an answer."""
+    vote["status_line"] = vote_status_line(ballot["answered"], ballot["eligible"])
+    total = ballot.get("board_total")
+    label = "trustees who can vote" if total is not None else vote["electorate_label"]
+    vote["ring"] = count_ring(ballot["answered"], ballot["eligible"], label)
+    rows = vote_rule_rows(ballot["eligible"], ballot.get("required"), ballot.get("rule"),
+                          vote["electorate_label"], board_total=total)
+    if total is not None:
+        vote.update(board_open_words(ballot))
+    elif rows:
+        vote["progress"] = progress_line(ballot["answered"], ballot["required"])
+    if rows:
+        vote["rule_rows"] = rows
+
+
 def _ballot_state(vote, request, org, circle, thread):
     """Add the count-only status, then one of: the member's own answer, the ballot form or its button.
 
@@ -176,14 +202,7 @@ def _ballot_state(vote, request, org, circle, thread):
     ballot = vote["ballot"]
     live = vote["read_at"] < vote["deadline"]
     if live:
-        vote["status_line"] = vote_status_line(ballot["answered"], ballot["eligible"])
-        vote["ring"] = count_ring(ballot["answered"], ballot["eligible"], vote["electorate_label"])
-        # Part PB-6d (capture AY3): the rule this vote will be decided by, from the ballot's own record, and
-        # how many more must answer. Only while voting is open; the result's summary takes over after it.
-        rows = vote_rule_rows(ballot["eligible"], ballot.get("required"), ballot.get("rule"), vote["electorate_label"])
-        if rows:
-            vote["rule_rows"] = rows
-            vote["progress"] = progress_line(ballot["answered"], ballot["required"])
+        _live_numbers(vote, ballot)
     labels = ballot_choice_labels()
     if ballot.get("own_answer"):
         vote["own_answer_label"] = labels[ballot["own_answer"]]
@@ -322,6 +341,9 @@ def panel(request, org, circle, thread):
         vote = cq.board_topic_vote(credential=request.user, organism_uuid=org,
                                    circle_uuid=circle, thread_uuid=thread,
                                    preview_prepared=request.GET.get("prepare") == "1", include_publications=True, include_due=True)
+        if vote and vote.get("election") and "NO_DECISION_FEWER_THAN_THREE" in (
+                vote.get("outcome"), (vote.get("confirmation") or {}).get("destination")):
+            vote["board_confirmation"] = cq_reads.board_decision(thread)
         if vote and vote.get("held_words"):
             vote["held_clauses"] = policy_display_parts(request.user, org, vote.pop("held_words"))
         if vote and vote.get("policy_kind"):
@@ -331,6 +353,8 @@ def panel(request, org, circle, thread):
     except DatabaseError:
         return None
     if vote and vote.get("phase"):
+        if board_clarity.has_page(vote, thread):
+            vote["clarity_url"] = reverse("discussion_clarity", args=(org, circle, thread))
         vote["line"], vote["wording_heading"], vote["editable_wording"] = _vote_card(vote)
         if vote.get("election"):
             # An election's preparation is its nominations. The stage and its times are unchanged.
@@ -356,9 +380,10 @@ def panel(request, org, circle, thread):
             # Who does the Chair's part while there is no Chair, in the words every page of the Board uses.
             from core import election_pages
             vote["chairs_part"] = election_pages.chairs_part(request.user, org, circle)
-            vote["casting_note"] = casting_note(org) if vote.get("outcome") == TIE else ""
         if vote.get("clarity_actions"):
             _clarity_forms(vote, request, org, circle, thread)
+        if vote.get("confirmation_counts") and vote["read_at"] < vote["deadline"]:
+            _live_numbers(vote, vote["confirmation_counts"])
         if vote.get("ballot"):
             _ballot_state(vote, request, org, circle, thread)
         elif vote.get("decided_own_answer"):
@@ -406,7 +431,8 @@ def panel(request, org, circle, thread):
                 preview = vote["confirmation"]
                 vote["cancel_url"] = topic + "#vote"
                 vote["command"] = forms.issue_form(request, op, org, circle, thread=thread, confirmation=preview)
-                vote["no_vote_reason"] = cq_reads.NO_BALLOT_LABELS.get(preview["destination"], "The reason is unavailable.")
+                vote["no_vote_reason"] = cq_reads.no_ballot_label(
+                    preview["destination"], board=_board_decision(vote)) or "The reason is unavailable."
     return vote
 
 
@@ -426,6 +452,12 @@ def submit(request, org, circle, thread, operation):
     context = {}
     doubtful = None
 
+    chair_page = False
+
+    def changed():
+        from core import board_clarity as clarity_page
+        return clarity_page.show(request, org, circle, thread, changed=True)
+
     def private_refusal():
         if context.get("due_sweep_started"):
             return forms._unavailable(request, org, outcome_uncertain=True)
@@ -443,6 +475,7 @@ def submit(request, org, circle, thread, operation):
                 raise discussion.DiscussionRefused(code="form")
             if operation in CLARITY_PROMPTS and data.get("confirmation") != operation:
                 raise discussion.DiscussionRefused(code="form")
+        chair_page = operation in board_clarity.STEPS and "clarity_stamp" in data
         if operation == "RECORD_DUE":
             return _record_due(request, org, circle, thread, context, data.get("window"))
         if operation == "INITIATE" and "confirmation" in data:
@@ -503,6 +536,18 @@ def submit(request, org, circle, thread, operation):
                     doubtful = {"ballot": signed, "key": key, "operation": "ANSWER"}
                 cq.answer(**args, ballot_uuid=signed, choice=choice)
             elif operation in CLARITY_LABELS:
+                if operation in board_clarity.STEPS:
+                    if chair_page:
+                        current, record = board_clarity.read(request.user, org, circle, thread, context["posts"])
+                        if (operation not in current.get("clarity_actions", ())
+                                or record.get("stamp") != data["clarity_stamp"]):
+                            raise discussion.DiscussionRefused(code="clarity_changed")
+                    else:
+                        # Old Topic forms stay valid only on the old journey.
+                        current = cq.board_topic_vote(credential=request.user, organism_uuid=org,
+                                                      circle_uuid=circle, thread_uuid=thread)
+                        if board_clarity.has_page(current, thread):
+                            raise discussion.DiscussionRefused(code="clarity_changed")
                 cq.check_clarity_action(**args, operation=operation, window=UUID(data["window"]),
                                         version=UUID(data["version"]))
                 if operation == "CONFLICT":
@@ -525,6 +570,8 @@ def submit(request, org, circle, thread, operation):
     except discussion.DiscussionRefused as exc:
         if exc.code == "DISC_UNAVAILABLE":
             return private_refusal()
+        if chair_page:
+            return changed()
         code = exc.code
         if operation == "PREPARED" and code == "CQ_PREPARATION" and cq.was_prepared(org, thread):
             code = "already_prepared"
@@ -537,6 +584,8 @@ def submit(request, org, circle, thread, operation):
         except discussion.DiscussionRefused as exc:
             if exc.code == "DISC_UNAVAILABLE":
                 return private_refusal()
+            if chair_page:
+                return changed()
             return forms.refusal(request, exc.code, context)
         except IntegrityError:
             if doubtful:
@@ -550,7 +599,9 @@ def submit(request, org, circle, thread, operation):
         messages.success(request, f"Adoption of version {data['confirmation']['number']} was put to a Board vote.")
     elif context.get("policy_vote_intent") == "publish":
         messages.success(request, f"Publication of version {data['confirmation']['number']} was put to a Board vote.")
-    response = HttpResponseRedirect(reverse("discussion_topic", args=(org, circle, thread)) + "#vote")
+    destination = (reverse("discussion_clarity", args=(org, circle, thread)) if chair_page
+                   else reverse("discussion_topic", args=(org, circle, thread)) + "#vote")
+    response = HttpResponseRedirect(destination)
     response.status_code = 303
     if operation in ("PREPARED", "ANSWER", "CONFIRM", "QUESTION") or operation in CLARITY_LABELS:
         handoff.confirm()
