@@ -37,7 +37,7 @@
   <p>You can close this request yourself.</p>
   <p>What has been said stays here for you to read.</p>{% endif %}
   <form method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="close">
-    <div class="button-row"><button class="button secondary">{% if request_row.removal %}Withdraw this request{% else %}Close this request{% endif %}</button></div></form>
+    <div class="button-row"><button class="button {% if request_row.removal %}secondary{% else %}success{% endif %}">{% if request_row.removal %}Withdraw this request{% else %}Close this request{% endif %}</button></div></form>
 </section>
 {% else %}
 <div class="button-row">

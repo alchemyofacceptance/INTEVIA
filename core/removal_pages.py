@@ -165,7 +165,7 @@ def person(request, one, timed, crumbs):
     return render(request, "core/removal_person.html", {
         "decided": when["decided"], "decision_link": removal_decision.address(one) if link else "",
         "decision_last_day": removal_decision.last_day(link) if link else "", "open_days": removal_decision.OPEN_DAYS,
-        "number": one.number, "state_name": title, "vacant": vacant, "tag": "", "refusal": refusal, "notice": notice,
+        "number": one.number, "state_name": title, "vacant": vacant, "tag": "neutral", "refusal": refusal, "notice": notice,
         "stands": removal.for_the_person(one, now), "path": removal.path(one, now, for_person=True),
         "said": timed(support.said(one, me), now), "memberships": memberships, "memberships_unread": memberships is None,
         "still_in": bool(memberships) and any(row["active"] for row in memberships),
@@ -308,7 +308,7 @@ def coordinator(request, one, here, up_url, crumbs, timed):
     ended = found in removal.ENDED
     true = {"decided": when["decided"], "closed": found == removal.NOT_THEM, "done": found == removal.CARRIED_OUT, "unsent": found == removal.CARRIED_OUT}
     notice = next((said for key, said in F6_NOTICES.items() if request.method != "POST" and request.GET.get(key) and true.get(key, True)), "")
-    context = {"number": one.number, "state_name": removal.NAMES[found], "tag": "", "refusal": refusal, "notice": notice,
+    context = {"number": one.number, "state_name": removal.NAMES[found], "tag": "neutral", "refusal": refusal, "notice": notice,
                "path": removal.path(one, now, for_person=False), "said": timed(support.team_said(one), now),
                "person_name": (shown(person) if person is not None else "") or "A removed person", "ended": ended,
                "late": "" if ended or when["decided"] or now.date() <= removal._as_day(when["last_day"]) else
