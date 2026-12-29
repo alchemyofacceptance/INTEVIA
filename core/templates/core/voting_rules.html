@@ -25,7 +25,7 @@
   {% for row in differs %}<h3>{{ row.line }}</h3>
   <p>The rule checked: <strong>{{ row.said }}.</strong></p>
   <p>Votes are counted by: <strong>{{ row.used }}.</strong></p>{% endfor %}
-  <p>Which is right? Nothing changes by itself. To change the rule votes are counted by, put a Suggestion to the Board.</p>
+  <p>Which is right? Nothing changes by itself. The members decide these settings by vote. Put the change forward as a Suggestion.</p>
   {% if board_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=board_url label="Go to your Board" variant='secondary' only %}</p>{% endif %}
 </aside>
 {% endif %}
@@ -64,7 +64,7 @@
 {% if by_hand_url and not unread %}<p class="next-action link-row">{% include 'core/components/button.html' with href=by_hand_url label="Record the rules by hand" variant='secondary' only %}</p>
 <p class="help">{% if read %}Use this if INTEVIA could not record a rule from your constitution.{% else %}Use this if your organisation votes by other rules than these.{% endif %} Voting stays off until it is switched on.</p>{% endif %}
 {% if board_url and on %}<p class="next-action link-row">{% include 'core/components/button.html' with href=board_url label="Suggest a change" only %}</p>
-<p class="help">A change is a Suggestion in your Board's discussion, decided by its vote.</p>{% endif %}
+<p class="help">The members decide these settings by vote. Put the change forward as a Suggestion.</p>{% endif %}
 <section><h2 class="record-heading">The path here</h2>
 {% if steps %}<ol class="office-timeline">
 {% for item in steps %}<li><div class="office-entry-number">{{ item.title }}</div>

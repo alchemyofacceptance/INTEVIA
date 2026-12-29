@@ -1,5 +1,5 @@
 {% extends "core/base.html" %}
-{% load f0_ui %}
+{% load f0_ui discussion_editor %}
 {% block title %}{{ edit.heading }} | INTEVIA{% endblock %}
 {% block content %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
@@ -9,9 +9,13 @@
 <h1 class="page-title record-heading">{{ edit.heading }}</h1>
 <p class="meta">{{ topic.title }} · {{ edit.place }}</p>
 {% include "core/components/notice.html" with message=edit.terms effect=edit.clarity only %}
-<form class="discussion-form field-stack" method="post" action="{{ edit.save_url }}">
+{% if edit.format_url %}<p>Text stays plain, including stars and hash marks.</p>
+<p class="link-row"><a href="{{ edit.format_url }}">Use formatting instead</a></p>{% endif %}
+{% if edit.changing_format %}<p>Stars and hash marks may now appear as formatting. Check your words before saving.</p>{% endif %}
+<form class="card discussion-form field-stack" method="post" action="{{ edit.save_url }}">
   {% csrf_token %}<input type="hidden" name="command" value="{{ edit.command }}">
-  <div class="field"><label><span>{{ edit.field_label }}</span><textarea name="markdown" required rows="6">{{ edit.markdown }}</textarea></label></div>
+  <input type="hidden" name="grammar" value="{{ edit.grammar }}">
+  <div class="field"><span>{{ edit.field_label }}</span>{% author_field edit.markdown edit.grammar 6 edit.field_label edit.plain_box %}</div>
   <div class="discussion-actions">
     {% include "core/components/button.html" with type="submit" variant="primary" label="Save new version" only %}
     {% include "core/components/button.html" with href=edit.cancel_url variant="secondary" label="Cancel" only %}

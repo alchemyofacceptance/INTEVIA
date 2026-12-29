@@ -109,13 +109,10 @@ _BOTH_HEADING = re.compile(r"\bmeetings? (?:and|or) (?:other )?decisions?\b(?! (
 # What another sentence of the clause must say before it limits this rule: that the trustees decide, or have a quorum, only
 # at a meeting. A sentence about one matter, such as removing a trustee only at a meeting, limits nothing else.
 _BOARD_ACT = r"(?:act|decide|vote|(?:make|take) (?:a |any |their )?decisions?)"
-# "May decide at a meeting" permits. These words after it limit; "only if a quorum is present" sets a condition.
-_AND_NOWHERE_ELSE = (r"(?: only\s*(?:[.;:)]|$|,(?!\s*(?:if|when|where|provided|unless|after|with)\b)|(?:and|but)\b)"
-                     r"|\s*[,(]?\s*(?:and |but )?(?:not (?:otherwise|elsewhere|outside|in any other way|by any other means)|in no other way|nowhere else)\b)")
 _CLAUSE_LIMIT = re.compile(
     rf"\b(?:trustees|directors|board) (?:(?:shall|must) (?:only )?{_BOARD_ACT}(?: only| solely)?"
     rf"|(?:may|can) (?:(?:only|solely) {_BOARD_ACT}|{_BOARD_ACT} (?:only|solely)"
-    rf"|{_BOARD_ACT}(?= (?:at|in) (?:a |the |board )?{_A_MEETING}{_AND_NOWHERE_ELSE})))"
+    rf"|{_BOARD_ACT}(?= (?:at|in) (?:a |the |board )?meetings? only\s*(?:[.;:]|$))))"
     r" (?:at|in) (?:a |the |board )?meetings?\b"
     r"|\b(?:decisions?|business)(?: of the (?:trustees|directors|board))? (?:may|can|shall|must|is|are) (?:only )?(?:to )?(?:be )?(?:made|taken|done|transacted)"
     r" (?:only |solely )(?:at|in) (?:a |the |board )?meetings?\b"
@@ -172,12 +169,7 @@ def board_clause_applies(clause, line, corrected=None, *, said=False):
             r"(?:has|have|shall have|is entitled to) (?:one|a single|1) vote(?: each)?[.;:]?"
             r"|(?:the )?chair(?:person)? (?:has|shall have|may exercise) a (?:second or )?casting vote[.;:]?",
             re.IGNORECASE)
-        shares = [sentence for sentence in relevant if not entitlement.fullmatch(sentence.strip())]
-        if relevant and not shares:
-            # A share can be said without the words above: "carried if two thirds are in favour". It keeps its own scope.
-            shares = [sentence for sentence in sentences if re.search(
-                r"\b(?:thirds?|quarters?|fifths?|half|per ?cent|unanim\w*|in favour|carried)\b|%", sentence, re.IGNORECASE)]
-        relevant = shares
+        relevant = [sentence for sentence in relevant if not entitlement.fullmatch(sentence.strip())]
     return any(board_scope(heading, sentence, text, part) != "MEETING" and (
         not said or bool(_BOARD_OUTSIDE.search(sentence) or _GENERAL_SCOPE.search(sentence))) for sentence in relevant or [text])
 

@@ -1,4 +1,6 @@
 """Trustee-facing outcome of a doubtful save, without the failed request's wording."""
+from urllib.parse import urlencode
+
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
@@ -24,6 +26,7 @@ def response(request, org, circle, thread, *, ballot, key, operation, error):
     return render(request, "core/vote_result_problem.html", {
         "unknown": unknown, "acknowledged": outcome.get("acknowledged", False),
         "contact_url": recovery.contact(outcome["reference"], unknown=unknown),
-        "ask_url": reverse("support_ask") + "?from=vote",
+        "ask_url": reverse("support_ask") + "?" + urlencode(
+            {"from": "vote_confirm" if unknown else "vote", "about": outcome["reference"]}),
         "reference": outcome["reference"], "topic_url": topic,
     }, status=503)

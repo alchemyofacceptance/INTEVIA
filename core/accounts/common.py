@@ -123,8 +123,60 @@ def _source(request):
     return str(client.ipv4_mapped or IPv6Network((client, 64), strict=False))
 
 
+# Fixed windows begin with the first counted attempt. The short join counters keep
+# their existing keys, so deploying this change does not reset a live budget.
+# Nobody is known before an account exists, so one address is everybody behind it: a hall, an office, a telephone
+# network. Joining therefore keeps only the 15-minute budget per address that it had, and no longer one for the hour
+# or the day, which one person's presses could close to everybody else until tomorrow (direction 488). An email
+# address keeps its hour and day. An applicant is signed in and has their own budget, so "apply" keeps both.
+_NETWORK = {"join": (None, None), "apply": (60, 200)}
+_PERSON = (10, 25)
+
+
+def entry_wait(request, purpose, *, account, destination=""):
+    """Return a reason and Retry-After in seconds, or None if all counters admitted this press."""
+    from math import ceil
+    from email_foundation.models import AccountLimit
+
+    try:
+        source = _source(request)
+        scopes = []
+        if purpose == "join":
+            scopes.extend([("source", source, 30, 15), ("account", account, 8, 15),
+                           ("destination", destination, 8, 15)])
+        person = destination if purpose == "join" else account
+        for i, minutes in enumerate((60, 1440)):
+            scopes.extend([(f"source.{minutes}", source, _NETWORK[purpose][i], minutes),
+                           (f"person.{minutes}", person, _PERSON[i], minutes)])
+        with transaction.atomic():
+            now = database_now()
+            retry = 0
+            for scope, value, budget, minutes in scopes:
+                if not value or budget is None:
+                    continue
+                key = salted_hmac("accounts." + purpose + "." + scope, value.casefold(),
+                                  algorithm="sha256").hexdigest()
+                if not take(key, budget, now, now + timedelta(minutes=minutes)):
+                    until = AccountLimit.objects.get(pk=key).expires_at
+                    retry = max(retry, ceil((until - now).total_seconds()))
+            if retry:
+                # A blocked press must not consume a different window's allowance.
+                transaction.set_rollback(True)
+                refused(purpose + "_entry_limit")
+                reason = ("Too many attempts to open an account from this address." if purpose == "join"
+                          else "Too many application attempts from this address or account.")
+                wait = ceil(retry / 60)
+                return (reason, f"Try again in {wait} minute{'s' if wait != 1 else ''}.", retry)
+    except (DatabaseError, TypeError, ValueError, AccountLimit.DoesNotExist):
+        refused(purpose + "_limit_unavailable")
+        return ("We could not check the limit for this address.", "Try again in 15 minutes.", 900)
+    return None
+
+
 def limited(request, purpose, *, account="", destination=""):
     """Share the same 15-minute windows across processes, Machines and restarts."""
+    if purpose == "join":
+        return entry_wait(request, purpose, account=account, destination=destination) is not None
     try:
         source = _source(request)
     except (TypeError, ValueError):

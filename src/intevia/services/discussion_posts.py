@@ -15,6 +15,9 @@ from src.intevia.services import discussion as disc
 from src.intevia.services.person_names import FORMER_MEMBER, seat_vote_title_sql, seat_vote_words_sql, shown_name_sql
 
 
+PLAIN = "plain"
+
+
 def _text_bytes(markdown):
     if type(markdown) is not str or "\x00" in markdown:
         raise disc.DiscussionRefused(code="DISC_POST_INPUT")
@@ -38,7 +41,7 @@ def keyed_body_fingerprint(key, markdown):
 
 
 def _command(*, credential, organism_uuid, category_uuid, thread_uuid, request_uuid,
-             operation, circle_uuid=None, post_uuid=None, markdown=None, **fields):
+             operation, circle_uuid=None, post_uuid=None, markdown=None, grammar=PLAIN, **fields):
     try:
         with transaction.atomic():
             actor = disc._actor(credential)
@@ -51,6 +54,12 @@ def _command(*, credential, organism_uuid, category_uuid, thread_uuid, request_u
                 # The database makes this text's key and writes its fingerprint into the payload.
                 # The key never passes through here. Only the input is checked.
                 _text_bytes(markdown)
+                from src.intevia.services.text_display import SIMPLE_MARKDOWN_1
+                if grammar not in (PLAIN, SIMPLE_MARKDOWN_1):
+                    raise disc.DiscussionRefused(code="DISC_POST_INPUT")
+                # An absent marker means plain, including every pre-existing act.
+                if grammar == SIMPLE_MARKDOWN_1:
+                    payload["body_grammar"] = grammar
             stamp = disc._rows("SELECT public.intevia_clock_statement() AS stamp")[0]["stamp"]
             result = disc._rows("SELECT public.discp_execute(%s::jsonb,%s,%s,%s,%s) AS result",
                                [json.dumps(payload), markdown, actor.pk, actor.access_epoch, stamp])[0]["result"]
@@ -87,7 +96,7 @@ def _edited_during_clarity(receipt):
 
 
 def start_topic(*, credential, organism_uuid, category_uuid, thread_uuid, post_uuid, request_uuid,
-                title, markdown, topic_type="TOPIC", circle_uuid=None, office_definition_uuid=None):
+                title, markdown, topic_type="TOPIC", circle_uuid=None, office_definition_uuid=None, grammar=PLAIN):
     """Open a Topic, optionally pinning the selected Board office definition at START."""
     if type(title) is not str or not title.strip() or "\x00" in title or not 1 <= len(title) <= 90 or type(topic_type) is not str or topic_type not in {"TOPIC", "QUESTION", "SUGGESTION"}:
         raise disc.DiscussionRefused(code="DISC_POST_INPUT")
@@ -96,21 +105,21 @@ def start_topic(*, credential, organism_uuid, category_uuid, thread_uuid, post_u
         selection["office_definition_uuid"] = disc._uuid(office_definition_uuid)
     return _command(credential=credential, organism_uuid=organism_uuid, category_uuid=category_uuid,
                     thread_uuid=thread_uuid, post_uuid=post_uuid, request_uuid=request_uuid, operation="START",
-                    circle_uuid=circle_uuid, title=title, markdown=markdown, type=topic_type, quote=None, **selection)
+                    circle_uuid=circle_uuid, title=title, markdown=markdown, grammar=grammar, type=topic_type, quote=None, **selection)
 
 
 def reply(*, credential, organism_uuid, category_uuid, thread_uuid, post_uuid, request_uuid,
-          markdown, quote_version=None, circle_uuid=None):
+          markdown, quote_version=None, circle_uuid=None, grammar=PLAIN):
     return _command(credential=credential, organism_uuid=organism_uuid, category_uuid=category_uuid,
                     thread_uuid=thread_uuid, post_uuid=post_uuid, request_uuid=request_uuid, operation="REPLY",
-                    circle_uuid=circle_uuid, markdown=markdown, quote=disc._uuid(quote_version) if quote_version is not None else None)
+                    circle_uuid=circle_uuid, markdown=markdown, grammar=grammar, quote=disc._uuid(quote_version) if quote_version is not None else None)
 
 
 _KEEP_QUOTE = object()
 
 
 def edit_post(*, credential, organism_uuid, category_uuid, thread_uuid, post_uuid, predecessor,
-              request_uuid, markdown, quote_version=_KEEP_QUOTE, circle_uuid=None):
+              request_uuid, markdown, quote_version=_KEEP_QUOTE, circle_uuid=None, grammar=PLAIN):
     """Omit quote_version to retain it; pass None to remove it explicitly."""
     if recorded_vote_words(thread_uuid, post_uuid):
         raise disc.DiscussionRefused(code="VOTE_WORDS")
@@ -123,7 +132,7 @@ def edit_post(*, credential, organism_uuid, category_uuid, thread_uuid, post_uui
     quote = {} if quote_version is _KEEP_QUOTE else {"quote": disc._uuid(quote_version) if quote_version is not None else None}
     return _command(credential=credential, organism_uuid=organism_uuid, category_uuid=category_uuid,
                     thread_uuid=thread_uuid, post_uuid=post_uuid, request_uuid=request_uuid, operation="EDIT",
-                    circle_uuid=circle_uuid, markdown=markdown, predecessor=disc._uuid(predecessor),
+                    circle_uuid=circle_uuid, markdown=markdown, grammar=grammar, predecessor=disc._uuid(predecessor),
                     **quote)
 
 
@@ -365,11 +374,14 @@ POST_SELECT = """SELECT p.post_uuid,p.thread_uuid,p.author_id,p.post_number,
  v.body_fingerprint,v.quote_version,a.actor_id AS version_author,a.received_at AS version_received_at,
  a.effective_at AS version_effective_at,a.recorded_at AS version_recorded_at,a.authority_source,
  first.coordinator_hidden AS topic_hidden,
+ (p.post_number=1 AND EXISTS(SELECT FROM public.core_chairappointmentvote cv WHERE cv.thread_uuid=p.thread_uuid)) AS chair_appointment_vote,
  (p.author_hidden OR p.coordinator_hidden OR first.coordinator_hidden) AS hidden,
  CASE WHEN %s OR NOT (p.author_hidden OR p.coordinator_hidden OR first.coordinator_hidden)
    THEN CASE WHEN p.post_number=1 THEN __OPENING__ ELSE body.markdown END END AS markdown,
  CASE WHEN q.post_uuid IS NULL THEN NULL ELSE
    (q.author_hidden OR q.coordinator_hidden OR first.coordinator_hidden) END AS quote_hidden,
+ coalesce(a.payload->>'body_grammar','plain') AS grammar,
+ coalesce(qa.payload->>'body_grammar','plain') AS quoted_grammar,
  quoted.markdown AS quoted_markdown, quoted.version_number AS quoted_version_number,
  (quoted.markdown IS NOT NULL AND q.post_number=1) AS quoted_opening,
  (SELECT gone.at FROM public.core_removedtext gone WHERE gone.kind='POST' AND gone.version_uuid=v.version_uuid) AS removed_at,
@@ -379,6 +391,7 @@ POST_SELECT = """SELECT p.post_uuid,p.thread_uuid,p.author_id,p.post_number,
  JOIN public.core_discbody body ON body.version_uuid=v.version_uuid
  JOIN public.core_discpostact a ON a.act_uuid=v.act_uuid
  LEFT JOIN public.core_discpostversion qv ON qv.version_uuid=v.quote_version
+ LEFT JOIN public.core_discpostact qa ON qa.act_uuid=qv.act_uuid
  LEFT JOIN public.discp_posts q ON q.post_uuid=qv.post_uuid
  LEFT JOIN LATERAL (
    SELECT CASE WHEN q.post_number=1 THEN __QUOTED__ ELSE qb.markdown END AS markdown, qv.version_number FROM public.core_discbody qb
@@ -408,6 +421,8 @@ def _name_authors(posts):
         removed = {row["identity_id"]: row["severed_at"] for row in disc._rows(
             "SELECT identity_id, severed_at FROM public.core_identityresolutionsevered WHERE identity_id = ANY(%s)", [authors])}
     for post in posts:
+        if not post.get("chair_appointment_vote"):
+            post.pop("chair_appointment_vote", None)
         post["author_name"] = names.get(post["author_id"]) if post["markdown"] is not None else None
         # For "Personal data removed on 4 January 2027." beside a removed author's "Former member".
         post["author_removed_at"] = removed.get(post["author_id"]) if post["author_name"] == FORMER_MEMBER else None

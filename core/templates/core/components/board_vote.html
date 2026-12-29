@@ -1,3 +1,4 @@
+{% load discussion_text %}
 <section class="record-section" id="vote" aria-labelledby="vote-heading">
   <h2 class="record-heading" id="vote-heading">{% if vote.election %}Board election{% else %}Board vote{% endif %}</h2>
   {% if vote.phase %}
@@ -36,7 +37,7 @@
     </div>
     {% if vote.typed_kind != "BUNDLED_BALLOT" and vote.independent_purpose != "POLICY" %}<article class="card" aria-labelledby="vote-wording-heading">
       <h3 id="vote-wording-heading" class="card-heading record-heading">{% if vote.policy_kind %}Motion · {% endif %}{{ vote.wording_heading }}{% if vote.version_number >= 2 %} · Version {{ vote.version_number }}{% endif %}</h3>
-      <div class="motion-wording">{{ vote.markdown|linebreaks }}</div>
+      <div class="motion-wording">{% post_text vote.markdown vote.grammar %}</div>
     </article>{% endif %}
     {% if vote.held_clauses %}<article class="card office-provision"><h3>Policy change to be published and adopted</h3>
       {% include "core/components/law_text.html" with parts=vote.held_clauses only %}</article>{% endif %}
@@ -67,7 +68,7 @@
         {% if vote.typed_kind == "BUNDLED_BALLOT" %}<p>You are preparing the Policy change and the payment together, version {{ pair.ordinal }}.</p>{% endif %}
         {% if vote.confirmation.destination == "CLARITY" %}
           <p>Board members will be asked to confirm they are clear on this wording. They have {{ vote.confirmation.days }} day{{ vote.confirmation.days|pluralize }}.</p>
-          {% if not vote.election and not trustees_prepare and not vote.election_rule %}<p>{% if vote.is_author %}You{% else %}The author{% endif %} can still edit the wording during Clarity. Each edit asks them to confirm again.</p>{% endif %}
+          {% if not vote.election and not trustees_prepare and not vote.election_rule and not vote.fixed_wording %}<p>{% if vote.is_author %}You{% else %}The author{% endif %} can still edit the wording during Clarity. Each edit asks them to confirm again.</p>{% endif %}
           {% if vote.board_clarity %}<p>Enough of all trustees must be clear for voting to open. An open question holds the vote unless the Chair goes on after an extension has ended.</p>{% else %}<p>Voting opens when everyone is clear, or when Clarity ends.</p>{% endif %}
         {% elif vote.confirmation.destination == "VOTING" %}
           <p>Voting opens now, on this wording.</p>

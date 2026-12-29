@@ -292,6 +292,7 @@ def _decision_result(credential, owner, reference, *, plain=False):
     except disc.DiscussionUnavailable:
         return None
     if (result["post_uuid"] != reference or result["event_kind"] != "DECISION"
+            or (plain and result.get("chair_ending"))
             or result["count"]["kind"] != "QUALIFIED" or result.get("restarted")):
         return None
     row = dict(body=target["circle_uuid"], result_uuid=reference, outcome="Carried.",

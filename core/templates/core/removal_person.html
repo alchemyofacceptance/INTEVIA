@@ -13,8 +13,8 @@ Drawn by core/removal_pages.py at the request's own address (direction 197, box 
 <section class="card">
   <h2>Where it stands</h2>
   {% for line in stands %}<p>{{ line }}</p>{% endfor %}
-  {% if not ended %}{% if has_address %}<p>{% if decided %}INTEVIA emails you once more when your data has been removed.{% else %}INTEVIA emails you when it has decided, and once more when your data has been removed.{% endif %}</p>
-  {% else %}<p>You have no confirmed email address, so INTEVIA can send you no email about this.</p>
+  {% if not ended %}{% if not no_email %}<p>{% if decided %}INTEVIA emails you once more when your data has been removed.{% else %}INTEVIA emails you when it has decided, and once more when your data has been removed.{% endif %}</p>
+  {% else %}<p>{{ no_email }}</p>
   <p>Read the answer on this page.</p>
   <p>After your data is removed you cannot sign in to read it.{% if not decided %} When INTEVIA has decided, this page gives you a private link that still works then.{% endif %}</p>{% endif %}{% endif %}
 </section>

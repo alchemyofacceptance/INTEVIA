@@ -128,6 +128,8 @@ def product_login(request: HttpRequest) -> HttpResponse:
 					if sign_in.must_set_up(identity):
 						# An Organisation Coordinator sets it up before anything else.
 						request.session[SESSION_SECOND_STEP_REQUIRED_KEY] = True
+						if application_entry.has_return(request):
+							return application_entry.setup_for_application(request, request.GET["application"])
 						return redirect(reverse("second-step-setup"))
 					return application_entry.login_destination(request)
 				if not isinstance(held, str):

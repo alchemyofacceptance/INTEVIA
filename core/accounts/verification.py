@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 from math import ceil
-from urllib.parse import urlencode
 from uuid import uuid4
 
 from django import forms
@@ -10,7 +9,6 @@ from django.contrib import messages
 from django.contrib.auth.hashers import check_password
 from django.db import transaction
 from django.shortcuts import redirect, render
-from django.urls import reverse
 from django.views.decorators.debug import sensitive_variables
 
 from core import application_entry
@@ -140,8 +138,7 @@ def confirm(request):
     handle = request.session.pop(PENDING_APPLICATION, None)
     if handle and handle in request.session.get(application_entry._RETURNS, {}):
         messages.success(request, "Your address is confirmed.")
-        # Existing resume() rechecks the session, registration and signed destination.
-        return redirect(reverse("f0-organisation") + "?" + urlencode({"resume_application": handle}))
+        return application_entry.setup_for_application(request, handle)
     if changing:
         messages.success(request, "Your email address has been changed.")
         return redirect("f0-you")

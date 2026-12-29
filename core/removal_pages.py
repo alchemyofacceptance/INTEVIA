@@ -7,6 +7,8 @@ import logging
 from uuid import uuid4
 
 from django import forms
+from email_foundation import mail
+
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
@@ -170,7 +172,7 @@ def person(request, one, timed, crumbs):
         "said": timed(support.said(one, me), now), "memberships": memberships, "memberships_unread": memberships is None,
         "still_in": bool(memberships) and any(row["active"] for row in memberships),
         "can_leave": bool(memberships) and any(row["url"] for row in memberships),
-        "closes": [] if ended else removal.closes(me), "has_address": support.has_address(me),
+        "closes": [] if ended else removal.closes(me), "has_address": support.has_address(me), "no_email": support.no_email(me),
         "goes": goes(one), "stays": stays(me, boards=None if kept is None else bool(kept), emptied=len(removal.ticked_posts(one)), request=one),
         "kept_boards": [removal.named(board) for board in kept or []],
         "was_trustee": removal.was_trustee(me),
@@ -235,7 +237,9 @@ def _press(me, one, post):
     except Exception as error:  # Whatever stopped it: a sentence, and no error page.
         _log.error("A removal was stopped. %s", type(error).__name__)
         if removal.state(one) == removal.CARRIED_OUT:  # Stopped after the press's one transaction had ended.
-            raise support.Refused(DONE_ALL_THE_SAME) from error
+            said = ("This person's data has been removed, and something went wrong just after. No email was sent."
+                    if mail.off() else DONE_ALL_THE_SAME)
+            raise support.Refused(said) from error
         raise support.Refused(NOT_CARRIED_OUT) from error
 
 
@@ -264,11 +268,19 @@ def _press_does(one, person, ticked):
     if ticked:
         lines.append(f"The words of {ticked} ticked post{'' if ticked == 1 else 's'} go.")
     return lines + ["What they wrote to INTEVIA Support is emptied.",
-                    *(["One last email, to the address they had, is handed over for sending. INTEVIA cannot tell whether it is sent, or whether it arrives."]
+                    *(["No email is sent because email is switched off."] if mail.off() else
+                      ["One last email, to the address they had, is handed over for sending. INTEVIA cannot tell whether it is sent, or whether it arrives."]
                       if support.has_address(person) else
                       ["No email is sent: they have no confirmed email address, so nothing tells them that it is done."]),
                     "The request is marked carried out, and they can no longer sign in to read it.",
                     f"For {removal_decision.OPEN_DAYS} days after that they can read the decision, and what was kept, by a private link."]
+
+
+def _coordinator_notice(request, true):
+    """Say what happened on this removal, including when email is switched off."""
+    notice = next((said for key, said in F6_NOTICES.items()
+                   if request.method != "POST" and request.GET.get(key) and true.get(key, True)), "")
+    return F6_NOTICES["unsent"] if notice == F6_NOTICES["done"] and mail.off() else notice
 
 
 def coordinator(request, one, here, up_url, crumbs, timed):
@@ -307,13 +319,16 @@ def coordinator(request, one, here, up_url, crumbs, timed):
     found, when = removal.state(one, now), removal.dates(one)
     ended = found in removal.ENDED
     true = {"decided": when["decided"], "closed": found == removal.NOT_THEM, "done": found == removal.CARRIED_OUT, "unsent": found == removal.CARRIED_OUT}
-    notice = next((said for key, said in F6_NOTICES.items() if request.method != "POST" and request.GET.get(key) and true.get(key, True)), "")
+    notice = _coordinator_notice(request, true)
     context = {"number": one.number, "state_name": removal.NAMES[found], "tag": "neutral", "refusal": refusal, "notice": notice,
                "path": removal.path(one, now, for_person=False), "said": timed(support.team_said(one), now),
                "person_name": (shown(person) if person is not None else "") or "A removed person", "ended": ended,
                "late": "" if ended or when["decided"] or now.date() <= removal._as_day(when["last_day"]) else
                "The day INTEVIA must answer by has passed.",
-               "has_address": support.has_address(person), "words": words, "key": uuid4(), "action": here, "up_url": up_url, "crumbs": crumbs,
+               "has_address": support.has_address(person), "words": words,
+               "no_email_them": ("" if not support.no_email(person) else "Email is switched off, so no email tells them."
+                                 if support.no_email(person) == support.EMAIL_OFF else
+                                 "They have no confirmed email address, so no email tells them."), "key": uuid4(), "action": here, "up_url": up_url, "crumbs": crumbs,
                "open": support.can_write(one)}
     if found == removal.CARRIED_OUT:
         from core import removal_press
@@ -347,7 +362,7 @@ def coordinator(request, one, here, up_url, crumbs, timed):
                          *(f"They are {standing} of {name}, so they cannot leave by themselves: an Organisation Coordinator of "
                            f"{name} has to act first." for name, standing in held_in),
                          "The press stays shut until they have."] if still else None,
-            "not_seen": ["This person has not opened the decision yet." if support.has_address(person) else
+            "not_seen": ["This person has not opened the decision yet." if not support.no_email(person) else
                          "No email can reach this person, and they have not opened the decision yet.",
                          f"You can carry it out once they have, or from {removal_decision.moment(waits)}, whichever is first."] if waits else None,
             "ticked": ticked, "selected": [row for row in rows if row["go"]], "press_does": _press_does(one, person, ticked)}

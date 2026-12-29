@@ -17,6 +17,7 @@ from core.cache import personal_response
 from core.ui_views import is_prefetch
 from src.intevia.services import cq, discussion, discussion_posts, election_pages, elections, member_navigation
 from src.intevia.services.care_assistance import SettingRefused
+from src.intevia.services.decision_words import empty_election
 
 log = logging.getLogger(__name__)
 
@@ -481,6 +482,11 @@ def result_words(count, names, office):
         return {"valid": False, "lead": "This election is not valid.",
                 "outcome": took_part + (f" At least {needed} were needed. " if needed else " ") + NOBODY,
                 "totals": [], "took_part": None}
+    reason = empty_election(count)
+    if reason:
+        return {"valid": False, "lead": "Nobody is elected.",
+                "outcome": reason + " The office stays vacant, and the election can be called again.",
+                "totals": lines, "took_part": took_part}
     if kind == "NO_DECISION_BOARD_BELOW_SMALLEST":
         seated, smallest = count.get("board_seated"), count.get("board_smallest")
         why = (f"When this vote closed, the Board had {seated} trustee{'' if seated == 1 else 's'}. It needs "
@@ -742,9 +748,6 @@ def _way_to_a_chair(credential, org):
     return {"url": reverse("board_offices", args=(org,)), "label": "Your Board's offices"}
 
 
-ENDS_NO_APPOINTMENT = "There is no page yet to end just this appointment."
-
-
 def _why_nobody(credential, org, circle):
     """Why nobody acts for an open Board now, and the way on: ``sentence``, ``way``, and whether the Chair's office is ``held``.
     An office that somebody holds passes to nobody in silence (direction 325, findings 47 and 48)."""
@@ -766,13 +769,13 @@ def _why_nobody(credential, org, circle):
         both = len(chairs) == 2
         return {"way": record, "held": True, "sentence":
                 f"{who} {'both' if both else 'all'} hold the office of Chair now. A Board has one Chair, so {'neither' if both else 'none'} "
-                f"of them can act for the Board, and nobody stands in. It is put right when one Chair who can act remains, or when nobody holds the office. {ENDS_NO_APPOINTMENT}"}
+                f"of them can act for the Board, and nobody stands in. It is put right when one Chair who can act remains, or when nobody holds the office."}
     away, closed = not chairs[0]["on_board"], not chairs[0]["account"]
     why = " and ".join(["they are not on the Board"] * away + ["their account cannot be used"] * closed)
     again = " and ".join(["they take a seat on the Board"] * away + ["their account can be used"] * closed)
     return {"held": True, "sentence":
             f"{who} is the Board's Chair and cannot act for it now, because {why}. The office is still theirs, so nobody stands in. "
-            f"They can act again once {again}. If their appointment ends, the Board can elect another Chair. {ENDS_NO_APPOINTMENT}",
+            f"They can act again once {again}. If their appointment ends, the Board can elect another Chair.",
             "way": {"url": reverse("circle_page", args=(org, circle)) + "#trustees", "label": "The Board's seats"} if away else record}
 
 

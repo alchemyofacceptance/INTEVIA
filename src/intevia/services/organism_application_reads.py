@@ -713,6 +713,18 @@ class OrganismApplicationReader:
             return ApplyTarget(name, state, None, None, None, None)
         return ApplyTarget(name, state, owner, version, question, maximum)
 
+    def public_application(self, token):
+        """Verify the shared link before looking up an open, ready organisation."""
+        shared = _decode_shared_link_serial(token)
+        if shared is None:
+            return None
+        key, serial = shared
+        rows = self._discover(None, None, key, False, 1)
+        if not rows or self._apply_link_serial_of(key) != serial:
+            return None
+        name, why = rows[0]
+        return {"welcome_name": name, "welcome_why": why}
+
     def _discover(self, reader, boundary, target, listed, take, *, at=None):
         from src.intevia.services.organism_application_authority import _APPLICATION_CAPACITY
         from src.intevia.services.organism_application_service import _REASON_MINIMUM, _REASON_CEILING
@@ -723,7 +735,11 @@ class OrganismApplicationReader:
             cursor.execute("""
                 WITH instant AS MATERIALIZED (SELECT coalesce(%s::timestamptz, public.intevia_clock_instant()) AS t),
                 cut AS (SELECT t AS moment, t AS known FROM instant)
-                SELECT lo.organism_id, label.name, q.version_uuid, q.question_text, price.maximum,
+                SELECT """ + ("""
+                       CASE WHEN coalesce(card.visible,s.directory_listed) THEN label.name END,
+                       CASE WHEN coalesce(card.visible,s.directory_listed) THEN card.why END
+                       """ if reader is None else """
+                       lo.organism_id, label.name, q.version_uuid, q.question_text, price.maximum,
                        CASE WHEN %s THEN public.disc_member_state(lo.id, %s, cut.moment)
                        WHEN EXISTS (
                           SELECT FROM public.core_application a
@@ -733,8 +749,10 @@ class OrganismApplicationReader:
                        ) THEN 'APPLIED'
                        WHEN public.disc_member_state(lo.id, %s, cut.moment)
                             IN ('ACTIVE', 'PROBATIONARY', 'SUSPENDED', 'RESTRICTED') THEN 'MEMBER'
-                       ELSE 'READY' END
+                       ELSE 'READY' END""") + """
                 FROM public.core_livingorganism lo
+                """ + ("LEFT JOIN public.core_applywelcome card ON card.living_organism_id=lo.id"
+                       if reader is None else "") + """
                 CROSS JOIN cut
                 JOIN public.core_loapplicationgateway g ON g.living_organism_id = lo.id
                 JOIN public.core_lofoundingcontentversion label
@@ -779,7 +797,8 @@ class OrganismApplicationReader:
                   AND (q.options IS NULL OR q.options = '[]'::jsonb)
                   AND price.maximum BETWEEN %s AND %s AND capacity.ready IS TRUE
                 ORDER BY lo.organism_id LIMIT %s
-            """, [at, target is None, reader.pk, reader.pk, reader.pk, boundary, boundary, target, target,
+            """, [at, *([] if reader is None else [target is None, reader.pk, reader.pk, reader.pk]),
+                  boundary, boundary, target, target,
                   _BLANKS, listed, _BLANKS, _REASON_MINIMUM, _REASON_CEILING, take])
             return cursor.fetchall()
 

@@ -289,14 +289,23 @@ class ChairWhoCannotActTests(TransactionTestCase):
                         "nobody stands in. It is put right when one Chair who can act remains, or when nobody holds the office.",
                         reverse("office_page", args=[self.lo.organism_id, office]))
         self.assertEqual(self.page(self.trustees[2], "office_page", office).status_code, 200)
-        self.end_appointment(self.trustees[2])
+        from core import chair_appointment
+        departing = self.trustees[2]
+        url, = chair_appointment.offers(departing.credential, self.lo.organism_id, office)
+        preview = signed_in(departing).get(url)
+        self.assertContains(preview, "If nobody holds the office of Chair")
+        self.assertContains(preview, "If another Chair remains, nobody stands in.")
+        self.end_appointment(departing)
         self.assertEqual(self.acts_as(), [None, "CHAIR", None, None])
 
-    def test_the_board_page_does_not_say_that_nothing_ends_an_appointment(self):
-        """58. Some acts do end one. What is missing is a page that ends just this appointment."""
+    def test_the_board_page_does_not_say_that_no_page_ends_an_appointment(self):
+        """Direction 489 makes the old refusal untrue; the office record now offers the holder's page."""
         self.begin(0, 2)
         words = self.words(self.page(self.trustees[1], "circle_page", self.board.circle_uuid))
-        self.assertIn("There is no page yet to end just this appointment.", words)
+        self.assertNotIn("There is no page yet to end just this appointment.", words)
+        from core import election_rule
+        office = next(row["role_uuid"] for row in election_rule.offices(self.lo.organism_id) if row["code"] == "CHAIR")
+        self.assertContains(self.page(self.trustees[2], "office_page", office), "Step down as Chair")
 
     def test_a_stand_in_cannot_close_a_suggestion_while_two_hold_the_office(self):
         """48. As finding 48 did it: the trustee who is an Organisation Coordinator presses."""

@@ -1,0 +1,30 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Step down as Chair | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">Step down as Chair</h1>
+<p class="meta">{{ organisation.full_name }}</p>
+{% if settled %}
+<div class="notice success" role="status"><p>{{ settled }}</p>
+<p>Appointment ended <time datetime="{{ ended_at|date:'c' }}">{{ ended_at|date:"j F Y" }}</time>.</p></div>
+{% elif problem %}
+<div class="notice refusal" role="alert"><p>{{ problem }}</p></div>
+{% else %}
+<p>This ends only your appointment as Chair. It does not end your trustee seat or membership.</p>
+<p>If another Chair remains, nobody stands in. Only a Chair who holds the office alone and is able to act can do so.</p>
+<p>If nobody holds the office of Chair, an Organisation Coordinator who is a trustee and can act stands in.</p>
+<p>If there is none, a trustee who holds the Board's Coordinator office and can act stands in.</p>
+<p>If the office is vacant and neither Coordinator can stand in, nobody acts for the Chair.</p>
+<p>Any trustee can nominate for Chair when the Board's election rule allows it.</p>
+<p class="link-row"><a href="{{ offices_url }}">Read the Board's offices and election rules</a></p>
+<form class="card field-stack" method="post">
+  {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
+  <p>Do you want to end your appointment now?</p>
+  <div class="discussion-actions">
+    <button class="button primary" type="submit">Step down as Chair</button>
+    <a class="button secondary" href="{{ office_url }}">Cancel</a>
+  </div>
+</form>
+{% endif %}
+{% if problem or settled %}<p class="link-row"><a class="button secondary" href="{{ office_url }}">Back to the office of Chair</a></p>{% endif %}
+{% endblock %}

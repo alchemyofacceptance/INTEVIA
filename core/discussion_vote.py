@@ -81,6 +81,9 @@ def _vote_card(vote, count=None):
         if kind == TIE and _board_decision(vote) and not count:
             # The head alone does not distinguish silence from equal votes.
             outcome = "Not carried."
+        if kind == TIE and vote.get("election") and not count:
+            # The same for an election: nobody may have voted. Its own panel says which (direction 488).
+            outcome = "Nobody is elected."
         outcome = outcome or cq_reads.no_ballot_label(kind, board=_board_decision(vote))
         if kind == "NO_DECISION_CLARITY_THRESHOLD" and vote.get("board_clarity"):
             outcome = "Too few trustees were clear on the final wording."

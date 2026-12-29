@@ -62,6 +62,8 @@ class Reader:
             names.add(field["attrs"]["name"])
             sent[field["attrs"]["name"]] = field["text"].strip("\n")
         for field in self.page.select("select", within=form):
+            if not field["attrs"].get("name"):
+                continue  # The editor’s link pickers are not submitted controls.
             options = self.page.select("option", within=field)
             names.add(field["attrs"]["name"])
             if options:

@@ -208,6 +208,18 @@ def public_reason(reason):
 BOARD_MINIMUM = "A Board vote needs at least 3 trustees in office and at least 1 who can vote."
 
 
+def empty_election(count):
+    """Use the election tally, which has candidate totals instead of For and Against counts."""
+    if count.get("kind") != "NOT_QUALIFIED_TIE":
+        return ""
+    if count.get("participated") == 0:
+        return "Nobody voted."
+    totals = count.get("totals") or {}
+    if count.get("participated") and totals.get("ABSTAIN") == count["participated"]:
+        return "No candidate received a vote."
+    return ""
+
+
 def empty_vote(count):
     """Explain a recorded zero tie only where the closing figures establish what happened."""
     if (count.get("kind") != "NOT_QUALIFIED_TIE" or count.get("qualified") != 0

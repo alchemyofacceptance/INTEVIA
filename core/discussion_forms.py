@@ -1,5 +1,7 @@
 """Browser forms for the START and REPLY commands of a Circle's discussion, the Board's included."""
 import logging
+
+from core import discussion_editor
 from uuid import UUID, uuid4
 
 from django.contrib.auth.decorators import login_required
@@ -100,6 +102,7 @@ REASONS = {
     "csrf": (403, "The form's security check did not pass."),
     "method": (405, "This address accepts a submitted form only."),
     "preview": (400, "A preview cannot submit a discussion form."),
+    "DISC_SUGGESTION_FORMAT": (400, "Suggestions use plain text. Check your words before submitting again."),
     "DISC_POST_INPUT": (400, "Enter a title of 1 to 90 characters for a new Topic, choose its type and enter your text."),
     "preparation_changed": (409, "The wording or the next step has changed since you opened the confirmation."),
     "office_type": (400, "Only the Topic type can be linked to an office."),
@@ -307,9 +310,19 @@ def refusal(request, code, context=None, entered=None, swept=False):
                         why = BOARD_MINIMUM
                 except DatabaseError:
                     why = "Too few people can vote under the rules for this decision."
-            if code == "CQ_PREPARE_SUGGESTION" and context.get("governance_board"):
+            settings_preparation = False
+            if code == "CQ_PREPARE_SUGGESTION" and (context.get("topic") or {}).get("thread_uuid"):
+                from core import vote_words
+                try:
+                    found = vote_words.attached(context["topic"]["thread_uuid"])
+                    settings_preparation = bool(found and found.get("kind") == "SETTINGS")
+                except DatabaseError:
+                    settings_preparation = True  # Do not claim an authority when its record could not be read.
+            if code == "CQ_PREPARE_SUGGESTION" and settings_preparation:
+                why = "The vote service refused this action."
+            elif code == "CQ_PREPARE_SUGGESTION" and context.get("governance_board"):
                 why = "Only the author or the current Board Chair can mark this Suggestion as prepared."
-            if code in ("CQ_PREPARE_SUGGESTION", "CQ_CLARITY_OFFICE", "CQ_FINISH_OFFICE") and context.get("governance_board"):
+            if code in ("CQ_PREPARE_SUGGESTION", "CQ_CLARITY_OFFICE", "CQ_FINISH_OFFICE") and context.get("governance_board") and not settings_preparation:
                 from core import election_pages
                 part = election_pages.chairs_part(request.user, context["board_org"], context["board_circle"])
                 if part and part["sentence"]:  # The Board has no Chair: the refusal names who can, or nobody.
@@ -337,7 +350,7 @@ def refusal(request, code, context=None, entered=None, swept=False):
         why = (f"Only a {context.get('circle_word') or 'Board'} Coordinator can start an announcement here."
                if noun == "Topic" and context["category"].get("functional_code") == "ANNOUNCEMENTS"
                else "This category is open to you for reading.")
-    if code in ("DISC_QUOTE", "DISC_POST_INPUT", "office_type") and context.get("command"):
+    if code in ("DISC_QUOTE", "DISC_POST_INPUT", "DISC_SUGGESTION_FORMAT", "office_type") and context.get("command") and not edit:
         action = "Correct the form below and submit it again."
         context["correctable"] = True
     if code == "CQ_VERSION" and vote and context.get("topic"):
@@ -438,6 +451,8 @@ def refusal(request, code, context=None, entered=None, swept=False):
     context["in_card_board"] = bool(org and circle and not context.get("review_again")
                                     and destination == reverse("board_discussion", args=(org, circle)))
     context["neutral_return"] = destination == reverse("f0-organisation")
+    if code == "DISC_SUGGESTION_FORMAT" and entered:
+        entered["grammar"] = discussion_editor.PLAIN
     context.update(title=title, why=why, effect=effect, action=label, next_url=destination,
                    instruction=instruction, entered=entered or {},
                    help_text=None if context.get("due_contact") else reader_help(request, subject, context))
@@ -563,12 +578,13 @@ def _dispatch(request, org, circle, thread, data, context):
     token = _envelope(request, _one(data, "command"), operation, org, circle, thread)
     args = dict(credential=request.user, organism_uuid=org, circle_uuid=circle,
                 thread_uuid=UUID(token["thread"]), post_uuid=UUID(token["post"]),
-                request_uuid=UUID(token["request"]), markdown=_one(data, "markdown"))
+                request_uuid=UUID(token["request"]))
     if thread:
         context["command"] = _one(data, "command")
         denied = reply_gate(context)
         if denied:
             raise discussion.DiscussionRefused(code=denied)
+        args.update(markdown=discussion_editor.source(data, request.FILES), grammar=discussion_editor.grammar(data))
         if not args["markdown"].strip():
             raise discussion.DiscussionRefused(code="DISC_POST_INPUT")
         quote = _one(data, "quote", "")
@@ -596,6 +612,14 @@ def _dispatch(request, org, circle, thread, data, context):
         # The form never offers it: a Suggestion outside the Board's discussion.
         log.warning("Topic refused. A Suggestion was sent to a discussion that is not the Board's.")
         raise discussion.DiscussionRefused(code="form")
+    args.update(markdown=discussion_editor.source(data, request.FILES), grammar=discussion_editor.grammar(data))
+    if topic_type == "SUGGESTION":
+        # Typed, paired and divided Suggestions have separate word records without a grammar.
+        # A no-script submission uses the visible literal box; a visual formatted submission must
+        # be reviewed in plain mode rather than being silently reinterpreted.
+        if args["grammar"] == discussion_editor.MARKDOWN and "markdown__encoding" in data:
+            raise discussion.DiscussionRefused(code="DISC_SUGGESTION_FORMAT")
+        args["grammar"] = discussion_editor.PLAIN
     if not args["markdown"].strip():
         raise discussion.DiscussionRefused(code="DISC_POST_INPUT")
     return discussion_posts.start_topic(
@@ -615,7 +639,7 @@ def submit(request, org, circle, thread=None):
                                    for k in ("Purpose", "Sec-Purpose")):
         return refusal(request, "preview")
     context = {}
-    entered = {key: data.get(key, "") for key in ("title", "markdown", "type", "quote")}
+    entered = {key: data.get(key, "") for key in ("title", "type", "quote")} | discussion_editor.recovery(data, request.FILES)
     try:
         try:
             with atomic():

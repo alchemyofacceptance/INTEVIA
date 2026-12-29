@@ -34,7 +34,7 @@ from core import service_pages
 from core import election_nominate
 from core import election_rule
 from core import election_rules
-from core import office_holders
+from core import office_holders, chair_appointment, chair_end_vote
 from core import board_confirmation
 from core.founding import constitution_words
 from core import board_seats, circle_birth, circle_join, discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, organisation_assistance, organisation_pages, policy_add, ui_views, views
@@ -139,6 +139,10 @@ urlpatterns = [
          ilc_pages.office_entry, name='ilc_office_entry'),
     path('intevia/<uuid:org>/offices/<uuid:office>/election/', election_pages.call, name='election_call'),
     path('intevia/<uuid:org>/offices/<uuid:office>/nominate/', election_nominate.nominate, name='election_nominate'),
+    path('intevia/<uuid:org>/offices/<uuid:office>/appointments/<uuid:appointment>/step-down/',
+         chair_appointment.step_down, name='chair_step_down'),
+    path('intevia/<uuid:org>/offices/<uuid:office>/appointments/<uuid:appointment>/ask-board/',
+         chair_end_vote.page, name='chair_end_vote'),
     path('intevia/<uuid:org>/offices/<uuid:office>/holder/', office_holders.entry, name='office_holder'),
     path('intevia/<uuid:org>/offices/<uuid:office>/holder/confirm/', office_holders.confirm, name='office_holder_confirm'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/election/nominate/',

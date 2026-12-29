@@ -1,0 +1,39 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Ask the Board to end an appointment as Chair | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">Ask the Board to end an appointment as Chair</h1>
+<p class="meta">{{ organisation.full_name }}</p>
+{% if problem %}
+<div class="notice refusal" role="alert"><p>{{ problem }}</p></div>
+{% elif target %}
+<p>{{ target.name }} holds the appointment as Chair.</p>
+{% if rule_unresolved %}
+<div class="notice refusal" role="status"><p>{{ rule_message }}</p></div>
+{% if clauses %}
+<section aria-labelledby="checked-clauses">
+  <h2 class="record-heading" id="checked-clauses">Checked clauses of your constitution</h2>
+  {% for clause in clauses %}<article class="card"><h3>{{ clause.number }}{% if clause.heading %} · {{ clause.heading }}{% endif %}</h3><p>{{ clause.words|linebreaksbr }}</p></article>{% endfor %}
+</section>
+{% endif %}
+{% elif running %}
+<p>The Board is already being asked about this appointment.</p>
+<p class="link-row"><a class="button primary" href="{{ running }}">Read the Suggestion</a></p>
+{% else %}
+<p>The Board will decide this Suggestion by its own vote in Discussion.</p>
+<p>If you have an interest that conflicts with this decision, declare it before voting.</p>
+<p>If the vote carries, the appointment ends when the result is recorded, and the trustee seat and membership stay as they are.</p>
+<p class="meta">The record here contains no checked governing document other than a structured Board-size provision, if there is one.</p>
+<form class="card field-stack" method="post">
+  {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
+  <h2 class="record-heading">The words the Board will vote on</h2>
+  <p>{{ target.words|linebreaksbr }}</p>
+  <div class="discussion-actions">
+    <button class="button primary" type="submit">Ask the Board</button>
+    <a class="button secondary" href="{{ office_url }}">Cancel</a>
+  </div>
+</form>
+{% endif %}
+{% endif %}
+{% if problem or rule_unresolved or running %}<p class="link-row"><a class="button secondary" href="{{ office_url }}">Back to the office of Chair</a></p>{% endif %}
+{% endblock %}

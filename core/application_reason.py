@@ -1,12 +1,13 @@
 """Show the current application question and submit a reason against that same version."""
 
 from core import application_actions as actions
+from core.accounts.common import entry_wait
 from django.shortcuts import render
 from django.urls import reverse
 from src.intevia.services import organism_application_service as service
 
 
-def question(request, target):
+def question(request, target, *, link_serial=None):
     directory = reverse("organisation_directory")
     mine = reverse("my_applications")
     heading = "Apply to join " + target.name
@@ -18,7 +19,7 @@ def question(request, target):
     if not target.maximum:
         return actions.message(*bound, service._REASON_UNAVAILABLE, "Try again", request.path)
 
-    def form(answer="", length=0, error=None):
+    def form(answer="", length=0, error=None, wait=None):
         if error:
             actions.log.warning("Application reason refused. %s", error)
         total = "at least 180" if length < 180 else f"{target.maximum:,}"
@@ -26,8 +27,8 @@ def question(request, target):
             "heading": heading, "ancestors": parents, "question": target.question,
             "intent": actions.intent(request, "send", *scope), "answer": answer,
             "maximum": str(target.maximum), "maximum_label": f"{target.maximum:,}",
-            "count": f"{length:,} of {total} characters", "error": error,
-        }, status=422 if error else 200)
+            "count": f"{length:,} of {total} characters", "error": error, "wait_lines": wait,
+        }, status=429 if wait else 422 if error else 200)
 
     if request.method != "POST":
         return form()
@@ -51,7 +52,12 @@ def question(request, target):
             return form(raw, length, "We could not send your application because of the length of your reason. "
                         f"No application was sent. {change} Then send it again. "
                         "If you need help, ask an Organisation Coordinator.")
-        actions.gateway().submit_application(command)
+        wait = entry_wait(request, "apply", account=str(request.intevia_identity.identity_id))
+        if wait:
+            response = form(raw, length, wait=wait[:2])
+            response["Retry-After"] = str(wait[2])
+            return response
+        actions.gateway().submit_application(command, link_serial=link_serial)
     except actions.REFUSALS as exc:
         actions.log.warning("Submission refused. %s", type(exc).__name__)
         if str(exc) == service._QUESTION_CHANGED:

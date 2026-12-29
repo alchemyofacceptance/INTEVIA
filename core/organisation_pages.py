@@ -261,6 +261,7 @@ def _member_page(request, org, circle=None):
                 from core import board_offices
                 context["board_offices"], context["board_offices_named"] = board_offices.for_board_page(
                     request.user, org, page["board_offices"])
+                context["board_offices_voting_on"] = board_offices.voting_on(org)
         except Exception as exc:
             log.error("Board office steps unavailable. %s", type(exc).__name__)
         try:

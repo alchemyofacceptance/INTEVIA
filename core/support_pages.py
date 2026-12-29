@@ -121,7 +121,7 @@ def ask(request):
     came_from = source.get("came_from" if posting else "from", "")
     came_from = came_from if support.PLACES.get(came_from) else ""
     # An announcement's own reference, or the reference of the very time a voting rule was refused (support.fault_for).
-    about_record = source.get("about_record" if posting else "about", "")[:64] if came_from in ("announcement", "voting") else ""
+    about_record = source.get("about_record" if posting else "about", "")[:64] if came_from in ("announcement", "voting", "vote", "vote_confirm") else ""
     about_org = source.get("organisation" if posting else "org", "")
     about_org = about_org if about_org in named else (next(iter(named)) if len(named) == 1 else "")
     form = AskForm(request.POST if posting else None, owners, organisation=about_org, came_from=came_from,
@@ -145,6 +145,7 @@ def ask(request):
         "form": form, "refusal": refusal, "action": reverse("support_ask"), "nobody": support.NOBODY if support.nobody_yet() else (),
         "told": support.fault_for(came_from, form.owners.get(about_org), about_record) is not None,
         "came_from": ", ".join(part for part in (place, named.get(about_org, "")) if part) if place else "",
+        "vote_reference": support.vote_reference(about_record) if came_from in ("vote", "vote_confirm") else "",
         "one_organisation": named.get(about_org, "") if len(named) == 1 else "",
         "up_url": reverse("support_requests"), "crumbs": _crumbs(("Your requests to Support", reverse("support_requests")))},
         status=400 if posting else 200)  # A POST that reaches here was not accepted.
@@ -542,6 +543,7 @@ def removal(request):
     return render(request, "core/support_removal.html", {
         "refusal": refusal, "words": words, "key": uuid4(), "action": reverse("support_removal"),
         "closes": removals.closes(request.intevia_identity), "has_address": support.has_address(request.intevia_identity),
+        "no_email": support.no_email(request.intevia_identity),
         "was_trustee": (was_trustee := removals.was_trustee(request.intevia_identity)),
         "stays_unread": removals.STAYS_UNREAD if was_trustee is None else [],
         "last_day": support.last_day(would), "nobody": support.NOBODY_PRIVACY[0] if support.nobody_yet("REMOVAL") else "",

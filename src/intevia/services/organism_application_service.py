@@ -2585,7 +2585,7 @@ class OrganismApplicationService:
                 _claim_database_failure(exc)
             raise
 
-    def submit_application(self, command: SubmitApplicationCommand) -> ApplicationCommandResult:
+    def submit_application(self, command: SubmitApplicationCommand, *, link_serial: int | None = None) -> ApplicationCommandResult:
         """Submit an application to join a living organism.
 
         Requires the intake's admission state for SUBMIT_APPLICATION
@@ -2613,12 +2613,14 @@ class OrganismApplicationService:
         shape = self._validate_shape(entry, command)
         actor_ref = _resolve_actor(self._alias, command.credential)
         bound = admit_request(self._alias, entry, actor_ref, shape)
-        return self._execute_submit_application(command, bound)
+        return self._execute_submit_application(command, bound, link_serial=link_serial)
 
     def _execute_submit_application(
         self,
         command: SubmitApplicationCommand,
         bound: BoundRequest,
+        *,
+        link_serial: int | None = None,
     ) -> ApplicationCommandResult:
         """Execute an admitted SUBMIT_APPLICATION request.
 
@@ -2719,6 +2721,15 @@ class OrganismApplicationService:
                         "Application refused. %s", "CARE_IS_APPLICANT" if care.pk == actor.pk else "CARE_INACTIVE")
                     raise S015ApplicationAuthorityUnavailable("distinct active CARE executor identity required")
             _lock_owning_organism(self._alias, organism.organism_id)
+            if link_serial is not None:
+                # Share the replacement writer's lock until this fresh application commits.
+                # A serial is an entry condition, never part of the application record.
+                from src.intevia.services.organism_application_reads import OrganismApplicationReader
+
+                LivingOrganism.objects.using(self._alias).select_for_update().get(pk=organism.pk)
+                reader = OrganismApplicationReader(authority=None, clock=None, database_alias=self._alias)
+                if reader._apply_link_serial(organism.pk) != link_serial:
+                    raise S015ApplicationRefused("The Apply link has been replaced.")
             self._pair_lock(actor, organism)
             with connections[self._alias].cursor() as cursor:
                 cursor.execute(

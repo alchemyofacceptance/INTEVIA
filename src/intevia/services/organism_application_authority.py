@@ -1595,6 +1595,19 @@ class ProductionApplicationAuthorityProvider:
                 return self._refuse(request, S015AuthorityRefusalCode.DENIED)
         role = assignment.role_definition
         holder_resignation = event_action == "END" and assignment.membership.identity_id == request.actor_pk
+        if request.request_reference.startswith("chair-step-down:"):
+            # The confirmation names the exact head seen by its holder. A term or
+            # supporting place that has since ended is not a new relinquishment.
+            if not (holder_resignation and role.kind == "BOARD_OFFICE" and role.code == "CHAIR"
+                    and assignment.circle_id is None and assignment.head_state_event_id):
+                return self._refuse(request, S015AuthorityRefusalCode.DENIED)
+            with connections[self.database_alias].cursor() as cursor:
+                cursor.execute("""SELECT e.event_uuid, public.elect_office_effective(%s,%s,%s)
+                    FROM public.core_contextualroleassignmentstateevent e WHERE e.id=%s""",
+                    [assignment.pk, request.evaluated_at, request.evaluated_at, assignment.head_state_event_id])
+                head = cursor.fetchone()
+            if not head or not head[1] or request.request_reference != "chair-step-down:" + str(head[0]):
+                return self._refuse(request, S015AuthorityRefusalCode.DENIED)
         if resigning_in_window and not holder_resignation:
             return self._refuse(request, S015AuthorityRefusalCode.C_LO_PAUSED)
         if lo_state == "RESTRICTED_CONTINUITY" and not (episode or departure or holder_resignation):

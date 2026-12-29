@@ -75,6 +75,18 @@ def failed_memberships(request, exc):
 def _sign_in(request, token):
     from core.ui_views import is_prefetch
 
+    from core.accounts.common import joining_open
+
+    welcome = None
+    if token is not None:
+        try:
+            welcome = reads.OrganismApplicationReader(authority=None, clock=None).public_application(token)
+        except (DatabaseError, InterfaceError) as exc:
+            _LOG.warning("Apply link unavailable. %s", type(exc).__name__)
+        if welcome is None:
+            response = _unavailable(request, "No current public application.")
+            response["Referrer-Policy"] = "no-referrer"
+            return response
     url = reverse("login")
     # The public page and login URL carry only a random reference. Never echo the shared token.
     handle = ""
@@ -86,7 +98,12 @@ def _sign_in(request, token):
         request.session[_RETURNS] = pending
     if token is not None:
         url += "?" + urlencode({"application": handle})
-    response = render(request, "core/application_entry.html", {"application_login_url": url})
+    context = {"application_login_url": url}
+    if token is not None:
+        context.update(welcome, welcome=True)
+        if joining_open():
+            context["create_url"] = reverse("account-join") + "?" + urlencode({"application": handle})
+    response = render(request, "core/application_entry.html", context)
     # This page holds no form, so it needs no Origin. Its address holds the shared link, which no other site may see.
     response["Referrer-Policy"] = "no-referrer"
     return response
@@ -102,8 +119,21 @@ def _pending(request, key):
     return None
 
 
+def current_invitation(request, handle):
+    token = request.session.get(_RETURNS, {}).get(handle)
+    return reads.OrganismApplicationReader(authority=None, clock=None).public_application(token) is not None
+
+
 def has_return(request):
     return _pending(request, "application") is not None
+
+
+def setup_for_application(request, handle):
+    """Use the existing local continuation only after the recovery codes are saved."""
+    from core.accounts.second_step.setup import WAY_BACK
+
+    request.session[WAY_BACK] = reverse("f0-organisation") + "?" + urlencode({"resume_application": handle})
+    return redirect("second-step-setup")
 
 
 def login_destination(request):
@@ -262,7 +292,8 @@ def _target(request, token, *, returning=False):
         from core.application_reason import question
 
         request._draft_application = target
-        return question(request, target)
+        shared = reads._decode_shared_link_serial(token)
+        return question(request, target, link_serial=shared[1] if shared else None)
     return render(request, "core/application_target.html", {
         "heading": "Apply to join " + target.name, "name": target.name, "state": target.state,
         "ancestors": [("Organisation", reverse("f0-organisation")),

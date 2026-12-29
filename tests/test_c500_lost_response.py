@@ -72,10 +72,11 @@ class LostResponseTests(TransactionTestCase):
 
     def contact(self, response, *, unknown):
         page = problem_card(self, response, unknown)
-        ask = reverse("support_ask") + "?from=vote"
-        links = [a for a in page.select("a") if a["attrs"].get("href", "") == ask]
-        self.assertEqual(len(links), 1, f"Opening a doubtful-save refusal should offer the form to Support once; got {len(links)}.")
         ref = str(response.context["reference"])
+        links = [a for a in page.select("a") if urlsplit(a["attrs"].get("href", "")).path == reverse("support_ask")]
+        self.assertEqual(len(links), 1, f"Opening a doubtful-save refusal should offer the form to Support once; got {len(links)}.")
+        self.assertEqual(parse_qs(urlsplit(links[0]["attrs"]["href"]).query),
+                         {"from": ["vote_confirm" if unknown else "vote"], "about": [ref]})
         # The form needs the same database that has just failed, so an email address stands beside it.
         email, = [a["attrs"]["href"] for a in page.select("a") if a["attrs"].get("href", "").startswith("mailto:")]
         target = urlsplit(email)

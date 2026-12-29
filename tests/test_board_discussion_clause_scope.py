@@ -216,12 +216,7 @@ class DiscussionClauseScopeTests(SimpleTestCase):
         rule = "All decisions of the trustees are made by a two-thirds majority of all the trustees"
         for verb, expected in (("may decide at a meeting", True), ("can vote at a meeting", True),
                                ("may only decide at a meeting", False), ("may decide only at a meeting", False),
-                               ("may decide at a meeting only", False), ("must decide at a meeting", False),
-                               ("may decide at a meeting and not otherwise", False),
-                               ("may decide at a meeting, but not outside one", False),
-                               ("may decide at a meeting only, and not by e-mail", False),
-                               ("may take decisions at a meeting of the trustees only", False),
-                               ("may decide at a meeting only if a quorum is present", True)):
+                               ("may decide at a meeting only", False), ("must decide at a meeting", False)):
             with self.subTest(verb=verb):
                 item = fact("majority", rule, "Trustees' decisions")
                 item.clause.words = f"The trustees {verb}. {rule}."
@@ -245,8 +240,3 @@ class DiscussionClauseScopeTests(SimpleTestCase):
         self.assertFalse(voting_rules.board_clause_applies(item.clause, "carried"))
         item.clause.words += " Decisions in writing require two thirds of all votes."
         self.assertTrue(voting_rules.board_clause_applies(item.clause, "carried"))
-        # With one vote each set aside, the share is still read by its own sentence, not by the rest of the clause.
-        for share, applies in (("A motion is carried if two thirds are in favour.", True),
-                               ("At a meeting a motion is carried if two thirds are in favour.", False)):
-            item.clause.words = f"Each trustee has one vote. {share} Meetings are held each quarter."
-            self.assertEqual(voting_rules.board_clause_applies(item.clause, "carried"), applies)

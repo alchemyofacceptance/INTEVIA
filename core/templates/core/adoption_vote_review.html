@@ -1,11 +1,12 @@
 {% extends "core/base.html" %}
+{% load discussion_text %}
 {% block title %}Review adoption | INTEVIA{% endblock %}
 {% block content %}
 <h1 class="record-heading page-title">Review adoption</h1>
 <div class="office-source-pair">
   <article class="card">
     <h2 class="card-heading">Motion wording</h2>
-    <div class="motion-wording">{{ motion|linebreaks }}</div>
+    <div class="motion-wording">{% post_text motion motion_grammar %}</div>
   </article>
   <article class="card office-provision">
     <h2 class="card-heading">{{ policy.title }}</h2>

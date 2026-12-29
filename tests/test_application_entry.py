@@ -29,9 +29,10 @@ class ApplicationEntryTests(TransactionTestCase):
         return owner, token
 
     def _start(self, token):
-        page = self.client.get(reverse("organisation_apply", args=[token]))
+        with patch.object(entry.reads.OrganismApplicationReader, "public_application", return_value={}):
+            page = self.client.get(reverse("organisation_apply", args=[token]))
         self.assertEqual(page.status_code, 200, "A guest must reach the public invitation.")
-        self.assertIn('<h1 class="record-heading page-title">Organisation</h1>', page.content.decode(),
+        self.assertIn('<h1 class="record-heading page-title">Welcome</h1>', page.content.decode(),
                       "The invitation page must use the teal page title.")
         assert_private(self, page)
         login_url = page.context["application_login_url"]
@@ -47,7 +48,7 @@ class ApplicationEntryTests(TransactionTestCase):
         with (patch.object(entry.reads, "_decode_shared_link") as decode,
               patch.object(entry.reads.OrganismApplicationReader, "read_apply_target") as target):
             url = self._start(token)
-            self.assertFalse(decode.called or target.called, "Sign-in must precede target verification and lookup.")
+            self.assertFalse(decode.called or target.called, "The public invitation must never read the private target.")
         self.assertNotIn(str(owner), url, "The application return must conceal the organisation identifier.")
         response = self.client.post(url + "&next=" + reverse("event-list"), self.form)
         handle = parse_qs(urlsplit(url).query)["application"][0]
@@ -109,15 +110,21 @@ class ApplicationEntryTests(TransactionTestCase):
         saved[session.SESSION_STARTED_AT_KEY] -= session.SESSION_ABSOLUTE_AGE_SECONDS + 1
         saved.save()
         client.cookies[settings.SESSION_COOKIE_NAME] = saved.session_key
-        _, token = self._link()
-        with patch.object(entry.reads, "_decode_shared_link") as decode:
+        from tests import test_law_acts as laws
+
+        lo, founder = laws.ordinary_birth(offering_choice="FREE")
+        token = entry.reads.OrganismApplicationReader(authority=None, clock=None).application_link(
+            lo.organism_id, founder)
+        with patch.object(entry.reads.OrganismApplicationReader, "public_application") as public, \
+                patch.object(entry.reads, "_decode_shared_link") as decode:
             refused = client.get(reverse("organisation_apply", args=[token]))
         self.assertEqual(refused.status_code, 403, "An expired session must fail closed on the shared route.")
-        self.assertFalse(decode.called, "Expired access must be settled before resolving the target.")
+        self.assertFalse(public.called or decode.called, "Expired access must be settled before resolving the target.")
         self.assertNotIn(session.SESSION_IDENTITY_KEY, client.session, "Discard the expired identity binding.")
         assert_private(self, refused)
         fresh = Client().get(reverse("organisation_apply", args=[token]))
         self.assertEqual(fresh.status_code, 200, "Ordinary signed-out entry is distinct from stale access.")
+        self.assertContains(fresh, "You can apply to join")
 
     def test_membership_read_failure(self):
         """U4C-A205. A failed read or complete loss of the returned labels is never a successful empty list."""

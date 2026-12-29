@@ -1267,6 +1267,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
         """SELECT opening.version_uuid, public.c500_independent_proposer(t.thread_uuid,opening.author_id)=%s AS is_author, initiated.act_uuid, v.version_number,
                   coalesce((SELECT i.wording FROM public.c500_independent_words i
                     WHERE i.child=t.thread_uuid AND i.purpose='PAYMENT'),__WORDING__) AS markdown,
+                  coalesce(wording_act.payload->>'body_grammar','plain') AS grammar,
                   (SELECT i.purpose FROM public.c500_independent_words i WHERE i.child=t.thread_uuid) AS independent_purpose,
                   (SELECT ms.mandate::text FROM public.c500_mandate_source ms
                      WHERE ms.thread_uuid=t.thread_uuid AND ms.board_uuid=b.board_uuid) AS typed_mandate,
@@ -1329,6 +1330,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                     WHEN state.phase IN ('RESULT','CLOSED','WITHDRAWN') THEN (head.facts->>'version')::uuid
                     ELSE opening.version_uuid END
            LEFT JOIN public.core_discbody body ON body.version_uuid=v.version_uuid
+           LEFT JOIN public.core_discpostact wording_act ON wording_act.act_uuid=v.act_uuid
            WHERE b.board_uuid=%s AND t.thread_uuid=%s AND c.kind='GOVERNANCE'
                 AND t.topic_type='SUGGESTION' AND NOT (opening.author_hidden OR opening.coordinator_hidden)""".replace(
                "__WORDING__", seat_vote_words_sql("t.thread_uuid", "body.markdown")),
@@ -1344,7 +1346,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
             if row.get("typed_mandate"):
                 current["typed_kind"] = row["attachment_kind"]
         return current
-    panel = {}
+    panel = {"grammar": row.get("grammar", "plain") if row.get("independent_purpose") != "PAYMENT" else "plain"}
     if row.get("independent_purpose"):
         panel["independent_purpose"] = row["independent_purpose"]
     if row["act_uuid"] and row.get("typed_mandate"):
@@ -1465,7 +1467,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
             eligible = policy_publication.choices(organism_uuid, board, actor, row["read_at"])
             if eligible is not None:
                 adoptions = policy_adoption.choices(organism_uuid, board["organism_id"], row["read_at"])
-                panel.update(publications=eligible, adoptions=adoptions, motion=row["markdown"])
+                panel.update(publications=eligible, adoptions=adoptions, motion=row["markdown"], motion_grammar=panel["grammar"])
     return panel
 
 

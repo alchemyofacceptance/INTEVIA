@@ -80,24 +80,38 @@ def board(owner, cut):
 
 
 def voting(owner, cut):
-    """The voting settings in force: for the Board and for the members apart, each with its own clauses laid over the
-    general settings, as main counts and as the organisation's own page says them."""
+    """Show Support the same checked preview, or the settings in force once voting is on."""
     import json
 
-    from core import voting_rules
-    found = _rows("SELECT public.cq_settings_values_at(%s,%s,%s) AS settings", [owner.pk, cut, cut])[0]["settings"]
+    from core import voting_rules, voting_rules_page
+    row = _rows("""SELECT public.cq_settings_values_at(%s,%s,%s) AS settings,
+        (SELECT a.act_uuid FROM public.core_cqact a WHERE a.organism_id=%s AND a.operation='SETTINGS'
+         AND a.effective_at<=%s AND a.recorded_at<=%s ORDER BY a.ordinal DESC LIMIT 1) AS version""",
+        [owner.pk, cut, cut, owner.pk, cut, cut])[0]
+    found = row["settings"]
     settings = json.loads(found) if isinstance(found, str) else (found or {})
-    facts = [("Voting", "On" if settings.get("enabled") else "Off")]
+    preview = not settings.get("enabled")
+    facts = [("Voting", "Off" if preview else "On")]
     if settings:
         board = models.Circle.objects.filter(parent_organism=owner, kind="GOVERNANCE").values_list("circle_uuid", flat=True).first()
+        displayed = voting_rules.as_switched_on(owner, board, settings) if preview else settings
+        named = voting_rules_page._named_rules(owner, row["version"]) if preview else None
+        held = voting_rules_page._trustees(owner) if preview and board and named and "take_part" in named else 0
         for body, whose, who in (("BOARD", "The Board", "trustees"), ("MEMBERS", "The members", "members")):
             if body == "BOARD" and board is None:
                 continue
-            said = voting_rules.words(voting_rules.main_counts_by(settings, body, board), who)
-            facts += [(f"{whose}: {label[0].lower()}{label[1:]}", said[key]) for key, label in voting_rules.LABELS]
-        facts += [("Days to prepare a vote", settings.get("preparation_days")), ("Days a vote is open", settings.get("vote_days")),
-                  ("A Clarity stage before a vote", "Yes" if settings.get("clarity_stage") else "No")]
-    return {"facts": [(label, value) for label, value in facts if value is not None]}
+            if preview:
+                scope = ("ALL_BOARDS", str(board) if body == "BOARD" else "LO")
+                lines = voting_rules_page.body_lines(displayed, scope, {}, who=who,
+                    size=voting_rules_page._seats(owner) if body == "BOARD" else None,
+                    named=(named if named is not None else {}) if body == "BOARD" else named, held=held)
+                facts += [(f"{whose}: {line['label'][0].lower()}{line['label'][1:]}", line["words"]) for line in lines[:-1]]
+            else:
+                said = voting_rules.words(voting_rules.main_counts_by(settings, body, board), who)
+                facts += [(f"{whose}: {label[0].lower()}{label[1:]}", said[key]) for key, label in voting_rules.LABELS]
+        facts += [("Days to prepare a vote", displayed.get("preparation_days")), ("Days a vote is open", displayed.get("vote_days")),
+                  ("A Clarity stage before a vote", "Yes" if displayed.get("clarity_stage") else "No")]
+    return {"preview": preview, "facts": [(label, value) for label, value in facts if value is not None]}
 
 
 def laws(owner, cut):

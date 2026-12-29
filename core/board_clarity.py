@@ -28,7 +28,7 @@ def _questions(record, posts, topic):
     for question in record.get("groups", {}).get("questions", []):
         key = str(question.pop("post", ""))
         if key in visible:
-            question.update(text=visible[key]["markdown"], url=topic + "#post-" + key)
+            question.update(text=visible[key]["markdown"], grammar=visible[key].get("grammar", "plain"), url=topic + "#post-" + key)
 
 
 def _period(vote, record):
@@ -190,6 +190,7 @@ def _admitted(request, org, circle, thread):
         record["changed"] = True
     return {"steps": steps, "topic_url": topic + "#vote", "topic_title": context["topic"]["title"], "record": record,
             "organisation": context.get("organisation"), "library_org": org,
+            "wording_grammar": vote.get("grammar", "plain"),
             "wording": vote.get("markdown") if not context.get("pair") and not vote.get("independent_purpose") else None}
 
 

@@ -30,7 +30,7 @@
 <section class="record-section" aria-labelledby="board-offices-heading">
   <h2 class="record-heading" id="board-offices-heading">Board offices</h2>
   <p class="link-row"><a href="{% url 'board_offices' organisation.organism_uuid %}">Your Board's offices</a></p>
-  {% if board_offices_named %}<p>{{ board_offices_named }} An Organisation Coordinator checks each one and adds it.</p>
+  {% if board_offices_named %}<p>{{ board_offices_named }} {% if board_offices_voting_on == False %}An Organisation Coordinator checks each one and adds it.{% elif board_offices_voting_on %}Voting is on, so no office can be added here.{% endif %}</p>
   <p class="link-row"><a class="button secondary" href="{% url 'board_offices' organisation.organism_uuid %}">Check your Board's offices</a></p>{% endif %}
   {% if board_offices %}<ul class="circle-list board-office-list">
     {% for office in board_offices %}

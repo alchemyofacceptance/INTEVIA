@@ -1,0 +1,143 @@
+"""A shared-field submission transports the exact source; old plain clients remain plain."""
+import json
+from types import SimpleNamespace
+from uuid import uuid4
+
+from django.http import QueryDict
+from django.template import Context, Template
+from django.test import SimpleTestCase, override_settings
+
+from core import discussion_editor
+from core.text_editor_field import UnusableEditorText
+from src.intevia.services import discussion
+
+from django.test import TransactionTestCase
+from django.urls import resolve, reverse
+from src.intevia.services import discussion_posts
+from tests import test_discussion_posts as post_fixtures
+from tests.test_f0_ui import Markup
+from tests.test_uc1_office_page import signed_in
+from tests.test_uc2_pages import FIXTURE_HASHERS, seated_board
+
+class DiscussionEditorTests(SimpleTestCase):
+    def test_exact_transport_and_no_script(self):
+        """The shared JSON transport preserves line endings and untrimmed source; native fields also work."""
+        words = "  # Heading\r\n\n**Words**  "
+        plain = QueryDict(mutable=True)
+        plain["markdown"] = words
+        self.assertEqual(discussion_editor.source(plain), words)
+        self.assertEqual(discussion_editor.grammar(plain), "plain")
+        plain["grammar"] = discussion_editor.MARKDOWN
+        plain["markdown"] = json.dumps(words)
+        plain["markdown__encoding"] = "json-string"
+        self.assertEqual(discussion_editor.source(plain), words)
+        self.assertEqual(discussion_editor.recovery(plain)["markdown"], words)
+        self.assertEqual(discussion_editor.grammar(plain), discussion_editor.MARKDOWN)
+
+    def test_failed_transport_remains_recoverable(self):
+        """A broken transfer cannot become a contribution; all received characters remain available."""
+        data = QueryDict(mutable=True)
+        data.update({"markdown": "broken **words", "markdown__encoding": "json-string"})
+        recovered = discussion_editor.recovery(data)
+        self.assertIsInstance(recovered["editor_value"], UnusableEditorText)
+        self.assertEqual(recovered["markdown"], "broken **words")
+        with self.assertRaises(discussion.DiscussionRefused):
+            discussion_editor.source(data)
+
+    def test_plain_form_keeps_marks_and_rich_form_uses_shared_field(self):
+        """The same real author component gives old literal marks back and offers a rich field for new text."""
+        template = Template('{% include "core/components/discussion_author_field.html" %}')
+        words = "# Literal\n**Literal**"
+        request = SimpleNamespace(user=SimpleNamespace(is_authenticated=True))
+        for grammar in ("plain", discussion_editor.MARKDOWN):
+            rendered = template.render(Context({"request": request, "grammar": grammar,
+                                                "entered": {"markdown": words}, "rows": 5, "field_label": "Text"}))
+            self.assertIn('data-text-editor', rendered)
+            self.assertIn('name="markdown"', rendered)
+            self.assertIn(words, rendered)
+            self.assertIn(f'name="grammar" value="{grammar}"', rendered)
+            self.assertIn('"grammar": null' if grammar == "plain" else '"grammar": "simple Markdown 1"', rendered)
+
+    def test_duplicate_transport_refuses(self):
+        """Never choose one of two posted source strings or format markers."""
+        data = QueryDict("markdown=first&markdown=second&grammar=plain&grammar=plain")
+        with self.assertRaises(discussion.DiscussionRefused):
+            discussion_editor.source(data)
+        with self.assertRaises(discussion.DiscussionRefused):
+            discussion_editor.grammar(data)
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"], PASSWORD_HASHERS=FIXTURE_HASHERS)
+class DiscussionEditorRoadTests(TransactionTestCase):
+    def setUp(self):
+        self.owner, self.board, self.author, self.reader, _ = seated_board()
+        self.args = post_fixtures.DiscussionPostTests().board(self.owner, self.author, self.board)
+        self.org_circle = (self.owner.organism_id, self.board.circle_uuid)
+        self.client = signed_in(self.author)
+
+    def hidden(self, response, action):
+        self.assertEqual(response.status_code, 200)
+        markup = Markup(response.content.decode())
+        form, = markup.select("form", action=action)
+        return {node["attrs"]["name"]: node["attrs"]["value"]
+                for node in markup.select("input", within=form, type="hidden")}
+
+    def start(self, kind, words, *, encoded=False):
+        page = self.client.get(reverse("discussion_start_form", args=self.org_circle))
+        url = reverse("discussion_start", args=self.org_circle)
+        data = self.hidden(page, url) | {"category": str(self.args["category_uuid"]), "type": kind,
+                                        "title": "Fennimere Meadow Trust", "markdown": words}
+        if encoded:
+            data.update(markdown=json.dumps(words), markdown__encoding="json-string")
+        response = self.client.post(url, data)
+        self.assertEqual(response.status_code, 303)
+        topic_url = response["Location"].split("#")[0]
+        thread = resolve(topic_url).kwargs["thread"]
+        return topic_url, thread
+
+    def records(self, thread):
+        return discussion_posts.read_thread(credential=self.reader.credential, organism_uuid=self.org_circle[0],
+                                            circle_uuid=self.org_circle[1], thread_uuid=thread)["posts"]
+
+    def test_start_reply_refused_reply_and_edit(self):
+        """One Topic carries a no-script start, a recovered JSON reply, and a rich edit via signed forms."""
+        words = "# Plan\n**Open** on Saturdays"
+        topic_url, thread = self.start("TOPIC", words)
+        self.assertEqual((self.records(thread)[0]["markdown"], self.records(thread)[0]["grammar"]),
+                         (words, discussion_editor.MARKDOWN))
+        other = signed_in(self.reader)
+        reply = reverse("discussion_reply", args=(*self.org_circle, thread))
+        fields = self.hidden(other.get(topic_url), reply)
+        rich = "  **I agree**\n- I can help  "
+        refused = other.post(reply, fields | {"markdown": json.dumps(rich), "markdown__encoding": "json-string",
+                                              "quote": str(uuid4())})
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.context["entered"]["markdown"], rich)
+        saved = other.post(reply, fields | {"markdown": json.dumps(rich), "markdown__encoding": "json-string", "quote": ""})
+        self.assertEqual(saved.status_code, 303)
+        rows = self.records(thread)
+        self.assertEqual((rows[-1]["markdown"], rows[-1]["grammar"]), (rich, discussion_editor.MARKDOWN))
+        post = rows[0]["post_uuid"]
+        edit_url = reverse("discussion_edit", args=(*self.org_circle, thread, post))
+        edit_form = reverse("discussion_edit_form", args=(*self.org_circle, thread, post))
+        fields = self.hidden(self.client.get(edit_form), edit_url)
+        updated = "**Open** on Sundays."
+        self.assertEqual(self.client.post(edit_url, fields | {"markdown": json.dumps(updated),
+                         "markdown__encoding": "json-string"}).status_code, 303)
+        self.assertEqual((self.records(thread)[0]["markdown"], self.records(thread)[0]["grammar"]),
+                         (updated, discussion_editor.MARKDOWN))
+
+    def test_suggestion_and_legacy_edit_stay_plain(self):
+        """A native Suggestion stays literal; an ordinary legacy edit retains hashes and stars."""
+        literal = "# Literal\n**Literal**"
+        _, thread = self.start("SUGGESTION", literal)
+        self.assertEqual((self.records(thread)[0]["markdown"], self.records(thread)[0]["grammar"]),
+                         (literal, "plain"))
+        old = post_fixtures.DiscussionPostTests().start(self.args, markdown=literal)
+        edit_url = reverse("discussion_edit", args=(*self.org_circle, old["thread"], old["post"]))
+        edit_form = reverse("discussion_edit_form", args=(*self.org_circle, old["thread"], old["post"]))
+        fields = self.hidden(self.client.get(edit_form), edit_url)
+        self.assertEqual(fields["grammar"], "plain")
+        self.assertEqual(self.client.post(edit_url, fields | {"markdown": literal + " changed"}).status_code, 303)
+        self.assertEqual((self.records(old["thread"])[0]["markdown"], self.records(old["thread"])[0]["grammar"]),
+                         (literal + " changed", "plain"))

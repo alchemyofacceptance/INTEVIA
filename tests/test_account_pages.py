@@ -85,7 +85,8 @@ class AccountPagesTests(TransactionTestCase):
         self.assertFalse(AddressRecord.objects.exists())
         self.assertNotIn(SESSION_IDENTITY_KEY, self.client.session)
 
-    def test_join_binds_only_new_holder(self):
+    @patch.object(application_entry, "current_invitation", return_value=True)
+    def test_join_binds_only_new_holder(self, invitation):
         """One SELF registration, a pending inbox and the original session's Apply handle survive."""
         handle = uuid4().hex
         session = self.client.session
@@ -194,7 +195,8 @@ class AccountPagesTests(TransactionTestCase):
         challenge, token = line.split("#")[1].split(".")
         return {"challenge": challenge, "proof": token}
 
-    def test_confirmation_requires_holder_and_press(self):
+    @patch.object(application_entry, "current_invitation", return_value=True)
+    def test_confirmation_requires_holder_and_press(self, invitation):
         """The right signed-in holder must press once. Only their original Apply handle resumes."""
         key = uuid4().hex
         session = self.client.session
@@ -221,7 +223,10 @@ class AccountPagesTests(TransactionTestCase):
         self.assertNotContains(denied, "meadow", status_code=400)
         self.assertFalse(is_address_confirmed(person))
         ok = self.client.post("/join/confirm/", proof)
-        self.assertEqual(ok.url, reverse("f0-organisation") + "?resume_application=" + key)
+        from core.accounts.second_step.setup import WAY_BACK
+
+        self.assertEqual(ok.url, reverse("second-step-setup"))
+        self.assertEqual(self.client.session[WAY_BACK], reverse("f0-organisation") + "?resume_application=" + key)
         self.assertTrue(is_address_confirmed(person))
         self.assertEqual(self.client.get("/join/check/").status_code, 302)
         self.assertEqual(self.client.post("/join/confirm/", proof).status_code, 400)

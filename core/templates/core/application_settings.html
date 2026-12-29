@@ -44,6 +44,30 @@
   {% endif %}
 </fieldset>
 {% if not rule %}</form>{% endif %}
+<section class="record-section" aria-labelledby="apply-page-heading">
+  <h2 class="record-heading" id="apply-page-heading">Your Apply page</h2>
+  <p>Anyone with your Apply link can see what you choose to share, including in a link preview.</p>
+  <p>These words do not change the purpose in your constitution.</p>
+  {% if not rule %}<form method="post">{% csrf_token %}
+    <input type="hidden" name="intent" value="{{ welcome_intent }}">
+    <input type="hidden" name="welcome_off" value="0">
+  {% endif %}
+  <fieldset class="card field-stack">
+    <legend class="sr-only">Your Apply page</legend>
+    <div class="field">
+      <label><input type="checkbox" name="visible" value="1"{% if visible %} checked{% endif %}{% if rule %} disabled{% endif %}> Show our name and why we exist to anyone who opens our Apply link</label>
+    </div>
+    <div class="field">
+      <label for="why">Why it exists</label>
+      <input type="text" name="why" id="why" maxlength="255" value="{{ why }}" aria-describedby="why-help"{% if rule %} disabled{% endif %}>
+      <p class="help" id="why-help">Use one line of up to 255 characters.</p>
+    </div>
+    {% if not rule %}<div class="button-row">
+      {% include "core/components/button.html" with type="submit" label="Save Apply page" only %}
+    </div>{% endif %}
+  </fieldset>
+  {% if not rule %}</form>{% endif %}
+</section>
 <section class="record-section" aria-labelledby="apply-link-heading">
   <h2 class="record-heading" id="apply-link-heading">Apply link</h2>
   {% if copy_intent %}
