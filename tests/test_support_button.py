@@ -60,3 +60,20 @@ class TheFormKnowsWhereYouCameFromTests(TransactionTestCase):
         self.assertEqual(sent.status_code, 302)
         made = models.SupportRequest.objects.get()
         self.assertEqual((made.came_from, made.about_record, made.living_organism), ("announcement", announcement, lo))
+
+
+@override_settings(ALLOWED_HOSTS=['testserver'])
+class VoteProblemSupportTests(TransactionTestCase):
+    def test_vote_problem_form_preserves_which_case_and_its_reference(self):
+        """The request keeps the same reference and which kind of vote problem the person came from."""
+        lo, founder = law.ordinary_birth(offering_choice='FREE')
+        client, page = signed_in(founder), reverse('support_ask')
+        for place in ('vote', 'vote_confirm'):
+            ref, key = str(uuid4()), uuid4()
+            opened = client.get(page, {'from': place, 'about': ref})
+            self.assertContains(opened, 'Support reference: ' + ref)
+            sent = client.post(page, {'came_from': place, 'about_record': ref, 'key': str(key),
+                                      'kind': 'QUESTION', 'about': 'Vote', 'words': 'Please help.'})
+            self.assertEqual(sent.status_code, 302)
+            made = models.SupportRequest.objects.get(request_uuid=key)
+            self.assertEqual((made.came_from, made.about_record), (place, ref))

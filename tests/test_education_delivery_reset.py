@@ -429,6 +429,12 @@ class DeliveryResetTests(TransactionTestCase):
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[website_rights], state.REQUIRED_TRIGGER_COUNT[board_questions])
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[website_rights],
                          state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[board_questions])
+        apply_welcome = "0333_apply_welcome"
+        body_grammar = "0336_discussion_body_grammar"
+        chair_vote = "0341_chair_appointment_vote"
+        for later, before, triggers in ((apply_welcome, website_rights, 0), (body_grammar, apply_welcome, 0), (chair_vote, body_grammar, 9)):
+            self.assertEqual(state.REQUIRED_TRIGGER_COUNT[later], state.REQUIRED_TRIGGER_COUNT[before] + triggers)
+            self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[later], state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[before])
         if live_head in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
                          post_keys, document_keys, link_replacements, root_road, no_successor,
                          election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
@@ -443,7 +449,7 @@ class DeliveryResetTests(TransactionTestCase):
                          one_nomination, cannot_be_right,
                          every_page, by_founder, why_asked, read_again, meaning, given_to, on_board,
                          coordinator_opens, coordinator_asks, test_instruction, charter_pins,
-                         board_count, board_floors, board_questions, website_rights):
+                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -472,21 +478,31 @@ class DeliveryResetTests(TransactionTestCase):
                          one_nomination, cannot_be_right,
                          every_page, by_founder, why_asked, read_again, meaning, given_to, on_board,
                          coordinator_opens, coordinator_asks, test_instruction, charter_pins,
-                         board_count, board_floors, board_questions, website_rights):
+                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})
             if live_head in (one_nomination, cannot_be_right, every_page, by_founder, why_asked, read_again,
                              meaning, given_to, on_board, coordinator_opens, coordinator_asks, test_instruction, charter_pins,
-                         board_count, board_floors, board_questions, website_rights):
+                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote):
                 additions.update({("core_cqact", "elect_proposal_once"),
                                   ("core_votingrulechoice", "keep_clause_answer")})
             if live_head in (count_of_removals, private_page, one_nomination, cannot_be_right, every_page, by_founder, why_asked, read_again,
                              meaning, given_to, on_board, coordinator_opens, coordinator_asks, test_instruction, charter_pins,
-                         board_count, board_floors, board_questions, website_rights):
+                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote):
                 additions.update({("core_removalcount", "removal_count_holds"),
                                   ("core_removalcount", "removal_count_no_truncate"),
                                   ("core_removalcount", "removal_count_stays")})
+            if live_head == chair_vote:
+                additions.update({("core_chairappointmentvote", "chair_end_subject_input"),
+                                  ("core_chairappointmentvote", "chair_end_subject_complete"),
+                                  ("core_chairappointmentvote", "chair_end_subject_immutable"),
+                                  ("core_chairappointmentvote", "chair_end_subject_no_truncate"),
+                                  ("core_chairappointmentdecision", "chair_end_decision_input"),
+                                  ("core_chairappointmentdecision", "chair_end_decision_immutable"),
+                                  ("core_chairappointmentdecision", "chair_end_decision_no_truncate"),
+                                  ("core_discpostact", "chair_end_no_edit"),
+                                  ("core_cqact", "zz_chair_end_result")})
             self.assertTrue(
                 additions <= {(t, n) for t, n, enabled, *_ in actual if enabled == "O"},
                 "The archive, use and decision triggers must all be enabled.",

@@ -18,8 +18,10 @@ NAMES_NOTHING = "no-referrer"
 # Every place in the code that says "no-referrer", and why it may. Each is one line. A new one is a decision: the
 # page must hold no form, or the words must be about a link and not about a page.
 MAY_SAY_IT = {
-    # The page a signed-out person sees at an Apply link. No form: held by tests/test_birthing_card_presses.py.
-    "core/application_entry.py": 1,
+    # The page a signed-out person sees at an Apply link, and the page that says the link is not current
+    # (direction 484). The address of both holds the shared link. No form: held by
+    # tests/test_birthing_card_presses.py and tests/test_application_entry.py.
+    "core/application_entry.py": 2,
     # An attribute on one link to another site, in a person's own words.
     "src/intevia/services/text_display.py": 1,
 }

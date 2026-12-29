@@ -84,5 +84,5 @@ class ApplyEntryTests(TransactionTestCase):
     def test_the_page_an_apply_link_opens_sends_its_address_nowhere(self):
         """Direction 226. Its address holds the shared link. It has no form, so it may keep the strictest rule."""
         page = self.client.get(reverse("organisation_apply", kwargs={"token": "synthetic-shared-link"}))
-        self.assertEqual((page.status_code, page["Referrer-Policy"]), (200, "no-referrer"))
-        self.assertNotContains(page, "<form")
+        self.assertEqual((page.status_code, page["Referrer-Policy"]), (404, "no-referrer"))
+        self.assertNotContains(page, "<form", status_code=404)

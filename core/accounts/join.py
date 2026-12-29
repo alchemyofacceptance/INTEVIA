@@ -20,7 +20,7 @@ from src.intevia.services.clock import database_now
 from src.intevia.services.identity_service import LearnerRegistrationService, RegistrationServiceRefused
 from src.intevia.services.organism_application_authority import fixture_terms_permitted
 
-from .common import PENDING_APPLICATION, account_page, limited, refused
+from .common import PENDING_APPLICATION, account_page, entry_wait, refused
 
 
 class JoinForm(forms.Form):
@@ -70,7 +70,8 @@ def _show(request, form, version, message="", status=200):
     pages[key] = [str(version.terms_version_uuid), handle]
     request.session["account_join_pages"] = pages
     return render(request, "core/accounts/join.html", {
-        "form": form, "terms": version, "request_id": key, "problem": message,
+        "form": form, "terms": version, "request_id": key, "problem": message if isinstance(message, str) else "",
+        "wait_lines": message if isinstance(message, tuple) else None,
     }, status=status)
 
 
@@ -132,8 +133,13 @@ def join(request):
         return _show(request, form, version, status=400)
     data = form.cleaned_data
     account = reserved_names.joins_as(canonical_username_v1(data["username"]), data["email"])
-    if limited(request, "join", account=account, destination=data["email"]):
-        return _show(request, form, version, "Please wait before trying again.", 429)
+    if prior[1] and not application_entry.current_invitation(request, prior[1]):
+        return application_entry._unavailable(request, "Apply link no longer available during joining.")
+    wait = entry_wait(request, "join", account=account, destination=data["email"])
+    if wait:
+        response = _show(request, form, version, wait[:2], 429)
+        response["Retry-After"] = str(wait[2])
+        return response
     try:
         person = _register(data, version, key)
     except RegistrationServiceRefused as error:

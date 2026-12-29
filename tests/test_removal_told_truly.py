@@ -193,6 +193,9 @@ class TheNameInAVoteTests(TransactionTestCase):
         sql = person_names.seat_vote_words_sql("v.thread_uuid", "v.words")
         for table, stand_in in (
                 ("public.core_boardvotesubject about_", "(SELECT 1 AS thread_uuid, 1 AS membership_id, %s::text AS act, %s::text AS words) about_"),
+                # No vote about a Chair's appointment here: its words are told apart by their own table.
+                ("public.core_chairappointmentvote vote_", "(SELECT 1 AS thread_uuid, NULL::uuid AS version_uuid, "
+                 "NULL::bigint AS assignment_id WHERE false) vote_"),
                 ("public.core_organismmembership whose_", "(SELECT 1 AS id, 1 AS identity_id, 1 AS living_organism_id) whose_"),
                 ("public.core_identityresolutionsevered gone_", "(SELECT 1 AS identity_id) gone_"),
                 (person_names.seat_name_sql("whose_.identity_id", "whose_.id"), shown)):

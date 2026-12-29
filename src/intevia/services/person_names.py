@@ -197,8 +197,18 @@ def seat_vote_words_sql(thread, words):
     said = (f"(SELECT CASE WHEN {words}<>about_.words AND {words}<>mine_.own THEN replace({other},who_.was,{shown}) "
             f"WHEN form_.act='fill' THEN {fill} ELSE {named} END"
             f" FROM (SELECT {was} AS was, {more} AS more) who_ CROSS JOIN LATERAL (SELECT {own} AS own) mine_)")
-    return (_seat_vote_sql(thread, words, said)
-            + f" AND {words} IS NOT NULL),{words})")
+    chair = (f"(SELECT public.chair_end_words(vote_.assignment_id) FROM public.core_chairappointmentvote vote_"
+             " JOIN public.core_contextualroleassignment a_ ON a_.id=vote_.assignment_id"
+             " JOIN public.core_organismmembership m_ ON m_.id=a_.membership_id"
+             " JOIN public.core_discpostversion v_ ON v_.version_uuid=vote_.version_uuid"
+             " JOIN public.core_discbody k_ ON k_.version_uuid=vote_.version_uuid"
+             f" WHERE vote_.thread_uuid={thread} AND {words} IS NOT NULL"
+             # A text's fingerprint is made with its own key, as migration 0341 reads it. Without the key no text matches.
+             f" AND v_.body_fingerprint=CASE WHEN k_.fingerprint_key IS NULL THEN public.discp_body_fingerprint({words})"
+             f" ELSE public.discp_body_fingerprint(k_.fingerprint_key,{words}) END"
+             " AND EXISTS(SELECT FROM public.core_identityresolutionsevered cut_ WHERE cut_.identity_id=m_.identity_id))")
+    return ("coalesce(" + chair + "," + _seat_vote_sql(thread, words, said)
+            + f" AND {words} IS NOT NULL),{words}))")
 
 
 def shown(person, *, board=None):

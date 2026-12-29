@@ -22,8 +22,8 @@
 {% for line in closes %}<p>{{ line }}</p>{% endfor %}
 <p>You have seven days to think again.</p>
 <p>You can take your request back while it is open, even after those seven days.</p>
-{% if has_address %}<p>INTEVIA emails you when it has decided, and once more when your data has been removed.</p>
-{% else %}<p>You have no confirmed email address, so INTEVIA can send you no email about this.</p>
+{% if not no_email %}<p>INTEVIA emails you when it has decided, and once more when your data has been removed.</p>
+{% else %}<p>{{ no_email }}</p>
 <p>Come back to this request to read the answer.</p>
 {% endif %}<p>INTEVIA must answer within one month: if you send it today, by {{ last_day|date:"j F Y" }}.</p>
 {% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}

@@ -1,6 +1,40 @@
 {% extends "core/base.html" %}
-{% block title %}Organisation | INTEVIA{% endblock %}
+{% block preview %}{% if welcome %}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="INTEVIA">
+<meta property="og:title" content="{% if welcome_name %}Apply to join {{ welcome_name }}{% else %}Apply to join an organisation on INTEVIA{% endif %}">
+<meta property="og:description" content="{% if welcome_name and welcome_why %}{{ welcome_why }}{% elif welcome_name %}{{ welcome_name }} uses INTEVIA to decide together and to remember why.{% else %}INTEVIA helps organisations decide together and remember why.{% endif %}">
+{% endif %}{% endblock %}
+{% block title %}{% if welcome_name %}Apply to join {{ welcome_name }}{% elif welcome %}Welcome{% else %}Organisation{% endif %} | INTEVIA{% endblock %}
 {% block content %}
+{% if welcome %}
+<h1 class="record-heading page-title">Welcome</h1>
+{% if welcome_name %}
+<p>You can apply to join <strong>{{ welcome_name }}</strong>.</p>
+{% if welcome_why %}
+<h2 class="record-heading">Why it exists</h2>
+<p>{{ welcome_why }}</p>
+{% endif %}
+<p>{{ welcome_name }} uses INTEVIA to decide together and to remember why.</p>
+{% else %}
+<p>You can apply to join this organisation.</p>
+<p>This organisation uses INTEVIA to decide together and to remember why.</p>
+{% endif %}
+{% if not create_url %}<p>You cannot open an account here yet.</p>{% endif %}
+<div class="card">
+  <div class="button-row">
+    {% if create_url %}{% include "core/components/button.html" with href=create_url label="Create account" only %}{% endif %}
+    {% include "core/components/button.html" with href=application_login_url label="Sign in" variant=create_url|yesno:"secondary,primary,primary" only %}
+  </div>
+</div>
+<h2 class="record-heading">What happens next</h2>
+{% if create_url %}
+<p>If you create an account, confirm your email address and set up two-factor authentication.</p>
+<p>If you already have an account, sign in.</p>
+{% endif %}
+<p>You’ll come back here to continue your application.</p>
+<p>You can read the question before you decide whether to apply.</p>
+{% else %}
 <h1 class="record-heading page-title">Organisation</h1>
 {% if entry_denied %}
   {% include "core/components/application_access.html" only %}
@@ -13,5 +47,6 @@
     <p>Sign in to see the organisations and events available to you.</p>
     {% include "core/components/button.html" with href=application_login_url label="Sign in" only %}
   </section>
+{% endif %}
 {% endif %}
 {% endblock %}

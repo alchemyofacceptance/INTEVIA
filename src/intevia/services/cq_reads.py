@@ -6,7 +6,7 @@ import unicodedata
 from django.db import connections, transaction
 
 from src.intevia.services import discussion as disc
-from src.intevia.services.decision_words import BOARD_MINIMUM, board_result_lines, empty_vote, vote_reason
+from src.intevia.services.decision_words import BOARD_MINIMUM, board_result_lines, empty_election, empty_vote, vote_reason
 from src.intevia.services.law_records import _records
 from src.intevia.services.person_names import UNNAMED_MEMBER, seat_vote_words_sql, vote_name_sql
 
@@ -121,6 +121,7 @@ _RESULT = """SELECT a.act_uuid AS post_uuid,a.effective_at,a.recorded_at,a.threa
         'attachment_fingerprint',a.facts->'referral'->'attachment_fingerprint') END AS referral,
  a.facts->>'disposition' AS disposition, a.facts->>'reason' AS effect_reason,
  a.facts->'retry_requested' AS retry_requested,a.facts->'version' AS wording_version,
+ (SELECT d.outcome FROM public.core_chairappointmentdecision d WHERE d.result_uuid=a.act_uuid AND d.thread_uuid=a.thread_uuid) AS chair_ending,
  CASE WHEN a.facts->'count' ? 'board_total' THEN (
      SELECT jsonb_build_object('threshold',r->'threshold','threshold_base',r->'threshold_base',
                                'numerator',r->'numerator','denominator',r->'denominator')
@@ -133,6 +134,8 @@ _RESULT = """SELECT a.act_uuid AS post_uuid,a.effective_at,a.recorded_at,a.threa
 
 def _present(row):
     board = row.pop("board_decision", False)
+    if row.get("chair_ending") is None:
+        row.pop("chair_ending", None)
     if row.get("referral_destination") is None:
         row.pop("referral_destination", None)
         row.pop("referral", None)
@@ -176,8 +179,10 @@ def _present(row):
             )
         row["reporting_link_label"] = "Election ballot privacy" if row["event_kind"] == "ELECTION" else "View reporting decision"
         return row
+    reason = empty_election(count) if row["event_kind"] == "ELECTION" else ""
+    label = f"Nobody is elected. {reason}" if reason else result_label(count["kind"], count)
     row["markdown"] = (
-        f"{result_label(count['kind'], count)} {count['participated']} of "
+        f"{label} {count['participated']} of "
         f"{count['eligible']} eligible took part. {count['required']} required."
     )
     if board_rule and row["event_kind"] == "DECISION" and "qualified" in count:
@@ -242,6 +247,7 @@ def _result(board, thread, post):
 # version the ballot fixed: never the Topic's title, another version or a reply. no_attached_act
 # is the record's own test, as office_record._decision_result reads it.
 _RESULT_DETAIL = """SELECT a.recorded_at,v.version_number AS wording_version_number,__WORDING__ AS wording,
+ coalesce(wording_act.payload->>'body_grammar','plain') AS wording_grammar,
  a.facts->'independent_payment' AS payment_receipt,
  ballot.facts->'independent_payment' AS voted_payment,
  EXISTS (SELECT FROM public.c500_independent_words i
@@ -262,6 +268,7 @@ _RESULT_DETAIL = """SELECT a.recorded_at,v.version_number AS wording_version_num
  LEFT JOIN public.core_discpostversion v ON v.post_uuid=opening.post_uuid
       AND v.version_uuid=(ballot.facts->>'version')::uuid
  LEFT JOIN public.core_discbody body ON body.version_uuid=v.version_uuid
+ LEFT JOIN public.core_discpostact wording_act ON wording_act.act_uuid=v.act_uuid
  LEFT JOIN public.core_cqact init ON init.organism_id=a.organism_id AND init.board_uuid=a.board_uuid
       AND init.thread_uuid=a.thread_uuid AND init.operation='INITIATE'
  LEFT JOIN LATERAL (
@@ -451,6 +458,7 @@ def _result_detail(board, circle_uuid, thread, record):
         record["publication_notice"] = "The Policy was not published."
     record["recorded_at"] = row["recorded_at"]
     record["wording"] = row["wording"] if decided else None
+    record["wording_grammar"] = row.get("wording_grammar", "plain")
     record["wording_version_number"] = row["wording_version_number"] if decided else None
     if decided and (row.get("is_payment_child") or row.get("payment_receipt") is not None
                     or row.get("voted_payment") is not None):
@@ -458,9 +466,10 @@ def _result_detail(board, circle_uuid, thread, record):
             board["board_uuid"], thread, row["payment_receipt"], row["voted_payment"]
         )
         record["wording_version_number"] = None
+        record["wording_grammar"] = "plain"
     record["carried_no_attached_act"] = bool(
         decided and row["no_attached_act"] and record["count"]["kind"] == "QUALIFIED"
-        and not record.get("restarted")
+        and not record.get("restarted") and not record.get("chair_ending")
     )
     circle = None
     if circle_uuid is not None:

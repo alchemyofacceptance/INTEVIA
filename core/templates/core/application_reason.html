@@ -3,6 +3,7 @@
 {% block title %}{{ heading }} | INTEVIA{% endblock %}
 {% block content %}
 {% include "core/components/application_path.html" %}
+{% if wait_lines %}{% include "core/components/notice.html" with kind="refusal" lines=wait_lines only %}{% endif %}
 {% if error %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=error next_url="#r" next_label="Check your reason" only %}{% endif %}
 <form method="post" class="card field-stack" novalidate>
   {% csrf_token %}<input type="hidden" name="intent" value="{{ intent }}">

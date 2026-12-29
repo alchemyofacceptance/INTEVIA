@@ -109,6 +109,11 @@ def office_page(request, org, office):
         import logging
         logging.getLogger(__name__).error("Office holder sentence unavailable. %s", type(exc).__name__)
     from core import vote_words
+    from core import chair_appointment, chair_end_vote
+    ask_to_end = chair_end_vote.offers(request.user, org, facts["current_definition"]) if (
+        facts.get("code") == "CHAIR" and facts.get("current_definition")) else []
+    step_down = chair_appointment.offers(request.user, org, facts["current_definition"]) if (
+        facts.get("code") == "CHAIR" and facts.get("current_definition")) else []
     topics = page.get("topics") or []
     vote_words.retitle(topics, thread="thread_link")
     titles = {topic["thread_link"]: topic["title"] for topic in topics}
@@ -118,7 +123,7 @@ def office_page(request, org, office):
             entry["label"] = "Topic started: " + titles[entry["source_link"]]
     return render(request, "core/office_page.html", {
         "library_org": org, "office_org": org, "office_board": office_board, "start_topic_url": start_topic_url,
-        "vacancy": vacancy, "appointed_before": appointed_before,
+        "vacancy": vacancy, "appointed_before": appointed_before, "step_down": step_down, "ask_to_end": ask_to_end,
         "organisation_url": organisation_url, "board_url": board_url,
         "record": page,
     })

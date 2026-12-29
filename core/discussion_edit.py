@@ -37,7 +37,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_safe
 
-from core import discussion_forms as forms
+from core import discussion_forms as forms, discussion_editor
 from core.cache import personal_response
 from core.ui_views import is_prefetch
 from src.intevia.services import cq, discussion, discussion_posts, member_navigation
@@ -103,6 +103,8 @@ def _gate(context, post, state, *, saving=False):
         from core import vote_words
         if vote_words.fixed_by_record(post["thread_uuid"], post["markdown"]):
             # Direction 375: the vote is decided by its record, whatever its words are edited to say.
+            return "VOTE_WORDS"
+        if post.get("chair_appointment_vote"):
             return "VOTE_WORDS"
         if discussion_posts.seat_vote_words(post["thread_uuid"], post["post_uuid"]):
             # Direction 140: a seat vote's words are INTEVIA's. The edit service refuses them too.
@@ -210,8 +212,17 @@ def edit_form(request, org, circle, thread, post):
         except discussion.DiscussionRefused:
             return forms.refusal(request, "form", context)
     request._draft_revision = str(target["version_uuid"])
+    grammar = target.get("grammar", discussion_editor.PLAIN)
+    suggestion = _kind(context, target) == "wording"
+    changing_format = grammar == discussion_editor.PLAIN and not suggestion and request.GET.get("format") == "markdown"
+    if changing_format:
+        grammar = discussion_editor.MARKDOWN
+    choices = request.GET.copy()
+    choices["format"] = "markdown"
+    format_url = request.path + "?" + choices.urlencode() if grammar == discussion_editor.PLAIN and not suggestion else None
     context["edit"] = _words(context, target) | {
         "markdown": target["markdown"],
+        "grammar": grammar, "plain_box": suggestion, "format_url": format_url, "changing_format": changing_format,
         "save_url": reverse("discussion_edit", args=(org, circle, thread, post)),
         "cancel_url": _after_edit(org, circle, thread, post, query),
         # The form carries the version it was opened on: a stale form is refused by the service.
@@ -249,7 +260,8 @@ def _save(request, org, circle, thread, post, data, context):
     token = forms._envelope(request, forms._one(data, "command"), _operation(post), org, circle, thread)
     if not token.get("version"):
         raise discussion.DiscussionRefused(code="form")
-    markdown = forms._one(data, "markdown")
+    markdown = discussion_editor.source(data, getattr(request, "FILES", {}))
+    grammar = discussion_editor.grammar(data, target.get("grammar", discussion_editor.PLAIN))
     denied = _gate(context, target, state, saving=True)
     if denied == "edit_window" and _recorded(request, org, circle, post, UUID(token["request"])):
         # Gemini D2 (correction PC1-06): this form already recorded its version inside the 15 minutes, so a
@@ -261,11 +273,13 @@ def _save(request, org, circle, thread, post, data, context):
     if not markdown.strip():
         raise discussion.DiscussionRefused(code="DISC_POST_INPUT")
     if _kind(context, target) == "wording":
+        if grammar != target.get("grammar", discussion_editor.PLAIN):
+            raise discussion.DiscussionRefused(code="DISC_SUGGESTION_FORMAT")
         _refuse_withdrawn_wording(request, org, circle, thread, post, UUID(token["request"]))
     discussion_posts.edit_post(
         credential=request.user, organism_uuid=org, circle_uuid=circle,
         category_uuid=context["category"]["category_uuid"], thread_uuid=thread, post_uuid=post,
-        predecessor=UUID(token["version"]), request_uuid=UUID(token["request"]), markdown=markdown)
+        predecessor=UUID(token["version"]), request_uuid=UUID(token["request"]), markdown=markdown, grammar=grammar)
     return token.get("confirmation")
 
 
@@ -279,7 +293,7 @@ def save(request, org, circle, thread, post):
                                    for key in ("Purpose", "Sec-Purpose")):
         return forms.refusal(request, "preview")
     context = {}
-    entered = {"markdown": request.POST.get("markdown", "")}
+    entered = discussion_editor.recovery(request.POST, request.FILES)
     try:
         try:
             with atomic():

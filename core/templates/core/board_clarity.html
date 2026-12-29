@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load discussion_text %}
 {% block title %}Clarity | INTEVIA{% endblock %}
 {% block content %}
 <p class="link-row"><a href="{{ topic_url }}">‹ Back to the Topic</a></p>
@@ -6,7 +7,7 @@
 {% if record.problem %}<div class="notice refusal" role="alert"><p>{{ record.problem }}</p></div>{% endif %}
 <p class="meta">Board discussion{% if record.office == "CHAIR" %} · You are the Chair{% elif record.office %} · You are acting for the Chair{% elif record.named %} · You are a trustee{% endif %}</p>
 <h2 class="record-heading">{% if organisation %}{% firstof organisation.full_name organisation.short_label %} · {% endif %}{{ topic_title }}</h2>
-{% if wording %}<div class="motion-wording">{{ wording|linebreaks }}</div>{% endif %}
+{% if wording %}<div class="motion-wording">{% post_text wording wording_grammar %}</div>{% endif %}
 <section class="record-section" aria-labelledby="clarity-period">
   <h2 class="record-heading" id="clarity-period">{{ record.title }}</h2>
   <div class="{% if record.settled %}notice success{% else %}card{% endif %}">
@@ -28,7 +29,7 @@
     <h3 class="record-heading">Open questions · {{ record.groups.questions|length }}</h3>
     {% for person in record.groups.questions %}
       <p><strong>{% include "core/components/clarity_name.html" %}</strong></p>
-      {% if person.url %}<div class="motion-wording">{{ person.text|linebreaks }}</div>
+      {% if person.url %}<div class="motion-wording">{% post_text person.text person.grammar %}</div>
         <p class="link-row"><a href="{{ person.url }}">Read the question in the Topic</a></p>
       {% else %}<p>The question text is unavailable.</p>{% endif %}
     {% empty %}<p>None</p>{% endfor %}

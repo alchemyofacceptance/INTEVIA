@@ -7745,6 +7745,23 @@ class BoardVoteSubject(models.Model):
                                               name="board_vote_subject_act")]
 
 
+class ApplyWelcome(models.Model):
+    """Ordinary invitation copy, independent of the constitutional record."""
+
+    living_organism = models.OneToOneField(LivingOrganism, on_delete=models.PROTECT, related_name="+",
+                                           primary_key=True)
+    visible = models.BooleanField()
+    why = models.CharField(max_length=255, blank=True)
+    revision = models.UUIDField(default=uuid.uuid4, editable=False)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=~Q(why__regex=r"[\r\n\u0085\u2028\u2029]"),
+                                   name="apply_welcome_one_line"),
+        ]
+
+
 class ApplyLinkReplacement(models.Model):
     # One row each time an organisation replaces its Apply link: who and when. Plain application
     # data (capture TU5), added to and never edited. The highest serial is the current link; an

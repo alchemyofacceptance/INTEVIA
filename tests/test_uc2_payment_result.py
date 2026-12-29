@@ -349,7 +349,8 @@ class StartTopicPageTests(SimpleTestCase):
         self.assertEqual([form["attrs"].get("method") for form in page.select("form", within=main)], ["post"],
                          "The page must hold the one form that starts a Topic, and no other.")
         self.assertEqual(page.select("select", within=main, name="office"), [], "No office can be chosen on this page.")
-        self.assertEqual([node["attrs"]["name"] for node in page.select("select", within=main)], ["category", "type"],
+        self.assertEqual(# The editor's link dialog holds choosers with no name (485). A field with no name is never sent.
+                         [node["attrs"]["name"] for node in page.select("select", within=main) if "name" in node["attrs"]], ["category", "type"],
                          "The plain form asks for the category and the type.")
         html, page = self.page(office=self.OFFICE)
         main, = page.select("main")

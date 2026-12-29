@@ -28,7 +28,7 @@
 {% if shown.offices %}<dl class="record-facts">{% for row in shown.offices %}<dt>{{ row.office }}</dt><dd>{{ row.holder }}</dd>{% endfor %}</dl>
 {% else %}<p>No office is held.</p>{% endif %}</section>
 {% elif page == "voting" %}
-<section class="card"><h2>The settings in force</h2>
+<section class="card">{% if shown.preview %}<h2>Voting is not switched on yet</h2><p>This preview includes the rules checked so far. They can still change.</p>{% else %}<h2>The settings in force</h2>{% endif %}
 <dl class="record-facts">{% for label, value in shown.facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></section>
 {% elif page == "laws" %}
 <section class="record-section"><h2 class="record-heading">In force now</h2>

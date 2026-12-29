@@ -1,6 +1,9 @@
-{% load f0_ui %}
+{% load f0_ui static discussion_editor %}
 {% if office %}<p>About this office · {{ office.label }}</p>{% endif %}
-<form class="discussion-form field-stack"{% if correctable %} id="discussion-form" tabindex="-1" aria-describedby="discussion-error"{% endif %} method="post" action="{% url 'discussion_start' board_org board_circle %}">
+{% if correctable %}<h2 class="record-heading">Start a Topic</h2>{% endif %}
+<p>Write your Topic in the box below. Suggestions use plain text.</p>
+<p>When switching type, check the formatting marks in your text before submitting.</p>
+<form class="card discussion-form field-stack" data-discussion-start{% if correctable %} id="discussion-form" tabindex="-1" aria-describedby="discussion-error"{% endif %} method="post" action="{% url 'discussion_start' board_org board_circle %}">
   {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
   <div class="field"><label><span>Category</span><select name="category" required>
     {% for row in categories %}<option value="{{ row.category_uuid }}"{% if row.category_uuid == category.category_uuid %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
@@ -15,10 +18,13 @@
     </select></label></div>
   {% endif %}
   <div class="field"><label><span>Title</span><input name="title" maxlength="90" value="{{ entered.title }}" required></label></div>
-  <div class="field"><label><span>Text</span><textarea name="markdown" rows="5" required>{{ entered.markdown }}</textarea></label></div>
+  {% if entered.type == "SUGGESTION" %}{% with grammar="plain" %}{% include "core/components/discussion_author_field.html" with rows=5 field_label="Text" %}{% endwith %}
+  {% else %}{% with grammar=entered.grammar|default:"simple Markdown 1" %}{% include "core/components/discussion_author_field.html" with rows=5 field_label="Text" %}{% endwith %}{% endif %}
   <div class="discussion-actions">
     {% include 'core/components/button.html' with type='submit' variant='primary' label='Start Topic' only %}
     {% if office %}{% url 'office_page' board_org office.office_definition_uuid as cancel_url %}{% else %}{% url 'board_discussion' board_org board_circle as cancel_url %}{% endif %}
     {% if office or not correctable %}{% include 'core/components/button.html' with href=cancel_url variant='secondary' label='Cancel' only %}{% endif %}
   </div>
 </form>
+
+<script type="module" src="{% static 'core/discussion_format.js' %}"></script>

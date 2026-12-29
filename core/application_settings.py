@@ -1,16 +1,17 @@
 """Edit the two governed application choices, and issue or replace a currently authorised Apply link."""
 
 from urllib.parse import urlencode
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from core import application_actions as actions
 from core import application_entry as entry
 from core import application_office as office
 from core.cache import personal_response
 from core.founding import press
+from core.models import ApplyWelcome, LivingOrganism
 from core.organism_contract import OrganismAction
 from django.core import signing
-from django.db import DatabaseError, InterfaceError
+from django.db import DatabaseError, InterfaceError, transaction
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import get_script_prefix, reverse
@@ -196,6 +197,38 @@ def settings(request, org):
                                press.BUSY_ELSEWHERE, _REVIEW, request.path, status=409)
 
 
+def _welcome(org, listed):
+    saved = ApplyWelcome.objects.filter(living_organism__organism_id=org).first()
+    if saved is None:
+        return listed, "", None
+    return saved.visible, saved.why, saved.revision
+
+
+@transaction.atomic
+def _save_welcome(request, org, source, person):
+    # The outer settings hold serialises this with changes of the directory choice.
+    lo = LivingOrganism.objects.select_for_update().get(organism_id=org)
+    basis, _, rule, _ = _snapshot(source, person, org)
+    if rule:
+        return "refusal", rule, _REVIEW
+    _, _, revision = _welcome(org, basis[2])
+    data = request.POST
+    fields = ["welcome_off", "why"]
+    if "visible" in data:
+        fields.append("visible")
+    if (data.getlist("welcome_off") != ["0"] or data.getlist("visible") not in ([], ["1"])
+            or not actions.confirmed(request, "welcome", org, *basis, revision, fields=fields)):
+        return "refusal", _OUT_OF_DATE + " " + _OUT_OF_DATE_KEPT, _REVIEW
+    text = data["why"]
+    if len(text) > 255 or len(text.splitlines()) > 1 or any(
+            ord(c) < 32 or c in "\x7f\x85\u2028\u2029" for c in text):
+        return "refusal", "Write why your organisation exists on one line of up to 255 characters.", None
+    ApplyWelcome.objects.update_or_create(living_organism=lo, defaults={
+        "visible": "visible" in data, "why": text.strip(), "revision": uuid4(),
+    })
+    return "success", "Apply page saved.", None
+
+
 def _settings(request, org):
     person = request.intevia_identity
     source = office.reader()
@@ -207,6 +240,9 @@ def _settings(request, org):
             if rule:
                 actions.log.warning("Application settings refused. Read-only route. %s", rule)
                 banner = ("refusal", rule, _REVIEW)
+            elif "welcome_off" in request.POST:
+                attempted = True
+                banner = _save_welcome(request, org, source, person)
             else:
                 attempted = True
                 banner, expected = _save(request, org, basis)
@@ -217,6 +253,7 @@ def _settings(request, org):
                     else:
                         actions.log.warning("Application settings effect no longer current.")
                         banner = ("warning", _UNKNOWN, _REVIEW)
+        visible, why, revision = _welcome(org, basis[2])
     except service.S015ApplicationRefused:
         return office.denied(request)
     except (DatabaseError, InterfaceError, RuntimeError, ValueError) as exc:
@@ -231,6 +268,8 @@ def _settings(request, org):
         actions.log.warning("Application settings withheld. Voting status unavailable.")
     context = {
         "heading": "Applications to join", "ancestors": _parents(org, name),
+        "visible": visible, "why": why,
+        "welcome_intent": actions.intent(request, "welcome", org, *basis, revision) if not rule else None,
         "org": org, "opened": opened, "listed": listed, "rule": rule, "banner": banner,
         "wait_to_share": _WAIT_TO_SHARE, "availability": _availability(state, opened, listed), "review": request.path,
         "cancel": reverse("organisation_settings", args=[org]),

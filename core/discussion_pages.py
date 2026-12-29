@@ -3,7 +3,7 @@ from datetime import timezone
 from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.crypto import salted_hmac
@@ -276,6 +276,33 @@ def group_forum(categories, query):
                                     anchor=anchor, label=group["label"])
 
 
+def _vote_display_constraints(context, found, thread):
+    """Use the edit service's read-only checks before making claims about fixed words."""
+    vote = context.get("vote")
+    if not vote:
+        return
+    vote["settings_preparation"] = bool(found and found.get("kind") == "SETTINGS")
+    # Unread is fixed: no sentence may promise an edit that was not checked (direction 488).
+    vote["fixed_wording"] = True
+    # Only these two states show a sentence that promises an edit. Every other Topic page reads nothing more.
+    if not (vote.get("editable_wording") or vote.get("confirmation")):
+        return
+    opening = next((post for post in context.get("posts", []) if post.get("post_number") == 1), None)
+    if not opening or opening.get("markdown") is None or not opening.get("post_uuid"):
+        return
+    from core import vote_words
+    try:
+        vote["fixed_wording"] = bool(
+            (found and (found.get("kind") == "ELECTION" or vote_words._data(found, opening["markdown"])))
+            or context.get("pair") or context.get("independent") or context.get("division")
+            or discussion_posts.seat_vote_words(thread, opening["post_uuid"])
+            or opening.get("chair_appointment_vote")
+            or discussion_posts.review_vote_words(thread, opening["post_uuid"])
+            or discussion_posts.law_vote_words(thread, opening["post_uuid"]))
+    except DatabaseError:
+        vote["fixed_wording"] = True
+
+
 def _page(request, org, circle, thread=None):
     try:
         template, context = _read_page(request.user, org, circle, thread)
@@ -325,7 +352,9 @@ def _page(request, org, circle, thread=None):
         from core import discussion_edit
         discussion_edit.offer(request, context, org, circle, thread)
         from core import vote_words
-        vote_words.put_on_topic(context, vote_words.attached(thread), request.user, org)
+        found = vote_words.attached(thread)
+        _vote_display_constraints(context, found, thread)
+        vote_words.put_on_topic(context, found, request.user, org)
     else:
         group_forum(context["categories"], request.GET)
         context["forum_reader"] = salted_hmac("forum-display-preferences", str(request.user.pk)).hexdigest()
@@ -450,6 +479,8 @@ def discussion_result(request, org, circle, thread, result):
         context.update(is_election=True, election_result=election_pages.result_page(request, org, circle, thread, result))
     from core import board_seats
     context["seat_late"] = board_seats.overtaken_result(org, thread)
+    from core import chair_end_vote
+    context["chair_ending"] = chair_end_vote.result_note(record.get("chair_ending"))
     context["settlement"] = settlement_card(request, org, circle, thread, result, record.get("settled_policy"))
     try:
         nav = member_navigation.member_navigation(**scope, include_offices=False)

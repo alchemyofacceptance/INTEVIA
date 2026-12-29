@@ -208,7 +208,8 @@ class ScopeAndShellTests(TransactionTestCase):
             self.assertContains(known, "Your reply could not be recorded.", status_code=400,
                                 msg_prefix="The heading must say what happened.")
             self.assertFalse(page.select("submitted-example"), "The submitted text must not become an HTML element.")
-            self.assertIn(entered, [p["text"] for p in page.select("textarea")], "The reader must be able to recover their literal text.")
+            # A browser drops the one line break that Django writes after the opening tag.
+            self.assertIn(entered, [p["text"].removeprefix("\n") for p in page.select("textarea")], "The reader must be able to recover their literal text.")
             with mock.patch.object(discussion_forms.discussion_posts, "reply", side_effect=DatabaseError):
                 unknown = client.post(action, data)
             for part in ("Your change could not be confirmed.", "The cause is unknown.", "A contribution may already be recorded.",
@@ -330,7 +331,10 @@ class OfficeTypeFormTests(SimpleTestCase):
                             title, = page.select("input", name="title")
                             body, = page.select("textarea", name="markdown")
                             self.assertEqual((retry_action, retry["command"], retry["office"], retry["type"],
-                                              title["attrs"]["value"], body["text"]),
+                                              title["attrs"]["value"],
+                                              # HTML drops the one new line that follows <textarea>. Django's field
+                                              # writes it so that words which begin with a new line keep it (485).
+                                              body["text"].removeprefix("\n")),
                                              (action, fields["command"], str(office_id), "TOPIC", draft["title"], draft["markdown"]),
                                              "Correction must keep the office, command, title and text and fix the type.")
                 accepted = client.post(retry_action, retry | draft)
@@ -1249,7 +1253,9 @@ class TopicClarityFocusTests(SimpleTestCase):
                 self.assertEqual(cancel["attrs"]["href"], self.topic_url + "#vote")
                 restored = self.open_topic(cancel["attrs"]["href"], **facts)
                 reply, = restored.select("form", action=self.reply_url)
-                self.assertEqual([b["text"] for b in restored.select("button", within=reply)], ["Post reply"])
+                # The toolbar's own buttons send nothing (485): each says type="button". Only "Post reply" sends the form.
+                self.assertEqual([b["text"] for b in restored.select("button", within=reply)
+                                  if b["attrs"].get("type") != "button"], ["Post reply"])
                 self.assertFalse(restored.select("form", action=action))
 
     def test_unavailable_state_keeps_the_ordinary_reply_permission(self):

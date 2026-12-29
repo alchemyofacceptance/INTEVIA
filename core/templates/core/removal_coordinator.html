@@ -48,9 +48,9 @@ core/removal.py and core/removal_press.py.{% endcomment %}
     <div class="field"><label for="removal-reply">Reply to the person</label>
       <textarea id="removal-reply" name="words" rows="3" maxlength="4000">{{ words }}</textarea>
       <p class="help">Tell them here what stays, and why.</p>
-      {% if has_address %}<p class="help">They read it under You, and INTEVIA emails them that a reply is waiting.</p>
+      {% if not no_email_them %}<p class="help">They read it under You, and INTEVIA emails them that a reply is waiting.</p>
       {% else %}<p class="help">They read it under You.</p>
-      <p class="help">They have no confirmed email address, so no email tells them.</p>{% endif %}</div>
+      <p class="help">{{ no_email_them }}</p>{% endif %}</div>
     <div class="button-row"><button class="button secondary">Send my reply</button></div>
   </form>
   {% endif %}

@@ -5,6 +5,7 @@
 {% url "login" as back %}
 {% include "core/accounts/path.html" with parent="Sign in" current="Open your INTEVIA account" %}
 <h1 class="record-heading page-title">Open your INTEVIA account</h1>
+{% if wait_lines %}{% include "core/components/notice.html" with kind="refusal" lines=wait_lines only %}{% endif %}
 {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
 <form method="post" class="panel content-insets field-stack" novalidate>
   {% csrf_token %}

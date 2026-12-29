@@ -90,5 +90,5 @@ def submit(request, context, scope, actor, data):
                           salt=forms.FORM_SALT)
     return render(request, "core/publication_vote_review.html", dict(
         context, library_org=org, command=token, title=entry["title"], recorded=entry.get("recorded"), reference=reference, number=number,
-        motion=panel["motion"], parts=policy_display_parts(request.user, org, version["wording"], title=entry["title"]),
+        motion=panel["motion"], motion_grammar=panel.get("motion_grammar", "plain"), parts=policy_display_parts(request.user, org, version["wording"], title=entry["title"]),
         back=reverse("discussion_topic", args=(org, circle, thread)) + "#vote"))

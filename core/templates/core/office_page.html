@@ -27,6 +27,8 @@
       <p class="meta">{% if term.state == "ongoing" and appointed_before %}Recorded in INTEVIA on{% else %}From{% endif %} <time datetime="{{ term.starts_at|date:'c' }}">{{ term.starts_at|date:"j F Y" }}</time>{% if term.ends_at %} · {% if term.state == "ongoing" %}Scheduled to finish{% else %}Ended{% endif %} <time datetime="{{ term.ends_at|date:'c' }}">{{ term.ends_at|date:"j F Y" }}</time>{% endif %}</p>
     {% endif %}
   {% endfor %}
+  {% for url in step_down %}<p class="link-row"><a class="button secondary" href="{{ url }}">Step down as Chair</a></p>{% endfor %}
+  {% for item in ask_to_end %}<p class="link-row"><a class="button secondary" href="{{ item.url }}">Ask the Board to end the appointment of {{ item.name }} as Chair</a></p>{% endfor %}
 </section>
 {% endif %}
 

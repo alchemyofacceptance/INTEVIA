@@ -232,7 +232,7 @@ export async function mountTextEditor(root) {
     try {
         const config = JSON.parse(root.querySelector('script[type="application/json"]').textContent);
         loadMessage = config.loadMessage || fallbackMessage;
-        if (config.correction) { detach(); return; }
+        if (config.correction || config.grammar === null) { detach(); return; }
         const [api, {EditorState, TextSelection}, {EditorView}, {editorDialogs}] = await Promise.all([
             import("./text_editor.js"), import(vendor + "prosemirror-state.js"), import(vendor + "prosemirror-view.js"), import("./text_editor_dialogs.js"),
         ]);

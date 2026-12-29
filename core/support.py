@@ -26,7 +26,8 @@ ASKED = (Kind.PROBLEM, Kind.QUESTION, Kind.SUGGESTION)
 #: Where a person can come from. A page passes the key, never its own words, so nothing a link says is shown.
 PLACES = {"voting": "Turn on voting", "you": "", "reading": "your Reading List", "notes": "your Study Notes",
           "education": "Education", "courses": "your Courses", "settings": "your organisation's settings",
-          "vote": "a vote whose result could not be recorded", "constitution": "adding your constitution",
+          "vote": "a vote whose result could not be recorded", "vote_confirm": "a vote whose result could not be confirmed",
+          "constitution": "adding your constitution",
           "announcement": "an announcement from INTEVIA"}
 #: What the person reads for each state. "Not taken" is Support's own word for its list.
 STANDS = {Status.NOT_TAKEN: "Waiting for INTEVIA Support", Status.TAKEN: "Being looked at", Status.CLOSED: "Closed",
@@ -94,7 +95,8 @@ def ask(identity, *, key, kind, about, words, organisation=None, came_from="", a
                 request_uuid=key, number=number_for(key), kind=kind, about=about, sender=identity,
                 living_organism=organisation, came_from=came_from if came_from in PLACES else "", tier=Tier.ONE, place=Place.INTEVIA,
                 fault=fault_for(came_from, organisation, about_record),
-                about_record=str(about_record)[:64] if came_from == "announcement" else "",
+                about_record=(str(about_record)[:64] if came_from == "announcement" else
+                              vote_reference(about_record) if came_from in ("vote", "vote_confirm") else ""),
                 created_at=at, modified_at=at)
             models.SupportMessage.objects.create(message_uuid=key, request=made, author=identity, words=words,
                                                  created_at=at)
@@ -180,10 +182,18 @@ def nobody_yet(kind=""):
 
 def _emailed(identity):
     """Whether an email comes with a reply, in sentences: none is promised to somebody with no confirmed address."""
-    if has_address(identity):
+    why = no_email(identity)
+    if not why:
         return ["INTEVIA also sends you an email when there is one."]
-    return ["You have no confirmed email address, so INTEVIA can send you no email about this.",
-            "Come back to this request to read the answer."]
+    return [why, "Come back to this request to read the answer."]
+
+
+def _answer(identity):
+    """Where a request to remove data is answered: here, and by email only where one can be sent."""
+    why = no_email(identity)
+    if not why:
+        return ["You will see the answer here, and INTEVIA sends you an email when there is one."]
+    return ["You will see the answer here.", why]
 
 
 def stands(request):
@@ -191,11 +201,11 @@ def stands(request):
     from core import service_projects
     if request.kind == Kind.REMOVAL and request.status == Status.NOT_TAKEN and nobody_yet(Kind.REMOVAL):
         return [*NOBODY_PRIVACY, f"INTEVIA must answer by {_day(last_day(request))}.", "Nothing has been removed yet.",
-                "You will see the answer here, and INTEVIA sends you an email when there is one."]
+                *_answer(request.sender)]
     if request.kind == Kind.REMOVAL and request.status in (Status.NOT_TAKEN, Status.TAKEN):
         return ["This request is with the INTEVIA Privacy Coordinator.", "Nobody else at INTEVIA Support sees it.",
                 f"INTEVIA must answer by {_day(last_day(request))}.", "Nothing has been removed yet.",
-                "You will see the answer here, and INTEVIA sends you an email when there is one."]
+                *_answer(request.sender)]
     if request.status == Status.NOT_TAKEN:
         waiting = [NOBODY[0], "Your request is kept, and the team will see it as soon as somebody joins."] if nobody_yet() else []
         return ["Nobody at INTEVIA Support has taken this yet.", *waiting, "You will see the reply here.",
@@ -465,6 +475,29 @@ def _subject(request, words):
         from core import removal_decision
         return removal_decision.SUBJECT
     return f"{words} {request.number}"
+
+
+def vote_reference(text):
+    """A vote result's Support reference as INTEVIA made it, or "". It is a UUID and nothing else: a link's own words are
+    never shown on the form or kept with the request (direction 488; see PLACES)."""
+    from uuid import UUID
+    try:
+        return str(UUID(str(text)))
+    except ValueError:
+        return ""
+
+
+NO_ADDRESS = "You have no confirmed email address, so INTEVIA can send you no email about this."
+EMAIL_OFF = "Email is switched off, so INTEVIA can send you no email about this."
+
+
+def no_email(identity):
+    """Why no email reaches this person, in a sentence for them, or "" where one does. A page promises no email it
+    cannot send: with email switched off, an address changes nothing (direction 488)."""
+    from email_foundation import mail
+    if mail.off():
+        return EMAIL_OFF
+    return "" if has_address(identity) else NO_ADDRESS
 
 
 def has_address(identity):

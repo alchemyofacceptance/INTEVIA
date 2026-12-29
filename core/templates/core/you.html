@@ -44,7 +44,7 @@
       {% else %}
       <h4>{{ card.title }}</h4>
       <p>We can’t show this enrolment.</p>
-      {% if card.taking in support_told %}{% load support_ui %}{% support_has_nobody as nobody %}{% if nobody %}<p>This is kept for INTEVIA Support.</p><p>Nobody is on that team yet.</p>{% else %}<p>INTEVIA Support has been told, and will put it right.</p>{% endif %}{% else %}<p><a href="{% url 'support_ask' %}?from=courses">Ask INTEVIA Support</a> so we can put it right.</p>{% endif %}
+      <p><a href="{% url 'support_ask' %}?from=courses">Ask INTEVIA Support</a> so we can put it right.</p>
       {% endif %}
     </article>
     {% endfor %}
