@@ -1,0 +1,28 @@
+{# You, Organisation: this person's own membership of each organisation. The chips choose which one is shown. #}
+{% if chips is None %}
+<h1 class="record-heading page-title">Your organisations</h1>
+{% include "core/components/notice.html" with kind="refusal" message="INTEVIA could not read your organisations. Try again later." only %}
+{% elif not chips %}
+<h1 class="record-heading page-title">Your organisations</h1>
+<p>You are not a member of an organisation yet.</p>
+{% else %}
+{% include "core/components/organisation_chips.html" with chips=chips label="Your organisations" only %}
+{% if chips_unread %}<p class="meta" role="status">{{ chips_unread }}</p>{% endif %}
+<ul class="circle-list"><li><a href="{% url 'organisation_home' organisation.organism_uuid %}"><span><strong>Open {{ organisation.full_name }}</strong></span><span aria-hidden="true">›</span></a></li></ul>
+<h1 class="record-heading page-title">Your membership in {{ organisation.full_name }}</h1>
+{% include "core/components/member_now.html" %}
+{% endif %}
+{% include "core/components/application_entry.html" with application_entry_status=application_entry_status only %}
+{% if chips %}
+<section class="record-section" aria-labelledby="leave-heading">
+  <h2 class="record-heading" id="leave-heading">Leaving</h2>
+  <div class="notice refusal field-stack page-width">
+  {% if can_leave %}
+  <p>You can leave by yourself. The next page says what ends, and asks you to confirm.</p>
+  {% url 'organisation_leave' organisation.organism_uuid as leave_url %}
+  <div class="button-row">{% include 'core/components/button.html' with href=leave_url variant='danger' label='Leave this organisation' only %}</div>
+  {% else %}<p>INTEVIA cannot yet record that you leave while your membership is {{ standing|lower }}.</p>{% endif %}
+  </div>
+</section>
+{% endif %}
+{% if chips %}{% include "core/components/member_path.html" with heading="The path here" %}{% endif %}

@@ -61,3 +61,15 @@
   .education .button-row:has(>.button) { flex-direction:column; align-items:flex-start; }
   .text-editor-toolbar .text-editor-tool { inline-size:clamp(30px,9vw,40px); min-inline-size:0; }
 }
+/* The three answers to an offer to teach stand in one row, on a phone too. */
+.education .edu-answers.button-row:has(>.button) { flex-direction:row; align-items:center; gap:12px; }
+@media (max-width:40rem) {
+  .education .edu-answers.button-row:has(>.button) { gap:8px; }
+  .education .edu-answers .button { padding-inline:12px; }
+}
+/* Buttons in groups (core/components/button_groups.html), for any page. This sheet is on every page. */
+.button-groups { display:grid; gap:48px; margin-block-start:24px; }
+.button-group { display:grid; gap:16px; margin:0; }
+.button-group > .record-heading { margin:0; }
+.button-group.deletes { margin-block-start:32px; }
+@media (max-width:40rem) { .button-groups .button-group .button-row.button-row { gap:12px; } }

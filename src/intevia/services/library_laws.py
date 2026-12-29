@@ -512,4 +512,5 @@ def our_law_version_page(*, credential, organism_uuid, binding, version_number, 
             applies_from = applies_from_here(organism_uuid, selected["in_force_from"], database_alias)
         return {"law": selected, "status": status, "display": mark, "earlier": earlier,
                 "end_at": selected["effective_until"] if status != "In force now" else None,
-                "current_version": current_version, "applies_from": applies_from}
+                "current_version": current_version, "applies_from": applies_from,
+                "evaluated_at": current.get("evaluated_at")}

@@ -3,6 +3,7 @@
 from core import application_actions as actions
 from core import application_entry as entry
 from core import application_office as office
+from core import organisation_people
 from core.cache import personal_response
 from django.db import DatabaseError, InterfaceError
 from django.shortcuts import redirect, render
@@ -88,7 +89,7 @@ def detail(request, org, case):
         "heading": "Application to join", "ancestors": office.parents(org, name),
         "org": org, "case": case, "applicant": office.display(row.applicant),
         "submitted": actions.stamp(row.submitted_at), "question": application.question_text,
-        "answer": application.answer, "queue": office.queue_url(org),
+        "answer": application.answer, "earlier": organisation_people.before(request, org, case), "queue": office.queue_url(org),
         "due": actions.stamp(row.due_at) if row.status == "CLAIMED" else "",
         "overdue": row.overdue,
     })

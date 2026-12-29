@@ -944,20 +944,27 @@ def test_role(record, action, payload=None, *, until=float("inf")):
     with subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as tunnel:
         try:
             import socket
-            for _ in range(40):
-                need(tunnel.poll() is None, "Private test tunnel failed.")
+            started = time.monotonic()
+            deadline = min(started + 60, until)
+            while True:
+                waited = time.monotonic() - started
+                if tunnel.poll() is not None:
+                    raise SystemExit(f"Private test tunnel failed after {waited:.1f} seconds.")
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise SystemExit(f"Test tunnel did not open after {waited:.1f} seconds.")
                 try:
-                    with socket.create_connection(("127.0.0.1", 15432), timeout=allowance(until, 1)):
+                    with socket.create_connection(("127.0.0.1", 15432), timeout=min(left, 1)):
                         break
                 except OSError:
-                    time.sleep(allowance(until, .25))
-            else:
-                raise SystemExit("Test tunnel did not open.")
+                    left = deadline - time.monotonic()
+                    if left > 0:
+                        time.sleep(min(left, .25))
             if record.get("rehearsal"):
                 # No build or Docker credentials. Use the same pinned driver and list helper.
                 python = Path(ENV["RUNNER_TEMP"]) / "warning-db/bin/python"
                 return subprocess.run([str(python), "-I", "ops/fly/test_role.py", record["login"], "list"],
-                                      env=client, timeout=25, check=True, stdout=subprocess.PIPE,
+                                      env=client, timeout=allowance(until, 25), check=True, stdout=subprocess.PIPE,
                                       stderr=subprocess.DEVNULL).stdout
             return subprocess.run(["docker", "run", "--rm", "--pull=never", "--network=host",
                                    "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
@@ -2073,6 +2080,8 @@ def migrate(record, save, recheck, timing):
             timing.guard()
         # Only an approved Production window can say "without a migration". Every other release migrates.
         kind = record["slot"]["kind"] if stage == "production" else "migration"
+        if record.get("begin_database"):
+            kind = "begin"
         password = issue(record, save, timing)
         if timing:
             timing.guard()
@@ -2296,7 +2305,13 @@ def plan(record, production, test):
     need(ENV["WINDOW_CONFIRMED"] == "true", "Confirm the announced maintenance window.")
     record.update(previous_digest=previous, every_row=declaration, window_confirmed=True,
                   impact_declaration=record["commit"] + ":" + declaration)
+    first = record["slot"].get("begin_database", False) if production else windows.begins(ENV, "test")
     current = fleet(record["app"])
+    if first:
+        need(not current, "Beginning a database requires no serving Machine. Nothing was changed.")
+        need(not production or test.get("begin_database") is True,
+             "First prove this release on an empty test database. Nothing was changed.")
+        record["begin_database"] = True
     if current and current[0]["config"]["env"]["INTEVIA_MODE"] != "live":
         record["site"] = "closing"
         mode = current[0]["config"]["env"]["INTEVIA_MODE"]

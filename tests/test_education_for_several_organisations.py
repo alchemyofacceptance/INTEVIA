@@ -40,7 +40,8 @@ class SeveralOrganisations(TransactionTestCase):
         self.home = reverse("education_home")
 
     def chips(self, page):
-        return [(chip["url"], chip["current"]) for chip in page.context.get("education_chips") or ()]
+        # The present organisation's chip leads to its first page; the Courses here are one press away in the bar (direction 258).
+        return [(address(chip["organism_uuid"]) if chip["current"] else chip["url"], chip["current"]) for chip in page.context["ui"]["chips"]]
 
     def without(self, *unread):
         """The names of these organisations cannot be read; every other read is the real one."""
@@ -51,7 +52,14 @@ class SeveralOrganisations(TransactionTestCase):
                 raise DatabaseError
             return real(credential=credential, organism_uuid=organism_uuid)
 
-        return patch.object(navigation, "member_organisation_name", side_effect=name)
+        chips = navigation.own_organisations
+
+        def own(*, identity, organisms):
+            if set(organisms) & {lo.organism_id for lo in unread}:
+                raise DatabaseError
+            return chips(identity=identity, organisms=organisms)
+
+        return patch.multiple(navigation, member_organisation_name=name, own_organisations=own)
 
     def test_every_education_page_opens_from_each_organisation(self):
         """TAR-1: direction 262. A person of four organisations opens Education and is given all four, in the order they were founded, and never one they are not in. From each one's Courses page, whichever address comes first, every Education page that it leads to opens."""

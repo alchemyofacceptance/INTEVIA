@@ -1,0 +1,16 @@
+{% if office.vacant %}
+<aside class="notice warning" role="status">
+  <h2>{{ office.name }} has no Circle Coordinator</h2>
+  {% include "core/components/circle_vacancy_words.html" with office=office organisation=organisation only %}
+  {% if office.label %}<p class="next-action link-row">{% include 'core/components/button.html' with href=office.url label=office.label variant='secondary' only %}</p>
+  {% elif not office.organisation_ready and not office.reserved %}{% url 'organisation_recovery' organisation.organism_uuid as first %}<p class="next-action link-row">{% include 'core/components/button.html' with href=first label='See what you can do' variant='secondary' only %}</p>{% endif %}
+</aside>
+{% elif office.asked %}
+{% include 'core/components/notice.html' with kind='info' message=office.asked.0.asker|add:' asked you to be a Circle Coordinator here.' next_url=office.url next_label=office.label only %}
+{% elif office.mine %}
+{% include 'core/components/notice.html' with kind='info' message='You accepted the office of Circle Coordinator here. The appointment is not complete yet.' next_url=office.url next_label=office.label only %}
+{% elif office.accepted %}
+{% include 'core/components/notice.html' with kind='info' message=office.accepted.0.name|add:' accepted the office of Circle Coordinator.' next_url=office.url next_label=office.label only %}
+{% else %}
+<p class="link-row"><a href="{{ office.url }}">{{ office.label }}</a></p>
+{% endif %}

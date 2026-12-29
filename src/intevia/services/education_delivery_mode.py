@@ -9,6 +9,7 @@ from .circle_participation import LIVE_PLACES
 from .clock import database_now
 from .education_circle_authority import head, require
 from .education_grant import delivery
+from .person_names import membership_label_sql
 
 
 _POSTGRES_INTEGER_MAX = 2_147_483_647
@@ -26,7 +27,7 @@ def candidates(lo, circle, at, *, alias="default", person=None):
     with connections[alias].cursor() as cursor:
         cursor.execute(f"""
             WITH places AS ({LIVE_PLACES})
-            SELECT DISTINCT i.id, i.identity_id, i.display_name, p.participation_uuid
+            SELECT DISTINCT i.id, i.identity_id, {membership_label_sql("i.id", "m.id")} AS name, p.participation_uuid
             FROM places p
             JOIN core_organismmembership m ON m.id=p.membership_id AND m.state='ACTIVE'
             JOIN core_identity i ON i.id=p.identity_id AND i.access_state='active'
@@ -34,7 +35,7 @@ def candidates(lo, circle, at, *, alias="default", person=None):
             WHERE p.circle_id=%(circle)s AND (%(all)s OR i.identity_id=%(person)s)
               AND public.s015_fold_effective_state('core_circle',p.circle_id,%(at)s,%(known)s)='ACTIVE'
               AND public.s015_fold_effective_state('core_livingorganism',m.living_organism_id,%(at)s,%(known)s)='ACTIVE'
-            ORDER BY i.display_name, i.id, p.participation_uuid
+            ORDER BY name, i.id, p.participation_uuid
         """, dict(lo=lo.organism_id, circle=circle.pk, at=at, known=at,
                   all=person is None, person=person))
         return cursor.fetchall()

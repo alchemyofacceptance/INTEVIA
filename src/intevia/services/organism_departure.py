@@ -171,6 +171,13 @@ class Departure:
                     ],
                 )
 
+    def close_requests(self):
+        # Requests to join a Circle that still wait close with the membership, while it still stands.
+        if self.command.resulting_state == "ENDED":
+            from src.intevia.services.circle_commands import close_departing_requests
+
+            close_departing_requests(self.roles._alias, self.member, self.actor, self.membership_event_uuid)
+
     def finish(self, transition):
         """Finish a prepared departure after its membership transition.
 

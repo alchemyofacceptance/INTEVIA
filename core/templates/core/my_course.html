@@ -86,6 +86,16 @@
   {% elif state.phase == 'NOTICE' %}<p>Your expected end has passed. Your enrolment ends on {{ state.final_on|date:"j F Y" }} unless you choose another final day.</p>
   {% else %}<p>You can move your expected end as you learn. The latest day you can choose is {{ state.outer_day|date:"j F Y" }}.</p>{% endif %}
   {% else %}<p>This Course runs on its class dates. They are the same for everyone in the class.</p>{% endif %}
+  {% if classes %}
+  <div class="education edu-grid">
+    {% for class in classes %}{% timezone class.start.tzinfo %}
+    <article class="card"><p class="eyebrow">Class {{ class.number }}</p>{% if class.title %}<h3>{{ class.title }}</h3>{% endif %}
+      <div class="edu-line"><time datetime="{{ class.start|date:'c' }}">{{ class.start|date:"l j F Y, H:i" }}{% if class.start.second %}{{ class.start|date:":s" }}{% endif %}</time> to <time datetime="{{ class.end|date:'c' }}">{% if class.start|date:"Y-m-d" == class.end|date:"Y-m-d" %}{{ class.end|date:"H:i" }}{% else %}{{ class.end|date:"l j F Y, H:i" }}{% endif %}{% if class.end.second %}{{ class.end|date:":s" }}{% endif %}</time></div>
+      <div class="edu-line">Class times use {{ class.zone }}</div>
+    </article>{% endtimezone %}
+    {% endfor %}
+  </div>
+  {% endif %}
   <div class="button-row">
     {% if choices.move %}<a class="button secondary" href="{% url 'my_course_change' card.taking 'move' %}">Move my expected end</a>{% endif %}
     {% if choices.final %}<a class="button secondary" href="{% url 'my_course_change' card.taking 'final' %}">Choose my final day</a>{% endif %}

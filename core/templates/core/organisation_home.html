@@ -2,7 +2,9 @@
 {% load f0_ui %}
 {% block title %}{{ organisation.full_name }} | INTEVIA{% endblock %}
 {% block content %}
-<h1 class="record-heading page-title">{{ organisation.full_name }}</h1>
+{% include "core/components/organisation_tabs.html" with org=organisation.organism_uuid tab="organisation" only %}
+<h1 class="sr-only">{{ organisation.full_name }}</h1>
+{% if organisation.full_name != organisation.short_label %}<p class="meta" aria-hidden="true">{{ organisation.full_name }}</p>{% endif %}
 {% for flag in flags_read %}
 <aside class="notice info" role="status"><h2>INTEVIA has read one of this organisation's laws</h2>
 <p>A member flagged {{ flag.law }} to INTEVIA.</p>
@@ -27,12 +29,16 @@
   {% include 'core/components/notice.html' with kind='info' message=restoration effect=confirmation only %}
 {% endif %}
 {% for departure in departures %}
-  {% include 'core/components/notice.html' with kind='info' message=departure only %}
+  {% include 'core/components/departure_notice.html' with departure=departure only %}
 {% endfor %}
 {% for notice in seat_terms %}{% include "core/components/notice.html" with kind=notice.kind message=notice.message next_url=notice.url next_label="Open the Board" only %}{% endfor %}
 {% if seat_offer %}{% include "core/components/seat_offer_notice.html" with offer=seat_offer only %}{% endif %}
-{% if birthing %}{% include "core/founding/birthing_card.html" with card=birthing csrf_token=csrf_token only %}{% endif %}
-<a href="{% url "education_org" organisation.organism_uuid %}">Courses</a>
+{% if birthing %}
+<section class="record-section" aria-labelledby="setting-up-heading">
+  <h2 class="record-heading" id="setting-up-heading">Setting up</h2>
+  <ul class="circle-list"><li><a href="{% url 'organisation_setting_up' organisation.organism_uuid %}"><span><strong>Birthing {{ organisation.full_name }}</strong><small>{{ birthing.line }}</small></span><span aria-hidden="true">›</span></a></li></ul>
+</section>
+{% endif %}
 {% if work.unread %}
 <section class="record-section" aria-labelledby="application-work-heading">
   <h2 class="record-heading" id="application-work-heading">Your work</h2>
@@ -48,18 +54,6 @@
   </ul>
 </section>
 {% endif %}
-<section class="record-section" aria-labelledby="circle-list-heading">
-  <h2 class="record-heading" id="circle-list-heading">Circles</h2>
-  {% if circles %}<ul class="circle-list">
-    {% for item in circles %}<li><a href="{% url 'circle_page' organisation.organism_uuid item.circle_uuid %}">
-      <span><strong class="short-label">{{ item.short_label }}</strong><small>{{ item.kind|circle_kind_label }}</small></span><span aria-hidden="true">›</span>
-    </a></li>{% endfor %}
-  </ul>{% else %}<p>No Circles are available to you here.</p>{% endif %}
-  {% if show_circle_birth %}
-    {% url 'circle_birth' organisation.organism_uuid as birth_url %}
-    <p class="link-row">{% include 'core/components/button.html' with href=birth_url label='Create Circle' only %}</p>
-  {% endif %}
-</section>
 <section class="record-section" aria-labelledby="laws-heading">
   <h2 class="record-heading" id="laws-heading">Laws</h2>
   <ul class="circle-list">
@@ -88,9 +82,4 @@
   </ul>
 </section>
 {% endif %}
-{% include "core/components/application_entry.html" with application_entry_status=application_entry_status only %}
-<section class="record-section" aria-labelledby="membership-heading">
-  <h2 class="record-heading" id="membership-heading">Your membership</h2>
-  <p class="link-row"><a href="{% url 'organisation_leave' organisation.organism_uuid %}">Leave this organisation</a></p>
-</section>
 {% endblock %}

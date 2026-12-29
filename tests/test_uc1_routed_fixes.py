@@ -15,7 +15,7 @@ from core.paging import page_list
 from core.models import OrganismRoleDefinitionProvision
 from core.templatetags.f0_ui import _PROVISION_LABELS
 from tests.test_f0_ui import Markup
-from tests.test_uc1_render import declarations
+from tests.test_uc1_render import declarations, member_of
 from tools import f0_theme_reference as theme
 
 
@@ -40,16 +40,23 @@ class RoutedFixTests(SimpleTestCase):
             facts = {"label": "Treasurer", "organisation_short_label": "Alder Beck", "organism_uuid": org}
             if has_board:
                 facts["board_short_label"] = "Board"
-            with self.subTest(allowed=allowed, board=has_board), patch(
+            own = [{"organism_uuid": org, "full_name": "Alder Beck", "short_label": "Alder Beck"}] if released else []
+            with self.subTest(allowed=allowed, board=has_board), member_of(*own), patch(
                 "src.intevia.services.office_record.office_record", return_value={"office": facts, "tenure": []}
             ), patch.object(member_navigation, "member_navigation", return_value=released,
                             side_effect=member_navigation.NavigationUnavailable() if released is None else None):
                 result = request.resolver_match.func(request, **request.resolver_match.kwargs)
                 page = Markup(result.content.decode())
-                crumb, = page.select("nav", **{"aria-label": "Breadcrumb"})
+                self.assertEqual([a["attrs"]["href"] for a in page.select("a", classes=("org-chip",))], allowed[:1],
+                                 "The chip names the organisation, and leads to it.")
+                crumbs = page.select("nav", **{"aria-label": "Breadcrumb"})
+                if own and not has_board:
+                    self.assertFalse(crumbs, "Nothing stands between the chip and this page.")
+                    continue
+                crumb, = crumbs
                 wide, = page.select("span", within=crumb, classes=("wide-path",))
                 phone, = page.select("span", within=crumb, classes=("phone-path",))
-                self.assertEqual([a["attrs"]["href"] for a in page.select("a", within=wide)], allowed)
+                self.assertEqual([a["attrs"]["href"] for a in page.select("a", within=wide)], allowed[1:])
                 parent = board_url if has_board else org_url
                 self.assertEqual([a["attrs"]["href"] for a in page.select("a", within=phone)],
                                  [parent] if parent in allowed else [])
@@ -59,10 +66,9 @@ class RoutedFixTests(SimpleTestCase):
                 current, = page.select("span", within=wide, **{"aria-current": "page"})
                 self.assertEqual(current["text"], "Treasurer")
                 full, = page.select("span", within=phone, classes=("sr-only",))
-                path = "Alder Beck › Board › Treasurer" if has_board else "Alder Beck › Treasurer"
+                path = "Board › Treasurer" if own else "Alder Beck › Board › Treasurer"
                 self.assertEqual(full["text"].strip(), "Full path: " + path + ".")
                 self.assertFalse(page.select("a", within=full))
-                self.assertEqual(bool(page.select("a", classes=("org-chip",))), bool(allowed))
 
     def test_record_heading_preserves_governed_names(self):
         """S03. Governed case, one teal page title and the history section's own name."""
@@ -83,7 +89,7 @@ class RoutedFixTests(SimpleTestCase):
                 page = Markup(render_to_string("core/" + template + ".html", context, request))
                 title, = page.select("h1")
                 self.assertEqual((title["text"], set(title["attrs"]["class"].split())),
-                                 (expected, {"page-title", "record-heading"}))
+                                 (expected, {"sr-only"} if template == "organisation_home" else {"page-title", "record-heading"}))
                 for card in page.select("section", classes=("card",)):
                     self.assertFalse(page.select("h2", within=card, classes=("record-heading",)))
                 if template == "office_page":

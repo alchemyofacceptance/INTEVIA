@@ -471,3 +471,95 @@ class ScopeFullRunTests(SimpleTestCase):
         self.scope = {**valid, "version": 3}
         self.assertEqual(self.refusal(self.load_example),
                          "ci_scope.json does not have the declared keys for version 3.")
+
+
+class ScopeKnownOmissionsTests(SimpleTestCase):
+    """Version 5: every collected test in an excluded module has a named disposition."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "ci_scope.json"
+        self.kept = "test_walked_pages.Example.test_kept"
+        self.omitted = "test_walked_pages.Example.test_walk"
+        self.added = "test_walked_pages.Example.test_new"
+        self.sweep = "test_two_sets.Example.test_sweep"
+        self.ordinary = "test_ordinary.Example.test_runs"
+        self.scope = {
+            "version": 5, "rulings": [],
+            "groups": {"A": "Walked journeys", "S": "Second set"},
+            "parts": 2, "timing_source": "Isolated example",
+            "excluded": {"test_walked_pages": "A", "test_two_sets": "S"},
+            "retained": [self.kept], "assign": {"test_ordinary": 2},
+            "assign_retained": {"test_walked_pages": 1},
+            "archived": {"S": [self.sweep]}, "open_groups": ["A"],
+            "kept_before": [self.kept], "departures": {},
+            "full": {"parts": 2, "assign": {"test_walked_pages": 1,
+                                             "test_two_sets": 2, "test_ordinary": 2}},
+            "known_omissions": [self.omitted],
+        }
+        legacy = patch.object(ci_scope, "LEGACY_MODULES", frozenset({"test_walked_pages"}))
+        legacy.start()
+        self.addCleanup(legacy.stop)
+        self.ids = ["tests." + name for name in (self.kept, self.omitted, self.sweep, self.ordinary)]
+
+    def select(self, ids, chosen=None, part=None):
+        # Isolate collection from schema reading so these negatives exercise the selector itself.
+        env = {ci_scope.SCOPE_ENV: "1"}
+        if chosen:
+            env[ci_scope.SET_ENV] = chosen
+        if part:
+            env[ci_scope.PART_ENV] = part
+        with patch.object(ci_scope, "load_scope", return_value=self.scope):
+            return ci_scope.select(ids, env)[0]
+
+    def load_example(self):
+        self.path.write_text(json.dumps(self.scope), encoding="utf-8")
+        return ci_scope.load_scope(self.path)
+
+    def test_new_test_in_legacy_module_must_be_named(self):
+        """An unseen test in a formerly open module stops every landing and full path."""
+        expected = (f"1 test(s) of an excluded module are on no list (first: {self.added}). "
+                    "In verification/ci_scope.json, put it on retained to run it at every landing, "
+                    "or on archived to run it in the sweeps; name an approved omission under known_omissions.")
+        ids = self.ids + ["tests." + self.added]
+        for chosen in (None, "full"):
+            for part in (None, "1/2", "2/2"):
+                with self.subTest(chosen=chosen, part=part):
+                    with self.assertRaises(ci_scope.ScopeError) as refused:
+                        self.select(ids, chosen, part)
+                    self.assertEqual(str(refused.exception), expected)
+        self.assertEqual(self.select(self.ids), ["tests." + self.kept, "tests." + self.ordinary])
+        self.assertEqual(self.select(self.ids, "full"),
+                         ["tests." + n for n in (self.kept, self.sweep, self.ordinary)])
+        landing = self.select(self.ids)
+        self.scope["known_omissions"].append(self.added)
+        self.assertEqual(self.select(ids), landing)
+
+    def test_a_known_omission_must_match_a_real_test(self):
+        """A renamed or removed known omission is named and refused before either set runs."""
+        ids = [name for name in self.ids if name != "tests." + self.omitted]
+        expected = (f"1 known omission(s) match no collected test (first: {self.omitted}). "
+                    "Correct known_omissions in verification/ci_scope.json.")
+        for chosen in (None, "full"):
+            for part in (None, "1/2", "2/2"):
+                with self.subTest(chosen=chosen, part=part):
+                    with self.assertRaises(ci_scope.ScopeError) as refused:
+                        self.select(ids, chosen, part)
+                    self.assertEqual(str(refused.exception), expected)
+        self.scope["known_omissions"].remove(self.omitted)
+        self.assertEqual(self.select(ids), ["tests." + self.kept, "tests." + self.ordinary])
+
+    def test_known_omissions_have_a_strict_shape(self):
+        """Only distinct methods of an open module, on neither run list, may be known omissions."""
+        self.assertEqual(self.load_example(), self.scope)
+        valid = dict(self.scope)
+        for invalid in (None, {}, [self.omitted, self.omitted], [self.ordinary],
+                        [self.sweep], [self.kept], ["test_walked_pages.Example"]):
+            with self.subTest(invalid=invalid):
+                self.scope = {**valid, "known_omissions": invalid}
+                with self.assertRaises(ci_scope.ScopeError):
+                    self.load_example()
+        self.scope = {k: v for k, v in valid.items() if k != "known_omissions"}
+        with self.assertRaisesRegex(ci_scope.ScopeError, "declared keys for version 5"):
+            self.load_example()

@@ -14,6 +14,21 @@ _CIRCLE_NAMES = {
 }
 
 
+def organisation_labels(*, owner_ids, cut):
+    """The full name and short label of each of these organisations, in one question. The caller admits the reader first."""
+    if not connection.in_atomic_block:
+        raise TransactionManagementError("Resolve display names inside the admitted read's transaction.")
+    names = dict(LOFoundingContentVersion.objects.filter(
+        living_organism_id__in=owner_ids, version=1, received_at__lte=cut, effective_at__lte=cut, recorded_at__lte=cut,
+    ).values_list("living_organism_id", "name"))
+    return {owner: _organisation_label(names.get(owner)) for owner in owner_ids}
+
+
+def _organisation_label(name):
+    label = name if name and name.strip() else "This organisation"
+    return label, label
+
+
 def full_name_and_short_label(*, owner_id, cut, circle=None):
     """Use the enclosing read's admitted owner, optional Circle row and time cut.
 
@@ -31,26 +46,22 @@ def full_name_and_short_label(*, owner_id, cut, circle=None):
             effective_at__lte=cut,
             recorded_at__lte=cut,
         ).values_list("name", flat=True).first()
-        fallback = "This organisation"
-    else:
-        if circle.parent_organism_id != owner_id:
-            raise ValueError("The Circle does not belong to the admitted organisation.")
-        if circle.kind in _CIRCLE_NAMES:
-            return _CIRCLE_NAMES[circle.kind]
-        if circle.kind != "GENERIC":
-            raise ValueError("Unrecognised Circle kind.")
-        pair = CircleBirthDescription.objects.filter(
-            circle_id=circle.pk,
-            circle__parent_organism_id=owner_id,
-            effective_at__lte=cut,
-            recorded_at__lte=cut,
-        ).values_list("name", "short_label").first()
-        if not pair or not pair[0].strip():
-            return "Circle", "Circle"
-        return pair[0], pair[1] or pair[0]
-
-    label = name if name and name.strip() else fallback
-    return label, label
+        return _organisation_label(name)
+    if circle.parent_organism_id != owner_id:
+        raise ValueError("The Circle does not belong to the admitted organisation.")
+    if circle.kind in _CIRCLE_NAMES:
+        return _CIRCLE_NAMES[circle.kind]
+    if circle.kind != "GENERIC":
+        raise ValueError("Unrecognised Circle kind.")
+    pair = CircleBirthDescription.objects.filter(
+        circle_id=circle.pk,
+        circle__parent_organism_id=owner_id,
+        effective_at__lte=cut,
+        recorded_at__lte=cut,
+    ).values_list("name", "short_label").first()
+    if not pair or not pair[0].strip():
+        return "Circle", "Circle"
+    return pair[0], pair[1] or pair[0]
 
 
 def circle_heading(*, owner_id, cut, circle, full_name, alias="default"):

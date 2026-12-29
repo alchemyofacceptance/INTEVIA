@@ -47,14 +47,14 @@ class PressesAsABrowserSendsThemTests(TransactionTestCase):
         return reply
 
     def test_the_three_presses_of_the_birthing_card_are_accepted(self):
-        """Direction 226, finding 3. Record your governing document, record your constitution's words and copy the Apply link are each accepted from the organisation's home."""
+        """Direction 226, finding 3. Record your governing document, record your constitution's words and copy the Apply link are each accepted from Setting up."""
         births.BirthTests.setUp(self)
         births.BirthTests.germinated(self, constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04",
                                      board="yes", on_board="yes", smallest="3", seats="5")
         with patch.object(governing_document, "record", side_effect=RuntimeError("stopped")):
             self.client.post(self.url, births.BirthTests.press(self, applications="on"))
         org, client = [self.lo.organism_id], self.client
-        home = reverse("organisation_home", args=org)
+        home = reverse("organisation_setting_up", args=org)
         self.assertContains(client.get(home), 'class="card field-stack page-width founding-card"')
         client.handler.enforce_csrf_checks = True
         intent = re.search(r'name="intent" value="([^"]+)"', client.get(home).content.decode())[1]

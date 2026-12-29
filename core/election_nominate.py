@@ -19,7 +19,7 @@ from core import election_pages as pages
 from core.cache import personal_response
 from src.intevia.services import cq, discussion, discussion_posts, election_pages, elections, member_navigation
 from src.intevia.services.care_assistance import SettingRefused
-from src.intevia.services.person_names import shown_name_sql
+from src.intevia.services.person_names import membership_label_sql
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +32,7 @@ def trustees(circle_uuid):
     """The people who can be nominated: each has a place on this Board now, is an active member of the organisation
     and has an account that can be used. One row for each, by name: person, membership and shown name."""
     return discussion._rows(f"""
-        SELECT p.identity_id AS person, m.membership_uuid, {shown_name_sql("p.id")} AS name
+        SELECT p.identity_id AS person, m.membership_uuid, {membership_label_sql("p.id", "m.id")} AS name
           FROM public.core_circleparticipation t JOIN public.core_circle c ON c.id=t.circle_id
           JOIN public.core_organismmembership m ON m.id=t.membership_id
           JOIN public.core_identity p ON p.id=m.identity_id JOIN public.auth_user u ON u.id=p.credential_id

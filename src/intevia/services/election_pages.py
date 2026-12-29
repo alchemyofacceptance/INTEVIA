@@ -108,7 +108,7 @@ def nominations(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
     A reader who cannot read the Topic gets DiscussionUnavailable. A Topic that carries no election gets None.
     """
     from src.intevia.services import cq_reads
-    from src.intevia.services.person_names import shown_name_sql, vote_name_sql
+    from src.intevia.services.person_names import membership_label_sql, vote_member_label_sql
 
     actor = disc._actor(credential)
     admission = cq_reads._scope(actor, organism_uuid, circle_uuid, thread_uuid, discussion_read=True)
@@ -152,14 +152,14 @@ def nominations(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
             WHERE c.operation='ELECT_CONSENT' AND c.request->>'nomination'=n.act_uuid::text
             ORDER BY c.ordinal LIMIT 1))::uuid AS assignment,
           coalesce((n.facts->>'self_consent')::boolean,false) AS stood,n.effective_at,
-          {vote_name_sql("p.id", "n.organism_id", "n.board_uuid")} AS name,
-          {vote_name_sql("n.actor_id", "n.organism_id", "n.board_uuid")} AS nominated_by,
+          {vote_member_label_sql("p.id", "n.organism_id", "n.board_uuid")} AS name,
+          {vote_member_label_sql("n.actor_id", "n.organism_id", "n.board_uuid")} AS nominated_by,
           EXISTS(SELECT FROM public.core_cqact c WHERE c.operation='ELECT_CONSENT'
                  AND c.request->>'nomination'=n.act_uuid::text) AS accepted,
           EXISTS(SELECT FROM public.core_cqact w WHERE w.operation='ELECT_WITHDRAW'
                  AND w.request->>'nomination'=n.act_uuid::text) AS withdrawn,{ended} AS ended_vote,
           (SELECT identity_id FROM public.core_identity WHERE id=n.actor_id) AS nominator,
-          (SELECT {vote_name_sql("s.actor_id", "s.organism_id", "s.board_uuid")} FROM public.core_cqact s WHERE s.operation='ELECT_SECOND'
+          (SELECT {vote_member_label_sql("s.actor_id", "s.organism_id", "s.board_uuid")} FROM public.core_cqact s WHERE s.operation='ELECT_SECOND'
             AND s.request->>'nomination'=n.act_uuid::text ORDER BY s.ordinal LIMIT 1) AS seconded_by
         FROM public.core_cqact n JOIN public.core_organismmembership m ON m.id=(n.facts->>'member')::bigint
         JOIN public.core_identity p ON p.id=m.identity_id
@@ -208,7 +208,7 @@ def nominations(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
     election["people"] = []
     election["role"] = None
     if "code" not in plan:
-        election["people"] = disc._rows(f"""SELECT p.identity_id AS person,m.membership_uuid,{shown_name_sql("p.id")} AS name
+        election["people"] = disc._rows(f"""SELECT p.identity_id AS person,m.membership_uuid,{membership_label_sql("p.id", "m.id")} AS name
             FROM public.core_organismmembership m JOIN public.core_identity p ON p.id=m.identity_id
             JOIN public.auth_user u ON u.id=p.credential_id
             WHERE m.living_organism_id=%s AND p.access_state='active' AND u.is_active

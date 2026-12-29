@@ -96,6 +96,7 @@ class ApplicationNoticeTests(TransactionTestCase):
         peer, _, _ = self._appoint_another()
         self.submission = self._submission(self.person)
         incoming = [("SUBMITTED", "NEW_APPLICATION", who.pk, None) for who in (self.founder, peer)]
+        incoming.append(("SUBMITTED", "SUBMITTED", self.person.pk, None))
         key = self._exercise(self.service.submit_application, self.submission, incoming)
         self._claim(key)
         command = gateway.WithdrawApplicationCommand(**self._fields(self.person), application_uuid=key)
@@ -113,6 +114,7 @@ class ApplicationNoticeTests(TransactionTestCase):
         command = gateway.DecideApplicationCommand(**self._fields(self.founder), application_uuid=key, outcome="ACCEPT")
         self._exercise(self.service.decide_application, command, [
             ("SUBMITTED", "NEW_APPLICATION", self.founder.pk, None),
+            ("SUBMITTED", "SUBMITTED", self.person.pk, None),
             ("ACCEPTED", "OUTCOME", self.person.pk, None),
             ("ACCEPTED", "WELCOME", self.person.pk, None),
         ])
@@ -138,6 +140,7 @@ class ApplicationNoticeTests(TransactionTestCase):
         command = gateway.DecideApplicationCommand(**self._fields(self.founder), application_uuid=key, outcome="DECLINE")
         self._exercise(self.service.decide_application, command, [
             ("SUBMITTED", "NEW_APPLICATION", self.founder.pk, None),
+            ("SUBMITTED", "SUBMITTED", self.person.pk, None),
             ("DECLINED", "OUTCOME", self.person.pk, None),
         ])
         records = models.ApplicationNoticeRecipient.objects
@@ -186,6 +189,7 @@ class ApplicationNoticeTests(TransactionTestCase):
         self.service = enabled
         self.submission = self._submission(self.person)
         key = self._exercise(enabled.submit_application, self.submission, [
+            ("SUBMITTED", "SUBMITTED", self.person.pk, None),
             ("ACCEPTED", "OUTCOME", self.person.pk, None),
             ("ACCEPTED", "WELCOME", self.person.pk, None),
         ])
@@ -228,7 +232,8 @@ class ApplicationNoticeTests(TransactionTestCase):
                              "After withdrawal only one receipt may remain visible to each entitled person.")
         self.assertCountEqual(self._settled(key), [
             (officer.pk, "NEW_APPLICATION", "DELIVERED") for officer in (peer, self.founder)
-        ] + [(viewer.pk, "WITHDRAWAL", "DELIVERED") for viewer in (peer, self.founder, self.person)],
+        ] + [(self.person.pk, "SUBMITTED", "DELIVERED")]
+          + [(viewer.pk, "WITHDRAWAL", "DELIVERED") for viewer in (peer, self.founder, self.person)],
             "Keep both original receipts even after the work disappears. Deduplicate the holder.")
 
     def test_office_lost_before_send(self):
@@ -240,12 +245,14 @@ class ApplicationNoticeTests(TransactionTestCase):
         earlier = self.service.submit_application(self._submission(self.person)).application_uuid
         self.assertEqual(self._kinds(earlier, peer), ["NEW_APPLICATION"], "Begin with real access to earlier work.")
         with patch.object(notices, "deliver_pending"):
-            key = self.service.submit_application(self._submission(self._new_person())).application_uuid
+            applicant = self._new_person()
+            key = self.service.submit_application(self._submission(applicant)).application_uuid
         offices.transition_assignment(roles.TransitionAssignmentCommand(
             **self._fields(peer), assignment_uuid=assignment, action="END", resulting_state="ENDED"))
         notices.deliver_pending(key)
         self.assertCountEqual(self._settled(key), [
-            (peer.pk, "NEW_APPLICATION", "RECALLED"), (self.founder.pk, "NEW_APPLICATION", "DELIVERED")],
+            (peer.pk, "NEW_APPLICATION", "RECALLED"), (self.founder.pk, "NEW_APPLICATION", "DELIVERED"),
+            (applicant.pk, "SUBMITTED", "DELIVERED")],
             "Losing office must recall only that person's pending candidate.")
         self.assertEqual(self._kinds(earlier, peer) + self._kinds(key, peer), [],
                          "An earlier delivery cannot preserve access after office ends.")
@@ -268,7 +275,8 @@ class ApplicationNoticeTests(TransactionTestCase):
             replaces=case.claim, assignee_membership__identity=successor).exists(),
             "Establish an actual successor before releasing the queued send.")
         notices.deliver_pending(key)
-        self.assertEqual(self._settled(key), [(case.holder.pk, "NEW_APPLICATION", "RECALLED")],
+        self.assertCountEqual(self._settled(key), [(case.holder.pk, "NEW_APPLICATION", "RECALLED"),
+                                                   (app.applicant_id, "SUBMITTED", "DELIVERED")],
                          "The original holder still has office but the work has passed to another person.")
         self.person = app.applicant
         self.service = gateway.OrganismApplicationService(authority=boards.authority(), clock=support.database_now)
@@ -324,7 +332,7 @@ class ApplicationNoticeTests(TransactionTestCase):
         self._start()
         key = self.service.submit_application(self._submission(self.person)).application_uuid
         candidate = models.ApplicationNoticeRecipient.objects.get(
-            event__application_lineage__application__application_uuid=key).pk
+            event__application_lineage__application__application_uuid=key, kind="NEW_APPLICATION").pk
         ready = Queue()
         with ThreadPoolExecutor(max_workers=2) as pool:
             with transaction.atomic():
@@ -341,7 +349,8 @@ class ApplicationNoticeTests(TransactionTestCase):
         """U4C-J206. A sender waiting on a withdrawing transaction must see its commit and recall."""
         self._start()
         key = self.service.submit_application(self._submission(self.person)).application_uuid
-        notice = models.ApplicationNoticeRecipient.objects.get(event__application_lineage__application__application_uuid=key)
+        notice = models.ApplicationNoticeRecipient.objects.get(
+            event__application_lineage__application__application_uuid=key, kind="NEW_APPLICATION")
         ready = Queue()
         finish = self.service._finish
         jobs = []
@@ -361,7 +370,8 @@ class ApplicationNoticeTests(TransactionTestCase):
         notice.refresh_from_db()
         self.assertIsNone(notice.delivered_at, "A recall must never mark an officer as told.")
         self.assertCountEqual(self._settled(key), [
-            (self.founder.pk, "NEW_APPLICATION", "RECALLED"), (self.person.pk, "WITHDRAWAL", "DELIVERED")],
+            (self.founder.pk, "NEW_APPLICATION", "RECALLED"), (self.person.pk, "WITHDRAWAL", "DELIVERED"),
+            (self.person.pk, "SUBMITTED", "DELIVERED")],
             "The untold officer has no withdrawal. The applicant still has a receipt.")
         self.assertEqual(self._kinds(key, self.founder), [], "Withdrawal removes the stale task from every read.")
         self.assertEqual(self._kinds(key, self.person), ["WITHDRAWAL"], "An applicant needs no membership to withdraw.")
@@ -388,7 +398,8 @@ class ApplicationNoticeTests(TransactionTestCase):
         self.assertEqual(len(recorded), 1, "Interrupt between actual committed deliveries.")
         self.service.submit_application(command)
         self.assertCountEqual(self._settled(key), [
-            (who.pk, "NEW_APPLICATION", "DELIVERED") for who in (self.founder, peer)],
+            (who.pk, "NEW_APPLICATION", "DELIVERED") for who in (self.founder, peer)
+        ] + [(self.person.pk, "SUBMITTED", "DELIVERED")],
             "Command replay must resume the missing recipient even if the original callback has ended.")
         complete = list(receipts.order_by("recipient_id").values_list("recipient_id", "recorded_at"))
         self.assertIn(recorded[0], complete, "A replay cannot change the first receipt or its timestamp.")
@@ -404,7 +415,7 @@ class ApplicationNoticeTests(TransactionTestCase):
 
         def inspect(**values):
             row = models.ApplicationNoticeRecipient.objects.get(
-                event__application_lineage__application=values["application"])
+                event__application_lineage__application=values["application"], kind="NEW_APPLICATION")
             self.assertIsNone(row.delivered_at, "The submission must create a pending candidate.")
             self.assertFalse(models.ApplicationNoticeDispatch.objects.filter(recipient=row).exists(),
                              "Do not deliver while the command can still roll back.")
@@ -419,8 +430,8 @@ class ApplicationNoticeTests(TransactionTestCase):
             key = self.service.submit_application(self._submission(self.person)).application_uuid
         self.assertEqual(len(witnessed), 1, "Inspect one pre-commit candidate.")
         receipts = self._receipts(key)
-        self.assertEqual(receipts.count(), 1, "The real on-commit callback must publish this delivery.")
-        receipt = receipts.get()
+        self.assertEqual(receipts.count(), 2, "The real on-commit callback must publish both deliveries.")
+        receipt = receipts.get(recipient__kind="NEW_APPLICATION")
         self.assertEqual((receipt.recipient_id, receipt.disposition, receipt.recipient.delivered_at),
                          (witnessed[0], "DELIVERED", receipt.recorded_at),
                          "The receipt alone supplies the candidate's delivery instant.")
@@ -632,7 +643,7 @@ class ApplicationNoticeTests(TransactionTestCase):
         """U4CF-F2-07. The database stamps a live presentation once and protects the addressed evidence."""
         self._start(pause=False)
         key = self.service.submit_application(self._submission(self.person)).application_uuid
-        task = self._receipts(key).get()
+        task = self._receipts(key).get(recipient__kind="NEW_APPLICATION")
         insert = "INSERT INTO public.core_applicationnoticepresentation (recipient_id) VALUES (%s)"
         with (self.assertRaisesRegex(IntegrityError, "APPLICATION_PRESENTATION_UNAVAILABLE",
                                      msg="Waiting work cannot be marked as shown."),

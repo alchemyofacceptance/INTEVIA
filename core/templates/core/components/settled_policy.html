@@ -29,7 +29,7 @@
   {% elif effect.law_url %}
     {% if adopted_policy_parts %}
       <p><strong>Policy wording adopted</strong></p>
-      {% include "core/components/law_text.html" with parts=adopted_policy_parts office_return=office_return only %}
+      {% include "core/components/law_text.html" with parts=adopted_policy_parts office_return=office_return formatted=True heading_level=3 only %}
     {% endif %}
     <p>Policy in force at the decision: <a href="{% office_onward effect.law_url office_return %}">{{ effect.law.title|default:"Policy" }} · Version {{ effect.law.number }}</a></p>
   {% endif %}

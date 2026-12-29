@@ -3,6 +3,9 @@
 {% if correctable %}<h2 class="record-heading">Start a Topic</h2>{% endif %}
 <p>Write your Topic in the box below. Suggestions use plain text.</p>
 <p>When switching type, check the formatting marks in your text before submitting.</p>
+{% if governance_board %}
+  {% include "core/components/notice.html" with kind="info" message="The Board's discussion can be read by members of your organisation who are not trustees." next_instruction="Please keep confidential matters out of it." only %}
+{% endif %}
 <form class="card discussion-form field-stack" data-discussion-start{% if correctable %} id="discussion-form" tabindex="-1" aria-describedby="discussion-error"{% endif %} method="post" action="{% url 'discussion_start' board_org board_circle %}">
   {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
   <div class="field"><label><span>Category</span><select name="category" required>

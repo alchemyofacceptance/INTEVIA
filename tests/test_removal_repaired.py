@@ -347,7 +347,9 @@ class WaitingCircleRequestTests(Office):
                 self.office(founder)
                 asked = circle_commands.request_place(**args)
                 self.asker, self.organisation = person, owner
-                self.leave()
+                # Someone who left before 29 December 2026: today's departure closes such a request itself.
+                with patch("src.intevia.services.circle_commands.close_departing_requests"):
+                    self.leave()
                 held = self.granted_request(person, founder)
                 scope = type("Scope", (), {"circle": where.pk})()
                 self.assertEqual(circle_applications._requests(scope).filter(answer=None).count(), 1, "It waits before the press.")

@@ -488,6 +488,15 @@ class OfficeAppointmentConsentService(_OrganismCommandService):
                                        [proposal.recorded_at])
                         if cursor.fetchone() != (True,):
                             raise S015OfficeConsentExpired("This nomination has expired.")
+            if command.action == "CONSENT":
+                from django.db import connections as ended_connections
+
+                with ended_connections[self._alias].cursor() as cursor:
+                    cursor.execute("""SELECT EXISTS (SELECT FROM public.intevia_clock_instant() AS tick(t_now),
+                                          LATERAL public.circle_nomination_ended(%s,t_now,t_now)
+                                          WHERE reason<>'UNANSWERED')""", [nomination.pk])  # The seven days have their own refusal.
+                    if cursor.fetchone() != (False,):
+                        raise S015OfficeConsentClosed("This nomination has closed.")
         consent = OfficeAppointmentConsent.objects.using(self._alias).create(
             assignment=nomination,
             proposal_event=proposal,

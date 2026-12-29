@@ -13,6 +13,7 @@ waiting. It stays on its landed route (``cq.catch_up``). The code for it here is
 unreachable until a migration admits the purpose.
 """
 
+import logging
 from uuid import UUID, uuid5
 
 from django.db import IntegrityError, transaction
@@ -20,6 +21,8 @@ from django.db import IntegrityError, transaction
 from core.models import Identity
 from src.intevia.services import cq
 from src.intevia.services import timed_events as te
+
+log = logging.getLogger(__name__)
 
 # purpose -> (request key suffix, the argument that names the head, or None)
 ACTS = {
@@ -91,3 +94,107 @@ def rule_act(*, alias, organism_id, enterer_id, purpose, source_ref, occurrence,
 for _purpose in ACTS:
     te.register("CQ", _purpose, rule_act, before_lo=try_request_key,
                 refusals=(*RULE_ACT_REFUSALS, *(BLOCKED_ELECTION if _purpose == "SETTLE" else ())))
+
+
+# A separate clock route for meetings. Do not enable general SETTLE on the
+# response-close engine. Meetings can owe a closing list without any Topic.
+_MEETING_DUE = """
+WITH clock AS (SELECT public.intevia_clock_statement() AS t),
+ rooms AS (
+ SELECT m.id,m.meeting_uuid,m.starts_at+interval '12 hours' AS ends,
+        lo.id AS owner_id,lo.organism_id AS owner,t
+ FROM public.core_boardmeeting m JOIN public.core_circle c ON c.id=m.board_id
+ JOIN public.core_livingorganism lo ON lo.id=c.parent_organism_id CROSS JOIN clock
+ WHERE (%(meeting)s::bigint IS NULL OR m.id=%(meeting)s)
+ AND (%(person)s::bigint IS NULL OR public.disc_member_state(lo.id,%(person)s,t)='ACTIVE')
+ ), work AS (
+ SELECT r.*,h.phase AS task,h.act_uuid AS occurrence,h.board_uuid,h.thread_uuid,
+        x.request_uuid AS motion,a.facts->>'ballot' AS ballot
+ FROM rooms r JOIN public.core_meetingmotion x ON x.meeting_id=r.id
+ JOIN public.cq_phases h USING(thread_uuid) JOIN public.core_cqact a USING(act_uuid)
+ WHERE (NOT public.c500_governed_topic(h.thread_uuid) OR public.c500_recovery_state(r.owner_id)='OPEN')
+ AND CASE h.phase WHEN 'VOTING' THEN public.cq_can_settle(h.act_uuid,r.t)
+     WHEN 'AWAITING_CAST' THEN public.meeting_cast_terms(a,r.t)->>'reason' IS NOT NULL
+     ELSE false END
+ UNION ALL
+ SELECT r.*,'END',r.meeting_uuid,NULL,NULL,NULL,NULL FROM rooms r WHERE r.ends<=r.t
+ AND NOT EXISTS(SELECT FROM public.core_boardmeetingclose z WHERE z.meeting_id=r.id)
+ AND NOT EXISTS(SELECT FROM public.core_meetingmotion x JOIN public.cq_phases h USING(thread_uuid)
+                WHERE x.meeting_id=r.id AND h.phase='VOTING')
+ )
+SELECT * FROM work ORDER BY ends,id,task='END'
+"""
+
+
+def _meeting_due(person=None, meeting=None):
+    return te._rows("default", _MEETING_DUE, dict(person=person, meeting=meeting))
+
+
+def _enterer(owner_id, person):
+    rows = te._rows("default", """SELECT i.id FROM public.core_organismmembership j
+        JOIN public.core_identity i ON i.id=j.identity_id JOIN public.auth_user u ON u.id=i.credential_id
+        WHERE j.living_organism_id=%s AND i.access_state='active' AND u.is_active
+        AND (%s::bigint IS NULL OR i.id=%s)
+        AND public.disc_member_state(j.living_organism_id,i.id,public.intevia_clock_statement())='ACTIVE'
+        ORDER BY j.id LIMIT 1""", [owner_id, person, person])
+    return Identity.objects.get(pk=rows[0]["id"]) if rows else None
+
+
+@transaction.atomic
+def _meeting_act(hint, person=None):
+    from core import board_meetings, models, meeting_vote
+
+    task, head = hint["task"], hint["occurrence"]
+    key = uuid5(head, {"VOTING": "DISC2:settle", "AWAITING_CAST": "MEETING:unused", "END": "MEETING:close"}[task])
+    held = te._rows("default", "SELECT pg_try_advisory_xact_lock(hashtextextended('DISC1:request:'||%s::text,0)) AS held",
+                    [str(key)])[0]["held"]
+    if not held or not te._try_organism("default", hint["owner_id"]):
+        return False
+    item = next((i for i in _meeting_due(person, hint["id"])
+                 if i["occurrence"] == head and i["task"] == task and i["owner_id"] == hint["owner_id"]), None)
+    if item is None:
+        return False
+    if task == "END":
+        meeting = board_meetings._locked(models.BoardMeeting(pk=item["id"]))
+        end = board_meetings._freeze(meeting)
+        if end.closed_at != item["ends"]:
+            raise RuntimeError("Unexpected meeting cut")
+        return True
+    actor = _enterer(item["owner_id"], person)
+    if not actor:
+        return False
+    if task == "VOTING":
+        cq.record_rule_act(alias="default", actor=actor, organism_uuid=item["owner"], board_uuid=item["board_uuid"],
+                           thread_uuid=item["thread_uuid"], operation="SETTLE", key=key,
+                           args={"ballot": str(head)}, received=item["t"])
+    else:
+        motion = models.MeetingMotion.objects.get(request_uuid=item["motion"], meeting_id=item["id"])
+        meeting_vote._send(motion, actor, key, "SETTLE", dict(ballot=item["ballot"], tie=str(head)))
+    proof = te._rows("default", """SELECT 1 FROM public.core_cqact WHERE act_uuid=%s AND thread_uuid=%s
+        AND organism_id=%s AND authority_source->>'kind'='RULE' AND operation IN ('MEETING_TIE','SETTLE')
+        AND coalesce(request->>'tie',request->>'ballot')=%s""", [key, item["thread_uuid"], item["owner_id"], str(head)])
+    if not proof:
+        raise RuntimeError("The meeting occurrence has no matching act")
+    return True
+
+
+def _meeting_try(hint, person):
+    try:
+        return int(_meeting_act(hint, person))
+    except Exception as exc:
+        # One meeting that cannot be finished must not hold up the others, or an ordinary vote.
+        log.error("Due meeting work failed. %s %s %s", hint["task"], hint["meeting_uuid"], type(exc).__name__)
+        return 0
+
+
+def wake_meetings(*, person=None):
+    changed = 0
+    for item in _meeting_due(person):
+        if _meeting_try(item, person):
+            changed += 1
+            # A delayed ballot cut can expose an already expired tie.
+            if item["task"] == "VOTING":
+                for next_item in _meeting_due(person, item["id"]):
+                    if next_item["task"] in ("AWAITING_CAST", "END"):
+                        changed += _meeting_try(next_item, person)
+    return changed

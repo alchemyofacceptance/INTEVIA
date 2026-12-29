@@ -47,6 +47,20 @@ ELECTION_METHOD_MESSAGES = {
 
 
 MESSAGES = {
+    "CQ_ROOM_ANSWERS": "Too few trustees have answered to count now.",
+    "CQ_ROOM_TERMS": "Check all eight meeting rules with a second trustee before the meeting.",
+    "CQ_ROOM_CHANGED": "The meeting or the motion has changed. Read it again.",
+    "CQ_ROOM_WAIT": "A trustee still needs to confirm. The vote has not opened.",
+    "CQ_ROOM_FEW": "Too few eligible trustees are here for this vote.",
+    "CQ_ROOM_BALLOT": "Choose the current ballot at this meeting.",
+    "CQ_ROOM_LIVE": "Finish this vote before closing the meeting.",
+    "CQ_ROOM": "Confirm you are here at this open meeting first.",
+    "CQ_ROOM_RULE": "This meeting needs a Clarity rule we can apply.",
+    "CQ_MEETING_WORDS": "Check the current motion and read its words again.",
+    "CQ_MEETING_BOUND": "This motion belongs to a Board meeting.",
+    "CQ_MEETING_BUSY": "Finish the current motion before taking another.",
+    "CQ_MEETING_LEAD": "Only the trustee leading this open meeting can take the motion.",
+    "CQ_MEETING_ORDINARY": "Choose an ordinary Suggestion from this Board. Policies, seats, offices and payments cannot be decided here yet.",
     "C500_RECOVERY": disc.MESSAGES["C500_RECOVERY"],
     "C500_ENDED": disc.MESSAGES["C500_ENDED"],
     'CMT_FORM': 'This Circle needs an adopted forming Policy or Bylaw and its exact terms of reference. Put the complete mandate to the competent body.',
@@ -665,13 +679,16 @@ def catch_up(*, credential):
     Catch-up returns no thread IDs, content or attendance from private boards.
     """
     try:
+        from core import meeting_vote
+        meetings_changed = meeting_vote.catch_up(credential)
         with transaction.atomic():
             actor = disc._actor(credential)
             due = disc._rows(
                 """SELECT h.thread_uuid,h.board_uuid,h.act_uuid,h.phase,lo.organism_id AS owner
               FROM public.cq_phases h JOIN public.core_livingorganism lo ON lo.id=h.organism_id
               JOIN public.core_organismmembership m ON m.living_organism_id=lo.id AND m.identity_id=%s
-              WHERE ((h.phase='PREPARATION' AND h.deadline<=public.intevia_clock_statement())
+              WHERE NOT EXISTS(SELECT FROM public.core_meetingmotion x WHERE x.thread_uuid=h.thread_uuid)
+              AND ((h.phase='PREPARATION' AND h.deadline<=public.intevia_clock_statement())
                  OR (h.phase='CLARITY' AND h.response_deadline<=public.intevia_clock_statement())
                  OR (h.phase='VOTING' AND public.cq_can_settle(h.act_uuid,public.intevia_clock_statement())))
               AND (NOT public.c500_governed_topic(h.thread_uuid) OR public.c500_recovery_state(lo.id)='OPEN')
@@ -681,7 +698,7 @@ def catch_up(*, credential):
             )
         from src.intevia.services.elections import catch_up_vacancies
 
-        changed = catch_up_vacancies(credential=credential)
+        changed = catch_up_vacancies(credential=credential) or meetings_changed
         for item in due:
             with command_atomic():
                 actor = disc._actor(credential)
@@ -1267,7 +1284,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
     if not board["thread_audience"]:
         return None
     rows = disc._rows(
-        """SELECT opening.version_uuid, public.c500_independent_proposer(t.thread_uuid,opening.author_id)=%s AS is_author, initiated.act_uuid, v.version_number,
+        """SELECT opening.version_uuid, public.c500_independent_proposer(t.thread_uuid,opening.author_id)=%s AS is_author, initiated.act_uuid, initiated.facts ? 'meeting' AS at_meeting, v.version_number,
                   coalesce((SELECT i.wording FROM public.c500_independent_words i
                     WHERE i.child=t.thread_uuid AND i.purpose='PAYMENT'),__WORDING__) AS markdown,
                   coalesce(wording_act.payload->>'body_grammar','plain') AS grammar,
@@ -1348,6 +1365,8 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
     if not rows:
         return None
     row = rows[0]
+    if row.get("at_meeting") and row["phase"] in ("CLARITY", "VOTING", "AWAITING_CAST"):
+        return None
     if answer_check:
         current = {}
         if row["act_uuid"]:

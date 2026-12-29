@@ -25,8 +25,8 @@ from src.intevia.services.organism_recovery import head_at, projected
 log = logging.getLogger(__name__)
 _SALT = "organisation.leave"
 _WORD = "Type LEAVE in capitals to confirm. Nothing has changed."
-_CHANGED = ("Something about your membership or offices changed while this page was open. "
-            "Nothing has changed. Read the page again and confirm.")
+_CHANGED = ("Your membership or offices changed while this page was open, so you have not left. "
+            "Read the page again, then confirm.")
 _FAILURE = ("We could not record your leaving. Nothing has changed. Please try again, "
             "or ask an Organisation Coordinator.")
 _OPEN = "We could not open this page. Nothing has changed. Please try again."

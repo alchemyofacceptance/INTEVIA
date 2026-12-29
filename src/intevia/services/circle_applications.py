@@ -99,7 +99,39 @@ def _requests(scope):
     ).exclude(request_uuid__in=closed).annotate(
         answer=Subquery(decisions.values("outcome")[:1]),
         answered_at=Subquery(decisions.values("recorded_at")[:1]),
+        answered_by=Subquery(decisions.values("decision_uuid")[:1]),
     )
+
+
+def _mark_departures(rows, at):
+    # A request that closed because the person left the organisation reads as LEFT. Either the departure recorded it
+    # (its answer's UUID is made from that ending), or it was still waiting when an earlier departure, from before
+    # that was recorded, ended the membership it was made under: such a request can never be accepted.
+    if not rows:
+        return
+    endings = {}
+    for member, ending in models.OrganismMembershipTransition.objects.filter(
+            membership__in={row["membership"] for row in rows}, resulting_state="ENDED", recorded_at__lte=at,
+    ).values_list("membership", "event_uuid"):
+        endings.setdefault(member, []).append(ending)
+    gone = [row for row in rows if row["answer"] is None and row["membership"] in endings]
+    if gone:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT q.id FROM public.core_circlejoinrequest q WHERE q.id = ANY(%s)
+                      AND public.c1b_period_at(q.membership_id,q.effective_at,q.recorded_at)
+                          IS DISTINCT FROM public.c1b_period_at(q.membership_id,%s,%s)""",
+                [[row["pk"] for row in gone], at, at])
+            over = {key for key, in cursor.fetchall()}
+        for row in gone:
+            if row["pk"] in over:
+                # Nothing in the record answers it: the page says that it stands open, and why nobody answers.
+                row.update(answer="LEFT", standing=True)
+    for row in rows:
+        if row["answer"] == "WITHDRAWN" and any(
+                row["answered_by"] == circle_commands.departure_answer(ending, row["request_uuid"])
+                for ending in endings.get(row["membership"], ())):
+            row["answer"] = "LEFT"
 
 
 def _panel(actor, owner, at, circle):
@@ -150,20 +182,21 @@ def _records(scope, at):
     answered lists.
     """
     requests = _requests(scope).filter(effective_at__lte=at, recorded_at__lte=at, received_at__lte=at)
-    own = []
     waiting = []
     answered = []
-    for row in requests.filter(membership_id=scope.member).order_by("-recorded_at", "-pk").values(
-        "request_uuid", "answer", "join_message", "answered_at",
-    ):
-        if row["answer"] != "WITHDRAWN":
-            own.append(row)
+    own = list(requests.filter(membership_id=scope.member).order_by("-recorded_at", "-pk").values(
+        "pk", "membership", "request_uuid", "answer", "answered_by", "join_message", "answered_at",
+    ))
+    # One still waiting from before an earlier departure stays with the person who asked, to take back.
+    _mark_departures(own, at)
+    own = [row for row in own if row["answer"] != "WITHDRAWN"]
     if scope.office:
-        rows = [
-            row for row in requests.order_by("recorded_at", "pk").values(
-                "request_uuid", "answer", "join_message", "recorded_at", "membership__identity_id",
-            ) if row["answer"] != "WITHDRAWN"
-        ]
+        rows = list(requests.order_by("recorded_at", "pk").values(
+            "pk", "membership", "request_uuid", "answer", "answered_by", "join_message", "recorded_at",
+            "membership__identity_id",
+        ))
+        _mark_departures(rows, at)
+        rows = [row for row in rows if row["answer"] != "WITHDRAWN"]
         names = {}
         if rows:
             people = {row["membership__identity_id"] for row in rows}
@@ -176,14 +209,19 @@ def _records(scope, at):
                 """.replace("__APPLICANT__", former_or_sql("i.id", "r.display_name")), [list(people)])
                 names = dict(cursor.fetchall())
         for row in rows:
+            if row["answer"] == "LEFT":
+                row["join_message"] = None  # As with a withdrawal, the reason stays in the record and is not shown.
             row["name"] = (names.get(row.pop("membership__identity_id")) or "").strip() or "Member"
+            # Nobody is asked to answer their own request. One made before they held the office stays theirs to take back.
+            if row["answer"] is None and row["membership"] == scope.member:
+                continue
             (waiting if row["answer"] is None else answered).append(row)
-    pending = [row for row in own if row["answer"] is None]
+    pending = [row for row in own if row["answer"] is None or row.get("standing")]
     return {
         "period": str(scope.period), "office": scope.office, "waiting": waiting, "answered": answered,
-        "pending": pending, "history": [row for row in own if row["answer"] in ("ACCEPT", "DECLINE")],
+        "pending": pending, "history": [row for row in own if row not in pending],
         "can_ask": scope.active and scope.eligible and not scope.seated and not pending,
-        "active": scope.active, "has_other": scope.has_other,
+        "active": scope.active, "seated": scope.seated, "has_other": scope.has_other,
     }
 
 

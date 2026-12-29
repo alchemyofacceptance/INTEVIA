@@ -4,7 +4,7 @@
 <h1 class="record-heading page-title">Policy draft · Version {{ work.number }}</h1>
 <p class="meta">{{ title|default:work.reference }} · Draft</p>
 <aside class="notice"><p>Version {{ work.number }} is a draft. Version {{ work.version_number }} still governs.</p></aside>
-<article class="card office-provision">{% include "core/components/law_text.html" with parts=parts only %}</article>
+<article class="card office-provision">{% include "core/components/law_text.html" with parts=parts formatted=True heading_level=2 only %}</article>
 <h2 class="record-heading">Authors</h2>
 {% include "core/components/policy_authors.html" with authors=work.authors number=work.version_number only %}
 <h2 class="record-heading">Authorship declaration</h2>

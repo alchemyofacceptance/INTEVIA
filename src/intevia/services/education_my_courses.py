@@ -12,7 +12,7 @@ from src.intevia.services import _record_names, education_release_reads as relea
 from src.intevia.services import library_document_reads as library
 from src.intevia.services.clock import database_now
 from src.intevia.services.education_circle_authority import CourseRefused, active, head, people, require, standing
-from src.intevia.services.education_taking_dates import sc_taking_state, taking_states
+from src.intevia.services.education_taking_dates import civil_day, sc_taking_state, taking_states
 from src.intevia.services.organism_command_support import _lock_registered_organism
 
 _log = logging.getLogger(__name__)
@@ -35,6 +35,7 @@ class Card:
     shown: bool
     state: object = None
     row: object = None
+    starts: date | None = None  # The first day of a Course that has not started yet.
 
 
 def _states(rows, at, alias):
@@ -53,7 +54,7 @@ def _states(rows, at, alias):
         return found
 
 
-def _card(row, state, name):
+def _card(row, state, name, at=None):
     if state is None or name is None:
         title, mode = PAST, ""
     else:
@@ -65,7 +66,10 @@ def _card(row, state, name):
         return Card(row.pk, UNCONFIRMED, PAST, "Can’t be shown", "", None, "", False)
     if state.status == "LIVE":
         label = {"CLASS": "Last class day ·", "FIXED": "Final day ·"}.get(state.phase, "Expected end ·")
-        return Card(row.pk, group, title, "Live", label, state.prior_day, mode, True, state, row)
+        # A class starts on its own calendar's day. A self-led Course starts when the learner enrols.
+        ahead = at and state.planned_start and state.zone and civil_day(at, state.zone) < state.planned_start
+        return Card(row.pk, group, title, "Live", label, state.prior_day, mode, True, state, row,
+                    state.planned_start if ahead else None)
     if state.status == "WITHDRAWN":
         # The learner's own acts may be named. Anyone else's decision is never shown.
         return Card(row.pk, group, title, "Withdrawn", "Withdrew on", state.last_day,
@@ -93,7 +97,7 @@ def my_takings(identity, *, only=None, alias="default"):
                     names[host] = _record_names.full_name_and_short_label(owner_id=host, cut=at)[0]
                 names[row.pk] = names[host]
     states = _states(rows, at, alias)
-    cards = [_card(row, states.get(row.pk), names.get(row.pk)) for row in rows]
+    cards = [_card(row, states.get(row.pk), names.get(row.pk), at) for row in rows]
     return sorted(cards, key=lambda card: card.status != "Live")
 
 

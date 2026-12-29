@@ -141,15 +141,31 @@ def _offset_label(seconds):
     return f"UTC{sign}{hours:02}:{minutes:02}" + (f":{rest:02}" if rest else "")
 
 
+def class_name():
+    return words("Class name (optional)", maximum=90,
+                 help="A short name to tell classes apart, such as Spring evening class.")
+
+
+def places():
+    return forms.IntegerField(label="Number of places", required=False, min_value=1, max_value=2147483647,
+                              help_text="Leave blank for unlimited places.")
+
+
+class BookedClassForm(forms.Form):
+    # What can still change in a class once somebody has enrolled: its name and its number of places.
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, label_suffix="", **kwargs)
+        self.fields.update(cohort=class_name(), seat_cap=places())
+
+
 class LedCalendarForm(forms.Form):
     opens_on = _calendar_day("Enrolment opens")
     starts_on = _calendar_day("Course starts")
     ends_on = _calendar_day("Last day of the Course")
-    seat_cap = forms.IntegerField(label="Number of places", required=False, min_value=1,
-                                  max_value=2147483647, help_text="Leave blank for unlimited places.")
+    seat_cap = places()
 
-    def __init__(self, *args, sessions, zone, editing=False, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, *args, sessions, zone, **kwargs):
+        super().__init__(*args, **{"label_suffix": ""} | kwargs)
         self.sessions = tuple(sessions)
         self.zone = zone
         self.zone_error = None
@@ -161,8 +177,6 @@ class LedCalendarForm(forms.Form):
             logging.getLogger(__name__).error("Class time zone check failed. %s", type(exc).__name__)
             self.zone_error = "We could not check the class time zone. Please try again."
         self.fields["opens_on"].help_text = "Dates use UTC."
-        if editing:
-            del self.fields["seat_cap"]
         for index, (key, title) in enumerate(self.sessions, 1):
             name = f"Class {index} · {title}"
             for side in ("start", "end"):
@@ -170,11 +184,24 @@ class LedCalendarForm(forms.Form):
                 self.fields[prefix + "_day"] = _calendar_day(f"{name} · {side} date")
                 self.fields[prefix + "_time"] = forms.TimeField(
                     label=f"{name} · {side} time", input_formats=["%H:%M", "%H:%M:%S"],
-                    widget=forms.TimeInput(format="%H:%M:%S", attrs={"type": "time", "step": 1}),
+                    widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
                     help_text="" if self.zone_error else f"Class times use {zone or 'UTC'}. {dates.warning(zone)}".strip(),
                 )
+                self._keep_seconds(prefix + "_time")
                 if not self.zone_error:
                     self._add_occurrence(prefix, name, side)
+
+    def _keep_seconds(self, name):
+        # Class times are hours and minutes. A class stored with seconds keeps them until its time is changed:
+        # a box that hid them would move the class when its dates are saved.
+        field = self.fields[name]
+        try:
+            at = field.clean(self[name].value())
+        except forms.ValidationError:
+            return  # The normal field check reports this.
+        if at.second:
+            field.widget.format = "%H:%M:%S"
+            field.widget.attrs["step"] = 1
 
     def _add_occurrence(self, prefix, name, side):
         # Only the trusted zone and the day/time being displayed determine the choices.
@@ -208,8 +235,6 @@ class LedCalendarForm(forms.Form):
         data = super().clean()
         prefix = self.add_prefix("class_")
         expected = {self.add_prefix(field) for field in self.fields}
-        if "seat_cap" not in self.fields and self.add_prefix("seat_cap") in self.data:
-            raise forms.ValidationError("You cannot change the number of places when editing dates.")
         if hasattr(self.data, "getlist") and any(len(self.data.getlist(k)) > 1 for k in expected):
             raise forms.ValidationError("A calendar field was sent more than once. Send one value for each field.")
         if self.zone_error:

@@ -1,0 +1,3 @@
+<p><strong>Clause {% firstof clause.number "(not numbered)" %}{% if clause.heading %} · {{ clause.heading }}{% endif %}</strong></p>
+<blockquote class="document-text">{{ clause.words }}</blockquote>
+{% if clause.omitted %}<p>Left out of the copy: {{ clause.omitted }}</p>{% endif %}

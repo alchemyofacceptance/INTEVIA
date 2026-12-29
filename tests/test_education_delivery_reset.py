@@ -58,7 +58,8 @@ class DeliveryResetTests(TransactionTestCase):
         )
         # Include every referencing table so PostgreSQL reaches the eleven guardians.
         truncate_tables = tables | {models.CourseFeedback._meta.db_table, models.CourseTeachingInterest._meta.db_table,
-                                     models.CourseTeachingRequest._meta.db_table, models.ScheduledClass._meta.db_table}
+                                     models.CourseTeachingRequest._meta.db_table, models.ScheduledClass._meta.db_table,
+                                     models.ScheduledClassChange._meta.db_table}
         with self.refused("sc_keep_history"), connection.cursor() as cur:
             cur.execute("TRUNCATE " + ", ".join(connection.ops.quote_name(t) for t in sorted(truncate_tables)))
         reference = state.capture()
@@ -435,7 +436,27 @@ class DeliveryResetTests(TransactionTestCase):
         privacy_office, privacy_consent = "0344_privacy_coordinator_office", "0345_privacy_appointment_consent"
         outside, meeting_only = "0346_board_outside", "0347_board_meeting_only"
         production_instruction = "0348_the_alpha_production_sites_founding_instruction_pinned"
-        for later, before, triggers in ((production_instruction, meeting_only, 0), (apply_welcome, website_rights, 0), (body_grammar, apply_welcome, 0), (chair_vote, body_grammar, 9),
+        meeting_rules, meeting_called = "0349_meeting_rules", "0350_board_meeting_called"
+        meeting_presence, meeting_choice = "0351_board_meeting_presence", "0352_meeting_choice"
+        meeting_departures = "0353_meeting_departures"
+        meeting_entry = "0354_meeting_entry"
+        meeting_clarity = "0355_meeting_clarity"
+        meeting_open = "0356_meeting_open"
+        meeting_count = "0357_meeting_count"
+        application_emails = "0359_application_emails"
+        meeting_casting = "0360_meeting_casting"
+        waiting_claims = "0361_coordinator_claims_and_declined_offers"
+        set_aside = "0362_circle_office_set_aside"
+        with_a_task = "0363_a_circle_with_a_task_finds_its_coordinator"
+        nomination_ended = "0364_when_a_nomination_ended"
+        ended_appoints_nobody = "0365_an_ended_nomination_appoints_nobody"
+        class_edits = "0366_edit_a_scheduled_class"
+        for later, before in zip((waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits), (meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody)):
+            self.assertEqual(state.REQUIRED_TRIGGER_COUNT[later], state.REQUIRED_TRIGGER_COUNT[before])
+            self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[later], state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[before])
+        for later, before, triggers in ((meeting_casting, application_emails, 0), (application_emails, meeting_count, 1), (meeting_count, meeting_open, 0), (meeting_open, meeting_clarity, 0), (meeting_clarity, meeting_entry, 0), (meeting_entry, meeting_departures, 2), (meeting_departures, meeting_choice, 6), (meeting_rules, production_instruction, 2), (meeting_called, meeting_rules, 2),
+                                        (meeting_presence, meeting_called, 2), (meeting_choice, meeting_presence, 3),
+                                        (production_instruction, meeting_only, 0), (apply_welcome, website_rights, 0), (body_grammar, apply_welcome, 0), (chair_vote, body_grammar, 9),
                                          (privacy_office, chair_vote, 8), (privacy_consent, privacy_office, 1),
                                          (outside, privacy_consent, 0), (meeting_only, outside, 0)):
             self.assertEqual(state.REQUIRED_TRIGGER_COUNT[later], state.REQUIRED_TRIGGER_COUNT[before] + triggers)
@@ -455,7 +476,8 @@ class DeliveryResetTests(TransactionTestCase):
                          every_page, by_founder, why_asked, read_again, meaning, given_to, on_board,
                          coordinator_opens, coordinator_asks, test_instruction, charter_pins,
                          board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote,
-                         privacy_office, privacy_consent, outside, meeting_only, production_instruction):
+                         privacy_office, privacy_consent, outside, meeting_only, production_instruction,
+                         meeting_rules, meeting_called, meeting_presence, meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -485,24 +507,28 @@ class DeliveryResetTests(TransactionTestCase):
                          every_page, by_founder, why_asked, read_again, meaning, given_to, on_board,
                          coordinator_opens, coordinator_asks, test_instruction, charter_pins,
                          board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote,
-                         privacy_office, privacy_consent, outside, meeting_only, production_instruction):
+                         privacy_office, privacy_consent, outside, meeting_only, production_instruction,
+                         meeting_rules, meeting_called, meeting_presence, meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})
             if live_head in (one_nomination, cannot_be_right, every_page, by_founder, why_asked, read_again,
                              meaning, given_to, on_board, coordinator_opens, coordinator_asks, test_instruction, charter_pins,
                          board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote,
-                         privacy_office, privacy_consent, outside, meeting_only, production_instruction):
+                         privacy_office, privacy_consent, outside, meeting_only, production_instruction,
+                         meeting_rules, meeting_called, meeting_presence, meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits):
                 additions.update({("core_cqact", "elect_proposal_once"),
                                   ("core_votingrulechoice", "keep_clause_answer")})
             if live_head in (count_of_removals, private_page, one_nomination, cannot_be_right, every_page, by_founder, why_asked, read_again,
                              meaning, given_to, on_board, coordinator_opens, coordinator_asks, test_instruction, charter_pins,
                          board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote,
-                         privacy_office, privacy_consent, outside, meeting_only, production_instruction):
+                         privacy_office, privacy_consent, outside, meeting_only, production_instruction,
+                         meeting_rules, meeting_called, meeting_presence, meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits):
                 additions.update({("core_removalcount", "removal_count_holds"),
                                   ("core_removalcount", "removal_count_no_truncate"),
                                   ("core_removalcount", "removal_count_stays")})
-            if live_head in (chair_vote, privacy_office, privacy_consent, outside, meeting_only, production_instruction):
+            if live_head in (chair_vote, privacy_office, privacy_consent, outside, meeting_only, production_instruction,
+                         meeting_rules, meeting_called, meeting_presence, meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits):
                 additions.update({("core_chairappointmentvote", "chair_end_subject_input"),
                                   ("core_chairappointmentvote", "chair_end_subject_complete"),
                                   ("core_chairappointmentvote", "chair_end_subject_immutable"),
@@ -512,7 +538,8 @@ class DeliveryResetTests(TransactionTestCase):
                                   ("core_chairappointmentdecision", "chair_end_decision_no_truncate"),
                                   ("core_discpostact", "chair_end_no_edit"),
                                   ("core_cqact", "zz_chair_end_result")})
-            if live_head in (privacy_office, privacy_consent, outside, meeting_only, production_instruction):
+            if live_head in (privacy_office, privacy_consent, outside, meeting_only, production_instruction,
+                         meeting_rules, meeting_called, meeting_presence, meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits):
                 additions.update({("core_privacyofficeact", "privacy_act_input"),
                                   ("core_privacyofficeact", "privacy_act_immutable"),
                                   ("core_privacyofficeact", "privacy_act_no_truncate"),
@@ -521,8 +548,29 @@ class DeliveryResetTests(TransactionTestCase):
                                   ("core_privacyofficeevent", "privacy_event_no_truncate"),
                                   ("core_identity", "privacy_501_account_fallback"),
                                   ("core_organismmembershiptransition", "privacy_501_membership_fallback")})
-            if live_head in (privacy_consent, outside, meeting_only, production_instruction):
+            if live_head in (privacy_consent, outside, meeting_only, production_instruction,
+                         meeting_rules, meeting_called, meeting_presence, meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits):
                 additions.update({("core_privacyofficeact", "privacy_501_existing_consent")})
+            for since, names in (
+                    ((application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits), {("core_applicationlineageevent", "record_application_submission_notice")}),
+                    ((meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits), {("core_meetingmotion", "meeting_motion"),
+                        ("core_meetingmotion", "meeting_motion_start")}),
+                    ((meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits), {("core_meetingdeparture", "departure_before"),
+                        ("core_meetingdeparture", "departure_after"),
+                        ("core_boardmeetingclose", "departure_end"),
+                        ("core_boardmeetinghere", "departure_presence"),
+                        ("core_meetingnomination", "departure_propose"),
+                        ("core_meetinganswer", "departure_answer")}),
+                    ((meeting_rules, meeting_called, meeting_presence, meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits),
+                     {("core_meetingrule", "meeting_term"), ("core_meetingagreement", "meeting_agreement")}),
+                    ((meeting_called, meeting_presence, meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits),
+                     {("core_boardmeeting", "meeting_call"), ("core_event", "meeting_keep_event")}),
+                    ((meeting_presence, meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits),
+                     {("core_boardmeetinghere", "meeting_arrival"), ("core_boardmeetingclose", "meeting_closure")}),
+                    ((meeting_choice, meeting_departures, meeting_entry, meeting_clarity, meeting_open, meeting_count, application_emails, meeting_casting, waiting_claims, set_aside, with_a_task, nomination_ended, ended_appoints_nobody, class_edits), {("core_meetingorder", "meeting_order"), ("core_meetingnomination", "meeting_nomination"),
+                                         ("core_meetinganswer", "meeting_answer")})):
+                if live_head in since:
+                    additions.update(names)
             self.assertTrue(
                 additions <= {(t, n) for t, n, enabled, *_ in actual if enabled == "O"},
                 "The archive, use and decision triggers must all be enabled.",

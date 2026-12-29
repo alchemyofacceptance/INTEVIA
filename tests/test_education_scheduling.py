@@ -34,6 +34,11 @@ def dated(placement, day=None, zone=None):
     return Calendar(day - timedelta(days=1), day, day, rows, zone)
 
 
+def edit_dates(*, previous, **rest):
+    """New dates for a class. Its name and its number of places stay as they were read."""
+    return scheduling.edit_class(previous=previous, seat_cap=previous.seat_cap, cohort_ref=previous.cohort_ref, **rest)
+
+
 def release_plan(case, plan, collection, session, previous=None):
     # Each delivery choice belongs to its own real, immutable Course version.
     course = models.Course.objects.get(pk=case.placement.course_id)

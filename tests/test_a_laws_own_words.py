@@ -55,7 +55,7 @@ class ALawsOwnWords(TransactionTestCase):
              patch.object(law_pages, "adoption_disclosure", return_value=dict(
                  body="Board", route="Board vote", in_force_from=STAMP, recorded=STAMP)), \
              patch.object(library_laws, "our_law_version_page", return_value=dict(
-                 law=law, status="In force now", display=mark, earlier=[], end_at=None, current_version=None)):
+                 law=law, status="In force now", display=mark, earlier=[], end_at=None, current_version=None, evaluated_at=STAMP)):
             return mark, match.func(request, **match.kwargs).content.decode()
 
     def test_only_the_single_platform_provision_can_be_replaced(self):
@@ -114,3 +114,30 @@ class ACharterLine(SimpleTestCase):
                 self.assertEqual(charter_entry.in_short(charter.resource, text), charter.short)
                 self.assertIsNone(charter_entry.in_short(charter.resource, text + "\nA later version."))
                 self.assertIsNone(charter_entry.in_short("intevia:charter:another", text))
+
+    def test_charters_draw_headings_lists_and_quotes_without_changing_the_source(self):
+        """Both charter texts render with their words and stay unchanged."""
+        from core.templatetags.law_render import law_formatted
+        for charter in charter_entry.CHARTERS:
+            source = (Path(charter_entry._DOCUMENTS) / charter.filename).read_text(encoding="utf-8")
+            original = source[:]
+            with self.subTest(charter=charter.resource):
+                result = str(law_formatted(source))
+                self.assertIn('<h2>', result)
+                self.assertIn('<li>', result)
+                self.assertIn('<blockquote>', result)
+                self.assertEqual(source, original)
+
+    def test_a_sum_and_a_sign_before_an_amount_stay_as_recorded(self):
+        """Direction 543. No star of a sum and no "more than" sign is taken for a mark of the text."""
+        from core.templatetags.law_render import law_formatted
+        for source in ("A fee of 5*3*2 pounds.", "**Fees**\n\n2*3*4 pounds.", "> 50% of the trustees must agree.",
+                       "# Fees\n\n> £50 needs two trustees."):
+            self.assertEqual(law_formatted(source), source)
+        self.assertIn("<blockquote>", str(law_formatted("> The Board decides.")))
+
+    def test_literal_star_and_clause_number_remain_visible(self):
+        """A literal star and an opening clause number survive formatting."""
+        from core.templatetags.law_render import law_formatted
+        result = str(law_formatted('# A policy\n\n1. Keep the star * here.'))
+        self.assertIn('1. Keep the star * here.', result)

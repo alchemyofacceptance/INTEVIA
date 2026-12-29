@@ -5,6 +5,7 @@
 {% if due %}
 <aside class="notice success" role="status"><p>You claimed this application. Decision due {{ due }}.</p>{% if overdue %}<p>The decision is overdue.</p>{% endif %}</aside>
 {% endif %}
+{% include "core/components/earlier_membership.html" with earlier=earlier org=org applicant=applicant only %}
 <section class="card">
   <p class="description-text"><strong>Applicant</strong> {{ applicant }}</p>
   <p class="description-text"><strong>Applied</strong> {{ submitted }}</p>

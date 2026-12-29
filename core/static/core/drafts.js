@@ -11,7 +11,9 @@
   catch { /* Ordinary writing still works without a usable baseline. */ }
   const region = document.createElement("p");
   region.className = "notice"; region.hidden = true; region.setAttribute("role", "status");
-  shell.after(region);
+  const main = document.getElementById("main-content");
+  if (main) main.prepend(region);
+  else shell.after(region);
   const tell = message => { region.textContent = message; region.hidden = !message; };
   const id = () => crypto.randomUUID().replaceAll("-", "");
   const fields = new Map();

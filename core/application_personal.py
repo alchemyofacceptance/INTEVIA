@@ -75,6 +75,29 @@ def reader():
     return reads.OrganismApplicationReader(authority=None, clock=None)
 
 
+_HOME_FAILURE = "Your applications could not be shown just now."
+
+
+def home_rows(request):
+    person = getattr(request, "intevia_identity", None)
+    if not isinstance(person, reads.Identity) or person.credential_id != request.user.pk:
+        return [], _HOME_FAILURE
+    try:
+        with transaction.atomic():
+            items = reader().read_home_applications(person)
+            rows = []
+            for item in items:
+                when = ("Answered " if item.status in {"ACCEPT", "DECLINE"} else
+                        "Since " if item.status_at is not None else "Applied ")
+                rows.append({"key": item.application_uuid, "name": item.organisation_name or _FALLBACK,
+                             "status": _status(item), "when": when + actions.stamp(
+                                 item.status_at or item.submitted_at)})
+            return rows, None
+    except Exception as exc:
+        actions.log.warning("Your applications read failed. %s", type(exc).__name__)
+        return [], _HOME_FAILURE
+
+
 @personal_response
 def listing(request):
     """Show the signed-in person's own applications, newest first.

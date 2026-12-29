@@ -445,6 +445,28 @@ class MemberTests(TransactionTestCase):
 class BrowserTests(SimpleTestCase):
     """Exercise the actual deferred script and stylesheet in a local Chrome document."""
 
+    def test_draft_notice_is_inserted_inside_the_main_column(self):
+        """The draft notice is inserted into the page's main column."""
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is not installed")
+        script = Path(__file__).resolve().parents[1] / "core/static/core/drafts.js"
+        check = r"""
+const fs = require('fs'), vm = require('vm');
+const source = fs.readFileSync(process.argv[1], 'utf8').split('  const tell =')[0] + '\n})();';
+for (const page of ['application', 'policy', 'study']) {
+  const placed = [], shell = {dataset: {}, after: x => placed.push(['outer', x])};
+  const main = {prepend: x => placed.push(['main', x])};
+  const document = {getElementById: x => x === 'main-content' ? main : shell,
+    createElement: () => ({setAttribute() {}})};
+  vm.runInNewContext(source, {document});
+  if (placed.length !== 1 || placed[0][0] !== 'main' || placed[0][1].className !== 'notice')
+    throw Error(page + ' notice is not in the main column');
+}
+"""
+        subprocess.run([node, "-e", check, str(script)], check=True, capture_output=True, timeout=10)
+
     def _walk(self, scenario, *, failure="", baseline=True, early=False, heading=False):
         root = Path(__file__).resolve().parents[1] / "core/static/core"
         html = r"""<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="@css@">

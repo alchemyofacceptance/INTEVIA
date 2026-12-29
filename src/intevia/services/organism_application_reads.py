@@ -28,6 +28,42 @@ from src.intevia.services.organism_application_service import (
 from src.intevia.services.organism_role_service import OrganismRoleService
 
 
+_MY_APPLICATION_STATUS = """CASE
+                         WHEN d.id IS NOT NULL AND w.id IS NOT NULL THEN 'INVALID'
+                         WHEN w.effective_at <= p.moment AND w.recorded_at <= p.moment THEN 'WITHDRAWN'
+                         WHEN d.effective_at <= p.moment AND d.recorded_at <= p.moment THEN d.outcome
+                         WHEN e.route IS NULL THEN 'WAITING'
+                         WHEN e.route = 'LO_AUTOMATIC' THEN 'PENDING'
+                         WHEN e.route <> 'LO_CSA' THEN 'UNAVAILABLE'
+                         WHEN c.id IS NULL OR ending.id IS NOT NULL
+                           OR public.s015_fold_effective_state(
+                               'core_livingorganism', lo.id, p.moment, p.moment) = 'CLOSED'
+                           OR public.c3_pin_valid(p.id, e.settings_basis, e.deciding_party_id) IS NOT TRUE
+                           OR public.c3_act_problem(c, p.moment, p.moment) IS NOT NULL THEN 'HELD'
+                         ELSE 'CLAIMED'
+                       END"""
+
+_MY_APPLICATION_JOINS = """JOIN public.core_livingorganism lo ON lo.id = p.living_organism_id
+                LEFT JOIN public.core_lofoundingcontentversion label
+                    ON label.living_organism_id = lo.id AND label.version = 1
+                LEFT JOIN public.core_applicationdecision d ON d.application_id = p.id
+                LEFT JOIN public.core_applicationwithdrawal w ON w.application_id = p.id
+                LEFT JOIN LATERAL (
+                    SELECT eng.route, eng.engagement_reference, eng.settings_basis, eng.deciding_party_id,
+                           eng.recorded_at, eng.effective_at
+                    FROM public.core_applicationengagement eng
+                    WHERE eng.application_id = p.id AND eng.effective_at <= p.moment
+                      AND eng.recorded_at <= p.moment
+                    ORDER BY eng.engagement_ordinal DESC LIMIT 1
+                ) e ON TRUE
+                LEFT JOIN public.core_csaassignment c
+                    ON c.application_id = p.id AND c.assignment_uuid::text = e.engagement_reference
+                   AND c.effective_at <= p.moment AND c.recorded_at <= p.moment
+                LEFT JOIN public.core_csaassignmentend ending
+                    ON ending.assignment_id = c.id AND ending.effective_at <= p.moment
+                   AND ending.recorded_at <= p.moment"""
+
+
 @dataclass(frozen=True)
 class ActorRef:
     """A person named in a read, as the reader is shown them.
@@ -871,7 +907,7 @@ class OrganismApplicationReader:
         boundary = self._own_attempt(reader, before, at) if before is not None else (None, None)
         with connections[self._alias].cursor() as cursor:
             cursor.execute(
-                """
+                f"""
                 WITH cut AS (SELECT %s::timestamptz AS moment),
                 page AS (
                     SELECT a.id, a.application_uuid, a.applicant_id, a.living_organism_id,
@@ -885,20 +921,7 @@ class OrganismApplicationReader:
                     LIMIT %s
                 )
                 SELECT p.application_uuid, lo.organism_id, label.name, p.recorded_at,
-                       CASE
-                         WHEN d.id IS NOT NULL AND w.id IS NOT NULL THEN 'INVALID'
-                         WHEN w.effective_at <= p.moment AND w.recorded_at <= p.moment THEN 'WITHDRAWN'
-                         WHEN d.effective_at <= p.moment AND d.recorded_at <= p.moment THEN d.outcome
-                         WHEN e.route IS NULL THEN 'WAITING'
-                         WHEN e.route = 'LO_AUTOMATIC' THEN 'PENDING'
-                         WHEN e.route <> 'LO_CSA' THEN 'UNAVAILABLE'
-                         WHEN c.id IS NULL OR ending.id IS NOT NULL
-                           OR public.s015_fold_effective_state(
-                               'core_livingorganism', lo.id, p.moment, p.moment) = 'CLOSED'
-                           OR public.c3_pin_valid(p.id, e.settings_basis, e.deciding_party_id) IS NOT TRUE
-                           OR public.c3_act_problem(c, p.moment, p.moment) IS NOT NULL THEN 'HELD'
-                         ELSE 'CLAIMED'
-                       END,
+                       {_MY_APPLICATION_STATUS},
                        c.completion_due_at,
                        CASE WHEN d.outcome = 'ACCEPT' AND d.effective_at <= p.moment
                                   AND d.recorded_at <= p.moment THEN EXISTS (
@@ -912,24 +935,7 @@ class OrganismApplicationReader:
                                  IN ('ACTIVE', 'PROBATIONARY', 'SUSPENDED', 'RESTRICTED')
                        ) ELSE FALSE END
                 FROM page p
-                JOIN public.core_livingorganism lo ON lo.id = p.living_organism_id
-                LEFT JOIN public.core_lofoundingcontentversion label
-                    ON label.living_organism_id = lo.id AND label.version = 1
-                LEFT JOIN public.core_applicationdecision d ON d.application_id = p.id
-                LEFT JOIN public.core_applicationwithdrawal w ON w.application_id = p.id
-                LEFT JOIN LATERAL (
-                    SELECT eng.route, eng.engagement_reference, eng.settings_basis, eng.deciding_party_id
-                    FROM public.core_applicationengagement eng
-                    WHERE eng.application_id = p.id AND eng.effective_at <= p.moment
-                      AND eng.recorded_at <= p.moment
-                    ORDER BY eng.engagement_ordinal DESC LIMIT 1
-                ) e ON TRUE
-                LEFT JOIN public.core_csaassignment c
-                    ON c.application_id = p.id AND c.assignment_uuid::text = e.engagement_reference
-                   AND c.effective_at <= p.moment AND c.recorded_at <= p.moment
-                LEFT JOIN public.core_csaassignmentend ending
-                    ON ending.assignment_id = c.id AND ending.effective_at <= p.moment
-                   AND ending.recorded_at <= p.moment
+                {_MY_APPLICATION_JOINS}
                 ORDER BY p.recorded_at DESC, p.id DESC
                 """,
                 [at, reader.pk, boundary[0], *boundary, limit + 1],
@@ -947,6 +953,71 @@ class OrganismApplicationReader:
             ))
         self._require_applicant(reader)
         return MyApplicationsPage(tuple(rows), rows[-1].application_uuid if len(records) > limit else None)
+
+    def read_home_applications(self, reader: Identity) -> tuple[HomeApplication, ...]:
+        if not isinstance(reader, Identity) or reader.pk is None:
+            raise S015ApplicationRefused("An active applicant account is required.")
+        # The cut, active account check and personal summary share one statement.
+        # Match the existing _require_applicant checks, including the latest transition.
+        with connections[self._alias].cursor() as cursor:
+            cursor.execute(
+                f"""
+                WITH cut AS (SELECT public.intevia_clock_instant() AS moment),
+                admitted AS (
+                    SELECT i.id FROM public.core_identity i
+                    JOIN public.auth_user u ON u.id = i.credential_id
+                    CROSS JOIN cut
+                    WHERE i.id = %s AND i.identity_id = %s
+                      AND i.credential_id = %s AND u.is_active
+                      AND i.access_state = 'active' AND i.access_epoch = %s
+                      AND (SELECT t.resulting_state FROM public.core_identitytransition t
+                           WHERE t.identity_id = i.id AND t.occurred_at <= cut.moment
+                           ORDER BY t.occurred_at DESC, t.id DESC LIMIT 1) = 'active'
+                ),
+                page AS (
+                    SELECT a.id, a.application_uuid, a.applicant_id,
+                           a.living_organism_id, a.recorded_at, cut.moment
+                    FROM public.core_application a JOIN admitted ON admitted.id = a.applicant_id
+                    CROSS JOIN cut
+                    WHERE a.effective_at <= cut.moment AND a.recorded_at <= cut.moment
+                ),
+                classified AS (
+                    SELECT p.id, p.application_uuid, label.name, p.recorded_at, p.moment,
+                           {_MY_APPLICATION_STATUS} AS status,
+                           GREATEST(d.effective_at, d.recorded_at) AS answered_at,
+                           GREATEST(e.effective_at, e.recorded_at) AS engaged_at,
+                           GREATEST(c.effective_at, c.recorded_at) AS claimed_at
+                    FROM page p
+                    {_MY_APPLICATION_JOINS}
+                ),
+                shown AS (
+                    SELECT * FROM classified
+                    WHERE status IN ('WAITING', 'PENDING', 'CLAIMED', 'HELD', 'INVALID')
+                       OR (status IN ('ACCEPT', 'DECLINE')
+                           AND answered_at >= moment - interval '336 hours')
+                )
+                SELECT admitted.id, shown.application_uuid, shown.name, shown.recorded_at,
+                       shown.status, CASE
+                           WHEN shown.status IN ('ACCEPT', 'DECLINE') THEN shown.answered_at
+                           WHEN shown.status = 'CLAIMED' THEN shown.claimed_at
+                           WHEN shown.status = 'PENDING' THEN shown.engaged_at
+                           ELSE NULL END
+                FROM cut LEFT JOIN admitted ON TRUE LEFT JOIN shown ON TRUE
+                ORDER BY shown.recorded_at DESC, shown.id DESC
+                """,
+                [reader.pk, reader.identity_id, reader.credential_id, reader.access_epoch],
+            )
+            records = cursor.fetchall()
+        if not records or records[0][0] is None:
+            raise S015ApplicationRefused("Your account must still be active to read your applications.")
+        rows = []
+        for _, key, name, submitted, status, status_at in records:
+            if key is None:
+                continue
+            if status == "INVALID":
+                raise S015ApplicationRefused("application terminal integrity failure")
+            rows.append(HomeApplication(key, name, submitted, status, status_at))
+        return tuple(rows)
 
     def _require_queue(self, owner, reader, at):
         if owner is not None and isinstance(reader, Identity) and reader.pk is not None:
@@ -1147,6 +1218,15 @@ class MyApplication:
     due_at: datetime | None
     overdue: bool
     can_open_organisation: bool
+
+
+@dataclass(frozen=True)
+class HomeApplication:
+    application_uuid: UUID
+    organisation_name: str | None
+    submitted_at: datetime
+    status: str
+    status_at: datetime | None
 
 
 @dataclass(frozen=True)

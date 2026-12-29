@@ -6,10 +6,11 @@ from uuid import uuid4
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, InterfaceError, connection, transaction
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from core import application_entry, circle_join, models
+from core import application_entry, circle_join, circle_recovery, models, organisation_chips
 from core.cache import personal_response
 from core.organisation_recovery import coordinator as organisation_recovery, restored_notice, vacancy_notice
 from core.organisation_leave import leave as organisation_leave, office_name
@@ -29,20 +30,6 @@ def _memberships(request):
     return [row.organism_id for row in rows]
 
 
-def _chips(credential, memberships, selected=None):
-    result = []
-    for org in memberships:
-        if selected and org == selected["organism_uuid"]:
-            result.append(selected)
-            continue
-        try:
-            result.append(navigation.member_organisation_name(credential=credential, organism_uuid=org))
-        except navigation.NavigationUnavailable:
-            # Membership can end between the list and the independent label read.
-            continue
-    return result
-
-
 @personal_response
 @require_http_methods(["GET", "HEAD"])
 def entry(request):
@@ -56,15 +43,14 @@ def entry(request):
             return landing_page(request, "organisation")
         if len(memberships) == 1:
             return redirect("organisation_home", org=memberships[0])
-        chips = _chips(request.user, memberships)
-        if len(chips) == 1:
+        chips, unread = organisation_chips.read(request.intevia_identity, memberships, route="organisation_home")
+        if len(chips) == 1 and not unread:
             return redirect("organisation_home", org=chips[0]["organism_uuid"])
         if not chips:
             return application_entry.failed_memberships(request, navigation.NavigationUnavailable())
-        # The last read and the drawing are inside the same guard: a database error here gives this page's own
-        # refusal and not a plain server error (C1-1590).
         return render(request, "core/organisation_chooser.html", {
-            "organisation_chips": chips, "application_entry_status": application_entry.access_status(request),
+            "organisation_chips": chips, "chips_unread": organisation_chips.UNREAD if unread else "",
+            "application_entry_status": application_entry.access_status(request),
         })
     except (DatabaseError, InterfaceError) as exc:
         return application_entry.failed_memberships(request, exc)
@@ -153,7 +139,7 @@ def _departure_notices(person, organisation, at):
             person_name = (display or "").strip() or "A member"
             stamp = timezone.localtime(effective)
             sentence = f"{person_name} left {name} on {stamp.day} {stamp:%B %Y}."
-            _, offices = departures.setdefault(key, (sentence, []))
+            _, offices, places = departures.setdefault(key, (sentence, [], {}))
             if code:
                 label = office_name(code, circle is not None)
                 if circle is not None:
@@ -161,21 +147,23 @@ def _departure_notices(person, organisation, at):
                     if circle not in circle_names:
                         row = models.Circle.objects.get(pk=circle)
                         full, short = _record_names.full_name_and_short_label(owner_id=lo.pk, cut=at, circle=row)
-                        circle_names[circle] = short if row.kind == "GOVERNANCE" else full
-                    label += f" ({circle_names[circle]})"
+                        circle_names[circle] = (short if row.kind == "GOVERNANCE" else full, row.circle_uuid,
+                                                circle_recovery.can_be_filled(row, at))
+                    label += f" ({circle_names[circle][0]})"
+                    # Name the office always. Lead to the Circle only where its page has a way on.
+                    if circle_names[circle][2]:
+                        places[circle_names[circle][0]] = circle_names[circle][1]
                 offices.append(label)
     notices["departures"] = [
-        line + (" Vacant: " + ", ".join(dict.fromkeys(labels)) + "." if labels else "")
-        for line, labels in departures.values()
+        {"message": line + (" Vacant: " + ", ".join(dict.fromkeys(labels)) + "." if labels else ""),
+         "circles": [{"name": label, "url": reverse("circle_page", args=[organisation["organism_uuid"], place])}
+                     for label, place in places.items()]}
+        for line, labels, places in departures.values()
     ]
     return notices
 
 
-def _member_page(request, org, circle=None):
-    """Draw an organisation's home, or the page of one of its Circles where ``circle`` is given. 404 for
-    somebody who is not a member, or where main's reader refuses. Most notices and side panels are read apart:
-    where one cannot be read, one line of the log says so and the page stands without it. Other errors are not
-    caught here."""
+def _member_page(request, org, circle=None, tab="organisation"):
     try:
         saved = circle_join.receipt(request, org, circle) if circle else None
     except navigation.NavigationUnavailable:
@@ -191,7 +179,7 @@ def _member_page(request, org, circle=None):
                                                 include_applications=circle is not None, include_people=circle is not None,
                                                 include_activity=circle is not None)
             notices = {}
-            if circle is None and page.get("evaluated_at") is not None:
+            if circle is None and tab == "organisation" and page.get("evaluated_at") is not None:
                 try:
                     # A failed notice read must not take the home page down with it.
                     with transaction.atomic():
@@ -208,7 +196,10 @@ def _member_page(request, org, circle=None):
         return render(request, "core/organisation_unavailable.html", status=404)
 
     owner = page["organisation"]
-    context = {"organisation": owner, "library_org": org, "organisation_chips": _chips(request.user, memberships, owner)}
+    context = {"organisation": owner, "library_org": org}
+    if circle is None and tab == "circles":
+        context.update(circles=page["circles"], show_circle_birth=page.get("show_circle_birth", False))
+        return render(request, "core/organisation_circles.html", context)
     if circle is None:
         context.update(notices)
         try:
@@ -279,6 +270,15 @@ def _member_page(request, org, circle=None):
                 context["board_seats"] = board_seats.panel(request, org)
         except Exception as exc:
             log.error("Board seats unavailable. %s", type(exc).__name__)
+    if selected["kind"] in circle_recovery._KINDS:
+        try:
+            # The Circle's page stands without this card if its read fails.
+            context["circle_office"] = circle_recovery.card(request, org, circle)
+        except Exception as exc:
+            log.error("Circle Coordinator card unavailable. %s", type(exc).__name__)
+        if context.get("circle_office") and context["circle_office"]["vacant"]:
+            # The card says it with its date, so the operating status is not said twice.
+            status = None
     # Every Circle links to its discussion once it has one and this reader may read it.
     context["discussion_available"] = page.get("discussion_available", False)
     context["discussion_topic_count"] = page.get("discussion_topic_count")
@@ -319,6 +319,43 @@ def _ownership_offered(request, org):
 
 @personal_response
 @login_required(login_url="login")
+@require_http_methods(["GET", "HEAD"])
+def circles(request, org):
+    """The tab "Circles": the list, and "Create Circle" for whoever may."""
+    try:
+        return _member_page(request, org, tab="circles")
+    except (DatabaseError, InterfaceError) as exc:
+        return application_entry.failed_memberships(request, exc)
+
+
+def _birthing(request, org, name):
+    """The whole Birthing card for whoever has it, when every step is done too. None for anybody else."""
+    from core.founding import card
+
+    return card.read(request, org, name, finished=True) if getattr(request, "intevia_identity", None) and application_entry.access_status(request) == 200 else None
+
+
+@personal_response
+@login_required(login_url="login")
+@require_http_methods(["GET", "HEAD"])
+def setting_up(request, org):
+    """The page behind the line "Setting up": the Birthing card with each of its presses."""
+    try:
+        with transaction.atomic():
+            owner = navigation.member_organisation_name(credential=request.user, organism_uuid=org)
+        found = _birthing(request, org, owner["full_name"])
+    except navigation.NavigationUnavailable:
+        found = None
+    except (DatabaseError, InterfaceError) as exc:
+        return application_entry.failed_memberships(request, exc)
+    if found is None:
+        log.warning("Setting up refused. Not this person's organisation, or its steps could not be read.")
+        return render(request, "core/organisation_unavailable.html", status=404)
+    return render(request, "core/organisation_setting_up.html", {"organisation": owner, "library_org": org, "birthing": found})
+
+
+@personal_response
+@login_required(login_url="login")
 def organisation_settings(request, org):
     """Show the CARE choice and its released attribution to an admitted member."""
     if request.method not in ("GET", "HEAD"):
@@ -340,6 +377,7 @@ def organisation_settings(request, org):
         context = {"organisation": owner, "setting": setting,
                    "application_settings_offered": application_settings.offered(request, org),
                    "ownership_offered": _ownership_offered(request, org)}
+        context["setting_up"] = _birthing(request, org, owner["full_name"]) is not None
         if setting["can_change"]:
             context["request_uuid"] = uuid4()
         return render(request, "core/organisation_settings.html", dict(context, library_org=org))

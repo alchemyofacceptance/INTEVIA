@@ -5,6 +5,7 @@
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
 {% record_breadcrumb circle.short_label organisation.short_label organisation_url short_current=True %}
 <h1 class="record-heading page-title">{{ circle.page_heading|default:circle.full_name }}</h1>
+{% if circle_office.vacant or circle_office.asked or circle_office.accepted or circle_office.mine %}{% include "core/components/circle_coordinator_card.html" with office=circle_office organisation=organisation only %}{% endif %}
 <section class="card"><h2>Courses</h2><p>Courses offered by {{ circle.full_name }}.</p><a href="{% url "education_org" organisation.organism_uuid %}?circle={{ circle.circle_uuid }}">View all courses</a></section>
 {% load support_ui %}{% support_team_url organisation.organism_uuid circle.circle_uuid as support_url %}{% if support_url %}<section class="card"><h2>Support requests</h2><p>Requests people have sent to {{ circle.full_name }}, and who is answering each.</p><a href="{{ support_url }}">View Support requests</a></section>{% endif %}
 <section class="card"><h2>Service Projects</h2><p>Work {{ circle.full_name }} has taken on, who leads it and how far it has got.</p><a href="{% url "service_circle" organisation.organism_uuid circle.circle_uuid %}">View Service Projects</a></section>
@@ -24,6 +25,7 @@
 {% if people %}{% include "core/components/circle_people.html" with people=people only %}{% endif %}
 {% if boards_coordinator.way %}{% include "core/components/notice.html" with kind="warning" title="Nobody can act for the Board now" message=boards_coordinator.line next_url=boards_coordinator.way.url next_label=boards_coordinator.way.label only %}{% elif boards_coordinator %}<p class="meta">{{ boards_coordinator.line }}</p>{% endif %}
 {% if board_seats %}{% include "core/components/board_seats.html" with board=board_seats csrf_token=csrf_token only %}{% endif %}
+{% if circle_office and not circle_office.vacant and not circle_office.asked and not circle_office.accepted and not circle_office.mine %}{% include "core/components/circle_coordinator_card.html" with office=circle_office organisation=organisation only %}{% endif %}
 {% for found in board_corrected %}<p class="meta">{{ found.words }} <a href="{{ found.url }}">See the right words</a></p>{% endfor %}
 {% if applications or parts %}{% include "core/components/circle_applications.html" %}{% endif %}
 {% if board_offices != None %}

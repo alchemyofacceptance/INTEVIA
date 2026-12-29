@@ -488,6 +488,12 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0347_board_meeting_only"] = dict(
 
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0348_the_alpha_production_sites_founding_instruction_pinned"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0347_board_meeting_only"])
+for _meeting_head in ("0349_meeting_rules", "0350_board_meeting_called", "0351_board_meeting_presence", "0352_meeting_choice", "0353_meeting_departures", "0354_meeting_entry", "0355_meeting_clarity", "0356_meeting_open", "0357_meeting_count", "0359_application_emails", "0360_meeting_casting"):
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD[_meeting_head] = dict(
+        MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0348_the_alpha_production_sites_founding_instruction_pinned"])
+
+for _circle_head in ('0361_coordinator_claims_and_declined_offers', '0362_circle_office_set_aside', '0363_a_circle_with_a_task_finds_its_coordinator', '0364_when_a_nomination_ended', '0365_an_ended_nomination_appoints_nobody', '0366_edit_a_scheduled_class'):
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD[_circle_head] = dict(MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0359_application_emails"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -627,6 +633,23 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0345_privacy_appointment_consent": 953,  # One trigger on the office's acts.
                           "0346_board_outside": 953,  # One check on a table and one rule, no trigger DDL.
                           "0348_the_alpha_production_sites_founding_instruction_pinned": 953,  # One rule edit; no trigger or seed row.
+                          "0349_meeting_rules": 955,  # Two triggers: one on each of two empty tables.
+                          "0350_board_meeting_called": 957,  # Two triggers: one on an empty table, one on Events.
+                          "0351_board_meeting_presence": 959,  # Two triggers: one on each of two empty tables.
+                          "0352_meeting_choice": 962,  # Three triggers: one on each of three empty tables.
+                          "0353_meeting_departures": 968,  # core_meetingdeparture
+                          "0354_meeting_entry": 970,  # core_meetingmotion
+                          "0355_meeting_clarity": 970,
+                          "0356_meeting_open": 970,
+                          "0357_meeting_count": 970,
+                          "0359_application_emails": 971,  # One trigger on the application's path.
+                          "0360_meeting_casting": 971,
+                          "0361_coordinator_claims_and_declined_offers": 971,  # No new triggers or seed rows.
+                          "0362_circle_office_set_aside": 971,  # No new triggers or seed rows.
+                          "0363_a_circle_with_a_task_finds_its_coordinator": 971,  # No new triggers or seed rows.
+                          "0364_when_a_nomination_ended": 971,  # No new triggers or seed rows.
+                          "0366_edit_a_scheduled_class": 971,  # One ordinary table and two guard edits.
+                          "0365_an_ended_nomination_appoints_nobody": 971,  # No new triggers or seed rows.
                           "0347_board_meeting_only": 953,  # One function and two rule edits, no trigger DDL.
                           "0285_an_answer_and_the_words_it_was_given_to": 935,  # Three columns of plain data, no trigger DDL.
                           "0300_what_a_casting_vote_means": 935,  # One column of plain data, no trigger DDL.

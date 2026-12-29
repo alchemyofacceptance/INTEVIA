@@ -1443,6 +1443,11 @@ def answer(request, org, offer):
     if found is None or person is None or found[2].membership.identity_id != person.pk:
         return _unavailable(request, request.method == "POST")
     organisation, board, row, request_ = found
+    try:
+        named = navigation.member_organisation_name(credential=request.user, organism_uuid=org)
+    except navigation.NavigationUnavailable:
+        # The offer stays on the record after its person has left.
+        return _unavailable(request, request.method == "POST")
     home = reverse("organisation_home", args=[org])
     over = offered_term_over(row)
     standing = stands(board, row) and not over
@@ -1469,7 +1474,7 @@ def answer(request, org, offer):
         return redirect(home)
     seats = len(board["seats"])
     return render(request, "core/board_seat_offer.html", {
-        "organisation": navigation.member_organisation_name(credential=request.user, organism_uuid=org),
+        "organisation": named,
         "library_org": org, "home": home,
         "offer": row, "accepted": request_ is not None, "means": MEANS,
         "stands_no_more": None if standing else no_more,

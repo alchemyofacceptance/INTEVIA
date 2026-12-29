@@ -10,7 +10,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from intevia.fly_migrate import EXITS, OWN, ERRORS, migration_name
+from intevia.fly_migrate import DATABASE_STOPS, EXITS, OWN, ERRORS, migration_name
 from intevia.fly_notice import HOSTS
 
 SHEET = "ops/fly/IF_A_RELEASE_FAILS.md"
@@ -98,7 +98,7 @@ def history(row, target):
 def migrations(record):
     """Give back what the record tells of the database, as a dict. "touched" is "yes", "no" or "not known".
 
-    It is "no" only where nothing was sent, where a plan check alone was run, or where the list of migrations is
+    It is "no" for a confirmed preflight refusal, where nothing was sent, where a plan check alone was run, or where the list of migrations is
     the same and the command is proved to have ended well. After any other end, the same list is "not known": a
     change can have been made in part. The migration that stopped is taken from the Machine's own note, and is
     never worked out."""
@@ -109,8 +109,13 @@ def migrations(record):
     complete = type(record.get("migration_exit")) is int and record["migration_exit"] == 0
     last = migration_name(after.get("last")) if history(after, target) else migration_name(note.get("done"))
     stopped = None if not sent or code_only or complete else migration_name(note.get("stopped"))
+    code = record.get("observed_exit")
+    refused = (type(code) is int and code in DATABASE_STOPS and not complete
+               and not record.get("exit_problem") and not record.get("stop_attempt"))
     if not sent:
         touched, words = "no", "No release migration input was sent."
+    elif refused:
+        touched, words = "no", "The database check stopped the release before any migration ran."
     elif code_only:
         touched, words = "no", "No migration was run. This was a plan check only."
     elif not (history(before, target) and history(after, target)):
@@ -123,7 +128,7 @@ def migrations(record):
         touched, words = "not known", ("Not known. Its list of migrations is as it was before the release. "
                                        "That does not rule out partial changes. Treat it as changed.")
     return dict(touched=touched, touched_words=words, last_done=last, stopped=stopped, stopped_worked_out=False,
-                sent=sent, code_only=code_only, nothing_under_way=not sent or code_only or complete)
+                sent=sent, code_only=code_only, nothing_under_way=not sent or code_only or refused or complete)
 
 
 def backup_proved(record):

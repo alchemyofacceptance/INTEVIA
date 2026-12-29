@@ -11,7 +11,7 @@
   <article class="card office-provision">
     <h2 class="card-heading">{{ title }}</h2>
     <p class="meta">{{ organisation.full_name }}{% if not recorded %} · {{ reference }}{% endif %} · Version {{ number }} · Draft</p>
-    {% include "core/components/law_text.html" with parts=parts only %}
+    {% include "core/components/law_text.html" with parts=parts formatted=True heading_level=3 only %}
   </article>
 </div>
 <div class="card prompt notice">

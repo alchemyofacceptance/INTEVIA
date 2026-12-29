@@ -4,27 +4,44 @@
 {% block content %}
 {% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent="You" parent_url=up_url current="Your requests to Support" only %}
 <h1 class="record-heading page-title">Your requests to Support</h1>
-<p>Here is everything you have asked INTEVIA Support, newest first.</p>
-<p>Only you and INTEVIA Support can read a request.</p>
-<div class="button-row">
-  {% include 'core/components/button.html' with href=ask_url variant='primary' label='Ask INTEVIA Support' only %}
-</div>
+<section class="record-section" aria-labelledby="asked-heading">
+  <h2 class="record-heading" id="asked-heading">Ask for help</h2>
+  <div class="card field-stack page-width">
+    <p>Ask INTEVIA Support for help, report a problem or suggest something.</p>
+    <p>Only you and INTEVIA Support can read a request.</p>
+    {% if not rows %}<p>You have not asked INTEVIA Support anything yet.</p>{% endif %}
+    <div class="button-row">{% include 'core/components/button.html' with href=ask_url variant='primary' label='Ask INTEVIA Support' only %}</div>
+  </div>
+</section>
 {% if rows %}
-<ul class="circle-list">
-  {% for row in rows %}
-  <li><a href="{{ row.url }}"><span><strong>{{ row.about }}</strong><small>{{ row.kind }} · Sent {{ row.sent|date:"j F Y" }} · {{ row.stands }}</small></span><span aria-hidden="true">›</span></a></li>
-  {% endfor %}
-</ul>
-{% else %}
-<p>You have not asked INTEVIA Support anything yet.</p>
+<section class="record-section" aria-labelledby="requests-heading">
+  <h2 class="record-heading" id="requests-heading">What you have asked</h2>
+  <p class="meta">Newest first</p>
+  <ul class="circle-list">
+    {% for row in rows %}
+    <li><a href="{{ row.url }}"><span><strong>{{ row.about }}</strong><small>{{ row.kind }} · Sent {{ row.sent|date:"j F Y" }} · {{ row.stands }}</small></span><span aria-hidden="true">›</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
 {% endif %}
-{% if privacy_office_url %}<p class="link-row"><a href="{{ privacy_office_url }}">INTEVIA Privacy Coordinator</a></p>{% endif %}
-<section class="record-section">
-  <h2 class="record-heading">Your personal data</h2>
-  <p>You can ask INTEVIA to remove your personal data.</p>
-  <p>That request goes to the INTEVIA Privacy Coordinator, and nobody else in Support sees it.</p>
-  <p>Your INTEVIA account closes when your data is removed.</p>
-  <div class="button-row">{% include 'core/components/button.html' with href=removal_url variant='danger' label='Ask for your personal data to be removed' only %}</div>
+{% if privacy_office_url %}
+<section class="record-section" aria-labelledby="privacy-office-heading">
+  <h2 class="record-heading" id="privacy-office-heading">INTEVIA Privacy Coordinator</h2>
+  <div class="card field-stack page-width">
+    <p>{{ privacy_office_line }}</p>
+    <p>This office answers requests to remove personal data.</p>
+    <div class="button-row">{% include 'core/components/button.html' with href=privacy_office_url variant=privacy_office_variant label=privacy_office_label only %}</div>
+  </div>
+</section>
+{% endif %}
+<section class="record-section" aria-labelledby="personal-data-heading">
+  <h2 class="record-heading" id="personal-data-heading">Your personal data</h2>
+  <div class="card field-stack page-width">
+    <p>You can ask INTEVIA to remove your personal data.</p>
+    <p>That request goes to the INTEVIA Privacy Coordinator, and nobody else in Support sees it.</p>
+    <p>Your INTEVIA account closes when your data is removed.</p>
+    <div class="button-row">{% include 'core/components/button.html' with href=removal_url variant='danger' label='Ask for your personal data to be removed' only %}</div>
+  </div>
 </section>
 <div class="button-row">
   {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to You' only %}

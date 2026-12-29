@@ -12,4 +12,6 @@
 </ul>
 {% if more %}<div class="button-row"><a class="button secondary" href="?after={{ more }}">More applications</a></div>{% endif %}
 {% else %}<p>There are no applications waiting for you.</p>{% endif %}
+{% url 'organisation_home' org as organisation_url %}
+<div class="discussion-actions">{% include "core/components/button.html" with href=organisation_url label="Back to organisation" variant="secondary" only %}</div>
 {% endblock %}

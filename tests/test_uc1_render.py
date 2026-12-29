@@ -2,6 +2,7 @@
 import hashlib
 import re
 import struct
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -45,6 +46,19 @@ def luminance(colour):
 def contrast(first, second):
     lower, higher = sorted((luminance(first), luminance(second)))
     return (higher + 0.05) / (lower + 0.05)
+
+
+@contextmanager
+def member_of(*organisations):
+    """The frame of a page without a database: this reader's own organisations, and no Board discussion."""
+    from core.templatetags import f0_ui
+    from src.intevia.services import member_navigation
+
+    rows = [{**org, "owner_id": place, "active": True} for place, org in enumerate(organisations)]
+    with patch.object(f0_ui, "_frame_memberships", return_value=[row["organism_uuid"] for row in rows]), \
+            patch.object(f0_ui, "_boards", return_value=[]), patch("core.organisation_chips.transaction.atomic", nullcontext), \
+            patch.object(member_navigation, "own_organisations", return_value=rows):
+        yield
 
 
 class RenderedScreenTests(SimpleTestCase):
@@ -92,13 +106,13 @@ class RenderedScreenTests(SimpleTestCase):
         request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
         request.resolver_match = resolve(request.path)
         for name, context in (
-            ("organisation_home", {"organisation": org, "organisation_chips": [org]}),
-            ("circle_page", {"organisation": org, "organisation_chips": [org], "circle": {"short_label": "Board", "full_name": "Board of Trustees", "circle_uuid": uuid4()}}),
+            ("organisation_home", {"organisation": org}),
+            ("circle_page", {"organisation": org, "circle": {"short_label": "Board", "full_name": "Board of Trustees", "circle_uuid": uuid4()}}),
             ("office_page", {"record": {"office": {"organisation_short_label": "River"}},
-                             "organisation_url": request.path}),
+                             "library_org": org["organism_uuid"], "organisation_url": request.path}),
         ):
             # No Circle here is a Support team's, so no page offers a team's list.
-            with self.subTest(name=name), patch("core.templatetags.support_ui.models.Circle.objects") as circles:
+            with self.subTest(name=name), member_of(org), patch("core.templatetags.support_ui.models.Circle.objects") as circles:
                 circles.filter.return_value.first.return_value = None
                 markup = Markup(render_to_string("core/" + name + ".html", context, request))
                 strip, = markup.select("nav", classes=("org-strip",))

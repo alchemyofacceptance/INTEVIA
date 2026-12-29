@@ -1,0 +1,202 @@
+{% load discussion_text f0_ui %}
+{% if vote.phase == "PREPARATION" or vote.phase == "CLARITY" %}
+{% if vote.wording %}
+<h3 class="record-heading">The exact words</h3>
+<article class="card">{% post_text vote.wording.words vote.wording.grammar %}</article>
+{% endif %}
+{% if vote.warning %}{% include "core/components/notice.html" with kind="warning" message=vote.warning only %}{% endif %}
+{% if vote.terms %}
+<h3 class="record-heading">Before the vote</h3>
+<p>{{ vote.leader }} leads this meeting.</p>
+<p>{{ vote.seated }} trustees are seated (at least {{ vote.minimum }} must be seated).</p>
+<p>{{ vote.present }} are present and {{ vote.eligible }} may vote.</p>
+<p>At least {{ vote.needed }} eligible trustees must be present and at least {{ vote.needed }} must answer.</p>
+<p>Everyone who may vote and is present must be clear, with at least {{ vote.clarity_needed }} clear.</p>
+{% if vote.ends %}<p>The vote must end by {% include "core/components/office_time.html" with stamp=vote.ends only %}.</p>{% endif %}
+{% for term in vote.terms %}
+<h4 class="record-heading">{{ term.label }}</h4>
+<p>{{ term.words }}</p>
+{% if term.usual %}<p class="meta">INTEVIA's usual rule (no clause was identified).</p>{% endif %}
+{% for clause in term.clauses %}{% include "core/components/meeting_rule_clause.html" with clause=clause only %}{% endfor %}
+{% for clause in term.unread %}<p>INTEVIA could not read this clause.</p>{% include "core/components/meeting_rule_clause.html" with clause=clause only %}{% endfor %}
+{% if term.unclear %}{% include "core/components/notice.html" with kind="warning" message="If the votes are equal, this motion cannot be decided." only %}{% endif %}
+<p class="meta">Confirmed by {{ term.confirmed }} · {% include "core/components/office_time.html" with stamp=term.confirmed_at only %}</p>
+<p class="meta">Agreed by {{ term.agreed }} · {% include "core/components/office_time.html" with stamp=term.agreed_at only %}</p>
+{% endfor %}
+{% if vote.tokens.prepare_motion %}
+<h3 class="record-heading">Ask for clarity</h3>
+<p>Confirm these words and rules before asking the trustees who may vote to be clear.</p>
+<form method="post" action="{{ meeting_url }}" class="card field-stack">
+  {% csrf_token %}<input type="hidden" name="action" value="prepare_motion">
+  <input type="hidden" name="shown" value="{{ vote.tokens.prepare_motion }}">
+  {% include "core/components/button.html" with type="submit" label="Confirm and ask for clarity" only %}
+</form>
+{% endif %}
+{% elif vote.people %}
+<h3 class="record-heading">Clarity</h3>
+<p>You can be clear and still vote against.</p>
+<ul class="card result-tests">
+{% for row in vote.people %}<li>{{ row.name }} — {% if row.response == "Clear" %}<span class="tag ok">Clear</span>{% else %}{{ row.response }}{% endif %}</li>{% endfor %}
+</ul>
+{% if vote.tokens.clear_motion %}
+<form method="post" action="{{ meeting_url }}" class="card field-stack">
+  {% csrf_token %}<input type="hidden" name="action" value="clear_motion">
+  <input type="hidden" name="shown" value="{{ vote.tokens.clear_motion }}">
+  {% include "core/components/button.html" with type="submit" label="I am clear" only %}
+</form>
+{% endif %}
+{% if vote.tokens.question_motion %}
+<form method="post" action="{{ meeting_url }}" class="card field-stack">
+  {% csrf_token %}<input type="hidden" name="action" value="question_motion">
+  <input type="hidden" name="shown" value="{{ vote.tokens.question_motion }}">
+  {% include "core/components/button.html" with type="submit" label="I have a question" variant="secondary" only %}
+</form>
+{% endif %}
+{% elif not vote.warning %}
+<p>Waiting for the leader to review the motion.</p>
+{% endif %}
+{% if vote.tokens.withdraw_motion %}
+<h3 class="record-heading">Withdraw the motion</h3>
+<p>End this motion without a vote.</p>
+<form method="post" action="{{ meeting_url }}" class="card field-stack">
+  {% csrf_token %}<input type="hidden" name="action" value="withdraw_motion">
+  <input type="hidden" name="shown" value="{{ vote.tokens.withdraw_motion }}">
+  {% include "core/components/button.html" with type="submit" label="Withdraw motion" variant="danger" only %}
+</form>
+{% endif %}
+{% elif vote.phase == "VOTING" %}
+<h3 class="record-heading">The vote</h3>
+<p>{{ vote.answered }} of {{ vote.eligible }} have answered.</p>
+{% if vote.wording %}<article class="card">{% post_text vote.wording.words vote.wording.grammar %}</article>{% endif %}
+{% if vote.deadline %}<p>Answers close at {% include "core/components/office_time.html" with stamp=vote.deadline only %}.</p>{% endif %}
+{% if vote.mine %}
+{% if not vote_sent %}{% include "core/components/notice.html" with kind="success" message="Your vote was sent." only %}{% endif %}
+<p>Your vote: {{ vote.mine }}.</p>
+{% elif vote.late %}
+<p>You can vote on the next motion.</p>
+{% elif not vote.original %}
+<p>You were not in the original list of people who could vote on this motion.</p>
+{% elif vote.checked %}
+<h4 class="record-heading">Check your vote</h4>
+<p>You chose <strong>{{ vote.checked.label }}</strong>.</p>
+<form method="post" action="{{ meeting_url }}" class="card field-stack">
+  {% csrf_token %}<input type="hidden" name="action" value="send_vote">
+  <input type="hidden" name="shown" value="{{ vote.checked.token }}">
+  {% include "core/components/button.html" with type="submit" label="Send my vote" only %}
+  <a href="{{ meeting_url }}">Change my choice</a>
+</form>
+{% elif vote.tokens.check_vote %}
+<h4 class="record-heading">Choose your vote</h4>
+<p>You can check your choice before sending it.</p>
+<form method="post" action="{{ meeting_url }}" class="card field-stack" data-vote-form>
+  {% csrf_token %}<input type="hidden" name="action" value="check_vote">
+  <input type="hidden" name="shown" value="{{ vote.tokens.check_vote }}">
+  <fieldset aria-label="Your vote">
+    {% for value,label in vote.choices %}
+    <div class="field policy-declaration"><label><input type="radio" name="vote_choice" value="{{ value }}"{% if draft_vote == label %} checked{% endif %} required> <span>{{ label }}</span></label></div>
+    {% endfor %}
+  </fieldset>
+  <div class="button-row">
+  {% include "core/components/button.html" with type="submit" label="Check my vote" only %}
+  <button class="button secondary" type="submit" name="refresh_vote" value="yes" formnovalidate>Check for changes and keep choice</button>
+  </div>
+</form>
+{% else %}
+<p>You cannot send a vote now.</p>
+{% endif %}
+{% if vote.count_offer.warning %}
+{% include "core/components/notice.html" with kind="warning" message=vote.count_offer.warning only %}
+{% elif vote.count_checked %}
+<h4 class="record-heading">Who will lose the chance to answer</h4>
+<p>Counting now closes this vote to further answers.</p>
+<ul class="card result-tests">
+{% for name in vote.count_offer.unanswered %}<li>{{ name }}</li>{% empty %}<li>Nobody remains to answer.</li>{% endfor %}
+</ul>
+{% if vote.count_offer.total < vote.count_offer.minimum %}
+<p>The Board currently has fewer seated trustees than it needs to make a decision.</p>
+{% endif %}
+<form method="post" action="{{ meeting_url }}" class="card field-stack">
+  {% csrf_token %}<input type="hidden" name="action" value="count_now">
+  <input type="hidden" name="shown" value="{{ vote.count_checked }}">
+  {% include "core/components/button.html" with type="submit" label="Confirm and count now" only %}
+  <a href="{{ meeting_url }}">Keep the vote open</a>
+</form>
+{% elif vote.tokens.check_count %}
+<h4 class="record-heading">Count the votes</h4>
+<p>Read who would lose the chance to answer before confirming the count.</p>
+<form method="post" action="{{ meeting_url }}" class="card field-stack">
+  {% csrf_token %}<input type="hidden" name="action" value="check_count">
+  <input type="hidden" name="shown" value="{{ vote.tokens.check_count }}">
+  {% include "core/components/button.html" with type="submit" label="Count now" only %}
+</form>
+{% endif %}
+{% elif vote.phase == "AWAITING_CAST" %}
+<h3 class="record-heading">An equal vote</h3>
+{% if vote.casting_unused %}{% include "core/components/notice.html" with kind="warning" message="The votes are equal and the casting vote can no longer be used." only %}{% else %}{% include "core/components/notice.html" with kind="warning" message="The votes are equal and a casting vote is awaited." only %}{% endif %}
+{% if vote.casting %}<p>{{ vote.casting }}</p>{% endif %}
+{% for clause in vote.clauses %}{% include "core/components/meeting_rule_clause.html" with clause=clause only %}{% empty %}<p>No clause is available to show here.</p>{% endfor %}
+{% if vote.casting_holder %}<p>{{ vote.casting_holder }} {% if vote.casting_unused %}held{% else %}has{% endif %} the casting vote.</p>{% endif %}
+{% if vote.casting_due %}<p>The casting vote must be given before {% include "core/components/office_time.html" with stamp=vote.casting_due only %}.</p>{% endif %}
+{% if vote.tokens.finish_cast %}
+<p>{{ vote.casting_unused }}</p>
+<p>The motion will not be carried.</p>
+<form method="post" action="{{ meeting_url }}" class="card field-stack">
+  {% csrf_token %}<input type="hidden" name="action" value="finish_cast">
+  <input type="hidden" name="shown" value="{{ vote.tokens.finish_cast }}">
+  {% include "core/components/button.html" with type="submit" label="End without a casting vote" only %}
+</form>
+{% elif vote.cast_checked %}
+<h4 class="record-heading">Check the casting vote</h4>
+<p>You are about to cast the deciding vote <strong>{{ vote.cast_checked.label }}</strong>.</p>
+<form method="post" action="{{ meeting_url }}" class="card field-stack">
+  {% csrf_token %}<input type="hidden" name="action" value="send_cast">
+  <input type="hidden" name="shown" value="{{ vote.cast_checked.token }}">
+  {% include "core/components/button.html" with type="submit" label="Cast the deciding vote" only %}
+  <a href="{{ meeting_url }}">Change my choice</a>
+</form>
+{% elif vote.tokens.check_cast %}
+<h4 class="record-heading">Choose the casting vote</h4>
+<p>You can check your choice before casting the deciding vote.</p>
+<form method="post" action="{{ meeting_url }}" class="card field-stack" data-cast-form>
+  {% csrf_token %}<input type="hidden" name="action" value="check_cast">
+  <input type="hidden" name="shown" value="{{ vote.tokens.check_cast }}">
+  <fieldset aria-label="Your casting vote">
+    {% for value,label in vote.cast_choices %}
+    <div class="field policy-declaration"><label><input type="radio" name="cast_choice" value="{{ value }}"{% if draft_cast == label %} checked{% endif %} required> <span>{{ label }}</span></label></div>
+    {% endfor %}
+  </fieldset>
+  <div class="button-row">
+  {% include "core/components/button.html" with type="submit" label="Check my casting vote" only %}
+  <button class="button secondary" type="submit" name="refresh_cast" value="yes" formnovalidate>Check for changes and keep choice</button>
+  </div>
+</form>
+{% elif vote.casting_holder %}
+<p>Waiting for {{ vote.casting_holder }} to cast the deciding vote.</p>
+{% endif %}
+{% elif vote.phase == "RESULT" %}
+<h3 class="record-heading">Result</h3>
+{% if vote.result %}
+{% if vote.result.carried %}{% include "core/components/notice.html" with kind="success" message=vote.result.label only %}
+{% else %}{% include "core/components/notice.html" with kind="warning" message=vote.result.label only %}{% endif %}
+<article class="card">
+  <p>{{ vote.result.votes_for }} For · {{ vote.result.against }} Against{% if vote.result.abstention %} · {{ vote.result.abstained }} Abstain{% endif %}</p>
+  <p>{{ vote.result.answered }} of {{ vote.result.eligible }} answered; {{ vote.result.unanswered }} did not answer.</p>
+  <p>{{ vote.result.present }} eligible trustees were present out of {{ vote.result.total }} seated ({{ vote.result.needed }} needed present and {{ vote.result.needed }} answers).</p>
+  {% if vote.result.total < vote.result.minimum %}<p>At least {{ vote.result.minimum }} trustees had to be seated; {{ vote.result.total }} were seated.</p>{% endif %}
+  <p>{{ vote.result.rule }}</p>
+  {% if vote.result.casting_decision %}<p>{{ vote.result.casting_decision }}</p>{% endif %}
+  {% if vote.result.closed %}<p>Voting closed {% include "core/components/office_time.html" with stamp=vote.result.closed only %}.</p>{% endif %}
+  {% if vote.result.own %}<p>Your vote{% if not vote_sent %} was sent{% endif %}: {{ vote.result.own }}.</p>{% endif %}
+</article>
+{% if vote.result.wording %}
+<h4 class="record-heading">Wording voted on</h4>
+<article class="card">{% post_text vote.result.wording vote.result.grammar %}</article>
+{% endif %}
+{% else %}
+<p>The released result is not available to read here.</p>
+{% endif %}
+{% elif vote.phase == "WITHDRAWN" %}
+<p>Motion withdrawn.</p>
+{% elif vote.phase == "CLOSED" %}
+<p>Motion ended.</p>
+{% endif %}

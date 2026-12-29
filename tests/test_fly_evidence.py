@@ -114,6 +114,16 @@ class ReleaseMachineTests(SimpleTestCase):
             seen[name] = self.ends(runs, kind)[0]
         self.assertEqual(seen, {"check": 41, "check late": 42, "failed": 43, "late": 44, "killed": 45, "launch": 46,
                                 "plan": 47, "plan late": 48})
+        for code, message in fly_migrate.DATABASE_STOPS.items():
+            error = subprocess.CalledProcessError(code, "x", stderr=STDERR)
+            status, lines = self.ends([error], "migration" if code == 55 else "begin")
+            self.assertEqual((status, len(self.run_calls)), (code, 1))
+            self.assertEqual(lines, ["Forward migration failed. " + message])
+            self.assertEqual(evidence().reason(dict(migration_cause=lines[0]))[0], message)
+            self.assertIn(message, evidence().reason(dict(observed_exit=status))[0])
+            facts = evidence().migrations(dict(sent=True, observed_exit=status))
+            self.assertEqual(facts["touched"], "no")
+            seen[message] = status
         self.assertEqual(set(seen.values()), set(fly_migrate.EXITS))
 
     def test_the_names_are_read_from_whatever_was_printed(self):

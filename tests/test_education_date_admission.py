@@ -26,7 +26,7 @@ from tests import test_education_delivery_data as delivery_data
 from tests import test_library_document_publication as publishing
 from tests import test_library_document_reads as reads
 from tests.test_education_date_taking import TakingFixture, historical
-from tests.test_education_scheduling import dated
+from tests.test_education_scheduling import dated, edit_dates
 from tests.test_law_acts import add_member
 
 
@@ -156,7 +156,7 @@ class AdmissionTests(TakingFixture, TransactionTestCase):
         shifted = dated(self.placement, first + timedelta(days=3))
 
         def edit():
-            return scheduling.replace_calendar(**args, previous=previous, calendar=shifted,
+            return edit_dates(**args, previous=previous, calendar=shifted,
                                                confirmed=True, csrf_checked=True)
 
         self.refused_booking(offered, "Enrolment has not opened yet.", scope)
@@ -167,7 +167,7 @@ class AdmissionTests(TakingFixture, TransactionTestCase):
         self.assertEqual(scheduling.read_calendar(**args), saved)
         self.assertEqual(saved.window.opens_at, opening(shifted.opens_on))
         self.assertFalse(models.CourseEnrolment.objects.exists())
-        with self.assertRaisesRegex(CourseRefused, "The dates have changed"):
+        with self.assertRaisesRegex(CourseRefused, "The class has changed"):
             edit()
 
         # Reverse the order at the new opening. Booking wins and all class times stay fixed.
@@ -175,13 +175,13 @@ class AdmissionTests(TakingFixture, TransactionTestCase):
         shifted = dated(self.placement, saved.calendar.starts_on + timedelta(days=2))
         advance_to(saved.window.opens_at)
         result = self.contend(lambda: self.book(offered, scope), edit,
-                              "Enrolment has opened. The Course dates can no longer be changed.")
+                              "The class has changed. Check it and try again.")
         row = models.CourseEnrolment.objects.get()
         self.assertEqual((row.pk, row.learner, row.planned_start, row.scheduled_last),
                          (result.taking, peer, saved.calendar.starts_on, saved.calendar.ends_on))
         self.assertGreaterEqual(row.occurred_at, saved.window.opens_at)
         self.assertLess(row.occurred_at, saved.window.starts_at)
-        self.assertEqual(scheduling.read_calendar(**args), previous)
+        self.assertEqual(scheduling.read_calendar(**args), replace(previous, taken=1, booked=True))
         self.assertFalse(models.CourseDateObservation.objects.exists())
 
     def test_self(self):

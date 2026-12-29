@@ -1,4 +1,4 @@
-{% url 'circle_join' organisation.organism_uuid circle.circle_uuid as submit_url %}
+{% load f0_ui %}{% url 'circle_join' organisation.organism_uuid circle.circle_uuid as submit_url %}
 {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
 {% if parts %}
 <section class="record-section" aria-label="Request">
@@ -18,6 +18,7 @@
 {% if applications.ask %}
 <section class="record-section" aria-labelledby="join-heading">
   <h2 class="record-heading" id="join-heading">Join this Circle</h2>
+  {% if circle_office.vacant %}<p>This Circle has no Circle Coordinator. Someone must take that office before your request can be answered. You can still send it, and it waits.</p>{% endif %}
   <form class="card field-stack" novalidate method="post" action="{{ submit_url }}">
     {% csrf_token %}<input type="hidden" name="command" value="{{ applications.ask }}">
     {% if applications.correction %}
@@ -32,7 +33,7 @@
 <section class="record-section" aria-label="Your request">
   <h2 class="record-heading">Your request</h2>
   <div class="notice" role="status">
-    <p>You’ve asked to join. A Circle Coordinator will consider your request.</p>
+    {% if row.standing %}<p>You asked to join before you left the organisation. Nobody can accept that request now. Take it back, and you can ask again.</p>{% elif applications.seated %}<p>You asked to join, and you have a place in this Circle now. Nobody needs to answer this request. You can withdraw it.</p>{% elif circle_office.vacant %}<p>You’ve asked to join. Your request waits until this Circle has a Circle Coordinator, who will then consider it.</p>{% elif not applications.active %}<p>You’ve asked to join. This Circle is not active, so nobody can answer your request. You can withdraw it.</p>{% else %}<p>You’ve asked to join. A Circle Coordinator will consider your request.</p>{% endif %}
     {% if row.join_message %}<p class="description-text">Your message: {{ row.join_message }}</p>{% endif %}
   </div>
   <form class="button-row" method="post" action="{{ submit_url }}">
@@ -46,7 +47,7 @@
   <h2 class="record-heading" id="your-requests">Your requests</h2>
   {% for row in applications.history %}
   <details class="card">
-    <summary>{% if row.answer == 'ACCEPT' %}Accepted{% else %}Declined{% endif %} · {% include 'core/components/office_time.html' with stamp=row.answered_at only %}</summary>
+    <summary>{% if row.answer == 'ACCEPT' %}Accepted{% elif row.answer == 'LEFT' %}Closed when you left the organisation{% else %}Declined{% endif %}{% if row.answered_at %} · {% include 'core/components/office_time.html' with stamp=row.answered_at only %}{% endif %}</summary>
     {% if row.join_message %}<p class="description-text">Your message: {{ row.join_message }}</p>{% else %}<p>No message supplied.</p>{% endif %}
   </details>
   {% endfor %}
@@ -58,9 +59,10 @@
   {% if receipt == 'ACCEPT' %}<p class="notice" role="status">You accepted the request.</p>
   {% elif receipt == 'DECLINE' %}<p class="notice warning" role="status">You declined the request.</p>{% endif %}
   {% for row in applications.waiting %}
-  <article class="card" aria-labelledby="applicant-{{ forloop.counter }}">
+  <article class="{% waiting_card %}" aria-labelledby="applicant-{{ forloop.counter }}">
     <p class="description-text" id="applicant-{{ forloop.counter }}"><strong>{{ row.name }}</strong> · asked {% include 'core/components/office_time.html' with stamp=row.recorded_at only %}</p>
     {% if row.join_message %}<p class="description-text">{{ row.join_message }}</p>{% else %}<p>No message supplied.</p>{% endif %}
+    {% if row.claim %}{% include "core/components/waiting_claim.html" with claim=row.claim csrf_token=csrf_token only %}{% endif %}
     {% if row.accept %}
     <form class="button-row" method="post" action="{{ submit_url }}" aria-labelledby="applicant-{{ forloop.counter }}">
       {% csrf_token %}
@@ -75,9 +77,9 @@
     <summary>Answered requests</summary>
     {% for row in applications.answered %}
     <article class="card">
-      <p class="description-text"><strong>{{ row.name }}</strong> · {% if row.answer == 'ACCEPT' %}Accepted{% else %}Declined{% endif %}</p>
+      <p class="description-text"><strong>{{ row.name }}</strong> · {% if row.answer == 'ACCEPT' %}Accepted{% elif row.standing %}This person left the organisation. Their request stands open in the record, and nobody needs to answer it.{% elif row.answer == 'LEFT' %}Closed. This person left the organisation.{% else %}Declined{% endif %}</p>
       <p>Asked {% include 'core/components/office_time.html' with stamp=row.recorded_at only %}</p>
-      {% if row.join_message %}<p class="description-text">{{ row.join_message }}</p>{% else %}<p>No message supplied.</p>{% endif %}
+      {% if row.answer == 'LEFT' %}{% elif row.join_message %}<p class="description-text">{{ row.join_message }}</p>{% else %}<p>No message supplied.</p>{% endif %}
     </article>
     {% endfor %}
   </details>

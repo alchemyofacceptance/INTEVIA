@@ -74,6 +74,7 @@ jobs:
         id: release
         timeout-minutes: 250
         env:
+          BEGIN_DATABASE: ${{ vars.BEGIN_DATABASE }}
           PREVIOUS_PRODUCTION_DIGEST: ${{ vars.PREVIOUS_PRODUCTION_DIGEST }}
           TEST_DECLARATION: ${{ vars.TEST_DECLARATION }}
           WINDOW_CONFIRMED: ${{ startsWith(vars.TEST_DECLARATION, format('{0}:', github.sha)) }}
@@ -261,6 +262,7 @@ jobs:
         timeout-minutes: 1
         env:
           WARNING_PLAN: ${{ vars.WARNING_PLAN }}
+          BEGIN_DATABASE: ${{ vars.BEGIN_DATABASE }}
           PREVIOUS_PRODUCTION_DIGEST: ${{ vars.PREVIOUS_PRODUCTION_DIGEST }}
           RELEASE_KIND: ${{ inputs.release_kind }}
           BACKUP_WINDOWS: ${{ vars.BACKUP_WINDOWS }}
@@ -384,6 +386,16 @@ jobs:
               return PREFIX + body + SAFE + AGAIN
 
 
+          def begins(env, stage):
+              word = env.get("BEGIN_DATABASE", "")
+              if not word:
+                  return False
+              sha = env.get("GITHUB_SHA", "")
+              require(re.fullmatch(SHA, sha) and word == f"{stage}:{sha}:begin",
+                      "Check BEGIN_DATABASE for this site and commit. Nothing was changed.")
+              return True
+
+
           def admission(env, now, *, preparing=True, log=False):
               # GitHub supplies dispatch identity, the protected environment supplies A's
               # announcement. No second release manifest or generated approval is needed.
@@ -401,7 +413,13 @@ jobs:
               require(env.get("EVERY_ROW") == "no" and env.get("WINDOW_CONFIRMED") == "true",
                       "Check maintenance clearance and impact. Every-row changes are not authorised.")
               try:
-                  return calculate(env, now, int(plan[2]), int(plan[3]), kind, preparing, log)
+                  first = begins(env, "production")
+                  require(not first or (plan[1] == "initial" and kind == "migration"),
+                          PREFIX + "Beginning a database requires an empty site and a migration window." + SAFE)
+                  result = calculate(env, now, int(plan[2]), int(plan[3]), kind, preparing, log)
+                  if first:
+                      result["begin_database"] = True
+                  return result
               except Exception:
                   raise SystemExit(SETTING) from None
 
@@ -506,6 +524,7 @@ jobs:
         env:
           WARNING_PLAN: ${{ vars.WARNING_PLAN }}
           WARNING_SIGNING_KEY: ${{ secrets.WARNING_SIGNING_KEY }}
+          BEGIN_DATABASE: ${{ vars.BEGIN_DATABASE }}
           PREVIOUS_PRODUCTION_DIGEST: ${{ vars.PREVIOUS_PRODUCTION_DIGEST }}
           RELEASE_KIND: ${{ inputs.release_kind }}
           BACKUP_WINDOWS: ${{ vars.BACKUP_WINDOWS }}

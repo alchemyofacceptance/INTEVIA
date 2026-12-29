@@ -1,0 +1,82 @@
+{% extends "core/base.html" %}
+{% block title %}Your Board's meeting rules | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs current=heading parent=parent parent_url=parent_url only %}
+<h1 class="page-title record-heading">{{ heading }}</h1>
+<p>The Organisation Coordinator confirms each rule beside the constitution.</p>
+<p>A different trustee then agrees.</p>
+<p>Read the whole constitution before you check a rule.</p>
+<p>The Board's separate minimum size still applies.</p>
+{% if not has_copy %}<p>INTEVIA has no approved copy to read, so check the rule against the paper copy and do not confirm it if the words differ.</p>{% endif %}
+<p>Where the constitution is unclear, an existing minute records the doubt but does not replace its words.</p>
+{% if refusal %}
+  {% include "core/components/notice.html" with kind="refusal" message=refusal effect=consequence next_instruction="Read the current rule before trying again." only %}
+  {% if retained.minute or retained.minute_on or retained.rounding %}
+    <p><strong>What you entered for this check</strong></p>
+    {% if retained.minute %}<p class="document-text">{{ retained.minute }}</p>{% endif %}
+    {% if retained.minute_on %}<p>{{ retained.minute_on }}</p>{% endif %}
+    {% if retained.rounding %}<p>{% if retained.rounding == "UP" %}Up{% elif retained.rounding == "DOWN" %}Down{% elif retained.rounding == "NEAREST" %}Nearest{% endif %}</p>{% endif %}
+  {% endif %}
+{% endif %}
+{% for row in rows %}
+<section class="record-section" aria-labelledby="rule-{{ row.line }}">
+  <h2 class="record-heading" id="rule-{{ row.line }}">{{ row.label }}</h2>
+  <p><strong>{{ row.words }}</strong></p>
+  {% if row.usual %}<p class="meta">INTEVIA's usual rule</p>{% endif %}
+  {% for clause in row.clauses %}
+    {% include "core/components/meeting_rule_clause.html" with clause=clause only %}
+  {% empty %}
+    <p>No clause was identified for this rule.</p>
+  {% endfor %}
+  {% if row.warning %}{% include "core/components/notice.html" with kind="warning" message=row.warning only %}{% endif %}
+  {% if row.unread %}
+    <h3 class="record-heading">Clauses INTEVIA could not read</h3>
+    {% for clause in row.unread %}
+      {% include "core/components/meeting_rule_clause.html" with clause=clause only %}
+    {% endfor %}
+  {% endif %}
+  {% if row.confirmed %}
+    <p>Confirmed by <strong>{{ row.confirmed }}</strong> · {% include "core/components/office_time.html" with stamp=row.receipt.recorded only %}</p>
+    {% if row.receipt.minute %}
+      <p>Existing minute: {{ row.receipt.minute }} · {{ row.receipt.minute_on|date:"j F Y" }}</p>
+    {% endif %}
+  {% endif %}
+  {% if row.agreed %}<p{% if row.settled %} class="notice success"{% endif %}>Agreed by <strong>{{ row.agreed }}</strong> · {% include "core/components/office_time.html" with stamp=row.agreement.recorded only %}</p>{% endif %}
+  {% if row.action %}
+    <h3 class="record-heading">{% if row.action == "preview" %}Round the share{% elif row.action == "confirm" %}Confirm this rule{% else %}Agree to this rule{% endif %}</h3>
+    <p>{{ row.step }}</p>
+    {% if row.action == "confirm" and row.unclear %}<p>Give the reference and date of an existing minute.</p>{% endif %}
+    <form method="post" class="card field-stack">
+      {% csrf_token %}
+      <input type="hidden" name="line" value="{{ row.line }}">
+      <input type="hidden" name="mark" value="{{ row.mark }}">
+      <input type="hidden" name="action" value="{{ row.action }}">
+      {% if row.action == "preview" %}
+        <div class="field">
+          <label for="rounding-{{ row.line }}">How to round to a whole person</label>
+          <select name="rounding" id="rounding-{{ row.line }}" required>
+            <option value="">Choose</option>
+            {% for value, label in row.choices %}<option value="{{ value }}"{% if row.selected.rounding == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+      {% elif row.action == "confirm" %}
+        {% if row.rounding %}<input type="hidden" name="rounding" value="{{ row.rounding }}">{% endif %}
+        {% if row.unclear %}
+          <div class="field"><label for="minute-{{ row.line }}">Minute reference</label>
+            <textarea id="minute-{{ row.line }}" name="minute" rows="2" required>{{ row.selected.minute }}</textarea></div>
+          <div class="field"><label for="date-{{ row.line }}">Date of the minute</label>
+            <input id="date-{{ row.line }}" type="date" name="minute_on" value="{{ row.selected.minute_on }}" required></div>
+        {% endif %}
+      {% endif %}
+      <div class="button-row"><button class="button primary command" type="submit">{% if row.action == "preview" %}Show the rounded rule{% elif row.action == "confirm" %}Confirm this rule{% else %}Agree to this rule{% endif %}</button></div>
+    </form>
+  {% else %}
+    <p>{{ row.step }}</p>
+  {% endif %}
+</section>
+{% endfor %}
+<section class="record-section" aria-labelledby="meeting-rule-path">
+  <h2 class="record-heading" id="meeting-rule-path">The path here</h2>
+  {% if history %}{% include "core/components/path.html" with rows=history only %}{% else %}<p>No checks have been recorded yet.</p>{% endif %}
+</section>
+{% endblock %}

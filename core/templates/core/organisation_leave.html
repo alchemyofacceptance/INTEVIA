@@ -5,9 +5,9 @@
 {% with name=organisation.full_name|default:"this organisation" %}
 {% with title="Leave "|add:name %}
 {% if organisation %}
-  {% url 'organisation_home' organisation.organism_uuid as back_url %}
-  {% url "shell" as home_url %}
-  {% record_breadcrumb title "Home" home_url organisation.short_label back_url %}
+  {% url 'my_membership' organisation.organism_uuid as back_url %}
+  {% url "f0-you" as you_url %}
+  {% record_breadcrumb title "You" you_url organisation.short_label back_url %}
 {% endif %}
 <h1 class="record-heading page-title">{{ title }}</h1>
 {% if error %}{% include 'core/components/notice.html' with kind='refusal' message=error only %}{% endif %}

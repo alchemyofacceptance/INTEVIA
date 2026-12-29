@@ -25,6 +25,7 @@
   {% for fact in trustees %}<p>{{ fact }}</p>{% endfor %}
   {% if tests %}<h3 class="record-heading" id="result-tests-heading">How this result was reached</h3>
   {% include "core/components/vote_tests.html" with tests=tests heading="result-tests-heading" only %}{% endif %}
+  {% include "core/components/meeting_record.html" with meeting_record=result.meeting_record only %}
   {% if casting_note %}{% include "core/components/notice.html" with kind="warning" message=casting_note only %}{% endif %}
   {% if ring %}{% include "core/components/vote_ring.html" with ring=ring only %}{% endif %}
   {% if trustees and result.reporting_rule.value == "TOTALS_ONLY" %}<p>The totals show no names.</p>{% endif %}
@@ -35,7 +36,7 @@
   <h2 class="record-heading" id="result-wording">Wording voted on · Version {{ voted_instrument.version }}</h2>
   <h3>Policy wording proposed (not adopted) · Version {{ voted_instrument.policy_edition }}</h3>
   {% if voted_instrument.parts is not None %}{% if voted_instrument.policy_title %}<p><strong>{{ voted_instrument.policy_title }}</strong></p>{% endif %}
-  {% include "core/components/law_text.html" with parts=voted_instrument.parts office_return=office_return only %}
+  {% include "core/components/law_text.html" with parts=voted_instrument.parts office_return=office_return formatted=True heading_level=4 only %}
   {% else %}<p>The Policy wording voted on is not shown to you.</p>{% endif %}
   {% if voted_instrument.payment %}<h3>Payment · Version {{ voted_instrument.payment_edition }}</h3>
   <div class="motion-wording">{{ voted_instrument.payment|linebreaks }}</div>{% endif %}

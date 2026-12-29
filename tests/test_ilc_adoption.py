@@ -148,7 +148,7 @@ class AdoptionTests(TransactionTestCase):
         self.assertEqual(heads, list(models.LivingOrganism.objects.order_by("pk").values_list("head_event_id", flat=True)),
                          "Reading the two inherited stubs must leave both organisation histories untouched.")
         local_page = Markup(version.content.decode())
-        details, = local_page.select("details", classes=("office-adoption",))
+        details, = local_page.select("section", **{"aria-labelledby": "law-path-heading"})
         dates = local_page.select("time", within=details)
         born = (models.LivingOrganismEvent.objects.filter(living_organism=owner).order_by("effective_at")
                 .values_list("effective_at", flat=True).first())

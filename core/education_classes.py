@@ -7,10 +7,12 @@ import zoneinfo
 from dataclasses import asdict
 from uuid import UUID
 
+from django.contrib import messages
 from django.db import Error, transaction
 from django.urls import reverse
 
 from core import education_access as access, education_forms as f, models as m
+from core.coordinator_waiting import TEACH, _name, claims
 from core.education_pages import ERRORS
 from src.intevia.services import education_calendar as dates, education_delivery_mode as mode
 from src.intevia.services import education_scheduling as sched
@@ -34,8 +36,22 @@ def day(value):
     return f"{value.day} {value:%b %Y}"
 
 
+def clock(at):
+    # Hours and minutes. A class stored with seconds before direction 239 still shows them.
+    return f"{at:%H:%M:%S}" if at.second else f"{at:%H:%M}"
+
+
 def moment(on, at):
-    return f"{day(on)}, {at:%H:%M}"
+    return f"{day(on)}, {clock(at)}"
+
+
+def class_times(run):
+    # Each class of a scheduled Course, in order: its release item, its first and last moment on the class's own
+    # clock, and the name of that clock.
+    name = run.class_zone or dates.BASIS
+    zone = dates.zone_info(name)
+    return [(item.item_id, item.starts_at.astimezone(zone), item.ends_at.astimezone(zone), name)
+            for item in run.classes.order_by("item__position")]
 
 
 def quiet(form):
@@ -120,11 +136,18 @@ def teaching(p):
         p.notice("Teaching offers are closed for this release", plain(exc))
         listed = None
     mine = next((o for o in listed or () if o.educator == p.actor.identity_id), None)
+    waits = [o.reference for o in listed or () if o.educator != p.actor.identity_id] if coordinator else []
+    owner = m.Circle.objects.get(parent_organism=p.lo, circle_uuid=p.scope.circle) if waits else None
+    held = claims(TEACH, waits, person=p.actor.pk, org=p.org, circle=owner.pk, circle_uuid=owner.circle_uuid,
+                  at=database_now()) if waits else {}
     for offer in listed or ():
         own = offer.educator == p.actor.identity_id
         p.card((offer.name or "Member") + (" (you)" if own else ""), "Has offered to teach this Course",
                detail=f"Class times in {offer.zone or dates.BASIS}", label="Offer to teach",
-               tick=p.url("schedule", release=row.reference, educator=offer.educator, interest=offer.reference)
+               waits=True, anchor=f"offer-{offer.reference}", claim=held.get(offer.reference),
+               decline=p.url("decline-offer", release=row.reference, interest=offer.reference)
+               if offer.reference in waits else None,
+               choose=p.url("schedule", release=row.reference, educator=offer.educator, interest=offer.reference)
                if coordinator else None)
     runs = _committed(m.ScheduledCourse.objects.filter(starting_release=row, delivery_mode=mode.LED)).order_by(
         "starts_at", "pk")
@@ -132,14 +155,15 @@ def teaching(p):
         post = m.DeliveryEducator.objects.select_related("educator").filter(delivery=run).first()
         own = bool(post and post.educator_id == p.actor.pk)
         name = person_names.shown(post.educator) + (" (you)" if own else "") if post else "No Educator"
-        places = f"{run.seat_cap} places" if run.seat_cap else "Unlimited places"
+        places = f"{run.seat_cap} {'place' if run.seat_cap == 1 else 'places'}" if run.seat_cap else "Unlimited places"
         opens = f"Enrolment opens {day(run.opens_on)}" if run.opens_on else "No opening date"
-        p.card(run.cohort_ref or (f"Class starting {day(run.starts_on)}" if run.starts_on else "Class"),
-               "Educator · " + name, p.url("class", release=row.reference, delivery=run.pk) if own else None,
-               detail=f"{opens} · {places}", label="Scheduled class", anchor=f"class-{run.pk}")
+        where = dict(release=row.reference, delivery=run.pk)
+        p.card(class_heading(run), "Educator · " + name, p.url("class", **where) if own or coordinator else None,
+               detail=f"{opens} · {places}", label="Scheduled class", anchor=f"class-{run.pk}",
+               presses=[("Edit this class", p.url("edit-class", **where), "secondary")] if own or coordinator else ())
     if listed is not None:
         if coordinator:
-            p.button("Choose an Educator", p.url("appoint", release=row.reference), "primary")
+            p.button("Schedule a class", p.url("appoint", release=row.reference), "primary")
         elif detail.educator_id == p.actor.pk:
             p.button("Schedule a class", p.url("schedule", release=row.reference,
                                                 educator=p.actor.identity_id), "primary")
@@ -150,7 +174,7 @@ def teaching(p):
                      "secondary" if coordinator or detail.educator_id == p.actor.pk else "primary")
     p.context["grid"] = True
     return p.page("Teaching and classes", f"{p.title} · Release {row.number}", back="Back to release",
-                  help="A tick chooses that person as the Educator for a new class." if coordinator and listed
+                  help="Choose makes that person the Educator of a new class." if coordinator and listed
                   else "")
 
 
@@ -192,6 +216,29 @@ def withdraw(p):
                   introduction="Your Circle Coordinator will no longer see your offer. You can offer again later.")
 
 
+def decline(p):
+    row, detail = released(p)
+    require(detail.delivery_mode == mode.LED and access.can_release(p))
+    chosen = next((o for o in offers(p, row) if o.reference == UUID(p.q["interest"])
+                   and o.educator != p.actor.identity_id), None)
+    if not chosen:
+        p.notice("This offer is no longer waiting", "Somebody has answered it, or it was taken back.")
+        return p.page("Not this time", back="Back to teaching and classes")
+    name = chosen.name or "Member"
+    values = p.form({}, "Not this time")
+    if values is not None:
+        try:
+            ask(sched.decline_offer, scope=p.scope, course=p.key, release=row.reference,
+                reference=chosen.reference, csrf_checked=True)
+        except CourseRefused as exc:
+            p.notice("We couldn’t close this offer", plain(exc), "Nothing was changed.", tone="error")
+            return p.page("Not this time")
+        return p.done(p.cancel)
+    return p.page("Not this time", f"{p.title} · Release {row.number}",
+                  introduction=f"This closes {name}’s offer to teach. INTEVIA tells {name} on their Home that it was "
+                               "not taken up this time, and that they can offer again.")
+
+
 def appoint(p):
     row, detail = released(p)
     require(detail.delivery_mode == mode.LED and access.can_release(p))
@@ -201,6 +248,7 @@ def appoint(p):
     p.paginate("cards", "members")
     p.context["grid"] = True
     return p.page("Choose an Educator", f"{p.title} · Release {row.number}", back="Back to teaching and classes",
+                  introduction="This is the first step of scheduling a class. The dates and the number of places come next.",
                   help="Someone who offered to teach is chosen from Teaching and classes, so their time zone is kept.")
 
 
@@ -226,16 +274,85 @@ def review(p, calendar, names, zone, cap=None, label=None):
         p.card("Class name", label)
 
 
+def class_made(p, delivery):
+    # The class that this form has already made. A form pressed twice, sent again or opened again leads there, and
+    # nothing is made or changed a second time (direction 269).
+    messages.info(p.request, "This class is already scheduled. Nothing more was saved.")
+    return p.done(p.cancel + f"#class-{delivery}")
+
+
+def offer_gone(p, row, interest, educator):
+    # The offer was answered, taken back or ended while a Coordinator filled in the form. They read what happened, and
+    # what they typed stays on the page. It cannot be saved here: the offer is what this form was for (direction 256).
+    offer = m.CourseTeachingInterest.objects.select_related("actor", "declined_by", "appointment").filter(
+        pk=interest, release=row, actor__identity_id=educator).first()
+    require(offer and access.coordinates(p), "This offer is no longer current.")
+    if offer.appointment_id and offer.appointment.actor_id == p.actor.pk and p.data is None:
+        return class_made(p, offer.appointment.delivery_id)
+    name, newest = _name(offer.actor), p.latest
+    again = newest.number > row.number
+    led = newest.definition.detail.delivery_mode == mode.LED
+    lines, made = [], None
+    if offer.declined_by_id:
+        who = "You" if offer.declined_by_id == p.actor.pk else _name(offer.declined_by)
+        title = f"{who} answered this offer “Not this time”"
+    elif offer.appointment_id:
+        title = f"{name} has already been chosen from this offer"
+        made = m.ScheduledCourse.objects.get(pk=offer.appointment.delivery_id)
+        lines.append(f"The class is scheduled: {class_heading(made)}.")
+    elif offer.closed_at:
+        title = f"{name} took this offer back"
+    elif again:
+        title = "This Course was released again"
+        lines.append(f"{name}’s offer was for release {row.number}, so it has ended.")
+    else:
+        title = f"{name}’s place in this Circle has changed since this offer"
+    if p.data is not None:
+        lines.append("Nothing that you typed here was saved." if made else "No class was made from this form.")
+        zone = None if offer.class_zone == dates.BASIS else offer.class_zone
+        form = f.LedCalendarForm(p.data, sessions=titles(row), zone=zone)
+        form.fields["cohort"] = f.class_name()
+        quiet(form)
+        form._errors = {}  # Nothing here is being checked for saving, so no field is marked as wrong.
+        p.context["form"] = form
+        lines.append("What you typed is still here, so that you can copy it. It can’t be saved with this offer.")
+    if made:
+        p.button("Open the class", p.url("class", release=row.reference, delivery=made.pk), "primary")
+    if not led:
+        lines.append(f"Release {newest.number} is not led by an Educator, so no class can be scheduled for it.")
+    elif str(educator) in dict(access.educator_names(p)):
+        lines.append(f"You can still choose {name} for {'another' if made else 'a'} class, from “Schedule a class”.")
+        if p.data is not None and zone and offer.actor_id != p.actor.pk:
+            lines.append(f"The times here use {zone}. The new form uses {dates.BASIS}, so change each time as you copy it.")
+    p.notice(title, *lines)
+    p.context["save"] = None
+    if led:
+        p.button("Schedule a class", p.url("appoint", release=newest.reference))
+    return p.page("This offer is no longer waiting", f"{p.title} · Release {row.number}", back="Back to teaching and classes")
+
+
 def schedule(p):
     row, detail = released(p)
     require(detail.delivery_mode == mode.LED)
+    if p.data is not None:
+        made = m.ScheduledCourse.objects.filter(actor=p.actor, request=p.ref, starting_release=row).first()
+        if made:
+            return class_made(p, made.pk)
     educator = UUID(p.q["educator"])
     interest = UUID(p.q["interest"]) if p.q.get("interest") else None
+    if interest:
+        try:
+            waits = offers(p, row)
+        except CourseRefused:
+            # The Course was released again while the form was open. It is told like every other end of an offer.
+            require(p.latest and p.latest.number > row.number, "This offer is no longer current.")
+            waits = ()
+        chosen = next((o for o in waits if o.reference == interest and o.educator == educator), None)
+        if not chosen:
+            return offer_gone(p, row, interest, educator)
     name = dict(access.educator_names(p)).get(str(educator))
     require(name, mode.CHOOSE)
     if interest:
-        chosen = next((o for o in offers(p, row) if o.reference == interest and o.educator == educator), None)
-        require(chosen, "This offer is no longer current.")
         zone = chosen.zone
     elif educator == p.actor.identity_id:
         if "zone" not in p.q:
@@ -245,8 +362,7 @@ def schedule(p):
         zone = None
     sessions = titles(row)
     form = f.LedCalendarForm(p.data, sessions=sessions, zone=zone)
-    form.fields["cohort"] = f.words("Class name (optional)", maximum=90,
-                                    help="A short name to tell classes apart, such as Spring evening class.")
+    form.fields["cohort"] = f.class_name()
     quiet(form)
     p.context.update(form=form, save="Review schedule")
     p.card("Educator", name, detail=f"Class times use {zone or dates.BASIS}." + (" " + _BETA_ZONE if zone else ""))
@@ -283,8 +399,10 @@ def schedule(p):
         if fresh.places.warning:
             p.notice("Course places during Beta", fresh.places.warning)
         p.context.update(confirm=True, save="Schedule this class", fields_hidden=True)
+        coordinates = educator != p.actor.identity_id
         return p.page("Check the class schedule", "Learners can enrol from the opening date. "
-                      "The Educator can change the dates until enrolment opens.")
+                      "Until somebody enrols, you and the Educator can still change everything." if coordinates else
+                      "Learners can enrol from the opening date. Until somebody enrols, you can still change everything.")
     return p.page("Schedule a class", lead)
 
 
@@ -292,73 +410,136 @@ def calendar_view(p):
     return ask(sched.read_calendar, scope=p.scope, delivery=UUID(p.q["delivery"]))
 
 
+def class_heading(run):
+    return run.cohort_ref or (f"Class starting {day(run.starts_on)}" if run.starts_on else "Class")
+
+
+def class_words(view, names):
+    # The class as two people would compare it, line by line: what an edit can change, and the places taken.
+    calendar = view.calendar
+    return [["Class name", view.cohort_ref or "None"],
+            ["Number of places", str(view.seat_cap) if view.seat_cap else "Unlimited"],
+            ["Places taken", str(view.taken)],
+            ["Class time zone", calendar.zone],
+            ["Enrolment opens", day(calendar.opens_on)],
+            ["Course starts", day(calendar.starts_on)],
+            ["Last day of the Course", day(calendar.ends_on)],
+            *([f"Class {index} · {names.get(row.item, 'Session')}",
+               f"{moment(row.starts_on, row.start_time)} to {moment(row.ends_on, row.end_time)}"]
+              for index, row in enumerate(calendar.classes, 1))]
+
+
+def taken_words(view):
+    return f"{view.taken} {'place is' if view.taken == 1 else 'places are'} taken."
+
+
 def klass(p):
     row, _ = released(p)
     try:
         view = calendar_view(p)
     except CourseRefused as exc:
-        p.notice("You can’t open these class dates", plain(exc), tone="error")
-        return p.page("Class dates", f"{p.title} · Release {row.number}", back="Back to teaching and classes")
+        p.notice("You can’t open this class", plain(exc), tone="error")
+        return p.page("Scheduled class", f"{p.title} · Release {row.number}", back="Back to teaching and classes")
     zone = view.calendar.zone
-    p.card("Educator", (p.actor.display_name or "Member") + " (you)")
-    review(p, view.calendar, dict(titles(row)), zone, view.seat_cap)
+    post = m.DeliveryEducator.objects.select_related("educator").get(delivery=view.delivery)
+    p.card("Educator", person_names.shown(post.educator) + (" (you)" if post.educator_id == p.actor.pk else ""))
+    review(p, view.calendar, dict(titles(row)), zone, view.seat_cap, view.cohort_ref)
+    p.card("Places taken", str(view.taken))
     if zone and zone != dates.BASIS:
         p.notice("Class time zone during Beta", _BETA_ZONE)
-    if database_now() < view.window.opens_at:
-        p.button("Change dates", p.url("class-dates", release=row.reference, delivery=view.delivery), "primary")
-        note = "You can change the dates until enrolment opens. The time zone and the number of places stay as scheduled."
-    else:
-        note = "Enrolment has opened. The Course dates can no longer be changed."
-    return p.page("Class dates", f"{p.title} · Release {row.number}", back="Back to teaching and classes", help=note)
+    p.button("Edit this class", p.url("edit-class", release=row.reference, delivery=view.delivery), "primary")
+    note = (_BOOKED if view.booked else "Nobody has enrolled yet, so everything here can be changed.")
+    return p.page("Scheduled class", f"{p.title} · Release {row.number}", back="Back to teaching and classes", help=note)
 
 
-def redate(p):
-    row, _ = released(p)
-    p.cancel = p.url("class", release=row.reference, delivery=p.q["delivery"])
-    try:
-        view = calendar_view(p)
-    except CourseRefused as exc:
-        p.notice("You can’t change these class dates", plain(exc), tone="error")
-        return p.page("Change class dates", back="Back to class dates")
-    sessions, zone = titles(row), view.calendar.zone
-    if zone == dates.BASIS:
-        zone = None
-    initial = dict(opens_on=view.calendar.opens_on, starts_on=view.calendar.starts_on, ends_on=view.calendar.ends_on)
-    for item in view.calendar.classes:
+_BOOKED = ("Somebody has enrolled, so the dates, the class times and the time zone stay as they accepted them. "
+           "The name and the number of places can still be changed.")
+
+
+def stored(view):
+    # The class as its form shows it.
+    calendar = view.calendar
+    initial = dict(cohort=view.cohort_ref, seat_cap=view.seat_cap, zone=calendar.zone, opens_on=calendar.opens_on,
+                   starts_on=calendar.starts_on, ends_on=calendar.ends_on)
+    for item in calendar.classes:
         for side, on, at, offset in (("start", item.starts_on, item.start_time, item.start_offset),
                                      ("end", item.ends_on, item.end_time, item.end_offset)):
             initial.update({f"class_{item.item}_{side}_day": on, f"class_{item.item}_{side}_time": at,
                             f"class_{item.item}_{side}_offset": offset})
-    changed = p.data is not None and p.state.get("seen") != seal(view)
-    form = f.LedCalendarForm(None if changed else p.data, sessions=sessions, zone=zone, editing=True, initial=initial)
+    return initial
+
+
+def edit_form(p, view, sessions):
+    initial = stored(view)
+    if view.booked:
+        return f.BookedClassForm(p.data, initial=initial)
+    # The times are read on the clock chosen on this form, so the zone is taken from it first.
+    zone = p.data.get("zone", dates.BASIS) if p.data is not None else view.calendar.zone
+    form = f.LedCalendarForm(p.data, sessions=sessions, zone=None if zone == dates.BASIS else zone, initial=initial)
+    listed = zones()
+    if view.calendar.zone not in dict(listed):
+        listed.append((view.calendar.zone, view.calendar.zone))
+    form.fields.update(cohort=f.class_name(), zone=f.choice("Class time zone", listed))
+    form.fields["zone"].help_text = "Class times use this time zone. " + _BETA_ZONE
+    form.order_fields(["cohort", "seat_cap", "opens_on", "starts_on", "ends_on", "zone"])
     quiet(form)
-    p.context.update(form=form, save="Review dates")
-    p.card("Class time zone", zone or dates.BASIS, detail=_BETA_ZONE if zone else "")
-    p.state["seen"] = seal(view)
-    if changed:
-        p.notice("The dates have changed", "Check them and try again.")
-        return p.page("Change class dates", f"{p.title} · Release {row.number}")
+    return form
+
+
+def edit_class(p):
+    row, _ = released(p)
+    title, lead = "Edit this class", f"{p.title} · Release {row.number}"
+    p.cancel = p.url("class", release=row.reference, delivery=p.q["delivery"])
+    try:
+        view = calendar_view(p)
+    except CourseRefused as exc:
+        p.notice("You can’t edit this class", plain(exc), tone="error")
+        return p.page(title, lead, back="Back to the class")
+    sessions = titles(row)
+    names = dict(sessions)
+    now, seen = class_words(view, names), p.state.get("seen")
+    p.state["seen"] = now
+    form = edit_form(p, view, sessions)
+    p.context.update(form=form, save="Save" if view.booked else "Review the class")
+    if view.taken:
+        p.card("Places taken", str(view.taken))
+    note = _BOOKED if view.booked else ""
+    if p.data is not None and seen != now:
+        # Somebody saved the class, or enrolled, after this page was opened. Say what, keep what was typed, save nothing.
+        old = dict(seen or ())
+        p.notice("This class changed while you were on this page",
+                 *(f"{name}: {value}" + (f" (it was {old[name]})" if name in old else "")
+                   for name, value in now if old.get(name) != value),
+                 *([_BOOKED] if view.booked else []),
+                 "Nothing you typed has been saved. It is still on the form. Check it, then save.")
+        return p.page(title, lead, help=note)
     if p.data is not None and p.action in ("save", "confirm"):
         if not form.is_valid():
             for line in form.non_field_errors():
                 p.notice("Check the class dates", line, tone="error")
             p.context["error"] = ERRORS[3]
-            return p.page("Change class dates")
-        calendar = form.cleaned_data["calendar"]
-        if p.action == "confirm":
+            return p.page(title, lead, help=note)
+        data = form.cleaned_data
+        calendar = view.calendar if view.booked else data["calendar"]
+        cap, label = data.get("seat_cap"), (data.get("cohort") or "").strip() or None
+        if cap is not None and cap < view.taken:
+            form.add_error("seat_cap", f"{taken_words(view)} Choose {view.taken} or more.")
+            p.context["error"] = ERRORS[3]
+            return p.page(title, lead, help=note)
+        if view.booked or p.action == "confirm":
             try:
-                ask(sched.replace_calendar, scope=p.scope, delivery=view.delivery, previous=view,
-                    calendar=calendar, confirmed=True, csrf_checked=True)
+                ask(sched.edit_class, scope=p.scope, delivery=view.delivery, previous=view, calendar=calendar,
+                    seat_cap=cap, cohort_ref=label, confirmed=True, csrf_checked=True)
             except CourseRefused as exc:
-                p.notice("We couldn’t change the dates", plain(exc), "Nothing was changed.", tone="error")
-                return p.page("Change class dates")
+                p.notice("We couldn’t change this class", plain(exc), "Nothing was changed.", tone="error")
+                return p.page(title, lead, help=note)
             return p.done(p.cancel)
         p.context["cards"] = []
-        review(p, calendar, dict(sessions), zone, False)
-        p.context.update(confirm=True, save="Save new dates", fields_hidden=True)
-        return p.page("Check the new dates", "The time zone and the number of places stay as scheduled.")
-    return p.page("Change class dates", f"{p.title} · Release {row.number}")
+        review(p, calendar, names, calendar.zone, cap, label)
+        p.context.update(confirm=True, save="Save this class", fields_hidden=True)
+        return p.page("Check the class", "This is how the class will stand when you save it.")
+    return p.page(title, lead, help=note)
 
 
-CLASSES = {"teaching": teaching, "offer": offer, "withdraw-offer": withdraw, "appoint": appoint,
-           "schedule": schedule, "class": klass, "class-dates": redate}
+CLASSES = {"teaching": teaching, "offer": offer, "withdraw-offer": withdraw, "decline-offer": decline, "appoint": appoint,
+           "schedule": schedule, "class": klass, "edit-class": edit_class}

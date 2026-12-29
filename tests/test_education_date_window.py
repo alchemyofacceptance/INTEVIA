@@ -21,7 +21,7 @@ from src.intevia.services.education_sessions import record_session
 from tests import s015_0021_support as support
 from tests import test_library_document_publication as publishing
 from tests import test_library_document_reads as reads
-from tests.test_education_scheduling import SchedulingFixture, dated, peer_offer
+from tests.test_education_scheduling import SchedulingFixture, dated, edit_dates, lists, peer_offer
 
 
 class CourseWindowTests(SchedulingFixture, TransactionTestCase):
@@ -67,12 +67,12 @@ class CourseWindowTests(SchedulingFixture, TransactionTestCase):
         with self.refused("scheduled_class_order"):
             rows.filter(pk=row.pk).update(ends_at=row.starts_at)
         with self.refused("sc_d_guard"):
-            models.ScheduledCourse.objects.filter(pk=one.delivery).update(seat_cap=8)
+            models.ScheduledCourse.objects.filter(pk=one.delivery).update(seat_cap=0)
         self.assertIsNone(models.ScheduledCourse.objects.get(pk=two.delivery).seat_cap,
                           "An unlimited run inherited the first cap.")
 
     def test_d07(self):
-        """U8-DATES3-D07. A replacement across the old opening rolls all class and parent writes back."""
+        """U8-DATES3-D07, as moved by direction 242. While nobody has enrolled the dates and the time zone can be replaced, also after enrolment has opened. A refused edit leaves every row as it was."""
         extra = record_session(**self.command(session_uuid=uuid4()))
         book = reads._publish(publishing._args(self.lo, self.actor))
         saved = save_reading_list(
@@ -86,7 +86,7 @@ class CourseWindowTests(SchedulingFixture, TransactionTestCase):
 
         def fixed_rows():
             parent = models.ScheduledCourse.objects.defer(
-                "opens_on", "starts_on", "ends_on", "starts_at", "ends_at"
+                "opens_on", "starts_on", "ends_on", "starts_at", "ends_at", "class_zone"
             ).get(pk=run.delivery)
             # Compare field values, not Django's primary-key-only model equality.
             fixed = {f.attname: getattr(parent, f.attname) for f in parent._meta.concrete_fields
@@ -104,39 +104,27 @@ class CourseWindowTests(SchedulingFixture, TransactionTestCase):
         original = scheduling.read_calendar(**args)
         calendar = original.calendar
         shifted = dated(self.placement, calendar.starts_on + timedelta(days=2), zone="UTC")
-        old = original.window.opens_at
         before = support.database_now()
 
         def edit(proposal, **overrides):
             options = {"previous": original, "calendar": proposal, "confirmed": True, "csrf_checked": True}
-            return scheduling.replace_calendar(**args, **(options | overrides))
+            return edit_dates(**args, **(options | overrides))
 
         for change in ({"confirmed": False}, {"csrf_checked": False}):
             with self.assertRaises(CourseRefused, msg="Unconfirmed replacement succeeded."):
                 edit(shifted, **change)
         with self.assertRaisesRegex(CourseRefused, "Enter all Course dates", msg="Omitted calendar raised a type error."):
-            scheduling.replace_calendar(**args, previous=original, confirmed=True, csrf_checked=True)
+            edit_dates(**args, previous=original, confirmed=True, csrf_checked=True)
         for missing in (None, {}, "calendar"):
             with self.assertRaisesRegex(CourseRefused, "Enter all Course dates", msg="Wrong calendar refusal."):
                 edit(missing)
-        with self.assertRaisesRegex(CourseRefused, "Keep the original class time zone", msg="Wrong zone refusal."):
-            edit(replace(shifted, zone="Europe/London"))
         for invalid in (replace(shifted, classes=shifted.classes[:1]),
                         replace(shifted, opens_on=shifted.ends_on + timedelta(days=1))):
             with self.assertRaises(CourseRefused, msg="A partial or re-zoned replacement succeeded."):
                 edit(invalid)
-        for cut in (old, old + timedelta(microseconds=1)):
-            with patch.object(scheduling, "database_now", return_value=cut), self.assertRaisesRegex(
-                CourseRefused, "Enrolment has opened", msg="A later proposal thawed the stored opening."
-            ):
-                edit(shifted)
-        with patch.object(scheduling, "database_now", side_effect=[before] * 4 + [old]) as clock:
-            with self.assertRaisesRegex(CourseRefused, "Enrolment has opened", msg="The last cut was missed."):
-                edit(shifted)
-            self.assertEqual(clock.call_count, 5, "The refusal did not reach the final boundary check.")
-        self.assertEqual(scheduling.read_calendar(**args), original, "A late refusal leaked a changed class.")
+        self.assertEqual(scheduling.read_calendar(**args), original, "A refusal leaked a changed class.")
         self.assertEqual(fixed_rows(), locked, "A refused edit changed the original evidence.")
-        # Move opening to today. The old, still-future opening governs this edit only.
+        # Move opening to today. Nobody has enrolled, so the dates can move again after it (direction 242).
         today = replace(shifted, opens_on=before.astimezone(UTC).date())
         changed = edit(today)
         self.assertEqual(scheduling.read_calendar(**args), changed, "The edit lost committed intervals.")
@@ -145,8 +133,9 @@ class CourseWindowTests(SchedulingFixture, TransactionTestCase):
                          "The edit lost a day or moved the cap.")
         self.assertEqual(changed.window.intervals, dates.window(today, tuple(c.item for c in today.classes)).intervals,
                          "Only some class times were replaced.")
-        with self.assertRaisesRegex(CourseRefused, "Enrolment has opened", msg="Today's opening moved again."):
-            edit(shifted, previous=changed)
+        changed = edit(replace(shifted, zone="Europe/London"), previous=changed)
+        self.assertEqual((changed.calendar.zone, changed.calendar.classes[0].start_time), ("Europe/London", time(10)),
+                         "A new time zone keeps the hour on the clock.")
 
         self.assertEqual(fixed_rows(), locked, "An edit changed the receipt, appointment, Release or readings.")
         self.assertEqual(self.confirm(offer, request=request), run, "Replay lost the original receipt.")
@@ -155,14 +144,11 @@ class CourseWindowTests(SchedulingFixture, TransactionTestCase):
         self.assertEqual(self.counts(), (1, 1, 1, 1), "Replay duplicated a delivery or teaching copy.")
 
     def test_sql_calendar_guard(self):
-        """U8-DATES3-D08. A real guard failure at opening undoes the class edit and translates safely."""
+        """U8-DATES3-D08, as moved by direction 242. The database refuses half a calendar, and any other change to a scheduled class, also after enrolment has opened."""
         seal_release(**self.seal())
         run = self.confirm(self.offer())
         args = {"delivery": run.delivery, "scope": self.scope}
         original = scheduling.read_calendar(**args)
-        proposal = dated(self.placement, original.calendar.starts_on + timedelta(days=3))
-        before = support.database_now()
-        self.assertLess(before, original.window.opens_at, "The invalid writes need an open edit window.")
         with connection.cursor() as cursor:
             for assignment in ("opens_on=NULL", "starts_on=NULL", "ends_on=NULL",
                                "starts_at=NULL", "ends_at=NULL",
@@ -172,38 +158,38 @@ class CourseWindowTests(SchedulingFixture, TransactionTestCase):
                     cursor.execute("UPDATE core_scheduledcourse SET " + assignment + " WHERE id=%s", [run.delivery])
         advance_to(original.window.opens_at)
         self.assertGreaterEqual(support.database_now(), original.window.opens_at, "The database cut was not crossed.")
-        with self.refused("sc_d_guard"), connection.cursor() as cursor:
-            cursor.execute("UPDATE core_scheduledcourse SET opens_on=%s WHERE id=%s",
-                           [original.calendar.starts_on, run.delivery])
-        # Make only the service see the earlier time. PostgreSQL must reject the parent write.
-        with (patch.object(scheduling, "database_now", return_value=before),
-              self.assertLogs(scheduling.__name__, level="WARNING") as log,
-              self.assertRaisesRegex(CourseRefused, "The dates could not be changed. Check the original opening",
-                                     msg="The real guard did not reach the plain refusal.")):
-            scheduling.replace_calendar(**args, previous=original, calendar=proposal,
-                                        confirmed=True, csrf_checked=True)
-        self.assertIn("sc_d_guard", " ".join(log.output), "The console lost the database cause.")
-        self.assertEqual(scheduling.read_calendar(**args), original, "A refused parent left a changed class.")
+        # Only what an edit may change is writable, before the opening and after it. No class is ever deleted.
+        for change in ({"delivery_mode": "SELF_DELIVERED"}, {"seat_cap": 0}, {"class_zone": None}):
+            with self.subTest(change=change), self.refused("sc_d_guard"):
+                models.ScheduledCourse.objects.filter(pk=run.delivery).update(**change)
+        for rows in (models.ScheduledCourse.objects.filter(pk=run.delivery),
+                     models.ScheduledClass.objects.filter(delivery_id=run.delivery)):
+            with self.refused("sc_d_guard"):
+                rows._raw_delete(rows.db)
+        self.assertEqual(scheduling.read_calendar(**args), original, "A refused write changed the class.")
 
     def test_appointed_editor(self):
-        """U8-DATES3-D07a. Scheduling somebody else grants no power over their dated run."""
+        """U8-DATES3-D07a, as moved by direction 242. The Educator and the Circle Coordinator can both change the class. Another member of the Circle cannot, and a stale reading is refused."""
         _, educator, offer = peer_offer(self)
         run = self.confirm(offer)
         previous = scheduling.read_calendar(scope=educator, delivery=run.delivery)
         cal = previous.calendar
         changed = replace(cal, classes=(replace(cal.classes[0], start_time=time(9)),))
         args = {"delivery": run.delivery, "previous": previous, "calendar": changed, "confirmed": True, "csrf_checked": True}
-        with self.assertRaisesRegex(CourseRefused, "Only the appointed", msg="The scheduler overruled the teacher."):
-            scheduling.replace_calendar(scope=self.scope, **args)
+        other = lists.ReadingListTests.colleague(self)
+        with self.assertRaisesRegex(CourseRefused, "Only a Circle Coordinator and", msg="A Circle member changed a class."):
+            edit_dates(scope=other, **args)
         with (
             patch.object(scheduling, "standing", return_value=models.OrganismMembership(pk=-1)),
             self.assertRaises(CourseRefused, msg="Another membership inherited the appointment."),
         ):
-            scheduling.replace_calendar(scope=educator, **args)
-        actual = scheduling.replace_calendar(scope=educator, **args)
+            edit_dates(scope=educator, **args)
+        actual = edit_dates(scope=educator, **args)
         self.assertEqual(actual.calendar.classes[0].start_time, time(9), "The appointed teacher lost edit power.")
-        with self.assertRaisesRegex(CourseRefused, "dates have changed", msg="A stale class time passed."):
-            scheduling.replace_calendar(scope=educator, **args)
+        with self.assertRaisesRegex(CourseRefused, "class has changed", msg="A stale class time passed."):
+            edit_dates(scope=educator, **args)
+        actual = edit_dates(scope=self.scope, **(args | {"previous": actual, "calendar": cal}))
+        self.assertEqual(actual.calendar, cal, "The Circle Coordinator could not change the class.")
         self.assertEqual(models.DeliveryReading.objects.count(), 1, "An edit created a reading revision.")
 
 
@@ -267,21 +253,17 @@ class CivilWindowTests(SimpleTestCase):
                          "Local time changed before conversion.")
         for bad in ({"seat_cap": "1.5"}, {"ends_on": "2027-02-29"}, {"class_8_end_time": "11:00"}):
             self.assertFalse(LedCalendarForm(data | bad, **fields).is_valid(), "Bad input escaped the form.")
-        edit = LedCalendarForm(data, editing=True, **fields)
-        self.assertIn("cannot change the number of places", str(edit.non_field_errors()), "Wrong capacity refusal.")
         post = QueryDict("", mutable=True)
         for key, value in data.items():
-            if key != "seat_cap":
-                post[key] = value
-        accepted = LedCalendarForm(post, editing=True, **fields)
+            post[key] = value
+        accepted = LedCalendarForm(post, **fields)
         self.assertTrue(accepted.is_valid(), str(accepted.errors))
-        self.assertNotIn("seat_cap", accepted.cleaned_data, "An edit returned a cap.")
         self.assertEqual(accepted.cleaned_data["calendar"], form.cleaned_data["calendar"], "Edit shifted times.")
         self.assertFalse(any(k.endswith("_offset") for k in accepted.fields), "An ordinary time asked twice.")
         for key in ("starts_on", "class_7_end_time"):
             duplicate = post.copy()
             duplicate.appendlist(key, post[key])
-            bad = LedCalendarForm(duplicate, editing=True, **fields)
+            bad = LedCalendarForm(duplicate, **fields)
             self.assertIn("more than once", str(bad.non_field_errors()), "A duplicate looked like a new class.")
         for zone in ("Etc/UTC", "Etc/Zulu", "GMT", "Etc/GMT+0"):
             bad = LedCalendarForm(post, sessions=fields["sessions"], zone=zone)
@@ -290,7 +272,7 @@ class CivilWindowTests(SimpleTestCase):
 
     def test_repeated_times(self):
         """U8-DATES3-D09. Resolve both ends of a repeated hour independently, with no silent default."""
-        fields = {"sessions": ((7, "First Session"),), "zone": "Europe/London", "editing": True}
+        fields = {"sessions": ((7, "First Session"),), "zone": "Europe/London"}
         day = "2027-10-31"
         data = {k: day for k in ("opens_on", "starts_on", "ends_on", "class_7_start_day", "class_7_end_day")}
         data.update(class_7_start_time="01:45", class_7_end_time="01:15")

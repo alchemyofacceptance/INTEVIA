@@ -188,7 +188,7 @@ class InheritedLawLineTests(SimpleTestCase):
         start = datetime(2026, 12, 20, 9, 30, tzinfo=timezone.utc)
         end = datetime(2026, 12, 22, 9, 30, tzinfo=timezone.utc)
         base = {"organisation": dict(organism_uuid=uuid4(), short_label="River"), "parts": [], "title": "Article",
-                "version": 1, "applies_from": start}
+                "version": 1, "applies_from": start, "as_of": end}
         now = render_to_string("core/organisation_law_version.html",
                                dict(base, status="In force now", is_current=True, applied_until=None), request=request)
         self.assertIn("Inherited from INTEVIA. Applies to this organisation from 20 December 2026.</p>", now)

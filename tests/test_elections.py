@@ -89,6 +89,10 @@ class ElectionTests(TransactionTestCase):
             fx.cast(election, ballot, person)
         result = cq_reads.vote_status(**election)["result"]
         self.assertEqual((result["count"]["kind"], result["count"]["winner"]), ("QUALIFIED", str(trustee.identity_id)))
+        # Direction 232: the words name the person. The reference stays in the count alone.
+        self.assertTrue(result["markdown"].endswith(f" Elected member: {trustee.display_name}."), result["markdown"])
+        self.assertNotIn(str(trustee.identity_id), result["markdown"])
+        self.assertNotIn("winner_name", result)
         effect = cq_reads.implementation_record(**election, result_uuid=result["post_uuid"])["effect"]
         self.assertEqual(effect["election"]["consent"], str(nomination))
         place = models.CircleParticipation.objects.select_related("decision").get(circle=circle, seat_id="trustee-1")

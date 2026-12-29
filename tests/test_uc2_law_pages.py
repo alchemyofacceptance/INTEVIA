@@ -41,6 +41,132 @@ class LawMarkupTests(SimpleTestCase):
             stand_in.start()
             self.addCleanup(stand_in.stop)
 
+    def test_application_pages_return_to_their_organisation(self):
+        """Both application pages link back to the organisation."""
+        from django.template.loader import render_to_string
+        org = uuid4()
+        request = RequestFactory().get("/")
+        request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
+        request.resolver_match = None
+        target = reverse("organisation_home", args=[org])
+        for name in ("application_queue", "application_settings"):
+            with self.subTest(page=name):
+                page = Markup(render_to_string("core/" + name + ".html", {"org": org, "heading": "Applications to join", "ancestors": [("Organisation", target)]}, request=request))
+                links = page.select("a", href=target, classes=("button", "secondary"))
+                self.assertEqual([link["text"].strip() for link in links], ["Back to organisation"])
+
+    def test_law_ending_links_only_an_admitted_matching_vote(self):
+        """An ending links only to the admitted vote that ended that binding."""
+        from src.intevia.services import office_record
+        from django.template.loader import render_to_string
+        org, binding, result, implementation = uuid4(), uuid4(), uuid4(), uuid4()
+        stamp = datetime(2026, 11, 10, 12, tzinfo=timezone.utc)
+        law = {"issuer": org, "scope_kind": "LIVING_ORGANISM", "binding": binding}
+        scope = {"credential": object(), "organism_uuid": org, "circle_uuid": uuid4(),
+                 "thread_uuid": uuid4(), "result_uuid": result}
+        with patch.object(office_record.disc, "_rows", return_value=[{"result": result, "implementation": implementation}]), \
+             patch.object(office_record, "_decision_result", return_value=({}, scope)), \
+             patch.object(office_record.cq_reads, "implementation_record") as read:
+            read.return_value = {"effect": {"implementation": implementation, "ended_binding": binding}}
+            address = office_record.law_ending_result(scope["credential"], org, law, stamp)
+            self.assertEqual(address, (org, scope["circle_uuid"], scope["thread_uuid"], result))
+            read.return_value = {"effect": {"implementation": implementation, "ended_binding": uuid4()}}
+            self.assertIsNone(office_record.law_ending_result(scope["credential"], org, law, stamp))
+        from core.templatetags.law_path import law_path_rows
+        for candidate in (address, None):
+            rows = law_path_rows({"in_force_from": stamp, "end_at": stamp}, [], 1,
+                                 as_of=stamp, ending_result=candidate)
+            page = Markup(render_to_string("core/components/path.html", {"rows": rows,
+                "entry": "core/components/law_path_entry.html"}))
+            links = page.select("a", href=reverse("discussion_result", args=address))
+            self.assertEqual(len(links), int(candidate is not None))
+
+    def test_law_path_publication_vote_link_requires_an_admitted_result(self):
+        """A publication row links only to an admitted vote result."""
+        from core.templatetags.law_path import law_path_rows
+        from django.template.loader import render_to_string
+        org = uuid4()
+        address = (org, uuid4(), uuid4(), uuid4())
+        stamp = datetime(2026, 11, 10, 12, tzinfo=timezone.utc)
+        for admitted in (True, False):
+            with self.subTest(admitted=admitted):
+                publication = {"at": stamp, "version": 2}
+                if admitted:
+                    publication["result_address"] = address
+                rows = law_path_rows({}, [], 2, as_of=stamp, publication=publication)
+                page = Markup(render_to_string("core/components/path.html", {
+                    "rows": rows, "entry": "core/components/law_path_entry.html",
+                }))
+                links = page.select("a", href=reverse("discussion_result", args=address))
+                self.assertEqual(len(links), int(admitted))
+                self.assertIn("Version 2 published", page.nodes[0]["text"])
+
+    def test_path_uses_read_time_or_the_intevia_clock(self):
+        """The path uses its supplied read time or asks the INTEVIA Clock."""
+        from datetime import timedelta
+        from core.templatetags.law_path import law_path_rows
+        at = datetime(2026, 11, 10, 12, tzinfo=timezone.utc)
+        adoption = {"in_force_from": at}
+        with patch("core.templatetags.law_path.database_now", return_value=at + timedelta(days=1)) as clock:
+            self.assertTrue(law_path_rows(adoption, [], 1, as_of=at - timedelta(days=1))[0]["ahead"])
+            clock.assert_not_called()
+            self.assertFalse(law_path_rows(adoption, [], 1)[0]["ahead"])
+            clock.assert_called_once_with()
+
+    def test_path_sorts_events_and_keeps_adoption_and_earlier_vote_links(self):
+        """The path orders each event and retains the adoption facts and links."""
+        from datetime import timedelta
+        from django.template.loader import render_to_string
+        org, previous = uuid4(), uuid4()
+        address = (org, uuid4(), uuid4(), uuid4())
+        start = datetime(2026, 11, 10, 12, tzinfo=timezone.utc)
+        recorded, end = start + timedelta(days=1), start + timedelta(days=5)
+        request = RequestFactory().get("/")
+        request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
+        request.resolver_match = None
+        with patch("core.templatetags.law_path.database_now", side_effect=AssertionError("Clock not needed")):
+            html = render_to_string("core/organisation_law_version.html", {
+                "organisation": {"organism_uuid": org, "short_label": "Fennimere"},
+                "title": "Policy", "version": 2, "is_current": True,
+                "adoption": {"body": "Board", "route": "Board vote", "contributors": ["A Reader"],
+                             "enterer": "An Enterer", "in_force_from": start, "recorded": recorded,
+                             "end_at": end, "result_address": address},
+                "earlier": [{"binding": previous, "version_number": 1,
+                             "in_force_from": start - timedelta(days=4), "end_at": start - timedelta(days=1)}],
+                "flag_url": "/flag/", "as_of": start + timedelta(days=2),
+            }, request=request)
+        page = Markup(html)
+        path, = page.select("section", **{"aria-labelledby": "law-path-heading"})
+        self.assertLess(html.index("If you think this law is wrong"), html.index("The path here"))
+        items = page.select("li", within=path)
+        self.assertEqual(["end" if "In force until" in item["text"] else "recorded" if "Recorded" in item["text"] else
+                          "force" if "Version 2 in force" in item["text"] else "earlier" for item in items],
+                         ["end", "recorded", "force", "earlier"])
+        self.assertIn("ahead", items[0]["attrs"].get("class", ""))
+        for fact in ("Board vote", "Board", "A Reader", "An Enterer", "Still to come:"):
+            self.assertIn(fact, path["text"])
+        self.assertTrue(page.select("a", within=path, href=reverse("discussion_result", args=address)))
+        self.assertTrue(page.select("a", within=path, href=reverse("organisation_law_version", args=(org, previous, 1))))
+
+    def test_charter_page_draws_markdown_and_preserves_recorded_text(self):
+        """A law page formats a charter without changing the recorded words."""
+        from django.template.loader import render_to_string
+        source = "# Charter\n\n## Rule\n\n- **Keep** the star * here.\n\n1. The first clause."
+        parts = [(None, source)]
+        request = RequestFactory().get("/")
+        request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
+        request.resolver_match = None
+        page = render_to_string("core/organisation_law_version.html", {
+            "organisation": {"organism_uuid": uuid4(), "short_label": "Fennimere"},
+            "title": "Charter", "version": 1, "parts": parts, "as_of": datetime(2026, 11, 20, tzinfo=timezone.utc),
+        }, request=request)
+        self.assertIn("<h2>Charter</h2>", page)
+        self.assertIn("<h3>Rule</h3>", page)
+        self.assertIn("<li>", page)
+        self.assertIn("<strong>Keep</strong> the star * here.", page)
+        self.assertIn("1. The first clause.", page)
+        self.assertEqual(parts, [(None, source)])
+
     def test_marked_and_unmarked_text_on_every_law_page(self):
         """Both law pages keep the current Organisation tab, date boundary, heading order, clause labels, versions and adoption facts in both modes."""
         org, binding = uuid4(), uuid4()
@@ -55,7 +181,7 @@ class LawMarkupTests(SimpleTestCase):
                     title="Treasurer office", family="Governance", class_name="POLICY", display_class="Policy")
         unlabelled = dict(mark, binding=later_row["binding"], reference="trust-membership", version_number=3,
                           title="Policy", family=None)
-        version_page = dict(law=law, status="In force now", display=mark, earlier=[], end_at=None, current_version=None)
+        version_page = dict(law=law, status="In force now", display=mark, earlier=[], end_at=None, current_version=None, evaluated_at=stamp)
         listing = reverse("organisation_laws", args=[org])
         detail = reverse("organisation_law_version", args=[org, binding, 1])
         for mode in ("light", "dark"):
@@ -111,7 +237,7 @@ class LawMarkupTests(SimpleTestCase):
                         self.assertEqual([n["text"] for n in markup.select("h1")], ["Policy: Treasurer office"])
                         self.assertEqual(markup.select("p", classes=("meta",))[0]["text"],
                                          "alpha-treasurer-duties · Governance · Version 1 · In force now")
-                        self.assertEqual([n["text"] for n in markup.select("h2")], ["Earlier versions"])
+                        self.assertEqual([n["text"] for n in markup.select("h2")], ["The path here"])
                         for text in ("Unlabelled lead.", "Clause “approval”", "The organisation has a Treasurer",
                                      "Clause “2-b”", "Next &lt;line&gt; &amp; more.\nContinued.",
                                      "Treasurer office", "Governance · Version 1 · In force now",
@@ -137,7 +263,7 @@ class LawMarkupTests(SimpleTestCase):
         page = Markup(render_to_string("core/organisation_law_version.html", {
             "organisation": {"organism_uuid": org, "short_label": "Alder Beck"},
             "title": "Policy", "mark": {"reference": "local-office-policy"}, "class_label": "Policy",
-            "status": "Superseded", "version": 2, "parts": [("review", "The Board reviews the record.")],
+            "status": "Superseded", "version": 2, "parts": [("review", "The Board reviews the record.")], "as_of": since,
             "adoption": dict(body="Board of Trustees · Alder Beck", route="Board vote",
                              in_force_from=since, end_at=end, recorded=recorded),
             "is_current": False, "current_version": {"binding": successor, "version_number": 5},
@@ -148,31 +274,21 @@ class LawMarkupTests(SimpleTestCase):
         self.assertIn("office-provision", card["attrs"]["class"].split())
         self.assertEqual([n["text"] for n in page.select("div", within=card, classes=("office-clause",))],
                          ["The Board reviews the record."])
-        records = page.select("details", within=card, classes=("office-adoption",))
-        self.assertEqual(len(records), 1, "Adoption record belongs inside the law card.")
-        record, = records
-        self.assertNotIn("open", record["attrs"], "The native disclosure must start closed.")
-        summary, = page.select("summary", within=record)
-        self.assertIs(summary["parents"][-1], record)
-        self.assertEqual(summary["text"], "Adoption record")
-        facts, = page.select("dl", within=record, classes=("record-facts",))
-        terms = page.select("dt", within=facts)
-        values = page.select("dd", within=facts)
-        self.assertEqual(terms, page.select("dt"))
-        self.assertEqual(values, page.select("dd"))
-        self.assertEqual([(n["text"], v["text"].strip()) for n, v in zip(terms, values, strict=True)], [
-            ("Adopting body", "Board of Trustees · Alder Beck"), ("Adoption route", "Board vote"),
-            ("In force from", "20 November 2026, 14:30 UTC"), ("In force until", "25 November 2026, 14:30 UTC"),
-            ("Recorded", "20 November 2026, 12:30 UTC"),
-        ])
+        self.assertFalse(page.select("details", within=card, classes=("office-adoption",)))
+        path, = page.select("section", **{"aria-labelledby": "law-path-heading"})
+        self.assertLess(page.nodes.index(card), page.nodes.index(path))
+        self.assertIn("Board of Trustees · Alder Beck", path["text"])
+        self.assertIn("Board vote", path["text"])
+        self.assertIn("20 November 2026, 14:30 UTC", path["text"])
+        self.assertIn("25 November 2026, 14:30 UTC", path["text"])
+        self.assertIn("20 November 2026, 12:30 UTC", path["text"])
         notice, = page.select("aside", classes=("notice",))
         self.assertLess(page.nodes.index(notice), page.nodes.index(card))
         self.assertEqual(notice["text"].strip(), "This is an earlier version. Current version: Version 5")
         link, = page.select("a", within=notice)
         self.assertEqual((link["text"], link["attrs"]["href"]), ("Current version: Version 5",
                          reverse("organisation_law_version", args=[org, successor, 5])))
-        self.assertFalse(page.select("section", **{"aria-labelledby": "earlier-versions"}),
-                         "An earlier version must have no earlier-versions section, even with history supplied.")
+        self.assertTrue(page.select("section", **{"aria-labelledby": "law-path-heading"}))
 
     def test_current_page_lists_full_utc_date_ranges_as_flat_links(self):
         from datetime import timedelta
@@ -187,23 +303,21 @@ class LawMarkupTests(SimpleTestCase):
         page = Markup(render_to_string("core/organisation_law_version.html", {
             "organisation": {"organism_uuid": org, "short_label": "Alder Beck"},
             "title": "Policy: Treasurer office", "mark": {"reference": "alpha-treasurer-duties"},
-            "is_current": True, "status": "In force now", "version": 5, "in_force_from": end, "recorded": end,
+            "is_current": True, "status": "In force now", "version": 5, "in_force_from": end, "recorded": end, "as_of": end,
             "earlier": [{"binding": fourth, "version_number": 4, "in_force_from": start, "end_at": end},
                         {"binding": third, "version_number": 3, "in_force_from": start.replace(month=10), "end_at": start}],
         }, request=request))
         card, = page.select("article", classes=("card",))
-        history, = page.select("section", **{"aria-labelledby": "earlier-versions"})
+        history, = page.select("section", **{"aria-labelledby": "law-path-heading"})
         self.assertLess(page.nodes.index(card), page.nodes.index(history))
-        ul, = page.select("ul", within=history)
-        self.assertEqual(ul["attrs"].get("class"), "version-list", "Use the shared flat version list.")
-        self.assertFalse(any("card" in n["attrs"].get("class", "").split() for n in ul["parents"]))
-        self.assertEqual([n["text"] for n in page.select("li", within=ul)], [
-            "Version 4 · in force between 14 November 2026 and 24 November 2026",
-            "Version 3 · in force between 14 October 2026 and 14 November 2026",
-        ])
-        self.assertEqual([n["attrs"]["href"] for n in page.select("a", within=ul)],
+        timeline, = page.select("ol", within=history, classes=("office-timeline",))
+        links = page.select("a", within=timeline)
+        self.assertEqual([n["text"] for n in links], ["Version 4", "Version 3"])
+        self.assertEqual([n["attrs"]["href"] for n in links],
                          [reverse("organisation_law_version", args=[org, fourth, 4]),
                           reverse("organisation_law_version", args=[org, third, 3])])
+        for date in ("14 November 2026", "24 November 2026", "14 October 2026"):
+            self.assertIn(date, history["text"])
         self.assertFalse(page.select("aside", classes=("notice",)))
 
     def test_shared_version_list_spacing_is_in_the_served_bundle(self):
@@ -261,7 +375,7 @@ class LawMarkupTests(SimpleTestCase):
                          patch.object(library_laws, "_law_ranks", return_value={"ARTICLE": 1}), \
                          patch.object(library_laws, "applies_from_here", return_value=stamp), \
                          patch.object(library_laws, "our_law_version_page", return_value=dict(
-                            law=row, status="In force now", display=mark, earlier=[], end_at=None, current_version=None)):
+                            law=row, status="In force now", display=mark, earlier=[], end_at=None, current_version=None, evaluated_at=stamp)):
                         response = match.func(request, **match.kwargs)
                     page = Markup(response.content.decode())
                     if path == list_url:
@@ -277,15 +391,16 @@ class LawMarkupTests(SimpleTestCase):
                     self.assertNotIn("# Free Will Charter", content["text"], "A promoted title is omitted from the body.")
                     if first_clause in text:
                         self.assertEqual([n["text"] for n in page.select("div", within=content, classes=("office-clause",))],
-                                         [first_clause + "\n", "Kept **as written**."], "Blank lines and literal body text survive.")
+                                         [first_clause + "\n", "Kept as written."], "The recorded words survive formatting.")
                     if title == "Article":
-                        self.assertIn(text, content["text"], "Without a promoted heading the body remains whole.")
+                        for line in text.splitlines():
+                            self.assertIn(line.removeprefix("# "), content["text"], "Every body line remains visible.")
                     facts = [n["text"] for n in page.select("dd")]
                     self.assertIn("Inherited from INTEVIA", facts, "The platform law must identify its origin.")
                     self.assertNotIn("Adoption route unavailable", facts, "The inherited version does not disclose the issuer’s route.")
 
-    def test_organisation_home_has_one_divided_laws_row_below_circles(self):
-        """Laws follows Circles and stays above Settings and the final membership link."""
+    def test_organisation_home_has_one_divided_laws_row(self):
+        """Laws stays above Settings. The Circles have a tab of their own."""
         from django.template.loader import render_to_string
         org = uuid4()
         home = reverse("organisation_home", args=[org])
@@ -296,8 +411,8 @@ class LawMarkupTests(SimpleTestCase):
             request.intevia_identity = SimpleNamespace(colour_mode=mode, display_name="Reader")
             page = Markup(render_to_string("core/organisation_home.html", {
                 "organisation": dict(organism_uuid=org, full_name="River Trust"), "circles": [], "show_settings": True}, request))
-            self.assertEqual([n["text"] for n in page.select("h2", classes=("record-heading",))], ["Circles", "Laws", "Settings", "Your membership"],
-                             "An admitted home must put Laws after Circles and before Settings.")
+            self.assertEqual([n["text"] for n in page.select("h2", classes=("record-heading",))], ["Laws", "Settings"],
+                             "An admitted home must put Laws before Settings.")
             section, = page.select("section", **{"aria-labelledby": "laws-heading"})
             divided, = page.select("ul", within=section, classes=("circle-list",))
             row, = page.select("li", within=divided)
@@ -653,7 +768,14 @@ class LawPageReleaseTests(TransactionTestCase):
         self.assertEqual(service.adopt_law(acts.command(founder, new)).status, "ADOPT")
         current = client.get(reverse("organisation_law_version", args=[org.organism_id, new.proposal, 1]))
         self.assertContains(current, f'href="{old_url}"', msg_prefix="A re-adoption must link to the earlier retired binding.")
-        self.assertContains(current, "in force between", msg_prefix="A retired adoption keeps its dated history link.")
+        page = Markup(current.content.decode())
+        path, = page.select("section", **{"aria-labelledby": "law-path-heading"})
+        previous, = [row for row in current.context["earlier"] if row["binding"] == first.proposal]
+        earlier_link, = page.select("a", within=path, href=old_url)
+        entry, = [parent for parent in earlier_link["parents"] if parent["tag"] == "li"]
+        dates = [node["attrs"]["datetime"] for node in page.select("time", within=entry)]
+        self.assertIn(previous["in_force_from"].isoformat(), dates)
+        self.assertIn(previous["end_at"].isoformat(), dates)
         old_page = client.get(old_url)
         self.assertNotContains(old_page, "Superseded by")
         self.assertContains(old_page, 'Current version: Version 1')
@@ -710,6 +832,7 @@ class LawTextCardTests(SimpleTestCase):
                 self.assertEqual(parts, expected, "Only substantive unmarked text may create a clause box.")
                 page = Markup(render_to_string("core/organisation_law_version.html", {
                     "organisation": organisation, "parts": parts, "title": "Policy", "version": 1,
+                    "as_of": datetime(2026, 11, 20, tzinfo=timezone.utc),
                 }, request=request))
                 card, = page.select("article", classes=("office-provision",))
                 boxes = page.select("div", within=card, classes=("office-clause",))
@@ -791,7 +914,9 @@ class AdoptionBodyPageTests(TransactionTestCase):
         return reader
 
     def adoption_facts(self, page, card):
-        disclosure, = page.select("details", within=card, classes=("office-adoption",))
+        # A law's own page keeps these facts in its path. An office page keeps them in the provision's card.
+        disclosure, = (page.select("section", **{"aria-labelledby": "law-path-heading"})
+                       or page.select("details", within=card, classes=("office-adoption",)))
         return {term["text"]: value["text"].strip() for term, value in zip(
             page.select("dt", within=disclosure), page.select("dd", within=disclosure), strict=True)}
 
@@ -924,7 +1049,13 @@ class AdoptionBodyPageTests(TransactionTestCase):
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())
         historic = facts_at(first_url)
         self.assertEqual(historic["Adoption route"], interim)
-        self.assertIn("In force until", historic)
+        response = client.get(first_url)
+        self.assertEqual(response.status_code, 200)
+        page = Markup(response.content.decode())
+        path, = page.select("section", **{"aria-labelledby": "law-path-heading"})
+        end_row, = [item for item in page.select("li", within=path) if "In force until" in item["text"]]
+        end, = page.select("time", within=end_row)
+        self.assertEqual(end["attrs"]["datetime"], response.context["adoption"]["end_at"].isoformat())
         self.assertNotIn("Board vote", historic.values())
 
 

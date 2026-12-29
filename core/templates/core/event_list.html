@@ -5,7 +5,7 @@
   <div class="event-list">
     {% for event in events %}
       <article class="event-item">
-        <h2><a href="{% url 'event-detail' event.event_id %}">{{ event.title }}</a></h2>
+        <h2><a href="{% url 'event-detail' event.event_id %}{{ ui.events_query }}">{{ event.title }}</a></h2>
         {% if event.description %}<p>{{ event.description }}</p>{% endif %}
       </article>
     {% empty %}

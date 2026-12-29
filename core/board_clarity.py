@@ -176,6 +176,12 @@ def _admitted(request, org, circle, thread):
     if (not context["governance_board"] or context["topic"]["topic_type"] != "SUGGESTION" or not visible
             or (context.get("instrument") or {}).get("reason")):
         raise discussion.DiscussionUnavailable()
+    from core import meeting_history
+    history = meeting_history.read(credential=request.user, organism_uuid=org, circle_uuid=circle,
+                                   thread_uuid=thread)
+    if history:
+        return dict(meeting_record=history, record={}, topic_title=context["topic"]["title"],
+                    topic_url=reverse("discussion_topic", args=(org, circle, thread)))
     vote, record = board_clarity.read(request.user, org, circle, thread, context["posts"])
     topic = reverse("discussion_topic", args=(org, circle, thread))
     _questions(record, context["posts"], topic)

@@ -11,7 +11,9 @@ from django.urls import reverse
 from django.utils.crypto import salted_hmac
 from django.views.decorators.debug import sensitive_post_parameters
 
+from core import models
 from core.cache import personal_response
+from core.coordinator_waiting import JOIN, claims
 from core.ui_views import is_prefetch
 from src.intevia.services import circle_applications, committee_refresh
 from src.intevia.services import member_navigation as navigation
@@ -22,6 +24,7 @@ from src.intevia.services.circle_commands import (
     join_reason_text,
 )
 from src.intevia.services.circle_participation import CircleAccessRefused
+from src.intevia.services.clock import database_now
 
 _SALT = "core.circle-application.v1"
 _RETURNS = "circle_application_returns"
@@ -172,7 +175,12 @@ def present(request, org, circle, panel, saved):
     for row in panel["pending"]:
         row["withdraw"] = token("WITHDRAWN", row["request_uuid"])
     if panel["office"] and panel["active"]:
+        with transaction.atomic():
+            scope = models.Circle.objects.get(circle_uuid=circle)
+            held = claims(JOIN, [row["request_uuid"] for row in panel["waiting"]], person=request.intevia_identity.pk,
+                          org=org, circle=scope.pk, circle_uuid=circle, at=database_now())
         for row in panel["waiting"]:
+            row["claim"] = held[row["request_uuid"]]
             row["accept"] = token("ACCEPT", row["request_uuid"], panel["office"])
             row["decline"] = token("DECLINE", row["request_uuid"], panel["office"])
     return context

@@ -15,15 +15,12 @@
 <section class="notice refusal{% if form %} form-width{% endif %}" role="alert">
   {% if title == error.0 %}<h1 tabindex="-1" autofocus>{{ error.0 }}</h1>{% else %}<h2 tabindex="-1" autofocus>{{ error.0 }}</h2>{% endif %}
   {% load support_ui %}{% for sentence in error|slice:"1:" %}<p>{{ sentence|ask_support:"education" }}</p>{% endfor %}
-  {% for field in form %}{% for line in field.errors %}<p class="link-row"><a href="#{{ field.id_for_label }}">{{ line }}</a></p>{% endfor %}{% endfor %}
+  {% for field in form %}{% for line in field.errors %}<p class="link-row"><a href="#{{ field.id_for_label }}">{{ field.label }}: {{ line }}</a></p>{% endfor %}{% endfor %}
   {% if expired %}<a href="{% url 'login' %}">Sign in</a>{% endif %}
   {% if guide %}<a href="{{ guide }}" target="_blank" rel="noopener noreferrer">How courses are owned</a>{% endif %}
 </section>
 {% endif %}
 {% if guide and not error %}<a href="{{ guide }}" target="_blank" rel="noopener noreferrer">How courses are owned</a>{% endif %}
-{% if education_chips %}<nav class="org-strip" aria-label="Organisations">
-  {% for chip in education_chips %}<a class="org-chip" href="{{ chip.url }}"{% if chip.current %} aria-current="true"{% endif %}>{{ chip.name }}</a>{% endfor %}
-</nav>{% endif %}
 {% if organisations_unread %}<p class="meta" role="status">{{ organisations_unread }}</p>{% endif %}
 {% if lead %}<p class="lede">{{ lead }}</p>{% endif %}
 {% if introduction %}<p>{{ introduction }}</p>{% endif %}
@@ -51,14 +48,19 @@
 {% if cards %}
 <div {% if reapply %}id="comparison" tabindex="-1"{% endif %} class="{% if grid %}edu-grid{% else %}edu-stack{% endif %}">
 {% for item in cards %}
-<article class="card{% if fields_hidden %} form-width{% endif %}"{% if item.anchor %} id="{{ item.anchor }}"{% elif item.focus %} id="course-{{ item.focus }}"{% endif %}>
+<article class="{% if item.waits %}{% waiting_card %}{% else %}card{% endif %}{% if fields_hidden %} form-width{% endif %}"{% if item.anchor %} id="{{ item.anchor }}"{% elif item.focus %} id="course-{{ item.focus }}"{% endif %}>
   {% if item.label %}<p class="eyebrow">{{ item.label }}</p>{% endif %}
   <h2>{% if item.url %}<a href="{{ item.url }}"{% if item.tick %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.title }}{% if item.tick %} ↗{% endif %}</a>{% else %}{{ item.title }}{% endif %}</h2>
   {% if item.about %}<p>{{ item.about }}</p>{% endif %}
   {% if item.line %}<div class="edu-line">{{ item.line }}</div>{% endif %}
   {% if item.detail %}<p>{{ item.detail }}</p>{% endif %}
   {% if item.chip %}<p><span class="tag ok">{{ item.chip }}</span></p>{% endif %}
+  {% if item.choose %}{% if item.claim.words %}<p><strong>{{ item.claim.words }}</strong></p>{% endif %}
+  <div class="button-row edu-answers"><a class="button primary" href="{{ item.choose }}" aria-label="Choose {{ item.title }}">Choose</a>
+    {% if item.claim %}{% include "core/components/waiting_claim.html" with claim=item.claim quiet=True csrf_token=csrf_token only %}{% endif %}
+    {% if item.decline %}<a class="button secondary" href="{{ item.decline }}">Not this time</a>{% endif %}</div>{% endif %}
   {% if item.tick %}<a class="button primary edu-tick" href="{{ item.tick }}" aria-label="Choose {{ item.title }}">✓</a>{% endif %}
+  {% if item.presses %}<div class="button-row">{% for label, url, style in item.presses %}<a class="button {{ style }}" href="{{ url }}">{{ label }}</a>{% endfor %}</div>{% endif %}
   {% if item.pause %}<p class="edu-paused"><strong>Paused:</strong> {{ item.pause }}</p><p>You can still read these courses.</p>{% endif %}
   {% for label, url in item.links %}<p class="link-row"><a href="{{ url }}">{{ label }}</a></p>{% endfor %}
 </article>
@@ -125,7 +127,8 @@
 </div>
 </form>
 {% elif help %}<p class="edu-action-help">{{ help }}</p>{% endif %}
-{% if actions or exit or cancel and not form and not ordered %}
+{% if button_groups %}{% firstof back "Back to courses" as back_words %}{% include "core/components/button_groups.html" with groups=button_groups back=back_words back_url=cancel only %}
+{% elif actions or exit or cancel and not form and not ordered %}
 <div class="button-row">
 {% for label, url, style in actions %}{% if style != "danger" %}<a class="button {{ style }}" href="{{ url }}"{% if carry and url != "#education-task" %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ label }}</a>{% endif %}{% endfor %}
 {% if exit %}<a class="button secondary" href="{{ exit }}">{% if error and not expired %}Education{% else %}Back to Home{% endif %}</a>{% elif cancel and not form and not ordered %}<a class="button secondary" href="{{ cancel }}">{{ back|default:"Back to courses" }}</a>{% endif %}

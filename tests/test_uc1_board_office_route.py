@@ -48,6 +48,7 @@ class BoardOfficeJourneyTests(TransactionTestCase):
         before = observation_footprint(owner)
         entry = client.get(reverse("f0-organisation"), follow=True)
         self.assertEqual(entry.status_code, 200, "The single-organisation member must reach their home.")
+        entry = client.get(reverse("organisation_circles", args=[owner.organism_id]))
         board_link = labelled_link(self, markup(entry), "circle-list-heading", "Board")
         board = client.get(board_link["attrs"]["href"])
         self.assertEqual(board.status_code, 200, "The home's Board link must open the governance Circle.")

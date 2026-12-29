@@ -306,6 +306,38 @@ def _decision_result(credential, owner, reference, *, plain=False):
     return row, scope
 
 
+def law_ending_result(credential, owner, law, end_at):
+    if not end_at or law.get("issuer") != owner or law.get("scope_kind") != "LIVING_ORGANISM":
+        return None
+    matches = disc._rows("""
+        SELECT r.act_uuid AS result, e.event_uuid AS implementation
+          FROM public.core_organismlawending ending
+          JOIN public.core_organismlawbinding b ON b.binding_uuid=ending.binding_id
+          JOIN public.core_livingorganism lo ON lo.id=b.organism_id
+          JOIN public.core_livingorganismevent e ON e.id=ending.end_event_id AND e.living_organism_id=lo.id
+          JOIN public.core_cqact i ON i.act_uuid=e.event_uuid AND i.organism_id=lo.id AND i.operation='IMPLEMENT'
+          JOIN public.core_cqact r ON r.act_uuid::text=i.request->>'result' AND r.organism_id=lo.id
+               AND r.board_uuid=i.board_uuid AND r.thread_uuid=i.thread_uuid AND r.operation='SETTLE'
+         WHERE lo.organism_id=%s AND b.binding_uuid=%s AND e.effective_at=%s
+           AND ending.decision_route='CQ_GOVERNANCE_CIRCLE'
+           AND r.facts->'count'->>'kind'='QUALIFIED' AND r.facts->>'disposition'='APPLIED'
+    """, [owner, law["binding"], end_at])
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    decision = _decision_result(credential, owner, match["result"])
+    if not decision:
+        return None
+    _, scope = decision
+    try:
+        effect = cq_reads.implementation_record(**scope)["effect"]
+    except disc.DiscussionUnavailable:
+        return None
+    if not effect or effect.get("implementation") != match["implementation"] or effect.get("ended_binding") != law["binding"]:
+        return None
+    return result_address(scope)
+
+
 def _board_adoption(credential, owner, law):
     """Match this binding to its Board implementation, then independently admit its result and effect."""
     adoptions = disc._rows("""

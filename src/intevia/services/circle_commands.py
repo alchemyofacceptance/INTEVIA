@@ -1,13 +1,15 @@
 """Governed Circle commands. All externally supplied identifiers are scoped inside the registered LO lock."""
 
+import logging
+import re
 from contextlib import contextmanager
-from datetime import timezone
+from datetime import timedelta, timezone
 from hashlib import sha256
 from unicodedata import normalize
 from uuid import uuid4, uuid5
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, connections
+from django.db import IntegrityError, connections, transaction
 
 from core import models
 from src.intevia.services import committee_refresh, circle_short_labels as labels
@@ -976,6 +978,38 @@ def _take_circle_office(alias, lo, credential, circle, place, office_uuid):
     return office_uuid
 
 
+JUST = timedelta(hours=1)  # How long after an office was taken a page still says "just".
+
+
+def office_holders(alias, circle, at):
+    # Who holds this Circle's Coordinator office, with the names that the Circle's own page shows, and since when.
+    with connections[alias].cursor() as cursor:
+        cursor.execute("""SELECT h.person, r.display_name, (SELECT max(e.recorded_at)
+                FROM public.core_contextualroleassignmentstateevent e
+                JOIN public.core_contextualroleassignment a ON a.id=e.assignment_id AND a.circle_id=%s
+                JOIN public.core_organismroledefinition d ON d.id=a.role_definition_id AND d.code='COORDINATOR'
+                JOIN public.core_organismmembership m ON m.id=a.membership_id AND m.identity_id=h.person
+                WHERE e.action='ASSIGN' AND e.recorded_at<=%s)
+            FROM public.circle_holders(%s,%s,%s) h
+            LEFT JOIN public.core_identityresolution r ON r.identity_id=h.person AND NOT EXISTS (
+                SELECT FROM public.core_identityresolutionsevered z WHERE z.identity_id=h.person)
+            ORDER BY h.person""", [circle.pk, at, circle.pk, at, at])
+        return [(person, (name or "").strip() or "A member", since) for person, name, since in cursor.fetchall()]
+
+
+def taken_words(holders, at, *, named=True):
+    # For the one who comes second. A name only for whom the Circle's page names it, and "just" only within the hour.
+    if not holders or not named:
+        said = "This office is no longer empty."
+    else:
+        names, one = " and ".join(name for _, name, _ in holders), len(holders) == 1
+        if all(since and at - since < JUST for _, _, since in holders):
+            said = f"{names} {'has' if one else 'have'} just taken this office."
+        else:
+            said = f"{names} {'is a Circle Coordinator' if one else 'are Circle Coordinators'} here now."
+    return said + " Nothing you asked for was recorded."
+
+
 def recover_circle(*, credential, organism_uuid, circle_uuid, request_uuid, alias="default"):
     """An eligible participant volunteers, or an LO Coordinator joins and takes the vacant office."""
     from src.intevia.services.organism_command_support import _canonical_uuid
@@ -985,14 +1019,16 @@ def recover_circle(*, credential, organism_uuid, circle_uuid, request_uuid, alia
     with command_context(alias, credential, organism_uuid, require_member=True) as (lo, actor, at):
         circle = target_circle(alias, lo, circle_uuid)
         member = models.OrganismMembership.objects.using(alias).filter(living_organism=lo, identity=actor, state="ACTIVE").first()
-        if member is None or circle.kind != "GENERIC" or (lo.platform_root and not qualified_root(alias,lo,at)):
+        # One with a task (_SPECIAL_JOIN) has the Organisation Coordinator's way alone: no volunteer, and no dormancy.
+        task = circle.kind in _SPECIAL_JOIN
+        if member is None or not (task or circle.kind == "GENERIC") or (lo.platform_root and not qualified_root(alias,lo,at)):
             unavailable()
         existing = models.ContextualRoleAssignment.objects.using(alias).filter(assignment_uuid=assignment_uuid).first()
         if existing:
             if (existing.circle_id == circle.pk and existing.membership_id == member.pk
                     and models.ContextualRoleAssignmentStateEvent.objects.using(alias).filter(
                     assignment=existing, action="ASSIGN", event_uuid=uuid5(assignment_uuid, "assign"),
-                    evidence_reference__regex=r"\|(CB1|RC1)$").exists()):
+                    evidence_reference__regex=r"^cw1:" if task else r"\|(CB1|RC1)$").exists()):
                 return assignment_uuid
             unavailable()
         with connections[alias].cursor() as cursor:
@@ -1004,7 +1040,7 @@ def recover_circle(*, credential, organism_uuid, circle_uuid, request_uuid, alia
                             AND public.circle_office_place(%s,%s,'place:'||p.participation_uuid,%s,%s)""",
                            [circle.pk,member.pk,circle.pk,member.pk,at,at])
             current = cursor.fetchone()
-        if not current and not authority:
+        if not (current and not task) and not authority:
             unavailable()
         if _chair_reserved(alias, circle, at):
             raise CircleAccessRefused(_reserved_recovery_message(alias, circle, at))
@@ -1022,6 +1058,10 @@ def recover_circle(*, credential, organism_uuid, circle_uuid, request_uuid, alia
                         raise CircleAccessRefused("This request did not fill the Circle office. The Circle already has a Coordinator. "
                                                   "The existing appointment stands. Check the Circle’s current office record. "
                                                   "The Organisation Coordinator handling this request can check the result.")
+                # Whoever reaches this line holds the organisation's office or a place here, and may read who sits.
+                holders = office_holders(alias, circle, at)
+                if holders:
+                    raise CircleAccessRefused(taken_words(holders, at))
                 unavailable()
             if not authority:
                 raise CircleAccessRefused(_expired_recovery_message(episode, _has_lo_coordinator(alias, lo, at)))
@@ -1031,6 +1071,10 @@ def recover_circle(*, credential, organism_uuid, circle_uuid, request_uuid, alia
                     unavailable()
         if not direct and not authority:
             raise CircleAccessRefused("This volunteer appointment needs a governed vote.")
+        # Nobody answers their own request to join. It is taken back before the place is made, while that is still theirs
+        # to do: the engine refuses it to somebody who sits.
+        _close_waiting(alias, member, actor, lambda request: taking_answer(assignment_uuid, request.request_uuid),
+                       "when its applicant took the Circle's office", circle=circle)
         if current:
             place = models.CircleParticipation.objects.using(alias).get(pk=current[0])
         else:
@@ -1283,7 +1327,56 @@ def answer_application(*, credential, organism_uuid, circle_uuid, request_uuid, 
         return _application_answer(alias, request, actor, outcome, at)
 
 
-def _application_answer(alias, req, actor, outcome, at):
+_log = logging.getLogger(__name__)
+
+
+def departure_answer(ending, request_uuid):
+    # The UUID of the answer that a departure gives to a waiting request. The record says why it closed by this
+    # alone: the answer's UUID is made from the membership's own ending event, and from nothing else.
+    return uuid5(ending, f"circle-request:{request_uuid}")
+
+
+def close_departing_requests(alias, member, actor, ending):
+    # A person who leaves the organisation takes back every request to join a Circle that still waits, as their
+    # Course places are given up. The departure calls this just before the membership ends, while the person is
+    # still a member: they withdraw, in their own name, and no new right is used. Whatever refuses to
+    # close a request, the engine or a rule in the database itself, does not keep them in the organisation: the log
+    # says the cause, and the Circle's Coordinator reads that the request stands open because the person left.
+    _close_waiting(alias, member, actor, lambda request: departure_answer(ending, request.request_uuid),
+                   "at a departure, and the person has left")
+
+
+def taking_answer(office, request_uuid):
+    # The UUID of the answer that taking a Circle's office gives to the taker's own waiting request. The record says
+    # why it closed by this alone: it is made from the office's assignment, and from nothing else.
+    return uuid5(office, f"circle-request:{request_uuid}")
+
+
+def _close_waiting(alias, member, actor, answer, when, **where):
+    waiting = models.CircleJoinRequest.objects.using(alias).select_related("circle", "membership__identity").filter(
+        membership=member, initiated_by="CIRCLE_MEMBER", **where).exclude(
+        pk__in=models.CircleAdmissionDecision.objects.using(alias).values("request")).order_by("pk")
+    for request in waiting:
+        try:
+            with transaction.atomic(using=alias):
+                _application_answer(alias, request, actor, "WITHDRAWN", database_now(alias), decision_uuid=answer(request))
+        except Exception as exc:
+            _log.warning("A request to join a Circle was not closed %s. It stands open in the record. Request %s. "
+                         "Cause: %s", when, request.request_uuid, _cause(exc))
+
+
+def _cause(exc):
+    # What refused, in words that can hold no personal detail: the error's own type, and for the database its code, the
+    # rule's name and a message only where it is one of our own codes. A driver's other messages can quote values.
+    said = getattr(exc.__cause__, "diag", None)
+    if said is None:
+        return type(exc).__name__
+    code = said.message_primary or ""
+    return " ".join(filter(None, (type(exc).__name__, said.sqlstate, said.constraint_name,
+                                  code if re.fullmatch(r"[A-Z0-9_]{3,60}", code) else None)))
+
+
+def _application_answer(alias, req, actor, outcome, at, *, decision_uuid=None):
     prior = models.CircleAdmissionDecision.objects.using(alias).filter(request=req).first()
     if prior:
         if (prior.outcome, prior.deciding_identity_id) != (outcome, actor.pk):
@@ -1317,7 +1410,8 @@ def _application_answer(alias, req, actor, outcome, at):
     decision = models.CircleAdmissionDecision.objects.using(alias).create(
         request=req, route="APPLICATION_MODE", constitutional_route="APPLICATION", deciding_identity=actor,
         self_decision=actor.pk == req.membership.identity_id, outcome=outcome, settings_basis="mode:APPLICATION",
-        authority_decision_reference=source, **party, **common)
+        authority_decision_reference=source, **party, **common,
+        **({"decision_uuid": decision_uuid} if decision_uuid else {}))
     if outcome != "ACCEPT":
         return decision
     return models.CircleParticipation.objects.using(alias).create(

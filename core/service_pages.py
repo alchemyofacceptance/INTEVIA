@@ -106,14 +106,16 @@ def circle(request, org, circle):
 def _activity_rows(org, circle, project):
     rows = list(project.activities.all())
     template = service_projects.template_for(project)
-    shown = service_projects.names([row.holder_id for row in rows] + [row.completed_by_id for row in rows])
+    shown = service_projects.names([row.completed_by_id or row.holder_id for row in rows if row.status == ActivityStatus.COMPLETE])
+    holders = service_projects.names([row.holder_id for row in rows if row.status != ActivityStatus.COMPLETE],
+                                     organisation=project.living_organism_id)
     result = []
     for row in rows:
         if row.status == ActivityStatus.COMPLETE:
             who, when = shown.get(row.completed_by_id or row.holder_id, ""), row.ended_at
             line = " · ".join(part for part in (who, f"{when.day} {when:%B %Y}" if when else "") if part)
         elif row.holder_id:
-            line = f"Held by {shown.get(row.holder_id, 'a member')}"
+            line = f"Held by {holders.get(row.holder_id, 'a member')}"
         else:
             line = "Nobody holds this yet"
         said = " · ".join(template.found(row)) if row.status == ActivityStatus.COMPLETE else ""
@@ -266,7 +268,8 @@ def activity(request, org, circle, project, activity):
                 "refusal": refusal, "shown": work, "held": held, "mine": mine,
                 "form": form if mine else None,
                 "form_template": template.form_template if mine else "",
-                "holder": shown.get(one.holder_id, ""), "state": one.get_status_display(),
+                "holder": (shown if not open_ else service_projects.names(
+                    [one.holder_id], organisation=owner.parent_organism_id)).get(one.holder_id, ""), "state": one.get_status_display(),
                 "tag": TAGS.get(one.status, "neutral"),
                 "completed_by": shown.get(one.completed_by_id, ""), "completed_on": _day(one.ended_at),
                 "found": template.found(one) if not open_ else (),
@@ -497,7 +500,7 @@ def correct(request, org, circle, project):
             # Where the leader has no place here now, nobody is chosen until the person chooses, and the page says so.
             leader_now = str(found.leader_id or "")
             if leader_now not in {str(person) for person, _ in people}:
-                gone = service_projects.names([found.leader_id]).get(found.leader_id, "The leader") if leader_now else ""
+                gone = service_projects.names([found.leader_id], organisation=owner.parent_organism_id).get(found.leader_id, "The leader") if leader_now else ""
                 form.fields["leader"].choices = [
                     ("", "Choose who leads it"),
                     *form.fields["leader"].choices]

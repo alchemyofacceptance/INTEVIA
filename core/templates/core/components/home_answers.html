@@ -1,0 +1,6 @@
+{% load tz %}{% for item in answers.items %}
+<article class="card">
+  <p class="link-row"><a href="{{ item.url }}">{{ item.title }}</a></p>
+  <p>{{ item.by }} asked you on <time datetime="{{ item.at|utc|date:'c' }}">{{ item.at|utc|date:"j F Y, H:i" }} UTC</time>.</p>
+</article>
+{% endfor %}{% if answers.failed %}<p class="meta">We could not check questions waiting for your answer just now.</p>{% endif %}

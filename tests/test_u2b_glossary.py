@@ -230,6 +230,8 @@ class LibraryBoundary(SimpleTestCase):
                 if admitted is not None:
                     context["library_org"] = admitted
                 with patch.object(f0_ui, "_frame_memberships", return_value=memberships), \
+                        patch.object(f0_ui, "_boards", return_value=[]), \
+                        patch.object(f0_ui.organisation_chips, "read", return_value=([], False)), \
                         patch.object(f0_ui, "_discussion_url", return_value=None):
                     html = page.render(context)
                 items = Markup(html).select("a", classes=("domain-item",))
@@ -275,6 +277,7 @@ class LibraryBoundary(SimpleTestCase):
                             patch.object(law_pages, "transaction", SimpleNamespace(atomic=nullcontext)), \
                             patch("core.discussion_pages._back_organisation", return_value=back), \
                             patch.object(f0_ui, "_frame_memberships", return_value=memberships), \
+                            patch.object(f0_ui, "_boards", return_value=[]), \
                             patch.object(f0_ui, "_discussion_url", return_value=None), \
                             patch.object(view, "render", wraps=view.render) as rendered:
                         response = match.func(request, **match.kwargs)

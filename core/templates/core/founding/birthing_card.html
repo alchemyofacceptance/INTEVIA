@@ -2,7 +2,8 @@
 <section class="card field-stack page-width founding-card" aria-labelledby="birthing-card-heading">
   <h2 class="record-heading" id="birthing-card-heading">Birthing {{ card.name }}</h2>
   <ul class="founding-steps">
-    {% for label in card.ticks %}<li class="done"><span class="founding-tick" aria-hidden="true">✓</span> <strong>{{ label }}</strong> <span class="meta">Done</span></li>{% endfor %}
+    {% for tick in card.ticks %}<li class="done"><span class="founding-tick" aria-hidden="true">{% if tick.done %}✓{% else %}·{% endif %}</span> <strong>{{ tick.label }}</strong> <span class="meta">{% if tick.done %}Done{% else %}Not yet{% endif %}</span></li>{% endfor %}
+    {% if card.born %}
     {% if card.document_owed %}
     <li>
       <span class="founding-tick" aria-hidden="true">·</span> <strong>{{ card.document_button }}</strong> <span class="meta">Not yet</span>
@@ -59,7 +60,7 @@
     {% if card.board %}
     <li>
       <span class="founding-tick" aria-hidden="true">{% if card.seated_enough %}✓{% else %}·{% endif %}</span> <strong>Seat your Board</strong>
-      <span class="meta">{% if card.seated_enough %}Done{% else %}Not yet{% endif %}. {{ card.seated }} of {{ card.minimum }} people seated. Enough people seated lets the Board be opened. It does not open it.</span>
+      <span class="meta">{% if card.seated_enough %}Done{% else %}Not yet{% endif %}. {% if card.minimum %}{{ card.seated }} of {{ card.minimum }} people seated.{% else %}{{ card.seated }} {% if card.seated == 1 %}person{% else %}people{% endif %} seated. INTEVIA needs at least {{ card.floor }}.{% endif %} Enough people seated lets the Board be opened. It does not open it.</span>
       {% if card.board_url %}<div class="button-row">{% include 'core/components/button.html' with href=card.board_url variant='secondary' label='Offer seats on your Board' only %}</div>{% endif %}
     </li>
     <li>
@@ -67,6 +68,8 @@
       <span class="meta">{% if card.board_open %}Done{% else %}Not yet{% endif %}</span>
     </li>
     {% endif %}
+    {% endif %}
   </ul>
+  {% if not card.born %}<div class="button-row">{% include 'core/components/button.html' with href=card.continue_url label='Continue birthing' only %}</div>{% endif %}
 </section>
 {% if card.copy_intent %}<script src="{% static 'core/application_link.js' %}" defer></script>{% endif %}
