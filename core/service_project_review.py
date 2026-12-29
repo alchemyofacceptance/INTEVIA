@@ -236,10 +236,20 @@ class ConstitutionReview(service_projects.Template):
                 completed_how=models.ServiceProject.CompletedBy.VOTE)
             project.refresh_from_db()
 
+    def instructions(self, project):
+        from core import outside_meeting
+        words = super().instructions(project)
+        if outside_meeting.meeting_only(project.living_organism.organism_id):
+            return words.replace("When every article is checked, the Board confirms the whole in one vote.",
+                                 "Checking the articles does not itself confirm the copy.")
+        return words
+
     def status_words(self, project):
         asked = latest(project)
         if asked is None:
             return ""
+        if board_confirmation.meeting_notice(asked):
+            return "No vote can open in Discussion" if asked["result"] is None else "No vote opened"
         if asked["result"] is None:
             return "With the Board for its vote"
         if asked["result"].get("altered"):
@@ -249,12 +259,18 @@ class ConstitutionReview(service_projects.Template):
         return "Confirmed by the Board" if asked["result"]["carried"] else "The Board did not confirm this"
 
     def closing(self, project, identity):
+        from core import outside_meeting
         asked, (done, every) = latest(project), service_projects.count(project)
+        meeting_only = outside_meeting.meeting_only(project.living_organism.organism_id)
         said = {"heading": "The Board's vote", "lines": []}
         if asked is not None:
-            said.update(link_url=_vote_url(project, asked), link_label="See the Board's vote")
+            notice = board_confirmation.meeting_notice(asked)
+            said.update(link_url=_vote_url(project, asked),
+                        link_label="See the question" if notice else "See the Board's vote")
+            if notice:
+                said["heading"] = "The Board's decision"
             if asked["result"] is None:
-                said["lines"] = ["The review is with the Board for its vote."]
+                said["lines"] = [notice or "The review is with the Board for its vote."]
                 return said
             if asked["result"]["carried"]:
                 said["lines"] = [f"The Board confirmed the constitution as checked on {_day(asked['result']['at'])}.",
@@ -263,7 +279,13 @@ class ConstitutionReview(service_projects.Template):
             said["lines"] = [*(ALTERED if asked["result"].get("altered") else
                                  (board_confirmation.ended_words(asked["result"]),)),
                              "The copy stands as it was entered.",
-                             "The Chair can reopen any article that was disputed, and then ask the Board again."]
+                             *(() if meeting_only else
+                               ("The Chair can reopen any article that was disputed, and then ask the Board again.",))]
+        if meeting_only:
+            said["heading"] = "The Board's decision"
+            # The articles can still be checked. The vote that would close the review cannot open (direction 513).
+            said["lines"].append(outside_meeting.MEETING_ONLY)
+            return said
         if identity is not None and getattr(identity, "credential", None) is not None:
             # A corrected clause that sets one of the Board's own voting rules: what the vote would put right,
             # read from the right words and shown before anything is sent (direction 162, core/corrected_rules.py).
@@ -319,8 +341,11 @@ class ConstitutionReview(service_projects.Template):
     def measures(self, project):
         wrong = sum(len((answers or {}).get("clauses") or {})
                     for answers in project.activities.values_list("answers", flat=True))
-        return ({"title": "Clauses marked Copied wrongly", "value": str(wrong), "tone": "pending",
-                 "note": "The Board votes on every correction, in its one closing vote"},)
+        from core import outside_meeting
+        note = ("The Board's decision covers every correction together."
+                if outside_meeting.meeting_only(project.living_organism.organism_id) else
+                "The Board votes on every correction, in its one closing vote")
+        return ({"title": "Clauses marked Copied wrongly", "value": str(wrong), "tone": "pending", "note": note},)
 
 
 # The closing vote (box R3). Each asking is its own Topic in the Board's discussion, found again by its number,
@@ -488,10 +513,11 @@ def law_page(organisation_uuid, binding, identity):
     if project is None:
         return None
     asked = latest(project)
+    notice = board_confirmation.meeting_notice(asked)
     if asked is None or (asked["result"] and not asked["result"]["carried"]):
         if not trustee(project.circle, identity):
             return {"line": _not_confirmed(asked), "url": _vote_url(project, asked),
-                    "link": "See the Board's vote", "replaces": True} if asked else None
+                    "link": "See the question" if notice else "See the Board's vote", "replaces": True} if asked else None
         done, every = service_projects.count(project)
         return {"line": (_not_confirmed(asked) + " " if asked else "")
                         + f"The Board is checking this copy against the original document. {done} of {every} articles checked.",
@@ -499,11 +525,14 @@ def law_page(organisation_uuid, binding, identity):
                 "link": "See the review", "replaces": bool(asked)}
     if asked["result"] is None:
         line = "The Board has checked this copy article by article, and has been asked to confirm it."
+        if notice:
+            line += " " + notice
     else:
         line = (f"Confirmed by the Board on {_day(asked['result']['at'])}, after checking it article by article."
                 # On the constitution's own page the sentence that points to this page is left out.
                 + " " + " ".join(line for line in confirmed_lines(project) if not line.startswith("The constitution's page")))
-    return {"line": line, "url": _vote_url(project, asked), "link": "See the Board's vote", "replaces": True,
+    return {"line": line, "url": _vote_url(project, asked),
+            "link": "See the question" if notice else "See the Board's vote", "replaces": True,
             "right": right_words(organisation_uuid) if asked["result"] else None}
 
 

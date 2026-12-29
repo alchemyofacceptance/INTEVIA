@@ -511,7 +511,7 @@ def trustees(organisation, board, today, coordinator, own=None, person=None):
             address = reverse("board_seat_term", args=[organisation.organism_id, member])
             if not opened or not rows or able or ("change", member) in carried:
                 row["url"] = address
-                row["change_label"] = ASK["change"] if opened and rows else None
+                row["change_label"] = ASK["change"] if opened and rows and able else None
             if rows:
                 row["renew_url"] = address + "?renew=yes"
                 row["renew_label"] = ASK["renew"] if opened and able else "Renew"
@@ -657,7 +657,13 @@ def panel(request, org):
                "served": served_before(organisation, board)}
     if board["circle"].state == "ACTIVE":
         context["size_line"] = size_line(seated, need)
-        if context["size_line"]:
+        from core import outside_meeting
+        answer = outside_meeting.summary(outside_meeting.latest(org))
+        if not answer or answer["answer"] == "NO":
+            context.update(outside_url=outside_meeting.link(org), outside=answer, show_answer=True)
+        if answer and answer["answer"] == "NO" and seated >= FLOOR:
+            context["size_line"] = None  # Even a vote to fill a seat cannot open in Discussion.
+        if context["size_line"] or (answer and answer["answer"] == "NO"):
             # The line above the card says what this Board can still do, so the card does not say it can vote.
             context["lines"] = ["The Board is open." if line == OPEN_LINE else line for line in lines]
     if not coordinator:
@@ -670,6 +676,9 @@ def panel(request, org):
         current = cq.settings(credential=request.user, organism_uuid=org)
         held = current["settings"]
         named = _named_rules(organisation, current["version"])
+        from core import outside_meeting
+        context["outside_url"] = outside_meeting.link(org)
+        context["outside"] = outside_meeting.summary(outside_meeting.latest(org))
         context["unread"] = voting_rules.unread_lines(organisation, held)
         context["counted"], context["shown"] = voting_rules.shown_before_on(organisation, board["circle"].circle_uuid, held, named)
         context["asked_of"] = voting_rules.asked_of(organisation, board["circle"].circle_uuid, held, seated, named)
@@ -961,11 +970,24 @@ def ready(organisation, board, person, act, membership_id, seat_id=None):
     return None
 
 
+def _meeting_only(organisation):
+    from core import outside_meeting
+    return outside_meeting.meeting_only(organisation.organism_id)
+
+
 def can_ask(organisation, board, act):
     """Whether this Board can be asked to vote on this now: any open Board of three for a new trustee, and only a
     Board at its smallest size or above for anything else. The database decides again when the vote is put forward."""
     seated = len(board["held"])
-    return board["circle"].state == "ACTIVE" and seated >= (FLOOR if act == "fill" else lawful_smallest(organisation))
+    return (board["circle"].state == "ACTIVE" and seated >= (FLOOR if act == "fill" else lawful_smallest(organisation))
+            and not _meeting_only(organisation))
+
+
+def _meeting_keeps_trustee(organisation, board, person):
+    # A trustee who could ask to end a seat, but for the answer that the Board decides only at a meeting.
+    return (person is not None and board["circle"].state == "ACTIVE" and _meeting_only(organisation)
+            and len(board["held"]) >= lawful_smallest(organisation)
+            and _sits(organisation, board, person) and may_end(organisation, person))
 
 
 def _sits(organisation, board, person):
@@ -1040,8 +1062,25 @@ def words_kept(thread):
     return _rows("SELECT public.disc_board_words_kept(%s) AS kept", [thread])[0]["kept"]
 
 
+ASK_AGAIN = ("The Board can be asked again from the Board's page.",
+             "To offer the seat again, ask the Board again from the Board's page.",
+             "Ask the Board again from the Board's page.", "Ask the Board again below.")
+
+
+def _said_now(org, line):
+    """Advice to ask the Board again, or the reason why it cannot be asked: its own answer that it decides at a meeting."""
+    from core import outside_meeting
+    old = next((words for words in ASK_AGAIN if words in line), None)
+    return line.replace(old, outside_meeting.MEETING_ONLY) if old and outside_meeting.meeting_only(org) else line
+
+
 def outcome(org, thread):
     """For the Topic's page: what this vote is about, and what has happened to the seat by it. None for any other vote."""
+    lines = _outcome(org, thread)
+    return lines and [_said_now(org, line) for line in lines]
+
+
+def _outcome(org, thread):
     subject = models.BoardVoteSubject.objects.filter(
         thread_uuid=thread, living_organism__organism_id=org).select_related("living_organism").first()
     if subject is None:
@@ -1059,6 +1098,12 @@ def outcome(org, thread):
             WHERE a.thread_uuid=%s AND a.operation='WITHDRAW'""", [thread]):
         return lines + ["The question was withdrawn before the vote, so the seat is unchanged. "
                         "The Board can be asked again from the Board's page."]
+    from core import outside_meeting
+    if not closed or closed[0]["kind"] == "NO_DECISION_MEETING_ONLY":
+        notice = outside_meeting.question_notice(thread)
+        if notice:
+            return [lines[0].replace("This vote is about", "This question is about", 1),
+                    notice, "This question has not changed the seat."]
     if not closed:
         # A question that has lost its vacancy says so while it is still open.
         late = overtaken(organisation, subject.seat_rule_uuid, {
@@ -1378,7 +1423,7 @@ def offer(request, org):
         made = None
     if made is None:
         late = _late(organisation, request.POST.get("decision"))
-        messages.error(request, by_sentence(f"No seat was offered. {late} Ask the Board again below." if late else
+        messages.error(request, by_sentence(_said_now(org, f"No seat was offered. {late} Ask the Board again below.") if late else
                                             "No seat was offered. Check who is already seated or offered a seat, then try again."))
     else:
         name = _told_apart(organisation, _names({made.membership_id})).get(made.membership_id, "The member")
@@ -1491,6 +1536,9 @@ def _switch_on(scope, organisation, circle, current, shown):
     left = voting_rules.to_check(organisation)
     if left:
         raise RulesRefused([voting_rules.not_checked_words(left)])
+    from core import outside_meeting
+    if outside_meeting.latest(organisation.organism_id) is None:
+        raise RulesRefused([outside_meeting.NEEDED])
     try:
         rules = voting_rules.changes(scope["credential"], organisation, circle.circle_uuid, current["settings"])
     except voting_rules.NeedsRecord as needs:
@@ -1625,6 +1673,11 @@ def open_board(request, org, step):
                 messages.info(request, _what_counts(organisation, current["settings"]))
         else:
             kind, said = _open(scope, organisation, board["circle"], request.POST.getlist("chairs"))
+            if OPEN_LINE in said:
+                from core import outside_meeting
+                row = outside_meeting.latest(org)
+                if row and row.rule["answer"] == "NO":
+                    said = said.replace(OPEN_LINE, "The Board is open.")
             tell(kind, said)
     except voting_rules.TurnTaken:
         messages.error(request, voting_rules.TURN_TAKEN)
@@ -1723,15 +1776,17 @@ def term(request, org, member):
         rows = _terms(organisation, board).get((seat_id, member), [])
     act = "renew" if renewing else "change"
     by_vote = opened and bool(rows)
+    meeting_only = by_vote and _meeting_only(organisation)
     return render(request, "core/board_seat_term.html", {
         "organisation": navigation.member_organisation_name(credential=request.user, organism_uuid=org),
         "library_org": org, "back": back, "name": name, "now": term_words(rows, today), "problem": problem,
         "shown": term_mark(rows),
+        "meeting_only": meeting_only,
         "renewing": renewing, "by_vote": by_vote, "earliest": today.isoformat() if opened and not rows else None,
         "term_by_vote": TERM_BY_VOTE if by_vote and not renewing else None,
         "ready": ready(organisation, board, request.intevia_identity, act, member, seat_id) if by_vote else None,
         "ask": ASK[act] if by_vote and may_ask(organisation, board, request.intevia_identity, act) else None,
-        "size_line": size_line(len(board["held"]), lawful_smallest(organisation)) if by_vote else None,
+        "size_line": size_line(len(board["held"]), lawful_smallest(organisation)) if by_vote and not meeting_only else None,
         "suggested": suggested_term(organisation, today)}, status=400 if problem else 200)
 
 
@@ -1776,7 +1831,10 @@ def end(request, org, member):
     holder = own is not None and own == member
     coordinator = bool(board) and _coordinator(organisation, request.intevia_identity)
     # A trustee who can ask the Board to end another's seat, and is no Organisation Coordinator.
-    trustee = bool(board) and not coordinator and not holder and may_ask(organisation, board, request.intevia_identity, "end")
+    # Where the Board decides only at a meeting, the same trustee is told so here, not that the page is unavailable.
+    trustee = bool(board) and not coordinator and not holder and (
+        may_ask(organisation, board, request.intevia_identity, "end")
+        or _meeting_keeps_trustee(organisation, board, request.intevia_identity))
     if board is None or member not in {held for _, held in board["held"]} or member in leaving(board) or not (
             holder or coordinator or trustee):
         return _unavailable(request, request.method == "POST")
@@ -1824,7 +1882,9 @@ def end(request, org, member):
             messages.success(request, f"{ENDED[reason].format(name=name)} {when}")
         return redirect(back)
     open_board = board["circle"].state == "ACTIVE"
+    meeting_only = open_board and _meeting_only(organisation)
     return render(request, "core/board_seat_end.html", {
+        "meeting_only": meeting_only,
         "organisation": navigation.member_organisation_name(credential=request.user, organism_uuid=org),
         "library_org": org, "back": back, "holder": holder, "coordinator": coordinator, "name": name,
         "below": below_smallest(organisation, board), "offices": offices_ending(organisation, member),
@@ -1833,5 +1893,5 @@ def end(request, org, member):
         if (coordinator or trustee) and open_board else None,
         "ask": ASK["end"] if (coordinator or trustee) and open_board and may_ask(organisation, board, request.intevia_identity, "end") else None,
         "trustee": trustee, "trustees_ask": TRUSTEES_ASK if can_ask(organisation, board, "end") else None,
-        "size_line": size_line(len(board["held"]), lawful_smallest(organisation)) if coordinator and open_board else None,
+        "size_line": size_line(len(board["held"]), lawful_smallest(organisation)) if coordinator and open_board and not meeting_only else None,
         "renew_url": reverse("board_seat_term", args=[org, member]) + "?renew=yes" if coordinator else None})

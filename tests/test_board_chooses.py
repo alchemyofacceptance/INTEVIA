@@ -32,6 +32,8 @@ class BoardChoosesTests(TransactionTestCase):
         circle = models.Circle.objects.get(parent_organism=owner, kind="GOVERNANCE")
         people = [boards.seat_trustee(owner, founder, circle, number) for number in (1, 2)] + [founder]
         scope = dict(credential=founder.credential, organism_uuid=owner.organism_id)
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False},
                            request_uuid=uuid4())
         local = dict(scope, circle_uuid=circle.circle_uuid)

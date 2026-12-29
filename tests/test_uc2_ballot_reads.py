@@ -34,6 +34,8 @@ def open_board_vote(*, changes=None, overdue=False):
     """
     owner, scope, people, board = boards.ordinary(3, board=True)
     founder, coordinator, _ = people
+    from tests.cq_settings_support import record_outside_answer
+    record_outside_answer(scope["organism_uuid"])
     cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(),
                        changes={"enabled": True, "clarity_stage": False, **(changes or {})})
     circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())

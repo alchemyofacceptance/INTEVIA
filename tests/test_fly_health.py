@@ -25,6 +25,8 @@ class ReadinessTests(TestCase):
                               WHERE n.nspname='public' AND NOT has_function_privilege('pg_read_all_settings',p.oid,'EXECUTE')""")
             closed = {name for name, in cursor.fetchall()}
         given = set(re.findall(r"'public\.(\w+)\(", import_module("core.migrations.0334_the_website_may_run_its_functions").SQL))
+        given.update(re.findall(r"GRANT EXECUTE ON FUNCTION public\.(\w+)\(",
+                     import_module("core.migrations.0344_privacy_coordinator_office").SQL))
         self.assertEqual(called & closed, given)
 
     def test_missing_writer_grant_closes_readiness(self):

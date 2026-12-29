@@ -367,6 +367,8 @@ class BoardTopicPageTests(TransactionTestCase):
         office = record_office(owner, founder, office_basis(owner, founder))
         # The person seated acts for the Board once they are its Chair, not before (ruling XC3).
         boards.appoint_board_chairs(owner, founder, coordinator)
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False}, request_uuid=uuid4())
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())
         boards.appoint_board_coordinator(owner, board, founder, coordinator)

@@ -58,7 +58,7 @@ NEED_NOT = {
         "core_libreleasepermission core_livingorganism core_livingorganismevent core_loapplicationquestionversion "
         "core_loapplicationsettingsversion core_lofoundingcontentversion core_logovernanceconfigurationversion "
         "core_obligationstateevent core_organismentitlementevent core_organismroledefinition core_planningclassificationevent "
-        "core_restrictedcontinuityevent core_rootcapacityrestoration core_rootcirclebatch core_rootcontinuityactivation "
+        "core_privacyofficeact core_restrictedcontinuityevent core_rootcapacityrestoration core_rootcirclebatch core_rootcontinuityactivation "
         "core_rootgenesis core_rootlossconfirmation core_rootpublicationdeclaration "
         "core_rootvaluedecision core_supportlook core_supportlookpage core_supportmove core_supportspell core_tereceipt "
         "core_visibilitygrantstateevent",

@@ -8,7 +8,7 @@ from django.db import connection
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
-from core import board_seats, models, voting_rules
+from core import board_seats, models, outside_meeting, voting_rules
 from core.founding import constitution_words
 from intevia.test_postgresql_backend.clock import advance
 from src.intevia.services import circle_commands, cq, cq_reads, discussion, law_acts, library_policy
@@ -112,6 +112,8 @@ class BoardDiscussionCountTests(TransactionTestCase):
         scope = {"credential": founder.credential, "organism_uuid": lo.organism_id}
         board = models.Circle.objects.get(parent_organism=lo, kind="GOVERNANCE")
         people = [founder] + [boards.seat_trustee(lo, founder, board, n) for n in range(1, size)]
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(),
                            changes={"enabled": True, "clarity_stage": clarity_on, **(changes or {})})
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())
@@ -371,6 +373,7 @@ class BoardDiscussionCountTests(TransactionTestCase):
         for circle in (None, committee):
             with self.subTest(committee=circle is not None):
                 journey, ballot = self.begin(general, people, circle)
+                self.assertFalse(outside_meeting.before_board(lo))
                 rules = self.facts(ballot)["rules"]
                 self.assertNotIn("total", rules)
                 self.assertEqual(rules["threshold_base"], "VOTES_CAST")
@@ -406,6 +409,7 @@ class BoardDiscussionCountTests(TransactionTestCase):
         fx.nominate(journey, candidate, assignment=assignment.assignment_uuid)
         ballot = fx.end_preparation_by_rule(journey)
         self.assertEqual(self.facts(ballot)["event_kind"], "ELECTION")
+        self.assertFalse(outside_meeting.before_board(lo))
         self.assertNotIn("total", self.facts(ballot)["rules"])
         self.answer(journey, ballot, people[:3], ["QUALIFIED", "QUALIFIED", "NOT_QUALIFIED"])
         facts = self.close(journey, ballot)

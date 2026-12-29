@@ -28,6 +28,8 @@ FIXTURE_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
 def activate_trustees(scope, board, *, clarity=False):
+    from tests.cq_settings_support import record_outside_answer
+    record_outside_answer(scope["organism_uuid"])
     cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": clarity}, request_uuid=uuid4())
     circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())
 
@@ -237,6 +239,8 @@ class BoardVotePageTests(TransactionTestCase):
         citation = election_support.provision(coordinator, lo, {article: election_support.seat()},
                                               board_minimum=laws.FIXTURE_BOARD_MINIMUM)
         local = {"credential": coordinator.credential, "organism_uuid": lo.organism_id}
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(local["organism_uuid"])
         cq.change_settings(**local, predecessor=None, changes={"enabled": True, "clarity_stage": False,
                                                              "coordinator_initiation": True}, request_uuid=uuid4())
         author = laws.add_member(lo)
@@ -314,6 +318,8 @@ class BoardVotePageTests(TransactionTestCase):
                     "denominator": "Eligible Board trustees", "setting": "CQPT",
                     "value": {"quorum_form": "ABSOLUTE", "quorum_value": 3, "waive_minimum": False}}
         local = {"credential": founder.credential, "organism_uuid": owner.organism_id}
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(local["organism_uuid"])
         cq.change_settings(**local, predecessor=None, request_uuid=uuid4(),
                            changes={"enabled": True, "clarity_stage": False, "provisions": [citation]})
         retirement = replace(article, proposal=uuid4(), predecessor=article.proposal, operation="RETIRE", intent="RETIRE")
@@ -641,6 +647,8 @@ class BoardVotePageTests(TransactionTestCase):
         committee_support.decide_instrument(journey, general, off, trustees)
         successor = record_office(owner, founder, content, prior=original)
         self.assertNotEqual(successor, original, "The amendment must create a successor definition.")
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(general["organism_uuid"])
         cq.change_settings(**general, predecessor=cq.settings(**general)["version"], changes={"enabled": True}, request_uuid=uuid4())
         citation = {"binding_uuid": proposal.proposal, "version_id": version.pk}
         restore = cq.restoration_attachment(organism_uuid=owner.organism_id, circle_uuid=board.circle_uuid,
@@ -901,6 +909,8 @@ class ClarityRuleOpeningTests(TransactionTestCase):
     def test_changed_election_slate_refuses_the_last_response(self):
         lo, owner, local, _, citation = election_support.owner(voting=False)
         people = [owner, laws.add_member(lo), laws.add_member(lo)]
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(local["organism_uuid"])
         cq.change_settings(**local, changes={"enabled": True, "clarity_stage": True}, predecessor=None,
                            request_uuid=uuid4())
         scope = election_support.call(clarity_support.CQClarityTests(), local, citation)
@@ -944,6 +954,8 @@ class ClarityRuleOpeningTests(TransactionTestCase):
         case = election_mandates.ElectionMandateTests()
 
         def enable_clarity(scope):
+            from tests.cq_settings_support import record_outside_answer
+            record_outside_answer(scope["organism_uuid"])
             cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": True},
                                request_uuid=uuid4())
 

@@ -21,7 +21,7 @@
 {% include "core/components/notice.html" with kind="info" form_width=True message="No office is waiting for an election rule." only %}
 <p class="link-row"><a class="button secondary" href="{{ offices_url }}">Back to your Board's offices</a></p>
 {% else %}
-<aside class="notice form-width"><h2>Copy in what your constitution already says</h2><p>You are not writing a new rule here.</p><p>Answer once, from your own constitution.</p><p>The Board then adopts the rules for all of these offices by one vote.</p></aside>
+<aside class="notice form-width"><h2>Copy in what your constitution already says</h2><p>You are not writing a new rule here.</p><p>Answer once, from your own constitution.</p><p>{% if meeting_only %}{{ meeting_only }}{% else %}The Board then adopts the rules for all of these offices by one vote.{% endif %}</p></aside>
 <form class="field-stack edu-stack" method="post" action="{{ action }}" novalidate>{% csrf_token %}
 {% for field in form.usual %}<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
   {% if field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}

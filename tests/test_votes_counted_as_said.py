@@ -80,6 +80,7 @@ class CountedByWhatWasSaid(TransactionTestCase):
         lo, scope, people, board = fixture.board_with_a_confirmed_constitution(THREE)
         founder, address = signed_in(people[0]), reverse("voting_rules_by_hand", args=[lo.organism_id])
         fixture.yes_to_every_suggestion(lo, people[0])
+        fixture.outside_answer(lo, people[0])
         sent = {"key": str(uuid4()), "seen": founder.get(address).context["seen"], "take_part": "ABSOLUTE", "take_part_value": "3", "carried": "3/4", "base": "VOTES_CAST",
                 "abstain": "yes", "switch_on": "on"}
         first = founder.post(address, sent)

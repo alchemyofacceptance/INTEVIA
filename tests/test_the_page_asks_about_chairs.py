@@ -247,6 +247,7 @@ class TheWholeRoadByThePagesTests(TransactionTestCase):
                 members = [self.join(founder) for _ in range(2 if said == "yes" else 3)]
                 for member in members:
                     self.seat(founder, member)
+                founder.go(board_page(self.lo)).follow("Decisions outside a meeting").press("Record answer", answer="SILENT")
                 founder.go(board_page(self.lo)).press("Switch voting on")
                 self.assertIn("Voting is on.", founder.said)
                 founder.press("Open the Board", chairs=answer)

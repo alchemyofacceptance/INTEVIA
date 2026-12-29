@@ -30,13 +30,17 @@ def present(row, credential, org, circle):
         else:
             if source["posts"] and not source["posts"][0].get("hidden"):
                 row["source_url"] = reverse("discussion_topic",args=(org,circle,row["source_child"]))
+    if row["own"] and row["eligible"] and row["is_current"] and not row["phase"]:
+        from core import outside_meeting
+        row["outside"] = outside_meeting.summary(outside_meeting.latest(org))
+        row["outside_url"] = outside_meeting.link(org)
     return row
 
 
 def commands(request,row,org,circle,thread):
     if not row["eligible"] or not row["is_current"]:
         return
-    if row["own"] and not row["phase"]:
+    if row["own"] and not row["phase"] and (row.get("outside") or {}).get("answer") != "NO":
         row["forward"] = issue_form(request,"independent_forward",org,circle,thread=thread,version=row["version"])
     if not row["alternative"]:
         if not row["own"] and row["show_words"]:

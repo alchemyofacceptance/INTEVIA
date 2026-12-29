@@ -38,6 +38,8 @@ class BoardDiscussionFloorTests(TransactionTestCase):
         board = models.Circle.objects.get(parent_organism=lo, kind="GOVERNANCE")
         people = [founder] + [boards.seat_trustee(lo, founder, board, n) for n in range(1, size)]
         general = {"credential": founder.credential, "organism_uuid": lo.organism_id}
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(general["organism_uuid"])
         cq.change_settings(**general, predecessor=None, changes={"enabled": True, "clarity_stage": clarity_on},
                            request_uuid=uuid4())
         circle_commands.activate(**general, circle_uuid=board.circle_uuid, request_uuid=uuid4())

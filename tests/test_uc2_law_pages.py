@@ -746,6 +746,8 @@ class AdoptionBodyPageTests(TransactionTestCase):
             authors=[founder.identity_id], declare_own_authorship=True, request_uuid=uuid4(),
             predecessor_version_id=first.pk)
         library_policy.publish_policy(**scope, version_id=version.pk, request_uuid=uuid4())
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False},
                            request_uuid=uuid4())
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())
@@ -915,6 +917,8 @@ class AdoptionBodyPageTests(TransactionTestCase):
         second_url = reverse("organisation_law_version", args=[owner.organism_id, successor, later.version_number])
         self.assertEqual(facts_at(second_url)["Adoption route"], "Organisation Coordinator decision")
         from src.intevia.services import cq
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False},
                            request_uuid=uuid4())
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())

@@ -24,6 +24,8 @@ from tests.test_uc1_office_page import signed_in
 def seated(size=3):
     """An organisation whose Board has its three trustees seated and is still dormant."""
     owner, scope, trustees, board = boards.ordinary(size, board=True)
+    from tests.cq_settings_support import record_outside_answer
+    record_outside_answer(scope["organism_uuid"])
     cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False},
                        request_uuid=uuid4())
     return owner, scope, trustees, board

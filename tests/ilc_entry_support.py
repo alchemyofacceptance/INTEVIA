@@ -23,6 +23,8 @@ def joint_office(case, reporting="NAMED"):
     resource = "repair-duties-" + uuid4().hex
     version, binding, _ = a1_adopt_policy(owner, founder, resource, DUTIES_TEXT)
     office = record_office(owner, founder, a1_definition(resource, version.version_number))
+    from tests.cq_settings_support import record_outside_answer
+    record_outside_answer(scope["organism_uuid"])
     cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False,
                        "reporting": reporting}, request_uuid=uuid4())
     local = dict(scope, circle_uuid=board.circle_uuid)

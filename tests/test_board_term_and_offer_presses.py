@@ -194,6 +194,43 @@ class OpenBoardTests(TransactionTestCase):
         self.assertContains(self.client.get(reverse("organisation_home", args=[self.owner.organism_id])),
                             "Renew the term, or end the seat.")
 
+    def test_meeting_only_seats(self):
+        """A meeting-only Board can still record the members' choice and a trustee can give notice."""
+        from core import outside_meeting
+        org = self.owner.organism_id
+        url = outside_meeting.link(org)
+        seen = self.client.get(url + "?change=1").context["seen"]
+        self.assertEqual(self.client.post(url, dict(seen=seen, answer="NO", clause="9")).status_code, 302)
+        self.press(self.today + timedelta(days=60))
+        end = reverse("board_seat_end", args=[org, self.trustee])
+        for path, action in ((self.page, "fill"), (end, "end"), (self.address, "change"),
+                             (self.address + "?renew=yes", "renew")):
+            with self.subTest(action=action):
+                page = self.client.get(path)
+                self.assertNotContains(page, escape(board_seats.ASK[action]))
+                self.assertContains(page, "INTEVIA cannot hold a vote at a meeting yet.")
+        page = self.client.get(self.page)
+        self.assertNotContains(page, board_seats.BY_VOTE)
+        self.assertContains(page, "Where the members choose")
+        mine = models.OrganismMembership.objects.get(living_organism=self.owner, identity=self.founder)
+        own = reverse("board_seat_end", args=[org, mine.pk])
+        self.assertContains(self.client.get(own), "Give my notice")
+        # Direction 513. A trustee who is no Coordinator had this page open before the answer changed. The press says why.
+        seats = dict(models.OrganismMembership.objects.filter(living_organism=self.owner).values_list("pk", "identity"))
+        held = [member for _, member in board_seats._board(self.owner)["held"] if member != mine.pk]
+        trustee = signed_in(models.Identity.objects.get(pk=seats[held[0]]))
+        theirs = reverse("board_seat_end", args=[org, held[1]])
+        stale = trustee.post(theirs, {"reason": "decision", "start_vote": "yes", "last_day": self.today.isoformat()}, follow=True)
+        for shown in (stale, trustee.get(theirs)):
+            self.assertContains(shown, "The trustees can decide only at a meeting.")
+            self.assertNotContains(shown, escape(board_seats.ASK["end"]))
+        self.assertFalse(models.BoardVoteSubject.objects.filter(living_organism=self.owner, act="end").exists())
+        # A Coordinator's page says the same where the vote would stand, and never an empty value.
+        self.assertNotContains(self.client.get(theirs), ">None<")
+        # An older vote's Topic no longer sends the reader to a button that is not there.
+        said = board_seats._said_now(org, "The question was withdrawn. The Board can be asked again from the Board's page.")
+        self.assertEqual(said, "The question was withdrawn. " + outside_meeting.MEETING_ONLY)
+
     def test_the_boards_page_offers_only_votes_that_can_be_used(self):
         """A vote carried on words that are not INTEVIA's own chooses nobody, so the page has no button for it."""
         self.carried("fill", self.member.pk, no_term=True)
@@ -216,6 +253,8 @@ class OfferBeforeOpeningTests(TransactionTestCase):
         for number in (2, 3):
             boards.seat_trustee(owner, founder, circle, number)
         scope = dict(credential=founder.credential, organism_uuid=owner.organism_id)
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False}, request_uuid=uuid4())
         circle_commands.activate(**scope, circle_uuid=circle.circle_uuid, request_uuid=uuid4())
         client, address = signed_in(founder), reverse("circle_page", args=[owner.organism_id, circle.circle_uuid])

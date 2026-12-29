@@ -8001,7 +8001,8 @@ class VotingRuleCheck(models.Model):
         default_permissions = ()
         ordering = ("id",)
         constraints = [models.CheckConstraint(condition=Q(body__in=["BOARD", "MEMBERS"]), name="voting_rule_check_body"),
-                       models.CheckConstraint(condition=Q(line__in=["take_part", "carried"]), name="voting_rule_check_line")]
+                       models.CheckConstraint(condition=Q(line__in=["take_part", "carried"]) | Q(body="BOARD", line="outside"),
+                                              name="voting_rule_check_line")]
 
 
 class LawParticulars(models.Model):

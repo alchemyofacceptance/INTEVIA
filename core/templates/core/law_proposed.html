@@ -5,8 +5,9 @@
 {% record_breadcrumb law.title organisation.short_label home "Organisation laws" laws %}
 <h1 class="record-heading page-title">{{ law.class_label }}: {{ law.title }}</h1>
 <aside class="notice{% if law.lost %} refusal{% endif %} form-width"><p><strong>{{ law.label }}</strong>
-{% if law.stopped %}The question {% if law.stopped == "WITHDRAW" %}was withdrawn before the Board voted{% else %}was closed before the Board voted{% endif %}. An Organisation Coordinator can put it to the Board again while the Board is open.{% elif law.lost %}The Board did not adopt it. An Organisation Coordinator can put it to the Board again while the Board is open.{% elif law.at_vote %}The Board is deciding. It comes into force only if the Board adopts it.{% else %}It comes into force only if the Board adopts it.{% endif %}</p>
-{% if vote_url %}<p class="link-row"><a href="{{ vote_url }}">{% if law.stopped %}See the question{% elif law.lost %}See the vote{% else %}Go to the Board's vote{% endif %}</a></p>{% endif %}</aside>
+{% if question_notice %}{{ question_notice }}{% if can_again %} An Organisation Coordinator can put it to the Board again.{% endif %}
+{% elif law.stopped %}The question {% if law.stopped == "WITHDRAW" %}was withdrawn before the Board voted{% else %}was closed before the Board voted{% endif %}. {% if meeting_only %}{{ meeting_only }}{% else %}An Organisation Coordinator can put it to the Board again while the Board is open.{% endif %}{% elif law.lost %}The Board did not adopt it. {% if meeting_only %}{{ meeting_only }}{% else %}An Organisation Coordinator can put it to the Board again while the Board is open.{% endif %}{% elif law.at_vote %}The Board is deciding. It comes into force only if the Board adopts it.{% else %}It comes into force only if the Board adopts it.{% endif %}</p>
+{% if vote_url %}<p class="link-row"><a href="{{ vote_url }}">{% if law.stopped or question_notice %}See the question{% elif law.lost %}See the vote{% else %}Go to the Board's vote{% endif %}</a></p>{% endif %}</aside>
 <article class="card form-width office-provision"><p class="eyebrow">{{ law.label }}</p><h2>{{ law.title }}</h2>
 {% for paragraph in paragraphs %}<div class="office-clause">{{ paragraph|linebreaksbr }}</div>{% endfor %}</article>
 {% if particulars %}<p class="meta">{{ particulars }}</p>{% endif %}

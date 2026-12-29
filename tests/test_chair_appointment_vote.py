@@ -31,6 +31,8 @@ class ChairAppointmentVoteTests(TransactionTestCase):
         self.chair = self.people[1]
         boards.appoint_board_chairs(self.lo, founder, self.chair)
         self.scope = {"credential": founder.credential, "organism_uuid": self.lo.organism_id}
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(self.scope["organism_uuid"])
         cq.change_settings(**self.scope, predecessor=None, request_uuid=uuid4(),
                            changes={"enabled": True, "clarity_stage": False})
         circle_commands.activate(**self.scope, circle_uuid=self.board.circle_uuid, request_uuid=uuid4())
@@ -99,6 +101,28 @@ class ChairAppointmentVoteTests(TransactionTestCase):
                              [("payment-result", None)])
         with self.subTest(reader="office"):
             self.assertIsNone(office_record._decision_result(reader, org, reference, plain=True))
+
+    def test_meeting_only_chair(self):
+        """A saved invitation to vote cannot survive a correction to meeting only."""
+        from core import outside_meeting
+        self.make()
+        token = self.client.get(self.url).context["command"]
+        org = self.lo.organism_id
+        url = outside_meeting.link(org)
+        seen = self.client.get(url + "?change=1").context["seen"]
+        self.assertEqual(self.client.post(url, dict(seen=seen, answer="NO", clause="9")).status_code, 302)
+        page = self.client.get(self.url)
+        self.assertEqual(chair_end_vote.offers(self.people[0].credential, org, self.office), [])
+        stale = self.client.post(self.url, {"command":token})
+        for response, status in ((page, 200), (stale, 409)):
+            with self.subTest(status=status):
+                self.assertContains(response, "The trustees can decide only at a meeting.", status_code=status)
+                self.assertNotContains(response, "The Board will decide", status_code=status)
+                self.assertNotContains(response, ">Ask the Board<", status_code=status)
+        self.assertFalse(discussion._rows("SELECT 1 FROM public.core_chairappointmentvote WHERE assignment_id=%s",
+                                          [self.appointment.pk]))
+        own = reverse("chair_step_down", args=(org, self.office, self.appointment.assignment_uuid))
+        self.assertEqual(signed_in(self.chair).get(own).status_code, 200)
 
     def test_a_removed_name_leaves_the_words_of_the_vote(self):
         """Direction 499. The words name the Chair. Once INTEVIA removes their name, no page of the vote still says it."""

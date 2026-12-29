@@ -1477,7 +1477,7 @@ def _by_the_boards_vote(organisation, project, right):
 
 def _newest(organisation):
     newest = {}
-    for row in models.VotingRuleCheck.objects.filter(living_organism=organisation).select_related(
+    for row in models.VotingRuleCheck.objects.filter(living_organism=organisation, line__in=CHECKED_LINES).select_related(
             "clause", "checked_by__credential").order_by("pk"):
         newest[(row.body, row.line)] = row
     return newest

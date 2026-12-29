@@ -1,0 +1,4 @@
+{% if outside %}
+  {% for line in outside.lines %}<p>{{ line }}</p>{% endfor %}
+  <p class="link-row"><a href="{{ outside_url }}#{{ outside.anchor }}">Decisions outside a meeting</a></p>
+{% endif %}

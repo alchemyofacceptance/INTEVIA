@@ -43,6 +43,7 @@ ALREADY = "Already carried out on {day}. Nothing was changed."
 def _double_check(officer, held, *, number, password):
     """The request's number typed again and the Privacy Coordinator's own password. His authenticator code is
     checked by the page before it calls here: main's check of a code takes its own top-level transaction."""
+    # The press checks this twice. The second time `_locks` already holds INTEVIA's own organisation, after the person.
     if not support.is_privacy_coordinator(officer):
         raise Refused("Only the INTEVIA Privacy Coordinator can do this. Nothing was changed.")
     if (number or "").strip().upper() != held.number:
@@ -283,7 +284,7 @@ def _locks(held):
     models.Identity.objects.select_for_update(of=("self",)).filter(pk=held.sender_id).first()
     with connection.cursor() as cursor:
         cursor.execute("""
-            SELECT public.s015_lock_organisms(ARRAY(SELECT lo.organism_id FROM public.core_livingorganism lo WHERE lo.id IN (
+            SELECT public.s015_lock_organisms(ARRAY(SELECT lo.organism_id FROM public.core_livingorganism lo WHERE lo.platform_root OR lo.id IN (
                 SELECT a.living_organism_id FROM public.core_application a WHERE a.applicant_id=%(person)s
                  UNION SELECT c.parent_organism_id FROM public.core_circlejoinrequest j JOIN public.core_circle c ON c.id=j.circle_id
                          JOIN public.core_organismmembership m ON m.id=j.membership_id WHERE m.identity_id=%(person)s

@@ -432,7 +432,12 @@ class DeliveryResetTests(TransactionTestCase):
         apply_welcome = "0333_apply_welcome"
         body_grammar = "0336_discussion_body_grammar"
         chair_vote = "0341_chair_appointment_vote"
-        for later, before, triggers in ((apply_welcome, website_rights, 0), (body_grammar, apply_welcome, 0), (chair_vote, body_grammar, 9)):
+        privacy_office, privacy_consent = "0344_privacy_coordinator_office", "0345_privacy_appointment_consent"
+        outside, meeting_only = "0346_board_outside", "0347_board_meeting_only"
+        production_instruction = "0348_the_alpha_production_sites_founding_instruction_pinned"
+        for later, before, triggers in ((production_instruction, meeting_only, 0), (apply_welcome, website_rights, 0), (body_grammar, apply_welcome, 0), (chair_vote, body_grammar, 9),
+                                         (privacy_office, chair_vote, 8), (privacy_consent, privacy_office, 1),
+                                         (outside, privacy_consent, 0), (meeting_only, outside, 0)):
             self.assertEqual(state.REQUIRED_TRIGGER_COUNT[later], state.REQUIRED_TRIGGER_COUNT[before] + triggers)
             self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[later], state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[before])
         if live_head in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
@@ -449,7 +454,8 @@ class DeliveryResetTests(TransactionTestCase):
                          one_nomination, cannot_be_right,
                          every_page, by_founder, why_asked, read_again, meaning, given_to, on_board,
                          coordinator_opens, coordinator_asks, test_instruction, charter_pins,
-                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote):
+                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote,
+                         privacy_office, privacy_consent, outside, meeting_only, production_instruction):
             additions = {
                 ("core_educationauthority", "education_begin"),
                 ("core_educationauthority", "education_install_complete"),
@@ -478,22 +484,25 @@ class DeliveryResetTests(TransactionTestCase):
                          one_nomination, cannot_be_right,
                          every_page, by_founder, why_asked, read_again, meaning, given_to, on_board,
                          coordinator_opens, coordinator_asks, test_instruction, charter_pins,
-                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote):
+                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote,
+                         privacy_office, privacy_consent, outside, meeting_only, production_instruction):
                 additions.update({("core_scheduledcourse", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_booked_calendar"),
                                   ("core_scheduledclass", "sc_keep_history")})
             if live_head in (one_nomination, cannot_be_right, every_page, by_founder, why_asked, read_again,
                              meaning, given_to, on_board, coordinator_opens, coordinator_asks, test_instruction, charter_pins,
-                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote):
+                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote,
+                         privacy_office, privacy_consent, outside, meeting_only, production_instruction):
                 additions.update({("core_cqact", "elect_proposal_once"),
                                   ("core_votingrulechoice", "keep_clause_answer")})
             if live_head in (count_of_removals, private_page, one_nomination, cannot_be_right, every_page, by_founder, why_asked, read_again,
                              meaning, given_to, on_board, coordinator_opens, coordinator_asks, test_instruction, charter_pins,
-                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote):
+                         board_count, board_floors, board_questions, website_rights, apply_welcome, body_grammar, chair_vote,
+                         privacy_office, privacy_consent, outside, meeting_only, production_instruction):
                 additions.update({("core_removalcount", "removal_count_holds"),
                                   ("core_removalcount", "removal_count_no_truncate"),
                                   ("core_removalcount", "removal_count_stays")})
-            if live_head == chair_vote:
+            if live_head in (chair_vote, privacy_office, privacy_consent, outside, meeting_only, production_instruction):
                 additions.update({("core_chairappointmentvote", "chair_end_subject_input"),
                                   ("core_chairappointmentvote", "chair_end_subject_complete"),
                                   ("core_chairappointmentvote", "chair_end_subject_immutable"),
@@ -503,6 +512,17 @@ class DeliveryResetTests(TransactionTestCase):
                                   ("core_chairappointmentdecision", "chair_end_decision_no_truncate"),
                                   ("core_discpostact", "chair_end_no_edit"),
                                   ("core_cqact", "zz_chair_end_result")})
+            if live_head in (privacy_office, privacy_consent, outside, meeting_only, production_instruction):
+                additions.update({("core_privacyofficeact", "privacy_act_input"),
+                                  ("core_privacyofficeact", "privacy_act_immutable"),
+                                  ("core_privacyofficeact", "privacy_act_no_truncate"),
+                                  ("core_privacyofficeevent", "privacy_event_input"),
+                                  ("core_privacyofficeevent", "privacy_event_immutable"),
+                                  ("core_privacyofficeevent", "privacy_event_no_truncate"),
+                                  ("core_identity", "privacy_501_account_fallback"),
+                                  ("core_organismmembershiptransition", "privacy_501_membership_fallback")})
+            if live_head in (privacy_consent, outside, meeting_only, production_instruction):
+                additions.update({("core_privacyofficeact", "privacy_501_existing_consent")})
             self.assertTrue(
                 additions <= {(t, n) for t, n, enabled, *_ in actual if enabled == "O"},
                 "The archive, use and decision triggers must all be enabled.",

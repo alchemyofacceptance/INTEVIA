@@ -58,9 +58,10 @@ class TermsSlotTests(TransactionTestCase):
                  ("intevia", "intevia_web", "intevia_web", 5432, 17, tls, False, True))
         self.enterContext(patch.object(command, "_configuration", return_value=("intevia.fly_settings", env, db)))
         self.enterContext(patch.object(command, "_connection_facts", return_value=facts))
-        if stage == "production" and command.STAGES["production"] is None:
-            # Production has no release on file. One made here stands for it, so the site can be opened.
-            made = replace(command.STAGES["test"], stage="production", app=file["app"], cluster=CLUSTER)
+        if stage == "production":
+            # The isolated test database has its own stand-in cluster.
+            made = replace(command.STAGES["production"] or command.STAGES["test"],
+                           stage="production", app=file["app"], cluster=CLUSTER)
             self.enterContext(patch.dict(command.STAGES, {"production": made}))
         return file["app"]
 
@@ -93,9 +94,9 @@ class TermsSlotTests(TransactionTestCase):
         return pin
 
     def test_production_stays_empty_and_names_what_is_missing(self):
-        """Production has no release and an empty plan slot: both actions refuse in plain words and write nothing."""
-        self.assertIsNone(command.SLOTS[("plan", "production")])
-        self.assertIsNone(command.STAGES["production"])
+        """An empty account release and empty plan slot refuse both actions without writing."""
+        self.enterContext(patch.dict(command.SLOTS, {("plan", "production"): None}))
+        self.enterContext(patch.dict(command.STAGES, {"production": None}))
         for kind in ("account", "plan"):
             for action in ("--check", "--issue"):
                 with self.subTest(stage="production", kind=kind, action=action):
@@ -114,6 +115,16 @@ class TermsSlotTests(TransactionTestCase):
                 self.assertIn("No write attempted.", refusal)
         self.assertFalse(PlatformTermsVersion.objects.exists())
         self.assertFalse(OrganismEntitlementPolicyText.objects.exists())
+
+    def test_real_plan_approvals_bind_both_sites(self):
+        """Both real approvals cover Text B for their own site and cannot cross sites."""
+        with patch.object(command, "FILES", ROOT / "core" / "platform_terms"):
+            for stage in ("test", "production"):
+                slot, release = command.SLOTS[("plan", stage)], command.STAGES[stage]
+                self.assertTrue(command._slot_body(slot, release))
+            for source, target in (("test", "production"), ("production", "test")):
+                with self.assertRaisesRegex(command.Refusal, "approval does not cover"):
+                    command._slot_body(command.SLOTS[("plan", source)], command.STAGES[target])
 
     def test_the_test_site_records_text_b_as_he_approved_it(self):
         """WV6. The test site's slot holds Text B and his approval of it, by their own bytes, and records it as version 1."""

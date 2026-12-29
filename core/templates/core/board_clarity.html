@@ -12,6 +12,7 @@
   <h2 class="record-heading" id="clarity-period">{{ record.title }}</h2>
   <div class="{% if record.settled %}notice success{% else %}card{% endif %}">
     <p class="meta">{{ record.clock }}</p>
+    {% include "core/components/before_board_vote.html" with outside=record.outside outside_url=record.outside_url only %}
     {% if record.lead %}<p><strong>{{ record.lead }}</strong></p>{% endif %}
     {% if record.minimum %}<p>{{ record.minimum }}</p>{% endif %}
     {% if record.counts and not record.named %}<p>{{ record.clear }} of {{ record.total }} trustees are clear.</p>{% endif %}
@@ -41,7 +42,7 @@
 </section>
 {% endif %}
 {% include "core/components/clarity_steps.html" %}
-{% if record.no_vote %}<p>The Suggestion ended without a vote and can be started again.</p>{% endif %}
+{% if record.no_vote and not record.meeting_only %}<p>The Suggestion ended without a vote and can be started again.</p>{% endif %}
 {% if record.kept %}<p>{{ record.kept }}</p>{% endif %}
 {% if record.timeout %}<p>{{ record.timeout }}</p>{% endif %}
 {% if record.go_vote %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=topic_url variant="primary" label="Go to the vote" only %}</p>{% endif %}

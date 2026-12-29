@@ -121,6 +121,10 @@ class Walk(Journey):
         if settings["version"] != key:
             self.before_voting()
             self.operation = "switch voting on"
+            # This disposable scenario specifies a constitution silent on written decisions.
+            models.VotingRuleCheck.objects.get_or_create(
+                living_organism=self.lo, body="BOARD", line="outside",
+                defaults={"checked_by_id": self.lo.founder_identity_id, "rule": {"answer": "SILENT"}})
             cq.change_settings(**self.scope, predecessor=settings["version"], request_uuid=key, changes=VOTING)
             settings = cq.settings(**self.scope)
         require(settings["version"] == key and all(settings["settings"].get(k) == v for k, v in VOTING.items()),

@@ -82,6 +82,7 @@ class WaitingOfficePressTests(SimpleTestCase):
                 "circles": [{"kind": "GOVERNANCE", "circle_uuid": circle}], "organisation": {}}),
             patch.object(policy_add, "asking_place", return_value=(circle, category)),
             patch.object(policy_add, "standing", return_value={"board": True, "open": True}),
+            patch("core.outside_meeting.meeting_only", return_value=False),
             patch.object(election_rules.transaction, "atomic", side_effect=nullcontext),
             patch.object(election_rules, "waiting_offices", side_effect=[old, new]) as waiting,
             patch.object(corrected_clauses, "read", return_value={}),

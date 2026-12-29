@@ -413,6 +413,11 @@ def panel(request, org, circle, thread):
                     "token": forms.issue_form(request, "QUESTION", org, circle, thread=thread,
                                               version=vote["question_version"]),
                 }
+    if vote and vote.get("outside_answer"):
+        from core import outside_meeting
+        answer = outside_meeting.describe(**vote.pop("outside_answer"))
+        if answer["answer"] == "NO" or vote.get("operation") == "INITIATE":
+            vote.update(outside=answer, outside_url=outside_meeting.link(org))
     if vote and vote.get("operation"):
         op = vote["operation"]
         if op == "INITIATE":

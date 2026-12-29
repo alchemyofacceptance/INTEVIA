@@ -49,6 +49,7 @@ class TakingTurns(TransactionTestCase):
         return fixture.switch_voting_on(client, lo)
 
     def by_hand(self, client, lo):
+        fixture.outside_answer(lo, lo.founder_identity)
         address = reverse("voting_rules_by_hand", args=[lo.organism_id])
         sent = {"key": str(uuid4()), "seen": client.get(address).context["seen"], "take_part": "ABSOLUTE", "take_part_value": "3", "carried": "MAJORITY",
                 "base": "VOTES_CAST", "abstain": "no", "switch_on": "on"}
@@ -107,6 +108,7 @@ class TakingTurns(TransactionTestCase):
         has shown them what is held now."""
         lo, scope, people, board = fixture.board_with_a_confirmed_constitution(THREE)
         models.ConstitutionImport.objects.filter(living_organism=lo).update(approved_at=None)
+        fixture.outside_answer(lo, people[0])
         founder, address = signed_in(people[0]), reverse("voting_rules_by_hand", args=[lo.organism_id])
         half = {"key": str(uuid4()), "take_part": "MAJORITY", "carried": "MAJORITY", "base": "VOTES_CAST", "abstain": "no"}
         old = founder.get(address).context.get("seen", "")
@@ -144,6 +146,7 @@ class TakingTurns(TransactionTestCase):
         with the number, it still switches nothing on until it has shown the two thirds that is held now."""
         lo, scope, people, board = fixture.board_with_a_confirmed_constitution(THREE)
         models.ConstitutionImport.objects.filter(living_organism=lo).update(approved_at=None)
+        fixture.outside_answer(lo, people[0])
         founder, address = signed_in(people[0]), reverse("voting_rules_by_hand", args=[lo.organism_id])
         half = {"key": str(uuid4()), "take_part": "MAJORITY", "carried": "MAJORITY", "base": "VOTES_CAST", "abstain": "no"}
         old = founder.get(address).context["seen"]
@@ -164,6 +167,7 @@ class HandChoices(TransactionTestCase):
         """Use an open form before voting, without a clause that would require another confirmation."""
         self.lo, self.scope, people, _ = fixture.board_with_a_confirmed_constitution(THREE)
         models.ConstitutionImport.objects.filter(living_organism=self.lo).update(approved_at=None)
+        fixture.outside_answer(self.lo, people[0])
         self.founder = signed_in(people[0])
         self.url = reverse("voting_rules_by_hand", args=[self.lo.organism_id])
 
@@ -291,6 +295,7 @@ class HandChoicesReachTheVote(TransactionTestCase):
 
     def press(self, lo, person, **chosen):
         """One press on a freshly opened page, with every line left alone that is not named here."""
+        fixture.outside_answer(lo, person)
         client, address = signed_in(person), reverse("voting_rules_by_hand", args=[lo.organism_id])
         shown = client.get(address).context
         sent = dict.fromkeys(("take_part", "carried", "base", "abstain"), "DEFAULT") | {

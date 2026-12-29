@@ -164,6 +164,7 @@ VOTE_REASONS = {
     "due_refused": "A rule prevented the check from completing.",
     committee_refresh.CODE: committee_refresh.REASON,
     "DISC_CLOSED": "This Topic is closed.",
+    "CQ_MEETING_ONLY": "The trustees can decide only at a meeting.",
     "CQ_DISABLED": "Voting is switched off for this organisation.",
     "CQ_RESTRICTED": "Your membership permits reading only.",
     "CQ_PROBATION": "A probationary member cannot take this vote action.",
@@ -420,6 +421,12 @@ def refusal(request, code, context=None, entered=None, swept=False):
     destination, label = _next_read(context, uncertain)
     context["in_card_topic"] = bool(context.get("topic"))
     instruction = None
+    if code == "CQ_MEETING_ONLY":
+        title = "No Board vote opened"
+        if vote:
+            instruction = "You can still discuss this here."
+        else:  # A press on another page, which has no Topic to discuss it in.
+            why, effect = VOTE_REASONS[code], "This request started no vote."
     if policy_read_failed and not context.get("topic"):
         destination, label = _next_read({}, False)
     elif context.get("review_again"):

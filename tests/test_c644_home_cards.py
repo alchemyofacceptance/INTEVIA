@@ -450,6 +450,8 @@ class HomeCardPrivacyTests(TransactionTestCase):
         """A Suggestion put forward and not yet marked prepared waits on its author and on no other trustee."""
         owner, scope, people, board = seats.ordinary(3, board=True)
         founder, author, other = people
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(), changes={"enabled": True, "clarity_stage": False})
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())
         seats.appoint_board_coordinator(owner, board, founder, author)

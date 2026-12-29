@@ -11,7 +11,7 @@
 {% if recorded_as_own %}<section aria-labelledby="how-agreed"><h2 class="record-heading" id="how-agreed">How it was agreed</h2>
 <dl class="record-facts">{% for label, value in recorded_as_own.how %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
 {% if review %}<dt>The Board's check</dt><dd>{{ review.line }} <a href="{{ review.url }}">{{ review.link }}</a></dd>
-{% elif confirmation %}<dt>The Board's check</dt><dd>{{ confirmation.line }}{% if confirmation.url %} <a href="{{ confirmation.url }}">See the vote</a>{% endif %}</dd>{% endif %}</dl>
+{% elif confirmation %}<dt>The Board's check</dt><dd>{{ confirmation.line }}{% if confirmation.url %} <a href="{{ confirmation.url }}">{% if confirmation.question_only %}{{ confirmation.link }}{% else %}See the vote{% endif %}</a>{% endif %}</dd>{% endif %}</dl>
 <p class="meta">This is what the person who entered it declared. INTEVIA does not check it.</p></section>
 <p class="meta">{{ recorded_as_own.name|default:"A former member" }} declared: “{{ recorded_as_own.words }}”</p>{% endif %}
 {% if corrected %}<p class="meta">{{ corrected.line }}{% if adoption.result_address %} {% include "core/components/vote_result_link.html" with address=adoption.result_address office_return=office_return only %}{% endif %}</p>{% endif %}

@@ -18,9 +18,9 @@ and writes nothing, if anything below is not so. The pin itself has three parts:
    `public.r_genesis_site_instruction(text)`. With `edit_rules` (core/migrations/_c500_rule_edits.py):
    the old text is `(NULL::text,NULL::text))` and the new text is
    `('<scope>','<sha256>'),(NULL::text,NULL::text))`. The digest to pin as its predecessor is of the
-   rule's text as the last migration left it. The test site's instruction was pinned by migration 0305; the
+   rule's text as the last migration left it. The Alpha production instruction was pinned by migration 0348; the
    next pin must expect the rule body SHA-256
-   `ccee7fa05799d2276ff24e956b8bb31e3aa1bfef2ba16ea09bf69d367ea475e8`.
+   `1a828800dd647d6d2c723c24aa6da3289419d27b8e7c02e5b3d2f4a76152a403`. This is the SHA-256 of the 0242 rule body after applying the exact edits in 0243, 0305 and 0348; the body after 0305 hashes to 0348's predecessor pin.
 
 The script writes six files: those three (`core/root_invocations/test.txt`, `core/root_genesis_contract.py` and the
 migration), and three that follow from them: the migration's two lines in `verification/isolation/state.py`, the check
@@ -38,7 +38,7 @@ Then `found_intevia --stage <stage> --check --founder <username>` says READY, or
 A file whose name begins `DRAFT` is never pinned.
 
 **Test site.** The Human Governor issued its instruction on 28 December 2026 (capture AGZ). It is `test.txt`;
-its bytes are pinned in the contract and in the database by migration 0305. Production has no issued pin here.
+its bytes are pinned in the contract and in the database by migration 0305. Alpha production was issued on 29 December 2026 (capture AIM), in `production.txt`, and pinned by migration 0348.
 
 ## The Alpha on one PC (ruling WW1)
 

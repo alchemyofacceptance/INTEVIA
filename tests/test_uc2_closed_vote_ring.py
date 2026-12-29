@@ -216,6 +216,8 @@ def closed_board_vote(answers=CARRIED_ANSWERS):
     """
     owner, scope, people, board = boards.ordinary(4, board=True)
     founder, coordinator = people[0], people[1]
+    from tests.cq_settings_support import record_outside_answer
+    record_outside_answer(scope["organism_uuid"])
     cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(), changes={
         "enabled": True, "clarity_stage": False, "threshold_base": "VOTES_CAST",
         "quorum_form": "ABSOLUTE", "quorum_value": 3})

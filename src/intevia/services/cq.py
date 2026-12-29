@@ -129,6 +129,8 @@ MESSAGES = {
     "CQ_RESTRICTED": "Suspended and restricted members can read the vote records available to them but cannot change them.",
     "CQ_PROBATION": "Members on probation can join the discussion but cannot take formal steps in a vote.",
     "CQ_INITIATOR": "Only the author can put this Suggestion to a vote unless the organisation also allows a Coordinator to do so.",
+    "CQ_OUTSIDE_ANSWER": "Before you switch voting on, answer the question about decisions outside a meeting.",
+    "CQ_MEETING_ONLY": "The trustees can decide only at a meeting. You can still discuss this here.",
     "CQ_DISABLED": "Voting is switched off for this organisation.",
     "CQ_GI_VERSION": "The GI predecessor is no longer current or the GI has retired.",
     "CQ_GI_LAW": "A GI needs its exact applicable local law in force. Review its citations.",
@@ -899,6 +901,7 @@ def _preparation_preview(board, thread, actor, owner):
                SELECT coalesce(facts->>'pair',facts->>'version') AS version,days,
                  CASE WHEN facts->>'phase'='CLARITY' THEN 'CLARITY'
                       WHEN facts->>'rule_open' IS DISTINCT FROM 'true' THEN NULL
+                      WHEN public.cq_meeting_only(organism_id,board_uuid,thread_uuid) THEN 'NO_DECISION_MEETING_ONLY'
                       WHEN EXISTS (
                          SELECT FROM jsonb_array_elements((facts->'applied_provisions') ||
                             public.cq_applicable(public.cq_settings_at(organism_id,public.intevia_clock_statement()),
@@ -1273,6 +1276,12 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                      WHERE ms.thread_uuid=t.thread_uuid AND ms.board_uuid=b.board_uuid) AS typed_mandate,
                   coalesce(initiated.facts->>'board_clarity_rule'='SEATED_QUESTIONS'
                     AND (initiated.facts#>>'{settings,clarity_gate}')::boolean,false) AS board_clarity,
+                  CASE WHEN (state.phase IS NULL OR state.phase IN ('PREPARATION','CLARITY'))
+                         AND public.cq_board_vote(b.board_uuid,t.thread_uuid) THEN
+                       (SELECT jsonb_build_object('answer',r.rule->>'answer','number',r.clause_number,'pk',r.id)
+                          FROM public.core_votingrulecheck r
+                         WHERE r.living_organism_id=b.organism_id AND r.body='BOARD' AND r.line='outside'
+                         ORDER BY r.id DESC LIMIT 1) END AS outside_answer,
                   initiated.request ? 'attachment' AS attached,
                   initiated.request->'attachment'->>'kind' AS attachment_kind,
                   CASE WHEN initiated.request->'attachment' @> '{"kind":"LAW","spec":{"operation":"ADOPT","law_class":"BYLAW"}}'::jsonb
@@ -1347,6 +1356,8 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                 current["typed_kind"] = row["attachment_kind"]
         return current
     panel = {"grammar": row.get("grammar", "plain") if row.get("independent_purpose") != "PAYMENT" else "plain"}
+    if row.get("outside_answer") and (not row["phase"] or row["outside_answer"]["answer"] == "NO"):
+        panel["outside_answer"] = row["outside_answer"]
     if row.get("independent_purpose"):
         panel["independent_purpose"] = row["independent_purpose"]
     if row["act_uuid"] and row.get("typed_mandate"):

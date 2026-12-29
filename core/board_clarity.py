@@ -137,7 +137,7 @@ def _effects(record):
 def _steps(request, org, circle, thread, vote, record):
     here = reverse("discussion_clarity", args=(org, circle, thread))
     allowed = [k for k in board_clarity.STEPS if k in vote.get("clarity_actions", ())]
-    if allowed or record.get("office_steps"):
+    if not record.get("outside") and (allowed or record.get("office_steps")):
         _effects(record)
     if not allowed:
         return []
@@ -183,9 +183,15 @@ def _admitted(request, org, circle, thread):
     steps = []
     if vote["phase"] == "CLARITY":
         _period(vote, record)
+        if (vote.get("outside_answer") or {}).get("answer") == "NO":
+            from core import outside_meeting
+            record.update(outside=outside_meeting.describe(**vote["outside_answer"]),
+                          outside_url=outside_meeting.link(org), lead=None, minimum=None)
         steps = _steps(request, org, circle, thread, vote, record)
     else:
         _ending(vote, record)
+        if vote.get("outcome") == "NO_DECISION_MEETING_ONLY":
+            record["meeting_only"] = True
     if request.method == "GET" and request.GET.get("clarity") == "close" and not steps:
         record["changed"] = True
     return {"steps": steps, "topic_url": topic + "#vote", "topic_title": context["topic"]["title"], "record": record,

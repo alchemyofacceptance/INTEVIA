@@ -1,6 +1,7 @@
 {% load discussion_text %}
 <section class="record-section" id="vote" aria-labelledby="vote-heading">
   <h2 class="record-heading" id="vote-heading">{% if vote.election %}Board election{% else %}Board vote{% endif %}</h2>
+  {% include "core/components/before_board_vote.html" with outside=vote.outside outside_url=vote.outside_url only %}
   {% if vote.phase %}
     {# Layout C (HG captures AQ1 and AR1 of 24 Nov 2026): the danger card, then one vote card, then the wording's own card. #}
     {% if vote.warning %}<aside class="notice warning" role="status">
@@ -69,7 +70,7 @@
         {% if vote.confirmation.destination == "CLARITY" %}
           <p>Board members will be asked to confirm they are clear on this wording. They have {{ vote.confirmation.days }} day{{ vote.confirmation.days|pluralize }}.</p>
           {% if not vote.election and not trustees_prepare and not vote.election_rule and not vote.fixed_wording %}<p>{% if vote.is_author %}You{% else %}The author{% endif %} can still edit the wording during Clarity. Each edit asks them to confirm again.</p>{% endif %}
-          {% if vote.board_clarity %}<p>Enough of all trustees must be clear for voting to open. An open question holds the vote unless the Chair goes on after an extension has ended.</p>{% else %}<p>Voting opens when everyone is clear, or when Clarity ends.</p>{% endif %}
+          {% if vote.outside.answer != "NO" %}{% if vote.board_clarity %}<p>Enough of all trustees must be clear for voting to open. An open question holds the vote unless the Chair goes on after an extension has ended.</p>{% else %}<p>Voting opens when everyone is clear, or when Clarity ends.</p>{% endif %}{% endif %}
         {% elif vote.confirmation.destination == "VOTING" %}
           <p>Voting opens now, on this wording.</p>
           <p>After this, the wording can no longer be edited.</p>

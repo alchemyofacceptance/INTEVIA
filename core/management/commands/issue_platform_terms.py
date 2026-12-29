@@ -1,4 +1,4 @@
-"""Check or issue the approved first platform terms on one stage's live website: test, or Production once approved.
+"""Check or issue the approved first platform terms on one stage's live website: test, or Production.
 
 With --kind plan, check or record the plan terms an organisation accepts, on the same website."""
 
@@ -60,8 +60,7 @@ class Release:
 
 
 FILES = Path(__file__).parents[2] / "platform_terms"
-# Production stays None until the Human Governor has approved its words. The landing that records the
-# approval adds the two files to core/platform_terms and replaces None with their Release. Nothing else changes.
+# Each site has its own approved account terms and approval.
 STAGES = {
     "test": Release(
         stage="test", app="intevia-alpha-test", cluster="", label="ALPHA-TEST-1",
@@ -69,7 +68,12 @@ STAGES = {
         text_pin="52da5a961539e0ab4933d9f96a731d10c537afe38a67afc2da9b9661f14afac9",
         approval="alpha_test_1_approval.txt", approval_size=376,
         approval_pin="c352d46b780ac80324ee3e963da3454c46b94015b63faaec6d44497fcf33f3d8"),
-    "production": None,
+    "production": Release(
+        stage="production", app="intevia-alpha-production", cluster="3x9jv028vzp06qp7", label="ALPHA-PRODUCTION-1",
+        text="alpha_production_1.txt", size=929,
+        text_pin="003e4e960e4b717f2b6d6341733339e5052157e9c45231e743590383240057c3",
+        approval="alpha_production_1_approval.txt", approval_size=383,
+        approval_pin="d8ebdfc66efc6f2cc9a66460376cf10e539031575ccec388957a8d2132dbfef6"),
 }
 LOCK = int(hashlib.sha256(b"INTEVIA:PLATFORM_TERMS:ISSUE:1").hexdigest()[:15], 16)
 RECHECK = "Reconnect and run --check before any further action."
@@ -94,15 +98,19 @@ class Slot:
 
 
 # One slot for the plan terms of each site. A slot is filled only with a text, its size and SHA-256, its version
-# number and his approval's file, size and SHA-256. Test holds Text B (ruling WV6, capture WV). Production is
-# empty: no plan text has been approved for it. The account terms of each site are in STAGES above.
+# number and his approval's file, size and SHA-256. Both sites hold Text B with separate approvals.
+# The account terms of each site are in STAGES above.
 SLOTS = {
     ("plan", "test"): Slot(
         name="1", text="plan_terms_text_b.md", size=2479,
         pin="9024e4d808335a3dd2cbd8d8300707de2cf9f27aa39556da1bab99a0157cfd17",
         approval="plan_terms_text_b_test_approval.txt", approval_size=436,
         approval_pin="edd8c57994bba7eeab441b51c7fbe857e7794f8327eb1c4717ee3eb605b5edbd"),
-    ("plan", "production"): None,
+    ("plan", "production"): Slot(
+        name="1", text="plan_terms_text_b.md", size=2479,
+        pin="9024e4d808335a3dd2cbd8d8300707de2cf9f27aa39556da1bab99a0157cfd17",
+        approval="plan_terms_text_b_production_approval.txt", approval_size=387,
+        approval_pin="ad26d142d3f5de8ad3df6e57b90e9ba1721de5cfbe6fa5e94c7510262676d260"),
 }
 
 

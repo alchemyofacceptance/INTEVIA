@@ -7,6 +7,15 @@ from src.intevia.services import cq, cq_reads
 from src.intevia.services import discussion as disc
 
 
+def record_outside_answer(organism_uuid):
+    """Fixtures that enable voting on a Board explicitly record the founder's answer first."""
+    lo = models.LivingOrganism.objects.get(organism_id=organism_uuid)
+    if models.Circle.objects.filter(parent_organism=lo, kind="GOVERNANCE").exists():
+        models.VotingRuleCheck.objects.get_or_create(
+            living_organism=lo, body="BOARD", line="outside",
+            defaults={"checked_by_id": lo.founder_identity_id, "rule": {"answer": "SILENT"}})
+
+
 def voters(scope):
     rows = disc._rows(
         """SELECT m.identity_id FROM public.core_organismmembership m
@@ -108,6 +117,8 @@ def configure(case, scope, changes, previous=None, *, reporting_effective_from=N
             return cq_reads.implementation_record(
                 **journey, result_uuid=result["post_uuid"]
             )["effect"]["settings_version"]
+    if changes.get("enabled"):
+        record_outside_answer(scope["organism_uuid"])
     return cq.change_settings(
         **scope,
         changes=changes,
