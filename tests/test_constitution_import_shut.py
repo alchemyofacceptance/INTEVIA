@@ -207,7 +207,7 @@ class TheLockTests(TransactionTestCase):
             asked = self.client.post(self.at("founding-germinate"), {"command": first.context["command"], "act": "answer", "constitution": "yes"})
             self.germinated()
             shown = [asked, self.client.get(self.at("founding-continue")), self.client.get(self.at("founding-birth")), self.born(),
-                     self.client.get(reverse("organisation_home", args=[self.lo.organism_id]))]
+                     self.client.get(reverse("organisation_setting_up", args=[self.lo.organism_id]))]
             for page in shown:
                 self.assertIn(pages.KEPT_SHUT, words(page))
             self.walked(*shown, self.client.get(reverse("shell")))

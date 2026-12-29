@@ -14,7 +14,7 @@ class BirthingCardTests(TransactionTestCase):
     def setUp(self):
         # The same founder, organisation and plan text the Birth tests start from.
         births.BirthTests.setUp(self)
-        self.home = reverse("organisation_home", args=[self.lo.organism_id])
+        self.home = reverse("organisation_setting_up", args=[self.lo.organism_id])
 
     def born(self, germinate, **birth):
         births.BirthTests.germinated(self, **germinate)
@@ -62,3 +62,20 @@ class BirthingCardTests(TransactionTestCase):
         after = self.client.get(self.home)
         self.assertNotContains(after, document.NOT_RECORDED)
         self.assertContains(after, "1 of 3 people seated")
+
+    def test_a_suspended_trustee_does_not_count_towards_seating(self):
+        """The Birthing card counts active trustees rather than seats held during suspension."""
+        from core import models
+        from tests.cq_authority_support import seat_trustee
+        from tests.test_office_record_services import fixture_membership_state
+
+        self.born(dict(constitution="yes", agreed="BOARD", title="Trust deed", date="2019-03-04",
+                       board="yes", on_board="yes", smallest="3", seats="3"))
+        board = models.Circle.objects.get(parent_organism=self.lo, kind="GOVERNANCE")
+        trustee = seat_trustee(self.lo, self.person, board, 1)
+        seat_trustee(self.lo, self.person, board, 2)
+        self.assertTrue(self.client.get(self.home).context["birthing"]["seated_enough"])
+        fixture_membership_state(self.lo, self.person, trustee, "SUSPENDED")
+        after = self.client.get(self.home).context["birthing"]
+        self.assertEqual(after["seated"], 2)
+        self.assertFalse(after["seated_enough"])

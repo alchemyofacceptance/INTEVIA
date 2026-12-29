@@ -1,0 +1,4 @@
+{# People in a list. For each, only an Organisation Coordinator, and the person themself, have a way to the path. #}
+<ul class="circle-list">{% for row in rows %}{% if row.own or row.membership %}<li><a href="{% if row.own %}{% url 'my_membership' org %}{% else %}{% url 'organisation_member' org row.membership %}{% endif %}">
+  <span><strong>{{ row.name }}{% if row.apart %} ({{ row.apart }}){% endif %}{% if row.own %} (you){% endif %}</strong>{% for office in row.offices %}<small>{{ office }}</small>{% empty %}<small>Member</small>{% endfor %}{% if row.standing %}<small><span class="tag neutral">{{ row.standing }}</span></small>{% endif %}</span><span aria-hidden="true">›</span></a></li>
+{% else %}<li class="content-insets"><span>{{ row.name }}{% if row.apart %} ({{ row.apart }}){% endif %}{% for office in row.offices %}<small>{{ office }}</small>{% empty %}<small>Member</small>{% endfor %}</span></li>{% endif %}{% endfor %}</ul>

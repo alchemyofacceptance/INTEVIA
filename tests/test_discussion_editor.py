@@ -75,6 +75,38 @@ class DiscussionEditorRoadTests(TransactionTestCase):
         self.org_circle = (self.owner.organism_id, self.board.circle_uuid)
         self.client = signed_in(self.author)
 
+    def test_start_topic_names_the_boards_wider_audience(self):
+        """Only the Board's Start a Topic form and its correction show the audience notice once."""
+        from tests import discussion_support
+
+        circle, member = discussion_support.independent_circle(self.owner, self.author, name="River stewards",
+                                                               short_label="River")
+        sentences = ("The Board's discussion can be read by members of your organisation who are not trustees.",
+                     "Please keep confidential matters out of it.")
+        for client, scope, count in (
+            (self.client, self.org_circle, 1),
+            (signed_in(member), (self.owner.organism_id, circle.circle_uuid), 0),
+        ):
+            with self.subTest(board=bool(count)):
+                form = client.get(reverse("discussion_start_form", args=scope))
+                self.assertEqual(form.status_code, 200)
+                action = reverse("discussion_start", args=scope)
+                category = form.context["categories"][0]["category_uuid"]
+                fields = self.hidden(form, action)
+                refused = client.post(action, fields | {"category": str(category), "type": "TOPIC",
+                                                        "title": "Community room", "markdown": ""})
+                self.assertEqual(refused.status_code, 400)
+                for page in (form, refused):
+                    markup = Markup(page.content.decode())
+                    paragraphs = [p["text"].strip() for p in markup.select("p")]
+                    for sentence in sentences:
+                        self.assertEqual(paragraphs.count(sentence), count)
+                    if count:
+                        notice, = [n for n in markup.select("aside", classes=("notice", "info"))
+                                   if sentences[0] in n["text"]]
+                        self.assertEqual([p["text"].strip() for p in markup.select("p", within=notice)],
+                                         list(sentences))
+
     def hidden(self, response, action):
         self.assertEqual(response.status_code, 200)
         markup = Markup(response.content.decode())

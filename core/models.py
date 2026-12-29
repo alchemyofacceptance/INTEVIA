@@ -5856,7 +5856,7 @@ class ApplicationNoticeRecipient(_S015AppendOnly):
         constraints = [
             models.UniqueConstraint(fields=("event", "kind", "identity"), name="application_notice_recipient_uniq"),
             models.CheckConstraint(
-                condition=models.Q(kind__in=("NEW_APPLICATION", "OUTCOME", "WITHDRAWAL", "WELCOME")),
+                condition=models.Q(kind__in=("NEW_APPLICATION", "OUTCOME", "WITHDRAWAL", "WELCOME", "SUBMITTED")),
                 name="application_notice_kind_ck"),
         ]
 
@@ -7220,13 +7220,64 @@ class CourseTeachingInterest(models.Model):
     closed_at = models.DateTimeField(null=True, blank=True)
     appointment = models.OneToOneField("core.deliveryeducator", on_delete=models.PROTECT, related_name="+",
                                        null=True, blank=True)
+    # The Coordinator who answered "Not this time". Null where the person took the offer back or was chosen.
+    declined_by = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+", null=True, blank=True)
 
     class Meta:
         default_permissions = ()
         constraints = (
             models.UniqueConstraint(fields=("release", "actor"), condition=Q(closed_at__isnull=True),
                                     name="teaching_interest_open"),
+            models.CheckConstraint(
+                condition=Q(declined_by__isnull=True) | Q(closed_at__isnull=False, appointment__isnull=True),
+                name="teaching_interest_declined"),
         )
+
+
+class CoordinatorClaim(models.Model):
+    # One Coordinator's "I am looking at this one", of a request to join a Circle or an offer to teach.
+    #
+    # Plain data (core/coordinator_waiting.py). It decides nothing and never stops another Coordinator answering.
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=8)
+    subject = models.UUIDField()
+    holder = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    claimed_at = models.DateTimeField()
+    released_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = (
+            models.CheckConstraint(condition=Q(kind__in=("JOIN", "TEACH")), name="coordinator_claim_kind"),
+            models.UniqueConstraint(fields=("kind", "subject"), condition=Q(released_at__isnull=True),
+                                    name="coordinator_claim_open"),
+        )
+
+
+class CircleOfficeSetAside(models.Model):
+    # "Put it away": an acceptance of a Circle Coordinator's office that nobody wants any more.
+    #
+    # Plain data (core/circle_recovery.py). The proposal and the acceptance stay in the record as they were.
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    assignment = models.OneToOneField("core.contextualroleassignment", on_delete=models.PROTECT, related_name="+")
+    person = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    set_aside_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+
+
+class ScheduledClassChange(models.Model):
+    # One edit of a scheduled class: who made it, when, and which of its facts changed. Plain data. Home tells the
+    # Educator of a Coordinator's edit, and the Circle's Coordinators of the Educator's (core/class_changes.py).
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    delivery = models.ForeignKey("core.scheduledcourse", on_delete=models.PROTECT, related_name="+")
+    actor = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    changed_at = models.DateTimeField()
+    what = models.CharField(max_length=200)
+
+    class Meta:
+        default_permissions = ()
 
 
 class CourseTeachingRequest(models.Model):
@@ -8608,3 +8659,128 @@ class SupportLookPage(models.Model):
 
     class Meta:
         ordering = ("-at", "-pk")
+
+
+class MeetingRule(models.Model):
+    """One reading by the Organisation Coordinator, including its exact sources."""
+    board = models.ForeignKey(Circle, on_delete=models.PROTECT)
+    line = models.CharField(max_length=24)
+    previous = models.OneToOneField("self", null=True, on_delete=models.PROTECT)
+    coordinator = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    recorded = models.DateTimeField()
+    evidence = models.JSONField()
+    minute = models.TextField(blank=True)
+    minute_on = models.DateField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["board", "line"], condition=models.Q(previous=None),
+                                               name="one_first_meeting_rule")]
+
+
+class MeetingAgreement(models.Model):
+    rule = models.OneToOneField(MeetingRule, on_delete=models.PROTECT)
+    trustee = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    recorded = models.DateTimeField()
+
+
+class BoardMeeting(models.Model):
+    meeting_uuid = models.UUIDField(unique=True)
+    event = models.OneToOneField(Event, on_delete=models.PROTECT)
+    board = models.ForeignKey(Circle, on_delete=models.PROTECT)
+    called_by = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    called_at = models.DateTimeField()
+    starts_at = models.DateTimeField()
+    zone = models.CharField(max_length=80)
+    title = models.CharField(max_length=200)
+    place = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class BoardMeetingHere(models.Model):
+    meeting = models.ForeignKey(BoardMeeting, on_delete=models.PROTECT)
+    identity = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    said_at = models.DateTimeField()
+    confirmed_at = models.DateTimeField(null=True)
+    confirmed_by = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT, related_name="+")
+    attendance = models.ForeignKey(EventAttendance, null=True, on_delete=models.PROTECT)
+    gone_at = models.DateTimeField(null=True)
+    left_by = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["meeting", "identity"], condition=models.Q(gone_at=None),
+                                               name="one_current_arrival")]
+
+
+class BoardMeetingClose(models.Model):
+    meeting = models.OneToOneField(BoardMeeting, on_delete=models.PROTECT)
+    closed_at = models.DateTimeField()
+    closed_by = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT)
+    snapshot = models.JSONField()
+
+    class Meta:
+        default_permissions = ()
+
+
+class MeetingOrder(models.Model):
+    """The terms in force when a trustee asks who leads, before any nomination."""
+    meeting = models.ForeignKey(BoardMeeting, on_delete=models.PROTECT)
+    recorded = models.DateTimeField()
+    source = models.CharField(max_length=64)
+    terms = models.JSONField()
+
+    class Meta:
+        default_permissions = ()
+
+
+class MeetingNomination(models.Model):
+    meeting = models.ForeignKey(BoardMeeting, on_delete=models.PROTECT)
+    proposer = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    nominee = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    proposed = models.DateTimeField()
+    basis = models.JSONField()
+
+    class Meta:
+        default_permissions = ()
+
+
+class MeetingAnswer(models.Model):
+    nomination = models.ForeignKey(MeetingNomination, on_delete=models.PROTECT)
+    trustee = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    yes = models.BooleanField()
+    answered = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["nomination", "trustee"], name="one_meeting_choice_answer")]
+
+
+class MeetingDeparture(models.Model):
+    arrival = models.ForeignKey(BoardMeetingHere, on_delete=models.PROTECT, related_name="+")
+    previous = models.OneToOneField("self", null=True, on_delete=models.PROTECT, related_name="+")
+    actor = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=8)
+    reason = models.CharField(max_length=240, default="")
+    asked = models.ForeignKey(BoardMeetingHere, null=True, on_delete=models.PROTECT, related_name="+")
+    recorded = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["arrival"], condition=models.Q(previous=None),
+                                               name="first_departure_step")]
+
+
+class MeetingMotion(models.Model):
+    meeting = models.ForeignKey(BoardMeeting, on_delete=models.PROTECT, related_name="+")
+    leader = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    actor_epoch = models.BigIntegerField()
+    thread_uuid = models.UUIDField(unique=True)
+    version_uuid = models.UUIDField()
+    request_uuid = models.UUIDField(unique=True)
+    recorded = models.DateTimeField()
+    capacity = models.JSONField()
+
+    class Meta:
+        default_permissions = ()

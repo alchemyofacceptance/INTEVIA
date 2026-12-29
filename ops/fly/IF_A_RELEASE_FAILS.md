@@ -143,6 +143,14 @@ An observed exit is diagnostic only. It does not prove an on-time success.
 | 46 | An operating system error interrupted the command or its launch |
 | 47 | The release was approved as one without a migration. Its plan could not be read, or it holds one |
 | 48 | Reading the migration plan ran over its time |
+| 49 | The database has a migration history table. Nothing was changed in the database |
+| 50 | The database contains a table, view, sequence or other relation. Nothing was changed in the database |
+| 51 | The database contains a function or procedure. Nothing was changed in the database |
+| 52 | The database contains a type. Nothing was changed in the database |
+| 53 | The database contains an extra schema. Nothing was changed in the database |
+| 54 | The database contains an unexpected extension or object. Nothing was changed in the database |
+| 55 | No recorded migration was found. This release needs an existing database. Nothing was changed in the database |
+| 56 | The database contents could not be verified. Nothing was changed in the database |
 | 1 | The exit alone does not show how far it got |
 | Any other | Not one of ours. Send it to the Vision Chamber |
 

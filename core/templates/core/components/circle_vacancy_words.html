@@ -1,0 +1,11 @@
+{% load support_ui %}{# Since when, what waits, the date, and who can act. Shown by the Circle's card and by the office's own page. #}
+{% if office.dormant %}<p>{{ office.name }} is dormant. It has had no Circle Coordinator since {{ office.since|date:"j F Y" }}.</p>
+{% else %}<p>{{ office.name }} has had no Circle Coordinator since {{ office.since|date:"j F Y" }}.</p>{% endif %}
+<p>Requests to join wait for a Circle Coordinator, and so does everything else that only a Circle Coordinator can do.</p>
+{% if office.reserved %}<p>This Circle is a committee. Its chair is appointed by the body named in the Policy that formed it, so nobody can volunteer or be asked here. <a href="{% support_ask_url %}">Ask INTEVIA Support</a>.</p>
+{% elif not office.organisation_ready %}<p>{{ organisation.full_name }} needs an Organisation Coordinator first. That person can then fill this office.</p>
+{% elif office.board %}<p>This organisation has a Board. Beside a Board, one Coordinator cannot fill this Circle’s office alone, and INTEVIA has no page yet where the Board fills it. <a href="{% support_ask_url %}">Ask INTEVIA Support</a>.</p>
+{% elif office.dormant %}<p>An Organisation Coordinator brings the Circle back by taking the office, or by appointing a member of the Circle who accepts.</p>
+{% else %}{% if office.deadline %}<p>{{ office.name }} becomes dormant on {% include 'core/components/office_time.html' with stamp=office.deadline only %} if nobody takes the office before then.</p>{% endif %}
+<p>An Organisation Coordinator can take the office, or ask a member of this Circle.{% if office.direct %} A member of this Circle can also volunteer.{% endif %}</p>
+{% if office.needs_vote and not office.asked %}<p>In this organisation a member who volunteers needs a vote, and there is no page for that vote yet. Speak to an Organisation Coordinator, or <a href="{% support_ask_url %}">ask INTEVIA Support</a>.</p>{% endif %}{% endif %}

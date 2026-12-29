@@ -58,7 +58,14 @@ class WelcomeTests(TransactionTestCase):
         self.assertNotIn(setup.WAY_BACK, self.client.session)
         resumed = self.client.get(done.url)
         self.assertEqual(resumed.context["continue_url"], self.url)
-        self.assertTrue(self.client.get(self.url).context["question"])
+        from tests.test_f0_ui import Markup
+        page = Markup(resumed.content.decode())
+        button, = [link for link in page.select("a") if link["text"].strip() == "Continue to application"]
+        self.assertEqual(button["attrs"]["href"], self.url)
+        application = self.client.get(button["attrs"]["href"])
+        self.assertEqual(application.status_code, 200)
+        self.assertTrue(application.context["question"])
+        self.assertTrue(application.context["heading"].startswith("Apply to join "))
 
     def test_joining_off_still_offers_sign_in(self):
         """A site which cannot create accounts must explain this before sign-in."""

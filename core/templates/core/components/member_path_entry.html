@@ -1,0 +1,5 @@
+      <span class="office-entry-number">Entry {{ row.number }} of {{ total }}</span>
+      {% include "core/components/office_time.html" with stamp=row.at only %}
+      <strong>{{ row.title }}</strong>
+      {% for line in row.details %}<p>{{ line }}</p>{% endfor %}
+      {% if row.recorded %}<span class="office-timeline-note">Recorded {% include "core/components/office_time.html" with stamp=row.recorded only %}</span>{% endif %}

@@ -36,7 +36,8 @@ SAID = {
     "requests": "core_supportrequest core_supportmessage core_lawflag",
     "replies": "",  # Messages of the same table, on other people's requests.
     "courses": "core_courseenrolment core_coursewithdrawal core_personalextension core_personalfinaldate core_personalfinish",
-    "taught": "core_deliveryeducator core_deliveryreading core_deliveryzone core_scheduledcourse core_courseversiondetail",
+    "taught": "core_deliveryeducator core_deliveryreading core_deliveryzone core_scheduledcourse core_scheduledclasschange "
+              "core_courseversiondetail",
     "wrote_course": "core_course core_coursecollectionrevision core_courserelease core_courseversion core_courseversiondisposition "
                     "core_curriculumversion core_sessionact core_sessioncredit",
     "wrote": "core_libauthorclaim core_libpolicyversion",
@@ -52,7 +53,8 @@ NEED_NOT = {
     "It says what somebody did for an organisation, a Circle or INTEVIA by holding an office. The line about offices speaks of it.":
         "core_applicationdecision core_applicationengagement core_applylinkreplacement core_authoritybasis core_authoritydecision "
         "core_authorityinvalidationevent core_c500division core_c500edition core_careassistancesettingact core_circlebirthdescription "
-        "core_circlestateevent core_cmtcustody core_cmtmandateend core_constitutionimport core_coverageassessment core_csaassignment "
+        "core_circleofficesetaside core_circlestateevent core_cmtcustody core_cmtmandateend core_constitutionimport "
+        "core_coordinatorclaim core_coverageassessment core_csaassignment "
         "core_csaassignmentend core_determinationcontestevent core_discact core_educationdecision core_electvacancy "
         "core_emergencyauthorityenvelope core_giact core_governeddetermination core_governedrule core_libpublicationfact "
         "core_libreleasepermission core_livingorganism core_livingorganismevent core_loapplicationquestionversion "
@@ -79,6 +81,10 @@ NEED_NOT = {
         "core_serviceactivityassignment core_serviceactivityevidencereference core_serviceactivityreview core_serviceactivitytransition "
         "core_servicedeliveryevidencereference core_serviceeventassociation core_serviceevidencereference core_servicetransition "
         "core_serviceversion core_serviceworksubmission",
+    # Before a page of a Board meeting can be reached, its box moves these to a line of the person's page.
+    "It is a record of a Board's meeting: who called it, came, confirmed, chose or led. No page shows it to anybody yet.":
+        "core_boardmeeting core_boardmeetingclose core_boardmeetinghere core_meetingagreement core_meetinganswer core_meetingdeparture core_meetingmotion "
+        "core_meetingnomination core_meetingrule",
     "It is for the few who run INTEVIA's own server.": "auth_user_groups auth_user_user_permissions django_admin_log",
 }
 

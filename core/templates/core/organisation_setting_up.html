@@ -1,0 +1,10 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Setting up | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}{% url "organisation_home" organisation.organism_uuid as organisation_url %}
+{% record_breadcrumb "Setting up" "Home" home_url organisation.short_label organisation_url %}
+<h1 class="record-heading page-title">Setting up {{ organisation.full_name }}</h1>
+{# No "only" here: the card holds forms, and "only" leaves Django's token behind. #}
+{% include "core/founding/birthing_card.html" with card=birthing %}
+{% endblock %}

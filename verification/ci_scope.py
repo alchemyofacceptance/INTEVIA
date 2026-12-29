@@ -31,6 +31,11 @@ The full run has a workflow of its own; the release run never sets this variable
 version 4 word for word, whichever set is asked for. So does the check of the map: a name on it that holds no test stops
 a landing too, so that a module removed or renamed is refused where the change is made and not weeks later.
 
+Version 5 (direction 535) names the previously unlisted tests of the open modules in "known_omissions".
+They still run in neither set. Now a collected test in an open module must be named as retained, archived,
+a known omission, or a previously kept test with a recorded departure. A known omission must still match
+a collected test. Versions 3 and 4 keep their original rules; the earlier guards also apply to version 5.
+
 The selection applies only when INTEVIA_CI_SCOPE is "1" (set by the route for its S015 step). INTEVIA_S015_PART,
 "k/N", picks one part; without it, every kept module runs.
 """
@@ -78,14 +83,16 @@ def load_scope(path=SCOPE_FILE):
     with open(path, encoding="utf-8") as handle:
         scope = json.load(handle)
     required = {"version", "rulings", "groups", "parts", "timing_source", "excluded", "retained", "assign"}
-    if not isinstance(scope, dict) or type(scope.get("version")) is not int or scope["version"] not in (1, 2, 3, 4):
-        raise ScopeError("ci_scope.json must declare version 1, 2, 3 or 4.")
+    if not isinstance(scope, dict) or type(scope.get("version")) is not int or scope["version"] not in (1, 2, 3, 4, 5):
+        raise ScopeError("ci_scope.json must declare version 1, 2, 3, 4 or 5.")
     if scope["version"] >= 2:
         required.add("assign_retained")
     if scope["version"] >= 3:
         required.update(("archived", "open_groups", "kept_before", "departures"))
-    if scope["version"] == 4:
+    if scope["version"] >= 4:
         required.add("full")
+    if scope["version"] >= 5:
+        required.add("known_omissions")
     if set(scope) != required:
         raise ScopeError("ci_scope.json does not have the declared keys for version %d." % scope["version"])
     parts = scope["parts"]
@@ -120,8 +127,10 @@ def load_scope(path=SCOPE_FILE):
     if scope["version"] >= 3:
         _check_archived(scope)
         _check_kept_before(scope)
-    if scope["version"] == 4:
+    if scope["version"] >= 4:
         _check_full(scope)
+    if scope["version"] >= 5:
+        _check_known_omissions(scope)
     return scope
 
 
@@ -194,6 +203,21 @@ def _check_kept_before(scope):
                          "write why it left under departures." % (len(gone), gone[0]))
 
 
+def _check_known_omissions(scope):
+    """Only named methods of the original open modules, on neither run list, may be known omissions."""
+    names = scope["known_omissions"]
+    if (not isinstance(names, list)
+            or any(not isinstance(name, str) or name.count(".") != 2 for name in names)
+            or len(set(names)) != len(names)):
+        raise ScopeError("ci_scope.json known_omissions must be a list of distinct module.Class.method names.")
+    listed = set(scope["retained"]) | set(archived_ids(scope))
+    for name in names:
+        if scope["excluded"].get(module_of(name)) not in scope["open_groups"]:
+            raise ScopeError("known omission %s must be a test of an open module." % name)
+        if name in listed:
+            raise ScopeError("known omission %s is also on retained or archived. Keep it on only one list." % name)
+
+
 def archived_ids(scope):
     """The second set in its listed order, group by group. Empty before version 3."""
     return [test_id for names in scope.get("archived", {}).values() for test_id in names]
@@ -215,6 +239,20 @@ def _check_listed(ids, scope, retained):
     if unlisted:
         raise ScopeError("%d test(s) of an excluded module are on no list (first: %s). Put it on retained to run it "
                          "at every landing, or on archived to run it in the sweeps." % (len(unlisted), unlisted[0]))
+    if scope["version"] >= 5:
+        known = set(scope["known_omissions"])
+        missing = sorted(known - collected)
+        if missing:
+            raise ScopeError("%d known omission(s) match no collected test (first: %s). "
+                             "Correct known_omissions in verification/ci_scope.json." % (len(missing), missing[0]))
+        named = listed | known | set(scope["departures"])
+        unseen = [canonical(test_id) for test_id in ids
+                  if module_of(test_id) in scope["excluded"] and canonical(test_id) not in named]
+        if unseen:
+            raise ScopeError("%d test(s) of an excluded module are on no list (first: %s). "
+                             "In verification/ci_scope.json, put it on retained to run it at every landing, "
+                             "or on archived to run it in the sweeps; name an approved omission under known_omissions."
+                             % (len(unseen), unseen[0]))
 
 
 def canonical(test_id):
@@ -288,7 +326,7 @@ def _check_full_names(ids, scope, retained):
 
 def _select_full(kept, scope, raw):
     """The full run: the landing set and the archived set together, on the full run's own paths."""
-    if scope.get("version") != 4:
+    if scope.get("version") not in (4, 5):
         raise ScopeError("%s=%s needs ci_scope.json version 4, which holds the full run's map." % (SET_ENV, FULL))
     total = scope["full"]["parts"]
     part = parse_part(raw, scope, total) if raw else None
@@ -312,9 +350,9 @@ def select(ids, environ=None):
     missing = sorted(retained - {canonical(test_id) for test_id in ids})
     if missing:
         raise ScopeError("%d retained test(s) match no collected test (first: %s)" % (len(missing), missing[0]))
-    if scope.get("version") in (3, 4):
+    if scope.get("version") in (3, 4, 5):
         _check_listed(ids, scope, retained)
-    full = _check_full_names(ids, scope, retained) if scope.get("version") == 4 else None
+    full = _check_full_names(ids, scope, retained) if scope.get("version") in (4, 5) else None
     raw = environ.get(PART_ENV)
     chosen = environ.get(SET_ENV) or None
     if chosen not in (None, FULL):

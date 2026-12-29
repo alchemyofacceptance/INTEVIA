@@ -106,9 +106,9 @@ def index(request):
     """Your requests to Support, newest first."""
     from core import privacy_office_pages
     rows = [_row(one) for one in support.mine(request.intevia_identity)]
-    privacy_office_url = reverse("privacy_office") if privacy_office_pages.available(request.intevia_identity) else None
+    office = privacy_office_pages.standing(request.intevia_identity)
     return render(request, "core/support_requests.html", {
-        "rows": rows, "ask_url": reverse("support_ask"), "removal_url": reverse("support_removal"), "up_url": reverse("f0-you"), "crumbs": _crumbs(), "privacy_office_url": privacy_office_url})
+        "rows": rows, "ask_url": reverse("support_ask"), "removal_url": reverse("support_removal"), "up_url": reverse("f0-you"), "crumbs": _crumbs(), **office})
 
 
 @personal_response

@@ -1,0 +1,4 @@
+<aside class="notice info" role="status">
+<p>{{ departure.message }}</p>
+{% for circle in departure.circles %}<p class="next-action link-row">{% include 'core/components/button.html' with href=circle.url label='Open '|add:circle.name variant='secondary' only %}</p>{% endfor %}
+</aside>

@@ -1,0 +1,12 @@
+{# A person's path in one organisation, newest first. One lineage: an earlier period of membership stands with the present one. #}
+<section class="record-section" aria-labelledby="path">
+  <h2 class="record-heading" id="path">{{ heading }}</h2>
+  {% if rows %}
+  <div class="office-history-bar">
+    <span>{% if total == 1 %}Showing 1 entry{% elif paging.pages == 1 %}Showing all {{ total }} entries, newest first{% else %}Showing entries {{ first }} to {{ last }} of {{ total }}, newest first{% endif %}</span>
+    {% include "core/components/list_paging.html" with paging=paging part="size" only %}
+  </div>
+  {% include "core/components/path.html" with entry="core/components/member_path_entry.html" %}
+  {% include "core/components/list_paging.html" with paging=paging part="links" only %}
+  {% else %}<p>No history to show here.</p>{% endif %}
+</section>

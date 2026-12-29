@@ -200,7 +200,7 @@ def turn_off_birth_choice(lo, founder):
     )
 
 
-def appoint_board_chairs(lo, founder, *holders):
+def appoint_board_chairs(lo, founder, *holders, code="CHAIR"):
     """Define one constitutional office and obtain each nominee's consent before activation."""
     if not holders:
         return
@@ -208,13 +208,13 @@ def appoint_board_chairs(lo, founder, *holders):
     from tests import election_support, test_sr_office_actions
     from tests.test_discussion_office_links import record_office
 
-    document = law.Document(founder, content="[#1] The organisation has a Board Chair.")
+    document = law.Document(founder, content=f"[#1] The organisation has a Board {code.replace('_', ' ').title()}.")
     adoption = law.law.OrganismLawService().adopt_law(law.command(founder, law.adoption(lo, document)))
     if adoption.status != "ADOPT":
         raise AssertionError("The Chair appointment needs an adopted office provision.")
     provision = definitions.DefinitionProvision("OFFICE_BASIS", f"law-ref:{document.name}#1",
                                                str(document.first.version_number))
-    role_uuid = record_office(lo, founder, definitions.DefinitionContent(code="CHAIR", provisions=(provision,)))
+    role_uuid = record_office(lo, founder, definitions.DefinitionContent(code=code, provisions=(provision,)))
     role = models.OrganismRoleDefinition.objects.get(role_uuid=role_uuid)
     fixture = test_sr_office_actions.SROfficeActionTests()
     fixture.actor, fixture.organism = founder, lo

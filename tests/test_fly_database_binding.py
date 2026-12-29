@@ -330,7 +330,32 @@ class DatabaseBindingTests(SimpleTestCase):
             self.assertTrue(json.loads(saved)["cleanup_verified"])
             self.assertEqual(json.loads(saved)["notes"], record["notes"])
 
-    def release_route(self, selected, key=None, value=None, *, initial=False, legacy=False, unreadable=False):
+    def test_begin_never_replaces_a_serving_machine(self):
+        """Direction 532. The word cannot authorise an occupied test site."""
+        sha = "e" * 40
+        env = dict(GITHUB_SHA=sha, PREVIOUS_PRODUCTION_DIGEST="initial", TEST_DECLARATION=sha + ":no",
+                   WINDOW_CONFIRMED="true", BEGIN_DATABASE=f"test:{sha}:begin")
+        with patch.object(r, "ENV", env), patch.object(r, "fleet", return_value=[{}]):
+            with self.assertRaisesRegex(SystemExit, "no serving Machine"):
+                r.plan(dict(commit=sha, app=r.TEST), False, None)
+
+    def test_an_empty_managed_database_holds_what_fly_put_there(self):
+        """Direction 534. Production's check allows Fly's own extensions and pooler schema by name, and the test site's allows neither."""
+        from intevia import fly_migrate
+        cursor = Mock()
+        cursor.fetchone.return_value = (None,)
+        for production, given in ((True, [["pg_stat_monitor", "pgaudit", "pg_stat_statements"], ["pgbouncer"]]),
+                                  (False, [[], []])):
+            self.assertEqual(fly_migrate.database_check(cursor, True, production), 0)
+            self.assertEqual(cursor.execute.call_args.args, (fly_migrate.CONTENTS, given))
+
+    def test_begin_reaches_only_the_approved_receiver(self):
+        """Direction 532. Each approved site sends begin and checks the reply before handing over the login."""
+        for target in (db.target("test"), production()):
+            self.release_route(target, initial=True, begin=True)
+            self.release_route(target, r.RELEASE_KIND, "migration", initial=True, begin=True)
+
+    def release_route(self, selected, key=None, value=None, *, initial=False, legacy=False, unreadable=False, begin=False):
         """Simulate external services while exercising the release runner and its evidence checks."""
         prod = selected.stage == "production"
         with ExitStack() as stack:
@@ -347,6 +372,8 @@ class DatabaseBindingTests(SimpleTestCase):
                        GITHUB_STEP_SUMMARY=str(root/"summary"), RUNNER_TEMP=str(root), RELEASE_TOKEN="fixture",
                        TEST_DECLARATION=sha+":no", PREVIOUS_PRODUCTION_DIGEST=IMAGE, WINDOW_CONFIRMED="true",
                        FLY_API_TOKEN="fixture")
+            if begin:
+                env["BEGIN_DATABASE"] = f"{selected.stage}:{sha}:begin"
             anchor = datetime(2026, 12, 21, 18, tzinfo=timezone.utc)
             target = anchor.timestamp()
             if prod:
@@ -354,6 +381,8 @@ class DatabaseBindingTests(SimpleTestCase):
                            GITHUB_TRIGGERING_ACTOR="example", EVERY_ROW="no", WARNING_SIGNING_KEY="fixture",
                            MPG_CLUSTER_ID=cluster, MPG_USERS_TOKEN="fixture", MPG_BACKUP_TOKEN="fixture")
                 slot = dict(target=target, cutoff=target+300, kind="migration")
+                if begin:
+                    slot["begin_database"] = True
                 (root/"admission.json").write_text(json.dumps(slot))
                 use(patch.object(r.windows, "admission", return_value=slot))
                 use(patch.object(r.windows, "actual"))
@@ -363,7 +392,7 @@ class DatabaseBindingTests(SimpleTestCase):
                              smoke="passed", smoke_digest=IMAGE, smoke_schema="head")
                 if initial:
                     env["PREVIOUS_PRODUCTION_DIGEST"] = "initial"
-                    proof.update(previous_digest="initial", smoke="no previous production")
+                    proof.update(previous_digest="initial", smoke="no previous production", begin_database=begin)
                 use(patch.object(r, "verify_test", return_value=proof))
                 timer = Mock(slot=slot, phase=None)
                 timer.limit.side_effect = lambda end: end
@@ -442,6 +471,7 @@ class DatabaseBindingTests(SimpleTestCase):
                 self.assertEqual(token, "RELEASE_TOKEN")
                 if method == "POST" and url == r.MACHINES:
                     self.assertEqual(db.checked(data["config"]["env"]), selected)
+                    self.assertEqual(data["config"]["env"][r.RELEASE_KIND], "begin" if begin else "migration")
                     machine.update(deepcopy(data), id="abc", image_ref=dict(digest=IMAGE), state="created")
                 elif url == r.MACHINES:
                     return [machine] if machine else []

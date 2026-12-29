@@ -377,8 +377,9 @@ class SpecialJoinTests(TransactionTestCase):
             circles.request_place(**args)
         with self.assertRaises(circles.CircleAccessRefused, msg="Do not accept an ended membership."):
             answer(args, fx.actor, "ACCEPT")
-        self.assertFalse(models.CircleAdmissionDecision.objects.filter(request=req).exists(),
-                         "Leave the old request unanswered.")
+        # Since direction 232 the departure itself takes the request back, in the person's own name. Nobody else answered.
+        self.assertEqual(list(models.CircleAdmissionDecision.objects.filter(request=req).values_list(
+            "outcome", "deciding_identity")), [("WITHDRAWN", member.identity_id)], "Only the departure closes it.")
 
     def test_join_keys(self):
         """DC21: malformed identifiers on all three entry points get the common refusal."""

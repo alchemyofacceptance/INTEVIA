@@ -13,7 +13,7 @@ from src.intevia.services import education_scheduling as scheduling
 from src.intevia.services.education_circle_authority import CourseRefused
 from src.intevia.services.education_releases import seal_release
 from tests import s015_0021_support as support
-from tests.test_education_scheduling import SchedulingFixture, dated, menu_offer, peer_offer
+from tests.test_education_scheduling import SchedulingFixture, dated, edit_dates, menu_offer, peer_offer
 
 
 class SchedulingTests(SchedulingFixture, TransactionTestCase):
@@ -94,11 +94,11 @@ class SchedulingTests(SchedulingFixture, TransactionTestCase):
         second = replace(original.calendar, opens_on=at - timedelta(days=2))
 
         def change(calendar):
-            return scheduling.replace_calendar(**args, previous=original, calendar=calendar,
+            return edit_dates(**args, previous=original, calendar=calendar,
                                                confirmed=True, csrf_checked=True)
 
         winner, waiter = self.contended_commands(lambda: change(first), lambda: change(second))
-        with self.assertRaisesRegex(CourseRefused, "dates have changed", msg="The stale writer displaced UTC."):
+        with self.assertRaisesRegex(CourseRefused, "class has changed", msg="The stale writer displaced UTC."):
             waiter.result()
         self.assertEqual(scheduling.read_calendar(**args), winner, "The winner did not persist.")
         self.assertEqual(winner.calendar, first, "The waiter replaced the opening.")

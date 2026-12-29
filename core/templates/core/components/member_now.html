@@ -1,0 +1,13 @@
+{# What a member is here now. #}
+<section class="record-section" aria-labelledby="now">
+  <h2 class="record-heading" id="now">Now</h2>
+<div class="card">
+  <dl class="record-facts">
+    <dt>Standing</dt><dd>{{ standing }}</dd>
+    {% if present %}
+    <dt>Offices</dt><dd>{% for office in offices %}{{ office }}{% if not forloop.last %}<br>{% endif %}{% empty %}None{% endfor %}</dd>
+    <dt>Circles</dt><dd>{% for circle in circles %}{{ circle }}{% if not forloop.last %}<br>{% endif %}{% empty %}None{% endfor %}</dd>
+    {% endif %}
+  </dl>
+</div>
+</section>

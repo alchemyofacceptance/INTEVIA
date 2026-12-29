@@ -34,9 +34,9 @@ class TeachingPageTests(base.SchedulingFixture, TransactionTestCase):
     def send(self, url, action, ticket, **fields):
         return self.client.post(url, dict(do=action, ticket=ticket, **fields))
 
-    def schedule(self):
+    def schedule(self, places="12"):
         url = self.url("schedule", educator=self.actor.identity_id, zone="UTC")
-        fields = self.calendar(self.day, seat_cap="12", cohort="Spring evening class")
+        fields = self.calendar(self.day, seat_cap=places, cohort="Spring evening class")
         review = self.send(url, "save", self.client.get(url).context["ticket"], **fields)
         self.assertContains(review, "Check the class schedule")
         self.assertContains(review, 'type="hidden" name="opens_on"')
@@ -51,6 +51,13 @@ class TeachingPageTests(base.SchedulingFixture, TransactionTestCase):
         self.assertEqual((run.seat_cap, run.cohort_ref, run.starts_on), (12, "Spring evening class", self.day))
         self.assertContains(self.client.get(self.url("teaching")), "Spring evening class")
 
+    def test_a_class_of_one_has_one_place(self):
+        """Direction 232. Teaching and classes reads "1 place" for a class of one, not "1 places"."""
+        self.schedule(places="1")
+        page = self.client.get(self.url("teaching"))
+        self.assertContains(page, "1 place")
+        self.assertNotContains(page, "1 places")
+
     def test_offer_and_take_back(self):
         """U8B-T-02. A Circle member offers to teach, sees the offer, and takes it back."""
         url = self.url("offer")
@@ -62,14 +69,14 @@ class TeachingPageTests(base.SchedulingFixture, TransactionTestCase):
         self.assertContains(self.client.get(self.url("teaching")), "Offer to teach")
 
     def test_change_dates_before_opening(self):
-        """U8B-T-03. The appointed Educator moves the class to a later day before enrolment opens."""
+        """U8B-T-03. The appointed Educator moves the class to a later day before enrolment opens. Its places stay."""
         self.schedule()
         run = models.ScheduledCourse.objects.get()
-        url, later = self.url("class-dates", delivery=run.pk), self.day + timedelta(days=7)
-        fields = self.calendar(later)
+        url, later = self.url("edit-class", delivery=run.pk), self.day + timedelta(days=7)
+        fields = self.calendar(later, seat_cap="12", zone="UTC")
         review = self.send(url, "save", self.client.get(url).context["ticket"], **fields)
-        self.assertContains(review, "Check the new dates")
+        self.assertContains(review, "Check the class")
         self.assertEqual(self.send(url, "confirm", review.context["ticket"], **fields).status_code, 303)
         run.refresh_from_db()
         self.assertEqual((run.starts_on, run.seat_cap), (later, 12))
-        self.assertContains(self.client.get(self.url("class", delivery=run.pk)), "Change dates")
+        self.assertContains(self.client.get(self.url("class", delivery=run.pk)), "Edit this class")

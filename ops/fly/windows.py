@@ -114,6 +114,16 @@ def refusal(cause, instant, t, boundary, cutoff):
     return PREFIX + body + SAFE + AGAIN
 
 
+def begins(env, stage):
+    word = env.get("BEGIN_DATABASE", "")
+    if not word:
+        return False
+    sha = env.get("GITHUB_SHA", "")
+    require(re.fullmatch(SHA, sha) and word == f"{stage}:{sha}:begin",
+            "Check BEGIN_DATABASE for this site and commit. Nothing was changed.")
+    return True
+
+
 def admission(env, now, *, preparing=True, log=False):
     # GitHub supplies dispatch identity, the protected environment supplies A's
     # announcement. No second release manifest or generated approval is needed.
@@ -131,7 +141,13 @@ def admission(env, now, *, preparing=True, log=False):
     require(env.get("EVERY_ROW") == "no" and env.get("WINDOW_CONFIRMED") == "true",
             "Check maintenance clearance and impact. Every-row changes are not authorised.")
     try:
-        return calculate(env, now, int(plan[2]), int(plan[3]), kind, preparing, log)
+        first = begins(env, "production")
+        require(not first or (plan[1] == "initial" and kind == "migration"),
+                PREFIX + "Beginning a database requires an empty site and a migration window." + SAFE)
+        result = calculate(env, now, int(plan[2]), int(plan[3]), kind, preparing, log)
+        if first:
+            result["begin_database"] = True
+        return result
     except Exception:
         raise SystemExit(SETTING) from None
 

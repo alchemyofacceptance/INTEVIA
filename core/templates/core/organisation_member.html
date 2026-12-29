@@ -1,0 +1,11 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ name }} | People | INTEVIA{% endblock %}
+{% block content %}
+{% url "organisation_home" organisation.organism_uuid as organisation_url %}{% url "organisation_people" organisation.organism_uuid as people_url %}
+{% record_breadcrumb name organisation.short_label organisation_url "People" people_url %}
+<h1 class="record-heading page-title">{{ name }}{% if apart %} ({{ apart }}){% endif %}</h1>
+<p class="meta">In {{ organisation.full_name }}. Only its Organisation Coordinators and this person can read this page.</p>
+{% include "core/components/member_now.html" %}
+{% include "core/components/member_path.html" with heading="The path here" %}
+{% endblock %}

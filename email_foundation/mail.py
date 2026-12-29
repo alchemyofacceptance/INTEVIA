@@ -27,7 +27,10 @@ def send_now(to, subject, body):
     # Django's backend and settings do the sending. A failure is one line in the log: the kind of error,
     # never the address or the text. The person asks again. True when the backend took the message.
     try:
-        return EmailMessage(subject, body, to=[to]).send() == 1
+        if EmailMessage(subject, body, to=[to]).send() == 1:
+            return True
+        log.error("An email was not sent (BackendDidNotAccept).")
+        return False
     except Exception as error:
         log.error("An email was not sent (%s).", type(error).__name__)
         return False

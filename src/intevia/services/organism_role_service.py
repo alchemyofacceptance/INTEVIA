@@ -935,6 +935,22 @@ def _office_replay(alias, circle, actor, at):
                 circles.unavailable()
 
 
+def _appointer(circle, act, actor_id, person_id, assignment_uuid, at):
+    # The engine's question who may nominate for, or complete, a Circle Coordinator's office: (query, parameters).
+    if circle.kind == "GENERIC":
+        return ("SELECT public.circle_appointing_office(%s,%s,%s,%s,%s,%s)",
+                [circle.pk, actor_id, person_id, assignment_uuid, at, at])
+    return ("SELECT public.u4a_issuer(%s,%s,%s,%s,%s,%s,%s)",
+            [circle.pk, actor_id, person_id, assignment_uuid, act, at, at])
+
+
+def may_appoint(circle, actor_id, person_id, assignment_uuid, at, *, alias="default"):
+    # Whether this person can complete this appointment now. A page offers it by this; appointing asks the same.
+    with connections[alias].cursor() as cur:
+        cur.execute(*_appointer(circle, f"APPOINT:{assignment_uuid}:NONE", actor_id, person_id, assignment_uuid, at))
+        return cur.fetchone()[0] is not None
+
+
 def _circle_mandate(alias, lo, circle, act, actor, beneficiary, at, assignment_uuid):
     # Disclose private nomination or consent details only after the caller qualifies for this act.
     from src.intevia.services import circle_commands as circles
@@ -948,13 +964,9 @@ def _circle_mandate(alias, lo, circle, act, actor, beneficiary, at, assignment_u
                     [lo.pk, actor.pk, at, at])
         if not cur.fetchone()[0]:
             circles.unavailable()
-    if circle.kind == "GENERIC":
-        return circles._office_source(alias, "SELECT public.circle_appointing_office(%s,%s,%s,%s,%s,%s)",
-            [circle.pk, actor.pk, beneficiary.pk, assignment_uuid, at, at], circle.circle_uuid, act, actor, beneficiary)[1]
-    if circle.kind in circles._SPECIAL_JOIN:
-        return circles._office_source(alias, "SELECT public.u4a_issuer(%s,%s,%s,%s,%s,%s,%s)",
-            [circle.pk, actor.pk, beneficiary.pk, assignment_uuid, act, at, at],
-            circle.circle_uuid, act, actor, beneficiary)[1]
+    if circle.kind == "GENERIC" or circle.kind in circles._SPECIAL_JOIN:
+        return circles._office_source(alias, *_appointer(circle, act, actor.pk, beneficiary.pk, assignment_uuid, at),
+                                      circle.circle_uuid, act, actor, beneficiary)[1]
     try:
         return circles.evidence(alias, lo, circle.circle_uuid, act, actor, beneficiary, at)[1]
     except (scoped.QualificationRefused, CircleAccessRefused):

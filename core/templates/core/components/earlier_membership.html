@@ -1,0 +1,12 @@
+{# An application from somebody who was a member before: read before the answer is given. #}
+{% if earlier is False %}
+{% include "core/components/notice.html" with kind="refusal" message="INTEVIA could not read whether this person was a member before. Open this page again before you answer." only %}
+{% elif earlier %}
+<aside class="notice warning" role="status">
+  <h2>{{ applicant }} was a member before</h2>
+  <p>{% if earlier.left %}They left{% else %}Their membership ended{% endif %} on {{ earlier.when }}.</p>
+  {% if earlier.standing %}<p>Their standing then: <strong>{{ earlier.standing }}</strong>.</p>{% endif %}
+  {% url "organisation_member" org earlier.membership as path_url %}
+  <p class="next-action link-row">{% include "core/components/button.html" with href=path_url label="Read their path here" variant="secondary" only %}</p>
+</aside>
+{% endif %}

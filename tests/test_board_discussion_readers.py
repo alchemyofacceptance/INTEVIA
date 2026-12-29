@@ -77,6 +77,9 @@ class BoardDiscussionReadBoundaryTests(SimpleTestCase):
             (services + "discussion_posts.py", "_category"),
             (services + "discussion_posts.py", "topics_about_office"),
             (services + "cq_reads.py", "result_scope_query"),
+            # Home tells a person of their own nomination while it waits for their answer. It asks the
+            # same question as the Topic that it links to, and only for the person nominated.
+            ("core/home_answers.py", "_nominations"),
         ], "A new reader of the broader predicate requires its own reason and review.")
         self.assertCountEqual(keywords, [(services + "cq.py", "board_topic_vote"),
                                         # The Clarity page belongs to the Topic: it asks board_topic_vote first, repeats

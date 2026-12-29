@@ -902,8 +902,8 @@ class ClarityRuleOpeningTests(TransactionTestCase):
             FROM pg_trigger t WHERE t.tgrelid='public.core_cqact'::regclass AND t.tgname='cq_br2_confirm'""")
         predicate = row["ddl"].partition(" WHEN (")[2].partition(" EXECUTE ")[0].lower()
         predicate = re.sub(r"::(?:character varying|text)|[()\s]", "", predicate)
-        self.assertEqual(predicate, "new.operation='confirm'andnew.facts->>'rule_open'='true'",
-                         "The trigger must select only a confirmation marked to open by rule.")
+        self.assertEqual(predicate, "new.operation='confirm'andnew.facts->>'rule_open'='true'ornew.facts?'round'",
+                         "The trigger must select only a confirmation marked to open by rule, or an act of a round at a meeting.")
         self.assertEqual(row["enabled"], "O", "Ordinary inserts must use the Clarity follow-up.")
 
     def test_changed_election_slate_refuses_the_last_response(self):

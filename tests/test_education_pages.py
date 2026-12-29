@@ -314,7 +314,7 @@ class QuestionTests(TransactionTestCase):
         flag = f"education.vacancy.{p.actor.identity_id}.{key}"
         p.owners, p.groups, p.circles = {key: ("scope", group)}, {}, {}
         p.circle = p.group = p.course = None
-        p.user, p.name, p.organisations = object(), "Organisation", ([], False)
+        p.user, p.name = object(), "Organisation"
 
         def visit(task, page=1):
             p.task, p.q = task, {"page": str(page)}
@@ -322,6 +322,7 @@ class QuestionTests(TransactionTestCase):
             p.request.session.clear()
             with patch.object(p, "page"), \
                     patch("core.education_contacts.may_measure", return_value=False), \
+                    patch("core.education_enrolment.open_courses", return_value=0), \
                     patch("core.education_courses.can_begin", return_value=True):
                 courses(p)
 
@@ -330,7 +331,8 @@ class QuestionTests(TransactionTestCase):
             self.assertEqual([n[0] for n in p.context["notices"]], ["error"],
                              "The sole vacant Circle must explain the block before its first curriculum.")
             self.assertIn("Learning has no Coordinator.", str(p.context["notices"]), "The Circle was not named.")
-            self.assertIn("Choose a Coordinator", str(p.context["actions"]), "The choice was missing.")
+            self.assertIn("Choose a Coordinator", str((p.context["actions"], p.context.get("button_groups"))),
+                          "The choice was missing.")
             self.assertTrue(p.request.session.get(flag), "The visible page pause was forgotten.")
 
         for index in range(10):

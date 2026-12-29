@@ -1,0 +1,18 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Circles | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/organisation_tabs.html" with org=organisation.organism_uuid tab="circles" only %}
+<section class="record-section" aria-labelledby="circle-list-heading">
+  <h1 class="record-heading page-title" id="circle-list-heading">Circles</h1>
+  {% if circles %}<ul class="circle-list">
+    {% for item in circles %}<li><a href="{% url 'circle_page' organisation.organism_uuid item.circle_uuid %}">
+      <span><strong class="short-label">{{ item.short_label }}</strong><small>{{ item.kind|circle_kind_label }}</small></span><span aria-hidden="true">›</span>
+    </a></li>{% endfor %}
+  </ul>{% else %}<p>No Circles are available to you here.</p>{% endif %}
+  {% if show_circle_birth %}
+    {% url 'circle_birth' organisation.organism_uuid as birth_url %}
+    <p class="link-row">{% include 'core/components/button.html' with href=birth_url label='Create Circle' only %}</p>
+  {% endif %}
+</section>
+{% endblock %}

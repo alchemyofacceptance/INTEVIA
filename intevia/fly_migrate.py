@@ -25,7 +25,89 @@ ERRORS = ("IntegrityError", "ValueError", "RuntimeError", "TypeError", "KeyError
           "psycopg.errors.UniqueViolation", "psycopg.errors.ForeignKeyViolation", "psycopg.OperationalError",
           "django.db.utils.IntegrityError", "django.db.utils.ProgrammingError", "django.db.utils.DataError",
           "django.db.utils.OperationalError", "django.db.utils.DatabaseError", "django.db.utils.NotSupportedError")
+# Release Machine only. No object names or driver messages cross the process boundary.
+DATABASE_STOPS = {
+    49: "The database has a migration history table. Nothing was changed in the database.",
+    50: "The database contains a table, view, sequence or other relation. Nothing was changed in the database.",
+    51: "The database contains a function or procedure. Nothing was changed in the database.",
+    52: "The database contains a type. Nothing was changed in the database.",
+    53: "The database contains an extra schema. Nothing was changed in the database.",
+    54: "The database contains an unexpected extension or object. Nothing was changed in the database.",
+    55: "No recorded migration was found. This release needs an existing database. Nothing was changed in the database.",
+    56: "The database contents could not be verified. Nothing was changed in the database.",
+}
+
+
+# What Fly puts into every database of its managed cluster. Its page docs.fly.io/postgres/extensions.md names
+# pg_stat_monitor and pgaudit as always on. The pooler's schema is inferred from the _pgbouncer login's search path.
+MANAGED = ("pg_stat_monitor", "pgaudit", "pg_stat_statements")
+POOLER = "pgbouncer"
+# PostgreSQL reserves OIDs below FirstNormalObjectId for initial objects. Never exempt
+# a name prefix or a role. Admit Fly's extensions by membership, and the pooler's schema
+# only with what the first superuser (OID 10) owns there. No login of ours can own that.
+CONTENTS = """
+WITH allowed AS (
+    SELECT oid FROM pg_catalog.pg_extension WHERE extname = 'plpgsql' OR extname = ANY(%s)
+), pooler AS (
+    SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = ANY(%s) AND nspowner = 10
+), objects(classid, objid, refusal) AS (
+    SELECT 'pg_catalog.pg_class'::regclass, oid, 50 FROM pg_catalog.pg_class
+        WHERE relowner <> 10 OR relnamespace NOT IN (SELECT oid FROM pooler)
+    UNION ALL SELECT 'pg_catalog.pg_proc'::regclass, oid, 51 FROM pg_catalog.pg_proc
+        WHERE proowner <> 10 OR pronamespace NOT IN (SELECT oid FROM pooler)
+    UNION ALL SELECT 'pg_catalog.pg_type'::regclass, oid, 52 FROM pg_catalog.pg_type
+        WHERE typowner <> 10 OR typnamespace NOT IN (SELECT oid FROM pooler)
+    UNION ALL SELECT classid, objid, 54 FROM pg_catalog.pg_depend
+        WHERE refclassid = 'pg_catalog.pg_namespace'::regclass
+          AND classid <> 'pg_catalog.pg_extension'::regclass
+          AND refobjid NOT IN (SELECT oid FROM pooler)
+)
+SELECT CASE
+  WHEN EXISTS (SELECT FROM pg_catalog.pg_class WHERE relname = 'django_migrations') THEN 49
+  WHEN EXISTS (SELECT FROM pg_catalog.pg_namespace
+               WHERE nspname NOT IN ('public','pg_catalog','information_schema','pg_toast')
+                 AND nspname !~ '^pg_(toast_)?temp_[0-9]+$' AND oid NOT IN (SELECT oid FROM pooler)) THEN 53
+  WHEN EXISTS (SELECT FROM pg_catalog.pg_extension WHERE oid NOT IN (SELECT oid FROM allowed)) THEN 54
+  ELSE (SELECT min(refusal) FROM objects o WHERE objid >= 16384 AND NOT EXISTS (
+        SELECT FROM pg_catalog.pg_depend d WHERE d.classid = o.classid AND d.objid = o.objid
+          AND d.refclassid = 'pg_catalog.pg_extension'::regclass AND d.deptype = 'e'
+          AND d.refobjid IN (SELECT oid FROM allowed)))
+END
+"""
+
+
+def database_check(cursor, begin, production):
+    if begin:
+        cursor.execute(CONTENTS, [list(MANAGED), [POOLER]] if production else [[], []])
+        return cursor.fetchone()[0] or 0
+    # A stray object or an empty recorder cannot authorise an ordinary bootstrap.
+    cursor.execute("""SELECT EXISTS (SELECT FROM pg_catalog.pg_class c
+                      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                      WHERE n.nspname = 'public' AND c.relname = 'django_migrations'
+                        AND c.relkind = 'r' AND pg_catalog.pg_table_is_visible(c.oid))""")
+    if not cursor.fetchone()[0]:
+        return 55
+    cursor.execute("SELECT EXISTS (SELECT FROM public.django_migrations)")
+    return 0 if cursor.fetchone()[0] else 55
+
+
+def preflight():
+    import django
+    from django.db import connection, transaction
+    django.setup()
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET TRANSACTION READ ONLY")
+        cursor.execute("SELECT current_user, session_user, current_database()")
+        if cursor.fetchone() != ("schema_admin", os.environ["INTEVIA_POSTGRES_USER"], "intevia"):
+            sys.exit("RoleError: The migration session did not enter schema_admin.")
+        try:
+            return database_check(cursor, os.environ[KIND] == "begin", os.environ["INTEVIA_FLY_STAGE"] == "production")
+        except Exception:
+            return 56
+
+
 REFUSALS = (
+    *DATABASE_STOPS.values(),
     "Wrong release app or stage.",
     "Release region must be London.",
     "Unexpected app secrets on receiver.",
@@ -71,7 +153,8 @@ def migration_name(value):
 
 # How the release Machine ended, as its exit code. Fly lists it with the Machine's events, so it can be read when
 # the log cannot. An unclassified exit does not locate the failure.
-EXITS = {41: "The check before the migration failed.",
+EXITS = {**DATABASE_STOPS,
+         41: "The check before the migration failed.",
          42: "The check before the migration ran over its time.",
          43: "The migration command failed.",
          44: "The migration ran over its time.",
@@ -268,7 +351,7 @@ def main():
     if not re.fullmatch(r"migrate_[0-9]+", os.environ.get("INTEVIA_POSTGRES_USER", "")):
         raise SystemExit(heading + "Wrong migration login.")
     # The runner says which kind of release was approved. An older runner says nothing, and migrates as before.
-    if kind not in ("code", "migration"):
+    if kind not in ("code", "migration", "begin"):
         raise SystemExit(heading + "Unknown kind of release.")
     try:
         target = fly_database.checked(os.environ)
@@ -286,12 +369,9 @@ def main():
     env[fly_database.APPROVAL] = target.binding
     failed, late = 41, 42
     try:
-        preflight = ("import django; django.setup(); from django.db import connection; "
-                     "c=connection.cursor(); c.execute('SELECT current_user,session_user'); "
-                     "import os,sys; c.fetchone()==('schema_admin',os.environ['INTEVIA_POSTGRES_USER']) "
-                     "or sys.exit('RoleError: The migration session did not enter schema_admin.')")
+        probe = "from intevia.fly_migrate import preflight; raise SystemExit(preflight())"
         timeout_message = f"{action} preflight exceeded the {CHECK_SECONDS}-second limit."
-        subprocess.run([sys.executable, "-c", preflight], env=env, timeout=CHECK_SECONDS, check=True,
+        subprocess.run([sys.executable, "-c", probe], env={**env, KIND: kind}, timeout=CHECK_SECONDS, check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         if kind == "code":
             # Approved as a release without a migration: nothing is migrated. The plan is read, and must be empty.
@@ -307,6 +387,8 @@ def main():
                            env={**env, "PYTHONUNBUFFERED": "1"}, timeout=MIGRATE_SECONDS, check=True, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE)
     except subprocess.CalledProcessError as error:
+        if failed == 41 and error.returncode in DATABASE_STOPS:
+            raise Ended(heading + DATABASE_STOPS[error.returncode], error.returncode) from None
         status = 45 if error.returncode < 0 else failed
         log_failure(error.stderr, env, f"{action} process exited with status {error.returncode}.", kind, error.stdout)
     except subprocess.TimeoutExpired as error:

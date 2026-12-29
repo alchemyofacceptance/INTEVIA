@@ -109,13 +109,17 @@ class CirclePeopleTests(TransactionTestCase):
     def test_equal_names(self):
         """K04: equal display names remain separate escaped entries, even when they contain markup."""
         fx, circle = vacancy.form_with_members()
+        members = []
         for _ in range(2):
             member = fx.fx._bystander()
             fx.seat(circle, member)
             rename(member.identity, "Sam <em>West</em> & Co")
+            members.append(member.pk)
         response, _, groups = self.people(signed_in(add_member(fx.lo)), fx.lo, circle)
-        self.assertEqual(groups[-1], "Sam <em>West</em> & Co, Sam <em>West</em> & Co",
-                         "A shared name must not merge two places.")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT public.disc_member_apart(id) FROM public.core_organismmembership WHERE id=ANY(%s)", [members])
+            names = sorted(f"Sam <em>West</em> & Co ({apart})" for apart, in cursor.fetchall())
+        self.assertEqual(groups[-1], ", ".join(names), "A shared name must not merge two places.")
         self.assertContains(response, "Sam &lt;em&gt;West&lt;/em&gt; &amp; Co", count=2,
                             msg_prefix="Both names must remain text when grouped.")
 

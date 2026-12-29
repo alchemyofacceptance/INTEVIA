@@ -10,7 +10,7 @@ from src.intevia.services._office_family import office_family, office_family_hea
 from src.intevia.services.circle_participation import LIVE_PLACES
 from src.intevia.services.clock import database_now
 from src.intevia.services.organism_command_support import _lock_actor, _lock_registered_organism
-from src.intevia.services.person_names import former_or_sql
+from src.intevia.services.person_names import membership_label_sql
 
 
 class NavigationUnavailable(PermissionError):
@@ -137,6 +137,33 @@ def member_organisation_name(*, credential, organism_uuid):
         return _organisation_name(organism_uuid, owner_id, cut)
 
 
+def own_organisations(*, identity, organisms):
+    """The names of this person's own organisations, for the chips: three questions, however many there are.
+
+    It takes no lock, so a page that already holds an organisation's lock can call it (direction 258, addendum 1).
+    It tells a person only what is theirs: each row is their own membership, judged by the same state as
+    _admitted_scope judges it. "active" is what Education asks for: the membership and the organisation both
+    active. The page behind a chip admits its reader for itself.
+    """
+    with transaction.atomic():
+        cut = database_now()
+        rows = discussion._rows("""
+            SELECT m.living_organism_id AS owner_id, lo.organism_id AS organism_uuid,
+                   public.disc_member_state(m.living_organism_id, m.identity_id, %(cut)s) AS state,
+                   m.state='ACTIVE' AND public.s015_fold_effective_state(
+                       'core_livingorganism', m.living_organism_id, %(cut)s, %(cut)s)='ACTIVE' AS open
+              FROM public.core_organismmembership m
+              JOIN public.core_livingorganism lo ON lo.id=m.living_organism_id
+             WHERE m.identity_id=%(person)s AND lo.organism_id=ANY(%(organisms)s::uuid[])
+             ORDER BY m.living_organism_id
+        """, {"cut": cut, "person": identity.pk, "organisms": list(organisms)})
+        rows = [row for row in rows if row["state"] in ("ACTIVE", "SUSPENDED", "RESTRICTED", "PROBATIONARY")]
+        labels = _record_names.organisation_labels(owner_ids=[row["owner_id"] for row in rows], cut=cut)
+    return [{"owner_id": row["owner_id"], "organism_uuid": row["organism_uuid"],
+             "full_name": labels[row["owner_id"]][0], "short_label": labels[row["owner_id"]][1],
+             "active": row["state"] == "ACTIVE" and row["open"]} for row in rows]
+
+
 def _linked_office(offices, owner_id, cut, pin):
     """Select only from released destinations, retaining a directly admitted historical pin."""
     by_definition = {row["office_definition_uuid"]: row for row in offices}
@@ -171,11 +198,8 @@ def _circle_people(organism_uuid, circle_id, cut):
             SELECT DISTINCT membership_id, membership_uuid, identity_id
               FROM places WHERE circle_id=%(circle)s
         )
-        SELECT {former_or_sql('p.identity_id', 'r.display_name')} AS name, h.member IS NOT NULL AS coordinator
+        SELECT {membership_label_sql('p.identity_id', 'p.membership_id')} AS name, h.member IS NOT NULL AS coordinator
           FROM here p
-          LEFT JOIN public.core_identityresolution r ON r.identity_id=p.identity_id
-            AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered z
-                             WHERE z.identity_id=p.identity_id)
           LEFT JOIN public.circle_holders(%(circle)s, %(at)s, %(known)s) h
             ON h.member=p.membership_uuid AND h.person=p.identity_id
          ORDER BY p.membership_id
@@ -189,6 +213,26 @@ def _circle_people(organism_uuid, circle_id, cut):
     return groups
 
 
+def _visible_births(owner_id, reader_id, cut, state):
+    """The Circles that this admitted reader may see, by their birth, and for somebody on probation what they reach there.
+    The one answer for the tab "Circles", a Circle's page and the names on the list of people (direction 283)."""
+    births = CircleStateEvent.objects.filter(
+        circle__parent_organism_id=owner_id, sequence=1, received_at__lte=cut,
+        effective_at__lte=cut, recorded_at__lte=cut,
+    ).select_related("circle").only(
+        "action", "evidence_reference", "circle", "circle__circle_uuid", "circle__kind", "circle__parent_organism_id",
+    ).order_by("circle__circle_uuid")
+    if state != "PROBATIONARY":
+        return births, {}
+    reachable = _probation_destinations(owner_id, reader_id, cut)
+    return births.filter(circle_id__in=reachable.keys()), reachable
+
+
+def visible_circles(owner_id, reader_id, cut, state):
+    """The keys of the Circles whose name this admitted reader may read."""
+    return {birth.circle_id for birth in _visible_births(owner_id, reader_id, cut, state)[0]}
+
+
 def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_discussion=False, office_pin=None,
                       include_offices=True, include_settings_link=False, include_applications=False,
                       include_people=False, include_activity=False):
@@ -200,15 +244,7 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
     """
     with transaction.atomic():
         actor, owner_id, cut, state = _admitted_scope(credential, organism_uuid)
-        births = CircleStateEvent.objects.filter(
-            circle__parent_organism_id=owner_id, sequence=1, received_at__lte=cut,
-            effective_at__lte=cut, recorded_at__lte=cut,
-        ).select_related("circle").only(
-            "action", "evidence_reference", "circle", "circle__circle_uuid", "circle__kind", "circle__parent_organism_id",
-        ).order_by("circle__circle_uuid")
-        if state == "PROBATIONARY":
-            reachable = _probation_destinations(owner_id, actor.pk, cut)
-            births = births.filter(circle_id__in=reachable.keys())
+        births, reachable = _visible_births(owner_id, actor.pk, cut, state)
 
         if circle_uuid is not None and not any(b.circle.circle_uuid == circle_uuid for b in births):
             raise NavigationUnavailable()

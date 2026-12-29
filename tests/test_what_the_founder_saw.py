@@ -101,6 +101,22 @@ class PurposeTests(SimpleTestCase):
         with patch("builtins.input", side_effect=founder_types(list(answers), out)):
             return found_intevia._purpose(out), out.getvalue()
 
+    def test_hidden_control_marks_refuse_the_whole_paste_before_keep(self):
+        """Hidden control marks refuse the whole paste before KEEP is asked."""
+        for mark in ("\x1b[200~", "\x00", "\x7f", "\x85"):
+            with self.subTest(mark=repr(mark)):
+                out, left = StringIO(), iter(["First " + mark, "wordEND 6138", "remaining paste", "END 6138"])
+                with patch.object(found_intevia, "_number", return_value="6138"), \
+                        patch("builtins.input", side_effect=lambda prompt="": next(left)):
+                    with self.assertRaises(found_intevia.site.Refusal) as refused:
+                        found_intevia._purpose(out)
+                self.assertIn("hidden marks", str(refused.exception))
+                self.assertIn("nothing was recorded", str(refused.exception).lower())
+                self.assertIn("new Command Prompt", str(refused.exception))
+                self.assertNotIn("KEEP", out.getvalue())
+                self.assertEqual(list(left), [])
+        self.assertEqual(self.ask("First\tline", "Second line", "END <number>", "KEEP <number>")[0], "First\tline\nSecond line")
+
     def test_his_own_words_are_asked_for_shown_and_kept(self):
         """Two paragraphs, pasted at once, with an empty line between them. Not one character is changed."""
         words, said = self.ask("  First words, as typed.", "", "Second  words.", "END <number>", "KEEP <number>")

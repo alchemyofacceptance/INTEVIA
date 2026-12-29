@@ -42,7 +42,7 @@ class DepartureNoticeTests(TransactionTestCase):
         with patch.object(page, "_submit") as submit:
             self.assertEqual(holder.post(url, {**data, "membership": str(fx.founder_member.pk)}).status_code, 404)
             fresh = holder.post(url, data)
-            self.assertContains(fresh, "Read the page again and confirm.", status_code=409)
+            self.assertContains(fresh, "Read the page again, then confirm.", status_code=409)
             self.assertContains(fresh, "too few people to cover", status_code=409)
             submit.assert_not_called()
         data["command"] = fresh.context["command"]
@@ -53,7 +53,7 @@ class DepartureNoticeTests(TransactionTestCase):
         seat.refresh_from_db()
         self.assertEqual(seat.state, "ACTIVE")
         for cause, expected in (
-            ("Office coverage changed after receipt.", "Read the page again and confirm."),
+            ("Office coverage changed after receipt.", "Read the page again, then confirm."),
             ("The organisation's dissolution boundary has passed. Check its closing record.", "is closing or closed"),
             ("A future departure cannot yet be executed.", "We could not record your leaving."),
         ):
@@ -83,7 +83,7 @@ class DepartureNoticeTests(TransactionTestCase):
             unharmed = founder.get(organisation)
             # The enclosing transaction can still read after the failed notice statement.
             self.assertTrue(models.LivingOrganism.objects.filter(pk=lo.pk).exists())
-            self.assertContains(unharmed, "Your membership")
+            self.assertContains(unharmed, "Organisation laws")
             self.assertNotContains(unharmed, f"{member.identity.display_name} left ")
             self.assertIn("Home notices unavailable.", str(report.call_args))
         boundary = event.effective_at + timedelta(days=14)

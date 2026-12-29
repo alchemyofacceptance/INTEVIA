@@ -133,9 +133,9 @@ class JoinScreenTests(TransactionTestCase):
         self.assertContains(queue, "Second applicant.", msg_prefix="Show each applicant’s own reason.")
         self.assertNotContains(queue, "No message supplied.", msg_prefix="Both new requests have reasons.")
         self.assertContains(queue, "&lt;example&gt;", msg_prefix="Escape the stored message for the holder.")
-        self.assertEqual(len(page(queue).select("article", classes=("card",))), 2,
+        self.assertEqual(len(page(queue).select("article", classes=("notice",))), 2,
                          "Each pending request must occupy one card.")
-        for card in page(queue).select("article", classes=("card",)):
+        for card in page(queue).select("article", classes=("notice",)):
             self.assertIn(" UTC", card["text"], "Each request must show its time.")
         private = reader.get(self.url)
         for value in ("Requests to join", self.person.display_name, "include me"):

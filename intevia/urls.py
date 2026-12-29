@@ -17,11 +17,11 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path, re_path
 
-from core import board_clarity
+from core import board_clarity, board_meeting_pages
 from core import education_pages as education
 from core import library_pages, reading_list_pages as reading, study_note_pages as notes
-from core import my_courses
-from core import support_pages, law_flag_pages, removal_decision, privacy_office_pages
+from core import my_courses, organisation_people
+from core import support_pages, law_flag_pages, removal_decision, privacy_office_pages, meeting_rules_pages
 from core import application_personal, voting_rules_check, voting_rules_page
 from core import application_office
 from core import application_case
@@ -37,7 +37,7 @@ from core import election_rules
 from core import office_holders, chair_appointment, chair_end_vote
 from core import board_confirmation
 from core.founding import constitution_words
-from core import board_seats, circle_birth, circle_join, discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, organisation_assistance, organisation_pages, policy_add, ui_views, views
+from core import board_seats, circle_birth, circle_join, circle_recovery, coordinator_waiting, discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, organisation_assistance, organisation_pages, policy_add, ui_views, views
 
 urlpatterns = [
     path("", include("core.accounts.urls")),
@@ -78,10 +78,19 @@ urlpatterns = [
          name='application_link_replace'),
     path('intevia/<uuid:org>/', organisation_pages.home, name='organisation_home'),
     path('intevia/<uuid:org>/coordinator/', organisation_pages.organisation_recovery, name='organisation_recovery'),
+    path('intevia/<uuid:org>/circles/', organisation_pages.circles, name='organisation_circles'),
+    path('intevia/<uuid:org>/setting-up/', organisation_pages.setting_up, name='organisation_setting_up'),
+    path('intevia/<uuid:org>/people/', organisation_people.people, name='organisation_people'),
+    path('intevia/<uuid:org>/people/<uuid:membership>/', organisation_people.member, name='organisation_member'),
     path('intevia/<uuid:org>/leave/', organisation_pages.organisation_leave, name='organisation_leave'),
     path('intevia/<uuid:org>/support-looks/', support_pages.organisation_looks, name='organisation_support_looks'),
     path('intevia/<uuid:org>/settings/', organisation_pages.organisation_settings, name='organisation_settings'),
     path('intevia/<uuid:org>/settings/voting/', voting_rules_page.page, name='voting_rules'),
+    path("intevia/<uuid:org>/board/meetings/", board_meeting_pages.index, name="board_meetings"),
+    path("intevia/<uuid:org>/board/meetings/call/", board_meeting_pages.call, name="board_meeting_call"),
+    path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/cancel/", board_meeting_pages.cancel, name="board_meeting_cancel"),
+    path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/", board_meeting_pages.detail, name="board_meeting"),
+    path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/status/", board_meeting_pages.status, name="board_meeting_status"),
     path("intevia/<uuid:org>/settings/voting/outside/", voting_rules_page.outside, name="outside_meeting"),
     path('intevia/<uuid:org>/settings/voting/by-hand/', voting_rules_page.by_hand, name='voting_rules_by_hand'),
     path('intevia/<uuid:org>/settings/voting/check/', voting_rules_check.page, name='voting_rules_check'),
@@ -104,6 +113,7 @@ urlpatterns = [
     path('intevia/<uuid:org>/laws/constitution-document/', constitution_words.document, name='constitution_document'),
     path('intevia/<uuid:org>/laws/election-rule/', election_rule.rule, name='election_rule'),
     path('intevia/<uuid:org>/laws/election-rules/', election_rules.rules, name='election_rules'),
+    path('intevia/<uuid:org>/board/meeting-rules/', meeting_rules_pages.page, name='board_meeting_rules'),
     path('intevia/<uuid:org>/board/offices/', board_offices.page, name='board_offices'),
     path('intevia/<uuid:org>/laws/add-policy/', policy_add.add, name='policy_add'),
     path('intevia/<uuid:org>/laws/confirm/', board_confirmation.ask, name='board_confirmation_ask'),
@@ -133,7 +143,9 @@ urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/', service_pages.project, name='service_project'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/send/', service_pages.send, name='service_project_send'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/<uuid:activity>/', service_pages.activity, name='service_activity'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/waiting/claim/', coordinator_waiting.claim, name='waiting_claim'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/join/', circle_join.submit, name='circle_join'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/coordinator/', circle_recovery.coordinator, name='circle_coordinator'),
     path('intevia/<str:org>/offices/<str:office>/laws/<str:binding>/versions/<str:version_number>/adoption/',
          ilc_pages.adoption_act, name='office_adoption_act'),
     path('intevia/<str:org>/offices/<str:office>/ilc/<str:kind>/<str:key>/',
@@ -188,6 +200,7 @@ urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/', discussion_pages.discussion_result, name='discussion_result'),
     path('history/', ui_views.placeholder, {"section": "history"}, name='f0-history'),
     path('you/', ui_views.you, name='f0-you'),
+    path('you/organisations/<uuid:org>/', organisation_people.mine, name='my_membership'),
     path('education/releases/<uuid:release>/answers/', my_courses.answers, name='course_answers'),
     path('you/courses/<uuid:taking>/', my_courses.course, name='my_course'),
     path('you/courses/<uuid:taking>/session/<int:position>/', my_courses.session, name='my_course_session'),

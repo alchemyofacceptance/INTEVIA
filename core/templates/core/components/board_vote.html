@@ -1,4 +1,7 @@
 {% load discussion_text %}
+{% if vote.meeting_record %}
+<div id="vote">{% include "core/components/meeting_record.html" with meeting_record=vote.meeting_record only %}</div>
+{% else %}
 <section class="record-section" id="vote" aria-labelledby="vote-heading">
   <h2 class="record-heading" id="vote-heading">{% if vote.election %}Board election{% else %}Board vote{% endif %}</h2>
   {% include "core/components/before_board_vote.html" with outside=vote.outside outside_url=vote.outside_url only %}
@@ -46,7 +49,7 @@
       <article class="card office-provision" aria-labelledby="vote-policy-heading">
         <h3 class="card-heading" id="vote-policy-heading">{% if vote.policy_kind == "PUBLISH_POLICY" %}Policy proposed for publication{% else %}Policy proposed for adoption{% endif %} · Version {{ vote.policy_version }}</h3>
         <p class="meta">{{ vote.policy_title|default:vote.policy_reference }}</p>
-        {% include "core/components/law_text.html" with parts=vote.instrument_parts only %}
+        {% include "core/components/law_text.html" with parts=vote.instrument_parts formatted=True heading_level=4 only %}
       </article>
     {% endif %}
   {% endif %}
@@ -177,3 +180,5 @@
     {% endif %}
   {% endif %}
 </section>
+
+{% endif %}

@@ -349,8 +349,8 @@ class HistoryLinkTests(TransactionTestCase):
         for link in law.select("a"):
             if urlsplit(link["attrs"]["href"]).path == film.vote_url:
                 follow(link["attrs"]["href"])
-        earlier, = law.select("section", **{"aria-labelledby": "earlier-versions"})
-        previous, = law.select("a", within=earlier)
+        earlier, = law.select("section", **{"aria-labelledby": "law-path-heading"})
+        previous, = [a for a in law.select("a", within=earlier) if a["text"].strip().startswith("Version ")]
         historic = follow(previous["attrs"]["href"])
         current, = [a for a in historic.select("a") if a["text"].strip().startswith("Current version:")]
         follow(current["attrs"]["href"])

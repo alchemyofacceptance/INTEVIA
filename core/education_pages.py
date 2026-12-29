@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from django.core import signing
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import Error, IntegrityError, transaction
+from django.forms import ChoiceField
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
@@ -75,9 +76,8 @@ def refuse(request, n=1, page=None):
 
 
 class Page:
-    def __init__(self, request, org, task, organisations=((), False)):
+    def __init__(self, request, org, task):
         self.request, self.org, self.task = request, org, task
-        self.organisations = organisations  # What access.memberships gave, for the Courses page's chips.
         self.user, self.q = request.user, request.GET
         self.data = request.POST if request.method == "POST" else None
         self.action = request.POST.get("do", "")
@@ -112,7 +112,7 @@ class Page:
             return self.url("visibility")
         if self.task == "enrol":
             return address(self.org, "join")
-        if self.q.get("release") and self.task in ("offer", "withdraw-offer", "appoint", "schedule", "class", "class-dates"):
+        if self.q.get("release") and self.task in ("offer", "withdraw-offer", "decline-offer", "appoint", "schedule", "class", "edit-class"):
             return self.url("teaching", release=self.q["release"])
         if self.task in ("start", "rename", "order"):
             return address(self.org, "manage", circle=self.circle)
@@ -143,6 +143,8 @@ class Page:
         return None
 
     def page(self, title, lead="", **values):
+        if self.context.get("error") is ERRORS[3] and not self.missing_choice():
+            self.context["error"] = ERRORS[3][:-1]
         if values.get("reapply") and title == "Compare versions":
             self.button("Compare versions", "#comparison")
         if self.task not in ("guide", "join", "enrol"):
@@ -164,6 +166,13 @@ class Page:
                 self.state.pop("shown_educator", None)
         self.context["ticket"] = signing.dumps([self.binding, self.state], salt="education.task", compress=True)
         return render(self.request, "core/education.html", self.context)
+
+    def missing_choice(self):
+        # The last line of ERRORS[3] helps a person who chooses from a list that somebody else fills. It is not
+        # said to a Circle Coordinator, who is that somebody, nor on a form that offers nothing to choose.
+        form = self.context.get("form")
+        lists = form is not None and any(isinstance(field, ChoiceField) for field in form.fields.values())
+        return lists and not access.coordinates(self)
 
     def paginate(self, key="cards", label="courses"):
         result = page_list(list(self.context[key]), self.q, page_key="page", size_key="size", anchor="results", label=label)
@@ -218,11 +227,8 @@ def screen(request, org=None, task="courses"):
             return entry(request)
         if not request.user.is_authenticated:
             return refuse(request, 2)
-        # The Courses page has a chip for each of the person's organisations. They are read before the page's own
-        # transaction, which locks this organisation and keeps it to the end.
-        organisations = access.memberships(request.user) if task == "courses" else ([], False)
         with transaction.atomic():
-            page = Page(request, org, task, organisations)
+            page = Page(request, org, task)
             handler = (COURSES | LESSONS | COLLECTIONS | CONTACTS | CLASSES | ENROLMENT)[task]
             if task in {"course", "release", "published", "ask", "ask-use", "edit", "delete", "versions",
                         *LESSONS, *COLLECTIONS, *CLASSES}:

@@ -1,0 +1,51 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}People | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/organisation_tabs.html" with org=organisation.organism_uuid tab="people" only %}
+<h1 class="record-heading page-title">People</h1>
+{% if opens and count > 10 or wanted %}
+<form method="get" class="field-stack">
+  <div class="field"><label for="find-name">Find a name</label>
+    <input type="search" id="find-name" name="name" maxlength="200" value="{{ wanted }}"></div>
+  <div class="button-row"><button class="button command secondary" type="submit">Find</button>{% if wanted %}<a href="{% url 'organisation_people' organisation.organism_uuid %}">Show everyone</a>{% endif %}</div>
+</form>
+{% endif %}
+<section class="record-section" aria-labelledby="coordinators">
+  <h2 class="record-heading" id="coordinators">Coordinators</h2>
+  {% if coordinators %}{% include "core/components/person_rows.html" with rows=coordinators org=organisation.organism_uuid only %}
+  {% elif coordinators_total %}<p>No Coordinator has this name.</p>
+  {% else %}<p>Nobody holds the office of Organisation Coordinator now.</p>{% endif %}
+</section>
+<section class="record-section" aria-labelledby="members">
+  <h2 class="record-heading" id="members">Members</h2>
+  {% if not opens %}<p>There are {{ count }} member{{ count|pluralize }} in all. An active member can read the list.</p>
+  {% else %}
+  <div class="office-history-bar">
+    <span>{% if wanted %}{{ present.total }} of {{ present_total }}, by name{% else %}{{ present_total }} more member{{ present_total|pluralize }}, by name{% endif %}</span>
+    {% include "core/components/list_paging.html" with paging=present part="size" only %}
+  </div>
+  {% if present.rows %}{% include "core/components/person_rows.html" with rows=present.rows org=organisation.organism_uuid only %}
+  {% elif present_total %}<p>No other member has this name.</p>
+  {% else %}<p>Nobody else is a member yet.</p>{% endif %}
+  {% include "core/components/list_paging.html" with paging=present part="links" only %}
+  {% endif %}
+</section>
+{% if coordinator %}
+<section class="record-section people-left" aria-labelledby="left">
+  <h2 class="record-heading" id="left">People who left</h2>
+  {% if past_total %}
+  <div class="office-history-bar">
+    <span>{% if wanted %}{{ past.total }} of {{ past_total }}{% else %}{{ past_total }}{% endif %}, the last to leave first</span>
+    {% include "core/components/list_paging.html" with paging=past part="size" only %}
+  </div>
+  {% if past.rows %}<ul class="circle-list">
+    {% for row in past.rows %}<li><a href="{% url 'organisation_member' organisation.organism_uuid row.membership %}">
+      <span><strong>{{ row.name }}{% if row.apart %} ({{ row.apart }}){% endif %}</strong><small>Left {% include "core/components/office_time.html" with stamp=row.left_at only %}</small>{% if row.standing and row.standing != "an active member" %}<small>Standing then: {{ row.standing }}</small>{% endif %}</span><span aria-hidden="true">›</span>
+    </a></li>{% endfor %}
+  </ul>{% else %}<p>Nobody who left has this name.</p>{% endif %}
+  {% include "core/components/list_paging.html" with paging=past part="links" only %}
+  {% else %}<p>Nobody has left.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import textwrap
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from django.test import SimpleTestCase
 
@@ -196,6 +196,31 @@ class WindowTests(SimpleTestCase):
                 w.actual(slot, cutoff, busy=True)
             self.assertEqual(str(busy.exception), "Production release not started. Fly was still busy with "
                              f"a backup at {label} UTC. Nothing was changed. Announce a new slot and start again.")
+
+    def test_database_approval_is_checked_before_checkout_and_again_in_the_runner(self):
+        """Direction 532. Both admission copies read the same approval and apply identical rules."""
+        workflow = (ROOT / r.WORKFLOW).read_text(encoding="utf-8")
+        inline = workflow.split("python3 -I - <<'ADMISSION'\n", 1)[1].split("          ADMISSION\n", 1)[0]
+        self.assertEqual(textwrap.dedent(inline), Path(w.__file__).read_text(encoding="utf-8"))
+        self.assertEqual(workflow.count("BEGIN_DATABASE: ${{ vars.BEGIN_DATABASE }}"), 3)
+
+    def test_initial_is_not_permission_to_begin(self):
+        """Direction 532. Only the protected word for this site and commit authorises an empty start."""
+        env = settings(kind="migration", initial=True)
+        self.assertNotIn("begin_database", w.admission(env, T-1100))
+        word = f"production:{SHA}:begin"
+        self.assertTrue(w.admission(dict(env, BEGIN_DATABASE=word), T-1100)["begin_database"])
+        for bad in ("begin", f"test:{SHA}:begin", word.replace(SHA, "f"*40)):
+            with self.assertRaises(SystemExit):
+                w.admission(dict(env, BEGIN_DATABASE=bad), T-1100)
+        with self.assertRaises(SystemExit):
+            w.admission(dict(settings(kind="migration"), BEGIN_DATABASE=word), T-1100)
+
+    def test_begin_needs_a_test_witness(self):
+        """Direction 532. A normal test push cannot prove Production's empty start."""
+        with patch.object(r, "ENV", settings(kind="migration", initial=True)), patch.object(r, "fleet", return_value=[]):
+            with self.assertRaisesRegex(SystemExit, "empty test database"):
+                r.plan(dict(commit=SHA, app=r.PROD, slot=dict(begin_database=True)), True, {})
 
     def test_changed_cutoff_and_first_installation(self):
         """Recheck the first installation slot and reject a changed cutoff."""
@@ -1695,6 +1720,38 @@ class RehearsalTests(SimpleTestCase):
             with patch.object(Path, "read_bytes", lambda p: original(p)+(b"x" if p.as_posix().endswith(changed) else b"")):
                 with self.assertRaisesRegex(SystemExit, "Production blocked"):
                     r.passing_rehearsal()
+
+    def test_a_slow_tunnel_opens_before_the_login_is_sent(self):
+        """A tunnel opening after ten seconds receives exactly one login call."""
+        now = [0.0]
+        def connect(*args, **kwargs):
+            if now[0] < 12:
+                raise OSError("not open")
+            return MagicMock()
+        def sleep(seconds):
+            now[0] += seconds
+        grants = {name: "synthetic" for name in ("TEST_DB_ADMIN", "TEST_PROXY_TOKEN")}
+        with patch.dict(os.environ, grants), patch.object(r, "STAGE", "test"), \
+                patch.object(r.subprocess, "Popen") as proxy, patch.object(r.socket, "create_connection", side_effect=connect), \
+                patch.object(r.subprocess, "run") as child, patch.object(r.time, "monotonic", side_effect=lambda: now[0]), \
+                patch.object(r.time, "sleep", side_effect=sleep):
+            proxy.return_value.__enter__.return_value.poll.return_value = None
+            r.test_role(dict(rehearsal=True, login="migrate_22"), "list", until=30)
+            self.assertGreaterEqual(now[0], 12)
+            child.assert_called_once()
+            for deadline in (5, 100):
+                now[0] = 0
+                child.reset_mock()
+                with patch.object(r.socket, "create_connection", side_effect=OSError("not open")):
+                    with self.assertRaisesRegex(SystemExit, "did not open after"):
+                        r.test_role(dict(rehearsal=True, login="migrate_22"), "list", until=deadline)
+                self.assertEqual(now[0], min(60, deadline))
+                child.assert_not_called()
+            now[0] = 0
+            proxy.return_value.__enter__.return_value.poll.return_value = 1
+            with self.assertRaisesRegex(SystemExit, "failed after 0.0 seconds"):
+                r.test_role(dict(rehearsal=True, login="migrate_22"), "list", until=30)
+            child.assert_not_called()
 
     def test_rehearsal_evidence_is_private_and_bounded(self):
         """Both host results and digest reach the summary without grants, raw responses or a new artifact."""

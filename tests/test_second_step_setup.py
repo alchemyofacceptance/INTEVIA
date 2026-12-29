@@ -47,6 +47,7 @@ class SecondStepSetupTests(TransactionTestCase):
         go = self.client.post(self.setup, {"password": PASSWORD})
         self.assertEqual((go.status_code, go["Location"]), (302, self.scan))
         page = self.client.get(self.scan)
+        self.assertContains(page, "The key holds no zero, one or eight. If you see one, it is the letter O, I or B.")
         self.assertContains(page, "Scan this with your authenticator app")
         self.assertContains(page, "<svg")
         secret = service.pending_secret(self.person, UUID(self.client.session[setup.SETUP])).secret

@@ -226,7 +226,7 @@ def release(p):
         reading_card(p, i, item["document"], item["level"], session)
     if p.scope:
         if p.writes:
-            p.button("Teaching and classes", p.url("teaching", release=data["release"]))
+            p.button("Teaching and classes", p.url("teaching", release=data["release"]), "primary")
         p.button("Releases", p.url("releases"))
     else:
         if p.q.get("origin") != "courses":

@@ -1,0 +1,6 @@
+{% comment %}Who has claimed this, and the one press that claims it or gives it back. Shown where a Circle has two or more Coordinators.
+``quiet`` leaves the words to a caller that has shown them already.{% endcomment %}
+{% if claim.words and not quiet %}<p><strong>{{ claim.words }}</strong></p>{% endif %}
+{% if claim.action %}<form method="post" action="{{ claim.url }}">{% csrf_token %}<input type="hidden" name="kind" value="{{ claim.kind }}"><input type="hidden" name="subject" value="{{ claim.subject }}">
+  <button class="button secondary" type="submit" name="do" value="{{ claim.action }}">{{ claim.label }}</button>
+</form>{% endif %}

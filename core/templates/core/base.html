@@ -8,7 +8,7 @@
 {% if not ui.restricted_page %}<nav class="main-nav" aria-label="Primary navigation">{% for tab in ui.tabs %}<a class="nav-item" href="{{ tab.url }}"{% if tab.id == "organisation" %} aria-label="{{ tab.label }}"{% endif %}{% if tab.id == ui.active %} aria-current="page"{% endif %}>{% include 'core/components/icon.html' with name=tab.icon only %}{% if tab.id == "organisation" %}<span class="org-full">{{ tab.label }}</span><span class="org-short" aria-hidden="true">Org.</span>{% else %}<span>{{ tab.label }}</span>{% endif %}</a>{% endfor %}</nav>{% endif %}
 <div class="page-frame">
 <div class="page-column">
-{% block organisation_navigation %}{% if organisation_chips %}{% include "core/components/organisation_chips.html" %}{% endif %}{% endblock %}
+{% block organisation_navigation %}{% if ui.chips %}{% include "core/components/organisation_chips.html" with chips=ui.chips only %}{% endif %}{% if ui.chips_unread %}<p class="meta" role="status">{{ ui.chips_unread }}</p>{% endif %}{% endblock %}
 <main id="main-content" tabindex="-1">{% if messages %}{% for message in messages %}{% include 'core/components/notice.html' with kind=message.level_tag|default:'info' message=message lines=message.message|paragraphs came_from=message.extra_tags only %}{% endfor %}{% endif %}{% if accounts.remind %}
   {% url "account-check" as check_address %}
   {% include "core/components/notice.html" with kind="info" message="Confirm your email address to start an organisation or recover a password." next_url=check_address next_label="Check your email" only %}

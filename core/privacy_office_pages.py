@@ -22,8 +22,19 @@ def visible(me, seen):
         seen["founder_identity"], seen["holder_identity"], seen["nominee_identity"]))
 
 
-def available(me):
-    return visible(me, office.snapshot())
+def standing(me):
+    # What the Support page says about this office to somebody whom it concerns, or nothing.
+    seen = office.snapshot()
+    if not visible(me, seen):
+        return {}
+    if me.pk == seen["nominee_identity"]:
+        line, label, variant = "You have been asked to take this office.", "Read and answer", "primary"
+    elif me.pk == seen["holder_identity"]:
+        line, label, variant = "You hold this office.", "Open the office", "secondary"
+    else:
+        line, label, variant = "You are the Founder & Steward. Somebody else holds this office.", "Open the office", "secondary"
+    return {"privacy_office_url": reverse("privacy_office"), "privacy_office_line": line,
+            "privacy_office_label": label, "privacy_office_variant": variant}
 
 
 def envelope(me, seen, operation):

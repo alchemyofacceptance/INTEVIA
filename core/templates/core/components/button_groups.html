@@ -1,0 +1,9 @@
+{% comment %}Buttons in groups (core/button_groups.py makes ``groups``). Each group is a heading and a row, and a screen
+reader hears the same groups in the same order. ``back_url`` and ``back`` stand alone under them all.{% endcomment %}
+<div class="button-groups">
+{% for group in groups %}<section class="button-group{% if group.danger %} deletes{% endif %}"{% if group.heading %} aria-labelledby="button-group-{{ forloop.counter }}"{% endif %}>
+  {% if group.heading %}<h2 id="button-group-{{ forloop.counter }}" class="record-heading">{{ group.heading }}</h2>{% endif %}
+  <div class="button-row">{% for label, url, style in group.buttons %}<a class="button {{ style }}" href="{{ url }}">{{ label }}</a>{% endfor %}</div>
+</section>{% endfor %}
+{% if back_url %}<div class="button-row"><a class="button secondary" href="{{ back_url }}">{{ back }}</a></div>{% endif %}
+</div>

@@ -1,0 +1,16 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Cancel Board meeting | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' library_org as home %}
+{% record_breadcrumb "Cancel Board meeting" organisation.short_label home "Board meetings" back %}
+<h1 class="record-heading page-title">Cancel Board meeting</h1>
+{% if title %}<h2>{{ title }}</h2><p>{{ when }}</p>{% endif %}
+<p>Are you sure you want to cancel this meeting?</p>
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+<form method="post" class="card">
+  {% csrf_token %}<input type="hidden" name="confirm" value="yes">
+  <div class="button-row">{% include "core/components/button.html" with type="submit" variant="danger" label="Cancel meeting" only %}
+  {% include "core/components/button.html" with href=back variant="secondary" label="Keep meeting" only %}</div>
+</form>
+{% endblock %}

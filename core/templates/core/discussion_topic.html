@@ -32,7 +32,7 @@
 {% if bundle_url %}<p class="link-row"><a class="button secondary" href="{{ bundle_url }}">Add a Policy change to this vote</a></p>{% endif %}
 {% if instrument %}<article class="card office-provision"><h2>Proposed Policy revision</h2>
 {% if instrument.reason %}<p>This Suggestion has ended.</p>{% endif %}
-{% if instrument.own %}{% include "core/components/law_text.html" with parts=instrument.parts only %}{% endif %}
+{% if instrument.own %}{% include "core/components/law_text.html" with parts=instrument.parts formatted=True heading_level=3 only %}{% endif %}
 <p class="link-row"><a href="{{ alternative_url }}">Suggest different words</a></p>
 {% if withdraw_review %}<form method="post" action="{% url 'withdraw_policy_suggestion' board_org board_circle topic.thread_uuid %}">{% csrf_token %}
 <input type="hidden" name="review" value="{{ withdraw_review }}"><button class="button secondary" type="submit">Withdraw my Suggestion</button></form>{% endif %}</article>{% endif %}

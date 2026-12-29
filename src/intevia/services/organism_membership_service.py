@@ -1731,6 +1731,7 @@ class OrganismMembershipService(_OrganismCommandService):
             for circle in Circle.objects.using(self._alias).filter(pk__in=circle_ids).order_by("pk"):
                 settle_vacancy(self._alias, circle, actor, membership_exit=(membership.pk, effective_at))
         departure.end_offices()
+        departure.close_requests()
 
         transition_id = _insert_membership_transition_row(
             database_alias=self._alias,

@@ -8,7 +8,7 @@ from django.db import connections, transaction
 from src.intevia.services import discussion as disc
 from src.intevia.services.decision_words import BOARD_MINIMUM, board_result_lines, empty_election, empty_vote, vote_reason
 from src.intevia.services.law_records import _records
-from src.intevia.services.person_names import UNNAMED_MEMBER, seat_vote_words_sql, vote_name_sql
+from src.intevia.services.person_names import UNNAMED_MEMBER, seat_vote_words_sql, vote_member_label_sql
 
 RESULT_LABELS = {
     "QUALIFIED": "Carried.",
@@ -48,6 +48,16 @@ def no_ballot_label(kind, *, board=False):
 
 
 def result_label(kind, count):
+    if kind == "NO_DECISION_MEETING_PRESENCE":
+        if count["eligible"] == 0:
+            return "Not counted. Nobody could vote at the close."
+        return f"Not counted. This vote needed {count['required']} trustees present and {count['meeting_present']} remained."
+    if kind == "NO_DECISION_MEETING_ANSWERS":
+        if count["participated"] == 0:
+            return f"Not counted. Nobody eligible at the close answered. This vote needed {count['required']}."
+        return f"Not counted. This vote needed {count['required']} answers and received {count['participated']}."
+    if kind == "NO_DECISION_MEETING_CASTING":
+        return "The votes were equal. INTEVIA cannot apply the casting rule here, so this motion is not decided."
     if kind == "NO_DECISION_FEWER_THAN_THREE" and "board_total" in count:
         return "The Board had fewer than 3 trustees in office. No decision was reached."
     why = empty_vote(count)
@@ -110,6 +120,8 @@ def _scope(actor, organism_uuid, circle_uuid, thread_uuid, *, discussion_read=Fa
 # Explicit projection: the private opening roster, individual input acts and
 # commitment salts are never returned. Totals-only result facts contain no names.
 _RESULT = """SELECT a.act_uuid AS post_uuid,a.effective_at,a.recorded_at,a.thread_uuid,(a.facts->>'post_number')::integer AS post_number,
+ a.facts#>>'{casting_record,reason}' AS casting_reason,
+ a.facts#>>'{casting_record,direction}' AS casting_direction,
  a.facts->>'event_kind' AS event_kind, a.facts->'invalid_provisions' AS invalid_provisions, a.facts->'ballot' AS ballot,a.facts->'attempt' AS attempt,a.facts->'count' AS count,
  CASE WHEN a.operation='NO_BALLOT' OR a.facts->>'reason'='CQ_THREE'
       THEN public.cq_board_vote(a.board_uuid,a.thread_uuid) ELSE false END AS board_decision,
@@ -134,6 +146,8 @@ _RESULT = """SELECT a.act_uuid AS post_uuid,a.effective_at,a.recorded_at,a.threa
 
 
 def _present(row):
+    casting_reason = row.pop("casting_reason", None)
+    casting_direction = row.pop("casting_direction", None)
     board = row.pop("board_decision", False)
     if row.get("chair_ending") is None:
         row.pop("chair_ending", None)
@@ -194,6 +208,13 @@ def _present(row):
         if count["required"]:
             lines.append(f"{count['participated']} took part out of a minimum of {count['required']}.")
         row["markdown"] = "\n\n".join([*outcome.replace(". ", ".\n").splitlines(), *lines])
+    if casting_reason:
+        row["casting_decision"] = "No casting vote was used."
+        row["markdown"] += " " + row["casting_decision"]
+    elif casting_direction:
+        direction = "For" if casting_direction == "QUALIFIED" else "Against"
+        row["casting_decision"] = f"The original vote was tied. A separate casting decision was recorded {direction}."
+        row["markdown"] += " " + row["casting_decision"]
     if count["kind"] == "NO_DECISION_BOARD_BELOW_SMALLEST" and count.get("board_smallest"):
         seated = count["board_seated"]
         row["markdown"] += (f" The Board had {seated} trustee{'' if seated == 1 else 's'}. Its constitution asks "
@@ -205,7 +226,7 @@ def _present(row):
         if count.get("winner"):
             # The result holds the person's reference; the name is read when it is shown.
             # On a Board's own Discussion a past trustee keeps their name, as in the list of nominations beside it.
-            found = disc._rows("SELECT " + vote_name_sql("p.id", "a.organism_id", "a.board_uuid") + " AS name "
+            found = disc._rows("SELECT " + vote_member_label_sql("p.id", "a.organism_id", "a.board_uuid") + " AS name "
                                "FROM public.core_identity p JOIN public.core_cqact a ON a.act_uuid=%s "
                                "WHERE p.identity_id=%s", [row["post_uuid"], count["winner"]])
             row["markdown"] += f" Elected member: {found[0]['name'] if found else UNNAMED_MEMBER}."
@@ -330,7 +351,7 @@ _RESULT_DETAIL = """SELECT a.recorded_at,v.version_number AS wording_version_num
 # Whether the vote allowed Abstain is the ballot's own rule.
 _TALLY = """SELECT coalesce((ballot.facts->'rules'->>'abstention')::boolean,false) AS abstain_allowed,
  CASE WHEN %s THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('answer',g.entry->>'answer','name',
-        """ + vote_name_sql("i.id", "a.organism_id", "a.board_uuid") + """) ORDER BY i.id),'[]'::jsonb)
+        """ + vote_member_label_sql("i.id", "a.organism_id", "a.board_uuid") + """) ORDER BY i.id),'[]'::jsonb)
    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.facts->'participation_record')='array' THEN a.facts->'participation_record' ELSE '[]'::jsonb END) p(entry)
    JOIN public.core_identity i ON i.identity_id=(p.entry->>'identity')::uuid
    LEFT JOIN jsonb_array_elements(CASE WHEN jsonb_typeof(a.facts->'group_gaze')='array' THEN a.facts->'group_gaze' ELSE '[]'::jsonb END) g(entry) ON g.entry->>'identity'=p.entry->>'identity') END AS people
@@ -537,6 +558,12 @@ def result_post(
     record = _result(board["board_uuid"], thread_uuid, result_uuid)
     if detail:
         _result_detail(board, circle_uuid, thread_uuid, record)
+        if board["circle_kind"] == "GOVERNANCE":
+            from core import meeting_history
+            history = meeting_history.read(credential=credential, organism_uuid=organism_uuid,
+                                           circle_uuid=circle_uuid, thread_uuid=thread_uuid, result_uuid=result_uuid)
+            if history:
+                record["meeting_record"] = history
         record["contributions"] = _contributions_at_result(board, thread_uuid, result_uuid)
         record["own_answer"] = _own_answer(board, thread_uuid, actor, record)
     elif tally:
@@ -730,7 +757,7 @@ def vote_status(
     if status["reporting_rule"]["value"] == "NAMED":
         status["participation"] = disc._rows(
             # The name as it is shown now, by the same reader closed votes use: never the stored copy.
-            """SELECT e.identity_uuid AS identity,""" + vote_name_sql("e.person", "b.organism_id", "b.board_uuid") + """ AS name,
+            """SELECT e.identity_uuid AS identity,""" + vote_member_label_sql("e.person", "b.organism_id", "b.board_uuid") + """ AS name,
             e.choice IS NOT NULL AS answered FROM public.cq_ballot_entries(%s,%s) e
             JOIN public.core_discboard b ON b.board_uuid=%s
             ORDER BY e.person""",

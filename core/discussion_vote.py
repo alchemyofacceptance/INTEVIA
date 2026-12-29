@@ -13,7 +13,7 @@ from django.utils.formats import date_format
 
 from core.cache import personal_response
 from core import discussion_forms as forms
-from core import publication_vote, vote_result_problem
+from core import meeting_history, publication_vote, vote_result_problem
 from src.intevia.services import board_clarity
 from src.intevia.services import timed_events_handoff as handoff, vote_result_recovery
 from core.law_pages import policy_display_parts
@@ -341,6 +341,10 @@ def panel(request, org, circle, thread):
     refusal may still leave the reader the wording and vote line.
     """
     try:
+        history = meeting_history.read(credential=request.user, organism_uuid=org, circle_uuid=circle,
+                                       thread_uuid=thread)
+        if history:
+            return dict(phase=history["phase"], meeting_record=history, body_kind="BOARD")
         vote = cq.board_topic_vote(credential=request.user, organism_uuid=org,
                                    circle_uuid=circle, thread_uuid=thread,
                                    preview_prepared=request.GET.get("prepare") == "1", include_publications=True, include_due=True)

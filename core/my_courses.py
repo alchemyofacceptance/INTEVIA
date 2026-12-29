@@ -10,9 +10,11 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_safe
 
 from core.cache import personal_response
+from core.education_classes import class_times, titles
 from core.education_lessons import LABELS
 from core.paging import page_list
-from src.intevia.services import education_my_courses as reads, education_personal_dates as dates
+from src.intevia.services import education_delivery_mode as mode, education_my_courses as reads
+from src.intevia.services import education_personal_dates as dates
 from src.intevia.services.education_circle_authority import CourseRefused, LearnerScope
 
 _log = logging.getLogger(__name__)
@@ -72,6 +74,11 @@ def course(request, taking):
             if text["text"][key]]
         context["sessions"] = [dict(position=n, title=lesson["text"]["title"], number=lesson["number"])
                                for n, lesson in enumerate(text["sessions"], 1)]
+    if card.state.mode == mode.LED:
+        # The class's own dates, in order. The Session's name only where this learner may read the Course's text.
+        titled = {item: name for item, name in titles(card.row.accepted_release)} if text else {}
+        context["classes"] = [dict(number=n, title=titled.get(item), start=start, end=end, zone=zone)
+                              for n, (item, start, end, zone) in enumerate(class_times(card.row.delivery), 1)]
     context["reading"] = reads.signed_reading(card, request.user, text["sessions"] if text else ())
     context.update(choices=reads.choices(card), state=card.state, steps=reads.own_steps(card, request.intevia_identity),
                    again=card.status != "Live" and card.row.membership.state == "ACTIVE",

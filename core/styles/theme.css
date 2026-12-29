@@ -334,6 +334,11 @@ main label:has(>input) a:not(.button):not(.nav-item):not(.domain-item){display:i
  background-color:var(--color-surface); color:var(--color-primary); overflow-wrap:anywhere; text-decoration:none;
 }
 .org-strip:has(+main>.page-title:first-child){padding-block-end:0}
+.you-tabs~.org-strip{padding-block-end:var(--space-lg)}
+/* After a row of page buttons too: the rule for a section after a button would take this gap away. */
+.you-tabs~.record-section.people-left.people-left.people-left{padding-block-start:var(--space-lg)}
+.you-tabs~.record-section>.circle-list>li.content-insets{padding:var(--space-lg)}
+.you-tabs~.record-section>.circle-list>li.content-insets>span{text-box-trim:trim-both;text-box-edge:cap alphabetic}
 .org-chip[aria-current=true] { background-color:var(--color-primary-soft); font-weight:var(--weight) }
 /* The lists and the chip set a colour only, so the shared glass above shows through (HG capture AG, 24 Nov).
    A list takes the cards' purple stripe (AG2); a chip takes the glass with no stripe (AG3). */

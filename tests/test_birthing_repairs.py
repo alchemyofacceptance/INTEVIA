@@ -66,7 +66,7 @@ class BornAndTheCardTests(TransactionTestCase):
         """One person seated of three: Seat your Board says Not yet, and the three first steps say Done."""
         self.with_a_board()
         self.client.post(self.url, births.BirthTests.press(self))
-        card = self.client.get(reverse("organisation_home", args=[self.lo.organism_id]))
+        card = self.client.get(reverse("organisation_setting_up", args=[self.lo.organism_id]))
         self.assertContains(card, '<span class="meta">Done</span>', count=3)
         self.assertContains(card, "Not yet. 1 of 3 people seated.")
         self.assertContains(card, "Not yet. 0 applications accepted")

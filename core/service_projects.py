@@ -261,14 +261,19 @@ def shown(circle, identity, *, start=True):
             [words for template, words in waiting if template.tells(circle, identity)])
 
 
-def names(people):
+def names(people, *, organisation=None):
     """The name INTEVIA shows for each person, by identity id, read now (src/intevia/services/person_names.py)."""
     from src.intevia.services import discussion
-    from src.intevia.services.person_names import shown_name_sql
+    from src.intevia.services.person_names import membership_label_sql, shown_name_sql
 
     people = sorted({person for person in people if person})
     if not people:
         return {}
+    if organisation is not None:
+        return {row["id"]: row["name"] for row in discussion._rows(
+            f"""SELECT i.id, {membership_label_sql('i.id', 'm.id')} AS name FROM public.core_identity i
+                LEFT JOIN public.core_organismmembership m
+                  ON m.identity_id=i.id AND m.living_organism_id=%s WHERE i.id=ANY(%s)""", [organisation, people])}
     return {row["id"]: row["name"] for row in discussion._rows(
         f"SELECT i.id, {shown_name_sql('i.id')} AS name FROM public.core_identity i WHERE i.id = ANY(%s)", [people])}
 
@@ -309,7 +314,7 @@ def facts(project):
     return {
         "project": project, "uuid": project.project_uuid, "name": project.name,
         "kind": template.label, "instructions": template.instructions(project),
-        "leader": names([person.pk]).get(person.pk, "") if person is not None else "",
+        "leader": names([person.pk], organisation=project.living_organism_id).get(person.pk, "") if person is not None else "",
         "leader_words": template.leader_words(project),
         "leader_left": gone,
         "done": done, "all": every, "left": every - done,
@@ -352,9 +357,9 @@ def has_place(circle, identity):
 def people(circle):
     """Everyone with a place in the Circle now, as (identity id, shown name), by name."""
     from src.intevia.services import discussion
-    from src.intevia.services.person_names import shown_name_sql
+    from src.intevia.services.person_names import membership_label_sql
     rows = discussion._rows(f"""
-        SELECT m.identity_id AS id, {shown_name_sql('m.identity_id')} AS name FROM public.core_organismmembership m
+        SELECT m.identity_id AS id, {membership_label_sql('m.identity_id', 'm.id')} AS name FROM public.core_organismmembership m
          WHERE m.living_organism_id=%s
            AND public.circle_place_at(%s, m.id, public.intevia_clock_statement(), public.intevia_clock_statement())""",
                             [circle.parent_organism_id, circle.pk])
@@ -377,7 +382,7 @@ def _held_by(row):
     if row.status == ActivityStatus.COMPLETE:
         return "This is already complete."
     if row.holder_id:
-        return f"{names([row.holder_id]).get(row.holder_id, 'Someone else')} holds this now."
+        return f"{names([row.holder_id], organisation=row.project.living_organism_id).get(row.holder_id, 'Someone else')} holds this now."
     return "This could not be done. Nothing was changed."
 
 

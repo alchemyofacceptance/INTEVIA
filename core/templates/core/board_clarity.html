@@ -5,6 +5,7 @@
 <p class="link-row"><a href="{{ topic_url }}">‹ Back to the Topic</a></p>
 <h1 class="page-title record-heading">Clarity</h1>
 {% if record.problem %}<div class="notice refusal" role="alert"><p>{{ record.problem }}</p></div>{% endif %}
+{% if meeting_record %}{% include "core/components/meeting_record.html" with meeting_record=meeting_record only %}{% else %}
 <p class="meta">Board discussion{% if record.office == "CHAIR" %} · You are the Chair{% elif record.office %} · You are acting for the Chair{% elif record.named %} · You are a trustee{% endif %}</p>
 <h2 class="record-heading">{% if organisation %}{% firstof organisation.full_name organisation.short_label %} · {% endif %}{{ topic_title }}</h2>
 {% if wording %}<div class="motion-wording">{% post_text wording wording_grammar %}</div>{% endif %}
@@ -46,4 +47,5 @@
 {% if record.kept %}<p>{{ record.kept }}</p>{% endif %}
 {% if record.timeout %}<p>{{ record.timeout }}</p>{% endif %}
 {% if record.go_vote %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=topic_url variant="primary" label="Go to the vote" only %}</p>{% endif %}
+{% endif %}
 {% endblock %}

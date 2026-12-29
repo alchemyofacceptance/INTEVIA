@@ -119,6 +119,16 @@ def _held(alias, run, at):
         ended_at__lte=at, end_kind__in=("WITHDRAWN", "COMPLETED")).filter(~Exists(withdrawn)).count()
 
 
+def held(run, at, alias="default"):
+    # The places taken now, for a page or an edit of the class. The edit holds the class's row lock.
+    return _held(alias, run, at)
+
+
+def is_full(run, at, alias="default"):
+    # What a page may say of a class that is still open. It takes no lock and decides nothing: _take decides.
+    return run.seat_cap is not None and _held(alias, run, at) >= run.seat_cap
+
+
 def _list(alias, run, source, reference):
     if run.delivery_mode == SELF:
         require(source.reference == reference, _CHANGED)

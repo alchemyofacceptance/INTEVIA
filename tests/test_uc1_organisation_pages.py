@@ -12,7 +12,7 @@ from django.urls import resolve, reverse
 from core import models, organisation_pages as pages
 from tests.test_f0_ui import Markup
 from tests.test_uc1_office_page import assert_private, signed_in
-from tests.test_uc1_render import declarations
+from tests.test_uc1_render import declarations, member_of
 
 
 def markup(response):
@@ -97,7 +97,7 @@ class OrganisationRouteTests(TransactionTestCase):
         member = add_member(owner)
         client = signed_in(member)
         url = member_url(owner.organism_id, board.circle_uuid)
-        home = markup(client.get(member_url(owner.organism_id)))
+        home = markup(client.get(reverse("organisation_circles", args=(owner.organism_id,))))
         destination = home.select("a", href=url)
         self.assertEqual([n["text"] for link in destination for n in home.select("strong", within=link)], ["Board"],
                          "The organisation directory must link the Board by its short label.")
@@ -176,7 +176,7 @@ class OrganisationPresentationTests(SimpleTestCase):
         if target == "circle":
             projection["selected_circle"] = selected
         # The Circle is no Support team's, so the page offers no team's list.
-        with patch.object(pages, "_memberships", return_value=[org]), \
+        with member_of(self.owner), patch.object(pages, "_memberships", return_value=[org]), \
              patch.object(pages.transaction, "atomic", return_value=nullcontext()), \
              patch.object(pages.navigation, "member_navigation", return_value=projection), \
              patch.object(models.Circle.objects, "filter", return_value=SimpleNamespace(first=lambda: None)), \

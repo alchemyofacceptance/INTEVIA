@@ -1,5 +1,6 @@
 """Hidden admission and exact-version boundaries for December unit 2a."""
 
+from datetime import datetime, timezone
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -135,6 +136,7 @@ class ReaderBoundaries(SimpleTestCase):
              patch("core.board_confirmation.status", return_value=None), \
              patch("core.board_confirmation.wrong_here", return_value=None), \
              patch("core.board_confirmation.corrected", return_value=None), \
+             patch("core.templatetags.law_path.database_now", return_value=datetime(2026, 12, 29, tzinfo=timezone.utc)), \
              patch.object(law_pages.first_laws, "line_for_binding", return_value=None):
             # A Policy that is no constitution: no review, no Board confirmation, no lineage, and a reader who
             # records no Policy. Each is what the page reads for such a law.

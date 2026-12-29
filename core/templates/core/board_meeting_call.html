@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Call a Board meeting | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' library_org as home %}
+{% record_breadcrumb "Call a Board meeting" organisation.short_label home "Board meetings" back %}
+<h1 class="record-heading page-title">Call a Board meeting</h1>
+<p>Choose when and where the trustees will meet.</p>
+<p>Joining details are private to the Board.</p>
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+<form method="post" class="card field-stack">
+  {% csrf_token %}{{ form.key }}{{ form.key.errors }}{{ form.non_field_errors }}
+  {% for field in form.visible_fields %}
+  <div class="field">{{ field.label_tag }}{{ field }}{% if field.help_text %}<p class="meta">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>
+  {% endfor %}
+  <div class="button-row">{% include "core/components/button.html" with type="submit" label="Call a Board meeting" only %}
+  {% include "core/components/button.html" with href=back label="Cancel" variant="secondary" only %}</div>
+</form>
+{% endblock %}

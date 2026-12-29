@@ -5,7 +5,7 @@ from django import template
 from django.db import DatabaseError, transaction
 from django.urls import reverse
 from django.utils.html import escape, format_html
-from core import glossary
+from core import glossary, organisation_chips
 from src.intevia.services import discussion, discussion_posts
 from src.intevia.services.clock import database_now
 from src.intevia.services.organism_membership_service import OrganismMembershipReader
@@ -29,6 +29,13 @@ SUPPORT_ROUTES = ("support_requests", "support_ask", "support_request", "support
 @register.simple_tag(takes_context=True)
 def care_reply_needs_intro(context):
     return "CARE" not in context.render_context.dicts[1].get(_GLOSSARY_SEEN, ())
+
+
+@register.simple_tag
+def waiting_card():
+    # The class of a card that waits for somebody's answer. One word, in this one place: teal, the notice's own
+    # colour (rulings YU1 and YY2, 25 December 2026: teal is INTEVIA speaking, green is a success).
+    return "notice"
 
 
 @register.simple_tag
@@ -131,15 +138,19 @@ def _frame_memberships(identity):
         return []
 
 
-def _discussion_url(request, memberships, *, library_org=None):
+def _boards(request, memberships):
+    """The Board discussions that this person can read, in every organisation at once."""
     if not memberships:
-        return None
+        return []
+    try:
+        return discussion_posts.visible_boards(credential=request.user, governance_only=True)
+    except (discussion.DiscussionUnavailable, DatabaseError):
+        return []
+
+
+def _discussion_url(request, memberships, rows, *, library_org=None):
     coords = request.resolver_match.kwargs if request.resolver_match else {}
     org, circle = library_org or coords.get("org"), coords.get("circle")
-    try:
-        rows = discussion_posts.visible_boards(credential=request.user, governance_only=True)
-    except (discussion.DiscussionUnavailable, DatabaseError):
-        return None
     member_orgs = {str(member_org) for member_org in memberships}
     destinations = [row for row in rows if str(row["organism_uuid"]) in member_orgs
                     and (org is None or str(row["organism_uuid"]) == str(org))
@@ -196,6 +207,19 @@ def sentences(value):
 def paragraphs(value):
     """A message sent as several lines is one card with a paragraph for each line, not a card for each (ruling EM1)."""
     return [line.strip() for line in str(value or "").split("\n") if line.strip()]
+_CHIP = object()
+
+
+@register.simple_tag(takes_context=True)
+def below_the_chip(context, ancestors):
+    """The path to a page, from below the organisation that the chip above it already names and leads to."""
+    frames = context.render_context.dicts
+    home, name = frames[1].get(_CHIP, (None, None)) if len(frames) > 1 else (None, None)
+    ancestors = list(ancestors or ())
+    for place, (label, url) in enumerate(ancestors):
+        if home and (url == home or not url and label == name):
+            return ancestors[place + 1:]
+    return ancestors
 
 
 # The pages that refuse a read of an organisation or an office. They must look the same to every reader.
@@ -218,7 +242,7 @@ def ui_frame(context):
     active = {
         "shell": "home", "f0-explore": "explore", "f0-history": "history",
         "f0-you": "you", "glossary": "you", "login": "you", "restricted": "you",
-        "f0-organisation": "organisation", "office_page": "organisation",
+        "f0-organisation": "organisation", "office_page": "organisation", "board_meeting_rules": "organisation",
         "organisation_directory": "organisation", "my_applications": "organisation",
         "organisation_apply": "organisation",
         "application_link": "organisation",
@@ -232,6 +256,7 @@ def ui_frame(context):
         "my_application": "organisation",
         "office_adoption_act": "organisation", "ilc_office_entry": "organisation", "organisation_home": "organisation", "organisation_leave": "organisation",
         "organisation_recovery": "organisation",
+        "organisation_people": "organisation", "organisation_circles": "organisation", "organisation_setting_up": "organisation", "organisation_member": "organisation", "my_membership": "you",
         "organisation_settings": "organisation", "organisation_assistance_change": "organisation",
         "library_document_edit": "organisation", "library_document_review": "organisation", "library_document_add": "organisation", "organisation_library": "organisation", "organisation_laws": "organisation", "organisation_law_version": "organisation",
         "policy_revise": "organisation", "policy_draft_receipt": "organisation",
@@ -259,7 +284,7 @@ def ui_frame(context):
         {"id":"history", "label":"History", "icon":"history", "url":reverse("f0-history")},
         {"id":"you", "label":"You" if signed_in else "Sign in", "icon":"you", "url":you_url if signed_in else reverse("login")},
     ]
-    scope = "you" if current in {"f0-you", "glossary", *SUPPORT_ROUTES} or personal_library else "organisation"
+    scope = "you" if current in {"f0-you", "glossary", "my_membership", *SUPPORT_ROUTES} or personal_library else "organisation"
     in_discussion = current.startswith("discussion_") or current in {
         "board_discussion", "bundle_split", "bundle_edit", "bundle_policy", "independent_action",
         "restart_payment", "alternative_policy_suggestion", "withdraw_policy_suggestion",
@@ -282,6 +307,7 @@ def ui_frame(context):
         "withdraw_application",
         "my_application",
         "f0-explore", "organisation_directory", "my_applications", "organisation_apply",
+        "organisation_people", "organisation_circles", "organisation_setting_up", "organisation_member", "my_membership",
         "f0-organisation", "f0-you", "glossary", *SUPPORT_ROUTES, "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
         "library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
         "service_org", "service_circle", "service_project", "service_activity", "service_new", "service_new_where", "service_project_correct", "service_project_remove", "support_team", "support_team_request",
@@ -289,14 +315,27 @@ def ui_frame(context):
     if current == "f0-domain":
         scope = request.resolver_match.kwargs.get("scope", "organisation")
         active = "you" if scope == "you" else "organisation"
-    discussion_url = None
+    event_page = in_events and not event_history
+    mine = [] if refused_page else memberships
+    chosen = organisation_chips.present(context, request, current, mine, events=event_page)
+    library_org = chosen if event_page else context.get("library_org")
+    boards, discussion_url = [], None
     if show_domains and scope == "organisation" and not restricted:
-        discussion_url = _discussion_url(request, memberships, library_org=context.get("library_org") if document_route else None)
+        boards = _boards(request, memberships)
+        discussion_url = _discussion_url(request, memberships, boards, library_org=library_org if document_route or event_page else None)
+    chips, unread = organisation_chips.read(
+        identity, mine if chosen or event_page else [], chosen=chosen, boards=boards,
+        into=organisation_chips.domain(current, events=event_page, discussion=in_discussion))
+    marked = next((chip for chip in chips if chip["current"]), None)
+    if marked:
+        context.render_context.dicts[1][_CHIP] = (marked["url"], marked["short_label"])
+    # An event does not record its organisation, so for somebody in several the address says which one they came from.
+    events_org = chosen if len(memberships) > 1 else None
     in_library = document_route or current in {"library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_laws", "organisation_law_version"}
     domains=[]
     for slug,label in DOMAINS.items():
         if slug == "education" and signed_in and not restricted:
-            org = context.get("library_org") if scope == "organisation" else None
+            org = library_org if scope == "organisation" else None
             domains.append(dict(slug=slug, label=label, enabled=True,
                                 current=current.startswith("education_") if current else False,
                                 url=reverse("education_org", args=[org]) if org else reverse("education_home")))
@@ -305,7 +344,7 @@ def ui_frame(context):
             # Service opens the Service Projects of the organisation the page is in, or of a member's one organisation.
             # A refused page shows the placeholder to everybody, as the Library does: the link would otherwise say
             # which organisation the reader belongs to (U2B-09).
-            org = context.get("library_org") or (memberships[0] if len(memberships) == 1 else None)
+            org = library_org or (memberships[0] if len(memberships) == 1 else None)
             if org is not None and org in memberships:
                 domains.append({"slug": slug, "label": label, "enabled": True,
                                 "current": bool(current) and current.startswith("service_"),
@@ -328,9 +367,11 @@ def ui_frame(context):
             continue
         enabled=slug=="events" and scope=="organisation"
         domains.append({"slug":slug,"label":label,"enabled":enabled,"current":(enabled and in_events) or (current == "glossary" and slug == "library"),
-                        "url":reverse("event-list") if enabled else reverse("f0-domain",args=[scope,slug])})
+                        "url":organisation_chips.events_address(events_org) if enabled else reverse("f0-domain",args=[scope,slug])})
     return {"colour_mode":colour_mode,"tabs":tabs,"active":active,"initials":initials(name),"you_url":you_url,
-            "restricted_page":restricted_page,"show_domains":show_domains and not restricted_page,"domains":domains}
+            "restricted_page":restricted_page,"show_domains":show_domains and not restricted_page,"domains":domains,
+            "chips":chips,"chips_unread":organisation_chips.UNREAD if unread else "","organisation_word":"Organisations" if len(memberships) > 1 else "Organisation",
+            "events_query":f"?org={events_org}" if event_page and events_org else ""}
 
 @register.simple_tag
 def field_control(field):
@@ -400,7 +441,7 @@ def office_provisions(record, request=None):
             for index, row in zip(slots, ordered):
                 rows[index] = row
     office = record["office"]
-    return {"office": office, "groups": groups.values(),
+    return {"office": office, "groups": groups.values(), "as_of": record.get("evaluated_at"),
             "office_return": office_origin(request, office.get("requested_definition"), "office-provisions")}
 
 

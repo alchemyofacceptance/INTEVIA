@@ -1,0 +1,103 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ title }} | INTEVIA{% endblock %}
+{% block content %}
+{% if organisation %}
+  {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
+  {% record_breadcrumb "Circle Coordinator" organisation.short_label organisation_url name circle_url %}
+{% endif %}
+<h1 class="record-heading page-title">{{ title }}</h1>
+{% if error %}{% include 'core/components/notice.html' with kind='refusal' message=error only %}{% endif %}
+{% if vacant %}
+<div class="card">{% include "core/components/circle_vacancy_words.html" with office=circle_office organisation=organisation only %}</div>
+{% endif %}
+{% for row in told %}
+<aside class="notice info" role="status">
+  {% if row.reason == 'ASKER_GONE' %}<p>The request that you become a Circle Coordinator of {{ name }} has ended. {{ row.asker }} asked you, and no longer holds the office they asked from.</p>
+  <p>You need do nothing. Your place in the Circle stays as it is, and you can be asked again.</p>{% elif not row.accepted %}<p>The request that you become a Circle Coordinator of {{ name }} has ended.</p>
+  <p>You need do nothing. Your place in the Circle stays as it is, and you can be asked again.</p>{% else %}
+  <p>Thank you for offering to be a Circle Coordinator of {{ name }}. Your offer was not taken up this time.{% if not vacant %} {{ name }} has a Circle Coordinator.{% endif %}</p>
+  <p>Your place in the Circle stays as it is, and you can be asked again.</p>{% endif %}
+</aside>
+{% endfor %}
+{% for row in lapsed %}
+<aside class="notice info" role="status">
+  <p>{% if row.own %}You asked {{ row.name }} to be a Circle Coordinator, and you no longer hold the office you asked from.{% else %}{{ row.asker }} asked {{ row.name }} to be a Circle Coordinator, and no longer holds the office they asked from.{% endif %} That request has ended{% if row.accepted %}, although {{ row.name }} had accepted{% endif %}. You can ask {{ row.name }} again below.</p>
+</aside>
+{% endfor %}
+{% for row in mine %}
+<section class="card" aria-label="Your answer">
+  <h2>You accepted</h2>
+  <p>{{ row.who_first }} {% if row.stuck %}asked you, and cannot complete the appointment at the moment.{% if row.rests %} It waits until they can.{% endif %} You{% else %}can now complete the appointment. Until then you{% endif %} can take your acceptance back. Your place in the Circle stays as it is.</p>
+  <form method="post" class="button-row">
+    {% csrf_token %}<input type="hidden" name="command" value="{{ row.take_back }}">
+    {% include 'core/components/button.html' with type='submit' label='Take it back' variant='secondary' only %}
+  </form>
+</section>
+{% endfor %}
+{% for row in asked %}
+<section class="card" aria-label="Your answer">
+  <h2>{{ row.asker }} asked you to be a Circle Coordinator of {{ name }}</h2>
+  <p>{% if row.rests %}{{ row.who_first }} cannot complete the appointment at the moment. If you accept, it waits until they can, and the office is then yours.{% else %}If you accept, {{ row.who }} completes the appointment, and the office is then yours.{% endif %} It has no end date.</p>
+  <p>If you decline, your place in the Circle stays as it is.</p>
+  <p>Your answer is recorded under your name.</p>
+  <form method="post" class="button-row">
+    {% csrf_token %}
+    <button class="button command primary" type="submit" name="command" value="{{ row.consent }}">Accept</button>
+    <button class="button secondary" type="submit" name="command" value="{{ row.decline }}">Decline</button>
+  </form>
+</section>
+{% endfor %}
+{% for row in accepted %}
+<section class="card" aria-label="Complete an appointment">
+  <h2>{{ row.name }} accepted</h2>
+  {% if row.completes %}<p>{{ row.name }} becomes {% if vacant %}the{% else %}a{% endif %} Circle Coordinator of {{ name }} at once.{% if dormant %} The Circle comes back into use.{% endif %}</p>{% else %}<p>{{ row.stop }}</p>{% endif %}
+  <p>If the appointment is no longer wanted, put the acceptance away. {{ row.name }} reads on their Home page that it was not taken up this time.</p>
+  <p>This is recorded under your name.</p>
+  <form method="post" class="button-row">
+    {% csrf_token %}
+    {% if row.completes %}<button class="button command primary" type="submit" name="command" value="{{ row.complete }}">Complete the appointment</button>{% endif %}
+    <button class="button secondary" type="submit" name="command" value="{{ row.put_away }}">Put it away</button>
+  </form>
+</section>
+{% endfor %}
+{% for row in resting %}
+<section class="card" aria-label="A request that waits">
+  <h2>{{ row.name }} has not answered yet</h2>
+  <p>In this Circle only {{ row.asker }}, who asked, can complete the appointment, and cannot at the moment. The request waits.</p>
+  <p>If you do not want to wait, put the request away. {{ row.name }} reads on their Home page that it has ended, and you can ask again.</p>
+  <p>This is recorded under your name.</p>
+  <form method="post" class="button-row">
+    {% csrf_token %}<input type="hidden" name="command" value="{{ row.put_away }}">
+    {% include 'core/components/button.html' with type='submit' label='Put it away' variant='secondary' only %}
+  </form>
+</section>
+{% endfor %}
+{% if take %}
+<section class="card" aria-labelledby="take-heading">
+  <h2 id="take-heading">{% if office %}Take the office yourself{% else %}If you volunteer{% endif %}</h2>
+  <p>{% if not place %}You join {{ name }} and become its Circle Coordinator at once.{% else %}You become Circle Coordinator of {{ name }} at once.{% endif %}{% if dormant %} The Circle comes back into use.{% endif %}</p>
+  <p>This is recorded under your name.</p>
+  <form method="post" class="button-row">
+    {% csrf_token %}<input type="hidden" name="command" value="{{ take }}">
+    {% if office %}{% include 'core/components/button.html' with type='submit' label='Take the office' only %}
+    {% else %}{% include 'core/components/button.html' with type='submit' label='Volunteer as Circle Coordinator' only %}{% endif %}
+  </form>
+</section>
+{% endif %}
+{% if ask %}
+<section class="card" aria-labelledby="ask-heading">
+  <h2 id="ask-heading">{% if vacant %}Ask a member of the Circle{% else %}Add another Circle Coordinator{% endif %}</h2>
+  <p>The person you ask can accept or decline{% if task %}, within seven days{% endif %}. When they accept, you complete the appointment.</p>
+  <form method="post" class="field-stack" novalidate>
+    {% csrf_token %}<input type="hidden" name="command" value="{{ ask }}">
+    {% include 'core/components/field.html' with field=form.member only %}
+    <div class="button-row">{% include 'core/components/button.html' with type='submit' label='Ask this member' variant='secondary' only %}</div>
+  </form>
+</section>
+{% elif office and not candidates and not board %}
+<p>{% if waiting or accepted %}Every other member of this Circle has been asked, or holds the office already.{% else %}There is nobody else in this Circle to ask.{% endif %}</p>
+{% endif %}
+{% for row in waiting %}{% if not row.put_away %}<p class="meta">{{ row.name }} has not answered yet. Asked by {{ row.asker }}.</p>{% endif %}{% endfor %}
+<p class="link-row">{% include 'core/components/button.html' with href=circle_url variant='secondary' label='Back to Circle' only %}</p>
+{% endblock %}

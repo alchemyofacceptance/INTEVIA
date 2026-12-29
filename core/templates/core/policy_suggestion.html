@@ -7,7 +7,7 @@
 {% if origin %}<article class="card"><h2>Board decision</h2><p>{{ origin }}</p></article>{% endif %}
 {% if selected %}
 <article class="card office-provision"><h2>{{ selected.title }}</h2><p>In force now · Version {{ number }}</p>
-{% include "core/components/law_text.html" with parts=parts only %}
+{% include "core/components/law_text.html" with parts=parts formatted=True heading_level=3 only %}
 <p class="link-row"><a href="{{ law_url }}">Read this Policy and its earlier versions</a></p></article>
 {% if bundle %}{% if guidance %}<aside class="notice care office-observation"><h2 class="voice-heading">{% glossary_term "CARE" %} · Guidance</h2>
 <p>{{ guidance }}</p>

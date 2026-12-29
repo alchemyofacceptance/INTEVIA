@@ -103,7 +103,7 @@ def start(commit, last_green, lanes):
     require(re.fullmatch("[1-9][0-9]?", lanes or "") and int(lanes) <= LANES_LIMIT,
             "Lanes must be a whole number from 1 to %d." % LANES_LIMIT)
     scope = ci_scope.load_scope()
-    require(scope["version"] == 4, "This commit has no map for a full run (ci_scope.json version 4).")
+    require(scope["version"] in (4, 5), "This commit has no map for a full run (ci_scope.json version 4).")
     total = scope["full"]["parts"]
     lines = ["commit=" + commit, "tree=" + _git("rev-parse", commit + "^{tree}"), "total=%d" % total,
              "parts=" + json.dumps(list(range(1, total + 1))), "lanes=%d" % int(lanes),
@@ -485,7 +485,7 @@ def main(argv):
                 except (OSError, ValueError):
                     records.append(None)
             scope = ci_scope.load_scope()
-            require(scope["version"] == 4, "This commit has no map for a full run.")
+            require(scope["version"] in (4, 5), "This commit has no map for a full run.")
             record, timings = combine(records, commit, _git("rev-parse", commit + "^{tree}"), run, attempt, scope,
                                       json.loads(between), last_green, jobs, github_commit)
             _write(os.path.join(out, "FULL_RUN_RECORD.json"), json.dumps(record, indent=1, default=int) + "\n")

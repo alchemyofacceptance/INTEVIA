@@ -1,0 +1,6 @@
+{% if meeting_record %}
+<section class="record-section">
+  <h2 class="record-heading">{{ meeting_record.title }} · Meeting record</h2>
+  {% include "core/components/path.html" with rows=meeting_record.path only %}
+</section>
+{% endif %}

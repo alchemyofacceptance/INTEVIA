@@ -1,9 +1,11 @@
+{% load law_render %}
+{% firstof heading_level 2 as law_heading_level %}
 {% for locator, words in parts %}
   {% if locator == "payment-result" %}
     {% include "core/components/payment_citation.html" with words=words office_return=office_return only %}
   {% else %}
     {% if locator %}<p class="meta"{% if linkable_clauses %} id="clause-{{ locator }}"{% endif %}>Clause “{{ locator }}”</p>{% endif %}
-    <div class="office-clause">{% if locator %}{{ words.lstrip }}{% else %}{{ words }}{% endif %}</div>
+    <div class="office-clause">{% if formatted %}{% if locator %}{{ words.lstrip|law_formatted:law_heading_level }}{% else %}{{ words|law_formatted:law_heading_level }}{% endif %}{% else %}{% if locator %}{{ words.lstrip }}{% else %}{{ words }}{% endif %}{% endif %}</div>
     {% if right %}{% include "core/components/right_words.html" with right=right locator=locator first=forloop.first only %}{% endif %}
   {% endif %}
 {% endfor %}

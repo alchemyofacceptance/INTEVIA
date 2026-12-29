@@ -13,7 +13,7 @@ from django.views.decorators.http import require_safe
 
 from core.cache import personal_response
 from src.intevia.services import first_laws, library_laws, library_policy, member_navigation, policy_work
-from src.intevia.services.office_record import adoption_disclosure
+from src.intevia.services.office_record import adoption_disclosure, law_ending_result
 from src.intevia.services.policy_provenance import board_publication
 
 # Match the two line-start locator forms in 0067, public.l_clauses.
@@ -237,6 +237,7 @@ def law_version(request, org, binding, version_number):
             adoption = adoption_disclosure(request.user, org, row, board_name_allowed=True,
                                            end_at=page["end_at"], include_people=True)
             publication = board_publication(request.user, org, row)
+            ending_result = law_ending_result(request.user, org, row, page["end_at"])
             applies_from = page.get("applies_from")
     except (library_laws.LawReadUnavailable, member_navigation.NavigationUnavailable):
         return _unavailable(request)
@@ -264,9 +265,10 @@ def law_version(request, org, binding, version_number):
         "corrected": board_confirmation.corrected(org, binding),
         **entry, "library_org": org, "office_return": office_return(request, org),
         "organisation": owner, "catalogue_domains": True, "mark": mark, "earlier": page["earlier"],
+        "as_of": page.get("evaluated_at"),
         "title": page_title, "version": row["version_number"],
         "is_current": page["status"] == "In force now", "status": page["status"],
-        "current_version": page["current_version"], "adoption": adoption, "publication": publication,
+        "current_version": page["current_version"], "adoption": adoption, "publication": publication, "ending_result": ending_result,
         "parts": parts, "version_words": version_words,
         "version_lines": version_words.split("\n") if version_words else [],
         "applies_from": applies_from, "applied_until": page["end_at"],

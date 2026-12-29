@@ -35,6 +35,69 @@ def _interruption(exc):
     return ApplicationDeliveryInterrupted(f"Application notice delivery interrupted. Retry pending work. {cause}")
 
 
+def _email_delivery(recipient_id, *, using):
+    from django.urls import reverse
+    from email_foundation import mail
+    from email_foundation.contracts import base_url
+
+    try:
+        # A new submission's own notice also marks the application as email-era.
+        # Never email a pre-change application or a recalled notice.
+        with connections[using].cursor() as cursor:
+            cursor.execute("""
+                SELECT inbox.verified_address, r.kind, ev.resulting_state,
+                       lo.organism_id, app.application_uuid, label.name
+                FROM public.core_applicationnoticedispatch receipt
+                JOIN public.core_applicationnoticerecipient r ON r.id = receipt.recipient_id
+                JOIN public.core_applicationlineageevent ev ON ev.id = r.event_id
+                JOIN public.core_applicationlineage chain ON chain.id = ev.application_lineage_id
+                JOIN public.core_application app ON app.id = chain.application_id
+                JOIN public.core_livingorganism lo ON lo.id = app.living_organism_id
+                LEFT JOIN public.core_lofoundingcontentversion label
+                    ON label.living_organism_id = lo.id AND label.version = 1
+                JOIN public.email_foundation_addressrecord inbox ON inbox.identity_id = r.identity_id
+                WHERE receipt.recipient_id = %s AND receipt.disposition = 'DELIVERED'
+                  AND r.delivered_at = receipt.recorded_at
+                  AND r.kind IN ('SUBMITTED', 'OUTCOME', 'NEW_APPLICATION')
+                  AND inbox.verified_at IS NOT NULL AND inbox.verified_address <> ''
+                  AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered severed
+                                  WHERE severed.identity_id = r.identity_id)
+                  AND public.application_notice_visible(r.id, public.intevia_clock_statement())
+                  AND EXISTS (
+                      SELECT FROM public.core_applicationlineageevent submitted
+                      JOIN public.core_applicationnoticerecipient marker ON marker.event_id = submitted.id
+                      WHERE submitted.application_lineage_id = chain.id
+                        AND submitted.action = 'SUBMIT_APPLICATION' AND marker.kind = 'SUBMITTED'
+                        AND marker.identity_id = app.applicant_id
+                  )
+            """, [recipient_id])
+            row = cursor.fetchone()
+        if row is None:
+            return
+        address, kind, state, organisation, application, name = row
+        name = " ".join((name or "the organisation").split()) or "the organisation"
+        if kind == "SUBMITTED":
+            subject = "Your INTEVIA application was sent"
+            sentence = f"Your application to join {name} was sent."
+        elif kind == "NEW_APPLICATION":
+            subject = "A new application to join your organisation"
+            sentence = f"Someone has applied to join {name}."
+        elif state == "ACCEPTED":
+            subject = "Your INTEVIA application was accepted"
+            sentence = f"Your application to join {name} was accepted."
+        elif state == "DECLINED":
+            subject = "Your INTEVIA application was declined"
+            sentence = f"Your application to join {name} was declined."
+        else:
+            return
+        route = (reverse("office_application", args=[organisation, application])
+                 if kind == "NEW_APPLICATION" else reverse("my_application", args=[application]))
+        body = sentence + "\n\nSign in to INTEVIA to open the application:\n" + base_url() + route
+        mail.send(address, subject, body)
+    except Exception as exc:
+        logging.getLogger(__name__).error("An application email was not sent (%s).", type(exc).__name__)
+
+
 def _dispatch(recipient_id, *, using):
     with connections[using].cursor() as cursor:
         cursor.execute("""
@@ -42,7 +105,11 @@ def _dispatch(recipient_id, *, using):
             ON CONFLICT (recipient_id) DO NOTHING RETURNING disposition
         """, [recipient_id])
         row = cursor.fetchone()
-    return row[0] if row else None
+    disposition = row[0] if row else None
+    if disposition == "DELIVERED":
+        # Only the winning durable dispatch can arrange an email, after its own commit.
+        transaction.on_commit(lambda: _email_delivery(recipient_id, using=using), using=using, robust=True)
+    return disposition
 
 
 def deliver_pending(application_uuid, *, using="default"):
@@ -104,6 +171,7 @@ def read_notices(credential, *, using="default"):
             JOIN public.core_application app ON app.id = chain.application_id
             JOIN public.core_livingorganism lo ON lo.id = app.living_organism_id
             WHERE person.credential_id = %s AND receipt.disposition = 'DELIVERED'
+              AND r.kind <> 'SUBMITTED'
               AND r.delivered_at = receipt.recorded_at
               AND public.application_notice_visible(r.id, public.intevia_clock_statement())
               AND NOT EXISTS (

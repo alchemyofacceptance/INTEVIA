@@ -10,15 +10,15 @@
 {% elif part == "links" and paging.pages > 1 %}
   <nav class="list-pages" aria-label="{{ paging.label }} pages">
     {% if paging.newer %}
-      <a class="button secondary" href="{{ paging.newer }}" aria-label="Newer {{ paging.label }}">‹</a>
+      <a class="button secondary" href="{{ paging.newer }}" aria-label="{{ paging.back|default:'Newer' }} {{ paging.label }}">‹</a>
     {% else %}
-      <button type="button" class="button secondary" aria-label="Newer {{ paging.label }}" disabled>‹</button>
+      <button type="button" class="button secondary" aria-label="{{ paging.back|default:'Newer' }} {{ paging.label }}" disabled>‹</button>
     {% endif %}
     <span>Page {{ paging.page }} of {{ paging.pages }}</span>
     {% if paging.older %}
-      <a class="button secondary" href="{{ paging.older }}" aria-label="Older {{ paging.label }}">›</a>
+      <a class="button secondary" href="{{ paging.older }}" aria-label="{{ paging.on|default:'Older' }} {{ paging.label }}">›</a>
     {% else %}
-      <button type="button" class="button secondary" aria-label="Older {{ paging.label }}" disabled>›</button>
+      <button type="button" class="button secondary" aria-label="{{ paging.on|default:'Older' }} {{ paging.label }}" disabled>›</button>
     {% endif %}
   </nav>
 {% endif %}

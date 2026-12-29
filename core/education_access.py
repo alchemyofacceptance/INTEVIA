@@ -6,14 +6,13 @@ from uuid import UUID
 from django.db import transaction
 
 from core import models as m
+from core.organisation_chips import UNREAD  # noqa: F401  Said on the Education entry too.
 from src.intevia.services import education_circle_authority as auth, education_draft_reads as drafts
 from src.intevia.services import education_release_reads as release, member_navigation as nav
 from src.intevia.services.clock import database_now
 from src.intevia.services.education_circle_authority import require
 
 log = logging.getLogger(__name__)
-# Said on the Education entry and on the Courses page when one of the person's organisations could not be read.
-UNREAD = "We could not show all your organisations just now. Try again in a moment."
 
 
 def memberships(user):
@@ -69,6 +68,14 @@ def can_release(page, *, notify=False):
             page.notice(OFFICE)
         return False
     return True
+
+
+def coordinates(page):
+    # Is this person a Coordinator of the Circle whose page this is?
+    from core.coordinator_waiting import _coordinators
+
+    circle = m.Circle.objects.filter(parent_organism=page.lo, circle_uuid=page.circle).first() if page.circle else None
+    return circle is not None and page.actor.pk in _coordinators(circle.pk, database_now())
 
 
 def educator_names(page):

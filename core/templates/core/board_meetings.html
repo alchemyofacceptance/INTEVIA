@@ -1,0 +1,27 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Board meetings | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' library_org as home %}
+{% record_breadcrumb "Board meetings" organisation.short_label home %}
+<h1 class="record-heading page-title">Board meetings</h1>
+{% if may_call %}<div class="button-row">{% include "core/components/button.html" with href=call_url label="Call a Board meeting" only %}</div>{% endif %}
+{% if trustee %}
+<h2 class="record-heading">Next meetings</h2>
+{% for row in upcoming %}
+<article class="card">
+  <h3><a href="{{ row.url }}">{{ row.title }}</a></h3><p>{{ row.when }}</p>
+  {% if row.place %}<p>{{ row.place|linebreaksbr }}</p>{% endif %}
+  {% if row.cancel %}<p class="link-row"><a href="{{ row.cancel }}">Cancel meeting</a></p>{% endif %}
+</article>
+{% empty %}<p>No meetings are planned.</p>{% endfor %}
+{% else %}
+<p>Only trustees can read the Board's meetings.</p>
+{% for link in own %}<p class="link-row"><a href="{{ link }}">Cancel a meeting you called</a></p>{% endfor %}
+{% endif %}
+<p class="link-row"><a href="{{ home }}">Back to your organisation</a></p>
+{% if history %}
+<h2 class="record-heading">The path here</h2>
+{% include "core/components/path.html" with rows=history only %}
+{% endif %}
+{% endblock %}

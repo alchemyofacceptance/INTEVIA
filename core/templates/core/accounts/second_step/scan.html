@@ -13,6 +13,7 @@
   <div class="second-step-square" role="img" aria-label="Square code for your authenticator app">{{ square }}</div>
   <p>Cannot scan? Type this setup key into the app instead.</p>
   <p class="second-step-key"><code>{{ key }}</code></p>
+  <p class="help">The key holds no zero, one or eight. If you see one, it is the letter O, I or B.</p>
   <p>If the app asks for a name, type INTEVIA.</p>
   <p class="link-row"><a href="{{ help_url }}" target="_blank" rel="noopener noreferrer">How to set it up<span class="sr-only"> (opens in a new page)</span>{% pop_out_icon %}</a></p>
   {% include "core/components/field.html" with field=form.code only %}

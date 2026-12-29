@@ -206,7 +206,7 @@ class LeavingWithCourseTests(taking.TakingFixture, TransactionTestCase):
                              kind="GENERIC", purpose="Growing", name="Garden", short_label="Garden",
                              request_uuid=uuid4())
         url = reverse("organisation_leave", args=[org])
-        link = person.get(reverse("organisation_home", args=[org]))
+        link = person.get(reverse("my_membership", args=[org]))
         self.assertContains(link, "Your membership")
         self.assertContains(link, f'href="{url}"')
         places = models.CircleParticipation.objects.filter(membership=row.membership)

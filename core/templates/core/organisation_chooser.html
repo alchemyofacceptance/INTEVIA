@@ -3,6 +3,7 @@
 {% block organisation_navigation %}{% endblock %}
 {% block content %}
 <h1>Choose an organisation</h1>
-{% include "core/components/organisation_chips.html" %}
+{% include "core/components/organisation_chips.html" with chips=organisation_chips only %}
+{% if chips_unread %}<p class="meta" role="status">{{ chips_unread }}</p>{% endif %}
 {% include "core/components/application_entry.html" with application_entry_status=application_entry_status only %}
 {% endblock %}

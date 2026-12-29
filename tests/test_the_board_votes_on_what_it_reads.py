@@ -217,5 +217,8 @@ class TheBoardVotesOnWhatItReadsTests(TransactionTestCase):
                 cursor.execute("UPDATE public.core_identityresolution SET display_name='Sam Reed' WHERE identity_id=%s", [person.pk])
         member = signed_in(law.add_member(clerk.lo))
         self.assertRegex(text(clerk.client.get(clerk.page)), rf"Sam Reed \({APART}\)")
-        shown = text(member.get(clerk.page))
+        page = member.get(clerk.page)
+        # "People in this Circle" is a list of people, and says which is which to every member, as the People page does.
+        page.content = re.sub(r'<section[^>]*"people-heading".*?</section>', "", page.content.decode(), count=1, flags=re.S)
+        shown = text(page)
         self.assertNotRegex(shown, APART)

@@ -8,7 +8,10 @@ import logging
 from django.db import transaction
 from django.urls import reverse
 
-from core import application_office, vote_words
+from core import application_office, application_personal, home_answers, vote_words
+from core.circle_recovery import home_offices
+from core.class_changes import changes
+from core.coordinator_waiting import FAILURE, TEACHING_FAILURE, home_work, not_this_time, offers_ended
 from core.organisation_recovery import home_offers
 from core.paging import page_list
 from core.ui import TOPIC_TYPES, vote_status_line
@@ -228,6 +231,11 @@ def home_cards(request):
     vacancy could not be read; the entries it did read are still
     returned.
 
+    Circle Coordinator offices come from home_offices. Return its
+    list as circle_offices, one card for each office this person
+    can do something about, and set circle_offices_failed when
+    one could not be read.
+
     Page each waiting group separately. Use its lower-case stage
     code followed by _page and _size. Keep the last supplied value
     for each such key belonging to a group present here. Carry no
@@ -240,10 +248,17 @@ def home_cards(request):
     discussions = cards_or_none(request.user)
     applications, failure = application_office.waiting_for_you(request)
     offers, recovery_failed = home_offers(request)
+    personal_applications, personal_failure = application_personal.home_rows(request)
+    offices, offices_failed = home_offices(request)
+    circle_work, circle_work_failed = home_work(request)
+    answered, answered_failed = not_this_time(request)
+    ended, ended_failed = offers_ended(request)
+    changed, changed_failed = changes(request)
     groups = list(discussions["waiting"]) if discussions is not None else []
     if applications:
         groups.append({"stage": "APPLICATIONS", "label": "Applications to join",
                        "applications": True, "items": applications})
+    groups.extend(circle_work)
 
     query = {}
     for group in groups:
@@ -259,4 +274,10 @@ def home_cards(request):
         waiting.append(dict(group, items=page["rows"], count=page["total"], paging=page))
     return {**(discussions or {}), "waiting": waiting, "waiting_empty": WAITING_EMPTY,
             "recoveries": offers, "recovery_failed": recovery_failed,
-            "discussions_failed": discussions is None, "applications_failure": failure}
+            "circle_offices": offices, "circle_offices_failed": offices_failed,
+            "offers_answered": answered, "offers_ended": ended, "classes_changed": changed,
+            "teaching_failure": TEACHING_FAILURE if answered_failed or ended_failed or changed_failed else None,
+            "circle_work_failure": FAILURE if circle_work_failed else None,
+            "discussions_failed": discussions is None, "applications_failure": failure,
+            "personal_applications": personal_applications, "personal_applications_failure": personal_failure,
+            **home_answers.home_rows(request)}

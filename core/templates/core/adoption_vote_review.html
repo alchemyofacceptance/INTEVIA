@@ -13,7 +13,7 @@
     <p>In force now: <a href="{{ current_policy_url }}">{{ policy.title }} · Version {{ policy.previous_number }}</a></p>
     <p class="meta">This organisation · {{ organisation.full_name }}</p>
     <h3 class="card-heading">Proposed for adoption · Version {{ policy.version_number }}</h3>
-    {% include "core/components/law_text.html" with parts=parts only %}
+    {% include "core/components/law_text.html" with parts=parts formatted=True heading_level=4 only %}
   </article>
 </div>
 <div class="card prompt notice">

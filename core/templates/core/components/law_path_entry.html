@@ -1,0 +1,21 @@
+{% load f0_ui tz %}{% if row.at and row.kind != "force" %}{% if row.ahead %}<span class="office-timeline-note">Still to come:</span> {% endif %}{% include "core/components/office_time.html" with stamp=row.at only %}{% endif %}
+{% if row.kind == "force" %}
+{% if row.ahead %}<span class="office-timeline-note">Still to come:</span> {% endif %}<strong>Version {{ row.version }} in force</strong>
+<dl class="record-facts">
+{% if adoption.body %}<dt>Adopting body</dt><dd>{{ adoption.body }}</dd>{% endif %}
+{% if adoption.route %}<dt>Adoption route</dt><dd>{{ adoption.route }}</dd>{% endif %}
+{% include "core/components/policy_people.html" with facts=adoption only %}
+{% if adoption.in_force_from %}<dt>In force from</dt><dd>{% include "core/components/office_time.html" with stamp=adoption.in_force_from only %}</dd>{% endif %}
+{% if adoption.recorded == adoption.in_force_from and adoption.recorded %}<dt>Recorded</dt><dd>{% include "core/components/office_time.html" with stamp=adoption.recorded only %}</dd>{% endif %}
+{% if adoption.result_address %}<dt>Adoption vote</dt><dd>{% include "core/components/vote_result_link.html" with address=adoption.result_address office_return=office_return only %}</dd>{% endif %}
+</dl>
+{% if provision.version_link and not provision.ilc_act_withheld and office.requested_definition %}{% url 'office_adoption_act' office.organism_uuid office.requested_definition provision.binding provision.version as target %}<a href="{% office_onward target office_return %}">View adoption act</a>{% endif %}
+{% elif row.kind == "publication" %}<strong>Version {{ row.publication.version }} published</strong>
+{% if row.publication.result_address %}<p class="link-row">{% include "core/components/vote_result_link.html" with address=row.publication.result_address office_return=office_return only %}</p>{% endif %}
+{% elif row.kind == "recorded" %}<strong>Recorded</strong>
+{% elif row.kind == "end" %}<strong>In force until</strong>
+{% if row.result_address %}<p class="link-row">{% include "core/components/vote_result_link.html" with address=row.result_address office_return=office_return only %}</p>{% endif %}
+{% elif row.kind == "earlier" %}<strong>Earlier version</strong>
+{% url 'organisation_law_version' organisation.organism_uuid row.law.binding row.law.version_number as target %}<a href="{% office_onward target office_return %}">Version {{ row.law.version_number }}</a>
+<p>In force{% if row.law.in_force_from %} from {% include "core/components/office_time.html" with stamp=row.law.in_force_from only %}{% endif %}{% if row.law.end_at %} until {% include "core/components/office_time.html" with stamp=row.law.end_at only %}{% endif %}.</p>
+{% endif %}

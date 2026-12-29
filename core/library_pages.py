@@ -14,7 +14,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_safe
 
-from core import library_picker_form, models, organisation_pages, reading_list_pages
+from core import library_picker_form, models, organisation_chips, organisation_pages, reading_list_pages
 from core.cache import personal_response
 from core.text_editor_field import TextEditor
 from core.ui_views import is_prefetch
@@ -204,12 +204,12 @@ def entry(request):
                 return redirect("organisation_library", org=memberships[0])
             if memberships:
                 # A member of several organisations chooses a Library, not an organisation home (capture X).
-                chips = organisation_pages._chips(request.user, memberships)
-                if len(chips) == 1:
+                chips, unread = organisation_chips.read(request.intevia_identity, memberships, route="organisation_library")
+                if len(chips) == 1 and not unread:
                     return redirect("organisation_library", org=chips[0]["organism_uuid"])
                 if not chips:
                     return redirect("f0-organisation")
-                return render(request, "core/library_chooser.html", {"organisation_chips": chips})
+                return render(request, "core/library_chooser.html", {"organisation_chips": chips, "chips_unread": organisation_chips.UNREAD if unread else ""})
         root = models.LivingOrganism.objects.filter(platform_root=True).values_list("organism_id", flat=True).first()
     except Error:
         root = None

@@ -1,0 +1,6 @@
+{% extends "core/base.html" %}
+{% block title %}People could not be read | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">People could not be read</h1>
+{% include "core/components/notice.html" with kind="refusal" message="INTEVIA could not read the record of members. Opening this page changed nothing. Try again later." only %}
+{% endblock %}

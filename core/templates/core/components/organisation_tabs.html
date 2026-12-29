@@ -1,0 +1,6 @@
+{# The three tabs of an organisation's own pages. Each is an address of its own, so a link and the back button work. #}
+<nav class="form-tabs you-tabs" aria-label="This organisation">
+  <a class="form-tab" href="{% url 'organisation_home' org %}"{% if tab == 'organisation' %} aria-current="page"{% endif %}>Organisation</a>
+  <a class="form-tab" href="{% url 'organisation_people' org %}"{% if tab == 'people' %} aria-current="page"{% endif %}>People</a>
+  <a class="form-tab" href="{% url 'organisation_circles' org %}"{% if tab == 'circles' %} aria-current="page"{% endif %}>Circles</a>
+</nav>

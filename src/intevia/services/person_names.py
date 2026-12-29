@@ -33,6 +33,34 @@ def shown_name_sql(person):
     )
 
 
+def _apart_suffix(person, member_where):
+    # Only the database decides whether names collide and how to tell them apart.
+    # Do not attach a joining day to a removed or no longer active member.
+    return (
+        "coalesce((SELECT ' ('||public.disc_member_apart(apart_.id)||')'"
+        " FROM public.core_organismmembership apart_"
+        f" WHERE apart_.identity_id={person} AND {member_where}"
+        " AND public.disc_member_state(apart_.living_organism_id,apart_.identity_id,"
+        "public.intevia_clock_statement())='ACTIVE'"
+        " AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered gone_"
+        " WHERE gone_.identity_id=apart_.identity_id)), '')"
+    )
+
+
+def membership_label_sql(person, membership):
+    if not isinstance(membership, str) or not _COLUMN.fullmatch(membership):
+        raise ValueError("membership_label_sql needs a membership column reference")
+    name = shown_name_sql(person)
+    return f"({name}||{_apart_suffix(person, f'apart_.id={membership}')})"
+
+
+def organisation_label_sql(person, organisation, plain=None):
+    if not all(isinstance(column, str) and _COLUMN.fullmatch(column) for column in (person, organisation)):
+        raise ValueError("organisation_label_sql needs person and organisation column references")
+    name = shown_name_sql(person) if plain is None else plain
+    return f"({name}||{_apart_suffix(person, f'apart_.living_organism_id={organisation}')})"
+
+
 def shown_names(people):
     """The name to show for each person id, read in one query; ids of None are left out."""
     from src.intevia.services import discussion
@@ -124,6 +152,10 @@ def vote_name_sql(person, organisation, discussion):
     return ("(CASE WHEN EXISTS (SELECT 1 FROM public.core_discboard votedin_ JOIN public.core_circle votedby_"
             f" ON votedby_.id=votedin_.circle_id WHERE votedin_.board_uuid={discussion} AND votedby_.kind='GOVERNANCE')"
             f" THEN {board_name_or_sql(person, organisation, plain)} ELSE {plain} END)")
+
+
+def vote_member_label_sql(person, organisation, discussion):
+    return organisation_label_sql(person, organisation, vote_name_sql(person, organisation, discussion))
 
 
 #: How a Board's vote about a seat begins and ends its first mention of the person (core/board_seats.py, subject_words):

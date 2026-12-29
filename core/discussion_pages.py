@@ -232,7 +232,8 @@ def _closed_vote_ring(context):
     if vote.get("outcome") == kind and "qualified" in count and kind in ("NOT_QUALIFIED_TIE", "NO_DECISION_FEWER_THAN_THREE"):
         from core.discussion_vote import casting_note, vote_line
         vote["line"] = vote_line(vote, count)
-        if kind == "NOT_QUALIFIED_TIE" and not empty_vote(count) and vote.get("body_kind") == "BOARD":
+        if (kind == "NOT_QUALIFIED_TIE" and "meeting_present" not in count
+                and not empty_vote(count) and vote.get("body_kind") == "BOARD"):
             vote["casting_note"] = casting_note(context["board_org"])
     if vote.get("election"):
         return
@@ -535,7 +536,8 @@ def discussion_result(request, org, circle, thread, result):
             voted["policy_title"], body = law_heading(policy)
             voted["parts"] = law_display_parts(request.user, org, body)
         context["voted_instrument"] = voted
-    if (record.get("count") or {}).get("kind") == "NOT_QUALIFIED_TIE" and not empty_vote(record["count"]):
+    if ((record.get("count") or {}).get("kind") == "NOT_QUALIFIED_TIE"
+            and "meeting_present" not in record["count"] and not empty_vote(record["count"])):
         from core.discussion_vote import casting_note
         context["casting_note"] = casting_note(org)
     if context.get("topic_url") and (record.get("count") or {}).get("kind") in ("QUALIFIED", "NOT_QUALIFIED_VOTE", "NOT_QUALIFIED_TIE"):

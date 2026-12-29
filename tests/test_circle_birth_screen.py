@@ -83,7 +83,7 @@ class BirthScreenTests(TransactionTestCase):
         lo, founder = ordinary_birth()
         before = counts()
         client, token = self.open_form(lo, founder)
-        home = client.get(reverse("organisation_home", args=[lo.organism_id]))
+        home = client.get(reverse("organisation_circles", args=[lo.organism_id]))
         self.assertEqual(len(markup(home).select("a", href=screen(lo))), 1, "Offer one admitted entry to Create Circle.")
         self.assertEqual(counts(), before, "Opening the page and reading the directory are inert.")
         writer = circles.form
@@ -110,7 +110,7 @@ class BirthScreenTests(TransactionTestCase):
         lo, founder = ordinary_birth()
         client, token = self.open_form(lo, founder)
         other = signed_in(add_member(lo))
-        home = other.get(reverse("organisation_home", args=[lo.organism_id]))
+        home = other.get(reverse("organisation_circles", args=[lo.organism_id]))
         self.assertFalse(markup(home).select("a", href=screen(lo)), "Membership alone gives no opening link.")
         before = counts()
         absent = other.get(reverse("circle_birth", args=[uuid4()]))

@@ -6,6 +6,7 @@ from django.db import transaction
 from django.urls import reverse
 
 from core import education_access as access, education_display as display, education_forms as f, models as m
+from core.button_groups import groups as button_groups
 from core.education_pages import address, ERRORS
 from src.intevia.services import cq, education_circle_authority as auth, education_curriculum_commands as cmd
 from src.intevia.services import education_draft_deletion as deletion, education_draft_reads as drafts
@@ -140,7 +141,7 @@ def courses(p):
     choices = {k: v for k, v in p.owners.items() if not p.circle or k == p.circle}
     writers = [k for k, (_, group) in choices.items() if group.grant]
     groups = [(k, *v) for k, v in p.groups.items() if not p.circle or v[0] == p.circle]
-    paused = _pauses(p, choices, writers, managing)
+    paused, orders = _pauses(p, choices, writers, managing), []
     for key, (_, group) in choices.items():
         if managing and group.has_coordinator and (group.grant or group.curricula):
             p.button("Course visibility · " + group.owner_name, address(p.org, "visibility", circle=key))
@@ -171,8 +172,9 @@ def courses(p):
                     filter=p.circle, from_page=p.q.get("page"), from_size=p.q.get("size"), **loc),
                        label=group_name, detail=status, focus=key, release=latest.reference if latest else None)
             if circle in writers and len(rows) > 1:
-                p.button("Change order" + (" · " + working.name if len(groups) > 1 else ""),
-                         address(p.org, "order", filter=p.circle, from_page=p.q.get("page"), from_size=p.q.get("size"), **loc))
+                orders.append(("Change order" + (" · " + working.name if len(groups) > 1 else ""),
+                               address(p.org, "order", filter=p.circle, from_page=p.q.get("page"),
+                                       from_size=p.q.get("size"), **loc), "secondary"))
     if managing:
         require(choices or settings_access(p))
         for key in writers:
@@ -193,24 +195,31 @@ def courses(p):
                     card["links"].append(link)
                     _remember_vacancy(p, owner_group)
         return p.page("Manage courses", "A curriculum is an ordered list of courses. Each belongs to one Circle.")
+    learn = [("Courses you can join", address(p.org, "join"), "secondary" if writers else "primary"),
+             ("Questions", address(p.org, "questions"), "secondary")]
     if not p.context["cards"]:
         if writers:
             p.card("No courses yet", "Save a first draft to get started.")
         else:
-            p.card("No courses to show here", "Courses you can read will appear here.")
-            p.button("View Circles", reverse("organisation_home", args=[p.org]))
-    if writers:
-        p.button("Add a course", address(p.org, "add" if len(writers) == 1 else "choose",
-                                         circle=writers[0] if len(writers) == 1 else None), "primary")
-    p.button("Courses you can join", address(p.org, "join"), "secondary" if writers else "primary")
+            from core.education_enrolment import open_courses
+            count = open_courses(p, database_now())
+            if count:
+                # Nothing here is this person's to read, but there is something to join (direction 244, addendum 1).
+                p.card(f"You can join {count} {'Course' if count == 1 else 'Courses'} "
+                       + ("of this Circle" if p.circle else "here"), "Check the dates and the reading, then enrol.",
+                       address(p.org, "join", circle=p.circle))
+            else:
+                p.card("No courses to show here", "Courses you can read will appear here.")
+            learn.append(("View Circles", reverse("organisation_circles", args=[p.org]), "secondary"))
+    manage = [("Add a course", address(p.org, "add" if len(writers) == 1 else "choose",
+                                       circle=writers[0] if len(writers) == 1 else None), "primary")] if writers else []
     if choices or settings_access(p):
-        p.button("Manage courses", address(p.org, "manage", circle=p.circle))
-    p.button("Questions", address(p.org, "questions"))
-    others, unread = p.organisations
-    p.context["organisations_unread"] = access.UNREAD if unread else ""
-    if len(others) > 1:
-        p.context["education_chips"] = [dict(name=name, url=address(key), current=str(key) == str(p.org))
-                                        for key, name in others]
+        manage.append(("Manage courses", address(p.org, "manage", circle=p.circle), "secondary"))
+    # A way to choose or ask for a missing Coordinator (_pauses, above) leads the group that it would open again.
+    p.context["button_groups"] = button_groups(
+        ("Learn", learn), ("Manage your Circles’ courses" if len(choices) > 1 else "Manage your Circle’s courses" if choices
+                           else "Manage courses", p.context["actions"] + manage + orders))
+    p.context["actions"] = []
     p.cancel = reverse("circle_page", args=[p.org, p.circle]) if p.circle else reverse("organisation_home", args=[p.org])
     p.paginate()
     from src.intevia.services import education_release_reads as released
@@ -372,17 +381,21 @@ def course(p):
     if detail.estimated_duration_days is not None:
         p.card("Estimated duration in days", str(detail.estimated_duration_days))
     p.card("Educator", record.educator or ("Member" if record.educator_chosen else "No educator chosen"))
-    if p.latest:
-        p.button(f"View release {p.latest.number}", p.url("release", release=p.latest.reference))
-    if p.writes:
-        p.button("Edit course", p.url("edit"), "primary")
-    for label, route in (("Sessions", "sessions"), ("Reading list", "readings"), ("Releases", "releases"), ("Course versions", "versions")):
-        p.button(label, p.url(route))
+    # Teaching and classes is the newest release's own page, under the same rule as its button there.
+    teach = [("Teaching and classes", p.url("teaching", release=p.latest.reference), "primary")] if p.latest and p.writes else []
+    change = [("Edit course", p.url("edit"), "secondary" if teach else "primary")] if p.writes else []
+    change += [("Sessions", p.url("sessions"), "secondary"), ("Reading list", p.url("readings"), "secondary")]
+    kept = [(f"View release {p.latest.number}", p.url("release", release=p.latest.reference), "secondary")] if p.latest else []
+    kept += [("Releases", p.url("releases"), "secondary"), ("Course versions", p.url("versions"), "secondary")]
     if p.writes and p.place.course.pk is not None:
         if not m.CourseRelease.objects.filter(definition__lineage_reference=record.version, placement=p.place).exists():
-            p.button("Delete draft version", p.url("delete", version=record.version), "danger")
+            kept.append(("Delete draft version", p.url("delete", version=record.version), "danger"))
         if not p.latest:
-            p.button("Delete draft course", p.url("delete"), "danger")
+            kept.append(("Delete draft course", p.url("delete"), "danger"))
+    # What a vacancy offers (vacancy, above) comes first: until it is mended nothing below can change the course.
+    p.context["button_groups"] = button_groups(
+        ("Teach this course", teach), ("Change this course", p.context.pop("actions") + change), ("Releases and versions", kept))
+    p.context["actions"] = []
     return p.page(record.title, "Offered by " + p.provider, back="Back to courses",
                   help="This draft is only for your Circle. Saving it does not release or schedule it.")
 
@@ -552,7 +565,7 @@ def ownership(p):
                     continue
                 choices.append((key, label["full_name"]))
         if not choices:
-            p.button("Circles", reverse("organisation_home", args=[p.org]))
+            p.button("Circles", reverse("organisation_circles", args=[p.org]))
             p.notice("No one can currently manage these courses", "An active Circle needs a Coordinator, permission to deliver Courses and no curriculum of its own to take over.",
                      "Ownership hasn’t changed.", "Check the Circles in this organisation.", "Your Organisation Coordinator can help restore an eligible Circle.", tone="error")
             return p.page("Course ownership")

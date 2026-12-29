@@ -328,15 +328,28 @@ def _interests(scope, course, release, action, request=None, reference=None, csr
 
     _, coordinator, grant, _, _ = authority
     available = models.CourseTeachingInterest.objects.filter(release=row, closed_at__isnull=True)
-    if action == "list":
+    if action in ("list", "waiting"):
         at = recheck()
-        if not coordinator:
+        if action == "waiting":
+            # Other people's offers, for a Coordinator who could answer them now. Nobody answers their own.
+            available = available.exclude(actor=actor) if coordinator else available.none()
+        elif not coordinator:
             available = available.filter(actor=actor)
         eligible = {(pk, key): (identity, name)
                     for pk, identity, name, key in candidates(lo, circle, at)}
         result = tuple(TeachingOffer(item.pk, *eligible[item.actor_id, item.participation], item.class_zone)
                        for item in available.filter(grant=grant).order_by("offered_at", "pk")
                        if (item.actor_id, item.participation) in eligible)
+    elif action == "decline":
+        require(csrf_checked is True, "Confirm the teaching interest change again.")
+        require(coordinator, "Ask the Circle Coordinator to answer this offer.")
+        # The first answer closes the offer. A second Coordinator's press finds it closed and is refused.
+        row = available.select_for_update(of=("self",)).exclude(actor=actor).filter(pk=reference, grant=grant).first()
+        at = recheck()
+        require(type(reference) is UUID and row, "This offer is no longer current.")
+        row.closed_at, row.declined_by = at, actor
+        row.save(update_fields=["closed_at", "declined_by"])
+        result = row.pk
     else:
         require(csrf_checked is True, "Confirm the teaching interest change again.")
         own = available.select_for_update().filter(actor=actor).first()
@@ -367,6 +380,15 @@ def retract_interest(*, scope, course, release, reference, csrf_checked):
 
 def teaching_interests(*, scope, course, release):
     return _run("list", scope=scope, course=course, release=release)
+
+
+def offers_to_answer(*, scope, course, release):
+    return _run("waiting", scope=scope, course=course, release=release)
+
+
+def decline_offer(*, scope, course, release, reference, csrf_checked):
+    return _run("decline", scope=scope, course=course, release=release,
+                reference=reference, csrf_checked=csrf_checked)
 
 
 def _reviewed(offer):
@@ -538,7 +560,7 @@ def _schedule(scope, plan, offer=None, request=None, confirmed=False, csrf_check
 def _run(operation, **arguments):
     correlation = uuid4()
     try:
-        if operation in ("offer", "retract", "list"):
+        if operation in ("offer", "retract", "list", "waiting", "decline"):
             return _interests(action=operation, **arguments)
         return _schedule(**arguments)
     except CourseRefused as exc:
@@ -553,6 +575,8 @@ def _run(operation, **arguments):
             "offer": "record your offer to teach",
             "retract": "withdraw your offer to teach",
             "list": "list teaching interests",
+            "waiting": "list the offers to answer",
+            "decline": "answer this offer to teach",
             "prepare_schedule": "check this schedule",
             "schedule_course": "save this schedule",
         }.get(operation, "complete this Course operation")
@@ -627,14 +651,18 @@ class _ClassAct:
         }
 
 
-def _check_class(act, circle, place, operation):
+def _check_class(act, circle, place, operation, coordinator=None):
+    # coordinator is None where the Educator alone may act. Otherwise it says whether this person is a Coordinator here.
     member = standing("default", act.host, act.actor, act.at)
     current = head(place.introduced_in.curriculum)
     require(current and current.owner_id == circle.pk and active("default", "core_circle", circle, act.at))
     require(seals._committed(models.CurriculumVersion.objects).filter(pk=current.pk).exists())
     require(seals._committed(current.entries.all()).filter(placement=place).exists())
     require(not models.CourseRemoval.objects.filter(placement=place).exists())
-    require(act.appointment.educator_id == act.actor.pk, f"Only the appointed Educator can {operation}.")
+    if coordinator:
+        return  # The Circle Coordinator of the Circle that offers the Course (direction 242).
+    require(act.appointment.educator_id == act.actor.pk, f"Only the appointed Educator can {operation}." if coordinator is None
+            else f"Only a Circle Coordinator and this class’s Educator can {operation}.")
     require(member.pk == act.appointment.membership_id and act.appointment.occurred_at <= act.at)
 
 
@@ -678,18 +706,16 @@ def _class_command(operation, action, scope, delivery, request, *args):
                 database_now(),
                 normal_uuid(request, CourseRefused),
             )
-            _check_class(act, circle, place, operation)
-            if action in (_read_calendar, _replace_calendar):
+            if action in (_read_calendar, _edit_class):
                 authority = _authority(lo, actor, circle, place, act.at)
                 require(authority[2] == release.delivery_grant, _STALE)
+                _check_class(act, circle, place, operation, authority[1])
                 result = action(act, *args)
                 later = database_now()
                 require(_authority(lo, actor, circle, place, later) == authority, _STALE)
-                _check_class(replace(act, at=later), circle, place, operation)
-                if action is _replace_calendar:
-                    # Keep the old deadline through every check and every write.
-                    _before_opening(scheduled, database_now())
+                _check_class(replace(act, at=later), circle, place, operation, authority[1])
             else:
+                _check_class(act, circle, place, operation)
                 result = action(act, *args)
                 _check_class(act, circle, place, operation)
             return result
@@ -705,9 +731,9 @@ def _class_command(operation, action, scope, delivery, request, *args):
     except Error as exc:
         cause = exc.__cause__
         constraint = getattr(getattr(cause, "diag", None), "constraint_name", None)
-        if action is _replace_calendar and constraint == "sc_d_guard":
+        if action is _edit_class and constraint == "sc_d_guard":
             _log.warning("%s refused [%s] sc_d_guard", operation, correlation)
-            raise CourseRefused("The dates could not be changed. Check the original opening.") from None
+            raise CourseRefused("The class could not be changed. Open it again and check it.") from None
         _log.error("%s failed [%s] %s state=%s constraint=%s", operation, correlation, type(exc).__name__,
                    getattr(cause, "sqlstate", None), constraint,
                    exc_info=_class_diagnostic(exc))
@@ -754,13 +780,9 @@ class CalendarView:
     calendar: dates.Calendar
     seat_cap: int | None
     window: dates.Window
-
-
-def _before_opening(delivery, at):
-    require(delivery.calendar_zone == dates.BASIS and delivery.opens_on is not None,
-            "The original opening is unavailable. Ask the Circle Coordinator.")
-    require(at < dates.opening(delivery.opens_on, delivery.calendar_zone),
-            "Enrolment has opened. The Course dates can no longer be changed.")
+    cohort_ref: str | None = None
+    taken: int = 0  # Places held now.
+    booked: bool = False  # Somebody has enrolled, now or before. From then on the dates stand.
 
 
 def _stored_calendar(run, items, rows):
@@ -782,54 +804,79 @@ def _stored_calendar(run, items, rows):
     window = dates.window(calendar, items, run.calendar_zone)
     require((run.starts_at, run.ends_at) == (window.starts_at, window.ends_at),
             "The stored Course dates disagree. Ask the Circle Coordinator.")
-    return CalendarView(run.pk, calendar, run.seat_cap, window)
+    return CalendarView(run.pk, calendar, run.seat_cap, window, run.cohort_ref)
+
+
+def _with_places(view, run):
+    # The class with the places taken now, for a page or an edit. An enrolment reads the calendar alone.
+    from .education_admission import held  # here, because admission itself reads this module
+    return replace(view, taken=held(run, database_now()),
+                   booked=models.CourseEnrolment.objects.filter(delivery=run).exists())
 
 
 def _locked_calendar(act):
     items = _items(act.release)
     rows = tuple(act.delivery.classes.select_for_update(of=("self",)).order_by("item__position"))
-    return _stored_calendar(act.delivery, items, rows), items, rows
+    return _with_places(_stored_calendar(act.delivery, items, rows), act.delivery), items, rows
 
 
 def _read_calendar(act):
     return _locked_calendar(act)[0]
 
 
-def _replace_calendar(act, previous, calendar, confirmed, csrf_checked):
+def class_facts(view):
+    # What an edit can change in a class, by name, for telling what differs between two readings.
+    calendar = view.calendar
+    return {"name": view.cohort_ref, "number of places": view.seat_cap, "time zone": calendar.zone,
+            "enrolment opening": calendar.opens_on, "Course dates": (calendar.starts_on, calendar.ends_on),
+            "class times": tuple((row.starts_on, row.start_time, row.ends_on, row.end_time) for row in calendar.classes)}
+
+
+def _edit_class(act, previous, calendar, seat_cap, cohort_ref, confirmed, csrf_checked):
+    # An enrolment takes this class's own row lock too, so the places taken and the first enrolment are read
+    # here as they stand, and neither can change before this edit is saved.
     run = act.delivery
     require(confirmed is True and csrf_checked is True, _CONFIRM)
-    _before_opening(run, act.at)
-    require(not models.CourseEnrolment.objects.filter(delivery=run).exists(),
-            "A learner has booked this class. Keep the current dates.")
     current, items, rows = _locked_calendar(act)
-    stale = "The dates have changed. Check them and try again."
-    _before_opening(run, database_now())
+    stale = "The class has changed. Check it and try again."
     require(type(previous) is CalendarView and previous == current, stale)
     require(type(calendar) is dates.Calendar, "Enter all Course dates and class times.")
-    require((dates.BASIS if calendar.zone is None else calendar.zone) == run.class_zone,
-            "Keep the original class time zone.")
-    window = dates.window(calendar, items, run.calendar_zone)
-    # Neither the cap nor the original review is writable here. Keep the
-    # in-memory parent unchanged so every later deadline uses the old value.
-    for row, (_, start, end) in zip(rows, window.intervals, strict=True):
-        row.starts_at, row.ends_at = start, end
-        row.save(update_fields=("starts_at", "ends_at"))
-    _before_opening(run, database_now())
-    require(models.ScheduledCourse.objects.filter(pk=run.pk).update(
-        opens_on=calendar.opens_on, starts_on=calendar.starts_on, ends_on=calendar.ends_on,
-        starts_at=window.starts_at, ends_at=window.ends_at,
-    ) == 1, stale)
-    fresh = models.ScheduledCourse.objects.get(pk=run.pk)
-    return _stored_calendar(fresh, items, rows)
+    if calendar.zone is None:
+        calendar = replace(calendar, zone=dates.BASIS)
+    dates.seat_limit(seat_cap)
+    require(seat_cap is None or seat_cap >= current.taken,
+            f"{current.taken} {'place is' if current.taken == 1 else 'places are'} taken. "
+            f"Choose {current.taken} or more, or leave it blank for unlimited places.")
+    require(cohort_ref is None or (type(cohort_ref) is str and cohort_ref.strip() and "\x00" not in cohort_ref),
+            "Check the class name.")
+    values = {"seat_cap": seat_cap, "cohort_ref": cohort_ref}
+    if calendar != current.calendar:
+        require(not current.booked, "Somebody has enrolled. The Course dates stay as they accepted them.")
+        dates.check_zone(calendar.zone)
+        window = dates.window(calendar, items, run.calendar_zone)
+        for row, (_, start, end) in zip(rows, window.intervals, strict=True):
+            row.starts_at, row.ends_at = start, end
+            row.save(update_fields=("starts_at", "ends_at"))
+        values |= {"opens_on": calendar.opens_on, "starts_on": calendar.starts_on, "ends_on": calendar.ends_on,
+                   "starts_at": window.starts_at, "ends_at": window.ends_at, "class_zone": calendar.zone}
+    require(models.ScheduledCourse.objects.filter(pk=run.pk).update(**values) == 1, stale)
+    saved = models.ScheduledCourse.objects.get(pk=run.pk)
+    fresh = _with_places(_stored_calendar(saved, items, rows), saved)
+    before, after = class_facts(current), class_facts(fresh)
+    changed = [name for name in after if before[name] != after[name]]
+    if changed:
+        models.ScheduledClassChange.objects.create(delivery=run, actor=act.actor, changed_at=act.at,
+                                                   what=", ".join(changed))
+    return fresh
 
 
 def read_calendar(*, scope, delivery):
     return _class_command("check the dates", _read_calendar, scope, delivery, uuid4())
 
 
-def replace_calendar(*, scope, delivery, previous, calendar=None, confirmed, csrf_checked):
-    return _class_command("change the dates", _replace_calendar, scope, delivery, uuid4(),
-                          previous, calendar, confirmed, csrf_checked)
+def edit_class(*, scope, delivery, previous, calendar=None, seat_cap, cohort_ref, confirmed, csrf_checked):
+    return _class_command("edit this class", _edit_class, scope, delivery, uuid4(),
+                          previous, calendar, seat_cap, cohort_ref, confirmed, csrf_checked)
 
 
 # Resolve the requested public numbers through the same predicates as the Library.

@@ -132,8 +132,10 @@ def _cut_by_the_window(line):
     return os.name == "posix" and sys.stdin.isatty() and len(line.encode("utf-8", "replace")) >= WINDOW_LINE
 
 
-def _refused(words, cut):
+def _refused(words, cut, hidden=False):
     # Why these words cannot be recorded, or "" where they can.
+    if hidden:
+        return "The paste carried hidden marks. Nothing was recorded. Open a new Command Prompt window and paste again."
     if not words.strip():
         return "No purpose was given."
     if cut:
@@ -149,10 +151,11 @@ def _purpose(out):
     out.write(PURPOSE.format(end=end))
     # A refusal waits for END on its own line. The founder may be pasting, and the lines after this one are then still
     # waiting: the window's own shell would run them as commands (direction 382).
-    lines, cut, line = [], False, input("Purpose: ")
+    lines, cut, hidden, line = [], False, False, input("Purpose: ")
     while True:
         # Each line is measured whole, the last one too, before anything is removed from it (finding 122).
         cut = cut or _cut_by_the_window(line)
+        hidden = hidden or any(unicodedata.category(c) == "Cc" and c not in "\n\t" for c in line)
         if not line.rstrip().endswith(f"END {end}"):
             lines.append(line)
             if line.strip() == "END":
@@ -163,7 +166,7 @@ def _purpose(out):
         # Only KEEP accepts the shorter reading. Otherwise preserve both the line and the next input.
         prefix = line.rstrip().removesuffix(f"END {end}")
         words = unicodedata.normalize("NFC", "\n".join(lines + ([prefix] if prefix.strip() else [])))
-        reason = _refused(words, cut)
+        reason = _refused(words, cut, hidden)
         if reason and not prefix.strip():
             raise site.Refusal(reason)
         if reason:

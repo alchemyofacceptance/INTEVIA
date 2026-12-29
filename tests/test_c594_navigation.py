@@ -24,7 +24,8 @@ class FrameTests(SimpleTestCase):
         request.resolver_match = resolve(request.path)
         request.user, request.intevia_identity = self.reader, self.identity
         with patch.object(f0_ui, "_frame_memberships", return_value=organisations), patch.object(
-                f0_ui.discussion_posts, "visible_boards", return_value=boards) as visible:
+                f0_ui.discussion_posts, "visible_boards", return_value=boards) as visible, patch.object(
+                f0_ui.organisation_chips, "read", return_value=([], False)):
             frame = f0_ui.ui_frame({"request": request})
         if organisations and read_board:
             visible.assert_called_once_with(credential=self.reader, governance_only=True)

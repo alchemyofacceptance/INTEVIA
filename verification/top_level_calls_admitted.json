@@ -2,7 +2,12 @@
  "what": "Calls to main's voting commands that existing pages make inside their own transaction. Admitted by file, function and command, so a new one is a fault. See verification/top_level_calls.py.",
  "about_v11": "These wraps are not known faults. The fault of v11's _switch_on was not its transaction: three view decorators sat on it (Alpha-9, commission 145). Main's voting commands open an ordinary transaction and may be wrapped. The check still names a new wrap, so that someone reads it.",
  "site_counts": [
-  ["core/discussion_vote.py", "submit", "src.intevia.services.cq.put_forward", 2]
+  [
+   "core/discussion_vote.py",
+   "submit",
+   "src.intevia.services.cq.put_forward",
+   2
+  ]
  ],
  "admitted": [
   [
@@ -101,6 +106,21 @@
    "src.intevia.services.first_laws.send"
   ],
   [
+   "core/meeting_vote_pages.py",
+   "_cast_write",
+   "core.meeting_casting.decide"
+  ],
+  [
+   "core/meeting_vote_pages.py",
+   "_cast_write",
+   "core.meeting_casting.finish_unused"
+  ],
+  [
+   "core/meeting_vote_pages.py",
+   "_count_write",
+   "core.meeting_count.count_now"
+  ],
+  [
    "core/office_holders.py",
    "_confirm",
    "src.intevia.services.elections.confirm_recognition"
@@ -127,5 +147,6 @@
   ]
  ],
  "about_board_seats": "Read again on 25 December 2026 (direction 223): ask_board, _ask_board and _end_as_it_stands hold the organisation's row while they press, so that two presses cannot act on one seat. Their pages catch every failure and say that nothing was changed.",
- "about_term": "Read on 25 December 2026 (direction 302): term asks the Board inside _term_as_shown, which holds the organisation's row, so that the question is put about the term that the page showed. asked() catches every failure that comes while it runs, and says that nothing was changed. It does not catch one that comes only when the transaction ends, as main's checks at the commit do: that is after asked(). The person then gets an error page, and nothing was started or recorded. No case is known in which those checks fail there (direction 316)."
+ "about_term": "Read on 25 December 2026 (direction 302): term asks the Board inside _term_as_shown, which holds the organisation's row, so that the question is put about the term that the page showed. asked() catches every failure that comes while it runs, and says that nothing was changed. It does not catch one that comes only when the transaction ends, as main's checks at the commit do: that is after asked(). The person then gets an error page, and nothing was started or recorded. No case is known in which those checks fail there (direction 316).",
+ "about_meeting": "Read on 29 December 2026 (test run 10): _count_write and _cast_write hold the meeting's row while they press, so that the count or the casting vote is the one the page showed. meeting_vote._command opens an ordinary transaction and may be wrapped."
 }
