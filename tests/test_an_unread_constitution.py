@@ -53,6 +53,8 @@ class AFoundersPagesTests(TransactionTestCase):
         self.client.post(page, {"command": self.client.get(page).context["command"], "act": "germinate", "constitution": "no", "votes": "no"})
 
     def recorded(self, **more):
+        if more.get("switch_on"):
+            board_tests.outside_answer(self.lo, self.person)
         page = self.hand()
         sent = {"key": page.context["key"], "seen": page.context["seen"], "take_part": "ABSOLUTE", "take_part_value": "4",
                 "carried": "MAJORITY", "base": "VOTES_CAST", "abstain": "no", **more}

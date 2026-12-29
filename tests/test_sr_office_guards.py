@@ -615,12 +615,12 @@ class SROfficeGuardTests(SROfficeFixture, TransactionTestCase):
         self.assertEqual(clock_board.S2B_GUARD_OFFICE_ATTRIBUTION_LANDED, self._election_guard_bodies()["s2b_guard_office_attribution"],
                          msg="The text the INTEVIA Clock's storage migration 0101 replaces must be the attribution safeguard's 0087 body.")
         landed = clock_board.S2B_GUARD_OFFICE_ATTRIBUTION_CLOCK
-        for name in ("0341_chair_appointment_vote",):  # It puts one branch before one line.
+        for name in ("0341_chair_appointment_vote", "0344_privacy_coordinator_office"):  # Each puts one branch before one line.
             later = import_module("core.migrations." + name)
             self.assertEqual(landed.count(later.GUARD_ANCHOR), 1, msg=name)
             landed = landed.replace(later.GUARD_ANCHOR, later.GUARD_BRANCH + later.GUARD_ANCHOR)
         self.assertEqual(body, landed,
-                         msg="The installed attribution safeguard must be its 0087 body with its time calls on the INTEVIA Clock, as migration 0101 installs it, and the one branch of 0341.")
+                         msg="The installed attribution safeguard must be its 0087 body with its time calls on the INTEVIA Clock, as migration 0101 installs it, and the one branch each of 0341 and 0344.")
         self.assertIn(root.OFFICE_BRANCH, body, msg="The complete 0062 GENESIS office exception must survive.")
         self.assertEqual(body.count("           AND v_role_code = 'COORDINATOR'\n"), 1, msg="The founding self-appointment branch should retain exactly one Coordinator condition; that condition is missing or repeated.")
         self.assertIn(

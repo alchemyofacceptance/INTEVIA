@@ -42,6 +42,8 @@ class PressesAsABrowserSendsThemTests(TransactionTestCase):
         client = signed_in(founder)
         client.handler.enforce_csrf_checks = True
         # Voting, on the Board's page.
+        from tests.test_voting_rules_with_database import outside_answer
+        outside_answer(lo, people[0])
         yes_to_every_suggestion(lo, founder)
         page = client.get(reverse("circle_page", args=[lo.organism_id, models.Circle.objects.get(
             parent_organism=lo, kind="GOVERNANCE").circle_uuid])).content.decode()

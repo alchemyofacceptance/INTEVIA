@@ -5,6 +5,7 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "Check how your organisation votes" organisation.short_label home "How your organisation votes" back %}
 <h1 class="record-heading page-title">Check how your organisation votes</h1>
+{% include "core/components/outside_link.html" %}
 {% if closed %}{% include "core/components/notice.html" with kind="info" message=closed next_url=back next_label="How your organisation votes" only %}
 {% else %}
 <p class="lede">INTEVIA read these rules from your constitution.</p>

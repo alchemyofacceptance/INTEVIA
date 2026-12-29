@@ -8,6 +8,12 @@
 {% else %}{% record_breadcrumb heading organisation.short_label home "Organisation laws" laws %}
 <h1 class="record-heading page-title">{{ heading }}</h1>
 {% endif %}
+{% if meeting_only and not sent and not begun_by_other and not stands and not road_changed %}
+<aside class="notice form-width"><p>{{ meeting_only }}</p></aside>
+{% if form.is_bound %}<article class="card form-width"><p>Keep a copy of your words.</p>
+<h2>{{ form.title.value }}</h2>{{ form.wording.value|linebreaksbr }}<p>{{ form.family.value }}</p></article>{% endif %}
+<p class="link-row"><a href="{{ laws }}">Back to the organisation’s laws</a></p>
+{% else %}
 <aside class="notice form-width"><p>{{ why }}</p>{% if road_changed or board_open_now or sent %}{% elif step == "check" and writing %}<p>Nothing is recorded until you press Send to the Board. The Board then reads it and votes once.</p>{% elif step == "check" %}<p>No vote is asked. The record will say that {{ person }} entered it today.</p><p>By pressing {% if half %}Finish it as it was, or Start a new one,{% elif stands or begun_by_other %}Start a new one{% else %}Record this Policy{% endif %} you say: “{{ own_document }}”</p>{% endif %}</aside>
 {% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
 {% if road_changed %}<aside class="notice refusal form-width" role="alert"><h2>{{ road_changed }}</h2>
@@ -17,10 +23,10 @@
 <p>Everything you typed is still on this page.</p>
 {% if board_open_now %}<p>You checked this Policy as one your organisation had already agreed{% if agreed_by %}: agreed by {{ agreed_by }}{% if agreed_on %} on {{ agreed_on|date:"j F Y" }}{% endif %}{% endif %}.</p>
 <p>With the Board open, a Policy is no longer recorded here as already agreed.</p>
-<h3>What will happen now</h3>
+{% if meeting_only %}<p>Keep a copy of your words.</p>{% else %}<h3>What will happen now</h3>
 <p>If you press Write it as a new Policy, you can send these words to the Board.</p>
 <p>The record would then say that you wrote it today, and would not say who agreed it before, or when.</p>
-<p>If that would not be true, press Cancel and keep your words somewhere safe.</p>
+<p>If that would not be true, press Cancel and keep your words somewhere safe.</p>{% endif %}
 {% else %}<p>You checked this Policy as a new one to send to the Board.</p>
 <p>With the Board not open, nothing can be sent to it.</p>
 <h3>What will happen now</h3>
@@ -45,21 +51,21 @@
 <h3>As it stands</h3>
 <p><strong><a href="{{ stands.url }}">{{ stands.title }}</a></strong>{% if stands.family %} · {{ stands.family }}{% endif %}{% if stands.agreed_by %} · Agreed by {{ stands.agreed_by }}{% if stands.agreed_on %} on {{ stands.agreed_on|date:"j F Y" }}{% else %} · date not known{% endif %}{% endif %}</p>
 {% for paragraph in stands.paragraphs %}<p>{{ paragraph|linebreaksbr }}</p>{% endfor %}
-<h3>If you meant another Policy</h3>
-<p>Start a new one: what is on this page now is {% if writing %}sent to the Board{% else %}recorded{% endif %} as a new Policy.</p></aside>{% endif %}
+{% if meeting_only %}<p>Keep a copy of your words.</p>{% else %}<h3>If you meant another Policy</h3>
+<p>Start a new one: what is on this page now is {% if writing %}sent to the Board{% else %}recorded{% endif %} as a new Policy.</p>{% endif %}</aside>{% endif %}
 {% if sent %}<aside class="notice refusal form-width" role="alert"><h2>This Policy was already sent to the Board</h2>
 <p>An earlier press sent it. {% if sent.at_vote %}The Board has it now.{% else %}{{ sent.label }}{% endif %}</p>
 <p>This press changed nothing: what you have changed on this page since was not sent.</p>
 <h3>As it was sent</h3>
 <p><strong><a href="{{ sent.url }}">{{ sent.title }}</a></strong>{% if sent.family %} · {{ sent.family }}{% endif %}</p>
 {% for paragraph in sent.paragraphs %}<p>{{ paragraph|linebreaksbr }}</p>{% endfor %}
-<h3>Two ways to go on</h3>
-<p>{% if sent.at_vote %}Go to the Board's vote: the Board decides on the words above.{% else %}Open the Policy as it was sent, to see where it stands.{% endif %}</p>
-<p>Start a new one: what is on this page now is sent to the Board as a new Policy, with its own vote.</p></aside>{% endif %}
+{% if not meeting_only %}<h3>Two ways to go on</h3>{% endif %}
+<p>{% if question_notice and sent.at_vote %}You can still read the question in Discussion.{% elif sent.at_vote %}Go to the Board's vote: the Board decides on the words above.{% else %}Open the Policy as it was sent, to see where it stands.{% endif %}</p>
+{% if meeting_only %}<p>Keep a copy of your words.</p>{% else %}<p>Start a new one: what is on this page now is sent to the Board as a new Policy, with its own vote.</p>{% endif %}</aside>{% endif %}
 {% if begun_by_other %}<aside class="notice refusal form-width" role="alert"><h2>Somebody else began this Policy</h2>
 <p>Only the person who began it can change it or finish it.</p>
 <p>This press changed nothing, and everything you typed is still on this page.</p>
-<p>Start a new one: what is on this page now is {% if writing %}sent to the Board{% else %}recorded{% endif %} as a new Policy, entered by you.</p></aside>{% endif %}
+{% if meeting_only %}<p>Keep a copy of your words.</p>{% else %}<p>Start a new one: what is on this page now is {% if writing %}sent to the Board{% else %}recorded{% endif %} as a new Policy, entered by you.</p>{% endif %}</aside>{% endif %}
 {% if step == "check" %}
 <article class="card form-width office-provision"><h2>{{ title }}</h2>{% for paragraph in paragraphs %}<div class="office-clause">{{ paragraph|linebreaksbr }}</div>{% endfor %}</article>
 {% endif %}
@@ -75,10 +81,12 @@
 <div class="button-row">
 {% if step == "write" %}<button class="button primary" name="do" value="family">Choose its family</button>
 {% elif step == "family" %}<button class="button primary" name="do" value="check">Check</button><button class="button secondary" name="do" value="edit">Edit</button>
-{% elif sent %}<a class="button primary" href="{{ sent.url }}">{% if sent.at_vote %}Go to the Board's vote{% else %}Open the Policy{% endif %}</a><button class="button secondary" name="do" value="fresh">Start a new one</button>
+{% elif sent %}<a class="button primary" href="{{ sent.url }}">{% if question_notice and sent.at_vote %}See the question{% elif sent.at_vote %}Go to the Board's vote{% else %}Open the Policy{% endif %}</a>{% if not meeting_only %}<button class="button secondary" name="do" value="fresh">Start a new one</button>{% endif %}
+{% elif meeting_only %}
 {% elif stands or begun_by_other %}<button class="button secondary" name="do" value="fresh">Start a new one</button>
 {% elif members_decide %}{% elif road_changed %}{% if board_open_now %}<button class="button secondary" name="do" value="edit">Write it as a new Policy</button>{% else %}<button class="button primary" name="do" value="edit">Edit</button>{% endif %}
 {% elif half %}<button class="button primary" name="do" value="finish">Finish it as it was</button><button class="button secondary" name="do" value="fresh">Start a new one</button><button class="button secondary" name="do" value="edit">Edit</button>
 {% else %}<button class="button primary" name="do" value="record">{% if writing %}Send to the Board{% else %}Record this Policy{% endif %}</button><button class="button secondary" name="do" value="edit">Edit</button>{% endif %}
 <a class="button secondary" href="{{ laws }}">Cancel</a></div></form>
+{% endif %}
 {% endblock %}

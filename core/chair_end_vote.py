@@ -9,7 +9,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
-from core import chair_appointment, models
+from core import chair_appointment, models, outside_meeting
 from core.cache import personal_response
 from core.ui_views import is_prefetch
 from src.intevia.services import chair_appointment_vote, cq, discussion, member_navigation
@@ -55,6 +55,8 @@ def offers(credential, org, office):
     try:
         with transaction.atomic():
             _, _, _, appointments = _read(credential, org, office)
+            if outside_meeting.meeting_only(org):
+                return []
     except (member_navigation.NavigationUnavailable, DatabaseError):
         return []
     return [{"name": row["name"], "url": reverse("chair_end_vote", args=(org, office, row["appointment"]))}
@@ -131,6 +133,8 @@ def page(request, org, office, appointment):
                     existing = _running(target["assignment"])
                     if existing:
                         context["running"] = _topic(org, board, existing)
+                    elif outside_meeting.meeting_only(org):
+                        context["problem"] = outside_meeting.MEETING_ONLY
                 return render(request, "core/chair_end_vote.html", context)
         # The composite command owns its outer transaction; it re-admits and
         # re-reads the target and governing record under the organisation lock.
@@ -145,7 +149,10 @@ def page(request, org, office, appointment):
         return render(request, "core/chair_end_vote.html", context | {"problem": RULE_UNRESOLVED}, status=409)
     except (member_navigation.NavigationUnavailable, discussion.DiscussionUnavailable):
         return HttpResponseNotFound("This appointment is unavailable.")
-    except (DatabaseError, cq.CQRefused, discussion.DiscussionRefused):
+    except cq.CQRefused as exc:
+        problem = outside_meeting.MEETING_ONLY if exc.code == "CQ_MEETING_ONLY" else REFUSED
+        return render(request, "core/chair_end_vote.html", context | {"problem": problem}, status=409)
+    except (DatabaseError, discussion.DiscussionRefused):
         return render(request, "core/chair_end_vote.html", context | {"problem": REFUSED}, status=409)
 
 

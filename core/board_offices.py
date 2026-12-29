@@ -57,6 +57,7 @@ ANOTHER_BODY = "The election rule for this office gives the election to another 
 AT_THE_VOTE = "The Board is voting on the election rule for the {label}."
 STATE_RULE = "State the election rule"
 NEEDS_RULE = "Next, the Board adopts the election rule for the {label}. Then any trustee can nominate."
+NEEDS_RULE_FIRST = "The {label} needs an election rule before any trustee can nominate."
 
 
 def said(org):
@@ -153,10 +154,14 @@ def step(credential, org, row, proposed, link):
         members = rules[0]["rule"].get("body") == "LO_MEMBERSHIP"
         return {"words": MEMBERS_HOLD if members else ANOTHER_BODY}
     asked = next((law for law in proposed if law["at_vote"] and _names_office(law["content"], row["code"])), None)
+    from core import outside_meeting
     if asked:
-        return {"words": AT_THE_VOTE.format(label=label), "label": "See the Board's vote", "url": reverse(
+        notice = outside_meeting.question_notice(asked["vote"]["thread"])
+        return {"words": notice or AT_THE_VOTE.format(label=label),
+                "label": "See the question" if notice else "See the Board's vote", "url": reverse(
             "discussion_topic", args=(org, asked["vote"]["circle"], asked["vote"]["thread"])) + "#vote"}
-    return {"words": NEEDS_RULE.format(label=label), "label": STATE_RULE, "url": link}
+    return {"words": NEEDS_RULE_FIRST.format(label=label) + " " + outside_meeting.MEETING_ONLY
+            if outside_meeting.meeting_only(org) else NEEDS_RULE.format(label=label), "label": STATE_RULE, "url": link}
 
 
 def for_board_page(credential, org, offices):
@@ -342,7 +347,8 @@ def page(request, org):
                "no_document": NO_DOCUMENT if can_add and version is None else "",
                "decided_by_vote": VOTING_ON if decided_by_vote else ""}
     # Where nobody can act for the Board, this page says what the Board's own page says. It never links to itself (C1-2319).
-    from core import election_pages
+    from core import election_pages, outside_meeting
+    context["meeting_only"] = outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else ""
     part = election_pages.chairs_part(request.user, org, board["circle_uuid"])
     if part and not part["who"]:
         way = part["way"] if (part["way"] or {}).get("url") != reverse("board_offices", args=(org,)) else None

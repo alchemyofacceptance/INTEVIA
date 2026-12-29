@@ -251,6 +251,8 @@ class OfficeRecordTests(TransactionTestCase):
         starting = cq.settings(**scope)
         self.assertFalse(starting["settings"]["enabled"],
                          "The first CARE choice must exercise the voting-off route.")
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=starting["version"], changes={"enabled": True},
                            request_uuid=uuid4())
         circle_commands.activate(**scope, circle_uuid=circle.circle_uuid, request_uuid=uuid4())
@@ -1204,6 +1206,8 @@ class OfficeRecordTests(TransactionTestCase):
         office = record_office(owner, founder, a1_definition(resource, first.version_number))
         # The person seated acts for the Board once they are its Chair, not before (ruling XC3).
         boards.appoint_board_chairs(owner, founder, officer)
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False},
                            request_uuid=uuid4())
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())

@@ -235,15 +235,16 @@ class PlatformTermsIssueTests(TransactionTestCase):
         return cluster, host, env, db
 
     def test_production_is_shut_and_one_stages_words_are_refused_at_the_other(self):
-        """With no approval on file Production refuses. Words approved for one stage are refused at the other."""
+        """An empty stage refuses. Words approved for one stage are refused at the other."""
         cluster, host, env, db = self.production()
-        self.assertIsNone(command.STAGES["production"], "No Production words are on file until they are approved.")
+        self.assertIsNotNone(command.STAGES["production"])
         moved = replace(RELEASE, stage="production", app=env["FLY_APP_NAME"], cluster=cluster)
         there = patch.object(command, "_configuration", return_value=("intevia.fly_settings", env, db))
         with there:
-            for action in ("--check", "--issue"):
-                error = self.refuses("No approved terms are on file for production", action, "production")
-                self.assertIn("No write attempted", error)
+            with patch.dict(command.STAGES, {"production": None}):
+                for action in ("--check", "--issue"):
+                    error = self.refuses("No approved terms are on file for production", action, "production")
+                    self.assertIn("No write attempted", error)
             # The test stage cannot be run on the Production website.
             self.refuses("not the live Alpha test website")
             # Test's release filed whole under Production: it belongs to the other stage.
@@ -280,6 +281,19 @@ class PlatformTermsIssueTests(TransactionTestCase):
         self.assertEqual(error, "")
         self.assertTrue(out.startswith(f"READY  stage=production  app={env['FLY_APP_NAME']}  label=TEST-MADE-1  "), out)
         self.assertFalse(VERSIONS.exists(), "Nothing in this test may reach storage.")
+
+    def test_real_account_approvals_bind_both_sites(self):
+        """Each issued approval covers its own text, and neither covers the other site's account terms."""
+        from intevia import fly_database
+        test, prod = command.STAGES["test"], command.STAGES["production"]
+        self.assertEqual(prod.target.binding, fly_database.FIRST_HOME)
+        with patch.object(command, "FILES", Path(__file__).parents[1] / "core" / "platform_terms"):
+            for release in (test, prod):
+                self.assertTrue(command._approved_body(release))
+            for source, target in ((test, prod), (prod, test)):
+                moved = replace(source, stage=target.stage, app=target.app, cluster=target.cluster)
+                with self.assertRaisesRegex(command.Refusal, "approval does not cover"):
+                    command._approved_body(moved)
 
     def test_a_guard_on_another_table_or_other_columns_is_refused(self):
         """C1-1679. Each guard must sit on its own table, on the columns it was installed for; the installed guards do."""

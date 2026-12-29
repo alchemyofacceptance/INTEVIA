@@ -477,6 +477,17 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0336_discussion_body_grammar"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0333_apply_welcome"])
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0341_chair_appointment_vote"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0336_discussion_body_grammar"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0344_privacy_coordinator_office"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0341_chair_appointment_vote"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0345_privacy_appointment_consent"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0344_privacy_coordinator_office"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0346_board_outside"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0345_privacy_appointment_consent"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0347_board_meeting_only"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0346_board_outside"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0348_the_alpha_production_sites_founding_instruction_pinned"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0347_board_meeting_only"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
@@ -612,6 +623,11 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0333_apply_welcome": 935,  # One ordinary table; no trigger or seed row. It follows 0334.
                           "0336_discussion_body_grammar": 935,  # One check on a table, no trigger DDL.
                           "0341_chair_appointment_vote": 944,  # Nine triggers: seven on two empty tables, one on the Board's posts, one on its votes.
+                          "0344_privacy_coordinator_office": 952,  # Eight triggers: six on two empty tables, one on accounts, one on ends of membership.
+                          "0345_privacy_appointment_consent": 953,  # One trigger on the office's acts.
+                          "0346_board_outside": 953,  # One check on a table and one rule, no trigger DDL.
+                          "0348_the_alpha_production_sites_founding_instruction_pinned": 953,  # One rule edit; no trigger or seed row.
+                          "0347_board_meeting_only": 953,  # One function and two rule edits, no trigger DDL.
                           "0285_an_answer_and_the_words_it_was_given_to": 935,  # Three columns of plain data, no trigger DDL.
                           "0300_what_a_casting_vote_means": 935,  # One column of plain data, no trigger DDL.
                           "0284_a_clause_can_be_read_again": 935,  # One column of plain data and one default, no trigger DDL.
@@ -1229,6 +1245,9 @@ def check_requirements(s, required_guardians):
             continue
         if (table in {"core_chairappointmentvote", "core_chairappointmentdecision"}
                 and head in REQUIRED_TRIGGER_COUNT and head < "0341_chair_appointment_vote"):
+            continue
+        if (table in {"core_privacyofficeact", "core_privacyofficeevent"}
+                and head in REQUIRED_TRIGGER_COUNT and head < "0344_privacy_coordinator_office"):
             continue
         # 0153's new fact tables do not exist in earlier declared heads.
         if (table in {"core_libdocumentauthorclaim", "core_libdocumentpublicationfact"}

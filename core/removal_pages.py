@@ -7,6 +7,7 @@ import logging
 from uuid import uuid4
 
 from django import forms
+from django.db import transaction
 from email_foundation import mail
 
 from django.http import HttpResponseRedirect
@@ -285,8 +286,6 @@ def _coordinator_notice(request, true):
 
 def coordinator(request, one, here, up_url, crumbs, timed):
     """F6. The Privacy Coordinator reads the request, opens the posts he is asked to judge, decides, and presses."""
-    from core.paging import page_list
-    from src.intevia.services.person_names import shown
     me = request.intevia_identity
     refusal, words = "", ""
     if request.method == "POST":
@@ -314,6 +313,20 @@ def coordinator(request, one, here, up_url, crumbs, timed):
             refusal = "This could not be done. Nothing was changed. Open the page again and try once more."
         except support.Refused as said_no:
             refusal = str(said_no)
+    return _coordinator_read(request, one, here, up_url, crumbs, timed, refusal, words)
+
+
+@transaction.atomic
+def _coordinator_read(request, one, here, up_url, crumbs, timed, refusal, words):
+    # A transfer may have won even while an old page was trying to post.
+    # Keep the root lock until the private response has been rendered.
+    from core import privacy_office
+    from core.paging import page_list
+    from src.intevia.services.person_names import shown
+    privacy_office.lock_root()
+    me = request.intevia_identity
+    if not support.is_privacy_coordinator(me) or one.sender_id == me.pk:
+        return render(request, "core/organisation_unavailable.html", status=404)
     one.refresh_from_db()
     now, person = support._now(), one.sender
     found, when = removal.state(one, now), removal.dates(one)

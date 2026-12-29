@@ -18,7 +18,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 from django.views.decorators.http import require_http_methods
 
-from core import corrected_clauses, models, voting_rules
+from core import corrected_clauses, models, voting_rules, outside_meeting
 from core.cache import personal_response
 from core.founding import constitution_import
 from src.intevia.services import cq, discussion, library_laws, member_navigation
@@ -277,6 +277,8 @@ def page(request, org):
     by_hand_url = reverse("voting_rules_by_hand", args=[org]) if may_record else None
     cited = any(line["clause"] for body in bodies for line in body["lines"])
     return render(request, "core/voting_rules.html", {
+        "outside_url": outside_meeting.link(org) if board else None,
+        "outside": outside_meeting.summary(outside_meeting.latest(org)) if board else None,
         "organisation": owner, "library_org": org, "bodies": bodies, "on": bool(settings.get("enabled")), "cited": cited,
         "steps": path(history, names), "differs": differs,
         "chose": chose, "earlier": earlier,
@@ -798,6 +800,9 @@ def _by_hand(request, org, taken=False):
                "constitution": voting_rules.constitution(organisation), "copy_kept": constitution_import.open_reading(organisation) is not None,
                "unread": voting_rules.unread_lines(organisation, current["settings"]),
                "key": request.POST.get("key") or uuid4(), "seen": HAND_VERSION + str(current["version"])}
+    if voting_rules.has_board(organisation):
+        context["outside_url"] = outside_meeting.link(org)
+        context["outside"] = outside_meeting.summary(outside_meeting.latest(org))
     if posting and request.POST.get("seen") != context["seen"] and request.POST.get("key"):
         prior = _prior_entry(request, organisation, context["key"])
         if prior:
@@ -835,6 +840,9 @@ def _by_hand(request, org, taken=False):
         if left:
             # Voting is switched on once every rule read from the constitution is checked (direction 196).
             context["problem"] = voting_rules.not_checked_words(left) + " Nothing has changed."
+            return render(request, "core/voting_rules_by_hand.html", context, status=409)
+        if changes.get("enabled") and context.get("outside_url") and not context["outside"]:
+            context["problem"] = outside_meeting.NEEDED
             return render(request, "core/voting_rules_by_hand.html", context, status=409)
         try:
             standing = voting_rules.checked(organisation)
@@ -878,3 +886,55 @@ def _by_hand(request, org, taken=False):
             messages.success(request, HAND_COPY["recorded"] + " " + HAND_COPY["on" if changes.get("enabled") else "still_off"])
         return redirect(back)
     return render(request, "core/voting_rules_by_hand.html", context, status=400 if posting and form.errors else 200)
+
+
+@personal_response
+@login_required(login_url="login")
+@require_http_methods(["GET", "HEAD", "POST"])
+@or_unavailable
+def outside(request, org):
+    """As for rounding, recheck the office under the locks that protect the write."""
+    from core import outside_meeting as meeting
+
+    posting = request.method == "POST"
+    scope = dict(credential=request.user, organism_uuid=org)
+    try:
+        owner = member_navigation.member_organisation_name(**scope)
+        organisation = models.LivingOrganism.objects.get(organism_id=org)
+        if not voting_rules.has_board(organisation):
+            raise discussion.DiscussionUnavailable()
+        person = request.intevia_identity
+        problem = None
+        refused = False
+        if posting:
+            try:
+                with voting_rules.taking_turns(organisation), transaction.atomic():
+                    _lock_actor(database_alias="default", credential=request.user, unavailable=discussion.DiscussionUnavailable)
+                    _lock_registered_organism("default", org)
+                    member_navigation.member_organisation_name(**scope)
+                    on = cq.settings(**scope)["settings"]["enabled"]
+                    if not (_is_coordinator(organisation, request) or
+                            (not on and organisation.founder_identity_id == person.pk)):
+                        raise discussion.DiscussionUnavailable()
+                    meeting.save(organisation, person, request.POST, meeting.latest(org), meeting.choices(organisation))
+                return redirect(meeting.link(org))
+            except voting_rules.TurnTaken:
+                problem = voting_rules.TURN_TAKEN
+            except meeting.AnswerWaits:
+                refused = True
+            except meeting.InvalidAnswer as error:
+                problem = str(error)
+        on = cq.settings(**scope)["settings"]["enabled"]
+        may = _is_coordinator(organisation, request) or (not on and organisation.founder_identity_id == person.pk)
+        clauses = meeting.choices(organisation) if may else []
+        row = meeting.latest(org)
+        waiting = refused or (row is not None and meeting.before_board(organisation))
+        show = may and not waiting and (not row or problem or request.GET.get("change") == "1")
+        return render(request, "core/outside_meeting.html", dict(
+            organisation=owner, library_org=org, back=reverse("voting_rules", args=[org]),
+            question=meeting.QUESTION, options=meeting.OPTIONS, clauses=clauses, seen=meeting.mark(row, clauses),
+            # Only a press can say that nothing was changed. A reader who may not correct it is not told to wait.
+            waiting=meeting.WAIT if refused else meeting.WAIT[:2] if waiting and may else (), refused=refused, problem=problem, show=show, may=may, on=on,
+            history=list(meeting.history(org)), current=meeting.summary(row)), status=409 if problem or refused else 200)
+    except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable, models.LivingOrganism.DoesNotExist):
+        return render(request, "core/organisation_unavailable.html", {"refused_submission": posting}, status=404)

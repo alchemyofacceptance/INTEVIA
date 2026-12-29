@@ -249,10 +249,14 @@ def _own(identity, request):
         raise Refused("This request is not yours. Nothing was changed.")
 
 
-def _office(identity):
+def _office(identity, held):
     """Refuse anybody who does not hold INTEVIA's office of Privacy Coordinator now. It gives back nothing."""
+    from core import privacy_office
+    privacy_office.lock_root()
     if not support.is_privacy_coordinator(identity):
         raise Refused("Only the INTEVIA Privacy Coordinator can do this. Nothing was changed.")
+    if held.sender_id == identity.pk:
+        raise Refused(privacy_office.OWN_REQUEST)
 
 
 def _add(request, step, by, at, **more):
@@ -296,7 +300,7 @@ def not_them(identity, request):
     """The Privacy Coordinator closes a request that the person did not make. What was written on it stays with it."""
     with transaction.atomic():
         held, at = support._held(request), support._now()
-        _office(identity)
+        _office(identity, held)
         if state(held, at) in ENDED or state(held, at) in DECISIONS:
             raise Refused("This request has already been decided or closed. Nothing was changed.")
         _add(held, Step.NOT_THEM, identity, at)
@@ -332,7 +336,7 @@ def decide(identity, request, outcome, grounds=(), *, kept=""):
         raise Refused("A refusal says what INTEVIA must keep, in one sentence, and why. Nothing was changed.")
     with transaction.atomic():
         held, at = support._held(request), support._now()
-        _office(identity)
+        _office(identity, held)
         if state(held, at) != WITH_COORDINATOR:
             raise Refused("This request is not with the Privacy Coordinator now. Nothing was changed.")
         sat = {row["organisation"].pk for row in boards(held.sender)}
@@ -385,7 +389,7 @@ def open_post(identity, request, post_uuid):
     """The Privacy Coordinator opens one post of the person's to read its words. The opening is recorded first."""
     with transaction.atomic():
         held, at = support._held(request), support._now()
-        _office(identity)
+        _office(identity, held)
         if state(held, at) in ENDED:
             raise Refused("This request has ended. No post was opened.")
         if not _rows("SELECT 1 FROM public.core_discpost WHERE post_uuid::text=%s AND author_id=%s",
@@ -414,7 +418,7 @@ def tick_posts(identity, request, ticked, *, shown):
     saving one page says nothing of the others."""
     with transaction.atomic():
         held, at = support._held(request), support._now()
-        _office(identity)
+        _office(identity, held)
         if state(held, at) in ENDED:
             raise Refused("This request has ended. Nothing was changed.")
         wanted, on_page = {str(value) for value in ticked}, {str(value) for value in shown}

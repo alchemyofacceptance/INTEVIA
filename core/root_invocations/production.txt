@@ -1,0 +1,18 @@
+Founding instruction for INTEVIA's own organisation, on the Alpha production site.
+
+I, Carmian Owen, Human Governor of INTEVIA, instruct that INTEVIA's own organisation be founded on the site
+named below, by the account named below, which is mine. A database holds one founding and no more. The Alpha
+production site's database may be rebuilt on purpose, and this instruction holds for the founding after every
+such rebuild during the Alpha, so I issue it once. The Beta has an instruction of its own.
+
+I hold its three founding offices: INTEVIA Founder and Steward, INTEVIA Privacy Coordinator, and Organisation
+Coordinator. No successor is named at this founding. I will name one later, by a separate recorded act.
+
+This instruction is for the Alpha production site only. It founds nothing on any other site. The test site has
+its own instruction, and the founding is rehearsed there first.
+
+Site: intevia-alpha-production
+Scope: ALPHA_PRODUCTION_FOUNDING
+Founder: intevia_founder_steward
+Terms version: ALPHA-PRODUCTION-1
+Issued on: 29 December 2026

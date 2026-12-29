@@ -106,6 +106,8 @@ class BoardOpeningJourneyTests(TransactionTestCase):
         self.assertEqual(len(board["held"]), 3)
         scope = dict(credential=chair, organism_uuid=owner.organism_id)
         current = cq.settings(**scope)
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=current["version"], changes={"enabled": True}, request_uuid=uuid4())
         circle_commands.activate(**scope, circle_uuid=board["circle"].circle_uuid,
                                  request_uuid=uuid5(board["circle"].circle_uuid, "open-board"))

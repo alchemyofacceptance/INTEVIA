@@ -1,0 +1,9 @@
+Approved by Carmian Owen, Human Governor, 29 December 2026: "Yes"
+Terms SHA-256 9024e4d808335a3dd2cbd8d8300707de2cf9f27aa39556da1bab99a0157cfd17
+Size 2479 bytes
+Version 1
+App intevia-alpha-production
+Kind plan
+A new version. Nothing is rewritten.
+For production.
+Recorded in capture AIO, SHA-256 6ae22ba669dc5aabae85e701c9a87539a278dce73e69f6b8d1180790069bc900 (Vision Chamber staging).

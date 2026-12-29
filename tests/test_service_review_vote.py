@@ -84,6 +84,22 @@ class ReviewClosingVoteTests(VoteFixture, TransactionTestCase):
         with self.assertRaises(service_projects.Refused):
             service_projects.reopen(self.rows[0], self.chair)
 
+    def test_a_board_that_decides_only_at_a_meeting_is_offered_no_vote(self):
+        """Direction 513. The page says why, an older page's press says why, and the checked articles stand."""
+        from core import outside_meeting, voting_rules
+        self.check_every_article()
+        chair, url = signed_in(self.chair), outside_meeting.link(self.lo.organism_id)
+        self.assertContains(chair.get(self.own), "Send to the Board")
+        page = signed_in(self.founder).get(url + "?change=1")
+        found = voting_rules.clauses_to_name(self.lo)
+        self.assertEqual(signed_in(self.founder).post(url, dict(
+            seen=page.context["seen"], answer="NO", clause=found[0].pk if found else "9")).status_code, 302)
+        for shown in (chair.get(self.own), chair.post(self.send, follow=True)):
+            self.assertContains(shown, "The trustees can decide only at a meeting.")
+            self.assertNotContains(shown, "Send to the Board")
+        self.assertEqual(review.askings(self.project), [])
+        self.assertEqual(service_projects.count(self.project), (len(self.rows), len(self.rows)))
+
     def test_a_carried_vote_completes_the_review_and_the_constitutions_page_says_so(self):
         """TAR-1: R3 carried. The Board votes in favour: the review is Complete, and the constitution's page says Confirmed by the Board, counts the correction, and speaks of no new version of the law."""
         journey, ballot = self.sent()

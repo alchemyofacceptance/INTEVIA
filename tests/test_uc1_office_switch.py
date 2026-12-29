@@ -218,6 +218,8 @@ class OfficeSwitchTests(TransactionTestCase):
         seat_trustee(self.owner, self.coordinator, circle, 2)
         scope = dict(credential=self.coordinator.credential, organism_uuid=self.owner.organism_id)
         current = cq.settings(**scope)
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=current["version"], changes={"enabled": True}, request_uuid=uuid4())
         self.assertTrue(cq.settings(**scope)["settings"]["enabled"], "Voting must be on before either person submits.")
         operator_page, forms = self.forms(self.client)

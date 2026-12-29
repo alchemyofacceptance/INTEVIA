@@ -10,6 +10,7 @@ from src.intevia.services.organism_authority import S015Authority, S015Authority
 from src.intevia.services.organism_role_service import OrganismRoleService
 from tests import cq_authority_support as boards, election_support, s015_0021_support as fixtures
 from tests import test_c500_recovery as recovery, test_sr_office_actions as offices
+from tests.cq_settings_support import record_outside_answer
 
 
 class CoordinatorVolunteerTests(TransactionTestCase):
@@ -37,6 +38,7 @@ class CoordinatorVolunteerTests(TransactionTestCase):
     def test_recovery_does_not_let_a_member_volunteer_another_person(self):
         """A third party can neither nominate the volunteer nor take the office on their behalf."""
         (_, scope, members, _), extra = recovery.RecoveryBallotTests().board_and_coordinator()
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, changes={"enabled": True}, predecessor=None, request_uuid=uuid4())
         lo, role = recovery.lose_coordinator(scope, extra)
         actor, other = members[1:3]

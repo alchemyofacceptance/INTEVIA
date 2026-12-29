@@ -50,6 +50,8 @@ class PolicyResultLinksTests(TransactionTestCase):
             self.assertEqual(receipt.status, "ADOPT")
             self.office = record_office(self.owner, founder, a1_definition(self.ref, 1))
             care_assistance.set_assistance(**self.scope, enabled=False, predecessor=None, request_uuid=uuid4())
+            from tests.cq_settings_support import record_outside_answer
+            record_outside_answer(self.scope["organism_uuid"])
             cq.change_settings(**self.scope, predecessor=None, request_uuid=uuid4(),
                                changes={"enabled": True, "clarity_stage": False, "reporting": "TOTALS_ONLY"})
             circle_commands.activate(**self.scope, circle_uuid=self.board.circle_uuid, request_uuid=uuid4())

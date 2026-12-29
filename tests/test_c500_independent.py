@@ -39,6 +39,29 @@ def detail(scope):
 
 @override_settings(ALLOWED_HOSTS=["testserver"],PASSWORD_HASHERS=FIXTURE_HASHERS,INTEVIA_TIMED_EVENTS_WAKE=False)
 class IndependentTests(TransactionTestCase):
+    def test_outside_rule_on_a_divided_policy(self):
+        """A divided Policy has its own press. It must show the advice and honour a later correction."""
+        from core import models, outside_meeting
+        writer, _, scope, split = parts(self, put_parent_forward=True)
+        org = scope["organism_uuid"]
+        args = (org, scope["circle_uuid"], split["policy_child"])
+        client = signed_in(writer)
+        url = reverse("discussion_topic", args=args)
+        page = client.get(url)
+        for sentence in outside_meeting.ADVICE:
+            self.assertContains(page, sentence, count=1)
+        old = page.context["independent"]["forward"]
+        lo = models.LivingOrganism.objects.get(organism_id=org)
+        models.VotingRuleCheck.objects.create(living_organism=lo, body="BOARD", line="outside",
+                                              checked_by=lo.founder_identity, rule={"answer": "NO"}, clause_number="18")
+        page = client.get(url)
+        self.assertNotContains(page, "Put the Policy change to a Board vote")
+        self.assertContains(page, "Your organisation recorded that clause 18 says trustees decide at a meeting.")
+        action = reverse("independent_action", args=(*args, "forward"))
+        self.assertContains(client.post(action, {"review": old}), "The trustees can decide only at a meeting.",
+                            status_code=409)
+        self.assertFalse(discussion._rows("SELECT 1 FROM public.core_cqact WHERE thread_uuid=%s", [args[-1]]))
+
     def test_real_author_puts_policy_forward_in_one_click(self):
         writer,divider,scope,split=parts(self,put_parent_forward=True)
         thread=split["policy_child"]

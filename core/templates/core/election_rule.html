@@ -22,7 +22,7 @@
 {% include "core/components/notice.html" with kind="refusal" form_width=True message="Your organisation has no Board office that INTEVIA can hold an election for. An Organisation Coordinator adds the office first. What you have filled in here is kept." only %}
 <p class="link-row"><a class="button primary" href="{{ offices_url }}">Add your Board's offices</a> <a class="button secondary" href="{{ laws }}">Back to the organisation's laws</a></p>
 {% else %}
-<aside class="notice form-width"><h2>Copy in what your constitution already says</h2><p>You are not writing a new rule here.</p><p>Answer from the clause in your own constitution.</p><p>The Board then votes to record it.</p></aside>
+<aside class="notice form-width"><h2>Copy in what your constitution already says</h2><p>You are not writing a new rule here.</p><p>Answer from the clause in your own constitution.</p><p>{% if meeting_only %}{{ meeting_only }}{% else %}The Board then votes to record it.{% endif %}</p></aside>
 <article class="card form-width"><h2>What INTEVIA already knows</h2>
 <dl class="record-facts">{% for office in offices %}<dt>{{ office.label }}</dt><dd>{{ office.who }} elects this office. {{ office.nomination }}</dd>{% endfor %}</dl>
 <p class="meta">These come from each office's record. They cannot be changed here. <a href="{% url 'board_offices' organisation.organism_uuid %}">Your Board's offices</a></p></article>

@@ -19,7 +19,7 @@
     <p>No ballot will open on this Suggestion.</p>
   {% else %}
     <h2 class="record-heading">End the Suggestion</h2>
-    <p>The Suggestion ends without a vote and can be started again.</p>
+    {% if record.outside %}<p>The Suggestion ends without a vote.</p>{% else %}<p>The Suggestion ends without a vote and can be started again.</p>{% endif %}
   {% endif %}
   <div class="card">
     {% if step.href %}

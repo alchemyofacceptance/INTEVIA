@@ -177,6 +177,17 @@ def _asked_in(row, rounds, listed=None):
     return None
 
 
+def meeting_notice(asking):
+    """Only a question waiting on a meeting or ended for that reason needs a different link."""
+    from core import outside_meeting
+    if not asking:
+        return ""
+    result = asking["result"]
+    if result is None:
+        return outside_meeting.question_notice(asking["thread"])
+    return outside_meeting.NO_BALLOT if result.get("kind") == "NO_DECISION_MEETING_ONLY" else ""
+
+
 def ended_words(result):
     """One sentence for a question that has ended and confirmed nothing: withdrawn, closed, not carried or undecided."""
     day, kind = _day(result["at"]), result.get("kind") or ""
@@ -184,6 +195,9 @@ def ended_words(result):
         return f"The question was withdrawn on {day}, before the Board voted."
     if result.get("stopped"):
         return f"The question was closed on {day}, without a vote."
+    if kind == "NO_DECISION_MEETING_ONLY":
+        from core import outside_meeting
+        return outside_meeting.NO_BALLOT
     if kind == "NOT_QUALIFIED_INSUFFICIENT_PARTICIPATION":
         return f"Too few trustees took part in the vote that ended on {day}, so nothing was decided."
     if kind and not kind.startswith("NOT_QUALIFIED_"):
@@ -198,9 +212,9 @@ def waiting(org):
 
 
 def may_ask(credential, org):
-    from core import policy_add
+    from core import outside_meeting, policy_add
     place = policy_add.standing(credential, org)
-    return bool(place and place["open"] and policy_add.asking_place(credential, org))
+    return bool(place and place["open"] and policy_add.asking_place(credential, org) and not outside_meeting.meeting_only(org))
 
 
 def status(org, binding, coordinator):
@@ -230,15 +244,19 @@ def status(org, binding, coordinator):
             said = ((OTHER_WORDS if ended else OTHER_WORDS_NOW) if last.get("altered") else
                     f"The Board did not confirm version {put['number']} of this document."
                     if here and put and here["version"] != put["version"] else ended_words(ended))
+            question_only = bool(meeting_notice(last))
             return ask | {"line": said if said == "The Board did not confirm this." else f"Entered by {name}. {said}",
                           "url": reverse("discussion_topic", args=(org, row["board"], last["thread"])) + "#vote",
-                          "link": "See the Board's vote"}
+                          "link": "See the question" if question_only else "See the Board's vote",
+                          "question_only": question_only}
         if not row["board_open"]:
             return None
         mended = f" Replaced by the Board's vote on {_day(row['corrected_at'])}." if row.get("corrected_at") else ""
         return ask | {"line": f"Entered by {name}.{mended} Not yet confirmed by the Board."}
     link = reverse("discussion_topic", args=(org, row["board"], asking["thread"])) + "#vote"
     result = asking["result"]
+    notice = meeting_notice(asking)
+    label = "See the question" if notice else "See the Board's vote"
     on_list = listed.get(str(asking["thread"]))
     if on_list is not None:
         # The vote speaks for the version it listed, and for no other version of this document.
@@ -249,11 +267,13 @@ def status(org, binding, coordinator):
             words = ("The Board has been asked to confirm version {n} of this document, and not this version."
                      if result is None else
                      "The Board confirmed version {n} of this document on {day}. It did not confirm this version.")
-            return {"line": words.format(n=asked["number"], day=_day(result["at"]) if result else ""),
-                    "url": link, "link": "See the Board's vote"}
+            line = words.format(n=asked["number"], day=_day(result["at"]) if result else "")
+            return {"line": f"{line} {notice}" if notice else line,
+                    "url": link, "link": label, "question_only": bool(notice)}
     if result is None:
-        return {"line": f"Entered by {name}. The Board has been asked to confirm it.", "url": link,
-                "link": "See the Board's vote"}
+        line = f"Entered by {name}. The Board has been asked to confirm it."
+        return {"line": f"{line} {notice}" if notice else line, "url": link,
+                "link": label, "question_only": bool(notice)}
     return {"line": f"Confirmed by the Board on {_day(result['at'])}.", "url": link, "link": "See the Board's vote"}
 
 
@@ -261,7 +281,9 @@ def wrong_here(org, binding, suggest_url):
     # The way to put a wrong entry right, on the current page of a Policy entered from before INTEVIA.
     if not suggest_url or not any(str(binding) in (row.get("bindings") or [str(row["binding"])]) for row in documents(org)):
         return None
-    return {"copy_wrong_url": suggest_url}
+    from core import outside_meeting
+    return {"copy_wrong_url": suggest_url,
+            "meeting_only": outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else ""}
 
 
 def corrected(org, binding):
@@ -353,7 +375,7 @@ def confirms_nothing(thread):
     for row in rounds_of([thread]):
         if row["altered"]:
             return "The words of this Topic were changed after INTEVIA sent them."
-        if row["result"] and row["result"].get("stopped"):
+        if row["result"] and (row["result"].get("stopped") or meeting_notice(row)):
             return ended_words(row["result"])
     return ""
 
@@ -413,6 +435,9 @@ def ask(request, org):
         log.warning("Board not asked to confirm. %s", type(refused).__name__)
         thread = None
     if thread is None:
+        from core import outside_meeting
+        if board and outside_meeting.meeting_only(org):
+            return forms.refusal(request, "CQ_MEETING_ONLY")
         return forms._unavailable(request, org, refused_submission=True)
     response = HttpResponseRedirect(reverse("discussion_topic", args=(org, board[0], thread)) + "#vote")
     response.status_code = 303

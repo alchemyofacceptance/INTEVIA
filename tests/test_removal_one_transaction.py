@@ -277,6 +277,8 @@ class SelectionAndEmailTests(repaired.Office):
         """Finding 276. The press had read its ticks. Somebody then put that very Topic's question to the organisation, and
         its words went all the same. Now the one who comes second waits, and meets what the first has done."""
         from src.intevia.services import cq
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(self.organisation.organism_id)
         cq.change_settings(credential=self.officer.credential, organism_uuid=self.organisation.organism_id, predecessor=None,
                            changes={"enabled": True, "coordinator_initiation": True}, request_uuid=uuid4())
         writer, first = discussion_posts.DiscussionPostTests(), uuid4()

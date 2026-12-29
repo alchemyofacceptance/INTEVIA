@@ -172,6 +172,7 @@ def again(request, org, reference):
     """Put a first version the Board did not adopt to the Board again, as a new Topic with the same words."""
     from src.intevia.services.organism_command_support import _lock_registered_organism
 
+    board = None
     try:
         with transaction.atomic():
             # As in the other Board asks, take the actor and organisation before
@@ -205,6 +206,9 @@ def again(request, org, reference):
                 return forms._unavailable(request, org, refused_submission=True)
     except (IntegrityError, DatabaseError, discussion.DiscussionRefused, discussion.DiscussionUnavailable) as refused:
         log.warning("Not put again. %s", type(refused).__name__)
+        from core import outside_meeting
+        if board and outside_meeting.meeting_only(org):
+            return forms.refusal(request, "CQ_MEETING_ONLY")
         return forms._unavailable(request, org, refused_submission=True)
     response = HttpResponseRedirect(reverse("discussion_topic", args=(org, board[0], thread)) + "#vote")
     response.status_code = 303
@@ -221,8 +225,9 @@ def _again_allowed(credential, org, row):
 
 def may_put_again(credential, org, row=None):
     """Offer another vote only where this person and this law may use the Board's asking place."""
+    from core import outside_meeting
     place = standing(credential, org)
-    return bool(place and place["open"] and asking_place(credential, org)
+    return bool(place and place["open"] and asking_place(credential, org) and not outside_meeting.meeting_only(org)
                 and (row is None or _again_allowed(credential, org, row)))
 
 
@@ -292,7 +297,7 @@ def _road_changed(request, org, context, checked, do, writing, members=False):
     context.update(form=form, road=checked, writing=checked == TO_THE_BOARD, road_changed=BOARD_OPENED if writing else BOARD_CLOSED,
                    board_open_now=writing, members_decide=members,
                    heading="Write a Policy" if checked == TO_THE_BOARD else "Add a Policy you already have",
-                   why=OPEN if writing else MEMBERS_DECIDE if members else context["why"])
+                   why=OPEN if writing and not context.get("meeting_only") else MEMBERS_DECIDE if members else context["why"])
     log.warning("Policy not recorded: the Board %s between the check and the press.", "opened" if writing else "closed")
     return render(request, "core/policy_add.html", context, status=409)
 
@@ -392,8 +397,12 @@ def _send_press(request, org, context, form, do, board, tried=False):
             response = HttpResponseRedirect(url)
             response.status_code = 303
             return response
+        from core import outside_meeting
+        context["question_notice"] = outside_meeting.question_notice(vote["thread"]) if vote else ""
         context["sent"] = _kept_words(before) | {"url": url, "at_vote": bool(vote and law["at_vote"]),
                                                  "label": law["label"] if law else first_laws.PROPOSED}
+        return render(request, "core/policy_add.html", context, status=409)
+    if context.get("meeting_only"):
         return render(request, "core/policy_add.html", context, status=409)
     try:
         thread = first_laws.send(
@@ -436,6 +445,10 @@ def add(request, org):
                "action": reverse("policy_add", args=(org,)), "why": OPEN if writing else NOT_OPEN if place["board"] else NO_BOARD,
                "step": "write", "two_jobs": TWO_JOBS, "writing": writing,
                "heading": "Write a Policy" if writing else "Add a Policy you already have"}
+    if writing:
+        from core import outside_meeting
+        if outside_meeting.meeting_only(org):
+            context["meeting_only"] = context["why"] = outside_meeting.MEETING_ONLY
     # The check page carries the road it showed. If the Board has opened or closed since, the press records
     # nothing: the page comes back with every word the person typed, on the road they checked.
     road = TO_THE_BOARD if writing else ALREADY_AGREED
@@ -448,6 +461,10 @@ def add(request, org):
     context["road"] = road
     form = PolicyForm(request.POST, writing=writing) if posting else PolicyForm(initial={"key": uuid4()}, writing=writing)
     context["form"] = form
+    if context.get("meeting_only"):
+        # Resolve a previous successful press before refusing a new one.
+        if do not in ("record", "fresh") or not form.is_valid() or not form.cleaned_data["family"]:
+            return render(request, "core/policy_add.html", context, status=409 if posting else 200)
     if do in ("record", "finish", "fresh") and not writing and form.is_valid() and form.cleaned_data["family"]:
         return _press(request, org, context, form, do)
     if do in ("record", "fresh") and writing and form.is_valid() and form.cleaned_data["family"]:

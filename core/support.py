@@ -275,7 +275,8 @@ def privacy_coordinators():
     return [row["identity_id"] for row in discussion._rows(f"""
         SELECT DISTINCT m.identity_id FROM public.c2_seat_facts(%s, {now}, {now}) f
           JOIN public.core_organismmembership m ON m.id=f.membership_id
-         WHERE f.role_code=%s AND f.standing='QUALIFIED'""", [root.pk, PRIVACY_OFFICE])]
+          JOIN public.core_identity i ON i.id=m.identity_id
+         WHERE f.role_code=%s AND f.role_scope='LIVING_ORGANISM' AND f.standing='QUALIFIED' AND i.access_state='active'""", [root.pk, PRIVACY_OFFICE])]
 
 
 def is_privacy_coordinator(identity):
@@ -298,6 +299,11 @@ def on_team(identity, circle):
 
 def may_work(identity, request):
     """Whether this person may answer or move this request: on the team of a list that shows it."""
+    if request.kind == Kind.REMOVAL:
+        from core import privacy_office
+        privacy_office.lock_root()
+        if identity is None or request.sender_id == identity.pk:
+            return False
     return any(request.place == HOLDS[name] and request.tier in tiers and on_team(identity, root_circle(name))
                for name, tiers in SEES.items())
 
@@ -320,9 +326,12 @@ def one_for_team(identity, circle, request_uuid):
     if not on_team(identity, circle):
         return None
     name = team_name(circle)
-    return models.SupportRequest.objects.filter(
+    rows = models.SupportRequest.objects.filter(
         request_uuid=request_uuid, place=HOLDS[name], tier__in=SEES[name]).select_related(
-        "sender", "living_organism", "taken_by", "fault").first()
+        "sender", "living_organism", "taken_by", "fault")
+    if name == PRIVACY_HOME:
+        rows = rows.exclude(sender_id=identity.pk)
+    return rows.first()
 
 
 def ago(at, now):
@@ -896,6 +905,8 @@ def ask_removal(identity, *, key, words=""):
     if len(words) > WORDS_LENGTH:
         raise Refused("That is too long to send. Nothing was sent.")
     models.Identity.objects.select_for_update().get(pk=identity.pk)  # One at a time for one person.
+    from core import privacy_office
+    privacy_office.lock_root()  # Order a new request against accepting the office.
     already = models.SupportRequest.objects.filter(request_uuid=key).first() or open_removal(identity)
     if already is not None:
         if already.sender_id != identity.pk:

@@ -129,7 +129,7 @@ def rules(request, org):
     try:
         directory = member_navigation.member_navigation(credential=request.user, organism_uuid=org)
         board = next((c for c in directory["circles"] if c["kind"] == "GOVERNANCE"), None)
-        from core import policy_add
+        from core import outside_meeting, policy_add
         if board is None or policy_add.asking_place(request.user, org) is None:
             raise discussion.DiscussionUnavailable()
         with transaction.atomic():
@@ -140,6 +140,7 @@ def rules(request, org):
     context = {"organisation": directory["organisation"], "home": reverse("organisation_home", args=(org,)),
                "offices_url": offices_url, "action": reverse("election_rules", args=(org,)), "waiting": waiting,
                "key": request.POST.get("key") or uuid4()}
+    context["meeting_only"] = outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else ""
     if not waiting:
         return render(request, "core/election_rules.html", context, status=409 if posting else 200)
     if posting:
@@ -165,8 +166,8 @@ def rules(request, org):
                        follows_lines=[] if data.get("different") else context["voting_lines"] or [])
         context["shown"] = election_rule.shown_mark(context)
         place = policy_add.standing(request.user, org)
-        can_send = bool(place and place["open"])
-        context.update(can_send=can_send, no_vote="" if can_send else election_rule.COORDINATOR_ONLY)
+        can_send = bool(place and place["open"] and not context["meeting_only"])
+        context.update(can_send=can_send, no_vote=context["meeting_only"] or ("" if can_send else election_rule.COORDINATOR_ONLY))
         if request.POST.get("do") == "vote" and request.POST.get("shown") != context["shown"]:
             context["problem"] = election_rule.LOOK_AGAIN if differs else election_rule.CHANGED_SINCE
             return render(request, "core/election_rules.html", context, status=409)

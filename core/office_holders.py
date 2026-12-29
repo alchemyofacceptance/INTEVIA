@@ -278,7 +278,9 @@ def entry(request, org, office):
             context.update(recorded=RECORDED.format(name=person_names.shown(just.holder, board=just.living_organism_id),
                                                      label=facts["label"]),
                            sentence=sentence(just))
-        context.update(blocked=HELD if cited else NEEDS_RULE.format(label=facts["label"]),
+        from core import outside_meeting
+        said = " " + outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else ""
+        context.update(blocked=HELD if cited else NEEDS_RULE.format(label=facts["label"]) + said,
                        next=needs if cited is None else None)
         return render(request, "core/office_holder.html", context, status=409 if posting else 200)
     people = election_nominate.trustees(board["circle_uuid"])

@@ -25,6 +25,7 @@ RESULT_LABELS = {
 NO_BALLOT_LABELS = {
     "NO_DECISION_COORDINATOR_CLOSED": "The Coordinator closed the Suggestion during Clarity.",
     "NO_DECISION_FEWER_THAN_THREE": "Fewer than three eligible voters remained.",
+    "NO_DECISION_MEETING_ONLY": "The trustees could decide only at a meeting.",
     "NO_DECISION_PROVISION_ENDED": "A cited constitutional provision was no longer in force.",
     "NO_DECISION_OPEN_QUESTION": "A question was still open when the time for responding ended.",
     "NO_DECISION_CLARITY_THRESHOLD": "Too few eligible members were clear on the final wording.",

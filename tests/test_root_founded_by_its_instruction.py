@@ -2,9 +2,11 @@
 
 import re
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
 from uuid import uuid4
 
+from django.core.management import call_command
 from django.db import connection
 from django.test import TransactionTestCase
 from unittest.mock import patch
@@ -96,7 +98,6 @@ class RootFoundedByItsInstructionTests(TransactionTestCase):
 
     def test_the_pc_stage_refuses_anywhere_that_is_not_the_alpha_on_one_pc(self):
         """TAR-1: WW1. The PC's stage of the founding command opens only the Alpha on one PC. Here, and on a Fly Machine dressed as that Alpha, it refuses in plain words and writes nothing."""
-        from django.core.management import call_command
         from django.core.management.base import CommandError
         from core.management.commands import found_intevia
         with self.assertRaises(CommandError) as refused:
@@ -127,7 +128,7 @@ class RootFoundedByItsInstructionTests(TransactionTestCase):
             self.assertIsNone(held, f"{database} is not a PC's Alpha database and must hold no instruction.")
             cursor.execute("SELECT prosrc FROM pg_proc WHERE oid=%s::regprocedure", [RULE])
             self.assertIn(f"('{scope}','{pin}')", cursor.fetchone()[0])
-        self.assertEqual(set(contract.SITE_INVOCATIONS), {"pc", "test"}, "Production has no pinned instruction.")
+        self.assertEqual(set(contract.SITE_INVOCATIONS), {"pc", "test", "production"}, "Each issued instruction has a stage.")
 
     def test_the_test_sites_issued_instruction_is_pinned_in_the_service_and_database(self):
         """TAR-1: The issued bytes name their site, founder and terms, and only their own scope is pinned."""
@@ -145,7 +146,67 @@ class RootFoundedByItsInstructionTests(TransactionTestCase):
             cursor.execute("SELECT public.r_genesis_site_instruction(%s), public.r_genesis_site_instruction(%s)",
                            [scope, "PRODUCTION_SITE_FOUNDING"])
             self.assertEqual(cursor.fetchone(), (pin, None))
-        self.assertNotIn("production", contract.SITE_INVOCATIONS)
+
+    def test_production_instruction_is_pinned_in_service_and_database(self):
+        """The production bytes name their site and are pinned by the same database scope."""
+        scope, name, pin = contract.SITE_INVOCATIONS["production"]
+        data = (Path(road.terms_command.FILES).parent / "root_invocations" / name).read_bytes()
+        self.assertEqual((scope, name, len(data), sha256(data).hexdigest()),
+                         ("ALPHA_PRODUCTION_FOUNDING", "production.txt", 1053, pin))
+        lines = data.decode("utf-8").splitlines()
+        for line in ("Site: intevia-alpha-production", f"Scope: {scope}",
+                     "Founder: intevia_founder_steward", "Terms version: ALPHA-PRODUCTION-1",
+                     "Issued on: 29 December 2026"):
+            self.assertEqual(lines.count(line), 1)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT public.r_genesis_site_instruction(%s)", [scope])
+            self.assertEqual(cursor.fetchone()[0], pin)
+
+    def test_production_instruction_founds_production_once_and_no_other_site(self):
+        """Production's issued words found nothing on the test site, on the PC or where the site is unknown. On their own site the
+        service and the database accept them once, for the founder and the terms that they name."""
+        site = "intevia-alpha-production"
+        # The join page gives him this username, with his own address (test_account_pages). Here it is given at once.
+        with patch("core.reserved_names.person_refusal", return_value=None), \
+                patch("builtins.input", return_value="ACCEPT"), patch("getpass.getpass", return_value=self.password):
+            call_command("provision_learner", username="intevia_founder_steward", display_name="Rowan Hill",
+                         terms_version=self.terms.version_label, stdout=StringIO())
+        self.founder = models.Identity.objects.get(canonical_username="intevia_founder_steward")
+        self.confirm_address()
+        second_step_support.turn_on(self, self.founder, self.password)
+        scope, name, _ = contract.SITE_INVOCATIONS["production"]
+        release = road.terms_command.STAGES["production"]
+        terms = road.PlatformTermsVersion.objects.create(**road.terms_command._values(
+            release, (road.terms_command.FILES / release.text).read_text(encoding="utf-8")), effective_from=road.database_now())
+        folder = Path(road.terms_command.FILES).parent / "root_invocations"
+        values = dict(scope=scope, founder_username="intevia_founder_steward",
+                      terms_version_uuid=terms.terms_version_uuid, request_reference="test-request",
+                      idempotency_key="test-key", purpose="Test founding.", genesis_terms_accepted=True,
+                      instruction=(folder / name).read_bytes())
+        found = lambda **changes: root_genesis.execute_for_existing_accounts(
+            root_genesis.ExistingAccountGenesisCommand(organism_uuid=uuid4(), **dict(values, **changes)))
+        for other in ("intevia-alpha-test", contract.PC_SITE, None):
+            with self.subTest(site=other), patch("core.reserved_names.this_site", return_value=other):
+                with self.assertRaisesRegex(root_genesis.GenesisRefused, "does not name this site; nothing was created"):
+                    found()
+                self.nothing_founded()
+        with patch("core.reserved_names.this_site", return_value=site):
+            # Another site's issued words, under its own scope or under this one's, found nothing here.
+            for stage in ("test", "pc"):
+                its_scope, its_name, _ = contract.SITE_INVOCATIONS[stage]
+                words = (folder / its_name).read_bytes()
+                with self.subTest(stage=stage):
+                    with self.assertRaisesRegex(root_genesis.GenesisRefused, "does not name this site"):
+                        found(scope=its_scope, instruction=words)
+                    with self.assertRaisesRegex(root_genesis.GenesisRefused, "do not match the one pinned for this scope"):
+                        found(instruction=words)
+                    self.nothing_founded()
+            root = found()
+            with self.assertRaisesRegex(root_genesis.GenesisRefused, "GENESIS already exists"):
+                found()
+        genesis = models.RootGenesis.objects.get()
+        self.assertEqual((genesis.organism_uuid, genesis.founder_id, genesis.scope, genesis.nominee_id),
+                         (root.organism_id, self.founder.pk, scope, None))
 
     def test_the_test_sites_instruction_cannot_found_on_another_or_unknown_site(self):
         """TAR-1: Test-site bytes cannot found on Production, on the PC, or where the site is unknown."""

@@ -312,6 +312,10 @@ def _page(request, org, taken=False):
                "shares": [(key, words) for key, words, _ in SHARES],
                "roundings": [(key, words.capitalize()) for key, words in voting_rules.ROUNDINGS.items()], "agree": [(key, words) for key, words, _ in voting_rules.AGREE],
                "support": voting_rules.SOMETHING_ELSE, "ask_whose": voting_rules.ASK_WHOSE}
+    if voting_rules.has_board(organisation):
+        from core import outside_meeting
+        context["outside_url"] = outside_meeting.link(org)
+        context["outside"] = outside_meeting.summary(outside_meeting.latest(org))
     if current["settings"].get("enabled"):
         return render(request, "core/voting_rules_check.html", context | {"closed": ON}, status=409 if posting else 200)
     board_uuid, size = board["circle_uuid"] if board else None, _seats(organisation)

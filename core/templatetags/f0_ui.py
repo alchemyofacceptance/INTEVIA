@@ -23,7 +23,7 @@ _GLOSSARY_SEEN = object()
 
 
 # A person's own requests to Support sit under You (unit 22).
-SUPPORT_ROUTES = ("support_requests", "support_ask", "support_request", "support_removal")
+SUPPORT_ROUTES = ("support_requests", "support_ask", "support_request", "support_removal", "privacy_office")
 
 
 @register.simple_tag(takes_context=True)

@@ -7,6 +7,7 @@ import logging
 from uuid import uuid4
 
 from django import forms
+from django.db import transaction
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
@@ -103,9 +104,11 @@ class AskForm(forms.Form):
 @require_http_methods(["GET", "HEAD"])
 def index(request):
     """Your requests to Support, newest first."""
+    from core import privacy_office_pages
     rows = [_row(one) for one in support.mine(request.intevia_identity)]
+    privacy_office_url = reverse("privacy_office") if privacy_office_pages.available(request.intevia_identity) else None
     return render(request, "core/support_requests.html", {
-        "rows": rows, "ask_url": reverse("support_ask"), "removal_url": reverse("support_removal"), "up_url": reverse("f0-you"), "crumbs": _crumbs()})
+        "rows": rows, "ask_url": reverse("support_ask"), "removal_url": reverse("support_removal"), "up_url": reverse("f0-you"), "crumbs": _crumbs(), "privacy_office_url": privacy_office_url})
 
 
 @personal_response
@@ -380,6 +383,9 @@ def _team(request, org, circle):
     """Give back the Circle where it is in this organisation and the reader is on its team, else None."""
     found = models.Circle.objects.filter(circle_uuid=circle, parent_organism__organism_id=org).select_related(
         "parent_organism").first()
+    if found is not None and support.team_name(found) == support.PRIVACY_HOME:
+        from core import privacy_office
+        privacy_office.lock_root()
     return found if found is not None and support.on_team(request.intevia_identity, found) else None
 
 
@@ -435,6 +441,7 @@ def _fault(one, org, circle, now, team):
 @personal_response
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD"])
+@transaction.atomic
 def team(request, org, circle):
     """The Circle's list of requests: nobody has taken these, being looked at, closed."""
     from core import service_projects
@@ -442,6 +449,8 @@ def team(request, org, circle):
     if found is None:
         return _missing(request)
     rows, now = support.for_team(found), support._now()
+    if support.team_name(found) == support.PRIVACY_HOME:
+        rows = [row for row in rows if row.sender_id != request.intevia_identity.pk]
     names = service_projects.names([person for one in rows for person in (one.sender_id, one.taken_by_id)])
     owners = _owners(rows)
     shown = [_team_row(one, org, circle, names, owners, now) for one in rows]
@@ -467,7 +476,9 @@ def team_request(request, org, circle, request_uuid):
     if one is None:
         return _missing(request)
     here = reverse("support_team_request", args=[org, circle, request_uuid])
-    if one.kind == "REMOVAL" and support.is_privacy_coordinator(me):
+    if one.kind == "REMOVAL":
+        if not support.is_privacy_coordinator(me):
+            return _missing(request)
         # A request to remove personal data has the Privacy Coordinator's own page (F6), at this same address.
         from core import removal_pages
         team_name = support.team_name(found)

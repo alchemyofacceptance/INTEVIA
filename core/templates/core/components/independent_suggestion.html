@@ -6,6 +6,7 @@
   {% if independent.writers %}<p class="meta">Wording by {% for writer in independent.writers %}{{ writer.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
   {% if independent.purpose == "PAYMENT" %}<p>The Board considers this payment under the rules already in force.</p>{% endif %}
   {% if independent.eligible and not independent.is_current %}<p>The Policy has changed. Open its current version to start a revision.</p>{% endif %}
+  {% include "core/components/before_board_vote.html" with outside=independent.outside outside_url=independent.outside_url only %}
   {% if independent.forward %}<form class="link-row" method="post" action="{% url 'independent_action' board_org board_circle topic.thread_uuid 'forward' %}">{% csrf_token %}
     <input type="hidden" name="review" value="{{ independent.forward }}">
     {% if independent.purpose == "POLICY" %}{% include "core/components/button.html" with type="submit" label="Put the Policy change to a Board vote" only %}{% else %}{% include "core/components/button.html" with type="submit" label="Put the payment to a Board vote" only %}{% endif %}

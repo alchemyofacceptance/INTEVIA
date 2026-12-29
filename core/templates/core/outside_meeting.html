@@ -1,0 +1,54 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Decisions outside a meeting | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' library_org as home %}
+{% record_breadcrumb "Decisions outside a meeting" organisation.short_label home "How your organisation votes" back %}
+<h1 class="record-heading page-title">Decisions outside a meeting</h1>
+{% if refused %}{% include "core/components/notice.html" with kind="refusal" lines=waiting only %}{% elif waiting %}{% include "core/components/notice.html" with kind="info" lines=waiting only %}{% elif problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+{% if not current %}
+  {% if on %}<p>Voting is already on.</p><p>The Board can still vote in Discussion while this question is unanswered.</p>
+  {% else %}<p>The Board needs an answer before voting can be switched on.</p>{% endif %}
+  {% if not may %}<p>An Organisation Coordinator can record the answer.</p>{% endif %}
+{% endif %}
+{% if show %}
+<h2 class="record-heading" id="question">{{ question }}</h2>
+<p>For Yes or No, give the clause that says so.</p>
+<p>If you choose No, the Board can discuss a Suggestion here but cannot start a vote on it.</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+  <input type="hidden" name="seen" value="{{ seen }}">
+  <fieldset aria-labelledby="question">
+    {% for value,label in options %}<p><label><input type="radio" name="answer" value="{{ value }}" required> {{ label }}</label></p>{% endfor %}
+  </fieldset>
+  <div class="field">
+  {% if clauses %}
+    <label for="clause">Clause in the approved copy</label>
+    <select name="clause" id="clause"><option value="">Choose a clause</option>{% for clause,words in clauses %}<option value="{{ clause.pk }}">{{ clause.number }} · {{ clause.heading }}</option>{% endfor %}</select>
+    <details><summary>Read the clauses</summary>{% for clause,words in clauses %}<p><strong>{{ clause.number }} · {{ clause.heading }}</strong></p>{{ words|linebreaks }}{% endfor %}</details>
+  {% else %}
+    <label for="clause">Clause number</label>
+    <input name="clause" id="clause" maxlength="40" type="text">
+  {% endif %}
+  </div>
+  <div class="button-row">
+    {% include "core/components/button.html" with type="submit" label="Record answer" only %}
+    {% include "core/components/button.html" with href=back label="Cancel" variant="secondary" only %}
+  </div>
+</form>
+{% endif %}
+{% if history %}
+  <h2 class="record-heading">Recorded answer</h2>
+  {% with answer=history.0 %}
+  <article class="card" id="{{ answer.anchor }}">
+    <h3>{{ answer.label }}</h3>
+    {% for line in answer.lines %}<p>{{ line }}</p>{% endfor %}
+    {% if answer.words %}<details><summary>Read clause {{ answer.number }}</summary>{{ answer.words|linebreaks }}</details>{% endif %}
+    <p class="meta">{{ answer.by }} · {% include "core/components/office_time.html" with stamp=answer.at only %}</p>
+    {% if may and not show and not waiting %}<a href="?change=1#question">Correct the answer</a>{% endif %}
+  </article>
+  {% endwith %}
+  <h2 class="record-heading">The path here</h2>
+  {% include "core/components/path.html" with rows=history entry="core/components/outside_path_entry.html" %}
+{% endif %}
+<p class="link-row"><a href="{{ back }}">How your organisation votes</a></p>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% comment %}The current answer already has its target in the card above.{% endcomment %}
+{% if not forloop.first %}<div id="{{ row.anchor }}">{% endif %}
+{% include "core/components/office_time.html" with stamp=row.at only %}
+<strong>{{ row.label }}</strong>
+{% if row.number %}<p>Clause {{ row.number }}</p>{% endif %}
+{% if row.words %}<details><summary>Read clause {{ row.number }}</summary>{{ row.words|linebreaks }}</details>{% endif %}
+<span class="office-timeline-note">{{ row.by }}</span>
+{% if not forloop.first %}</div>{% endif %}

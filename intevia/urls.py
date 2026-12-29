@@ -21,7 +21,7 @@ from core import board_clarity
 from core import education_pages as education
 from core import library_pages, reading_list_pages as reading, study_note_pages as notes
 from core import my_courses
-from core import support_pages, law_flag_pages, removal_decision
+from core import support_pages, law_flag_pages, removal_decision, privacy_office_pages
 from core import application_personal, voting_rules_check, voting_rules_page
 from core import application_office
 from core import application_case
@@ -82,6 +82,7 @@ urlpatterns = [
     path('intevia/<uuid:org>/support-looks/', support_pages.organisation_looks, name='organisation_support_looks'),
     path('intevia/<uuid:org>/settings/', organisation_pages.organisation_settings, name='organisation_settings'),
     path('intevia/<uuid:org>/settings/voting/', voting_rules_page.page, name='voting_rules'),
+    path("intevia/<uuid:org>/settings/voting/outside/", voting_rules_page.outside, name="outside_meeting"),
     path('intevia/<uuid:org>/settings/voting/by-hand/', voting_rules_page.by_hand, name='voting_rules_by_hand'),
     path('intevia/<uuid:org>/settings/voting/check/', voting_rules_check.page, name='voting_rules_check'),
     path('intevia/<uuid:org>/settings/voting/rounding/', voting_rules_page.rounding, name='voting_rules_rounding'),
@@ -194,6 +195,7 @@ urlpatterns = [
     path('you/courses/<uuid:taking>/<slug:action>/', my_courses.change, name='my_course_change'),
     path('removal-decision/', removal_decision.page, name='removal_decision'),
     path('you/support/', support_pages.index, name='support_requests'),
+    path('you/support/privacy-office/', privacy_office_pages.appointment, name='privacy_office'),
     path('you/support/ask/', support_pages.ask, name='support_ask'),
     path('you/support/remove-my-data/', support_pages.removal, name='support_removal'),
     path('you/support/<uuid:request_uuid>/', support_pages.request_page, name='support_request'),

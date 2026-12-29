@@ -17,7 +17,7 @@
       {% if office.holder %}{% if office.holder.words %}<p class="board-office-holder">{{ office.holder.words }}</p>{% endif %}
       {% if office.holder.url %}<p class="link-row"><a class="button secondary" href="{{ office.holder.url }}">{{ office.holder.label }}</a></p>{% endif %}{% endif %}</li>{% endfor %}
   </ul>
-  {% if rules_url %}<p class="help">You can state the rules for all of these offices on one page. The Board then adopts them by one vote.</p>
+  {% if rules_url %}<p class="help">You can state the rules for all of these offices on one page. {% if meeting_only %}{{ meeting_only }}{% else %}The Board then adopts them by one vote.{% endif %}</p>
   <p class="link-row"><a class="button primary" href="{{ rules_url }}">State the election rules together</a></p>{% endif %}
   {% else %}<p>Your Board has no offices yet.</p>{% endif %}
 </section>
@@ -35,7 +35,7 @@
   </article>{% endfor %}
   <form class="field-stack edu-stack" id="found-offices" method="post" action="{{ action }}">{% csrf_token %}
   <input type="hidden" name="found_key" value="{{ found_key }}">
-  {% if can_tick %}<p class="help">Each office you add cites its clause. Its election rule comes next, and the Board adopts that rule by its own vote.</p>
+  {% if can_tick %}<p class="help">{% if meeting_only %}{{ meeting_only }}{% else %}Each office you add cites its clause. Its election rule comes next, and the Board adopts that rule by its own vote.{% endif %}</p>
   <div class="button-row"><button class="button primary" name="do" value="found">Add the offices I ticked</button></div>
   {% elif not can_add and not decided_by_vote %}<p class="meta">Only an Organisation Coordinator can add an office.</p>{% endif %}
   </form>
@@ -54,7 +54,7 @@
     {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
     {{ field.errors }}
   </div>{% endif %}{% endfor %}
-  <p class="help">After you add it, state its election rule. The Board then votes to record the rule.</p>
+  <p class="help">{% if meeting_only %}{{ meeting_only }}{% else %}After you add it, state its election rule. The Board then votes to record the rule.{% endif %}</p>
   <div class="button-row"><button class="button primary">Add this office</button></div></form>
 </section>
 {% elif not can_add and not found and not decided_by_vote %}<p class="meta">Only an Organisation Coordinator can add an office.</p>{% endif %}

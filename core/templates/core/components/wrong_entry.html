@@ -4,8 +4,8 @@
   <article class="card form-width">
     <h3>INTEVIA's copy is wrong</h3>
     <p>The words here are not the words your organisation agreed.</p>
-    <p>Suggest a revision with the words corrected. The Board votes on it.</p>
-    <p>Once carried, the corrected version replaces this one. This one stays on the record.</p>
+    <p>Suggest a revision with the words corrected. {% if wrong_here.meeting_only %}{{ wrong_here.meeting_only }}</p>{% else %}The Board votes on it.</p>
+    <p>Once carried, the corrected version replaces this one. This one stays on the record.</p>{% endif %}
     <div class="discussion-actions">{% include "core/components/button.html" with href=wrong_here.copy_wrong_url variant="secondary" label="Suggest a revision" only %}</div>
   </article>
 </section>{% endif %}

@@ -422,6 +422,8 @@ class EachUnderTheirOwnNameTests(TransactionTestCase):
         fx.define_office(self.lo, self.founder, "CHAIR", "GOVERNANCE", "Chair", self.citation, board_members=True)
         self.trustees = [boards.seat_trustee(self.lo, self.founder, self.board, number) for number in (1, 2, 3)]
         ilc_entry_support.appoint_coordinator(self.lo, self.founder, self.trustees[0])
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(self.scope["organism_uuid"])
         cq.change_settings(**self.scope, predecessor=None, changes={"enabled": True, "clarity_stage": True}, request_uuid=uuid4())
         circles.activate(**self.scope, circle_uuid=self.board.circle_uuid, request_uuid=uuid4())
 

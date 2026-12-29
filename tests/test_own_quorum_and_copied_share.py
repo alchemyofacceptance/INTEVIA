@@ -28,6 +28,8 @@ class AnElectionsOwnQuorumTests(TransactionTestCase):
         office = elections.define_office(lo, founder, "CHAIR", "GOVERNANCE", "Chair", citation, board_members=True)
         cited = {"binding": str(citation["binding_uuid"]), "version": citation["version_id"], "provision": "Chair",
                  "body": str(circle.circle_uuid), "decision": "ALL_DECISIONS", "stage": "VOTE", "denominator": "the trustees"}
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(), changes={
             "enabled": True, "clarity_stage": False, "provisions": [
                 cited | {"setting": "CQPT", "value": {"quorum_form": "ABSOLUTE", "quorum_value": 2, "waive_minimum": True}},

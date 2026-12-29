@@ -32,6 +32,8 @@ class BoardClarityQuestionsTests(TransactionTestCase):
         scope = {"credential": founder.credential, "organism_uuid": lo.organism_id}
         if chair:
             boards.appoint_board_chairs(lo, founder, people[1])
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(),
                            changes={"enabled": True, "clarity_stage": True, **(changes or {})})
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())
@@ -204,6 +206,9 @@ class BoardClarityQuestionsTests(TransactionTestCase):
         ballot = self.status(journey, "VOTING")["ballot"]
         self.answer(journey, ballot, people, ["QUALIFIED"] * 4)
         self.close(journey, ballot)
+        # A meeting-only rule for the trustees cannot close this separate vote.
+        models.VotingRuleCheck.objects.create(living_organism=lo, body="BOARD", line="outside",
+                                              checked_by=founder, rule={"answer": "NO"}, clause_number="18(b)")
         local = general | {"circle_uuid": committee.circle_uuid}
         self.unchanged_question_road(*self.start(local), people)
 
@@ -214,9 +219,14 @@ class BoardClarityQuestionsTests(TransactionTestCase):
         definition = elections.define_office(lo, founder, "CHAIR", "GOVERNANCE", "Chair", citation,
                                              board_members=True)
         people = [founder] + [boards.seat_trustee(lo, founder, board, n) for n in range(1, 4)]
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(), changes={"enabled": True})
         circle_commands.activate(**scope, circle_uuid=board.circle_uuid, request_uuid=uuid4())
         boards.appoint_board_coordinator(lo, board, founder, people[1])
+        # A meeting-only rule for the trustees cannot close this separate vote.
+        models.VotingRuleCheck.objects.create(living_organism=lo, body="BOARD", line="outside",
+                                              checked_by=founder, rule={"answer": "NO"}, clause_number="18(b)")
         assignment = elections.office_proposal(lo, founder, people[2], definition, self_proposed=True)
         local = scope | {"circle_uuid": board.circle_uuid, "credential": people[1].credential}
         journey = elections.call(self, local, citation, provision="Chair", place="CHAIR")
@@ -433,6 +443,8 @@ class BoardClarityQuestionsTests(TransactionTestCase):
         self.assertEqual((denied.exception.code, str(denied.exception)), (
             "CQ_THREE", "A Board vote needs at least 3 trustees in office and at least 1 who can vote."))
         _, scope, people, _ = boards.ordinary(3)
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(), changes={"enabled": True})
         journey, _, _, _ = self.start(scope)
         self.conflict(journey, people[2])

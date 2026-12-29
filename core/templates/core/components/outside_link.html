@@ -1,0 +1,5 @@
+{% if outside_url %}
+  <p class="link-row"><a href="{{ outside_url }}{% if outside %}#{{ outside.anchor }}{% endif %}">Decisions outside a meeting</a>{% if outside %} · {{ outside.label }}{% if outside.number %} · Clause {{ outside.number }}{% endif %}{% endif %}</p>
+  {% if not outside %}<p>{% if on or closed %}Voting is on, but nobody has recorded whether trustees can decide outside a meeting.{% else %}Before you switch voting on, answer the question about decisions outside a meeting.{% endif %}</p>
+  {% elif outside.answer == "NO" or outside.answer == "YES" %}{% for line in outside.lines %}<p>{{ line }}</p>{% endfor %}{% endif %}
+{% endif %}

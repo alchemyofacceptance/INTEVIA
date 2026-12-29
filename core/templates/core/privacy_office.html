@@ -1,0 +1,79 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}INTEVIA Privacy Coordinator · You | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs current=heading only %}
+<h1 class="record-heading page-title">{{ heading }}</h1>
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" message=refusal only %}{% endif %}
+{% if recorded %}{% include "core/components/notice.html" with kind="success" message=recorded only %}{% endif %}
+{% if show_office %}
+  <p><strong>Holds the office now:</strong> {{ holder }}{% if holder_is_me %} (you){% endif %}</p>
+  {% if nominee %}<p><strong>Waiting for an answer:</strong> {{ nominee }}</p>{% endif %}
+  <p>Only the holder of this office reads requests to remove personal data as the Privacy Coordinator.</p>
+  {% if vacancy %}<p>{{ vacancy }}</p>{% endif %}
+  {% if requests_url %}<p class="link-row"><a href="{{ requests_url }}">Requests to remove personal data</a></p>{% endif %}
+  {% if propose %}
+    <article class="card page-width">
+      <h2 class="record-heading">Name a successor</h2>
+      <p>The person you name must accept before they take this office.</p>
+      <p>Until then, the current holder continues to answer the requests.</p>
+      <p>The appointment and its date will stay on the record.</p>
+      {% if members %}
+      <form class="field-stack" method="post">{% csrf_token %}
+        <input type="hidden" name="press" value="{{ propose }}">
+        <div class="field"><label for="privacy-nominee">Member of INTEVIA's own organisation</label>
+          <select id="privacy-nominee" name="nominee" required>
+            <option value="">Choose a member</option>
+            {% for member in members %}<option value="{{ member.id }}">{{ member.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="button-row"><button class="button primary command" type="submit">Name this successor</button></div>
+      </form>
+      {% else %}<p>There is no other current member to name.</p>{% endif %}
+    </article>
+  {% endif %}
+  {% if decline %}
+    <article class="card page-width">
+      <h2 class="record-heading">Your appointment</h2>
+      <p>You have been named to take this office.</p>
+      <p>If you accept, you take the office at once and answer its waiting requests.</p>
+      <p>If you decline, the current holder keeps the office.</p>
+      <p>You cannot decide or carry out your own request.</p>
+      <p>If you have an open request to remove your own data, you cannot accept the appointment until it is closed.</p>
+      <form method="post" class="button-row">{% csrf_token %}
+        {% if accept %}<button class="button primary command" type="submit" name="press" value="{{ accept }}">Accept the appointment</button>{% endif %}
+        <button class="button secondary" type="submit" name="press" value="{{ decline }}">Decline the appointment</button>
+      </form>
+    </article>
+  {% endif %}
+  {% if take_back %}
+    <article class="card page-width">
+      {% if cancel_only %}
+      <h2 class="record-heading">Withdraw the nomination</h2>
+      <p>The person you named will no longer be able to accept this appointment.</p>
+      <p>You keep the office.</p>
+      {% else %}
+      <h2 class="record-heading">Take back the office</h2>
+      <p>The successor's appointment ends and you take the office at once.</p>
+      <p>Its waiting requests come back to you.</p>
+      {% if nominee %}<p>The nomination that is waiting also ends.</p>{% endif %}
+      {% endif %}
+      <form method="post" class="button-row">{% csrf_token %}
+        <button class="button danger" type="submit" name="press" value="{{ take_back }}">{% if cancel_only %}Withdraw the nomination{% else %}Take back the office{% endif %}</button>
+      </form>
+    </article>
+  {% endif %}
+  {% if resign %}
+    <article class="card page-width">
+      <h2 class="record-heading">Resign from this office</h2>
+      <p>Your appointment ends at once and the office returns to the Founder &amp; Steward.</p>
+      <p>You will no longer read its waiting requests as the Privacy Coordinator.</p>
+      <p>Your membership of INTEVIA's own organisation stays as it is.</p>
+      <form method="post" class="button-row">{% csrf_token %}
+        <button class="button danger" type="submit" name="press" value="{{ resign }}">Resign from this office</button>
+      </form>
+    </article>
+  {% endif %}
+{% endif %}
+<div class="button-row">{% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to your requests' only %}</div>
+{% endblock %}

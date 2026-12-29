@@ -5,9 +5,12 @@
   <div class="card">
     <p>{{ board.headline }}</p>
     {% for line in board.lines %}<p>{{ line }}</p>{% endfor %}
-    {% if board.by_vote %}<p>{{ board.by_vote }}</p>{% endif %}
+    {% if board.by_vote and board.outside.answer != "NO" %}<p>{{ board.by_vote }}</p>{% endif %}
     {% for row in board.chosen %}<p><strong>{{ row.name }}</strong> · {{ row.by }} {% if row.url %}<a href="{{ row.url }}">{{ row.on|date:"j F Y" }}</a>{% else %}<time datetime="{{ row.on|date:'c' }}">{{ row.on|date:"j F Y" }}</time>{% endif %}.{% if row.why %} {{ row.why }}{% endif %}{% if row.until %} The place runs until the next members' meeting.{% endif %} Seated on the Organisation Coordinator's confirmation.</p>{% endfor %}
-    {% if board.press == "voting" %}<form method="post" action="{% url 'board_voting_on' board.org %}">{% csrf_token %}<input type="hidden" name="shown" value="{{ board.shown }}">
+    {% if board.show_answer %}{% include "core/components/outside_link.html" with outside_url=board.outside_url outside=board.outside on=True only %}{% endif %}
+    {% if board.press == "voting" %}
+    {% include "core/components/outside_link.html" with outside_url=board.outside_url outside=board.outside only %}
+    <form method="post" action="{% url 'board_voting_on' board.org %}">{% csrf_token %}<input type="hidden" name="shown" value="{{ board.shown }}">
       {% if board.counted %}<h3>How votes will be counted</h3>
       {% for body in board.counted %}<p><strong>{{ body.body }}</strong>{% for line in body.lines %}<br>{{ line }}{% endfor %}{% if forloop.first and board.asked_of %}<br>{{ board.asked_of }}{% endif %}</p>{% endfor %}{% endif %}
       {% if board.unread %}{% url 'voting_rules_by_hand' board.org as by_hand %}{% include "core/components/notice.html" with kind="warning" lines=board.unread next_url=by_hand next_label="Record the rules by hand" only %}{% endif %}

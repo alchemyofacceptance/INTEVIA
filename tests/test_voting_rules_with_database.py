@@ -41,8 +41,15 @@ def yes_to_every_suggestion(lo, person):
         voting_rules.say(lo, person, body, line, made["rule"], made["clauses"][0] if made["clauses"] else None)
 
 
+def outside_answer(lo, person):
+    """Give the Board an explicit answer for fixtures testing the other rules."""
+    models.VotingRuleCheck.objects.get_or_create(living_organism=lo, body="BOARD", line="outside",
+                                                 defaults={"checked_by": person, "rule": {"answer": "SILENT"}})
+
+
 def switch_voting_on(client, lo, page=None):
     """The Organisation Coordinator reads the Board's page, or the one they opened earlier, and presses "Switch voting on"."""
+    outside_answer(lo, lo.founder_identity)
     board = models.Circle.objects.get(parent_organism=lo, kind="GOVERNANCE")
     page = page or client.get(reverse("circle_page", args=[lo.organism_id, board.circle_uuid]))
     shown = re.search(r'name="shown" value="([0-9a-f]*)"', page.content.decode())
@@ -413,6 +420,7 @@ class TheBoardsOwnFormsTests(TransactionTestCase):
                 self.assertEqual([form.count('name="csrfmiddlewaretoken"') for form in forms], [1])
         lo, scope, people, circle = board_with_a_confirmed_constitution()
         yes_to_every_suggestion(lo, people[0])
+        outside_answer(lo, people[0])
         client = signed_in(people[0])
         client.handler.enforce_csrf_checks = True
         for label in ("Switch voting on", "Open the Board"):

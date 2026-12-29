@@ -102,6 +102,8 @@ class TheBoardTests(TransactionTestCase):
     def test_somebody_who_changed_a_voting_setting_is_not_told_that_they_voted(self):
         """Finding 99. They read of what they did, and of no vote that they gave."""
         organisation, founder = chooses.laws.ordinary_birth(board_seats=4)
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(organisation.organism_id)
         cq.change_settings(credential=founder.credential, organism_uuid=organisation.organism_id, predecessor=None,
                            changes={"enabled": True, "clarity_stage": False}, request_uuid=uuid4())
         lines = " ".join(stays(founder, boards=True))

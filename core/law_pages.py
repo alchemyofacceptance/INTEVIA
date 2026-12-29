@@ -155,16 +155,18 @@ def law_proposed(request, org, reference):
         rows = []
     if not rows:
         return _unavailable(request)
-    from core import policy_add
+    from core import outside_meeting, policy_add
     row = rows[0]
     words = row["content"].split("\n", 1)[1].strip() if "\n" in row["content"] else ""
     return render(request, "core/law_proposed.html", {
         "organisation": owner, "home": reverse("organisation_home", args=(org,)),
         "laws": reverse("organisation_laws", args=(org,)), "law": row, "particulars": first_laws.line(row["id"]),
+        "question_notice": outside_meeting.question_notice(row["vote"]["thread"]) if row["vote"] else "",
         "paragraphs": [part.strip() for part in words.split("\n\n") if part.strip()],
         "vote_url": reverse("discussion_topic", args=(org, row["vote"]["circle"], row["vote"]["thread"])) + "#vote"
         if row["vote"] else None,
         # The button stands only where its press can work (direction 213): the Board is open and this person may ask.
+        "meeting_only": outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else "",
         "can_again": first_laws.can_put_again(row) and policy_add.may_put_again(request.user, org, row)})
 
 
@@ -174,6 +176,9 @@ def _add_policy(credential, org):
     if place is None or (place["open"] and policy_add.asking_place(credential, org) is None):
         return None
     if place["open"]:
+        from core import outside_meeting
+        if outside_meeting.meeting_only(org):
+            return None
         return {"why": policy_add.OPEN, "label": "Write a Policy"}
     return {"why": policy_add.NOT_OPEN if place["board"] else policy_add.NO_BOARD, "label": "Add a Policy you already have"}
 

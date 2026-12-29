@@ -5,6 +5,7 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "How your organisation votes" organisation.short_label home "Organisation settings" settings_url %}
 <h1 class="record-heading page-title">How your organisation votes</h1>
+{% include "core/components/outside_link.html" %}
 <p>{% if on %}Every vote in {{ organisation.short_label }} follows these rules.{% else %}Voting is not switched on yet. This preview includes the rules checked so far. They can still change.{% endif %}</p>
 <aside class="notice info" role="status">
   <h2>Who decides changes here</h2>

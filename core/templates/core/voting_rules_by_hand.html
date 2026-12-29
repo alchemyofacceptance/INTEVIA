@@ -5,6 +5,7 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "Record the voting rules by hand" organisation.short_label home "How your organisation votes" back %}
 <h1 class="record-heading page-title">Record the voting rules by hand</h1>
+{% include "core/components/outside_link.html" %}
 {% if prior %}
   <aside class="notice info" role="status">
     <h2 class="record-heading">These rules were already recorded</h2>
@@ -125,7 +126,7 @@
     <div><p>{{ copy.switch }}</p><p>{{ copy.decide }}</p></div>
   </section>
   <div class="button-row">
-    <button class="button {% if form.switch_on.value %}success{% else %}primary{% endif %}" type="submit">{% if differ %}I have read both. Record the rules I entered{% else %}Record these rules{% endif %}</button>
+    <button class="button primary" type="submit">{% if differ %}I have read both. Record the rules I entered{% else %}Record these rules{% endif %}</button>
     <a class="button secondary" href="{{ back }}">Cancel</a>
   </div>
 </form>
@@ -148,9 +149,6 @@
     output.append(line);
   };
   const show = () => {
-    const submit = form.querySelector('button[type="submit"]');
-    submit.classList.toggle("success", fields.switch_on.checked);
-    submit.classList.toggle("primary", !fields.switch_on.checked);
     const kind = fields.take_part.value, percent = kind === "PERCENT";
     byId("participation-number").hidden = !percent && kind !== "ABSOLUTE";
     byId("number-label").textContent = percent ? data.percent : data.number;

@@ -1,0 +1,8 @@
+Approved by Carmian Owen, Human Governor, 29 December 2026: "Yes. Accepted."
+Terms SHA-256 003e4e960e4b717f2b6d6341733339e5052157e9c45231e743590383240057c3
+Size 929 bytes
+Label ALPHA-PRODUCTION-1
+App intevia-alpha-production
+First issue only.
+For production.
+Recorded in capture AIN, SHA-256 781512321c5b0ed96d0813bbca05e6b73ac6f54d7715fcc79643610447aa808d (Vision Chamber staging).

@@ -22,6 +22,8 @@ class BoardSmallestSizeTests(TransactionTestCase):
         self.people = [boards.seat_trustee(self.owner, self.founder, self.circle, number) for number in (1, 2, 3)]
         self.people.append(self.founder)
         scope = dict(credential=self.founder.credential, organism_uuid=self.owner.organism_id)
+        from tests.cq_settings_support import record_outside_answer
+        record_outside_answer(scope["organism_uuid"])
         cq.change_settings(**scope, predecessor=None, changes={"enabled": True, "clarity_stage": False},
                            request_uuid=uuid4())
         self.local = dict(scope, circle_uuid=self.circle.circle_uuid)

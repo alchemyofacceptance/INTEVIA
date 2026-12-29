@@ -77,6 +77,8 @@ def owner(*, seats=2, elected=(1,), rules=None, voting=True, vacancies=None):
 
 
 def enable_voting(scope):
+    from tests.cq_settings_support import record_outside_answer
+    record_outside_answer(scope["organism_uuid"])
     cq.change_settings(**scope, changes={"clarity_stage": False, "enabled": True},
                        predecessor=None, request_uuid=uuid4())
 
