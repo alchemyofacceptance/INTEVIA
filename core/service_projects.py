@@ -20,6 +20,7 @@ from importlib import import_module
 from uuid import uuid4, uuid5
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 
 from core import models
 
@@ -32,7 +33,7 @@ WHAT_IT_IS = ("A Service Project is a piece of work a Circle shares out.",
 NONE_YET = "No Service Project has started here yet."
 
 #: The modules that hold templates, each loaded once before the first look. A new template adds its module here.
-TEMPLATE_MODULES = ("core.service_project_review",)
+TEMPLATE_MODULES = ("core.service_project_review", "core.service_work")
 #: The key of a project a person starts by hand (direction 142). INTEVIA starts every other kind itself.
 PLAIN = "plain"
 
@@ -129,6 +130,21 @@ class Template:
     def may_reopen(self, activity, identity):
         """Whether this person may reopen a completed activity: by default, the project's leader."""
         return leads(activity.project, identity)
+
+    #: Whether a person started it, and may add to it, correct it or stop it.
+    by_hand = False
+    #: Whether it is kept from the moment it starts, so that it can be stopped and never removed.
+    kept = False
+    #: Whether an activity given to somebody waits for them to start it or put it back.
+    asks_first = False
+    #: Whether an activity is free again once its holder has no place here.
+    lapses = False
+
+    def may_hand(self, project, identity):
+        return leads(project, identity)
+
+    def changed(self, project, kind, by, row=None, to=None):
+        """Called by the engine inside each act, after it is recorded: TAKEN, BEGUN, GIVEN, PUT_BACK, FINISHED, REOPENED or STOPPED."""
 
     #: Whether the engine marks the project complete when its last activity is. A template whose
     #: project is closed some other way, such as by a vote, sets this false.
@@ -388,9 +404,12 @@ def _held_by(row):
 
 def _running(row):
     """The project's row is held first, so a stop, a completion and every other act take turns (direction 213)."""
-    lock(row.project)
-    if models.ServiceProject.objects.filter(pk=row.project_id, status=Status.STOPPED).exists():
+    locked = lock(row.project)
+    if locked.status == Status.STOPPED:
         raise Refused("This Service Project has been stopped. Nothing was changed.")
+    if locked.template_key == "decision":
+        row.refresh_from_db()
+        row.project = locked
 
 
 def _begun(project, at):
@@ -405,28 +424,52 @@ def take(row, identity):
     if not template_for(row.project).may_work(row, identity):
         raise Refused("You cannot take this. Nothing was changed.")
     at = _now()
-    took = models.ServiceProjectActivity.objects.filter(pk=row.pk, holder__isnull=True).exclude(
+    template, free = template_for(row.project), Q(holder__isnull=True)
+    if template.lapses and row.holder_id and not has_place(row.project.circle, row.holder):
+        free |= Q(holder_id=row.holder_id)
+    took = models.ServiceProjectActivity.objects.filter(free, pk=row.pk).exclude(
         status=ActivityStatus.COMPLETE).update(holder=identity, status=ActivityStatus.IN_PROGRESS, started_at=at,
-                                               modified_at=at)
+                                               given_by=None, given_at=None, modified_at=at)
     if not took:
         raise Refused(_held_by(row))
     _begun(row.project, at)
+    template.changed(row.project, "TAKEN", identity, row)
 
 
 @transaction.atomic
 def hand(row, to, by):
     """The project's leader hands an activity that is not complete to someone who may hold it."""
     _running(row)
-    if not leads(row.project, by):
+    template = template_for(row.project)
+    if not template.may_hand(row.project, by):
         raise Refused("Only the person who leads this work can hand it to someone. Nothing was changed.")
     if not template_for(row.project).may_work(row, to):
         raise Refused("That person cannot hold this. Nothing was changed.")
     at = _now()
+    waits = template.asks_first and to.pk != by.pk
     handed = models.ServiceProjectActivity.objects.filter(pk=row.pk).exclude(status=ActivityStatus.COMPLETE).update(
-        holder=to, status=ActivityStatus.IN_PROGRESS, started_at=at, modified_at=at)
+        holder=to, status=ActivityStatus.NOT_STARTED if waits else ActivityStatus.IN_PROGRESS,
+        started_at=None if waits else at, given_by=by if waits else None, given_at=at if waits else None, modified_at=at)
     if not handed:
         raise Refused(_held_by(row))
+    if not waits:
+        _begun(row.project, at)
+    template.changed(row.project, "GIVEN", by, row, to)
+
+
+@transaction.atomic
+def begin(row, identity):
+    """The person an activity was given to starts it."""
+    _running(row)
+    if not template_for(row.project).may_work(row, identity):
+        raise Refused(NO_PLACE)
+    at = _now()
+    if not models.ServiceProjectActivity.objects.filter(
+            pk=row.pk, holder=identity, status=ActivityStatus.NOT_STARTED).update(
+                status=ActivityStatus.IN_PROGRESS, started_at=at, modified_at=at):
+        raise Refused(_held_by(row))
     _begun(row.project, at)
+    template_for(row.project).changed(row.project, "BEGUN", identity, row)
 
 
 def _mine(row, identity):
@@ -443,10 +486,11 @@ def put_back(row, identity):
     """The holder gives up an activity that is not complete. What they saved stays with it, for whoever takes it next."""
     _running(row)
     back = models.ServiceProjectActivity.objects.filter(
-        pk=row.pk, holder=identity, status=ActivityStatus.IN_PROGRESS).update(
+        pk=row.pk, holder=identity).exclude(status=ActivityStatus.COMPLETE).update(
             holder=None, status=ActivityStatus.NOT_STARTED, started_at=None, modified_at=_now())
     if not back:
         raise Refused("You do not hold this now, so there is nothing to put back.")
+    template_for(row.project).changed(row.project, "PUT_BACK", identity, row)
 
 
 class Changed(Refused):
@@ -492,6 +536,7 @@ def complete(row, identity, answers, *, shown=None):
                                        completed_by=identity, modified_at=at):
         raise Refused("Only the person who holds this can complete it. Nothing was changed.")
     project = row.project
+    template_for(project).changed(project, "FINISHED", identity, row)
     if not project.activities.exclude(status=ActivityStatus.COMPLETE).exists():
         template = template_for(project)
         if template.closes_itself:
@@ -519,6 +564,7 @@ def reopen(row, identity):
         raise Refused("This is not complete, so there is nothing to reopen.")
     models.ServiceProject.objects.filter(pk=row.project_id, status=Status.COMPLETE).update(
         status=Status.IN_PROGRESS, ended_at=None, completed_how="", completed_by=None)
+    template_for(row.project).changed(row.project, "REOPENED", identity, row)
 
 
 def lock(project):
@@ -547,31 +593,39 @@ def may_start(circle, identity):
     their Circle Coordinator, found by the special Circles' own rule, `u4j_office`. The Application Circle has no button, because an
     application is a CSA and not a project (WL3).
     """
+    return getattr(identity, "pk", None) is not None and bool(starters(circle, identity))
+
+
+def starters(circle, identity=None):
+    """The identity ids of whoever may start work here now, by the rule of `may_start`. With `identity`, that person's or none."""
     from src.intevia.services import discussion
-    if identity is None or getattr(identity, "pk", None) is None:
-        return False
-    now = "public.intevia_clock_statement()"
+    now, person = "public.intevia_clock_statement()", identity.pk if identity is not None else None
     owner, place = circle.parent_organism_id, circle.pk
+    whose = "(%s::bigint IS NULL OR m.identity_id=%s)"
     if circle.kind == "GOVERNANCE":
-        return bool(discussion._rows(f"""
-            SELECT 1 FROM public.core_contextualroleassignment a
+        rows = discussion._rows(f"""
+            SELECT m.identity_id AS person FROM public.core_contextualroleassignment a
               JOIN public.core_organismmembership m ON m.id=a.membership_id
-             WHERE a.id=public.cmt_board_chair(%s, {now}, {now}) AND a.circle_id IS NULL AND m.identity_id=%s
-               AND public.cq3_board(%s, {now}, {now})=%s""", [owner, identity.pk, owner, place]))
+             WHERE a.id=public.cmt_board_chair(%s, {now}, {now}) AND a.circle_id IS NULL AND {whose}
+               AND public.cq3_board(%s, {now}, {now})=%s""", [owner, person, person, owner, place])
+        return [row["person"] for row in rows]
     if circle.kind in ("FINANCE", "OPERATIONS"):
         # The special Circles have their own rule for who coordinates them, main's `u4j_office` (migration 0146).
         # `circle_current_office` is the ordinary Circle's rule and answers nothing for them (direction 167).
-        return bool(discussion._rows(f"SELECT 1 WHERE public.u4j_office(%s, %s, {now}, {now}) IS NOT NULL",
-                                     [place, identity.pk]))
+        rows = discussion._rows(f"""
+            SELECT m.identity_id AS person FROM public.core_organismmembership m
+             WHERE m.living_organism_id=%s AND {whose} AND public.u4j_office(%s, m.identity_id, {now}, {now}) IS NOT NULL""",
+                                [owner, person, person, place])
+        return [row["person"] for row in rows]
     if circle.kind != "GENERIC":
-        return False
-    member = f"""m.living_organism_id=%s AND m.identity_id=%s
+        return []
+    member = f"""m.living_organism_id=%s AND {whose}
            AND public.s015_fold_effective_state('core_livingorganism', m.living_organism_id, {now}, {now})='ACTIVE'
            AND public.s015_fold_effective_state('core_organismmembership', m.id, {now}, {now})='ACTIVE'"""
-    if circle.kind == "GENERIC" and discussion._rows(
+    if discussion._rows(
             "SELECT 1 FROM public.cmt_mandates c WHERE c.organism_id=%s AND c.circle_id=%s LIMIT 1", [owner, place]):
-        return bool(discussion._rows(f"""
-            SELECT 1 FROM public.core_organismmembership m
+        rows = discussion._rows(f"""
+            SELECT m.identity_id AS person FROM public.core_organismmembership m
               JOIN public.cmt_current(%s, {now}, {now}) c ON c.organism_id=m.living_organism_id AND c.circle_id=%s
               JOIN public.core_contextualroleassignment a ON a.id=public.cmt_chair_at(c.binding, {now}, {now})
              WHERE {member}
@@ -579,14 +633,16 @@ def may_start(circle, identity):
                AND public.cmt_live(c.binding, {now}, {now})
                AND public.elect_office_effective(a.id, {now}, {now})
                AND public.circle_place_at(c.circle_id, a.membership_id, {now}, {now})""",
-                                     [place, place, owner, identity.pk]))
-    return bool(discussion._rows(f"""
-        SELECT 1 FROM public.core_organismmembership m
+                                [place, place, owner, person, person])
+        return [row["person"] for row in rows]
+    rows = discussion._rows(f"""
+        SELECT m.identity_id AS person FROM public.core_organismmembership m
          WHERE {member}
            AND public.circle_effective_state(%s, {now}, {now})='ACTIVE'
            AND public.circle_place_at(%s, m.id, {now}, {now})
-           AND public.circle_current_office(%s, m.identity_id, {now}, {now}) IS NOT NULL""",
-                                 [owner, identity.pk, place, place, place]))
+           AND public.circle_current_office(%s, m.identity_id, {now}, {now}) IS NOT NULL
+         ORDER BY m.id""", [owner, person, person, place, place, place])
+    return [row["person"] for row in rows]
 
 
 class Plain(Template):
@@ -594,6 +650,7 @@ class Plain(Template):
 
     key = PLAIN
     label = "Service Project"
+    by_hand = True
 
 
 register(Plain())
@@ -620,22 +677,26 @@ def start_plain(circle, identity, *, key, name, description, leader, due_at, act
 
 
 @transaction.atomic
-def add_activity(project, identity, title, key=None):
+def add_activity(project, identity, title, key=None, description=""):
     """The leader, or whoever may start work here, adds one activity to a project a person started.
 
     `key` is the form's own, so the same form sent twice adds one activity. The activity's own fixed id is made
     from it.
     """
-    if project.template_key != PLAIN or not (leads(project, identity) or may_start(project.circle, identity)):
+    if not template_for(project).by_hand or not (leads(project, identity) or may_start(project.circle, identity)):
         raise Refused("Only the person who leads this work can add to it. Nothing was changed.")
     locked = models.ServiceProject.objects.select_for_update().get(pk=project.pk)
     if locked.status == Status.STOPPED:
         raise Refused("This Service Project has been stopped. Nothing was changed.")
+    if locked.template_key == "decision":
+        from core import service_work
+        if not service_work.may_add(locked, identity):
+            raise Refused("You cannot add an activity to this work now. Nothing was changed.")
     made = uuid5(locked.project_uuid, f"{key}:{title[:300]}") if key else uuid4()
     if locked.activities.filter(activity_uuid=made).exists():
         return
     last = locked.activities.order_by("-position").values_list("position", flat=True).first() or 0
-    models.ServiceProjectActivity.objects.create(project=locked, activity_uuid=made, position=last + 1, title=title[:300])
+    models.ServiceProjectActivity.objects.create(project=locked, activity_uuid=made, position=last + 1, title=title[:300], description=description)
     models.ServiceProject.objects.filter(pk=project.pk, status=Status.COMPLETE).update(
         status=Status.IN_PROGRESS, ended_at=None, completed_how="", completed_by=None)
 
@@ -647,13 +708,13 @@ def may_correct(project, identity):
 
     Only a project a person started, and not one that has been stopped. The Board's review is INTEVIA's own.
     """
-    return (project.template_key == PLAIN and project.status != Status.STOPPED
+    return (template_for(project).by_hand and project.status != Status.STOPPED
             and (leads(project, identity) or may_start(project.circle, identity)))
 
 
 def taken(project):
     """Whether work was done here: an activity is held or complete, or was put back with something kept in it."""
-    return project.activities.filter(holder__isnull=False).exists() or project.activities.exclude(
+    return template_for(project).kept or project.activities.filter(holder__isnull=False).exists() or project.activities.exclude(
         status=ActivityStatus.NOT_STARTED, answers={}, earlier=[]).exists()
 
 
@@ -662,7 +723,7 @@ UNCHANGED = object()
 
 
 @transaction.atomic
-def correct(project, identity, *, name, description, leader, due_at, titles):
+def correct(project, identity, *, name, description, leader, due_at, titles, descriptions=None):
     """Put right the name, what it is for, the leader, the deadline, and the title of any activity nobody has completed.
 
     `titles` maps an activity's id to its new title. A completed activity's title is left as it was completed.
@@ -670,6 +731,13 @@ def correct(project, identity, *, name, description, leader, due_at, titles):
     locked = models.ServiceProject.objects.select_for_update().get(pk=project.pk)
     if not may_correct(locked, identity):
         raise Refused("You cannot correct this Service Project. Nothing was changed.")
+    if locked.template_key == "decision":
+        submitted = set(titles) | set(descriptions or {})
+        still_open = set(locked.activities.exclude(status=ActivityStatus.COMPLETE).values_list("pk", flat=True))
+        if submitted - still_open:
+            raise Refused("An activity was completed while this form was open. Nothing was changed.")
+        if leader is not UNCHANGED and leader != locked.leader:
+            raise Refused("Change who holds the work on its own page. Nothing was changed.")
     if leader is UNCHANGED:
         leader = locked.leader
     elif leader is not None and not has_place(locked.circle, leader):
@@ -678,6 +746,9 @@ def correct(project, identity, *, name, description, leader, due_at, titles):
         name=name[:200], description=description, leader=leader, due_at=due_at)
     at = _now()
     for row in locked.activities.exclude(status=ActivityStatus.COMPLETE):
+        if descriptions is not None and row.pk in descriptions and descriptions[row.pk] != row.description:
+            models.ServiceProjectActivity.objects.filter(pk=row.pk).exclude(status=ActivityStatus.COMPLETE).update(
+                description=descriptions[row.pk], modified_at=at)
         title = (titles.get(row.pk) or "").strip()
         if title and title != row.title:
             models.ServiceProjectActivity.objects.filter(pk=row.pk).exclude(status=ActivityStatus.COMPLETE).update(
@@ -708,3 +779,4 @@ def stop(project, identity, why):
     at = _now()
     models.ServiceProject.objects.filter(pk=locked.pk).exclude(status=Status.STOPPED).update(
         status=Status.STOPPED, stopped_at=at, stopped_by=identity, stopped_why=why, ended_at=at)
+    template_for(locked).changed(locked, "STOPPED", identity)

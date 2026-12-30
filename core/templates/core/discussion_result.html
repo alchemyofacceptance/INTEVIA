@@ -31,6 +31,24 @@
   {% if trustees and result.reporting_rule.value == "TOTALS_ONLY" %}<p>The totals show no names.</p>{% endif %}
   {% if own_answer_card %}<div class="notice {{ own_answer_card.kind }}" id="own-answer" role="status"><p>{{ own_answer_card.text }}</p></div>{% endif %}
 </article>
+{% include "core/components/collective_voice.html" with voice=voice only %}
+{% if look_again.due and not look_again.answer %}<aside class="notice warning" role="status"><p>The Board asked to look at this decision again from <time datetime="{{ look_again.on|date:'Y-m-d' }}">{{ look_again.on|date:"j F Y" }}</time>.</p>{% if not look_again.may_answer %}<p>INTEVIA has asked whoever does the Chair's part.</p>{% endif %}</aside>{% endif %}
+{% if look_again.may_answer %}<section class="record-section" id="look-again" aria-labelledby="look-again-heading">
+  <h2 class="record-heading" id="look-again-heading">Look at this decision again</h2>
+  <p>When the Board recorded its reasons, it asked to look at this decision again from this date.</p>
+  <p>You answer once, for the Board.</p>
+  <p>The decision is not reopened by either answer.</p>
+  <p>A new Topic lets the Board discuss it, and decide afresh if it wishes.</p>
+  <form class="card field-stack" method="post" action="{{ look_again.action }}" aria-labelledby="look-again-heading">
+    {% csrf_token %}
+    <fieldset class="appearance-options"><legend class="sr-only">Your answer</legend>
+      {% for value, label in look_again.answers %}<label class="button-row"><input type="radio" name="answer" value="{{ value }}" required> {{ label }}</label>{% endfor %}
+    </fieldset>
+    <div class="field"><label><span>If nothing needs to change, say why</span>
+    <textarea name="why" rows="3" maxlength="999"></textarea></label></div>
+    <div class="discussion-actions">{% include "core/components/button.html" with type="submit" label="Record my answer" only %}</div>
+  </form>
+</section>{% endif %}
 {% if settlement %}{% include "core/components/settled_policy.html" with effect=settlement %}
 {% if voted_instrument %}<article class="card" aria-labelledby="result-wording">
   <h2 class="record-heading" id="result-wording">Wording voted on · Version {{ voted_instrument.version }}</h2>
@@ -50,7 +68,18 @@
 {% if result.adoption_notice %}{% include "core/components/notice.html" with kind="info" message=result.adoption_notice only %}{% endif %}
 {% if result.publication_notice %}{% include "core/components/notice.html" with kind="info" message=result.publication_notice only %}{% endif %}
 {% if chair_ending %}{% include "core/components/notice.html" with kind=chair_ending.kind message=chair_ending.text only %}{% elif seat_late %}{% include "core/components/notice.html" with kind="info" message=seat_late only %}{% elif no_action and not settlement %}{% include "core/components/notice.html" with kind="info" message=no_action only %}{% endif %}
-{% if suggest_url %}<div class="discussion-actions">{% include "core/components/button.html" with href=suggest_url label="Suggest a Policy revision" only %}</div>{% endif %}
+{% if work %}<section class="record-section" id="work" aria-labelledby="work-heading">
+  <h2 class="record-heading" id="work-heading">The work</h2>
+  {% for line in work.lines %}<p>{{ line }}</p>
+  {% endfor %}
+  {% for project in work.projects %}{% include "core/components/service_project_card.html" with project=project only %}{% endfor %}
+  {% if work.url %}<div class="button-row">{% include "core/components/button.html" with href=work.url label=work.label only %}</div>{% endif %}
+</section>{% endif %}
+{% if suggest_url %}<div class="discussion-actions">{% if work.url %}{% include "core/components/button.html" with href=suggest_url label="Suggest a Policy revision" variant="secondary" only %}{% else %}{% include "core/components/button.html" with href=suggest_url label="Suggest a Policy revision" only %}{% endif %}</div>{% endif %}
 {% if topic_url and settlement.applied != False or topic_url and settlement.law_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=topic_url variant="secondary" label="Back to Topic" only %}</p>{% endif %}
 {% if office_return %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=office_return.url variant="secondary" label=office_return.label only %}</p>{% endif %}
+{% if voice_path %}<section class="record-section" id="path-here" aria-labelledby="path-heading">
+  <h2 class="record-heading" id="path-heading">The path here</h2>
+  {% include "core/components/path.html" with rows=voice_path only %}
+</section>{% endif %}
 {% endblock %}

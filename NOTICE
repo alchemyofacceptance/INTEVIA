@@ -40,6 +40,8 @@ Bundled third-party material includes:
   core/static/core/fonts/Inter-OFL.txt.
 - EB Garamond fonts: SIL Open Font License 1.1,
   core/static/core/fonts/EBGaramond-OFL.txt.
+- Phosphor Icons 2.1.1, the fingerprint alone: MIT,
+  core/static/core/PHOSPHOR-LICENSE.txt.
 
 Earlier versions
 

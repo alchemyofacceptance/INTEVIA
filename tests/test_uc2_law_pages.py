@@ -12,7 +12,7 @@ from uuid import uuid4
 from django.test import Client, RequestFactory, SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import resolve, reverse
 
-from core import board_confirmation, law_pages, models
+from core import board_confirmation, law_pages, models, record_check
 from src.intevia.services import library_laws
 from tests.test_f0_ui import Markup
 
@@ -34,7 +34,7 @@ class LawMarkupTests(SimpleTestCase):
     def setUp(self):
         # These pages are drawn with no database, so what is read beside the law is answered here.
         for owner, name, answer in ((law_pages, "_add_policy", None), (law_pages.first_laws, "proposed", []),
-                                    (law_pages.first_laws, "line_for_binding", None), (board_confirmation, "status", None),
+                                    (law_pages.first_laws, "line_for_binding", None), (record_check, "law_links", {}), (board_confirmation, "status", None),
                                     # A later version's line is read from the database too (core/law_pages.py).
                                     (board_confirmation, "corrected", None), (board_confirmation, "wrong_here", None)):
             stand_in = patch.object(owner, name, return_value=answer)
@@ -208,7 +208,7 @@ class LawMarkupTests(SimpleTestCase):
                     headings = Headings()
                     headings.feed(page)
                     self.assertEqual([level for level, _ in headings.levels],
-                                     ["h1", "h2", "h3"] if path == listing else ["h1", "h2"],
+                                     ["h1", "h2", "h2", "h3"] if path == listing else ["h1", "h2"],
                                      "Walk the rendered headings without skipping a level.")
                     self.assertTrue(all("record-heading" in css for tag, css in headings.levels if tag != "h3"))
                     self.assertIn(f'data-mode="{mode}"', page)

@@ -229,7 +229,7 @@ def _context(request, org, office):
     from core import voting_rules
     plan, settings = answer["plan"], voting_rules.as_an_election_counts(answer["settings"], circle)
     context = {
-        "office": facts, "office_org": org, "office_uuid": office, "board_circle": circle,
+        "office": facts, "office_org": org, "office_uuid": office, "board_circle": circle, "library_org": org,
         "organisation_url": reverse("organisation_home", args=(org,)),
         "office_url": reverse("office_page", args=(org, office)),
         "title": f"Elect {vote_words.article(facts['label'])} {facts['label']}", "markdown": "",

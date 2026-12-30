@@ -1,5 +1,6 @@
 from uuid import UUID, uuid5
 
+from django.urls import reverse
 from django.utils.dateparse import parse_datetime
 
 from core import meeting_casting, meeting_count, meeting_rules, meeting_rules_pages, meeting_vote, models, service_projects
@@ -52,6 +53,21 @@ def _terms(motion, plan):
     return rows
 
 
+def _opening_display(organisation, motion, person, ballot, page):
+    rows = discussion._rows("""
+        SELECT facts->'plan' AS plan FROM public.core_cqact
+        WHERE act_uuid=%s AND thread_uuid=%s AND operation='OPEN_VOTE' AND facts->>'motion'=%s
+        """, [ballot, motion.thread_uuid, str(motion.request_uuid)])
+    if not rows or not rows[0]["plan"]:
+        return
+    plan = rows[0]["plan"]
+    page["wording"] = _words(organisation, motion, person, plan["version"])
+    try:
+        page["terms"] = _terms(motion, plan)
+    except meeting_rules.Refused:
+        page["terms_warning"] = "The recorded rules are not available to read here."
+
+
 def _people(state, names):
     eligible = {e["person"] for e in state["eligible"]}
     clear = {e["person"] for e in state["confirmed"]}
@@ -97,6 +113,10 @@ def read(organisation, motion, person, view, names):
             page["people"] = _people(state, names)
         current = phase == "CLARITY" and held == plan
         if current:
+            try:
+                page["terms"] = _terms(motion, held)
+            except meeting_rules.Refused:
+                page["terms_warning"] = "The recorded rules are not available to read here."
             own = person.pk
             eligible = {e["person"] for e in state["eligible"]}
             clear = {e["person"] for e in state["confirmed"]}
@@ -135,6 +155,7 @@ def read(organisation, motion, person, view, names):
                         late=not ballot["original"] and person.pk in state["present"] and person.pk not in state["conflicts"],
                         mine=CHOICES.get(ballot["mine"]), choices=list(CHOICES.items()) if ballot["abstention"] else
                         list(CHOICES.items())[:2])
+            _opening_display(organisation, motion, person, ballot["ballot"], page)
             page.update(answered=ballot["answered"], eligible=ballot["eligible"])
             if (state["leader"] or {}).get("person") == person.pk and view["phase"] == "OPEN":
                 offer = _count_offer(motion, person, ballot["ballot"], names)
@@ -331,6 +352,7 @@ def settled(organisation, motion, person, phase):
     outcome = meeting_count.outcome(motion, person, ballot)
     if outcome["phase"] == "AWAITING_CAST":
         _casting_page(motion, person, ballot, page)
+        _opening_display(organisation, motion, person, ballot, page)
         # Read only the cited casting rule, never the frozen split.
         rows = discussion._rows("""
             SELECT facts#>'{plan,proof,casting,evidence}' AS evidence FROM public.core_cqact
@@ -359,14 +381,16 @@ def settled(organisation, motion, person, phase):
     closing_words = board_result_lines(count, rule)[-1]
     if count["board_total"] < 3 or closing_words == "There were no votes to count towards the majority.":
         closing_words = meeting_rules_pages._words("majority", rule)
-    page.update(result=dict(label=cq_reads.result_label(count["kind"], count) or "No decision was reached.",
+    page.update(result=dict(uuid=outcome["result_uuid"], thread=motion.thread_uuid, label=cq_reads.result_label(count["kind"], count) or "No decision was reached.",
                             carried=count["kind"] == "QUALIFIED", total=count["board_total"],
                             present=count["meeting_present"], needed=count["required"], minimum=count["meeting_minimum"],
                             answered=count["participated"], eligible=tally["eligible"],
                             votes_for=tally["for"], against=tally["against"], abstained=tally["abstain"],
                             abstention=tally["abstain_allowed"], unanswered=tally["no_answer"],
                             rule=closing_words, casting_decision=record.get("casting_decision"),
-                            closed=parse_datetime(outcome["closed_at"]),
+                            closed=parse_datetime(outcome["closed_at"]), at=record["effective_at"],
+                            url=reverse("discussion_result", args=[organisation.organism_id,
+                                        motion.meeting.board.circle_uuid, motion.thread_uuid, outcome["result_uuid"]]),
                             own=CHOICES.get(record.get("own_answer")),
                             wording=record.get("wording"), grammar=record.get("wording_grammar", "plain")))
     return page

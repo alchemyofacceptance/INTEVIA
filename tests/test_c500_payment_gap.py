@@ -93,13 +93,16 @@ class PaymentGapTests(TransactionTestCase):
         org = self.owner.organism_id
         topic = path(self.owner, self.circle, opening["thread"])
         board = reverse("board_discussion", args=(org, self.circle.circle_uuid))
+        discussions = reverse("discussion_index", args=(org,))
         trustee = signed_in(self.trustee)
         for address in (reverse("organisation_home", args=(org,)), topic):
             markup = Markup(trustee.get(address).content.decode())
             links = [a["attrs"]["href"] for a in markup.select("a", classes=["domain-item"])
                      if a["text"].strip() == "Discussion"]
-            self.assertEqual(links, [board], f"Opening {address} as a trustee should link to the admitted Board. Got {links}.")
-            self.assertEqual(trustee.get(links[0]).status_code, 200, "Following the trustee's Discussion link should open the Board. The Board did not open.")
+            self.assertEqual(links, [discussions], f"Opening {address} as a trustee should link to the organisation's discussions. Got {links}.")
+            followed = trustee.get(links[0], follow=True)
+            self.assertEqual(followed.status_code, 200, "Following the trustee's Discussion link should open a page. It did not open.")
+            self.assertEqual(followed.request["PATH_INFO"], board, "The trustee's one readable discussion, the Board's, should open at once.")
         _, _, people, _ = seats.ordinary(1)
         refusal = Markup(signed_in(people[0]).get(topic).content.decode())
         domain, = refusal.select("nav", **{"aria-label": "Domains"})
@@ -107,10 +110,11 @@ class PaymentGapTests(TransactionTestCase):
         self.assertTrue(all("aria-disabled" not in n["attrs"] and "unavailable" in n["text"] for n in current), f"Rendering an unavailable Discussion span should give the reason in words. Got {current}.")
         self.assertEqual(len(current), 1, f"The refused Topic should mark Discussion current without a destination. Got {len(current)} such tabs.")
         links = [a["attrs"]["href"] for a in refusal.select("a", within=domain)]
-        self.assertNotIn(board, links, f"Opening a foreign Topic should withhold its Board destination. The frame offered {links}.")
+        for withheld in (board, discussions):
+            self.assertNotIn(withheld, links, f"Opening a foreign Topic should withhold {withheld}. The frame offered {links}.")
 
     def test_frame_selects_board_among_readable_discussions(self):
-        """The unfiltered reader sees organisation and Board discussions. The organisation's frame links only its Board."""
+        """The unfiltered reader sees organisation and Board discussions. The organisation's frame links to its own discussions, once, and that page leads to the Board's."""
         from tests.test_f0_ui import Markup
 
         org = self.owner.organism_id
@@ -118,10 +122,16 @@ class PaymentGapTests(TransactionTestCase):
         rows = discussion_posts.visible_boards(credential=self.trustee.credential)
         circles = {row["circle_uuid"] for row in rows if row["organism_uuid"] == org}
         self.assertEqual(circles, {None, self.circle.circle_uuid}, f"Reading all discussions should admit both the organisation and Board in this fixture. Got {circles}.")
-        frame = Markup(signed_in(self.trustee).get(reverse("organisation_home", args=(org,))).content.decode())
+        trustee = signed_in(self.trustee)
+        frame = Markup(trustee.get(reverse("organisation_home", args=(org,))).content.decode())
         links = [n["attrs"]["href"] for n in frame.select("a", classes=["domain-item"]) if n["text"].strip() == "Discussion"]
         board = reverse("board_discussion", args=(org, self.circle.circle_uuid))
-        self.assertEqual(links, [board], f"Opening the organisation with two readable discussions should give only its Board destination {board}. Got {links}.")
+        discussions = reverse("discussion_index", args=(org,))
+        self.assertEqual(links, [discussions], f"Opening the organisation with two readable discussions should give only {discussions}. Got {links}.")
+        followed = trustee.get(discussions, follow=True)
+        self.assertEqual(followed.status_code, 200)
+        self.assertTrue(followed.request["PATH_INFO"] == board or Markup(followed.content.decode()).select("a", href=board),
+                        "The organisation's discussions should lead to its Board's.")
 
     def test_only_current_authentic_opening_or_meaningful_edit_can_supply_the_cause(self):
         _, opening = self.open("Discuss the estimate.", title=WORDS)

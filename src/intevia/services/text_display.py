@@ -137,8 +137,9 @@ def _internal(path):
 
 
 class _Links:
-    def __init__(self, site_origins=None, *, public, decisions=None):
+    def __init__(self, site_origins=None, *, public, decisions=None, hide_unavailable=False):
         self.decisions = decisions
+        self.hide_unavailable = hide_unavailable
         if site_origins is None:
             site_origins = settings.LIBRARY_SITE_ORIGINS
         self.unbounded_hosts = "*" in settings.ALLOWED_HOSTS and not site_origins
@@ -181,6 +182,8 @@ class _Links:
             return (f'<a href="{href}" target="_blank" rel="noreferrer noopener" referrerpolicy="no-referrer" '
                     f'aria-label="{visible}. Opens in a new page.">{visible}{pop_out_icon()}</a>')
         if target not in self.targets and len(self.targets) >= MAX_INTERNAL_TARGETS:
+            if self.hide_unavailable and target[0] is not None:
+                return ""
             if self.public and target[0] is not None:
                 return _UNAVAILABLE
             return _text(literal)
@@ -205,7 +208,7 @@ class _Links:
                 yield token
             else:
                 target, anchor = token
-                yield anchor if target in grants else _UNAVAILABLE
+                yield anchor if target in grants else ("" if self.hide_unavailable and target[0] is not None else _UNAVAILABLE)
 
 
 def _emphasis(words):
@@ -355,14 +358,14 @@ def editor_link_decisions(text, *, public, credential):
     return result
 
 
-def render_text(text, *, grammar, public=True, credential=None, site_origins=None, glossary_available=False):
+def render_text(text, *, grammar, public=True, credential=None, site_origins=None, glossary_available=False, hide_unavailable=False):
     """Render admitted text under the named grammar and the intended audience's link permissions."""
     body = text.replace("\r\n", "\n").replace("\r", "\n")
     parser = _GRAMMARS.get(grammar)
     if parser is None:
         logging.getLogger(__name__).warning("The stored text format is unsupported. Showing plain text.")
         return mark_safe(_OPEN + _text(body) + "</div>")
-    links = _Links(site_origins, public=public)
+    links = _Links(site_origins, public=public, hide_unavailable=hide_unavailable)
     tokens = parser(body, links)
     html = "".join(links.emit(tokens, credential, glossary_available))
     return mark_safe(_OPEN + html + "</div>")

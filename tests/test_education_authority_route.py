@@ -57,16 +57,14 @@ class EducationAuthorityTests(TransactionTestCase):
         # The Board has no Chair, so the Organisation Coordinator acts for it, not the person seated (ruling XC3).
         target = scope_for(lo, founder, board.circle_uuid)
         state = authority.current(target)
-        self.assertEqual((state["authority"]["route"], state["delivery_default"], state["grants"]),
-                         ("BOARD", str(target.circle), {}), "Board activation must supersede the old grant.")
+        self.assertEqual((state["authority"]["route"], state["settings"]["route"], state["delivery_default"]),
+                         ("BOARD", "BOARD", None), "The Board takes decisions, not the standing delivery place.")
+        self.assertEqual(state["grants"], {str(local.circle): {
+            "decision": str(recorded.decision), "operating": True, "mandate": None, "tier": "FREE"}},
+            "The Board's arrival must preserve the existing grant.")
         record = authority.Proposal(founder.identity_id, "Record Board activation", power="DEFAULT")
-        effect = authority.decide(target, record, request=uuid4(), preview=authority.prepare_decision(target, record))
-        with connection.cursor() as cur:
-            cur.execute("""SELECT e.event_uuid FROM public.core_educationdecision d
-                JOIN public.core_circlestateevent e ON e.event_uuid::text=d.evidence->>'activation'
-                WHERE d.reference=%s AND e.action='ACTIVATE' AND d.approved_at=e.effective_at""",
-                        [effect.decision])
-            self.assertIsNotNone(cur.fetchone(), "The default must be tied to a real activation.")
+        with self.assertRaises(CourseRefused, msg="The Board took a teaching place already held by a Circle."):
+            authority.decide(target, record, request=uuid4(), preview=authority.prepare_decision(target, record))
 
     def test_the_boards_acting_coordinator_teaches_with_nobody_seated(self):
         """Direction 362, point 2. The stand-in, and the Chair, record who delivers Courses and take one from its page to a release."""
@@ -84,7 +82,15 @@ class EducationAuthorityTests(TransactionTestCase):
                 actor = trustee if leads == "Chair" else founder
                 target = scope_for(lo, actor, board.circle_uuid)
                 record = authority.Proposal(actor.identity_id, "Record who delivers", power="DEFAULT")
-                authority.decide(target, record, request=uuid4(), preview=authority.prepare_decision(target, record))
+                self.assertEqual(authority.current(target)["delivery_default"], str(target.circle),
+                                 "A Board without a teaching Circle must receive the default.")
+                effect = authority.decide(target, record, request=uuid4(), preview=authority.prepare_decision(target, record))
+                with connection.cursor() as cur:
+                    cur.execute("""SELECT e.event_uuid FROM public.core_educationdecision d
+                        JOIN public.core_circlestateevent e ON e.event_uuid::text=d.evidence->>'activation'
+                        WHERE d.reference=%s AND e.action='ACTIVATE' AND d.approved_at=e.effective_at""",
+                                [effect.decision])
+                    self.assertIsNotNone(cur.fetchone(), "The default must be tied to a real activation.")
                 refused = scope_for(lo, other, board.circle_uuid)
                 with self.assertRaisesRegex(CourseRefused, "Choose a current Coordinator", msg="Another trustee acted for the Board."):
                     authority.prepare_decision(refused, authority.Proposal(other.identity_id, "Not mine", power="DEFAULT"))

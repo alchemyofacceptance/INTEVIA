@@ -1,0 +1,13 @@
+{% if work.asking.mine %}<section class="record-section" aria-labelledby="asked"><h2 class="record-heading" id="asked">Will your Circle do this work?</h2>
+<p>{{ work.asking.by }} asked this Circle for the Board: {{ work.asking.name }}.</p>
+<p>If you say yes, the work begins with you, and you can give it to somebody else there.</p>
+<p>If you say no, it goes back to the Board.</p>
+<form method="post" action="{{ work.lead_url }}">{% csrf_token %}<div class="button-row"><button class="button primary command" name="do" value="yes">Yes, we will do it</button>
+  <button class="button secondary" name="do" value="no">No</button></div></form></section>
+{% elif work.asking %}<p>{% if work.asking.name %}{{ work.asking.by }} asked this Circle to do the work: {{ work.asking.name }}.{% else %}Another part of the organisation has been asked to do the work.{% endif %}</p>
+<p>It has not answered yet.</p>
+{% elif work.ask_to %}<section class="record-section" aria-labelledby="ask-to"><h2 class="record-heading" id="ask-to">Ask a committee or a Circle</h2>
+<p>Its Chair or Coordinator says yes or no on their Home.</p>
+<form method="post" action="{{ work.lead_url }}" class="card field-stack">{% csrf_token %}
+  <div class="field"><label for="ask-circle">Who should do it?</label><select id="ask-circle" name="to">{% for value, name in work.ask_to %}<option value="{{ value }}">{{ name }}</option>{% endfor %}</select></div>
+  <div class="button-row"><button class="button secondary" name="do" value="ask">Ask them</button></div></form></section>{% endif %}

@@ -12,9 +12,11 @@ stays, and not whether it still says who they were.
 GOES, REQUEST, BOARDS = "what goes", "their request", "the Boards that keep their name"
 SAID = {
     GOES: "core_identity core_identityresolution core_secondstep core_readinglistentry core_studynote core_studynoteact "
-          "email_foundation_addressrecord email_foundation_outbox",
-    REQUEST: "core_removalstep core_removalpostopened",
+          "email_foundation_addressrecord email_foundation_outbox core_ballotthought core_ballottick",
+    REQUEST: "core_removalstep core_removalpostopened core_removalreasonsopened",
     BOARDS: "core_keptname core_officeholderrecord core_boardseatterm",
+    "reasons": "core_decisionreasons",
+    "lookagain": "core_decisionlookagain",
     "posts": "core_discpost core_discpostact core_educationquestion",
     "votes": "core_cqact",
     "put_to_a_vote": "",  # The first posts among those above, where a question was put to a body.
@@ -27,7 +29,7 @@ SAID = {
     "applications": "core_application core_applicationwithdrawal core_applicationlineageevent core_applicationnoticerecipient",
     "joins": "core_circlejoinrequest",
     "constitution": "core_constitutionfile",
-    "projects": "core_serviceproject",
+    "projects": "core_serviceproject core_servicework core_serviceworkstep core_serviceworkquestion",
     "activities": "core_serviceprojectactivity",
     "laws": "core_lawparticulars",
     "rules": "core_votingrulecheck core_votingrulechoice core_earlierclauseanswer",
@@ -53,7 +55,7 @@ NEED_NOT = {
     "It says what somebody did for an organisation, a Circle or INTEVIA by holding an office. The line about offices speaks of it.":
         "core_applicationdecision core_applicationengagement core_applylinkreplacement core_authoritybasis core_authoritydecision "
         "core_authorityinvalidationevent core_c500division core_c500edition core_careassistancesettingact core_circlebirthdescription "
-        "core_circleofficesetaside core_circlestateevent core_cmtcustody core_cmtmandateend core_constitutionimport "
+        "core_circleofficesetaside core_circlestateevent core_decisionraise core_cmtcustody core_cmtmandateend core_constitutionimport "
         "core_coordinatorclaim core_coverageassessment core_csaassignment "
         "core_csaassignmentend core_determinationcontestevent core_discact core_educationdecision core_electvacancy "
         "core_emergencyauthorityenvelope core_giact core_governeddetermination core_governedrule core_libpublicationfact "

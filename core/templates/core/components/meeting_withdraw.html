@@ -1,0 +1,12 @@
+{% load f0_ui %}
+{% if vote.tokens.withdraw_motion %}
+<section class="record-section">
+<h3 class="record-heading">Withdraw the motion</h3>
+<p>End this motion without a vote.</p>
+<form method="post" action="{{ meeting_url }}" class="card field-stack">
+  {% csrf_token %}<input type="hidden" name="action" value="withdraw_motion">
+  <input type="hidden" name="shown" value="{{ vote.tokens.withdraw_motion }}">
+  <div class="button-row">{% include "core/components/button.html" with type="submit" label="Withdraw motion" variant="danger" only %}</div>
+</form>
+</section>
+{% endif %}

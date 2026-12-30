@@ -1,27 +1,34 @@
 {% extends "core/base.html" %}
-{% load f0_ui %}
+{% load f0_ui discussion_text %}
 {% block title %}{{ activity.title }} | INTEVIA{% endblock %}
 {% block content %}
 {% with up=crumbs|last %}{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=up.0 parent_url=up.1 current=activity.title only %}{% endwith %}
 <h1 class="record-heading page-title">{{ activity.title }}</h1>
-<p class="meta">{{ project.name }} · {% if holder %}Held by {{ holder }}{% else %}Nobody holds this yet{% endif %} · <span class="tag {{ tag }}">{{ state }}</span></p>
+<p class="meta">{% if work.alone %}{{ circle.full_name }}{% if project.due_at %} · Due {{ project.due_at|date:"j F Y" }}{% endif %}{% else %}{{ project.name }}{% endif %} · {% if work.asking %}Waiting for an answer{% elif work.lapsed %}Nobody holds this now{% elif work.waiting %}Given to {{ holder }}{% elif holder %}Held by {{ holder }}{% else %}Nobody holds this yet{% endif %} · <span class="tag {{ tag }}">{{ state }}</span></p>
 {% if refusal %}{% include "core/components/notice.html" with kind="refusal" message=refusal only %}{% endif %}
+{% if work_recovery %}<div class="card field-stack"><label>Your submitted words, which were not saved<textarea readonly rows="4">{{ work_recovery }}</textarea></label></div>{% endif %}
 {% if stopped %}{% include "core/components/notice.html" with kind="warning" message="This Service Project has been stopped. Nothing more can be taken or completed." only %}{% endif %}
-{% if mine %}
-<form method="post" action="{{ action }}" class="field-stack{% if form_template %} page-width{% endif %}" novalidate>{% csrf_token %}<input type="hidden" name="shown" value="{{ shown }}">
+{% if work.law_notices %}{% include "core/components/work_law.html" with notices=work.law_notices only %}{% endif %}
+{% if work %}{% if work.decision and work.todo %}<div class="edu-grid">{% endif %}
+{% if work.decision %}{% include "core/components/work_decision.html" with decision=work.decision %}{% endif %}
+{% if work.todo %}<section class="card" aria-labelledby="to-do"><h2 class="record-heading" id="to-do">What to do</h2>{% post_text work.todo work.markdown %}</section>{% endif %}
+{% if work.decision and work.todo %}</div>{% endif %}{% endif %}
+{% if mine %}{% if work %}<section class="record-section" aria-labelledby="do-the-work"><h2 class="record-heading" id="do-the-work">Do the work</h2>
+<p>Write down what was done, so that whoever reads this later can see it.</p>{% endif %}
+<form method="post" action="{{ action }}" class="{% if work %}card field-stack{% else %}field-stack{% if form_template %} page-width{% endif %}{% endif %}" novalidate>{% csrf_token %}<input type="hidden" name="shown" value="{{ shown }}">
   {% if form_template %}{% include form_template %}
   {% elif form %}{% for field in form %}{% if field.is_hidden %}{{ field }}{% else %}<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
     {% if field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}
     {% if field.help_text %}<p class="help">{{ field.help_text }}</p>{% endif %}{{ field.errors }}
   </div>{% endif %}{% endfor %}
   {% else %}<p>When this {{ word }} is done, mark it complete.</p>{% endif %}
-  <p class="help">Marking this complete records your name against it. {% if project.leader %}{{ project.leader }} can reopen it.{% else %}The person who leads this work can reopen it.{% endif %}</p>
+  <p class="help">Marking this complete records your name against it. {% if work.reopener %}{{ work.reopener }} can open it again.{% elif project.leader %}{{ project.leader }} can reopen it.{% else %}The person who leads this work can reopen it.{% endif %}</p>
   <div class="button-row">
     <button class="button primary command" name="do" value="complete">Mark this {{ word }} complete</button>
     {% if form or form_template %}<button class="button secondary" name="do" value="keep">Save and finish later</button>{% endif %}
-    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the project' only %}
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label=back only %}
   </div>
-</form>
+</form>{% if work %}</section>{% endif %}
 {% else %}
 {% if state == "Complete" %}
 <section class="card" aria-labelledby="found-heading">
@@ -29,7 +36,20 @@
   <p>{% if completed_by %}Completed by {{ completed_by }}{% else %}Completed{% endif %}{% if completed_on %} on {{ completed_on }}{% endif %}.</p>
   {% for line in found %}<p>{{ line }}</p>
   {% endfor %}
+  {% if work.did %}{% post_text work.did work.markdown %}{% endif %}
 </section>
+{% elif work.asking %}{% if work.alone %}{% include "core/components/work_asking.html" %}{% else %}<p>A committee or a Circle has been asked to do this work, and has not answered yet.</p>{% endif %}
+{% elif work.given %}
+<section class="record-section" aria-labelledby="given"><h2 class="record-heading" id="given">You have been given this work</h2>
+<p>{{ work.giver }} gave it to you.</p>
+<p>Start it, or put it back.</p>
+<form method="post" action="{{ action }}">{% csrf_token %}<div class="button-row"><button class="button primary command" name="do" value="begin">Start this</button>
+  <button class="button secondary" name="do" value="back">Put it back</button></div></form></section>
+{% elif work.lapsed %}
+<p>{{ holder|default:"A former member" }} held this and has no place in {{ circle.full_name }} now.</p>
+<p>What was saved is kept for whoever takes it.</p>
+{% elif work.waiting %}
+<p>{{ holder }} has been given this and has not started it yet.</p>
 {% elif held %}
 <p>You hold this {{ word }}, and you no longer have a place in this Circle.</p>
 <p>So you cannot change it. You can put it back.</p>
@@ -38,14 +58,14 @@
 {% else %}
 <p>Nobody holds this {{ word }} yet.</p>
 {% endif %}
-{% if can_take %}
+{% if can_take and not work.asking %}
 <form method="post" action="{{ action }}">{% csrf_token %}
   <p class="help">Taking it puts your name on it. Only you can then fill it in.</p>
   <div class="button-row"><button class="button primary command" name="do" value="take">Take this {{ word }}</button></div>
 </form>
 {% endif %}
 <div class="button-row">
-  {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the project' only %}
+  {% include 'core/components/button.html' with href=up_url variant='secondary' label=back only %}
 </div>
 {% if can_reopen %}
 <form method="post" action="{{ action }}">{% csrf_token %}
@@ -54,13 +74,14 @@
 </form>
 {% endif %}
 {% endif %}
-{% if hand_to %}
+{% if work.alone and work.ask_to %}{% include "core/components/work_asking.html" %}{% endif %}
+{% if hand_to and not work.asking or hand_to and work.alone %}
 <section class="record-section" aria-labelledby="hand-heading">
   <h2 class="record-heading" id="hand-heading">Hand this {{ word }} to someone</h2>
   <form method="post" action="{{ action }}" class="field-stack">{% csrf_token %}
     <div class="field"><label for="hand-to">Who should hold it?</label>
       <select id="hand-to" name="to">{% for person, name in hand_to %}<option value="{{ person }}">{{ name }}</option>{% endfor %}</select>
-      <p class="help">{% if held %}You hold it now. Handing it on keeps what you have saved.{% elif holder %}{{ holder }} holds it now. Handing it on keeps what they have saved.{% else %}They become the only person who can fill it in.{% endif %}</p></div>
+      <p class="help">{% if work.lapsed %}What was saved is kept.{% elif held %}You hold it now. Handing it on keeps what you have saved.{% elif holder %}{{ holder }} holds it now. Handing it on keeps what they have saved.{% else %}They become the only person who can fill it in.{% endif %}</p></div>
     <div class="button-row"><button class="button secondary" name="do" value="hand">Hand it over</button></div>
   </form>
 </section>
@@ -80,8 +101,13 @@
   <h2 class="record-heading" id="earlier-heading">What was found before</h2>
   {% for past in earlier %}<article class="card">
     <p class="meta">{% if past.by %}{{ past.by }}{% else %}A member{% endif %}{% if past.on %} · {{ past.on }}{% endif %} · reopened afterwards</p>
-    {% for line in past.found %}<p>{{ line }}</p>{% empty %}<p>Marked complete, with nothing written.</p>{% endfor %}
+    {% if past.did %}{% post_text past.did work.markdown %}{% else %}{% for line in past.found %}<p>{{ line }}</p>{% empty %}<p>Marked complete, with nothing written.</p>{% endfor %}{% endif %}
   </article>{% endfor %}
 </section>
+{% endif %}
+{% if correct_url %}<div class="button-row">{% include 'core/components/button.html' with href=correct_url variant='secondary' label='Correct or stop this work' only %}</div>{% endif %}
+{% if work.path %}
+<section class="record-section" aria-labelledby="path-heading"><h2 class="record-heading" id="path-heading">The path here</h2>
+{% include "core/components/path.html" with rows=work.path only %}</section>
 {% endif %}
 {% endblock %}

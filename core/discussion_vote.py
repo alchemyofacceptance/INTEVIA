@@ -343,7 +343,7 @@ def panel(request, org, circle, thread):
     try:
         history = meeting_history.read(credential=request.user, organism_uuid=org, circle_uuid=circle,
                                        thread_uuid=thread)
-        if history:
+        if history and not history["returned"]:
             return dict(phase=history["phase"], meeting_record=history, body_kind="BOARD")
         vote = cq.board_topic_vote(credential=request.user, organism_uuid=org,
                                    circle_uuid=circle, thread_uuid=thread,
@@ -420,6 +420,8 @@ def panel(request, org, circle, thread):
     if vote and vote.get("outside_answer"):
         from core import outside_meeting
         answer = outside_meeting.describe(**vote.pop("outside_answer"))
+        if history and history["returned"] and answer["answer"] == "NO":
+            answer["lines"] = ("The trustees can decide only at a meeting.", "You can still discuss the Suggestion here.")
         if answer["answer"] == "NO" or vote.get("operation") == "INITIATE":
             vote.update(outside=answer, outside_url=outside_meeting.link(org))
     if vote and vote.get("operation"):
@@ -434,7 +436,11 @@ def panel(request, org, circle, thread):
                 vote["command"] = forms.issue_form(request, op, org, circle, thread=thread,
                     version=vote["opening_version"], confirmation={"typed_mandate": typed})
             else:
-                publication_vote.sign_choices(request, vote, org, circle, thread)
+                if history and history["returned"]:
+                    vote.pop("publications", None)
+                    vote.pop("adoptions", None)
+                else:
+                    publication_vote.sign_choices(request, vote, org, circle, thread)
             vote.update(route="discussion_put_forward", label="Put to a Board vote")
         else:
             topic = reverse("discussion_topic", args=(org, circle, thread))
@@ -495,6 +501,10 @@ def submit(request, org, circle, thread, operation):
                 raise discussion.DiscussionRefused(code="form")
             context["policy_vote_intent"] = data["confirmation"].get("intent")
         key = UUID(data["request"])
+        if operation == "ANSWER":
+            # "This decision is critical" is kept first, in its own transaction, apart from the answer (direction 592).
+            from core import collective_voice_pages
+            collective_voice_pages.before_answer(request, UUID(data["ballot"]))
         with cq.command_atomic():
             # Take the writer's identity, request and organisation locks in its order.
             actor = discussion._actor(request.user)

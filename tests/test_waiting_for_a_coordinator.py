@@ -414,12 +414,12 @@ class ABoardBegins(OffersFixture, TransactionTestCase):
         self.topic_category_ids = {}
 
     def test_a_board_that_becomes_active_hides_no_request_to_join(self):
-        """TAR-1: direction 269, point 2. The Board becomes active while an offer to teach is open, which ends the Circle's permission to deliver Courses. The Coordinator's Home still shows the request to join, and the person who offered reads that the offer has ended."""
+        """TAR-1: direction 269, point 2, and ruling AKK. The Board becomes active while an offer to teach is open. The Circle goes on delivering Courses, so the Coordinator's Home still shows the request to join and the offer, and nobody reads that the offer has ended."""
         self.offer()
         self.ask_to_join()
         mandates.ElectionMandateTests.activate_board(self, self.lo, self.actor)
         home = self.client.get(self.home)
         self.assertContains(home, 'aria-label="Requests to join a Circle, 1"')
-        self.assertNotContains(home, "Offers to teach")
+        self.assertContains(home, "Offers to teach")
         self.assertNotContains(home, waiting.FAILURE)
-        self.assertContains(self.other.get(self.home), "Your offer to teach Learning has ended. Nobody can answer it now.")
+        self.assertNotContains(self.other.get(self.home), "Your offer to teach Learning has ended.")

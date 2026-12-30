@@ -282,6 +282,12 @@ def _member_page(request, org, circle=None, tab="organisation"):
     # Every Circle links to its discussion once it has one and this reader may read it.
     context["discussion_available"] = page.get("discussion_available", False)
     context["discussion_topic_count"] = page.get("discussion_topic_count")
+    context["discussion_can_start"] = page.get("discussion_can_start", False)
+    context["discussion_latest"] = page.get("discussion_latest")
+    if context["discussion_latest"]:
+        from core import vote_words
+        vote_words.retitle([context["discussion_latest"]])
+
     description = selected["description"]
     text = description["text"] if description else ""
     excerpt = _excerpt(text) if description and description["source"] == "birth_purpose" else ""

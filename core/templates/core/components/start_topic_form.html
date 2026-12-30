@@ -9,8 +9,11 @@
 <form class="card discussion-form field-stack" data-discussion-start{% if correctable %} id="discussion-form" tabindex="-1" aria-describedby="discussion-error"{% endif %} method="post" action="{% url 'discussion_start' board_org board_circle %}">
   {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
   <div class="field"><label><span>Category</span><select name="category" required>
-    {% for row in categories %}<option value="{{ row.category_uuid }}"{% if row.category_uuid == category.category_uuid %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
-  </select></label></div>
+    {% for row in categories %}<option value="{{ row.category_uuid }}" data-audience="{{ row.audience_words }}"{% if row.category_uuid == category.category_uuid %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
+  </select></label>
+    <p class="help" data-category-audience aria-live="polite" hidden>{{ category.audience_words }}</p>
+    <noscript>{% for row in categories %}<p class="help">{{ row.name }}: {{ row.audience_words }}</p>{% endfor %}</noscript>
+  </div>
   {% if office %}
     <p>Type · {{ "TOPIC"|topic_type_label }}</p>
     <input type="hidden" name="type" value="TOPIC">
@@ -26,7 +29,7 @@
   <div class="discussion-actions">
     {% include 'core/components/button.html' with type='submit' variant='primary' label='Start Topic' only %}
     {% if office %}{% url 'office_page' board_org office.office_definition_uuid as cancel_url %}{% else %}{% url 'board_discussion' board_org board_circle as cancel_url %}{% endif %}
-    {% if office or not correctable %}{% include 'core/components/button.html' with href=cancel_url variant='secondary' label='Cancel' only %}{% endif %}
+    {% if meeting_return_url %}{% include "core/components/button.html" with href=meeting_return_url variant="secondary" label="Back to the meeting" only %}{% elif office or not correctable %}{% include 'core/components/button.html' with href=cancel_url variant='secondary' label='Cancel' only %}{% endif %}
   </div>
 </form>
 

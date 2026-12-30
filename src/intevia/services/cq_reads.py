@@ -291,7 +291,7 @@ _RESULT_DETAIL = """SELECT a.recorded_at,v.version_number AS wording_version_num
       AND v.version_uuid=(ballot.facts->>'version')::uuid
  LEFT JOIN public.core_discbody body ON body.version_uuid=v.version_uuid
  LEFT JOIN public.core_discpostact wording_act ON wording_act.act_uuid=v.act_uuid
- LEFT JOIN public.core_cqact init ON init.organism_id=a.organism_id AND init.board_uuid=a.board_uuid
+ LEFT JOIN public.cq_round_acts init ON init.organism_id=a.organism_id AND init.board_uuid=a.board_uuid
       AND init.thread_uuid=a.thread_uuid AND init.operation='INITIATE'
  LEFT JOIN LATERAL (
      SELECT released.version_number

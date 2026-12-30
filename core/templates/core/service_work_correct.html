@@ -1,0 +1,32 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Correct {{ name }} | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=name parent_url=up_url current="Correct" only %}
+<h1 class="record-heading page-title">Correct this work</h1>
+<p>Put right anything that was entered wrongly.</p>
+<p>Who holds the work is changed on its own page.</p>
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+{% if errors.rows %}<p class="errors">{{ errors.rows }}</p>{% endif %}
+{% if recovery %}<div class="card field-stack"><p>These submitted words were not saved. Copy them if you need them.</p>{% for label, words in recovery %}<label>{{ label }}<textarea readonly rows="3">{{ words }}</textarea></label>{% endfor %}</div>{% endif %}
+<form class="card field-stack" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+  <input type="hidden" name="shown" value="{% if not stale %}{{ shown }}{% endif %}">
+  <div class="field"><label for="name">Name</label><input id="name" name="name" maxlength="200" value="{{ typed }}">
+    {% if errors.name %}<ul class="errorlist"><li>{{ errors.name }}</li></ul>{% endif %}</div>
+  <div class="field"><span><strong>{% if alone %}What to do{% else %}What it is for{% endif %}</strong></span>{{ about }}
+    {% if errors.about %}<ul class="errorlist"><li>{{ errors.about }}</li></ul>{% endif %}</div>
+  <div class="field"><label for="due">Deadline, if there is one</label><input type="date" id="due" name="due" value="{{ due }}">
+    {% if errors.due %}<ul class="errorlist"><li>{{ errors.due }}</li></ul>{% endif %}</div>
+  {% for one in entries %}<fieldset><legend class="record-heading">Activity {{ one.row.position }}</legend>
+    <div class="field"><label for="{{ one.field }}">Name</label><input id="{{ one.field }}" name="{{ one.field }}_name" maxlength="300" value="{{ one.name }}">{% if one.error %}<ul class="errorlist"><li>{{ one.error }}</li></ul>{% endif %}</div>
+    <div class="field"><span><strong>What to do</strong></span>{{ one.box }}</div></fieldset>{% endfor %}
+  <div class="button-row">{% if not stale %}<button class="button primary command">Save the corrections</button>{% endif %}
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the work' only %}</div>
+</form>
+<section class="record-section" aria-labelledby="end-heading">
+  <h2 class="record-heading" id="end-heading">Stop this work</h2>
+  <p>It then stays in the list as Stopped, with your name and your reason.</p>
+  <p>You are asked once more before anything happens.</p>
+  <div class="button-row"><a class="button danger" href="{{ remove_url }}">Stop this work</a></div>
+</section>
+{% endblock %}

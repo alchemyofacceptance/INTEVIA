@@ -1,0 +1,25 @@
+{% if vote.terms or vote.terms_warning %}
+<details class="card">
+<summary><strong>The rules for this vote</strong></summary>
+{% if vote.terms_warning %}<p>{{ vote.terms_warning }}</p>{% endif %}
+{% if vote.leader %}<h3 class="record-heading">Before the vote</h3>
+<p>{{ vote.leader }} leads this meeting.</p>
+<p>{{ vote.seated }} trustees are seated (at least {{ vote.minimum }} must be seated).</p>
+<p>{{ vote.present }} are present and {{ vote.eligible }} may vote.</p>
+<p>At least {{ vote.needed }} eligible trustees must be present and at least {{ vote.needed }} must answer.</p>
+<p>Everyone who may vote and is present must be clear, with at least {{ vote.clarity_needed }} clear.</p>
+{% if vote.ends %}<p>The vote must end by {% include "core/components/office_time.html" with stamp=vote.ends punctuation="." only %}</p>{% endif %}
+{% endif %}
+{% for term in vote.terms %}
+<h4 class="record-heading">{{ term.label }}</h4>
+<p>{{ term.words }}</p>
+{% if term.usual %}<p class="meta">INTEVIA's usual rule (no clause was identified).</p>{% endif %}
+{% for clause in term.clauses %}{% include "core/components/meeting_rule_clause.html" with clause=clause only %}{% endfor %}
+{% for clause in term.unread %}<p>INTEVIA could not read this clause.</p>{% include "core/components/meeting_rule_clause.html" with clause=clause only %}{% endfor %}
+{% if term.unclear %}{% include "core/components/notice.html" with kind="warning" message="If the votes are equal, this motion cannot be decided." only %}{% endif %}
+<p class="meta">Confirmed by {{ term.confirmed }} · {% include "core/components/office_time.html" with stamp=term.confirmed_at only %}</p>
+<p class="meta">Agreed by {{ term.agreed }} · {% include "core/components/office_time.html" with stamp=term.agreed_at only %}</p>
+{% endfor %}
+
+</details>
+{% endif %}

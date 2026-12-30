@@ -1,0 +1,13 @@
+{% load discussion_text %}<section class="record-section" aria-labelledby="commitments"><h2 class="record-heading" id="commitments">What we said we would do</h2>
+{% if commitments %}<p>This is the work that came from the votes at this meeting.</p>
+<ul class="circle-list">{% for one in commitments %}
+<li><a href="{{ one.url }}"><span><strong>{{ one.name }}</strong><small>{{ one.who }} · {% if one.due %}By {{ one.due|date:"j F Y" }}{% else %}No deadline{% endif %}</small><small>From the vote: {{ one.vote }}</small><small><span class="tag {{ one.tag }}">{{ one.state }}</span></small></span><span aria-hidden="true">›</span></a></li>{% endfor %}
+</ul>{% else %}<p>No work has come from the votes at this meeting yet.</p>{% endif %}</section>
+{% if unstarted %}<section class="record-section" aria-labelledby="unstarted"><h2 class="record-heading" id="unstarted">Carried, with no work yet</h2>
+<p>Any trustee can start the work.</p>
+{% for one in unstarted %}<article class="card">
+  <h3 class="record-heading">{{ one.title }}</h3>
+  {% if one.wording %}{% post_text one.wording one.grammar %}{% endif %}
+  <p class="link-row"><a href="{{ one.vote_url }}">See the vote</a></p>
+  {% if one.url %}<div class="button-row"><a class="button {% if forloop.first %}primary{% else %}secondary{% endif %}" href="{{ one.url }}">Start the work<span class="sr-only">: {{ one.title }}</span></a></div>{% endif %}
+</article>{% endfor %}</section>{% endif %}

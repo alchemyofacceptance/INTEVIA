@@ -243,6 +243,56 @@ def visible_boards(*, credential, governance_only=False, circle_uuid=None, for_h
         return rows
 
 
+_VISIBLE_REPLIES = """SELECT max(p.recorded_at) AS latest FROM public.discp_posts p
+              JOIN public.core_discpostact a ON a.act_uuid=p.creation_act
+              WHERE p.thread_uuid=t.thread_uuid AND a.operation='REPLY'
+                AND NOT p.author_hidden AND NOT p.coordinator_hidden"""
+
+
+def organisation_discussions(*, credential, organism_uuid):
+    from src.intevia.services import _record_names, member_navigation
+    with transaction.atomic():
+        actor, owner, cut, _ = member_navigation._admitted_scope(credential, organism_uuid)
+        organisation = member_navigation._organisation_name(organism_uuid, owner, cut)
+        # The board_topics admission and category gate, over all the organisation's boards in one statement.
+        # No vote stage, edit, hidden opening or hidden reply can move a row into Lately.
+        rows = disc._rows(f"""WITH readable AS MATERIALIZED ({disc._READABLE_BOARDS}),
+          standing AS MATERIALIZED (
+            SELECT b.*, {disc._standing_sql("b.audience_at")} FROM readable b
+            WHERE b.circle_uuid IS NOT NULL
+          ), categories AS MATERIALIZED (
+            SELECT s.board_uuid,c.category_uuid FROM standing s
+            JOIN public.disc_categories c ON c.board_uuid=s.board_uuid AND {disc._CATEGORY_READ}
+          ), topics AS (
+            SELECT t.board_uuid,t.thread_uuid,t.created_sequence,
+              {seat_vote_title_sql("t.thread_uuid", "t.title")} AS title,
+              greatest(t.created_at,opening.recorded_at,replies.latest) AS latest
+            FROM categories c JOIN public.discp_threads t ON t.category_uuid=c.category_uuid
+            JOIN public.discp_posts opening ON opening.thread_uuid=t.thread_uuid AND opening.post_number=1
+            LEFT JOIN LATERAL (
+              {_VISIBLE_REPLIES}
+            ) replies ON true
+            WHERE NOT opening.coordinator_hidden AND NOT opening.author_hidden
+          ), ranked AS (
+            SELECT *,count(*) OVER (PARTITION BY board_uuid) AS topic_count,
+              row_number() OVER (PARTITION BY board_uuid ORDER BY latest DESC,created_sequence DESC,thread_uuid) AS rank
+            FROM topics WHERE title IS NOT NULL
+          )
+          SELECT s.circle_uuid,s.circle_kind,s.audience_at,
+            d.name,d.short_label,r.thread_uuid,r.title,r.latest,coalesce(r.topic_count,0) AS topic_count
+          FROM standing s LEFT JOIN ranked r ON r.board_uuid=s.board_uuid AND r.rank=1
+          LEFT JOIN public.core_circlebirthdescription d ON d.circle_id=s.circle_id
+            AND d.effective_at<=s.audience_at AND d.recorded_at<=s.audience_at
+          WHERE EXISTS (SELECT FROM categories c WHERE c.board_uuid=s.board_uuid)
+          ORDER BY s.circle_uuid""", {"owner": organism_uuid, "reader": actor.pk})
+        for row in rows:
+            _, short = _record_names._CIRCLE_NAMES.get(row["circle_kind"], ("Circle", "Circle"))
+            if row["circle_kind"] == "GENERIC" and (row["name"] or "").strip():
+                short = row["short_label"] or row["name"]
+            row["label"] = short
+        return organisation, rows
+
+
 def own_thread_ids(*, credential, organism_uuid, circle_uuid=None, thread_uuids):
     """Find supplied Topics the reader posted in.
 
@@ -279,8 +329,8 @@ def _own_threads(actor, listing, thread_uuids):
     return {row["thread_uuid"] for row in rows}
 
 
-def _category(actor, organism_uuid, circle_uuid, category_uuid):
-    board = disc._audience(actor, organism_uuid, circle_uuid, category_uuid)
+def _category(actor, organism_uuid, circle_uuid, category_uuid, *, standing=True):
+    board = disc._audience(actor, organism_uuid, circle_uuid, category_uuid, standing=standing)
     rows = disc._rows("""SELECT c.* FROM public.disc_categories c JOIN public.core_discboard b USING(board_uuid)
       WHERE c.category_uuid=%s AND c.board_uuid=%s
       AND public.disc_read_audience(b.organism_id,b.circle_id,%s,c.access_level,%s)""",
@@ -330,11 +380,14 @@ def _topics(actor, board, categories):
         return grouped
     coordinator = board["office"] is not None
     rows = disc._rows(f"""SELECT t.category_uuid,t.thread_uuid,t.topic_type,t.record_kind,t.created_at,t.actor_id,t.pinned,t.closed,
-      opening.coordinator_hidden AS hidden,
+      opening.coordinator_hidden AS hidden, t.created_sequence,
+      CASE WHEN NOT opening.coordinator_hidden AND NOT opening.author_hidden
+        THEN greatest(t.created_at,opening.recorded_at,replies.latest) END AS latest_activity,
       CASE WHEN {_title_visible_sql("%(coordinator)s")} THEN {seat_vote_title_sql("t.thread_uuid", "t.title")} END AS title
       FROM unnest(%(categories)s::uuid[],%(levels)s::text[]) AS asked(category,access)
       JOIN public.discp_threads t ON t.category_uuid=asked.category
       JOIN public.discp_posts opening ON opening.thread_uuid=t.thread_uuid AND opening.post_number=1
+      LEFT JOIN LATERAL ({_VISIBLE_REPLIES}) replies ON true
       LEFT JOIN LATERAL (
         SELECT max(a.recorded_at) AS latest FROM public.discp_posts p
         JOIN public.core_discpostversion v ON v.version_uuid=p.version_uuid
@@ -446,20 +499,21 @@ def edit_standing(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
     """
     with transaction.atomic():
         actor = disc._actor(credential)
-        _thread(actor, organism_uuid, circle_uuid, thread_uuid)
+        # Admission still checks the category, including the office for Coordinator-only posts.
+        _thread(actor, organism_uuid, circle_uuid, thread_uuid, standing=False)
         read_at = disc._rows("SELECT public.intevia_clock_statement() AS read_at")[0]["read_at"]
         rows = disc._rows("SELECT post_uuid FROM public.discp_posts WHERE thread_uuid=%s AND author_id=%s",
                           [thread_uuid, actor.pk])
         return {"read_at": read_at, "own": {row["post_uuid"] for row in rows}}
 
 
-def _thread(actor, organism_uuid, circle_uuid, thread_uuid):
+def _thread(actor, organism_uuid, circle_uuid, thread_uuid, *, standing=True):
     disc._read_owner(organism_uuid, circle_uuid)
     disc._read_uuid(thread_uuid)
     rows = disc._rows("SELECT category_uuid FROM public.core_discthread WHERE thread_uuid=%s", [thread_uuid])
     if not rows:
         raise disc.DiscussionUnavailable()
-    board, category = _category(actor, organism_uuid, circle_uuid, rows[0]["category_uuid"])
+    board, category = _category(actor, organism_uuid, circle_uuid, rows[0]["category_uuid"], standing=standing)
     return board, category
 
 

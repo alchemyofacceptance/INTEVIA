@@ -58,11 +58,13 @@ def catch_up(credential):
     return wake_meetings(person=person)
 
 
-def _current(motion, person):
+def _current(motion, person, *, history=False):
     m = meetings._locked(motion.meeting, person)
     row = Motion.objects.select_for_update().get(pk=motion.pk, meeting=m)
     if row.request_uuid != motion.request_uuid:
         raise Refused("Check which motion this is.")
+    if not history and not meetings._one("EXISTS(SELECT FROM public.meeting_current WHERE id=%s)", row.pk):
+        raise Refused(cq.MESSAGES["CQ_MEETING_BOUND"])
     return m, row
 
 
@@ -74,9 +76,12 @@ def _review(row):
 
 @transaction.atomic
 def clarity(motion, person):
-    m, x = _current(motion, person)
+    m, x = _current(motion, person, history=True)
     if meetings._phase(m, meetings.database_now()) == "CLOSED":
         meetings._one("public.meeting_finish(%s)", m.pk)
+    receipt = meetings._one("(SELECT receipt FROM public.meeting_returns WHERE motion_id=%s)", x.pk)
+    if receipt:
+        return dict(phase="WITHDRAWN", head=receipt, returned=True)
     return _review(x)
 
 

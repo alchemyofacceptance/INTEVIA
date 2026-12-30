@@ -69,4 +69,6 @@ def ilc_entry_read(*, credential, address):
         entry["result_address"] = source["row"]["result_address"]
     if address.kind == "law_adoption":
         entry["act"] = source["act"]
+        if source.get("issuer_name"):
+            entry["inherited"] = True
     return entry

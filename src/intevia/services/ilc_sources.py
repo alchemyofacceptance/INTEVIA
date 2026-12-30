@@ -204,6 +204,8 @@ def attach_entry_addresses(credential, org, page, owner_id):
         for coordinate, (row, address) in candidates.items():
             if counts[coordinate] == 1:
                 row["ilc_address"] = address
+                # The entry that this organisation's own line of records holds can be checked against its fingerprint.
+                row["ilc_check"] = coordinate[0] == owner_id
     # While Off the summary itself is conditional on a readable historical entry.
     page["history"] = [row for row in page["history"] if not row.get("summary_only") or row.get("ilc_address")]
 

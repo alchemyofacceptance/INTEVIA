@@ -467,7 +467,7 @@ for (const page of ['application', 'policy', 'study']) {
 """
         subprocess.run([node, "-e", check, str(script)], check=True, capture_output=True, timeout=10)
 
-    def _walk(self, scenario, *, failure="", baseline=True, early=False, heading=False):
+    def _walk(self, scenario, *, failure="", baseline=True, early=False, heading=False, seeded=True):
         root = Path(__file__).resolve().parents[1] / "core/static/core"
         html = r"""<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="@css@">
         <div id="intevia-maintenance" data-logout="/logout/" data-scope="creator" data-post="no"></div>
@@ -483,7 +483,7 @@ for (const page of ['application', 'policy', 'study']) {
           pending:true,key:JSON.stringify(["words"]),revision:JSON.stringify([rev]),
           words:[{name:"words",value:old,format:"plain"}]};
         localStorage.setItem(marker,generation);
-        sessionStorage.setItem(key,JSON.stringify([seed]));
+        if (@seeded@) sessionStorage.setItem(key,JSON.stringify([seed]));
         let failure=@failure@, calls=0, aborted=0, revision=rev, leaked=false;
         window.fetch = async (url, options) => {
           calls++;
@@ -544,7 +544,7 @@ for (const page of ['application', 'policy', 'study']) {
                 .replace("@heading@", '<input type="text" name="heading" value="My heading">' if heading else "")
                 .replace("@script@", (root / "drafts.js").as_uri())
                 .replace("@baseline@", json.dumps(baseline)).replace("@failure@", json.dumps(failure))
-                .replace("@early@", json.dumps(early)).replace("@scenario@", scenario))
+                .replace("@early@", json.dumps(early)).replace("@seeded@", json.dumps(seeded)).replace("@scenario@", scenario))
         with tempfile.TemporaryDirectory() as work:
             page = Path(work) / "drafts.html"
             page.write_text(html, encoding="utf-8")
@@ -558,6 +558,23 @@ for (const page of ['application', 'policy', 'study']) {
         proof = re.search(r'<output id="proof">([^<]+)</output>', result.stdout.decode("utf-8"))
         self.assertIsNotNone(proof, "The local draft walk did not finish.")
         self.assertEqual(proof[1], "ok")
+
+    def test_draft_notice_tracks_stored_copy(self):
+        """The column-width notice follows an actual stored draft, with a UTC date and minute."""
+        self._walk(r"""
+            const notice=document.querySelector("[data-draft-notice]");
+            check(notice.hidden && !stored().length,"empty form already warned");
+            type("A new draft");
+            check(!notice.hidden && stored().length===1,"saved draft has no notice");
+            check(notice.classList.contains("form-width") && notice.nextElementSibling===form,"notice not beside form");
+            check(notice.textContent==="Your words are kept in this tab for up to 24 hours. On a shared computer, save or discard them before you leave.","wrong notice words");
+            window.dispatchEvent(new Event("online")); await steps(80);
+            const line=document.querySelector("[data-copy] p");
+            check(line && /Draft 1 · [0-9]{1,2} [A-Za-z]+ [0-9]{4}, [0-9]{2}:[0-9]{2} UTC/.test(line.textContent),"wrong draft date");
+            window.confirm=()=>true;
+            document.querySelector("[data-copy] button:last-child").click();
+            check(notice.hidden && !stored().length,"discard left notice");
+        """, seeded=False)
 
     def _failed_check(self, failure, why):
         self._walk(r"""

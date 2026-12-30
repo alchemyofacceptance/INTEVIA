@@ -294,7 +294,7 @@ def _locks(held):
                        {"person": held.sender_id, "held": held.pk})
 
 
-def carry_out(officer, request, *, number, password, texts=()):
+def carry_out(officer, request, *, number, password, texts=(), reasons=()):
     """The one press. First every check, and main's receipt for each withdrawal to come. Then, under the request's lock and
     in one database transaction, every check again and everything it does, which undoes itself whole on any failure.
 
@@ -311,10 +311,13 @@ def carry_out(officer, request, *, number, password, texts=()):
         ticked = removal.ticked_posts(held)
         if removal.state(held) == removal.GRANTED and {str(post) for post in ticked} != {str(post) for post in texts}:
             raise Refused(SELECTION_CHANGED)
+        ticked_reasons = removal.ticked_reasons(held)
+        if removal.state(held) == removal.GRANTED and {str(one) for one in ticked_reasons} != {str(one) for one in reasons}:
+            raise Refused(SELECTION_CHANGED)
         inbox = confirmed_record(person)
         address = inbox.verified_address if inbox is not None else ""
         done = first_half(officer, request, number=number, password=password, received=received)
-        carried = second_half(officer, done, texts=ticked)
+        carried = second_half(officer, done, texts=ticked, reasons=ticked_reasons)
         from core import removal_decision
         removal_decision.give(held, done["at"])  # The page can be read for its whole time after the removal itself. The line says until when.
         with connection.cursor() as cursor:
@@ -417,7 +420,7 @@ def _texts(held, posts, at):
     return emptied, titles
 
 
-def second_half(officer, done, *, texts=()):
+def second_half(officer, done, *, texts=(), reasons=()):
     """Steps 7 to 11, and the kept-name rows of step 2, inside the transaction ``carry_out`` holds.
 
     7. The password is made unusable and the account is closed.
@@ -447,11 +450,18 @@ def second_half(officer, done, *, texts=()):
         access_state=models.Identity.AccessState.DEACTIVATED)
     models.RetiredUsername.objects.get_or_create(fingerprint=retired, defaults={"at": at})
     emptied, titles = _texts(held, texts, at)
+    # The words of each ticked version of a Board's reasons go, beside the line that says so (direction 592).
+    from src.intevia.services import collective_voice
+    reasons_emptied = sum(1 for one in dict.fromkeys(str(value) for value in reasons)
+                          if collective_voice.remove_words(one, request=held, at=at))
+    # A thought for a Chair is the person's own words, kept nowhere else: it goes with them (direction 585).
+    models.BallotThought.objects.filter(writer=person).delete()
+    models.BallotTick.objects.filter(voter=person).delete()
     support_words, support_subjects = _support_words(person)
     _close_support_requests(held, person, at)
     models.RemovalStep.objects.create(request=held, step=removal.Step.CARRIED_OUT, at=at, by=officer)
     removal._close(held, at)
     log.info("A removal request was carried out. %s", held.number)
     return {key: value for key, value in done.items() if key not in ("held", "person")} | {
-        "kept_names": kept, "posts_emptied": emptied, "titles_removed": titles, "support_messages_emptied": support_words,
+        "kept_names": kept, "posts_emptied": emptied, "reasons_emptied": reasons_emptied, "titles_removed": titles, "support_messages_emptied": support_words,
         "support_subjects_emptied": support_subjects, "carried_out": at}

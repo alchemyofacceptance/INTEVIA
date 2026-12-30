@@ -166,6 +166,9 @@ def path(request, now=None, *, for_person):
     for opened in models.RemovalPostOpened.objects.filter(request=request):
         rows.append((opened.at, False, "The Privacy Coordinator read the words of one of your posts" if for_person
                      else "You read the words of one of their posts", []))
+    for opened in models.RemovalReasonsOpened.objects.filter(request=request):
+        rows.append((opened.at, False, "The Privacy Coordinator read the reasons recorded with a Board's decision" if for_person
+                     else "You read the reasons recorded with a Board's decision", []))
     order = sorted(enumerate(rows), key=lambda pair: (_as_day(pair[1][0]), pair[0]), reverse=True)
     return [{"day": _as_day(day), "ahead": ahead, "strong": strong, "sentences": sentences}
             for _, (day, ahead, strong, sentences) in order]
@@ -428,6 +431,69 @@ def tick_posts(identity, request, ticked, *, shown):
                 row.save(update_fields=["words_go"])
 
 
+# The reasons recorded with a Board's decision (direction 592, capture ALN). They name nobody by rule, and one trustee writes
+# them for the Board, so the person they may identify is often not their writer. The Privacy Coordinator sees every version
+# recorded in the person's organisations while they were a member, opens those he is asked to judge, and ticks.
+
+def reasons(person):
+    """Each version of a Board's reasons recorded while the person was a member there: which organisation, when, and
+    whether its words have gone already. No word of any."""
+    return _rows("""
+        SELECT r.id, r.recorded_at AS at, r.organism_id AS organisation, r.version,
+               EXISTS(SELECT FROM public.core_removedtext gone WHERE gone.kind='VOICE' AND gone.version_uuid=r.id) AS already_gone
+          FROM public.core_decisionreasons r JOIN public.core_organismmembership m ON m.living_organism_id=r.organism_id
+         WHERE m.identity_id=%s
+           AND r.recorded_at >= (SELECT min(t.effective_at) FROM public.core_organismmembershiptransition t WHERE t.membership_id=m.id)
+           AND (m.state IN ('ACTIVE','PROBATIONARY','RESTRICTED','SUSPENDED') OR r.recorded_at <= m.current_state_effective_at)
+         ORDER BY r.recorded_at DESC, r.id""", [person.pk])
+
+
+def open_reasons(identity, request, reasons_uuid):
+    """The Privacy Coordinator opens one version of a Board's reasons to read its words. The opening is recorded first."""
+    with transaction.atomic():
+        held, at = support._held(request), support._now()
+        _office(identity, held)
+        if state(held, at) in ENDED:
+            raise Refused("This request has ended. Nothing was opened.")
+        if str(reasons_uuid) not in {str(row["id"]) for row in reasons(held.sender)}:
+            raise Refused("Those reasons were not recorded while this person was a member. Nothing was opened.")
+        models.RemovalReasonsOpened.objects.get_or_create(request=held, reasons_id=reasons_uuid, defaults={"at": at, "by": identity})
+
+
+def reasons_words(request):
+    """The words of each version opened on this request, by version, as lines. Of no other."""
+    opened = [str(row.reasons_id) for row in models.RemovalReasonsOpened.objects.filter(request=request)]
+    if not opened:
+        return {}
+    found = {}
+    for row in _rows("""SELECT l.reasons_id, l.words FROM public.core_decisionreasonsline l WHERE l.reasons_id::text = ANY(%s)
+                         ORDER BY l.reasons_id, array_position(ARRAY['DECIDED','WHY','SET_ASIDE','AGAIN_IF'], l.kind::text)""", [opened]):
+        found.setdefault(str(row["reasons_id"]), []).extend(line for line in row["words"].splitlines() if line.strip())
+    return found
+
+
+def tick_reasons(identity, request, ticked, *, shown):
+    """The Privacy Coordinator ticks, among the versions he opened, those whose words go in the press. As for posts,
+    saving one page changes only the versions that page showed."""
+    with transaction.atomic():
+        held, at = support._held(request), support._now()
+        _office(identity, held)
+        if state(held, at) in ENDED:
+            raise Refused("This request has ended. Nothing was changed.")
+        wanted, on_page = {str(value) for value in ticked}, {str(value) for value in shown}
+        for row in models.RemovalReasonsOpened.objects.filter(request=held):
+            if str(row.reasons_id) in on_page and row.words_go != (str(row.reasons_id) in wanted):
+                row.words_go = not row.words_go
+                row.save(update_fields=["words_go"])
+
+
+def ticked_reasons(request):
+    """The versions of a Board's reasons whose words go: those ticked. One whose words have gone already stays among them."""
+    return [row["reasons_id"] for row in _rows(
+        "SELECT o.reasons_id FROM public.core_removalreasonsopened o WHERE o.request_id=%s AND o.words_go ORDER BY o.reasons_id",
+        [request.pk])]
+
+
 def closes(person):
     """What the person is told of the applications and requests of theirs that wait now, before they ask and after."""
     from core import removal_press
@@ -525,6 +591,13 @@ PLACES = (
     ("notes", "Their Study Notes", "public.core_studynote n WHERE n.owner_id=%s", GOES, "Removed by their own acts.", False),
     ("reading", "Their Reading List", "public.core_readinglistentry r WHERE r.owner_id=%s", GOES,
      "Removed by their own acts.", False),
+    ("thoughts", "Thoughts they wrote for a Chair while voting", "public.core_ballotthought t WHERE t.writer_id=%s", GOES,
+     "Deleted.", False),
+    ("reasons", "Reasons they wrote for a Board's decision", "public.core_decisionreasons r WHERE r.writer_id=%s", STAYS_UNNAMED,
+     "The Board's words stay, and the page says only which office wrote them.", False),
+    ("lookagain", "Sentences they wrote when a decision was looked at again",
+     "public.core_decisionlookagain k WHERE k.answered_by_id=%s AND k.why<>''", STAYS_UNNAMED,
+     "The sentence stays on the decision's page, without their name.", True),
     ("posts", "Posts they wrote", "public.core_discpost p WHERE p.author_id=%s", TICK,
      "The words stay and show Former member. Tick a post that still identifies them, and its words go. "
      "Words that were put forward for a vote always stay.", False),
@@ -552,10 +625,15 @@ PLACES = (
         WHERE s.author_id=%s AND r.sender_id IS DISTINCT FROM s.author_id""", STAYS_UNNAMED,
      "It stays with the person who asked, and shows Former member.", True),
     ("projects", "Service Projects they led or worked on", """public.core_serviceproject s WHERE %s IN
-        (s.leader_id, s.created_by_id, s.completed_by_id, s.stopped_by_id)""", STAYS_UNNAMED,
+        (SELECT s.leader_id UNION SELECT s.created_by_id UNION SELECT s.completed_by_id UNION SELECT s.stopped_by_id
+         UNION SELECT w.given_by_id FROM public.core_servicework w WHERE w.project_id=s.id
+         UNION SELECT t.by_id FROM public.core_serviceworkstep t WHERE t.project_id=s.id
+         UNION SELECT t.to_id FROM public.core_serviceworkstep t WHERE t.project_id=s.id
+         UNION SELECT q.found_by_id FROM public.core_serviceworkquestion q JOIN public.core_serviceworklaw l ON l.id=q.law_id WHERE l.project_id=s.id
+         UNION SELECT q.answered_by_id FROM public.core_serviceworkquestion q JOIN public.core_serviceworklaw l ON l.id=q.law_id WHERE l.project_id=s.id)""", STAYS_UNNAMED,
      "The project stays with its Circle and shows Former member.", True),
     ("activities", "Service Project activities they held", """public.core_serviceprojectactivity a WHERE %s IN
-        (a.holder_id, a.completed_by_id)""", STAYS_UNNAMED, "Their answers stay with the Circle and show Former member.", True),
+        (a.holder_id, a.completed_by_id, a.given_by_id)""", STAYS_UNNAMED, "Their answers stay with the Circle and show Former member.", True),
     ("holder", "Records that they held an office before INTEVIA", "public.core_officeholderrecord h WHERE h.holder_id=%s",
      STAYS, ON_A_BOARDS_RECORD, True),
     ("seats", "Board seats offered to them or recorded for them", """public.core_boardseatoffer o

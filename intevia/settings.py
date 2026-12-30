@@ -219,6 +219,8 @@ def valid_source_address(value):
 # the address of the receipts repository's files, for example
 # https://raw.githubusercontent.com/<owner>/<receipts repository>/main. Empty: the watch reads nothing.
 INTEVIA_RECEIPTS_ADDRESS = os.environ.get("INTEVIA_RECEIPTS_ADDRESS", "")
+# "on" only once a real timestamp service signs the public lists. Until then no page says that a list's time is proven.
+INTEVIA_RECEIPTS_PROVE_TIME = os.environ.get("INTEVIA_RECEIPTS_PROVE_TIME", "off") == "on"
 INTEVIA_EMAIL_BASE_URL = "http://localhost:8000"
 # The confirmation link's life, and the limits on asking for another.
 INTEVIA_EMAIL_CHALLENGE_SECONDS = 1800

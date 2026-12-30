@@ -131,6 +131,7 @@ class ReaderBoundaries(SimpleTestCase):
              patch.object(law_pages, "office_return", return_value=None), \
              patch("core.service_project_review.law_page", return_value=None), \
              patch.object(law_pages, "_add_policy", return_value=None), \
+             patch("src.intevia.services.record_check.open_laws", return_value=set()), \
              patch("core.founding.constitution_words.lineage", return_value=None), \
              patch("core.founding.constitution_words.for_founder", return_value=None), \
              patch("core.board_confirmation.status", return_value=None), \
@@ -139,7 +140,7 @@ class ReaderBoundaries(SimpleTestCase):
              patch("core.templatetags.law_path.database_now", return_value=datetime(2026, 12, 29, tzinfo=timezone.utc)), \
              patch.object(law_pages.first_laws, "line_for_binding", return_value=None):
             # A Policy that is no constitution: no review, no Board confirmation, no lineage, and a reader who
-            # records no Policy. Each is what the page reads for such a law.
+            # records no Policy. The record of the law is not open to them. Each is what the page reads for such a law.
             response = law_pages.law_version(request, org, binding, 1)
         self.assertContains(response, body)
         self.assertContains(response, '<h1 class="record-heading page-title">Policy: Decisions</h1>', html=True)

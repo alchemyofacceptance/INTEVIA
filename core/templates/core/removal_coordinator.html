@@ -81,6 +81,30 @@ core/removal.py and core/removal_press.py.{% endcomment %}
     <p class="help">Saving changes only the posts on this page of the list.</p></form>
   {% include "core/components/list_paging.html" with paging=posts part="links" only %}
   {% else %}<p>They have written no post.</p>{% endif %}
+  <h2 class="record-heading" id="reasons">Reasons recorded with a Board's decision</h2>
+  {% if reasons.total %}
+  <p>These are the reasons that Boards recorded in this person's organisations while they were a member.</p>
+  <p>They are written in the Board's voice and should name nobody, and one trustee writes them for the Board.</p>
+  <p>You see where and when each was recorded, and not its words.</p>
+  <p>Open one only when the person asks you to judge it.</p>
+  <p>Each one you open is written on this request's path, and the person sees that you read it.</p>
+  <p>Tick one whose words say who this person is, and its words go in the press.</p>
+  <p>The decision itself stays, and its page says that the words were removed on a privacy request.</p>
+  {% include "core/components/list_paging.html" with paging=reasons part="size" only %}
+  <ul class="removal-posts" role="list">{% for row in reasons.rows %}
+    <li><p><strong>{{ row.where }}</strong>, <time datetime="{{ row.at|date:'c' }}">{{ row.at|date:"j F Y, H:i" }} UTC</time></p>
+      {% if row.gone %}<p class="meta">Its words have already been removed.</p>
+      {% elif row.opened %}<blockquote>{% for line in row.words %}<p>{{ line }}</p>{% endfor %}</blockquote>
+        <input type="hidden" form="removal-reasons-ticks" name="shown" value="{{ row.id }}"><label><input type="checkbox" form="removal-reasons-ticks" name="go" value="{{ row.id }}"{% if row.go %} checked{% endif %}> These words say who they are: they go in the press</label>
+      {% else %}<form method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="open-reasons"><input type="hidden" name="reasons" value="{{ row.id }}">
+        <button class="button secondary">Read these reasons</button></form>{% endif %}
+    </li>{% endfor %}</ul>
+  <form id="removal-reasons-ticks" method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="reasons-ticks">
+    <div class="button-row"><button class="button secondary">Save my ticks</button>
+      <p class="meta">{% if reasons_ticked == 1 %}1 version is ticked now{% else %}{{ reasons_ticked }} versions are ticked now{% endif %}, counting every page of this list.</p></div>
+    <p class="help">Saving changes only the versions on this page of the list.</p></form>
+  {% include "core/components/list_paging.html" with paging=reasons part="links" only %}
+  {% else %}<p>No Board recorded reasons in their organisations while they were a member.</p>{% endif %}
 </section>
 <section class="record-section">
   <h2 class="record-heading">What INTEVIA holds, and what the press does with it</h2>
@@ -150,9 +174,13 @@ core/removal.py and core/removal_press.py.{% endcomment %}
     <li><p><strong>{{ row.where }}</strong>, <time datetime="{{ row.at|date:'c' }}">{{ row.at|date:"j F Y, H:i" }} UTC</time></p>
       <blockquote>{% for line in row.words %}<p>{{ line }}</p>{% endfor %}</blockquote></li>{% endfor %}</ul>
   {% else %}<p>No post is ticked, so the words of every post stay.</p>{% endif %}
+  {% if selected_reasons %}<h3>The ticked reasons of a Board, whose words go</h3>
+  <ul class="removal-posts" role="list">{% for row in selected_reasons %}
+    <li><p><strong>{{ row.where }}</strong>, <time datetime="{{ row.at|date:'c' }}">{{ row.at|date:"j F Y, H:i" }} UTC</time></p>
+      <blockquote>{% for line in row.words %}<p>{{ line }}</p>{% endfor %}</blockquote></li>{% endfor %}</ul>{% endif %}
   <p>It cannot be undone.</p>
   <div class="discussion-actions">{% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to privacy requests' only %}</div>
-  <form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}<input type="hidden" name="act" value="press"><input type="hidden" name="selection" value="shown">{% for row in selected %}<input type="hidden" name="selected" value="{{ row.id }}">{% endfor %}
+  <form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}<input type="hidden" name="act" value="press"><input type="hidden" name="selection" value="shown">{% for row in selected %}<input type="hidden" name="selected" value="{{ row.id }}">{% endfor %}{% for row in selected_reasons %}<input type="hidden" name="selected_reasons" value="{{ row.id }}">{% endfor %}
     <div class="field"><label for="removal-number">The request's number</label>
       <input id="removal-number" name="number" autocomplete="off" required>
       <p class="help">Type it from the head of this page.</p></div>

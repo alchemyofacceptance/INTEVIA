@@ -197,6 +197,7 @@ def result_detail_fixture(board, thread, result, ballot, disposition, proof, sta
                          facts={"disposition": "APPLIED", "domain_plan": plan}))
     tables = {
         "core_cqact": acts,
+        "cq_round_acts": acts,  # The view of the acts of a round. No meeting returned this vote, so it holds them all.
         "discp_posts": [dict(thread_uuid=thread, post_number=1, post_uuid=opening)],
         "core_discpostversion": [dict(post_uuid=opening, version_uuid=version, version_number=3)],
         "core_discbody": [dict(version_uuid=version, markdown=MOTION)],

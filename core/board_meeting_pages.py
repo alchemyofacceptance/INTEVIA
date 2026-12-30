@@ -15,7 +15,7 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_http_methods
 
 from core import (board_meetings as meetings, meeting_departures, meeting_leader,
-                  meeting_page_records, meeting_rules, meeting_vote, meeting_vote_pages, models)
+                  meeting_page_records, meeting_rules, meeting_vote, meeting_vote_pages, models, service_work_pages)
 from core.cache import personal_response
 from src.intevia.services import cq, discussion
 from src.intevia.services.clock import database_now
@@ -188,6 +188,19 @@ def _meeting_access(request, org, meeting):
     return organisation, person, row
 
 
+def meeting_return(request, org, circle, value):
+    if not getattr(settings, "INTEVIA_BOARD_MEETINGS", False):
+        raise Http404
+    try:
+        meeting = UUID(value)
+    except (ValueError, TypeError, AttributeError):
+        raise Http404 from None
+    _, _, row = _meeting_access(request, org, meeting)
+    if row.board.circle_uuid != circle:
+        raise Http404
+    return str(row.meeting_uuid), _meeting_url(org, row) + "?tab=business"
+
+
 def _name(view, person):
     return view["names"].get(person) or "Trustee"
 
@@ -266,7 +279,7 @@ def _report(meeting, person, data):
 def _close(meeting, person, mark):
     actor = discussion._actor(person.credential)
     locked = meetings._locked(meeting, actor)
-    if meetings._one("""EXISTS(SELECT FROM public.core_meetingmotion x JOIN public.cq_phases h USING(thread_uuid)
+    if meetings._one("""EXISTS(SELECT FROM public.meeting_current x JOIN public.cq_phases h USING(thread_uuid)
                         WHERE x.meeting_id=%s AND h.phase IN ('VOTING','AWAITING_CAST'))""", locked.pk):
         raise meetings.Refused("Finish the current vote before closing the meeting.")
     meetings.close(locked, actor, mark)
@@ -404,6 +417,50 @@ def _meeting_context(organisation, person, view, rule):
     ) | view.get("page_records", {})
 
 
+def _meeting_tab(context, requested, action="", business_link=False):
+    if requested in ("attendance", "business", "commitments"):
+        return requested
+    if action:
+        return "business" if action in (*meeting_vote_pages.ACTIONS, "take_motion", "close") else "attendance"
+    if business_link:
+        return "business"
+    if context["phase"] in ("WAITING", "CLOSED"):
+        return "business" if any(context.get(k) for k in ("current_motions", "settled_motions", "candidates")) else "attendance"
+    return "business" if context["own_state"] == "PRESENT" else "attendance"
+
+
+def _tab_context(context, tab):
+    root = context["meeting_url"]
+    attendance = root + "?tab=attendance"
+    business = root + "?tab=business"
+    attendance_need = ""
+    if any(r.get("can_here") or r.get("can_no") or r.get("can_next") for r in context.get("pending_reports", [])):
+        attendance_need = "departure to check"
+    elif context.get("offered"):
+        attendance_need = "confirm presence"
+    elif context["selection"].get("can_answer") or context["selection"].get("can_propose"):
+        attendance_need = "choose a leader"
+    elif context["active"] and context["own_state"] != "PRESENT":
+        attendance_need = "your attendance"
+    business_need = ""
+    for motion in context.get("current_motions", []):
+        vote = motion["vote"]
+        commands = vote["commands"]
+        if vote["phase"] == "VOTING" and ("check_vote" in commands or "check_count" in commands):
+            business_need = "vote open"
+        elif "check_cast" in commands or "finish_cast" in commands:
+            business_need = "casting vote"
+        elif "clear_motion" in commands or "question_motion" in commands:
+            business_need = "clarity"
+        elif "prepare_motion" in commands:
+            business_need = "review motion"
+    commitments = root + "?tab=commitments"
+    url = {"attendance": attendance, "commitments": commitments}.get(tab, business)
+    context.update(tab=tab, attendance_url=attendance, business_url=business, commitments_url=commitments,
+                   meeting_url=url, refresh_url=url + "&seen=" + context["change_mark"],
+                   close_url=business + "&close=1", attendance_need=attendance_need, business_need=business_need)
+
+
 @meeting_page
 @require_http_methods(["GET", "HEAD", "POST"])
 def detail(request, org, meeting):
@@ -436,11 +493,16 @@ def detail(request, org, meeting):
             catch_up_warning = ""
     else:
         catch_up_warning = ""
-    motion = request.GET.get("motion") if request.method != "POST" else None
+    motion = request.GET.get("motion") if request.method != "POST" and request.GET.get("tab") != "attendance" else None
     view, rule = _read(organisation, row, person, motion)
     context = _meeting_context(organisation, person, view, rule)
     context["catch_up_warning"] = catch_up_warning
     vote_action = request.POST.get("action") if request.method == "POST" else ""
+    tab = _meeting_tab(context, request.GET.get("tab"), vote_action,
+                       bool(motion or request.GET.get("close") == "1"))
+    _tab_context(context, tab)
+    if tab == "commitments":
+        context.update(service_work_pages.commitments(request, org, row.board, context.get("settled_motions", [])))
     if vote_action == "send_vote" and not problem:
         context["vote_sent"] = True
     checked = None
@@ -521,7 +583,7 @@ def detail(request, org, meeting):
                 context["draft_vote"] = meeting_vote_pages.CHOICES.get(data[-2])
             except meetings.Refused:
                 pass
-    preview = request.method != "POST" and request.GET.get("close") == "1" and context["may_close"]
+    preview = tab == "business" and request.method != "POST" and request.GET.get("close") == "1" and context["may_close"]
     motion_preview = view.get("motion_preview")
     if motion and not motion_preview:
         problem = "This Suggestion is not available to take at this meeting."
@@ -542,6 +604,20 @@ def detail(request, org, meeting):
     if context.get("report_options"):
         context["report_token"] = _token(row, person, "report", dict(
             mark=view["mark"], arrivals=[r["arrival"] for r in context["report_options"]]))
+    if vote_action and not problem and not results and not any(request.POST.get(k) == "yes" for k in
+            ("refresh", "refresh_vote", "refresh_cast")):
+        context["press_message"] = {
+            "here": "Your arrival was recorded.", "leave": "Your departure was recorded.",
+            "back": "Your return was recorded.", "report": "Your report was recorded.",
+            "departure_here": "Your answer was recorded.", "departure_yes": "Your answer was recorded.",
+            "departure_no": "Your answer was recorded.", "departure_next": "The next trustee was asked.",
+            "propose": "The name was put forward.", "answer": "Your answer was recorded.",
+            "take_motion": "The motion was taken to this meeting.", "prepare_motion": "The motion was reviewed.",
+            "clear_motion": "Your answer was recorded.", "question_motion": "Your question was recorded.",
+            "withdraw_motion": "The motion was withdrawn.", "count_now": "The count was called.",
+            "send_cast": "The casting vote was recorded.", "finish_cast": "The casting vote ended unused.",
+            "close": "The meeting was closed.",
+        }.get(vote_action, "")
     context.update(problem=problem, results=results,
                    changed=bool(seen and seen != context["change_mark"]),
                    close_preview=preview,

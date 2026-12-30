@@ -8153,6 +8153,8 @@ class ServiceProject(models.Model):
     stopped_at = models.DateTimeField(null=True, blank=True)
     stopped_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
     stopped_why = models.TextField(blank=True, default="", db_default="")
+    # How `description` was written: plain sentences, or the marks of the text editor (migration 0372).
+    grammar = models.CharField(max_length=40, default="plain", db_default="plain")
 
     class Meta:
         default_permissions = ()
@@ -8199,6 +8201,11 @@ class ServiceProjectActivity(models.Model):
     project = models.ForeignKey(ServiceProject, on_delete=models.PROTECT, related_name="activities")
     position = models.PositiveIntegerField()
     title = models.CharField(max_length=300)
+    # What to do, with the marks of the text editor (migration 0372).
+    description = models.TextField(blank=True, default="", db_default="")
+    # Who gave it to its holder, and when. It waits for that person's answer until they start it or put it back.
+    given_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    given_at = models.DateTimeField(null=True, blank=True)
     about_kind = models.CharField(max_length=40, blank=True, default="", db_default="")
     about_id = models.BigIntegerField(null=True, blank=True)
     holder = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
@@ -8220,6 +8227,105 @@ class ServiceProjectActivity(models.Model):
             models.UniqueConstraint(fields=["project", "position"], name="service_project_activity_position_once"),
             models.CheckConstraint(condition=Q(status__in=["NOT_STARTED", "IN_PROGRESS", "COMPLETE"]),
                                    name="service_project_activity_status"),
+        ]
+
+
+class ServiceWork(models.Model):
+    """What a Service Project made from a decision keeps: the vote it came from, and who was asked to lead it.
+
+    Ordinary application data, with one check in the database (migration 0372): a row is written only by a person who
+    sits on the Board now, for a vote of that Board that carried. core/service_work.py is its only writer.
+    """
+
+    project = models.OneToOneField(ServiceProject, on_delete=models.PROTECT, related_name="work")
+    result_uuid = models.UUIDField()
+    thread_uuid = models.UUIDField()
+    board = models.ForeignKey(Circle, on_delete=models.PROTECT, related_name="+")
+    #: One activity, shown as one page. False for a project with several.
+    alone = models.BooleanField()
+    #: True for stopped work whose decision has been started again.
+    replaced = models.BooleanField(default=False, db_default=False)
+    # Who gave the lead and when. `answered_at` is empty while the person given it has not started or put it back.
+    given_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    given_at = models.DateTimeField()
+    answered_at = models.DateTimeField(null=True, blank=True)
+    # The committee or Circle that was asked to do the work. The project moves there on its yes.
+    asked = models.ForeignKey(Circle, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["result_uuid"], condition=Q(replaced=False),
+                                               name="service_work_once_for_a_decision")]
+
+
+class ServiceWorkStep(models.Model):
+    """One thing that happened to work made from a decision, for its path. Kept when the work changes hands."""
+
+    class Kind(models.TextChoices):
+        STARTED = "STARTED", "Work started"
+        GIVEN = "GIVEN", "Work given"
+        TAKEN = "TAKEN", "Work taken"
+        BEGUN = "BEGUN", "Work begun"
+        PUT_BACK = "PUT_BACK", "Work put back"
+        ASKED = "ASKED", "Asked to do the work"
+        YES = "YES", "Said yes"
+        NO = "NO", "Said no"
+        FINISHED = "FINISHED", "Finished"
+        REOPENED = "REOPENED", "Opened again"
+        STOPPED = "STOPPED", "Stopped"
+
+    project = models.ForeignKey(ServiceProject, on_delete=models.PROTECT, related_name="steps")
+    activity = models.ForeignKey(ServiceProjectActivity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    to = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    circle = models.ForeignKey(Circle, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("pk",)
+
+
+class ServiceWorkLaw(models.Model):
+    """One law that work rests on, in the exact version that was in force when the work started."""
+
+    project = models.ForeignKey(ServiceProject, on_delete=models.PROTECT, related_name="laws")
+    binding_uuid = models.UUIDField()
+    version = models.ForeignKey(LibraryResourceVersion, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("pk",)
+        constraints = [models.UniqueConstraint(fields=["project", "binding_uuid"], name="service_work_law_once")]
+
+
+class ServiceWorkQuestion(models.Model):
+    """A law behind some work was found changed, and whether that matters. Asked once for each change."""
+
+    law = models.ForeignKey(ServiceWorkLaw, on_delete=models.PROTECT, related_name="questions")
+    #: The version in force when it was found. Both are empty where the law ended with nothing in its place.
+    now_binding = models.UUIDField(null=True, blank=True)
+    now_version = models.ForeignKey(LibraryResourceVersion, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    now_from = models.DateTimeField(null=True, blank=True)
+    activity = models.ForeignKey(ServiceProjectActivity, on_delete=models.PROTECT, related_name="+")
+    finishing = models.BooleanField()
+    found_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    found_at = models.DateTimeField()
+    matters = models.BooleanField(null=True, blank=True)
+    why = models.TextField(blank=True, default="", db_default="")
+    answered_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        ordering = ("pk",)
+        constraints = [
+            models.UniqueConstraint(fields=["law", "now_binding"], nulls_distinct=False, name="service_work_question_once"),
+            models.CheckConstraint(
+                condition=Q(matters__isnull=True, answered_by__isnull=True, answered_at__isnull=True, why="")
+                | (Q(matters__isnull=False, answered_by__isnull=False, answered_at__isnull=False) & ~Q(why="")),
+                name="service_work_question_answered_whole"),
         ]
 
 
@@ -8597,6 +8703,7 @@ class RemovedText(models.Model):
     class Kind(models.TextChoices):
         POST = "POST", "A post's words"
         TITLE = "TITLE", "A Topic's title"
+        VOICE = "VOICE", "The words of one version of a decision's reasons"
 
     kind = models.CharField(max_length=5, choices=Kind.choices)
     version_uuid = models.UUIDField(null=True, blank=True)
@@ -8609,6 +8716,7 @@ class RemovedText(models.Model):
         constraints = [
             models.UniqueConstraint(fields=("version_uuid",), condition=models.Q(kind="POST"), name="removed_post_once"),
             models.UniqueConstraint(fields=("thread_uuid",), condition=models.Q(kind="TITLE"), name="removed_title_once"),
+            models.UniqueConstraint(fields=("version_uuid",), condition=models.Q(kind="VOICE"), name="removed_voice_once"),
             models.CheckConstraint(condition=models.Q(kind="TITLE") | models.Q(version_uuid__isnull=False),
                                    name="removed_post_names_its_version"),
         ]
@@ -8776,11 +8884,162 @@ class MeetingMotion(models.Model):
     meeting = models.ForeignKey(BoardMeeting, on_delete=models.PROTECT, related_name="+")
     leader = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
     actor_epoch = models.BigIntegerField()
-    thread_uuid = models.UUIDField(unique=True)
+    thread_uuid = models.UUIDField(db_index=True)
     version_uuid = models.UUIDField()
     request_uuid = models.UUIDField(unique=True)
     recorded = models.DateTimeField()
     capacity = models.JSONField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("meeting", "thread_uuid"), name="meeting_takes_topic_once")]
+        default_permissions = ()
+
+
+class DecisionReasons(models.Model):
+    # The Collective voice of one Board decision: one row for each version of the reasons (directions 578 and 585).
+    #
+    # A governed record. Rows are appended and never changed; the database checks who may write (migration 0373).
+    # It holds none of the words: they stand in DecisionReasonsLine, which a privacy removal can empty.
+    class Standing(models.TextChoices):
+        CHAIR = "CHAIR", "The Board's Chair"
+        CHAIRS_PART = "CHAIRS_PART", "Whoever does the Chair's part while the Board has no Chair"
+        TRUSTEE = "TRUSTEE", "A trustee, because the Chair stepped out of the decision"
+
+    class Tier(models.TextChoices):
+        NORMAL = "NORMAL", "What we decided, and why"
+        CRITICAL = "CRITICAL", "Also what we set aside, and when to look again"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    request_uuid = models.UUIDField(unique=True)
+    result_uuid = models.UUIDField()
+    organism = models.ForeignKey("core.livingorganism", on_delete=models.PROTECT, related_name="+")
+    circle = models.ForeignKey("core.circle", on_delete=models.PROTECT, related_name="+")
+    thread_uuid = models.UUIDField()
+    version = models.PositiveIntegerField()
+    previous = models.OneToOneField("self", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    writer = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    standing = models.CharField(max_length=11, choices=Standing.choices)
+    tier = models.CharField(max_length=8, choices=Tier.choices, default=Tier.NORMAL)
+    fingerprint = models.CharField(max_length=64)
+    recorded_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("result_uuid", "version"), name="decision_reasons_one_of_a_version"),
+            models.CheckConstraint(condition=models.Q(version=1, previous__isnull=True)
+                                   | models.Q(version__gt=1, previous__isnull=False),
+                                   name="decision_reasons_follow_one_another"),
+        ]
+
+
+class DecisionReasonsLine(models.Model):
+    # One line of one version of a decision's reasons. Its words can be emptied by a privacy removal and by nothing else.
+    class Kind(models.TextChoices):
+        DECIDED = "DECIDED", "What we decided"
+        WHY = "WHY", "Why"
+        SET_ASIDE = "SET_ASIDE", "What we considered and set aside"
+        AGAIN_IF = "AGAIN_IF", "We would look at this again if"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    reasons = models.ForeignKey(DecisionReasons, on_delete=models.PROTECT, related_name="lines")
+    kind = models.CharField(max_length=9, choices=Kind.choices)
+    words = models.TextField(blank=True)
+    fingerprint_key = models.CharField(max_length=64, null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("reasons", "kind"), name="decision_reasons_line_once"),
+        ]
+
+
+class BallotThought(models.Model):
+    # A trustee's thought for the Chair, written under their own recorded answer (capture CH1).
+    #
+    # Plain data, outside the lineage chain. It holds no answer and no act of the vote: only the ballot joins it to one.
+    # It is deleted when the reasons are recorded, or 30 days after the result (src/intevia/services/collective_voice.py).
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ballot_uuid = models.UUIDField()
+    writer = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    words = models.TextField()
+    # The two further answers of somebody who marked the decision critical (capture CU2; migration 0375).
+    set_aside = models.TextField(blank=True, default="")
+    again_if = models.TextField(blank=True, default="")
+    again_on = models.DateField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("ballot_uuid", "writer"), name="ballot_thought_one_each"),
+        ]
+
+
+class RemovalReasonsOpened(models.Model):
+    # One version of a Board's reasons whose words the Privacy Coordinator opened to judge a removal request
+    # (direction 592, capture ALN). As RemovalPostOpened is for a post: ``words_go`` is his tick, and it holds no word.
+    request = models.ForeignKey("core.supportrequest", on_delete=models.PROTECT, related_name="removal_reasons_opened")
+    reasons = models.ForeignKey(DecisionReasons, on_delete=models.PROTECT, related_name="+")
+    at = models.DateTimeField()
+    by = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    words_go = models.BooleanField(default=False, db_default=False)
+
+    class Meta:
+        ordering = ("at", "pk")
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=("request", "reasons"), name="removal_reasons_opened_once")]
+
+
+class BallotTick(models.Model):
+    # "This decision is critical": a trustee's hidden tick on a ballot (capture CU2). Plain data, apart from the answer.
+    # No page shows a row of it. The ticks of a ballot are counted once, after its result, and deleted in that same act.
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ballot_uuid = models.UUIDField()
+    voter = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=("ballot_uuid", "voter"), name="ballot_tick_one_each")]
+
+
+class DecisionTally(models.Model):
+    # How many of those who voted marked a decision critical: two numbers and no name. Written once, never changed.
+    result_uuid = models.UUIDField(primary_key=True)
+    ballot_uuid = models.UUIDField()
+    ticks = models.PositiveIntegerField()
+    votes_cast = models.PositiveIntegerField()
+    counted_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+
+
+class DecisionRaise(models.Model):
+    # The Chair raised a decision to critical (capture CV1). Written once. Nothing lowers a decision.
+    result_uuid = models.UUIDField(primary_key=True)
+    raised_by = models.ForeignKey("core.identity", on_delete=models.PROTECT, related_name="+")
+    raised_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+
+
+class DecisionLookAgain(models.Model):
+    # The date on which a critical decision comes back to the Board (capture CU4), for one version of its reasons.
+    # Plain data: that the date came, and the one answer of whoever does the Chair's part then.
+    class Answer(models.TextChoices):
+        TOPIC = "TOPIC", "A new Topic was started to look again"
+        NOTHING = "NOTHING", "Nothing to change"
+
+    reasons = models.OneToOneField(DecisionReasons, primary_key=True, on_delete=models.PROTECT, related_name="look_again")
+    result_uuid = models.UUIDField()
+    again_on = models.DateField()
+    came_at = models.DateTimeField(null=True, blank=True)
+    answer = models.CharField(max_length=7, choices=Answer.choices, null=True, blank=True)
+    answered_by = models.ForeignKey("core.identity", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    answered_at = models.DateTimeField(null=True, blank=True)
+    why = models.TextField(blank=True, default="")
+    topic_uuid = models.UUIDField(null=True, blank=True)
 
     class Meta:
         default_permissions = ()

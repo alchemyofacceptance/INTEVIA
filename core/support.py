@@ -677,6 +677,7 @@ INTROS = {PRIVACY_HOME: "Only the INTEVIA Privacy Coordinator sees these, newest
 
 FAULTS = __import__("uuid").UUID("5c0f1a7e-22aa-4f0e-9d3b-0a7e5b9c2f41")  # The namespace of a fault's own request.
 RULE_REFUSED, RECORD_UNSHOWN, VOTE_UNRECORDED = "voting-rule-refused", "record-cannot-be-shown", "vote-result-not-recorded"
+RECORD_DIFFERS = "record-does-not-match"
 
 
 def _plain(facts):
@@ -753,6 +754,12 @@ def refused_voting_rule(organisation, *, rule, clause, reason):
     return fault(f"{RULE_REFUSED}:{rule}:{reason}"[:200], "A constitution's rule was refused when voting was switched on",
                  "A constitution's voting rule that INTEVIA cannot yet hold", organisation=organisation,
                  facts={"The rule": rule, "Clause": clause, "Main's reason": reason})
+
+
+def changed_record(record, what):
+    """A record that no longer matches its fingerprint opens one request for that record, however often it is checked."""
+    return fault(f"{RECORD_DIFFERS}:{record}", "A record does not match its fingerprint", "A record checked by a member does not match",
+                 facts={"What differs": what}, once=True)
 
 
 def unshowable_record(kind, record, check, *, organisation=None):

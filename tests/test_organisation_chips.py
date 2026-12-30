@@ -19,6 +19,7 @@ from tests.test_uc1_office_page import signed_in
 from tests.test_uc1_render import declarations
 
 DOMAINS = ("organisation_library", "education_org", "service_org")
+TABS = ("organisation_people", "organisation_circles")
 # One page of each kind that any active member can open.
 PAGES = (*DOMAINS, "organisation_home", "organisation_people", "organisation_circles", "organisation_laws", "organisation_settings",
          "organisation_leave", "voting_rules")
@@ -72,17 +73,53 @@ class ChipTests(Pages, PeopleFixture, TransactionTestCase):
                     self.assertFalse(markup.select("a", within=crumb, href=home), "The chip names the organisation already.")
 
     def test_another_chip_opens_the_same_domain_there(self):
-        """The Library to the Library, and a law too; Education, Events and Service to their own; the settings and a Circle to the first page."""
+        """The Library to the Library, and a law too; Education, Events and Service to their own; People and Circles to theirs; the settings and a Circle to the first page."""
         self.circle_of(self.founder, "River Watch")
         other, _, client = self.in_two()
-        same = {to(name, self.lo): to(name, other) for name in DOMAINS}
+        same = {to(name, self.lo): to(name, other) for name in (*DOMAINS, *TABS)}
         same[self.at("organisation_laws")] = to("organisation_library", other)
         same[reverse("event-list") + f"?org={self.lo.organism_id}"] = reverse("event-list") + f"?org={other.organism_id}"
         for address in self.every_page(self.lo):
             with self.subTest(address=address):
                 expected = same.get(address, to("organisation_home", other))
-                self.assertCountEqual(strip(self.opened(client, address)), [(self.at("organisation_home"), True), (expected, False)])
+                page = self.opened(client, address)
+                self.assertCountEqual(strip(page), [(self.at("organisation_home"), True), (expected, False)])
+                footer = Markup(page.content.decode())
+                nav, = footer.select("nav", **{"aria-label": "Domains"})
+                self.assertCountEqual([a["attrs"]["href"] for a in footer.select("a", within=nav)],
+                                      [to("organisation_library", self.lo), to("education_org", self.lo),
+                                       reverse("event-list") + f"?org={self.lo.organism_id}",
+                                       to("service_org", self.lo), to("discussion_index", self.lo)])
                 self.assertIn((to("organisation_home", other), True), strip(self.opened(client, expected)))
+
+    def test_another_chip_keeps_the_tab(self):
+        """From People to People and from Circles to Circles, there and back; the own chip leads to the first page, and the bar marks no domain."""
+        other, _, client = self.in_two()
+        for name in TABS:
+            for here, there in ((self.lo, other), (other, self.lo)):
+                with self.subTest(tab=name, here=here.organism_id):
+                    page = self.opened(client, to(name, here))
+                    self.assertCountEqual(strip(page), [(to("organisation_home", here), True), (to(name, there), False)])
+                    markup = Markup(page.content.decode())
+                    self.assertFalse(markup.select("a", classes=("domain-item",), **{"aria-current": "page"}))
+                    word = "People" if name == TABS[0] else "Circles"
+                    arrived = Markup(self.opened(client, to(name, there)).content.decode())
+                    self.assertEqual([a["text"] for a in arrived.select("a", classes=("form-tab",), **{"aria-current": "page"})], [word])
+
+    def test_the_tab_opens_for_whoever_has_the_chip(self):
+        """Suspended, restricted or on probation there, or applying there: no chip of People or Circles leads to a refusal."""
+        other, nell, client = self.in_two()
+        for state in ("SUSPENDED", "RESTRICTED", "PROBATIONARY"):
+            self.state(nell, state)
+            for name in TABS:
+                with self.subTest(state=state, tab=name):
+                    way, = [url for url, marked in strip(self.opened(client, to(name, other))) if not marked]
+                    self.assertEqual(way, self.at(name))
+                    self.assertIn((self.at("organisation_home"), True), strip(self.opened(client, way)))
+        third, applicant = ordinary_birth()
+        self.apply(applicant)
+        for name in TABS:
+            self.assertEqual(strip(self.opened(signed_in(applicant), to(name, third))), [(to("organisation_home", third), True)])
 
     def test_events_keep_the_organisation_that_the_person_came_from(self):
         """No event records its organisation, so the address does. The bar below stays in it."""
@@ -154,7 +191,7 @@ class ChipTests(Pages, PeopleFixture, TransactionTestCase):
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class BoardTests(Pages, TransactionTestCase):
     def test_a_board_and_its_discussion_have_the_chips(self):
-        """From one Board's discussion the other chip opens the other Board's. From a Board's own page it opens the first page. An organisation whose Board has no discussion opens at its first page."""
+        """From a discussion the other chip opens the other organisation’s discussion index; a Board’s own page still uses the organisation home."""
         homes = [opening.seated() for _ in range(2)]
         for _, scope, _, room in homes:
             opening.activate(scope, room)
@@ -167,7 +204,7 @@ class BoardTests(Pages, TransactionTestCase):
         client = signed_in(person)
         present, first = (to("organisation_home", here), True), (to("organisation_home", quiet), False)
         self.assertEqual(strip(self.opened(client, to("board_discussion", here, room.circle_uuid))),
-                         [present, (to("board_discussion", there, far.circle_uuid), False), first])
+                         [present, (to("discussion_index", there), False), (to("discussion_index", quiet), False)])
         self.assertEqual(strip(self.opened(client, to("circle_page", here, room.circle_uuid))),
                          [present, (to("organisation_home", there), False), first])
         self.assertEqual(strip(self.opened(client, to("board_offices", here))),

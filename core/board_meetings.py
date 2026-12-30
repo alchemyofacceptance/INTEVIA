@@ -147,7 +147,7 @@ def close(meeting, person, mark):
     m = _locked(meeting, person)
     view = snapshot(m, person)
     if models.MeetingMotion.objects.filter(meeting=m).exists() and _one(
-            "EXISTS(SELECT FROM public.core_meetingmotion x JOIN public.cq_phases h USING(thread_uuid) "
+            "EXISTS(SELECT FROM public.meeting_current x JOIN public.cq_phases h USING(thread_uuid) "
             "WHERE x.meeting_id=%s AND h.phase='VOTING')", m.pk):
         raise Refused("Finish this vote before closing the meeting.")
     if view["phase"] != "OPEN" or view["mark"] != mark or (view["leader"] or {}).get("person") != person.pk:

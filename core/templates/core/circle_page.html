@@ -57,18 +57,15 @@
 </section>
 {% endif %}
 {% if discussion_available %}
-<section class="record-section" aria-labelledby="board-discussion-heading">
+<section class="card" aria-labelledby="board-discussion-heading">
   <h2 class="record-heading" id="board-discussion-heading">{% if circle.kind == "GOVERNANCE" %}Board discussion{% else %}Circle discussion{% endif %}</h2>
-  <ul class="circle-list board-discussion-row">
-    <li><a href="{% url 'board_discussion' organisation.organism_uuid circle.circle_uuid %}"
-           aria-labelledby="board-discussion-label"{% if discussion_topic_count != None %} aria-describedby="board-discussion-count"{% endif %}>
-      <span>
-        <strong id="board-discussion-label">{% if circle.kind == "GOVERNANCE" %}Topics and Board votes{% else %}Topics{% endif %}</strong>
-        {% if discussion_topic_count != None %}<small id="board-discussion-count">{% if discussion_topic_count %}{{ discussion_topic_count }} Topic{{ discussion_topic_count|pluralize }}{% else %}No Topics yet{% endif %}</small>{% endif %}
-      </span>
-      <span aria-hidden="true">›</span>
-    </a></li>
-  </ul>
+  {% if circle.kind == "GOVERNANCE" %}<p><strong id="board-discussion-label">Topics and Board votes</strong></p>{% endif %}
+  <p id="board-discussion-count">{% if discussion_topic_count %}{{ discussion_topic_count }} Topic{{ discussion_topic_count|pluralize }}.{% else %}Nobody has started a Topic yet.{% endif %}</p>
+  {% if discussion_latest %}<p>Latest: <a href="{% url 'discussion_topic' organisation.organism_uuid circle.circle_uuid discussion_latest.thread_uuid %}">{{ discussion_latest.title }}</a>, <time datetime="{{ discussion_latest.latest_activity|date:'c' }}">{{ discussion_latest.latest_activity|date:"j F Y" }}</time>.</p>{% endif %}
+  <div class="button-row">
+    {% if discussion_can_start %}<a class="button primary" href="{% url 'discussion_start_form' organisation.organism_uuid circle.circle_uuid %}">Start a Topic</a>{% endif %}
+    {% if discussion_topic_count or not discussion_can_start %}<a class="button{% if discussion_can_start %} secondary{% else %} primary{% endif %}" href="{% url 'board_discussion' organisation.organism_uuid circle.circle_uuid %}">Open the discussion</a>{% endif %}
+  </div>
 </section>
 {% endif %}
 {% if activity %}{% include "core/components/circle_activity.html" with activity=activity only %}{% endif %}

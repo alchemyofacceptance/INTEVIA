@@ -1,19 +1,18 @@
 {% extends "core/base.html" %}
 {% load f0_ui static l10n discussion_text %}
-{% block title %}{{ meeting.title }} | INTEVIA{% endblock %}
+{% block title %}Board meeting: {{ meeting.title }} | INTEVIA{% endblock %}
 {% block content %}
 {% url 'organisation_home' library_org as home %}
 {% record_breadcrumb meeting.title organisation.short_label home "Board meetings" back %}
-<h1 class="record-heading page-title">{{ meeting.title }}</h1>
+<h1 class="record-heading page-title">Board meeting: {{ meeting.title }}</h1>
 <p>{{ when }}</p>
 {% if meeting.place %}<p>{{ meeting.place|linebreaksbr }}</p>{% endif %}
-{% if phase == "WAITING" %}<p>Attendance opens thirty minutes before the meeting starts.</p>
-{% elif phase == "GATHERING" %}<p>Trustees are arriving.</p>
-{% elif phase == "OPEN" %}<p>The meeting is open.</p>
-{% else %}<p class="tag ok">Meeting ended</p>{% endif %}
+<p>{% if phase == "WAITING" %}Attendance opens thirty minutes before the meeting starts.{% elif phase == "GATHERING" %}Trustees are arriving.{% elif phase == "OPEN" %}The meeting is open.{% else %}Meeting ended.{% endif %}
+{% if leader_name %} {{ leader_name }} {% if phase == "CLOSED" %}led{% else %}leads{% endif %} it, and{% else %} {% endif %} {{ present|length }} trustee{{ present|length|pluralize }} {% if phase == "CLOSED" %}{{ present|length|pluralize:"was,were" }}{% else %}{{ present|length|pluralize:"is,are" }}{% endif %} present.</p>
 
 {% if catch_up_warning %}{% include "core/components/notice.html" with kind="warning" message=catch_up_warning only %}{% endif %}
 {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+{% if press_message %}{% include "core/components/notice.html" with kind="success" message=press_message only %}{% endif %}
 {% if vote_sent %}{% include "core/components/notice.html" with kind="success" message="Your vote was sent." only %}{% endif %}
 {% if draft_vote %}<p>Your unsent choice: {{ draft_vote }}.</p>{% endif %}
 {% if draft_cast %}<p>Your unsent casting choice: {{ draft_cast }}.</p>{% endif %}
@@ -22,7 +21,7 @@
   {% else %}<p class="notice refusal" role="alert">{{ result.name }} was not confirmed.</p>{% endif %}
 {% endfor %}
 
-{% if phase != "CLOSED" %}
+{% if phase != "CLOSED" or ballot_waiting %}
 <div data-meeting-changes data-status-url="{{ status_url }}" data-mark="{{ change_mark }}">
   <aside class="notice warning" role="status" aria-live="polite" data-change-notice{% if not changed %} hidden{% endif %}>
     <p>Something has changed at this meeting.</p>
@@ -32,9 +31,15 @@
   <p class="meta">Finish any unfinished form first.</p>
 </div>
 <script src="{% static 'core/board_meeting_changes.js' %}" defer></script>
-{% elif changed %}
-{% include "core/components/notice.html" with kind="warning" message="Something has changed at this meeting." only %}
+{% else %}
+{% if changed %}{% include "core/components/notice.html" with kind="warning" message="Something has changed at this meeting." only %}{% endif %}
+<div class="button-row">{% include "core/components/button.html" with href=refresh_url label="Check for changes" variant="secondary" only %}</div>
 {% endif %}
+<nav class="form-tabs you-tabs" aria-label="This meeting">
+  <a class="form-tab" href="{{ attendance_url }}"{% if tab == "attendance" %} aria-current="page"{% endif %}>Attendance{% if tab != "attendance" and attendance_need %}: {{ attendance_need }}{% endif %}</a>
+  <a class="form-tab" href="{{ business_url }}"{% if tab == "business" %} aria-current="page"{% endif %}>Business{% if tab != "business" and business_need %}: {{ business_need }}{% endif %}</a>
+  <a class="form-tab" href="{{ commitments_url }}"{% if tab == "commitments" %} aria-current="page"{% endif %}>Commitments</a>
+</nav>
 
 {% if close_preview %}
 <h2 class="record-heading">Close meeting</h2>
@@ -50,198 +55,84 @@
   {% include "core/components/button.html" with href=meeting_url label="Keep meeting open" variant="secondary" only %}</div>
 </form>
 {% else %}
-{% if active %}
-<h2 class="record-heading">Your attendance</h2>
-{% if own_state == "PRESENT" %}
-<p class="tag ok">Your presence is confirmed</p>
-{% elif own_state == "WAITING" %}
-{% include "core/components/notice.html" with kind="warning" message="Waiting for confirmation" only %}
-{% elif own_state == "UNCONFIRMED" %}
-{% include "core/components/notice.html" with kind="warning" message="Your previous confirmation no longer establishes presence." only %}
+{% if tab == "attendance" %}
+{% include "core/components/meeting_attendance.html" %}
+{% elif tab == "commitments" %}
+{% include "core/components/meeting_commitments.html" %}
 {% else %}
-<p>Say when you are here.</p>
-{% endif %}
-{% if own_state != "ABSENT" %}<p>Say when you leave.</p>{% endif %}
-<form method="post" action="{{ meeting_url }}" class="card field-stack">
-  {% csrf_token %}
-  {% if back_step %}
-  <input type="hidden" name="action" value="back"><input type="hidden" name="invitation" value="{{ back_step|unlocalize }}">
-  {% include "core/components/button.html" with type="submit" label="I am back" only %}
-  {% elif own_state == "ABSENT" %}
-  <input type="hidden" name="action" value="here"><input type="hidden" name="after" value="{{ after|unlocalize }}">
-  {% include "core/components/button.html" with type="submit" label="I am here" only %}
-  {% else %}
-  <input type="hidden" name="action" value="leave"><input type="hidden" name="arrival" value="{{ own_arrival|unlocalize }}">
-  {% include "core/components/button.html" with type="submit" label="I am leaving" variant="secondary" only %}
-  {% endif %}
-</form>
-{% endif %}
-
 <section class="record-section">
-<h2 class="record-heading">{% if phase == "CLOSED" %}Present when the meeting ended{% else %}Present{% endif %}</h2>
-<ul class="card result-tests">
-  {% for row in present %}<li><p>{{ row.name }}</p> <span class="tag ok">Confirmed</span></li>
-  {% empty %}<li>Nobody is confirmed present.</li>{% endfor %}
-</ul>
-</section>
-{% if active and waiting %}
-<h2 class="record-heading">Waiting for confirmation</h2>
-<ul class="card result-tests">{% for row in waiting %}<li>{{ row.name }}</li>{% endfor %}</ul>
-{% endif %}
-{% if active and offered %}
-<h2 class="record-heading" id="confirm-heading">Confirm who is here</h2>
-<p>{% if multiple %}Choose the trustees you can confirm are here.{% else %}Choose one trustee you can confirm is here.{% endif %}</p>
-<form method="post" action="{{ meeting_url }}" class="card field-stack">
-  {% csrf_token %}<input type="hidden" name="action" value="confirm">
-  <input type="hidden" name="shown" value="{{ confirmation_token }}">
-  <fieldset aria-labelledby="confirm-heading">
-  {% for row in offered %}
-  <div class="field policy-declaration"><label><input type="{% if multiple %}checkbox{% else %}radio{% endif %}" name="arrival" value="{{ row.arrival|unlocalize }}"{% if not multiple %} required{% endif %}> <span>{{ row.name }}</span></label></div>
-  {% endfor %}
-  </fieldset>
-  {% include "core/components/button.html" with type="submit" label="Confirm presence" only %}
-</form>
-{% endif %}
-
-{% if active or leader_name %}
-<h2 class="record-heading">Who leads</h2>
-{% if leader_name %}
-<article class="card"><p><strong>{{ leader_name }}</strong></p><p>{{ leader_reason }}</p></article>
-{% elif selection.state == "WAIT" %}
-{% include "core/components/notice.html" with kind="warning" message="The meeting rules require a wait before someone else can lead." only %}
-{% if wait_until %}<p>Wait until {{ wait_until }}.</p>{% endif %}
-{% elif selection.state == "NO_SUBSTITUTE" %}
-<p>The meeting rules do not give another trustee the right to lead.</p>
-{% elif selection.state == "CONFLICT" %}
-{% include "core/components/notice.html" with kind="warning" message="More than one office or office holder conflicts with the meeting rules." only %}
-{% elif selection.state == "UNCLEAR" or selection.state == "QUORUM_UNCLEAR" %}
-{% if selection.state == "UNCLEAR" %}<p>The Board needs to check who may lead.</p>{% else %}<p>The Board needs to check how many trustees must be present.</p>{% endif %}
-{% if selection_rule.warning %}{% include "core/components/notice.html" with kind="warning" message=selection_rule.warning only %}{% endif %}
-{% for clause in selection_rule.clauses %}
-<article class="card"><h3>Clause {{ clause.number }}{% if clause.heading %} — {{ clause.heading }}{% endif %}</h3>
-{% if clause.omitted %}<p>This clause was left out of the copy.</p>{% endif %}
-{{ clause.words|linebreaks }}</article>
-{% endfor %}
-{% elif selection.state == "TOO_FEW" %}
-<p>At least {{ selection.needed }} trustees must be confirmed present before they can choose a leader.</p>
-{% elif selection.state == "ASKING" %}
-<p><strong>{{ nominee_name }}</strong> has been put forward to lead this meeting.</p>
-{% if selection.can_answer %}
-<h3 class="record-heading" id="answer-heading">Do you agree?</h3>
-<p>You can answer once.</p>
-<form method="post" action="{{ meeting_url }}" class="card field-stack">
-  {% csrf_token %}<input type="hidden" name="action" value="answer">
-  <input type="hidden" name="choice" value="{{ selection.choice|unlocalize }}">
-  <fieldset aria-labelledby="answer-heading">
-  <div class="field policy-declaration"><label><input type="radio" name="answer" value="yes" required> <span>Yes</span></label></div>
-  <div class="field policy-declaration"><label><input type="radio" name="answer" value="no" required> <span>No</span></label></div>
-  </fieldset>
-  {% include "core/components/button.html" with type="submit" label="Record answer" only %}
-</form>
-{% elif own_state == "PRESENT" %}<p>You have answered.</p>{% endif %}
-{% elif selection.state == "AVAILABLE" or selection.state == "NOT_CHOSEN" %}
-{% if selection.state == "NOT_CHOSEN" %}<p>{{ nominee_name }} was not chosen to lead.</p>{% else %}<p>The trustees present need to choose a leader.</p>{% endif %}
-{% if selection.can_propose %}
-<h3 class="record-heading">Put a name forward</h3>
-<p>Choose one trustee who is present.</p>
-<form method="post" action="{{ meeting_url }}" class="card field-stack">
-  {% csrf_token %}<input type="hidden" name="action" value="propose">
-  <input type="hidden" name="mark" value="{{ selection.mark }}">
-  <div class="field"><label for="meeting-nominee">Trustee</label><select id="meeting-nominee" name="nominee" required>
-    <option value="">Choose a trustee</option>{% for row in present %}<option value="{{ row.person|unlocalize }}">{{ row.name }}</option>{% endfor %}
-  </select></div>
-  {% include "core/components/button.html" with type="submit" label="Put forward" only %}
-</form>
-{% endif %}
-{% endif %}
-{% endif %}
-
-{% if pending_reports or report_options or draft_reason %}
-<h2 class="record-heading">Somebody has gone</h2>
-{% for report in pending_reports %}
-<h3>{{ report.subject_name }}</h3>
-<p>{{ report.reporter_name }} reported that this trustee had gone.</p>
-{% if report.reason %}<p>Reason: {{ report.reason }}</p>{% endif %}
-<p>{{ report.asked_name }} was asked to confirm.</p>
-<p>They can confirm the departure from {{ report.confirm_when }}.</p>
-{% if report.message %}{% include "core/components/notice.html" with kind="warning" message=report.message only %}{% endif %}
-{% if report.can_here or report.can_no or report.can_next %}
-<form method="post" action="{{ meeting_url }}" class="card field-stack">
-  {% csrf_token %}
-  <input type="hidden" name="invitation" value="{{ report.invitation|unlocalize }}">
-  {% if report.can_here %}<button class="button command primary" type="submit" name="action" value="departure_here">I am still here</button>{% endif %}
-  {% if report.can_no %}
-  <p>Has {{ report.subject_name }} gone?</p>
-  <div class="button-row">
-    <button class="button command primary" type="submit" name="action" value="departure_yes"{% if not report.can_yes %} disabled{% endif %}>Yes</button>
-    <button class="button secondary" type="submit" name="action" value="departure_no">No</button>
-  </div>
-  {% endif %}
-  {% if report.can_next %}<button class="button command primary" type="submit" name="action" value="departure_next">Ask the next person</button>{% endif %}
-</form>
-{% endif %}
-{% endfor %}
-{% if report_options %}
-<h3>Report a departure</h3>
-<p>Choose the trustee who has gone and give the reason in one line.</p>
-<form method="post" action="{{ meeting_url }}" class="card field-stack" data-report-form>
-  {% csrf_token %}
-  <input type="hidden" name="action" value="report">
-  <input type="hidden" name="shown" value="{{ report_token }}">
-  <input type="hidden" name="seen" value="{{ change_mark }}">
-  <div class="field"><label for="departed-trustee">Trustee</label>
-    <select id="departed-trustee" name="arrival" required>
-    <option value="">Choose a trustee</option>
-    {% for row in report_options %}<option value="{{ row.arrival|unlocalize }}"{% if row.arrival|unlocalize == draft_arrival %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="field"><label for="departure-reason">Reason</label><input id="departure-reason" name="reason" type="text" maxlength="240" required value="{{ draft_reason }}"></div>
-  <div class="button-row">
-    {% include "core/components/button.html" with type="submit" label="Report departure" only %}
-    <button class="button secondary" type="submit" name="refresh" value="yes" formnovalidate>Check for changes and keep reason</button>
-  </div>
-</form>
-{% elif draft_reason %}
-<p>Your unsent reason: {{ draft_reason }}</p>
-{% endif %}
-{% endif %}
-
-{% if current_motions or settled_motions or candidates or motion_preview %}
-<h2 class="record-heading">Motion</h2>
+<h2 class="record-heading">On the table</h2>
 {% for motion in current_motions %}
-<h3 class="record-heading">{{ motion.title }}</h3>
 <article class="card">
-{% if phase == "CLOSED" %}<p>Motion taken to this meeting.</p>{% elif motion.vote.phase != "VOTING" and motion.vote.phase != "AWAITING_CAST" %}<p>The Board is discussing this motion.</p>{% endif %}
-{% if motion.link %}<p class="link-row"><a href="{{ motion.link.url }}">{{ motion.link.words }}</a></p>{% endif %}
+  <h3 class="record-heading">{{ motion.title }}</h3>
+  <p>{% if motion.vote.phase == "PREPARATION" %}The Board is discussing this motion.{% elif motion.vote.phase == "CLARITY" %}Asking for clarity.{% elif motion.vote.phase == "VOTING" %}<span class="tag ok">Everybody is clear</span> Vote open{% elif motion.vote.phase == "AWAITING_CAST" %}A casting vote is awaited.{% endif %}</p>
+  {% if motion.vote.wording %}{% post_text motion.vote.wording.words motion.vote.wording.grammar %}{% else %}<p>The exact words are not available to read here.</p>{% endif %}
+  {% if motion.link %}<p class="link-row"><a href="{{ motion.link.url }}">{{ motion.link.words }}</a></p>{% endif %}
 </article>
+<section class="record-section">
 {% include "core/components/meeting_motion_vote.html" with vote=motion.vote meeting_url=meeting_url draft_vote=draft_vote draft_cast=draft_cast %}
-{% endfor %}
-{% for motion in settled_motions %}
-<h3 class="record-heading">{{ motion.title }}</h3>
-{% include "core/components/meeting_motion_vote.html" with vote=motion.vote meeting_url=meeting_url %}
-{% if motion.link %}<p class="link-row"><a href="{{ motion.link.url }}">{{ motion.link.words }}</a></p>{% endif %}
-{% endfor %}
+</section>
+{% include "core/components/meeting_vote_rules_fold.html" with vote=motion.vote only %}
+{% empty %}<p>No motion is on the table.</p>{% endfor %}
+</section>
+
+{% if waiting_motions or motion_preview or suggestion_start_url %}
+<section class="record-section">
+<h2 class="record-heading">Waiting for its turn</h2>
 {% if motion_preview %}
-<h3>{{ motion_preview.title }}</h3>
+<h3 class="record-heading">{{ motion_preview.title }}</h3>
 <article class="card">{% post_text motion_preview.words motion_preview.grammar %}</article>
 <p>Take these exact words to this meeting.</p>
 <form method="post" action="{{ meeting_url }}" class="card field-stack">
   {% csrf_token %}<input type="hidden" name="action" value="take_motion">
   <input type="hidden" name="shown" value="{{ motion_preview.token }}">
-  {% include "core/components/button.html" with type="submit" label="Take to this meeting" only %}
+  <div class="button-row">{% include "core/components/button.html" with type="submit" label="Take to this meeting" only %}</div>
 </form>
-<p class="link-row"><a href="{{ meeting_url }}">Back to the meeting</a></p>
-{% elif candidates %}
-<p>Open a Suggestion to read its words.</p>
-<ul class="card result-tests">{% for suggestion in candidates %}<li class="link-row"><a href="{{ meeting_url }}?motion={{ suggestion.thread }}">{{ suggestion.title }}</a></li>{% endfor %}</ul>
+<p class="link-row"><a href="{{ business_url }}">Back to the meeting</a></p>
+{% elif waiting_motions %}
+{% if current_motions %}<p>Read these Suggestions while the current motion is being dealt with.</p>{% endif %}
+<ul class="circle-list card">
+{% for suggestion in waiting_motions %}
+<li><a href="{% if current_motions %}{{ suggestion.topic_url }}{% else %}{{ business_url }}&amp;motion={{ suggestion.thread }}{% endif %}"><span><strong>{{ suggestion.title }}</strong>{% if suggestion.author %}<small>A Suggestion by {{ suggestion.author }}</small>{% endif %}</span><span aria-hidden="true">›</span></a></li>
+{% endfor %}
+</ul>
 {% endif %}
+{% if suggestion_start_url %}<p class="link-row"><a href="{{ suggestion_start_url }}">Add a Suggestion</a></p>{% endif %}
+</section>
 {% endif %}
+
+{% if settled_motions %}
+<section class="record-section">
+<h2 class="record-heading">Decided at this meeting</h2>
+{% for motion in settled_motions %}
+<details class="card">
+  <summary><strong>{{ motion.title }}</strong> —
+  {% if motion.vote.result %}{{ motion.vote.result.label }} {{ motion.vote.result.votes_for }} For · {{ motion.vote.result.against }} Against{% if motion.vote.result.abstention %} · {{ motion.vote.result.abstained }} Abstain{% endif %}.
+    {% if motion.vote.result.casting_decision %}{{ motion.vote.result.casting_decision }} {% endif %}
+    {% if motion.vote.result.at %}{% include "core/components/office_time.html" with stamp=motion.vote.result.at only %}{% endif %}
+  {% elif motion.vote.phase == "RETURNED" %}Returned to the Board.{% elif motion.vote.phase == "WITHDRAWN" %}Withdrawn.{% elif motion.vote.phase == "RESULT" %}Result not available to read here.{% else %}Motion ended.{% endif %}
+  {% if not motion.vote.result and motion.phase_at %}{% include "core/components/office_time.html" with stamp=motion.phase_at only %}{% endif %}</summary>
+  <section class="record-section">
+  {% include "core/components/meeting_motion_vote.html" with vote=motion.vote meeting_url=meeting_url %}
+  {% if motion.vote.result.url %}<p class="link-row"><a href="{{ motion.vote.result.url }}">Read the full result</a></p>{% endif %}
+  {% if motion.link %}<p class="link-row"><a href="{{ motion.link.url }}">{{ motion.link.words }}</a></p>{% endif %}
+  </section>
+</details>
+{% endfor %}
+</section>
+{% endif %}
+{% for motion in current_motions %}{% include "core/components/meeting_withdraw.html" with vote=motion.vote meeting_url=meeting_url %}{% endfor %}
+{% if ballot_waiting or may_close %}
+<section class="record-section">
 {% if ballot_waiting %}<p>Finish the current vote before closing the meeting.</p>{% endif %}
 {% if may_close %}<div class="button-row">{% include "core/components/button.html" with href=close_url label="Close meeting" variant="danger" only %}</div>{% endif %}
+</section>
+{% endif %}
+{% endif %}
 {% endif %}
 <p class="link-row"><a href="{{ back }}">Board meetings</a></p>
-{% if history %}
+<section class="record-section">
 <h2 class="record-heading">The path here</h2>
-{% include "core/components/path.html" with rows=history only %}
-{% endif %}
+{% if history %}{% include "core/components/path.html" with rows=history only %}{% else %}<p>Nothing has been recorded here yet.</p>{% endif %}
+</section>
 {% endblock %}

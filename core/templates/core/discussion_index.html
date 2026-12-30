@@ -1,0 +1,20 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Discussion | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' library_org as home %}
+{% record_breadcrumb "Discussion" organisation.short_label home %}
+<h1 class="page-title record-heading">Discussion</h1>
+<p>Every discussion that you can read in {{ organisation.full_name }}.</p>
+{% for group in groups %}
+<section class="record-section">
+  <h2 class="record-heading">{{ group.heading }}</h2>
+  {% if group.heading == "Lately" %}<p>New Topics and replies in the last 30 days.</p>{% endif %}
+  <ul class="circle-list card">
+    {% for row in group.rows %}
+    <li><a href="{{ row.url }}"><span><strong>{{ row.label }}</strong>{% if row.topic_count %}<small>{{ row.topic_count }} Topic{{ row.topic_count|pluralize }} · Latest: {{ row.title }}, <time datetime="{{ row.latest|date:'c' }}">{{ row.latest|date:"j F Y" }}</time></small>{% endif %}</span><span aria-hidden="true">›</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% empty %}<p>No discussions are available to read here.</p>{% endfor %}
+{% endblock %}

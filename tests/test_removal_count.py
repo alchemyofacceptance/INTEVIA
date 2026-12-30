@@ -51,6 +51,7 @@ def open_at(home):
         return fly_health.cleared(cursor)
 
 
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class TheRecordTests(press.RemovalPressTests):
     def setUp(self):
         super().setUp()
@@ -169,7 +170,7 @@ class TheRecordTests(press.RemovalPressTests):
         self.assertEqual([sorted(first), sorted(line)], [
             ["home", "lines", "list", "opened", "site", "v", "written"],
             ["asked", "carried_out", "decided", "grounds", "kind", "left", "mark", "n", "name_kept", "name_off", "number", "outcome",
-             "page_ends", "person", "posts", "request", "site", "v", "written"]])
+             "page_ends", "person", "posts", "reasons", "request", "site", "v", "written"]])
         self.assertEqual(json.loads(list_in_sql("production:newcluster01").splitlines()[0])["opened"], "NOT_CLEARED")
 
     def test_a_removal_being_carried_out_is_in_the_list_written_during_it(self):

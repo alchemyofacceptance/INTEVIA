@@ -10,6 +10,7 @@
 {% if adoption.result_address %}<dt>Adoption vote</dt><dd>{% include "core/components/vote_result_link.html" with address=adoption.result_address office_return=office_return only %}</dd>{% endif %}
 </dl>
 {% if provision.version_link and not provision.ilc_act_withheld and office.requested_definition %}{% url 'office_adoption_act' office.organism_uuid office.requested_definition provision.binding provision.version as target %}<a href="{% office_onward target office_return %}">View adoption act</a>{% endif %}
+{% include "core/components/check_record.html" with href=check_url only %}
 {% elif row.kind == "publication" %}<strong>Version {{ row.publication.version }} published</strong>
 {% if row.publication.result_address %}<p class="link-row">{% include "core/components/vote_result_link.html" with address=row.publication.result_address office_return=office_return only %}</p>{% endif %}
 {% elif row.kind == "recorded" %}<strong>Recorded</strong>
@@ -18,4 +19,5 @@
 {% elif row.kind == "earlier" %}<strong>Earlier version</strong>
 {% url 'organisation_law_version' organisation.organism_uuid row.law.binding row.law.version_number as target %}<a href="{% office_onward target office_return %}">Version {{ row.law.version_number }}</a>
 <p>In force{% if row.law.in_force_from %} from {% include "core/components/office_time.html" with stamp=row.law.in_force_from only %}{% endif %}{% if row.law.end_at %} until {% include "core/components/office_time.html" with stamp=row.law.end_at only %}{% endif %}.</p>
+{% include "core/components/check_record.html" with href=row.law.check_url only %}
 {% endif %}

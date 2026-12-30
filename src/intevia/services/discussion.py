@@ -287,6 +287,11 @@ def _admitted_board(actor, organism_uuid, circle_uuid, governance_only):
     return board
 
 
+_HELD_COORDINATOR = "(s.office IS NOT NULL AND s.member_state IN ('ACTIVE','PROBATIONARY','RESTRICTED','SUSPENDED'))"
+_CATEGORY_READ = f"""CASE WHEN c.access_level='COORDINATORS' THEN {_HELD_COORDINATOR}
+          ELSE public.disc_read_audience(s.organism_id,s.circle_id,%(reader)s,c.access_level,s.audience_at) END"""
+
+
 def _listing(actor, board, organism_uuid):
     """The categories of a board that _admitted_board has just admitted this reader to.
 
@@ -295,18 +300,17 @@ def _listing(actor, board, organism_uuid):
     """
     # A category for Coordinators opens to the office alone, for reading and for posting. The office is asked here by
     # the same rule, so the long question is not put again for each category.
-    held = "(s.office IS NOT NULL AND s.member_state IN ('ACTIVE','PROBATIONARY','RESTRICTED','SUSPENDED'))"
+    held = _HELD_COORDINATOR
     rows = _rows(f"""WITH standing AS MATERIALIZED (
-          SELECT b.board_uuid,b.organism_id,b.circle_id,clock.cut AS audience_at, {_standing_sql("clock.cut")}
+          SELECT b.board_uuid,b.organism_id,b.circle_id,clock.cut AS audience_at, public.disc_probation_open(b.organism_id,clock.cut) AS probation_open, {_standing_sql("clock.cut")}
           FROM public.core_discboard b CROSS JOIN (SELECT public.intevia_clock_statement() AS cut) clock
           WHERE b.board_uuid=%(board)s)
         SELECT c.*, s.audience_at AS standing_audience_at, s.member_state AS standing_member_state,
-          s.reads_without_board_place AS standing_reads_without_board_place, s.office AS standing_office,
+          s.reads_without_board_place AS standing_reads_without_board_place, s.office AS standing_office, s.probation_open,
           CASE WHEN c.access_level='COORDINATORS' THEN {held}
           ELSE public.disc_audience(s.organism_id,s.circle_id,%(reader)s,c.access_level,s.audience_at) END AS posting_audience
         FROM standing s LEFT JOIN public.disc_categories c ON c.board_uuid=s.board_uuid
-          AND CASE WHEN c.access_level='COORDINATORS' THEN {held}
-          ELSE public.disc_read_audience(s.organism_id,s.circle_id,%(reader)s,c.access_level,s.audience_at) END
+          AND {_CATEGORY_READ}
         ORDER BY c.sort_order,c.name,c.category_uuid""", {"reader": actor.pk, "board": board["board_uuid"]})
     for row in rows:
         for name in ("audience_at", "member_state", "reads_without_board_place", "office"):

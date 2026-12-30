@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.db import DatabaseError, IntegrityError, InterfaceError
 from django.db.transaction import atomic
-from django.http import HttpResponseRedirect
+from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.crypto import salted_hmac
@@ -224,7 +224,7 @@ def _binding(request, operation, org, circle, thread):
 
 
 def issue_form(request, operation, org, circle, *, thread=None, office=None, version=None, confirmation=None, window=None,
-               ballot=None, clarity_stamp=None):
+               ballot=None, clarity_stamp=None, meeting=None):
     return signing.dumps({
         "binding": _binding(request, operation, org, circle, thread),
         "request": str(uuid4()), "thread": str(thread or uuid4()), "post": str(uuid4()),
@@ -234,6 +234,7 @@ def issue_form(request, operation, org, circle, *, thread=None, office=None, ver
         **({"clarity_stamp": clarity_stamp} if clarity_stamp is not None else {}),
         **({"confirmation": confirmation} if confirmation is not None else {}),
         "office": str(office) if office is not None else None,
+        **({"meeting": meeting} if meeting else {}),
     }, salt=FORM_SALT)
 
 
@@ -488,6 +489,18 @@ def office_start_url(credential, org, circle, pin):
     return f"{url}?category={preferred['category_uuid']}&office={pin}"
 
 
+def _category_audience(row, board):
+    if row["access_level"] == "COORDINATORS":
+        # The Board's office here is whoever acts for the Board (board_leader), not its Coordinator's seat.
+        return ("Only the Board's Chair can read this or, where there is no Chair, whoever stands in." if board else
+                "Only current Circle Coordinators can read this.")
+    if row["access_level"] == "PROBATIONARY" and row["probation_open"]:
+        return ("Members of this organisation, including probationary members, can read this." if board else
+                "Circle members and probationary members of this organisation can read this.")
+    return ("Members of this organisation who are not probationary can read this." if board else
+            "Members of this Circle who are not probationary can read this.")
+
+
 def _start_context(request, org, circle, category_id, office_id, allow_prior=False):
     listing = _board_listing(request.user, org, circle)
     categories = listing["categories"]
@@ -512,6 +525,11 @@ def _start_context(request, org, circle, category_id, office_id, allow_prior=Fal
             raise discussion.DiscussionUnavailable()
         office = {"office_definition_uuid": pin, "label": directory["linked_office"]["label"]}
     words = discussion_words(listing["circle_kind"])
+    allowed = [row for row in categories if row["can_start_topic"]]
+    for row in allowed:
+        row["audience_words"] = _category_audience(row, words["governance_board"])
+    if not category_id and allowed:
+        selected = next((row for row in allowed if row["functional_code"] == "DISCUSSION"), allowed[0])
     if office_id and not words["governance_board"]:
         # An office's Topic belongs to the Board's discussion.
         raise discussion.DiscussionUnavailable()
@@ -524,7 +542,7 @@ def _start_context(request, org, circle, category_id, office_id, allow_prior=Fal
         "types": [(value, label) for value, label in TOPIC_TYPES.items()
                   if words["governance_board"] or value != "SUGGESTION"],
         "reads_without_board_place": listing["reads_without_board_place"],
-        "categories": [row for row in categories if row["can_start_topic"]],
+        "categories": allowed,
     }
 
 
@@ -544,16 +562,22 @@ def start_form(request, org, circle):
     try:
         context = _start_context(request, org, circle, request.GET.get("category"), request.GET.get("office"))
         _start_gate(context)
-    except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
+        meeting = None
+        if "meeting" in request.GET:
+            from core.board_meeting_pages import meeting_return
+            meeting, context["meeting_return_url"] = meeting_return(request, org, circle, request.GET["meeting"])
+    except (Http404, discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
         return _unavailable(request, org)
     except discussion.DiscussionRefused as exc:
         return refusal(request, exc.code, context)
     office = context["office"]
     context["command"] = issue_form(request, "start", org, circle,
-                                    office=office["office_definition_uuid"] if office else None)
-    if request.GET.get("title") and "entered" not in context:
+                                    office=office["office_definition_uuid"] if office else None, meeting=meeting)
+    if meeting and not office:
+        context["entered"] = {"type": "SUGGESTION"}
+    if request.GET.get("title"):
         # A page that sends a person here may suggest the title. It is a suggestion: the person can change it.
-        context["entered"] = {"title": request.GET["title"][:90]}
+        context.setdefault("entered", {})["title"] = request.GET["title"][:90]
     return render(request, "core/discussion_start.html", dict(context, library_org=org))
 
 
@@ -612,6 +636,10 @@ def _dispatch(request, org, circle, thread, data, context):
     context.update(_start_context(request, org, circle, category, office_id, True))
     _start_gate(context)
     context["command"] = _one(data, "command")
+    if token.get("meeting"):
+        # The signed form supplies only the meeting identity, never an address.
+        context["return_meeting"] = token["meeting"]
+        context["meeting_return_url"] = reverse("board_meeting", args=(org, UUID(token["meeting"]))) + "?tab=business"
     topic_type = _one(data, "type")
     if office_id and topic_type != "TOPIC":
         raise discussion.DiscussionRefused(code="office_type")
@@ -662,6 +690,8 @@ def submit(request, org, circle, thread=None):
     except DatabaseError:
         return refusal(request, "unknown", context, entered)
     url = reverse("discussion_topic", args=(org, circle, receipt["thread"]))
+    if context.get("return_meeting"):
+        url += "?meeting=" + context["return_meeting"]
     response = HttpResponseRedirect(f"{url}#post-{receipt['post']}")
     response.status_code = 303
     response._draft_saved = True

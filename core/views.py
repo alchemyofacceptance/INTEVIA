@@ -194,9 +194,18 @@ def event_detail(request: HttpRequest, event_id: str) -> HttpResponse:
 	return render(request, "core/event_detail.html", {"event": event})
 
 
+def _event_return(request, event_id):
+	from core.templatetags.f0_ui import _frame_memberships
+	org = request.GET.get("org")
+	url = reverse("event-detail", args=[event_id])
+	if org and any(str(item) == org for item in _frame_memberships(request.intevia_identity)):
+		url += f"?org={org}"
+	return redirect(url)
+
+
 def _registration_success_response(request, event_id, outcome):
 	messages.info(request, REGISTRATION_OUTCOME_MESSAGES[outcome])
-	return redirect(reverse("event-detail", args=[event_id]))
+	return _event_return(request, event_id)
 
 
 @personal_response
@@ -213,7 +222,7 @@ def register_self(request: HttpRequest, event_id: str) -> HttpResponse:
 		raise Http404("Event not found") from exc
 	except Exception:
 		messages.info(request, REGISTRATION_NOT_COMPLETED)
-		return redirect(reverse("event-detail", args=[event_id]))
+		return _event_return(request, event_id)
 
 	try:
 		return _registration_success_response(request, event_id, outcome)

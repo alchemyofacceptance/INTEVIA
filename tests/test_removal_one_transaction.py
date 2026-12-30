@@ -197,6 +197,7 @@ class WaitingApplicationTests(repaired.Office):
 
 @override_settings(ALLOWED_HOSTS=["testserver"], EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
                    INTEVIA_EMAIL_BASE_URL="https://local.example.invalid")
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class SelectionAndEmailTests(repaired.Office):
     leave = press.RemovalPressTests.leave
 

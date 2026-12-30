@@ -1,0 +1,12 @@
+{% extends "core/base.html" %}
+{% block title %}Answer not recorded | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">Answer not recorded</h1>
+<div class="notice refusal" role="alert"><p>{{ reason }}</p></div>
+<div class="card field-stack">
+<p>Your own words are below so you can copy them.</p>
+{% if answer %}<label>Your answer<textarea readonly rows="2">{{ answer }}</textarea></label>{% endif %}
+<label>Why nothing needs to change<textarea readonly rows="4">{{ why }}</textarea></label>
+<a href="{{ back }}">Back to the decision</a>
+</div>
+{% endblock %}

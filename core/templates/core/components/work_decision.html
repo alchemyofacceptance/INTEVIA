@@ -1,0 +1,10 @@
+{% load discussion_text %}<article class="card" aria-labelledby="the-decision">
+  <h2 class="record-heading" id="the-decision">The decision this comes from</h2>
+  <p><a href="{{ decision.url }}">{{ decision.title|default:"See the vote" }}</a></p>
+  <div class="motion-wording">{% post_text decision.wording decision.grammar %}</div>
+  <dl class="record-facts">
+    <dt>Decided by</dt><dd>{{ decision.body }}</dd>
+    <dt>Decided on</dt><dd>{% include "core/components/office_time.html" with stamp=decision.at only %}</dd>
+    {% if decision.laws %}<dt>Rests on</dt><dd>{% for law in decision.laws %}<div><a href="{{ law.url }}">{{ law.title }}, version {{ law.version }}</a></div>{% endfor %}</dd>{% endif %}
+  </dl>
+</article>

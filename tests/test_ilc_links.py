@@ -311,7 +311,7 @@ class HistoryLinkTests(TransactionTestCase):
                     self.assertNotIn(sentinel, unquote(unescape(value or "")))
 
     def test_provision_act_and_law_keep_the_origin(self):
-        """Follow the Treasurer citation into the adoption act, its entry, its vote and an earlier Policy version. Each admitted read returns to the originating law section. On the act, Discussion links to the local Board and is not current."""
+        """Follow the Treasurer citation into the adoption act, its entry, its vote and an earlier Policy version. Each admitted read returns to the originating law section. On the act, Discussion leads to the organisation's own discussions and is not current."""
         film = film_journey.FilmRecordTests()
         self.addCleanup(film.doCleanups)
         film.setUp()
@@ -335,7 +335,7 @@ class HistoryLinkTests(TransactionTestCase):
         discussion_tab, = [a for a in act.select("a", classes=("domain-item",))
                            if a["text"].strip() == "Discussion"]
         self.assertEqual(discussion_tab["attrs"]["href"],
-                         reverse("board_discussion", args=(film.org, film.scope["circle_uuid"])))
+                         reverse("discussion_index", args=(film.org,)))
         self.assertNotIn("aria-current", discussion_tab["attrs"])
         related = [a for a in act.select("a") if a["text"].strip().startswith("View in ILC")]
         entry, = related

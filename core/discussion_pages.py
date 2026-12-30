@@ -1,10 +1,11 @@
 """Read a Circle's discussion, the Board's included, with the grants of the signed-in reader."""
-from datetime import timezone
+from datetime import timedelta, timezone
 from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, transaction
-from django.shortcuts import render
+from django.http import Http404
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.crypto import salted_hmac
 from django.utils.dateparse import parse_datetime
@@ -312,6 +313,12 @@ def _page(request, org, circle, thread=None):
                       {"back_organisation": _back_organisation(request.user, org)}, status=404)
     if thread is not None:
         from core.discussion_forms import issue_form, reply_gate
+        if "meeting" in request.GET and context.get("governance_board"):
+            from core.board_meeting_pages import meeting_return
+            try:
+                _, context["meeting_return_url"] = meeting_return(request, org, circle, request.GET["meeting"])
+            except Http404:
+                pass
         if context.get("instrument"):
             if context["instrument"]["own"] and not context["instrument"]["reason"]:
                 context["withdraw_review"] = issue_form(request, "withdraw_policy", org, circle, thread=thread)
@@ -323,13 +330,22 @@ def _page(request, org, circle, thread=None):
         if independent:
             from core import independent_pages
             independent_pages.commands(request,independent,org,circle,thread)
+        from core import collective_voice_pages as voice_pages
+        voice_pages.link_back(thread, context)
         show_vote = (bool(independent["phase"]) if independent else not context.get("division"))
         # Every page read says which it is. Only a Circle that says it is not the Board loses the vote.
         if (context.get("governance_board", True) and context["topic"].get("topic_type") == "SUGGESTION" and show_vote
                 and not (context.get("instrument") or {}).get("reason")):
             from core import discussion_vote
             try:
-                context["vote"] = discussion_vote.panel(request, org, circle, thread)
+                from core import meeting_history
+                with transaction.atomic():
+                    context["meeting_returns"] = meeting_history.read(
+                        credential=request.user, organism_uuid=org, circle_uuid=circle, thread_uuid=thread,
+                        returns_only=True)
+                    context["vote"] = discussion_vote.panel(request, org, circle, thread)
+                from core import collective_voice_pages
+                collective_voice_pages.on_topic(request, thread, context)
             except discussion.DiscussionUnavailable:
                 return render(request, "core/discussion_unavailable.html",
                               {"back_organisation": _back_organisation(request.user, org)}, status=404)
@@ -360,6 +376,41 @@ def _page(request, org, circle, thread=None):
         group_forum(context["categories"], request.GET)
         context["forum_reader"] = salted_hmac("forum-display-preferences", str(request.user.pk)).hexdigest()
     return render(request, template, dict(context, library_org=org))
+
+
+def _discussion_groups(rows):
+    lately, earlier, empty = [], [], []
+    for row in rows:
+        if not row["topic_count"]:
+            empty.append(row)
+        elif row["latest"] >= row["audience_at"] - timedelta(days=30):
+            lately.append(row)
+        else:
+            earlier.append(row)
+    return [dict(heading=heading, rows=group) for heading, group in (
+        ("Lately", sorted(lately, key=lambda r: r["latest"], reverse=True)),
+        ("Earlier", sorted(earlier, key=lambda r: r["latest"], reverse=True)),
+        ("No Topics yet", sorted(empty, key=lambda r: r["label"].casefold())),
+    ) if group]
+
+
+@personal_response
+@login_required(login_url="login")
+@require_safe
+def discussion_index(request, org):
+    try:
+        with transaction.atomic():
+            organisation, rows = discussion_posts.organisation_discussions(credential=request.user, organism_uuid=org)
+            if len(rows) == 1:
+                return redirect("board_discussion", org=org, circle=rows[0]["circle_uuid"])
+            from core import vote_words
+            vote_words.retitle(rows)
+    except (member_navigation.NavigationUnavailable, discussion.DiscussionUnavailable):
+        return render(request, "core/organisation_unavailable.html", status=404)
+    for row in rows:
+        row["url"] = reverse("board_discussion", args=(org, row["circle_uuid"]))
+    return render(request, "core/discussion_index.html", dict(organisation=organisation, library_org=org,
+                                                               groups=_discussion_groups(rows)))
 
 
 @personal_response
@@ -543,4 +594,8 @@ def discussion_result(request, org, circle, thread, result):
     if context.get("topic_url") and (record.get("count") or {}).get("kind") in ("QUALIFIED", "NOT_QUALIFIED_VOTE", "NOT_QUALIFIED_TIE"):
         from core.policy_suggestions import entry_url
         context["suggest_url"] = entry_url(request.user, org, circle=circle, thread=thread, result=result)
+    from core import service_work_pages
+    context["work"] = service_work_pages.on_decision(request, org, circle, thread, result)
+    from core import collective_voice_pages
+    collective_voice_pages.on_result(request, org, circle, thread, result, context)
     return render(request, "core/discussion_result.html", dict(context, library_org=org))

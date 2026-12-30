@@ -99,6 +99,7 @@ def legacy_opening():
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class BoardDiscussionCountTests(TransactionTestCase):
     """Use real seated Boards and read their stored ballot and result facts."""
 

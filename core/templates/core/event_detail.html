@@ -19,7 +19,7 @@
     <p>{{ event.registration.message }}</p>
     {% if event.registration.history_available %}<a href="{% url 'registration-history' event.event_id %}">View registration record history</a>{% endif %}
     {% if not event.registration.history_available %}
-      <form method="post" action="{% url 'event-register-self' event.event_id %}">
+      <form method="post" action="{% url 'event-register-self' event.event_id %}{{ ui.events_query }}">
         {% csrf_token %}
         {% include 'core/components/button.html' with type='submit' label='Create my registration record' only %}
       </form>
@@ -31,5 +31,5 @@
     <a href="{% url 'attendance-detail' event.event_id %}">View attendance record</a>
     {% if event.attendance.history_available %}<a href="{% url 'attendance-history' event.event_id %}">View attendance record history</a>{% endif %}
   </section>
-  <p class="link-row"><a href="{% url 'event-list' %}">Return to Events in your view</a></p>
+  <p class="link-row"><a href="{% url 'event-list' %}{{ ui.events_query }}">Return to Events in your view</a></p>
 {% endblock %}

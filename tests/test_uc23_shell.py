@@ -255,9 +255,11 @@ def projected_forms(*, office_id=None):
     """One signed browser session and released read projections; no database access or created rows.
 
     The Topic is no vote on a Board seat, so the page's seat outcome is None, as it is for any other Topic.
-    It asks the Board to confirm no entered document either, so the page's list of them is None."""
+    It asks the Board to confirm no entered document either, so the page's list of them is None.
+    It was not started to look at a decision again, and its Board records no Collective voice."""
     org, circle, category, thread = (uuid4() for _ in range(4))
-    row = dict(category_uuid=category, name="Discussion", can_start_topic=True, can_reply=True, retired=False)
+    row = dict(category_uuid=category, name="Discussion", can_start_topic=True, can_reply=True, retired=False,
+               functional_code="DISCUSSION", access_level="MEMBERS", probation_open=False)
     context = dict(board_org=org, board_circle=circle, circle={"short_label": "Board", "circle_uuid": circle},
                    organisation={"short_label": "Example", "organism_uuid": org}, category=row)
     offices = [{"office_definition_uuid": office_id, "label": "Treasurer"}] if office_id else []
@@ -274,6 +276,8 @@ def projected_forms(*, office_id=None):
          mock.patch("core.board_seats.asked_without_a_seat", return_value=None), \
          mock.patch("core.board_confirmation.panel", return_value=None), \
          mock.patch("core.vote_words.attached", return_value=None), \
+         mock.patch("src.intevia.services.collective_voice.looks_again_at", return_value=None), \
+         mock.patch("core.collective_voice_pages.on_topic"), \
          mock.patch("django.contrib.auth.middleware.get_user", return_value=user), \
          mock.patch("core.session.IdentityAccessMiddleware._valid_identity", return_value=identity), \
          mock.patch.object(discussion_forms, "_board_listing", return_value={"categories": [row], "reads_without_board_place": False, "circle_kind": "GOVERNANCE"}), \
@@ -1226,6 +1230,9 @@ class TopicClarityFocusTests(SimpleTestCase):
              mock.patch("core.board_confirmation.panel", return_value=None), \
              mock.patch("core.vote_words.attached", return_value=None), \
              mock.patch("core.board_seats.asked_without_a_seat", return_value=None), \
+             mock.patch("src.intevia.services.collective_voice.looks_again_at", return_value=None), \
+             mock.patch("core.collective_voice_pages.on_topic"), \
+             mock.patch.object(discussion_pages.transaction, "atomic", return_value=nullcontext()), \
              mock.patch("core.board_seats.outcome", return_value=None):  # No vote on a Board seat, as for any Topic.
             response = discussion_pages._page(request, *self.ids)
         return Markup(response.content.decode())

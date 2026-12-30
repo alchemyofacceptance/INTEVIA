@@ -687,7 +687,7 @@ def catch_up(*, credential):
                 """SELECT h.thread_uuid,h.board_uuid,h.act_uuid,h.phase,lo.organism_id AS owner
               FROM public.cq_phases h JOIN public.core_livingorganism lo ON lo.id=h.organism_id
               JOIN public.core_organismmembership m ON m.living_organism_id=lo.id AND m.identity_id=%s
-              WHERE NOT EXISTS(SELECT FROM public.core_meetingmotion x WHERE x.thread_uuid=h.thread_uuid)
+              WHERE NOT EXISTS(SELECT FROM public.meeting_current x WHERE x.thread_uuid=h.thread_uuid)
               AND ((h.phase='PREPARATION' AND h.deadline<=public.intevia_clock_statement())
                  OR (h.phase='CLARITY' AND h.response_deadline<=public.intevia_clock_statement())
                  OR (h.phase='VOTING' AND public.cq_can_settle(h.act_uuid,public.intevia_clock_statement())))
@@ -871,7 +871,7 @@ def phase(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
                 CASE WHEN public.cq3_result_visible(src.act_uuid,i.organism_id,%s,public.intevia_clock_statement())
                   THEN jsonb_build_object('result_uuid',src.act_uuid,'thread_uuid',src.thread_uuid,
                          'circle_uuid',c.circle_uuid,'wording_version',src.facts->'referral'->'wording_version') END AS referred_from
-                FROM public.core_cqact i LEFT JOIN public.core_cqact src ON src.act_uuid=(i.request->>'referral_result')::uuid
+                FROM public.cq_round_acts i LEFT JOIN public.core_cqact src ON src.act_uuid=(i.request->>'referral_result')::uuid
                 LEFT JOIN public.core_discboard b ON b.board_uuid=src.board_uuid LEFT JOIN public.core_circle c ON c.id=b.circle_id
                 WHERE i.thread_uuid=%s AND i.board_uuid=%s AND i.operation='INITIATE'
                   AND (i.request ? 'attachment' OR i.request ? 'referral_result')""",
@@ -911,7 +911,7 @@ def _preparation_preview(board, thread, actor, owner):
                       b.organism_id,b.board_uuid,t.thread_uuid,cat.access_level
                FROM public.core_discboard b JOIN public.discp_threads t USING (board_uuid)
                JOIN public.disc_categories cat ON cat.category_uuid=t.category_uuid
-               JOIN public.core_cqact i ON i.board_uuid=b.board_uuid AND i.thread_uuid=t.thread_uuid
+               JOIN public.cq_round_acts i ON i.board_uuid=b.board_uuid AND i.thread_uuid=t.thread_uuid
                     AND i.operation='INITIATE'
                WHERE b.board_uuid=%s AND t.thread_uuid=%s
            ), destination AS (
@@ -953,7 +953,7 @@ def confirm_prepared(*, confirmation, **scope):
                   CASE WHEN p.facts->>'phase'='CLARITY'
                        THEN (i.facts#>>'{settings,clarity_days}')::integer END AS days
            FROM public.core_cqact p
-           JOIN public.core_cqact i ON i.thread_uuid=p.thread_uuid AND i.board_uuid=p.board_uuid AND i.operation='INITIATE'
+           JOIN public.cq_round_acts i ON i.thread_uuid=p.thread_uuid AND i.board_uuid=p.board_uuid AND i.operation='INITIATE'
            LEFT JOIN public.core_cqact child ON child.thread_uuid=p.thread_uuid AND child.board_uuid=p.board_uuid
                 AND child.operation IN ('OPEN_VOTE','NO_BALLOT') AND child.request->>'trigger_act'=p.act_uuid::text
            WHERE p.act_uuid=%s AND p.thread_uuid=%s AND p.operation='PREPARED'""",
@@ -1042,7 +1042,7 @@ def _clarity_responses(board, thread, actor, row):
            LEFT JOIN LATERAL jsonb_array_elements(public.cq_roster(h.board_uuid,h.thread_uuid,%s)) m(entry) ON true
            LEFT JOIN LATERAL (
                SELECT a.operation='CONFIRM' AND coalesce(a.facts->>'pair',a.facts->>'version')=coalesce(public.c500_pair_at(h.thread_uuid),first.version_uuid)::text AS is_clear
-               FROM public.core_cqact a WHERE a.thread_uuid=h.thread_uuid
+               FROM public.cq_round_acts a WHERE a.thread_uuid=h.thread_uuid
                  AND a.facts->'member'=m.entry AND a.operation IN ('CONFIRM','QUESTION')
                  AND a.effective_at<=least(h.deadline,%s)
                ORDER BY a.ordinal DESC LIMIT 1
@@ -1337,7 +1337,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
            FROM public.core_discboard b JOIN public.core_circle c ON c.id=b.circle_id
            JOIN public.discp_threads t ON t.board_uuid=b.board_uuid
            JOIN public.discp_posts opening ON opening.thread_uuid=t.thread_uuid AND opening.post_number=1
-           LEFT JOIN public.core_cqact initiated ON initiated.thread_uuid=t.thread_uuid
+           LEFT JOIN public.cq_round_acts initiated ON initiated.thread_uuid=t.thread_uuid
                 AND initiated.board_uuid=b.board_uuid AND initiated.operation='INITIATE'
            LEFT JOIN LATERAL (
                SELECT initiated.request->'attachment' AS instrument
@@ -1345,7 +1345,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
                   OR initiated.request->'attachment' @>
                      '{"kind":"LAW","spec":{"operation":"ADOPT","law_class":"POLICY"}}'::jsonb
            ) policy ON true
-           LEFT JOIN public.cq_phases state ON state.board_uuid=b.board_uuid AND state.thread_uuid=t.thread_uuid
+           LEFT JOIN public.cq_round_phases state ON state.board_uuid=b.board_uuid AND state.thread_uuid=t.thread_uuid
            LEFT JOIN public.core_cqact head ON head.act_uuid=state.act_uuid
            LEFT JOIN public.core_cqact ballot ON ballot.act_uuid=(head.facts->>'ballot')::uuid
                 AND ballot.board_uuid=b.board_uuid AND ballot.thread_uuid=t.thread_uuid
