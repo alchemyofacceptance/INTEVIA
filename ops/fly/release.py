@@ -5,6 +5,7 @@ from email.utils import parsedate_to_datetime
 import hashlib
 from http.client import HTTPException
 import json
+import math
 import os
 from pathlib import Path
 import queue
@@ -23,7 +24,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from intevia import fly_database as db
-from intevia.fly_migrate import ERRORS, OWN, migration_name
+from intevia.fly_migrate import ERRORS, MIGRATE_SECONDS, OWN, migration_name
 from intevia.fly_notice import HOSTS
 from ops.fly import warning, windows
 
@@ -1030,7 +1031,7 @@ def check_blockers(record, *, check_branch=False):
                (lambda: leftover_logins(record), "Check leftover migration login."))
 
 
-def read_site(app, machine, selected, row="", *, last=False):
+def read_site(app, machine, selected, row="", *, last=False, named=False):
     try:
         data = Path(__file__).with_name("way_back_read.py").read_bytes()
         query = "last-migration" if last and not row else row
@@ -1058,7 +1059,41 @@ def read_site(app, machine, selected, row="", *, last=False):
     found = dict(target=selected.binding, count=count, sha256=digest)
     if last:
         found["last"] = migration_name(answer.get("last"))
+    if named:  # Only on asking: the way back compares the rest of this whole.
+        names = answer.get("names")
+        need(isinstance(names, list) and len(names) == count and
+             all(isinstance(n, str) and re.fullmatch(r"\w+\.\w+", n) for n in names),
+             "Database read returned an incomplete migration list. Site remains open.")
+        found["names"] = names
     return found
+
+
+# INTEVIA's own apps that hold migrations. Django's own few are not in the checkout, and are not counted.
+APPS = ("core", "email_foundation")
+# Production release 5, 28 December 2026: 79 migrations in 48.4 seconds, on a Machine that was not being slowed.
+EACH_SECONDS = 48.4 / 79
+# Three times what was measured, as the receiver's own limits have (intevia/fly_migrate.py).
+ROOM = 3
+
+
+# Before anything closes: count the migrations that the database lacks, and refuse if they do not fit the
+# receiver's limit with room. ``names`` are those it has, and None is a database that nobody could read.
+def check_room(record, names):
+    held = [f"{app}.{path.stem}" for app in APPS
+            for path in (Path(__file__).resolve().parents[2] / app / "migrations").glob("[0-9]*.py")]
+    room = record["migration_room"] = dict(limit=MIGRATE_SECONDS, missing="not known", seconds="not known")
+    if names is None:
+        need(len(set(held)) * EACH_SECONDS * ROOM <= MIGRATE_SECONDS,
+             "The migration list is not known, and the whole list would not fit one release. Nothing was changed.")
+        print("Migrations missing: not known, because no website could read the database. The release goes on.", flush=True)
+        return
+    missing = len(set(held) - set(names))
+    seconds = math.ceil(missing * EACH_SECONDS)
+    room.update(missing=missing, seconds=seconds)
+    text = (f"Migrations missing: {missing}. Measured time for them: {seconds} seconds, and {math.ceil(missing * EACH_SECONDS * ROOM)} "
+            f"with room. Limit: {MIGRATE_SECONDS} seconds.")
+    print(text, flush=True)
+    need(missing * EACH_SECONDS * ROOM <= MIGRATE_SECONDS, "Too many migrations for one release. " + text + " Nothing was changed.")
 
 
 # The list of migrations is read once after a release that failed. The slowest console read on record took 39.4
@@ -1374,6 +1409,41 @@ def log_entries(raw):
     return entries, unread
 
 
+# The one line that intevia/fly_migrate.py prints when the migrations end (COUNT there).
+COUNTED = re.compile(r"INTEVIA migration count\. Seconds: (?P<seconds>[\d.]{1,9})\. "
+                     r"Ran: (?P<ran>\d{1,6}) of (?P<total>\d{1,6}|not known)\. Worked: (?P<worked>[\d.]{1,9} s|not seen)\. "
+                     r"Stolen: (?P<stolen>[\d.]{1,9} s|not seen)\. Throttled: (?P<throttled>[\d.]{1,9} s|not seen)\.", re.ASCII)
+COUNT_SECONDS = 15
+
+
+def counted(entries, record):
+    for entry in entries:
+        found = COUNTED.fullmatch(entry["message"].strip())
+        if found:
+            record["migration_run"] = found.groupdict()
+
+
+# After migrations that went well: read their count and times from the log, for COUNT_SECONDS at most and never
+# past the deadline. It is for the record alone, so nothing here stops a release.
+def read_count(ident, record, deadline):
+    record["migration_run"] = "not read"
+    # Leave room to enter cleanup; optional evidence must not spend the last seconds of forward.
+    deadline = min(deadline - 2, time.monotonic() + COUNT_SECONDS)
+    while record["migration_run"] == "not read" and (left := deadline - time.monotonic()) > 1:
+        try:
+            def look(left=left):
+                result = {}
+                raw = cli(["logs", "--app", RELEASE, "--machine", ident, "--no-tail", "--json"], "RELEASE_TOKEN",
+                          timeout=left)
+                counted(log_entries(raw)[0], result)
+                return result
+            record.update(within(deadline, look))
+        except Exception:
+            pass
+        if record["migration_run"] == "not read":
+            time.sleep(min(2, max(0, deadline - time.monotonic())))
+
+
 def read_failure(ident, record, save):
     # Only the release wrapper's sanitised line can be retained. Never echo a raw log.
     for turn in range(5):
@@ -1382,6 +1452,7 @@ def read_failure(ident, record, save):
                                               "RELEASE_TOKEN"))
         except (OSError, subprocess.SubprocessError) as error:
             entries, unread = [], error
+        counted(entries, record)
         for entry in entries:
             note = NOTE.fullmatch(entry["message"].strip())
             if note:
@@ -1571,6 +1642,37 @@ def hold(record, save, reason):
 # has these 200 again, and the login its 249: up to 924 in all, excluding process overhead. No window holds that path
 # (ops/fly/windows.py).
 REMOVE_SECONDS = 200
+# The release Machine: a CPU of its own where the database changes, and a shared one where it is only looked at.
+OWN_CPU = {"cpu_kind": "performance", "cpus": 1, "memory_mb": 2048}
+SHARED_CPU = {"cpu_kind": "shared", "cpus": 1, "memory_mb": 1024}
+# US dollars a second in London while it runs, from https://docs.fly.io/about/pricing, read on 30 December 2026.
+PRICES = {("performance", 1, 2048): 0.00001445, ("shared", 1, 1024): 0.00000293}
+
+
+# What the release Machine cost at most: from the moment it was asked for to the moment Fly's list was seen
+# without it. It ran for less than that.
+def machine_cost(record):
+    machine = record.get("release_machine")
+    if not isinstance(machine, dict) or "asked" not in machine:
+        return
+    # Removal is already proved. Optional accounting must not fail the release or understate the maximum.
+    try:
+        lived = (datetime.fromisoformat(record["machine_removed"]) - datetime.fromisoformat(machine["asked"])).total_seconds()
+        if lived < 0:
+            lived = None
+    except (ValueError, TypeError):
+        lived = None
+    size = (machine.get("cpu_kind"), machine.get("cpus"), machine.get("memory_mb"))
+    price = PRICES.get(size) if type(size[0]) is str and all(type(n) is int for n in size[1:]) else None
+    duration = "not known" if lived is None else math.ceil(lived)
+    machine.update(gone=record["machine_removed"], lived_seconds=duration,
+                   dollars_at_most="not known" if price is None or lived is None else math.ceil(lived * price * 10000) / 10000)
+    cpu = size[0] if size[0] in ("performance", "shared") else "not known"
+    memory = size[2] if type(size[2]) is int and size[2] > 0 else "not known"
+    print(f"Release Machine: {cpu}, {memory} MB. Lived {duration} seconds. "
+          f"Cost at most, in US dollars: {machine['dollars_at_most']}. Fly's list no longer shows it.", flush=True)
+
+
 UNREMOVED = "Release Machine removal unconfirmed."
 
 
@@ -1660,6 +1762,7 @@ def remove(record, save):
             empty += 1
             if empty == 2:
                 record["machine_removed"] = now().isoformat()
+                machine_cost(record)
                 save("release app empty")
                 return
         else:
@@ -2068,6 +2171,81 @@ def exit_awaited(machine, problem):
     return problem == "no exit event" and len(exits) < 2
 
 
+def observed_size(machine, reply):
+    guest = (reply.get("config") or {}).get("guest")
+    if isinstance(guest, dict):  # As Fly made it, which is what Fly bills.
+        for key in OWN_CPU:
+            value = guest.get(key)
+            if (key == "cpu_kind" and value in ("performance", "shared") or
+                    key != "cpu_kind" and type(value) is int and value > 0):
+                machine[key] = value
+    need(all(machine[key] in ("not known", expected) for key, expected in machine["requested"].items()),
+         "Fly reported a different Machine size.")
+
+
+# The trial Machine sleeps this long, then ends and destroys itself (auto_destroy). It is longer than a start may take.
+TRIAL_SECONDS = 2 * START_SECONDS
+
+
+# Before anything closes: have Fly make and start one Machine like the release Machine, and see it gone again.
+# It has the same size, place and image, and no login, no secret, no setting and no work.
+def try_machine(record, save):
+    name = "trial-" + record["run"]
+    untouched = "The site was not closed, and nothing was changed."
+    trial = record["trial_machine"] = dict(machine_name=name, creation_unconfirmed=name, release_machine=dict(
+        requested=dict(OWN_CPU), asked=now().isoformat(), **dict.fromkeys(OWN_CPU, "not known")))
+
+    def again(_):
+        save(record["phase"])  # The trial has no phases of its own in the record.
+
+    save("asking Fly for the release Machine")
+    config = dict(image=IMAGE + "@" + record["digest"], restart={"policy": "no"}, auto_destroy=True, guest=dict(OWN_CPU),
+                  processes=[dict(exec=["sleep", str(TRIAL_SECONDS)], ignore_app_secrets=True)])
+    problem = None
+    try:
+        m = create_receiver(trial, name, config, time.monotonic() + CALL_SECONDS)
+        ident = m["id"]
+        need(re.fullmatch("[a-f0-9]+", ident) and m["name"] == name and m["region"] == "lhr"
+             and m["image_ref"]["digest"] == record["digest"], "Wrong trial Machine or image.")
+        trial["machine_id"] = ident
+        observed_size(trial["release_machine"], m)
+        trial.pop("creation_unconfirmed", None)
+        again(None)
+        url, until, state = MACHINES + "/" + ident, time.monotonic() + START_SECONDS, start_state(trial, m)
+        check_accepted_start(m, state)
+        start_receiver(url, ident, trial, again, until, state)
+        while True:
+            state = trial["start_states"][-1]
+            if time.monotonic() >= until:
+                raise too_late(trial, state)
+            m = read_start(url, ident, trial, again, until, state)
+            if m:
+                check_accepted_start(m, trial["start_states"][-1])
+                observed_size(trial["release_machine"], m)
+                if trial["start_states"][-1] == "started":
+                    break
+            time.sleep(min(1, max(0, until - time.monotonic())))
+    except BaseException as error:
+        problem = error
+    if "machine_id" not in trial and "creation_unconfirmed" not in trial:  # A clear refusal: there is no Machine.
+        record["trial_machine"] = dict(requested=dict(OWN_CPU), refused=problem.code)
+        raise SystemExit(f"Fly refused the Machine that this release needs (HTTP {problem.code}). {untouched}") from None
+    try:
+        remove(trial, again)
+    except (Exception, SystemExit) as error:
+        problem = problem or error
+    said = str(problem) if isinstance(problem, SystemExit) else type(problem).__name__ + "."
+    if not trial.get("machine_removed"):
+        raise SystemExit(f"The trial Machine {name} may still be there. {untouched} Look at {RELEASE} at Fly. If {name} is "
+                         f"listed there, remove it before any further release. ({said})") from None
+    if problem:
+        if isinstance(problem, SystemExit) and "interrupted" in str(problem):
+            raise problem
+        raise SystemExit(f"Fly did not start the Machine that this release needs. {untouched} {said}") from None
+    record["trial_machine"] = trial["release_machine"]
+    save("Fly made and removed the trial Machine")
+
+
 def migrate(record, save, recheck, timing):
     still_none((check_machines, "Inspect the prior release Machine first."))
     stage = record["stage"]
@@ -2087,7 +2265,7 @@ def migrate(record, save, recheck, timing):
             timing.guard()
         proc = dict(exec=["python", "-m", "intevia.fly_migrate"], ignore_app_secrets=True)
         config = dict(image=IMAGE + "@" + record["digest"], processes=[proc], restart={"policy": "no"},
-                      guest={"cpu_kind": "shared", "cpus": 1, "memory_mb": 1024},
+                      guest=dict(SHARED_CPU if kind == "code" else OWN_CPU),
                       env={**selected.connection, db.APPROVAL: selected.binding,
                            "INTEVIA_POSTGRES_USER": record["login"], RELEASE_KIND: kind})
         name = "migration-" + record["run"]
@@ -2096,6 +2274,8 @@ def migrate(record, save, recheck, timing):
         if timing:
             timing.guard()
         record["creation_unconfirmed"] = name
+        record["release_machine"] = dict(requested=dict(config["guest"]), asked=now().isoformat(),
+                                         **dict.fromkeys(OWN_CPU, "not known"))
         save("preparing release Machine")  # On disk too, for the cleanup step of a run that is killed here.
         m = create_receiver(record, name, config, phase_end(timing, CALL_SECONDS))
         ident = m["id"]
@@ -2104,6 +2284,7 @@ def migrate(record, save, recheck, timing):
              and m["image_ref"]["digest"] == record["digest"], "Wrong release Machine or image.")
         initial = start_state(record, m)
         record["machine_id"] = ident
+        observed_size(record["release_machine"], m)
         record.pop("creation_unconfirmed", None)
         check_accepted_start(m, initial)  # After the id is recorded: the Machine is known, whatever this says.
         url = MACHINES + "/" + ident
@@ -2128,6 +2309,7 @@ def migrate(record, save, recheck, timing):
              f"Release receiver image changed (last state {state}).")
         need(machine.get("id") == ident and machine.get("region") == "lhr",
              "Database migration Machine or region changed. Login withheld.")
+        observed_size(record["release_machine"], machine)
         reply = machine.get("config")
         reported = reply.get("env") if isinstance(reply, dict) else None
         for key, value in config["env"].items():
@@ -2185,6 +2367,8 @@ def migrate(record, save, recheck, timing):
                 record["exit_problem"] = "no exit event"
                 raise SystemExit(f"{action} stopped, and Fly did not say how it ended: no exit event.")
             raise SystemExit(action + " timed out.")
+        if kind != "code":
+            read_count(ident, record, deadline)
         if timing:
             timing.enter("cleanup")
     except BaseException as error:
@@ -2309,8 +2493,6 @@ def plan(record, production, test):
     current = fleet(record["app"])
     if first:
         need(not current, "Beginning a database requires no serving Machine. Nothing was changed.")
-        need(not production or test.get("begin_database") is True,
-             "First prove this release on an empty test database. Nothing was changed.")
         record["begin_database"] = True
     if current and current[0]["config"]["env"]["INTEVIA_MODE"] != "live":
         record["site"] = "closing"
@@ -2495,11 +2677,15 @@ def release(production, *, rehearsal=False):
         if not rehearsal:
             if not predecessor:
                 record["predecessor"] = "initial"
+                check_room(record, [] if record.get("begin_database") else None)
             else:
                 need(prior_generation == (predecessor["id"], predecessor["instance_id"])
                      and re.fullmatch(DIGEST, prior_digest) and re.fullmatch(HEAD, prior_head),
                      "Database predecessor changed before capture. Site remains open.")
-                note = read_site(app, prior_generation[0], selected)
+                note = read_site(app, prior_generation[0], selected, named=True)
+                names = note.pop("names", None)
+                if not (production and record["slot"]["kind"] == "code"):
+                    check_room(record, names)
                 record["predecessor"] = dict(note, digest=prior_digest, schema_head=prior_head)
                 if production:
                     code_only_holds_no_migration(record, prior_head)
@@ -2509,6 +2695,8 @@ def release(production, *, rehearsal=False):
             need(not record.get("record_failed"), "Database predecessor could not be saved. Site remains open.")
             need(RECORD.stat().st_size < RECORD_BYTES,
                  f"Release record too large ({RECORD_BYTES} bytes or more). Site remains open.")
+            if not (production and (record.get("slot") or {}).get("kind") == "code"):
+                try_machine(record, save)
         operator = None
         if warned:
             if production:
@@ -2716,6 +2904,9 @@ def recover():
         if record.get("site") in ("closing", "checking", "opening", "closed") and not record["errors"]:
             remember(record, save, "recovery", SystemExit("Interrupted release."))
             incident(record, save)
+        trial = record.get("trial_machine") or {}
+        if trial.get("machine_name") and not trial.get("machine_removed"):  # Cut off while the site was open.
+            remove(trial, lambda _: save(record["phase"]))
         if not record.get("creation_attempt") or record.get("cleanup_verified"):
             if record.get("recovery_write_failed") or (record.get("site") != "before" and
                                                        record["errors"] and not record.get("reported")):

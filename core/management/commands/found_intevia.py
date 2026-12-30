@@ -1,5 +1,6 @@
 """Check what founding INTEVIA's own organisation on this website needs, or found it under its issued invocation."""
 
+import codecs
 import getpass
 import hashlib
 import os
@@ -7,6 +8,12 @@ import re
 import secrets
 import sys
 import unicodedata
+import warnings
+
+try:
+    import termios
+except ImportError:
+    termios = None
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -36,6 +43,7 @@ PC_REMEDY = ("Use intevia.alpha_settings with your own disposable Alpha database
              "On a website, use --stage test or --stage production.")
 # Said before every prompt that shows nothing. A good paste was once taken for a failed one (direction 307).
 UNSEEN = "Nothing shows here while you type or paste. Paste in the way you always do in this window."
+STARS = "One star shows for each character you type or paste. Backspace removes one star."
 PURPOSE = ("Say why INTEVIA's own organisation exists, in your own words. This is its purpose on the record.\n"
            "Type or paste it. Then press Enter, and type END {end} on a line of its own.")
 END_IS_A_LINE = "(END is kept as a line of your purpose. To finish, type END {end}.)"
@@ -145,6 +153,73 @@ def _refused(words, cut, hidden=False):
     return ""
 
 
+def confirm(prompt, expected, refusal, *, strip=False, first=None):
+    for attempt in range(3):
+        answer = first if attempt == 0 and first is not None else input(prompt)
+        if (answer.strip() if strip else answer) == expected:
+            return
+    raise site.Refusal(refusal)
+
+
+def _uncertain(error):
+    # PostgreSQL confirms transaction abort on serialization failure or deadlock.
+    return (isinstance(error, (InterfaceError, OperationalError, KeyboardInterrupt))
+            and getattr(error.__cause__, "sqlstate", None) not in ("40001", "40P01"))
+
+
+@sensitive_variables()
+def _secret(out, prompt):
+    # Switch off terminal echo before describing or asking for the secret.
+    old = None
+    if termios is not None and sys.stdin.isatty() and sys.stderr.isatty():
+        try:
+            fd = sys.stdin.fileno()
+            old = termios.tcgetattr(fd)
+            mode = termios.tcgetattr(fd)
+            mode[3] &= ~(termios.ECHO | termios.ICANON | termios.ECHONL)
+            mode[6][termios.VMIN], mode[6][termios.VTIME] = 1, 0
+        except (OSError, ValueError, termios.error):
+            old = None
+    if old is None:
+        out.write(UNSEEN)
+        # getpass must not fall back to visible input if echo cannot be disabled.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            return getpass.getpass(prompt)
+    try:
+        # A pending interrupt can arrive as soon as the driver changes the mode.
+        termios.tcsetattr(fd, termios.TCSAFLUSH, mode)
+        out.write(STARS)
+        out.flush()
+        sys.stderr.write(prompt)
+        sys.stderr.flush()
+        chars = []
+        decoder = codecs.getincrementaldecoder(sys.stdin.encoding or "utf-8")()
+        while True:
+            byte = os.read(fd, 1)
+            if not byte:
+                raise EOFError
+            for char in decoder.decode(byte):
+                if char in "\r\n":
+                    return "".join(chars)
+                if char == "\x04":
+                    raise EOFError
+                if char in "\b\x7f":
+                    if chars:
+                        chars.pop()
+                        sys.stderr.write("\b \b")
+                elif char.isprintable() or char == "\t":
+                    chars.append(char)
+                    sys.stderr.write("*")
+                else:
+                    raise ValueError("Unsupported terminal input.")
+                sys.stderr.flush()
+    finally:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, old)
+        sys.stderr.write("\n")
+        sys.stderr.flush()
+
+
 def _purpose(out):
     """Show the founder the exact purpose before asking for a separate confirmation."""
     end = _number()
@@ -182,7 +257,9 @@ def _purpose(out):
         if answer.strip() == f"KEEP {keep}":
             return words
         if not prefix.strip():
-            raise site.Refusal("The purpose was not kept.")
+            confirm(f"If every word is there, type KEEP {keep} to record it: ",
+                    f"KEEP {keep}", "The purpose was not kept.", strip=True, first=answer)
+            return words
         out.write(END_IN_A_WORD.format(end=end))
         lines.append(line)
         line = answer
@@ -190,17 +267,18 @@ def _purpose(out):
 
 @sensitive_variables("password", "code")
 def prove(person, out):
-    # The person's password, then a current authenticator code, both typed unseen. The
-    # second-step service counts the misses and stops this as it stops a sign-in.
-    out.write(UNSEEN)
-    password = getpass.getpass("Founder's password: ")
-    started = second_step.start_sign_in(person, password)
-    del password
-    if not started:
-        raise site.Refusal(STOPPED.get(started.reason, "The founder could not be checked."))
+    # Each attempt goes through the existing sign-in service; code misses keep its existing count.
+    for attempt in range(3):
+        password = _secret(out, "Founder's password: ")
+        started = second_step.start_sign_in(person, password)
+        del password
+        if started:
+            break
+        if started.reason != "holder_or_password" or attempt == 2:
+            raise site.Refusal(STOPPED.get(started.reason, "The founder could not be checked."))
+        out.write("That password was not accepted. Try again.")
     while True:
-        out.write(UNSEEN)
-        code = getpass.getpass("Authenticator code (6 digits): ")
+        code = _secret(out, "Authenticator code (6 digits): ")
         result = second_step.check(person, started.handle, code)
         del code
         if result:
@@ -248,6 +326,29 @@ def _invocation(stage):
     site._require(hashlib.sha256(data).hexdigest() == pin,
                   "The invocation's bytes do not match the pinned digest.", _review(stage))
     return scope, text
+
+
+def _pinned_purpose(stage):
+    entry = contract.SITE_PURPOSES.get(stage)
+    if entry is None:
+        if stage == PC:
+            return None
+        raise site.Refusal(f"No purpose for this site has been pinned. {_review(stage)}")
+    name, pin = entry
+    try:
+        data = (INVOCATIONS / name).read_bytes()
+        words = data.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise site.Refusal(f"The purpose file for this site is missing or unreadable. {_review(stage)}") from None
+    site._require(hashlib.sha256(data).hexdigest() == pin,
+                  "The purpose's bytes do not match the pinned digest.", _review(stage))
+    return words
+
+
+def _keep_pinned_purpose(out, words):
+    out.write("The purpose, as it will be recorded:\n\n" + words)
+    confirm("If every word is there, type KEEP to record it: ", "KEEP", "The purpose was not kept.")
+    return words
 
 
 def _examine(stage, app, founder):
@@ -330,6 +431,8 @@ class Command(BaseCommand):
             app, lines, person, terms, invocation = self._look(stage)
             missing = [text for ok, text in lines if not ok]
             if not found:
+                if invocation is not None and stage != PC:
+                    _pinned_purpose(stage)
                 body = "\n".join((READY if ok else MISSING) + text for ok, text in lines)
                 verdict = (f"NOT READY  stage={stage}  First missing: {missing[0]}" if missing
                            else f"READY  stage={stage}  Run --found to found INTEVIA's own organisation.")
@@ -337,24 +440,25 @@ class Command(BaseCommand):
             if missing:
                 raise site.Refusal(missing[0])
             scope, text = invocation
+            pinned = _pinned_purpose(stage)
             self.stdout.write(text)
-            answer = input("Type ACCEPT to found INTEVIA's own organisation on this site under this invocation: ")
-            if answer != "ACCEPT":
-                raise site.Refusal("The invocation was not accepted.")
-            purpose = _purpose(self.stdout)
+            confirm("Type ACCEPT to found INTEVIA's own organisation on this site under this invocation: ",
+                    "ACCEPT", "The invocation was not accepted.")
+            purpose = _purpose(self.stdout) if pinned is None else _keep_pinned_purpose(self.stdout, pinned)
             prove(person, self.stdout)
-            asked = True
-            root = root_genesis.execute_for_existing_accounts(root_genesis.ExistingAccountGenesisCommand(
+            command = root_genesis.ExistingAccountGenesisCommand(
                 organism_uuid=uuid4(), scope=scope, founder_username=person.canonical_username,
                 terms_version_uuid=terms.terms_version_uuid, request_reference=f"found_intevia:{stage}",
                 idempotency_key=f"found_intevia:{stage}:{scope}"[:120],
                 purpose=purpose, genesis_terms_accepted=True,
-                instruction=text.encode("utf-8")))
+                instruction=text.encode("utf-8"))
+            asked = True
+            root = root_genesis.execute_for_existing_accounts(command)
             return _receipt(stage, app, root, person, terms)
         except root_genesis.GenesisRefused as refusal:
             raise CommandError(f"REFUSED. {refusal}") from None
         except (Exception, KeyboardInterrupt) as error:
-            if root is not None or asked and isinstance(error, (InterfaceError, OperationalError, KeyboardInterrupt)):
+            if root is not None or asked and _uncertain(error):
                 # The service commits before it returns, so "Nothing was founded" could be untrue here. Any other
                 # error is an answer from the service or the database, and the founding was rolled back.
                 raise CommandError(

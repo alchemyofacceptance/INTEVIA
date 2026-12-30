@@ -83,6 +83,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         stage, opening = options["stage"], options["open"]
         nothing = "Nothing was opened." if opening else "Nothing was written."
+        asked, done = False, None
         try:
             with founding.reading(stage) as app:
                 lines, person, root, done = _examine(stage, options["founder"].strip())
@@ -100,14 +101,18 @@ class Command(BaseCommand):
             if missing:
                 raise site.Refusal(missing[0])
             self.stdout.write(will)
-            answer = input("Type OPEN to open INTEVIA's own ten Circles on this site: ")
-            if answer != "OPEN":
-                raise site.Refusal("The opening was not accepted.")
+            founding.confirm("Type OPEN to open INTEVIA's own ten Circles on this site: ",
+                             "OPEN", "The opening was not accepted.")
             founding.prove(person, self.stdout)
-            return _receipt(stage, app, root, person, open_circles(person, root), True)
+            asked = True
+            done = open_circles(person, root)
+            return _receipt(stage, app, root, person, done, True)
         except circle_commands.CircleAccessRefused as refusal:
             raise CommandError(f"REFUSED. {refusal} {nothing}") from None
         except (Exception, KeyboardInterrupt) as error:
+            if done is not None or asked and founding._uncertain(error):
+                status = "OPENED. The ten Circles are on the record." if done is not None else "NOT CONFIRMED."
+                raise CommandError(f"{status} The receipt was interrupted. Run --check to see the record.") from None
             cause = (str(error).strip() if isinstance(error, site.Refusal)
                      else f"The command failed while working. {founding._review(stage)}")
             raise CommandError(f"REFUSED. {cause} {nothing}") from None

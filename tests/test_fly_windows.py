@@ -216,11 +216,15 @@ class WindowTests(SimpleTestCase):
         with self.assertRaises(SystemExit):
             w.admission(dict(settings(kind="migration"), BEGIN_DATABASE=word), T-1100)
 
-    def test_begin_needs_a_test_witness(self):
-        """Direction 532. A normal test push cannot prove Production's empty start."""
-        with patch.object(r, "ENV", settings(kind="migration", initial=True)), patch.object(r, "fleet", return_value=[]):
-            with self.assertRaisesRegex(SystemExit, "empty test database"):
-                r.plan(dict(commit=SHA, app=r.PROD, slot=dict(begin_database=True)), True, {})
+    def test_production_may_begin_after_an_ordinary_test_release(self):
+        """Ruling AMG. Production's beginning does not ask the test site to be emptied again."""
+        proof = dict(previous_digest="initial", every_row="no", impact_declaration=SHA + ":no", window_confirmed=True,
+                     smoke="no previous production", smoke_digest=IMAGE, smoke_schema="0001_head")
+        record = dict(commit=SHA, app=r.PROD, digest=IMAGE, slot=dict(begin_database=True))
+        with patch.object(r, "ENV", settings(kind="migration", initial=True)), patch.object(r, "fleet", return_value=[]), \
+                patch.object(r, "HEAD", ".+"):
+            r.plan(record, True, proof)
+        self.assertTrue(record["begin_database"])
 
     def test_changed_cutoff_and_first_installation(self):
         """Recheck the first installation slot and reject a changed cutoff."""
@@ -1122,6 +1126,7 @@ class TrialReleaseTests(SimpleTestCase):
             use(patch.object(r, "fleet", return_value=[]))
             use(patch.object(r, "Timing", return_value=Mock(slot={})))
             use(patch.object(r, "machines", return_value=[]))
+            use(patch.object(r, "try_machine"))
             use(patch.object(r, "accounts", return_value={"intevia_web", "fly-user"}))
             use(patch.object(r.time, "time", return_value=T))
             use(patch.object(r.time, "sleep", side_effect=lambda n: r.need(n == 2, "late warning entered wait")))
@@ -1165,6 +1170,7 @@ class TrialReleaseTests(SimpleTestCase):
             use(patch.object(r, "fleet", return_value=[]))
             use(patch.object(r, "Timing", return_value=Mock(slot={}, phase=None)))
             use(patch.object(r, "check_blockers"))
+            use(patch.object(r, "try_machine"))
             use(patch.object(r, "clear_before"))
             use(patch("builtins.print"))
             outside = Mock()
@@ -1242,7 +1248,7 @@ class TrialReleaseTests(SimpleTestCase):
         env.update(dict.fromkeys(("FLY_API_TOKEN", "RELEASE_TOKEN", "TEST_DB_ADMIN",
                                   "TEST_PROXY_TOKEN", "TEST_SNAPSHOT_TOKEN"), marker))
         use(patch.object(r, "cli", return_value=json.dumps(dict(host=r.db.PRIVATE, identity=True, count=201,
-                                                               sha256="a"*64))))
+                                                               sha256="a"*64, names=[f"core.{i:04}_fixture" for i in range(201)]))))
         path = root/"release.json"
         (root/"image.json").write_text(json.dumps({"containerimage.digest": IMAGE}), encoding="utf-8")
         use(patch.multiple(r, ENV=env, STAGE="test", RELEASE="intevia-alpha-release-test", RECORD=path))
@@ -1265,6 +1271,7 @@ class TrialReleaseTests(SimpleTestCase):
                                          INTEVIA_POSTGRES_USER="intevia_web", INTEVIA_DATABASE_TARGET="test:volume")))
         use(patch.object(r, "fleet", return_value=[] if previous == "initial" else [live]))
         use(patch.object(r, "machines", return_value=[]))
+        use(patch.object(r, "try_machine"))
         use(patch.object(r, "accounts", return_value={"intevia_web"}))
         use(patch.object(r.warning, "inventory", side_effect=lambda *args:
                          [live] if previous != "initial" or any("deploy" in c.args[0]
@@ -1322,7 +1329,7 @@ class TrialReleaseTests(SimpleTestCase):
         self.assertEqual([p["phase"] for p in phases[:3]], ["start", "checking addresses", "addresses verified"])
         self.assertEqual(phases[-1]["phase"], "complete")
         self.assertEqual([p["phase"] for p in phases].count("deploying check"), 2)
-        lines = [c for c in calls.call_args_list if not c.args[0].startswith("Confirmed Fly snapshot")]
+        lines = [c for c in calls.call_args_list if not c.args[0].startswith(("Confirmed Fly snapshot", "Migrations missing"))]
         self.assertEqual(len(lines), len(phases))
         for call, phase in zip(lines, phases, strict=True):
             self.assertEqual(call.args, (phase["started_at"]+" "+phase["phase"],))

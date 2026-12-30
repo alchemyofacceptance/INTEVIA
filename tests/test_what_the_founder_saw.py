@@ -1,5 +1,11 @@
 """What the Human Governor saw as he founded INTEVIA on his own PC (direction 307)."""
 import re
+import os
+import select
+import subprocess
+import sys
+import time
+from unittest import skipUnless
 from contextlib import nullcontext
 from hashlib import sha256
 from html import unescape
@@ -81,6 +87,99 @@ class UnseenPromptTests(SimpleTestCase):
             found_intevia.prove(object(), out)
         self.assertEqual([said for _, said in order], [1, 2, 3])
 
+    @skipUnless(os.name == "posix", "A POSIX terminal pair is required.")
+    def test_founders_password_paste_shows_only_stars(self):
+        """A real terminal masks a pasted password and removes a star on Backspace."""
+        import pty
+        import termios
+
+        master, slave = pty.openpty()
+        before = termios.tcgetattr(slave)
+        child = subprocess.Popen(
+            [sys.executable, "-c",
+             "import django; django.setup(); "
+             "from core.management.commands.found_intevia import _secret; "
+             "import sys; "
+             "assert _secret(sys.stdout, 'Password: ') == 'example!'; "
+             "print('ACCEPTED')"],
+            stdin=slave, stdout=slave, stderr=slave)
+        transcript = b""
+
+        def until(marker):
+            nonlocal transcript
+            deadline = time.monotonic() + 15
+            while marker not in transcript:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
+                    self.fail("The terminal did not reach its expected prompt.")
+                transcript += os.read(master, 1024)
+
+        try:
+            until(b"Password: ")
+            os.write(master, b"examplQ\x7fe!\n")
+            until(b"ACCEPTED")
+            self.assertEqual(child.wait(timeout=5), 0)
+            self.assertIn(b"*******\b \b**", transcript)
+            self.assertNotIn(b"exampl", transcript)
+            self.assertEqual(termios.tcgetattr(slave), before)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            os.close(master)
+            os.close(slave)
+
+    @skipUnless(os.name == "posix", "A POSIX terminal pair is required.")
+    def test_interrupt_as_echo_turns_off_restores_the_terminal(self):
+        """Ctrl+C as the terminal accepts the hidden mode leaves the original settings intact."""
+        import pty
+        import termios
+
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        original = termios.tcgetattr(slave)
+        apply_mode = termios.tcsetattr
+
+        def interrupt(fd, when, mode):
+            apply_mode(fd, when, mode)
+            if not mode[3] & termios.ECHO:
+                raise KeyboardInterrupt
+
+        with os.fdopen(os.dup(slave)) as reader, os.fdopen(os.dup(slave), "w") as writer, \
+                patch.object(sys, "stdin", reader), patch.object(sys, "stderr", writer), \
+                patch.object(termios, "tcsetattr", interrupt), self.assertRaises(KeyboardInterrupt):
+            found_intevia._secret(StringIO(), "Proof: ")
+        self.assertEqual(termios.tcgetattr(slave), original)
+
+    def test_password_retries_stop_after_three_refusals(self):
+        """Three refused passwords end the proof without a code prompt."""
+        out = StringIO()
+        wrong = type("Answer", (), {"reason": "holder_or_password", "__bool__": lambda self: False})()
+        with patch.object(found_intevia.second_step, "start_sign_in", return_value=wrong) as start, \
+                patch.object(found_intevia, "_secret", return_value="made-up"), \
+                patch.object(found_intevia.second_step, "check") as check:
+            with self.assertRaisesMessage(found_intevia.site.Refusal, "password was not accepted"):
+                found_intevia.prove(object(), out)
+        self.assertEqual(start.call_count, 3)
+        self.assertEqual(out.getvalue().count("That password was not accepted. Try again."), 2)
+        check.assert_not_called()
+
+    def test_each_site_purpose_is_the_pinned_file(self):
+        """Each site displays and keeps its pinned bytes, and a changed digest refuses."""
+        for stage, (name, pin) in found_intevia.contract.SITE_PURPOSES.items():
+            data = (found_intevia.INVOCATIONS / name).read_bytes()
+            self.assertEqual(sha256(data).hexdigest(), pin)
+            words = found_intevia._pinned_purpose(stage)
+            out = StringIO()
+            with patch("builtins.input", side_effect=["KPEE", "KEEP"]):
+                self.assertEqual(found_intevia._keep_pinned_purpose(out, words).encode(), data)
+            self.assertIn(words, out.getvalue())
+            with patch.dict(found_intevia.contract.SITE_PURPOSES, {stage: (name, "0" * 64)}):
+                with self.assertRaisesMessage(found_intevia.site.Refusal, "bytes do not match"):
+                    found_intevia._pinned_purpose(stage)
+        self.assertIsNone(found_intevia._pinned_purpose("pc"))
+
     def test_registering_a_person_says_so_too(self):
         """The command displays the warning that typed passwords are not shown before the tested password entries, and refuses entries that do not match."""
         out = StringIO()
@@ -129,9 +228,10 @@ class PurposeTests(SimpleTestCase):
         words, said = self.ask(*paste, "END <number>", "KEEP <number>")
         self.assertEqual(words, "\n".join(paste))
         self.assertIn("END is kept as a line of your purpose.", said)
+        self.assertEqual(self.ask(*paste, "END <number>", "KEEP", "KEEP <number>")[0], "\n".join(paste))
         for answer in ("KEEP", "KEEP 0000", "yes"):
             with self.subTest(answer), self.assertRaisesMessage(found_intevia.site.Refusal, "The purpose was not kept."):
-                self.ask(*paste, "END <number>", answer)
+                self.ask(*paste, "END <number>", answer, answer, answer)
 
     def test_a_paste_without_a_last_new_line_loses_nothing(self):
         """The founder's END then stands behind the paste's last words, on the same line."""

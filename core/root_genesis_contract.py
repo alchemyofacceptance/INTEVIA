@@ -22,6 +22,11 @@ SITE_INVOCATIONS = {
     "pc": (PC_SCOPE, "pc.txt", "7b2d28a54f7590195e18c61aebfe90455cb7de84c7cdb989f7809123b36e541a"),
     "test": ("TEST_SITE_FOUNDING", "test.txt", "3947777bbb18e5ce9c87d6f1ff27e386f8b8ca68438156a5a5abfd7ede84eb4e"),
 }
+# Human Governor's purpose texts, pinned exactly as supplied in direction 638.
+SITE_PURPOSES = {
+    "test": ("test-purpose.txt", "0c824913b846e76acfa4b7c8ae32a8a20e059853632539a18978ccc4a85e711e"),
+    "production": ("production-purpose.txt", "0c824913b846e76acfa4b7c8ae32a8a20e059853632539a18978ccc4a85e711e"),
+}
 # The name the PC's own instruction carries on its "Site:" line. No Fly application has this name.
 PC_SITE = "intevia-alpha-on-this-pc"
 

@@ -86,9 +86,8 @@ class Command(BaseCommand):
             site._require(office is not None, "The Founder Steward's office is not in effect on this site.",
                           "Only the effective Founder Steward can enter the inherited laws.")
             self.stdout.write("\n".join(lines))
-            answer = input("Type ACCEPT to enter INTEVIA's inherited laws on this site as its Founder Steward: ")
-            if answer != "ACCEPT":
-                raise site.Refusal("The entry was not accepted.")
+            founding.confirm("Type ACCEPT to enter INTEVIA's inherited laws on this site as its Founder Steward: ",
+                             "ACCEPT", "The entry was not accepted.")
             founding.prove(person, self.stdout)
             entered = []
             acting = True

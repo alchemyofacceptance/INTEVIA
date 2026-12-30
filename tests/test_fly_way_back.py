@@ -190,6 +190,8 @@ class WayBackTests(SimpleTestCase):
                       sha256=sha256(w.canonical(history)).hexdigest())
         if suffix:
             answer["matches"] = self.matches
+        else:
+            answer["names"] = [".".join(entry) for entry in history]  # As way_back_read.py answers.
         return json.dumps(answer).encode()
 
     def dispatch(self):
