@@ -1,19 +1,19 @@
 # INTEVIA v1.0 — Current Implementation Crosswalk
 
-Qualified repository ref: `b47064ffc15c2a10581185de3554b3bd5d60eadc` (document header; each row keeps the ref at which its paths were checked)  
-Last verified: 2026-12-03 (documentation and path review)  
-Document role: derivative evidence-state navigation  
+Qualified repository ref: `81a01739356ead8fe4f6c310950a52d4ee90fb00` (document header; each row keeps the ref at which its paths were checked)  
+Last verified: 2026-12-30 (documentation and path review)  
+Document role: guide to the evidence for each capability  
 Authority effect: none
 
 For the current position and its limits, see [the README](../../README.md#current-position).
 
-The current development practice is **IDOPT (formerly IDOP)** — INTEVIA Development Operating Protocol and Thinking. Historical records and protocol filenames retain IDOP.
+The team uses **IDOPT (formerly IDOP)** to commission, check and record work. The name stands for INTEVIA Development Operating Protocol and Thinking. Older records and protocol filenames still use IDOP. Since 17 December 2026 the team has used a registry that a machine can check, first released as **IDOPT v1.0** and now at v1.1. See [the Alpha record](../holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#the-journey-to-idopt-v10) for the story of how it came about.
 
 ## What this crosswalk cannot establish
 
 This document creates no authority. It does not replace or amend a Datacron, prove current test execution, independently reproduce historical evidence, establish Human acceptance, close a finding, validate a release, or establish deployment, certification, external validation, or product completeness.
 
-Repository presence, test-definition presence, recorded execution, independent reproduction, Human acceptance, unresolved findings, and release state are separate evidence classes. They must not be compressed into one status impression.
+Read each block separately. A file shows what is in the repository. A test shows what can be checked. A run shows what was checked. Look separately for independent reproduction, Human acceptance, outstanding findings and release status.
 
 ## Source precedence
 
@@ -25,11 +25,11 @@ Repository presence, test-definition presence, recorded execution, independent r
 
 ## Shared deployment and external-validation boundary
 
-At this qualified ref, every capability block is internal pre-alpha; no capability block states a different field-10 status. A citation, implementation path, test definition, recorded execution, Human acceptance, or silence does not by itself override this boundary. Any different status requires both an express field-10 statement and an exact Human-issued source that authorises that status within its declared boundary. Deployment, release, certification, and broad external validation are otherwise not established.
+At the version named above, all capabilities are internal and pre-release. This includes the two sites in block 12. Field 10 in each block describes the release status for the version that block covers. None authorises public use. A citation, implementation path, test definition, recorded execution, Human acceptance, or silence does not by itself override this boundary. Any different status requires both an express field-10 statement and an exact Human-issued source that authorises that status within its declared boundary. Deployment, release, certification, and broad external validation are otherwise not established.
 
 ## Current testing boundary
 
-GitHub continuous integration (CI) is the evidence of record. At `e9b842e0`, main's run [43922648845](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/43922648845) recorded 322 product tests and 31 deliberate-defect checks under the six test admission rules (TAR), with 38 of 38 qualification controls. At SR-H the route recorded 134 product tests and 19 deliberate-defect checks. The old suite is archived and not run; selective reuse must satisfy the rules. The route uses one prepared database template and disposable copies. See [verification](../verification/README.md) and [the archive record](../../archive/tests_2026_10/00_ARCHIVE_RECORD.md).
+GitHub continuous integration (CI) is the evidence of record. At `81a01739`, pull-request run [52825278958](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52825278958) and main's run [52829341768](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52829341768) both passed. Each ran 2,694 tests in 17 parallel parts. A final check combined the results. Before a release to Production, a separate **full run** checks every kept test on one exact commit. The most recent full run was on `9022f6b2`, the version INTEVIA was born on. Run [52780731511](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52780731511) passed 4,073 tests. At `e9b842e0`, main's run [43922648845](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/43922648845) recorded 322 product tests and 31 deliberate-defect checks under the test admission rules (TAR), with 38 of 38 qualification controls. At SR-H the route recorded 134 product tests and 19 deliberate-defect checks. The old suite is archived and not run; selective reuse must satisfy the rules. The route uses one prepared database template and disposable copies. See [verification](../verification/README.md) and [the archive record](../../archive/tests_2026_10/00_ARCHIVE_RECORD.md).
 
 Fields 3 and 4 below are current path checks. Older execution figures remain historical at their named versions. Presence in the archive supplies no current test coverage. A glob such as `archive/tests_2026_10/test_contribution_*.py` means the matching files in that directory, not a new test selection.
 
@@ -53,7 +53,7 @@ Fields 3 and 4 below are current path checks. Older execution figures remain his
 
 **8 — Exact Human acceptance or closure source:** No acceptance or closure inference is made unless the linked source contains an exact Human-issued event.
 
-**9 — Unresolved findings and deferrals:** No current-Human-acceptance inference is made by repository presence.
+**9 — Unresolved findings and deferrals:** Finding a file in the repository does not establish Human acceptance.
 
 **10 — Deployment, release, certification, and external-validation state:** Internal pre-alpha. The [shared boundary](#shared-deployment-and-external-validation-boundary) applies; this block establishes no deployment, release, certification, or broad external-validation state.
 
@@ -304,9 +304,9 @@ Fields 3 and 4 below are current path checks. Older execution figures remain his
 
 | Capability | Current implementation paths | Current related test files | Limit |
 |---|---|---|---|
-| Circles: operation, continuity when a Coordinator leaves, dormancy and reseat | `src/intevia/services/circle_commands.py`; `src/intevia/services/circle_participation.py`; `src/intevia/services/circle_work.py`; `src/intevia/services/organism_coverage.py`; `src/intevia/services/organism_recovery.py`; `src/intevia/services/organism_departure.py` | `tests/test_circle_operations.py`; `tests/test_c2_recovery.py`; `tests/test_circle_vacancy_episode.py`; `tests/test_circle_capacity_deadline.py` | Services only; no screen. The edge-case witnesses still owed are listed in the Datacron §9. |
-| INTEVIA's root organisation (GENESIS) | `src/intevia/services/root_genesis.py`; `src/intevia/services/root_circles.py`; `src/intevia/services/root_continuity.py`; `src/intevia/services/root_publication.py` | `tests/test_root_organism.py` | A governed founding route with its three pinned source records (`docs/governance/root_genesis/`); not yet run on any host. |
-| Laws in force, Policy publication and adoption, Guiding Intentions | `src/intevia/services/law_records.py`; `src/intevia/services/law_acts.py`; `src/intevia/services/library_laws.py`; `src/intevia/services/library_policy.py`; `src/intevia/services/guiding_intentions.py` | `tests/test_law_records.py`; `tests/test_law_acts.py`; `tests/test_library_laws.py`; `tests/test_guiding_intentions.py` | Resolves a cited provision to the exact version in force; INTEVIA does not interpret a constitution. No screen. |
+| Circles: operation, continuity when a Coordinator leaves, dormancy and reseat | `src/intevia/services/circle_commands.py`; `src/intevia/services/circle_participation.py`; `src/intevia/services/circle_work.py`; `src/intevia/services/organism_coverage.py`; `src/intevia/services/organism_recovery.py`; `src/intevia/services/organism_departure.py` | `tests/test_circle_operations.py`; `tests/test_c2_recovery.py`; `tests/test_circle_vacancy_episode.py`; `tests/test_circle_capacity_deadline.py` | This series delivered the services. The pages came later. The Datacron §9 lists the edge cases still to be tested at the time. |
+| INTEVIA's root organisation (GENESIS) | `src/intevia/services/root_genesis.py`; `src/intevia/services/root_circles.py`; `src/intevia/services/root_continuity.py`; `src/intevia/services/root_publication.py` | `tests/test_root_organism.py` | A governed founding route with its three pinned source records (`docs/governance/root_genesis/`). At the close of the C series, nobody had run it on a host. The Alpha section below records the later founding on Production. |
+| Laws in force, Policy publication and adoption, Guiding Intentions | `src/intevia/services/law_records.py`; `src/intevia/services/law_acts.py`; `src/intevia/services/library_laws.py`; `src/intevia/services/library_policy.py`; `src/intevia/services/guiding_intentions.py` | `tests/test_law_records.py`; `tests/test_law_acts.py`; `tests/test_library_laws.py`; `tests/test_guiding_intentions.py` | Resolves a cited provision to the exact version in force; INTEVIA does not interpret a constitution. The pages came later. |
 | The discussion forum, Suggestions, the Clarity stage and decisions by vote | `src/intevia/services/discussion.py`; `src/intevia/services/discussion_posts.py`; `src/intevia/services/cq.py`; `src/intevia/services/cq_reads.py`; `src/intevia/services/cq_voting_state.py` | `tests/test_discussion_boards.py`; `tests/test_discussion_posts.py`; `tests/test_cq_clarity.py`; `tests/test_cq_decisions.py`; `tests/test_cq_authority.py`; `tests/test_cq_settings_authority.py` | A vote that approves a payment records the approval and moves no money. Some service messages still use an internal term for the vote; replacing it with "vote" is owed. |
 | Elections | `src/intevia/services/elections.py` | `tests/test_elections.py`; `tests/test_election_mandates.py` | For the places a constitution names. A seat or office newly adopted by a vote does not yet create the arrangement an election needs (owed for Beta). |
 | Board committees and their levels | `src/intevia/services/committees.py` | `tests/test_committees.py`; `tests/test_committee_chair_authority.py`; `tests/test_circle_committee_dormancy.py` | Authority is checked when a committee acts and when the act takes effect. No screen. |
@@ -320,9 +320,9 @@ Fields 3 and 4 below are current path checks. Older execution figures remain his
 
 **8 — Human authority:** The Datacron records the Human Governor's decisions. Under the 19 October ruling, his committing or authorising commitment accepts that record, not unfinished work.
 
-**9 — Unresolved work:** See the Datacron §9 and §13. The reserved-office update safeguard still awaits its physical test (FW-11). Edge cases are recorded as owed work and brought in when their function is next worked on.
+**9 — Unresolved work:** See the Datacron §9 and §13. At the last documented check, the team still owed a physical test of the reserved-office update safeguard (FW-11). Edge cases are recorded as owed work and brought in when their function is next worked on.
 
-**10 — Deployment and release:** Pre-alpha; the shared boundary applies. TIMED EVENTS is off on every host.
+**10 — Deployment and release:** Pre-alpha; the shared boundary applies. At that stage, TIMED EVENTS was off on every host.
 
 **11 — Non-claims:** No screen, no host deployment, no notices or email, no universal test coverage, no release readiness.
 
@@ -345,10 +345,10 @@ Fields 3 and 4 below are current path checks. Older execution figures remain his
 | The Board's discussion: Topics, Suggestions, Clarity, votes, results and the bundled ballot | `core/discussion_pages.py`; `core/discussion_forms.py`; `core/discussion_vote.py`; `core/discussion_edit.py`; `core/bundle_pages.py`; `core/home_discussions.py`; `src/intevia/services/bundled_ballots.py`; `src/intevia/services/vote_result_recovery.py` | `tests/test_board_discussion_readers.py`; `tests/test_board_discussion_audience.py`; `tests/test_cq_clarity.py`; `tests/test_c500_bundle.py`; `tests/test_c500_lost_response.py`; `tests/test_c644_home_cards.py` | Every member reads the Board's discussion; only Board members post. A due result is recorded by a member's press; TIMED EVENTS does not settle votes yet. A payment approval moves no money. |
 | Law pages; a Policy's revision, publication and adoption | `core/law_pages.py`; `core/policy_pages.py`; `core/policy_suggestions.py`; `src/intevia/services/policy_work.py`; `src/intevia/services/policy_publication.py`; `src/intevia/services/policy_adoption.py`; `src/intevia/services/settled_policy.py` | `tests/test_law_acts.py`; `tests/test_policy_revision_pages.py`; `tests/test_policy_vote_pages.py`; `tests/test_policy_adoption_pages.py`; `tests/test_c500_policy_settlement.py` | Revises a Policy already in force; a first version of a new Policy is owed (December plan). |
 | CARE: its own account, its office note, its setting and its suggestion | `core/migrations/0113_care_system_account.py`; `src/intevia/services/care_service.py`; `src/intevia/services/care_assistance.py`; `src/intevia/services/care_discussion.py` | `tests/test_c183_care_account.py`; `tests/test_c183_care_authority.py`; `tests/test_uc4_organisation_assistance.py`; `tests/test_c500_care_guidance.py` | CARE's words are composed by rule from the record; no language model is called. The Organisation Coordinator switches it on or off (a Board vote takes over in December). |
-| The local Alpha deployment | `intevia/alpha_settings.py`; `email_foundation/mail.py`; `core/management/commands/setup_alpha_trustee.py` | `tests/test_ud_alpha_settings.py`; `tests/test_ud_alpha_database_family.py`; `tests/test_account_delivery.py`; `tests/test_alpha_trustee_setup.py` | Localhost and Alpha-named databases only; email to a local mail catcher. Founding, Birthing and registration are operator commands; no one can found an organisation or open an account on the web. |
+| The local Alpha deployment | `intevia/alpha_settings.py`; `email_foundation/mail.py`; `core/management/commands/setup_alpha_trustee.py` | `tests/test_ud_alpha_settings.py`; `tests/test_ud_alpha_database_family.py`; `tests/test_account_delivery.py`; `tests/test_alpha_trustee_setup.py` | Localhost and Alpha-named databases only; email to a local mail catcher. At that stage, operators used commands for founding, Birthing and registration. No one could found an organisation or open an account on the web. |
 | CI under an hour, in six parts | `verification/ci_scope.py`; `verification/ci_scope.json`; `.github/s015_parts_gate.py`; `.github/workflows/s015-verification.yml` | `tests/test_ci_scope.py` | The parts and the combining check decide membership; TAR-7 moves use-case-covered claims out of CI. |
 
-**5 — Last recorded execution evidence:** the series closed at `7a68a778` with 923 kept tests; the header ref adds C1-629, the CI work that opened the December programme. At `b47064ff`, pull-request run [47097478615](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/47097478615) at `b47064ff`: 918 kept tests in six parts, 31 deliberate-defect checks and 38 of 38 qualification controls in every part; main's run [47103197093](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/47103197093) passed. No rerun is claimed by this document.
+**5 — Last recorded execution evidence:** the series closed at `7a68a778` with 923 kept tests; the version named in this block adds C1-629, the CI work that opened the December programme. At `b47064ff`, pull-request run [47097478615](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/47097478615) at `b47064ff`: 918 kept tests in six parts, 31 deliberate-defect checks and 38 of 38 qualification controls in every part; main's run [47103197093](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/47103197093) passed. No rerun is claimed by this document.
 
 **6 — Packet evidence source:** [The ALPHA-PREP Series — Screens, the Board's Decisions and the Film](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md).
 
@@ -358,7 +358,7 @@ Fields 3 and 4 below are current path checks. Older execution figures remain his
 
 **9 — Unresolved work:** See the Datacron §9 and §13, and the December plan.
 
-**10 — Deployment and release:** Pre-alpha; one computer, localhost. The Alpha going online is planned for mid-December. TIMED EVENTS is off on every host.
+**10 — Deployment and release:** At the version covered here, the pre-alpha software ran on one computer, on localhost. Block 12 records what changed.
 
 **11 — Non-claims:** No online deployment, no founding or registration on the web, no language model in CARE, no notices or email for due work, no universal test coverage, no release readiness.
 
@@ -366,11 +366,53 @@ Fields 3 and 4 below are current path checks. Older execution figures remain his
 
 **13 — Staleness trigger:** A changed base, run, Human decision or forward-work disposition.
 
+### 12. The Alpha series: INTEVIA on the web
+
+**1 — Capability family and bounded claim:** From 3 to 30 December 2026: accounts and two-factor authentication; finding, applying to and founding an organisation on the web; Circles, discussion and service work; Library documents, Reading Lists and Study Notes; scheduled Courses; the Board's offices, voting rules and elections; leaving and recovery; INTEVIA Support and the removal of personal data; a test site and Production. The header ref adds the fourth Beta landing, made after the series closed at `9022f6b2`.
+
+**2 — Qualified repository ref:** `81a01739356ead8fe4f6c310950a52d4ee90fb00`.
+
+**3–4 — Current implementation and related test paths:** All paths are relative to the repository root and were checked present at the ref above. Some related tests run at every landing and others only in the full run; [`verification/ci_scope.json`](../../verification/ci_scope.json) decides which. The paths are places to begin, not a complete list.
+
+| Capability | Current implementation paths | Current related test files | Limit |
+|---|---|---|---|
+| Accounts, email confirmation, password recovery and two-factor authentication | `core/accounts`; `email_foundation/recovery.py`; `email_foundation/limits.py` | `tests/test_account_pages.py`; `tests/test_account_browser_forms.py`; `tests/test_second_step_service.py`; `tests/test_second_step_sign_in.py` | Two-factor authentication is compulsory for Coordinators. Sign-in with another provider is not built. |
+| Finding an organisation, the Apply link, applying and the answer | `core/application_entry.py`; `core/application_reason.py`; `core/application_office.py`; `core/application_decision.py`; `src/intevia/services/application_notices.py` | `tests/test_application_entry.py`; `tests/test_application_screens.py`; `tests/test_application_emails.py`; `tests/test_apply_welcome.py` | One written reason; custom application forms are not built. |
+| Founding an organisation on the web, and INTEVIA's own | `core/founding`; `src/intevia/services/root_genesis.py`; `src/intevia/services/root_circles.py` | `tests/test_founding_birth.py`; `tests/test_founding_conceive.py`; `tests/test_root_founded_by_its_instruction.py`; `tests/test_birth_without_board.py` | No Board opens below three people. INTEVIA's own founding ran on Production as a dress rehearsal. |
+| Circles: birth, joining, discussion and Coordinator recovery | `core/circle_birth.py`; `core/circle_join.py`; `core/circle_recovery.py`; `src/intevia/services/circle_commands.py` | `tests/test_circle_birth_screen.py`; `tests/test_circle_join_screen.py`; `tests/test_circle_discussion_pages.py`; `tests/test_circle_coordinator_office.py` | Special Circles open only by a decision. |
+| Service work and Service Projects | `core/service_pages.py`; `core/service_projects.py`; `core/service_work.py`; `src/intevia/services/service_work_authority.py` | `tests/test_service_pages.py`; `tests/test_service_projects.py`; `tests/test_service_work.py`; `tests/test_service_work_authority.py` | Whoever did the work cannot approve it. |
+| Library documents, Reading Lists and Study Notes | `core/library_pages.py`; `core/reading_list_pages.py`; `core/study_note_pages.py`; `src/intevia/services/library_documents.py`; `src/intevia/services/personal_library.py` | `tests/test_library_document_publication.py`; `tests/test_library_document_reads.py`; `tests/test_personal_library_pages.py`; `tests/test_personal_study_notes_access.py` | Reading Lists and Study Notes are private to the reader. |
+| Courses: curricula, schedules, seats and enrolment | `core/education_pages.py`; `core/education_enrolment.py`; `core/my_courses.py`; `src/intevia/services/education_scheduling.py`; `src/intevia/services/education_curriculum_commands.py` | `tests/test_education_curriculum.py`; `tests/test_education_scheduling.py`; `tests/test_education_enrolment_pages.py`; `tests/test_my_course_reading.py` | Evaluations are v1.1. No payment, certification or educator qualification. |
+| The Board: offices, seats, voting rules, elections and the reasons for a decision | `core/board_offices.py`; `core/board_seats.py`; `core/voting_rules.py`; `core/election_pages.py`; `src/intevia/services/collective_voice.py` | `tests/test_board_offices.py`; `tests/test_board_seats.py`; `tests/test_board_floor.py`; `tests/test_election_second_pages.py`; `tests/test_collective_voice.py` | Constitution import and Board meetings are switched off on both sites. The reasons are not yet part of the ILC. |
+| Leaving, and an organisation without a Coordinator | `src/intevia/services/organism_departure.py`; `src/intevia/services/organism_recovery.py` | `tests/test_organisation_recovery.py`; `tests/test_coordinator_volunteer.py` | A volunteer must be an active member. |
+| INTEVIA Support and the removal of personal data | `core/support.py`; `core/support_look.py`; `core/removal.py`; `core/removal_tables.py`; `core/privacy_office.py` | `tests/test_support_requests.py`; `tests/test_support_look.py`; `tests/test_removal_decision.py`; `tests/test_removal_one_transaction.py`; `tests/test_privacy_office_501.py` | Support sees a named set of pages, and only when a Coordinator allows it. |
+| Checking a record | `core/record_check.py`; `src/intevia/services/record_check.py` | `tests/test_record_check.py` | The comparison with a public list applies only where one is published. |
+| The two sites, releases and the backup | `fly.toml`; `fly.production.toml`; `ops/fly/release.py`; `ops/fly/way_back.py`; `ops/fly/IF_A_RELEASE_FAILS.md`; `ops/backup/export.py`; `.github/workflows/offsite-backup.yml` | `tests/test_fly_warning.py`; `tests/test_fly_way_back.py`; `tests/test_fly_room_to_finish.py`; `tests/test_fly_database_binding.py` | The off-site backup's daily runs are not in service (`BACKUP_COMMISSIONED` is `no`), and no restore has been proven. The hourly stamp (`ops/stamp/`) is built and not in service. |
+| CI in 17 parts, and the full run | `verification/ci_scope.json`; `.github/s015_parts_gate.py`; `.github/workflows/s015-verification.yml`; `.github/workflows/s015-full-run.yml` | `tests/test_ci_scope.py`; `tests/test_ci_full_run.py` | The full run is started by hand on one exact commit. |
+
+**5 — Last recorded execution evidence:** At `81a01739`, pull-request run [52825278958](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52825278958) and main's run [52829341768](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52829341768) both passed. Each ran 2,694 tests in 17 parallel parts. A final check combined the results. Before a release to Production, a separate **full run** checks every kept test on one exact commit. The most recent full run was on `9022f6b2`, the version INTEVIA was born on. Run [52780731511](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52780731511) passed 4,073 tests. No full run has been made at the header ref, and no rerun is claimed by this document.
+
+**6 — Packet evidence source:** [The Alpha Series — From One Computer to INTEVIA's Own Birth](../holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md).
+
+**7 — Independent reproduction:** Not performed for this documentation update.
+
+**8 — Human authority:** The Datacron records the Human Governor's decisions. Under the 19 October ruling, his committing or authorising commitment accepts that record, not unfinished work.
+
+**9 — Unresolved work:** See the Datacron §9 and §13.
+
+**10 — Deployment and release:** Pre-release. `9022f6b2` runs on the test site and on Production; the header ref runs on neither. The Human Governor is Production's only user. The team plans to open Beta between 7 and 12 January 2027. It will empty Production before opening access.
+
+**11 — Non-claims:** Public use has yet to open. No restore has been proven. Board meetings, constitution import and the hourly stamp are off. CARE uses no language model. This block makes no claim of charges, legal compliance, universal test coverage or release readiness.
+
+**12 — Last verification date:** 2026-12-30, documentation and path checks only.
+
+**13 — Staleness trigger:** A changed base, run, release, Human decision or forward-work disposition.
+
 ## Static inventory note — September history
 
 At the earlier September ref `4282ebcbc6c3b942c0b6c5efa8b3ff1a01ad73e0`, `git ls-files 'test_*.py' '**/test_*.py' | sort -u | wc -l` reports 97 tracked paths. Because a git pathspec `*` matches across directory separators, that figure includes three files matched through the directory name `intevia/test_postgresql_backend/`; 94 of the 97 are files whose own name begins `test_` (92 under `tests/`, plus the former core contract-test location and `intevia/test_settings.py`). Applying `^\s*(async\s+)?def\s+test_` to tracked Python files reports 805 textual test-definition matches. These are reproducible static inventory methods, not collection or execution, and neither figure is an executed-selection count.
 
-The current census is in [PKT-B §2](../holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md). It distinguishes the archive from active tests and measures volume, not coverage.
+For the census at the close of that packet, see [PKT-B §2](../holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md). It distinguishes the archive from active tests and measures volume, not coverage.
 
 A full line census of the repository at implementation commit `5eb7783`, by category, with per-file identities and the script that produced it, is carried in the PKT-A-3 Datacron at §2 and will be carried by each subsequent Datacron at its own landing commit.
 

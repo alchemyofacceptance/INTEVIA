@@ -4,57 +4,100 @@
 
 INTEVIA is open-source software that helps organisations make decisions together and keep the reasons behind them.
 
+**Applications to test the Beta are open.** They are for charities and community groups that would like to try INTEVIA with a real Board decision. Testing is free, and you do not need an INTEVIA account to apply.
+
+**[Apply to test the Beta](https://www.openintevia.org/apply)**
+
+**The Beta, our first trial with other organisations, has not opened yet.** We plan to open it between 7 and 12 January 2027. The live site is up, and today only its founder uses it. INTEVIA itself was founded there on 30 December 2026 at 18:27:59, as a dress rehearsal. The site will be emptied when the Beta opens.
+
 ### Six months later, could a new trustee explain the Board's decision?
 
 The Treasurer has left. A charity needs an £84 door repair, and its Policy says the Treasurer approves ordinary payments. What happens now?
 
-In the film *Six months later*, the Board revises its Policy and approves the repair in one vote, and a trustee who was not there follows the record six months later from the decision back to the rule and the reasons. CARE, INTEVIA's assistant (the Circular Automated Response Engine), noticed the gap and offered a suggestion; it never decides, and an organisation can switch it off.
+In the film *Six months later*, the Board revises its Policy and approves the repair in one vote. Six months later, a trustee who missed the vote follows the decision back to the rule and the reasons behind it.
+
+CARE spotted the gap and suggested what to do. CARE is INTEVIA's built-in assistant (the Circular Automated Response Engine). It follows rules and does not use a language model. It never decides, and any organisation can switch it off.
 
 **[Watch *Six months later* — 5 min 58 s, with captions](https://youtu.be/uaj3X-7c8MU)**
 
-*Recorded on INTEVIA's working local Alpha, on one computer. The charity and its people are fictional, and no money moves through the software.*
+*Recorded on an early version, running on one computer. The charity and its people are fictional. INTEVIA records that a payment was approved; it never holds or moves money.*
 
-**Where development stands — 3 December 2026 · working local Alpha · not yet online.** [The development record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) · [The roadmap](ROADMAP.md) · [The verification evidence](docs/verification/README.md)
+## Where to go next
 
----
+| If you are… | Go to |
+|---|---|
+| **a Chair, a trustee or someone who works for a charity** | [How INTEVIA works](docs/library/HOW_INTEVIA_WORKS_v1_0.md), in plain English. Then read [what you should know first](#what-you-should-know-first), below |
+| **a funder or an assessor** | [The guide for funders and assessors](docs/ASSESSOR_GUIDE.md): what exists today, what is still a plan, and how to check |
+| **curious how it was built** | [The story of December](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md): one computer, some failed releases, and a birth |
+| **a developer or a technical reviewer** | [For technical reviewers](#for-technical-reviewers), further down |
 
-*A human-governed platform through which an organisation's rules, membership, decisions and activities are connected in one inspectable history — with AI assistance kept inside declared bounds, and every consequential decision attributable to a named Human.*
+## What you should know first
+
+- **Keep your usual minutes.** INTEVIA is unfinished, and the Beta is a trial.
+- **Some things are switched off.** A Board can discuss a proposal and vote on it. Running a Board meeting in INTEVIA, and reading in a constitution clause by clause, are built and switched off.
+- **Backups are not proven yet.** A backup kept away from the site is built, and its daily runs have not started. We have not yet proved that we can restore one. The first test is planned for 2 January 2027.
+- **The privacy notice is not finished.** It is one of the things to do before the Beta opens.
+- **Nobody outside the team has used INTEVIA yet.**
 
 ## What INTEVIA is for
 
-Organisations run on rules — who belongs, who may decide what, how a decision is reached, what authorises an activity, and what happens when circumstances change. In most organisations those rules live in constitutions, minutes, spreadsheets and habit, and the connection between a rule and an action taken under it is reconstructed afterwards, if at all.
+Who belongs? Who can decide? How do they reach a decision? What gives someone permission to act, and what happens if circumstances change?
 
-**INTEVIA connects an organisation's declared rules, its membership, its decisions and its activities through a single inspectable history**, so the basis on which something proceeded — or was refused — can be examined rather than recalled.
+In most organisations, the answers are scattered across constitutions, minutes, spreadsheets and everyday habits. Someone has to piece the story together afterwards, if they can.
 
-Two things are held apart deliberately:
+**INTEVIA keeps the rules, membership, decisions and activities in one history.** You can check why an action went ahead or why it was refused. You can see who made the decision, when they made it and which rule gave them authority.
 
-- **Human authority.** Consequential decisions are attributable to a named Human. The record carries who exercised authority, under which rule, and when.
-- **AI assistance.** AI functions assist within declared bounds. **AI agreement is never a decision and supplies no authority.** INTEVIA is also designed to help organisations govern the AI assistance used within their own work — a design intention, not a capability that operates today.
+**AI agreement is never a decision and supplies no authority.** INTEVIA limits what AI can do. Helping organisations govern the AI they use in their own work is still a design goal.
 
-**INTEVIA is being developed for organisations, including businesses, not-for-profit and charitable bodies.** That states intended breadth, not existing customers, validated demand, or suitability for every use. Three relationships stay distinct: the **adopting organisation** operates INTEVIA and is accountable for its own conduct; **participating members** belong, participate, exercise authority and may disagree; the **wider community** may benefit from the organisation's activities without participating in its governance.
+INTEVIA is being built for charities, community groups, other non-profits and businesses. It has no customers yet and has not been proven in everyday use.
+
+- The **adopting organisation** runs INTEVIA and answers for its own conduct.
+- **Participating members** belong to the organisation. They take part, exercise authority and may disagree.
+- The **wider community** may benefit from the work without taking part in governance.
+
+## What a person can do
+
+- **Join.** Make an account, confirm an email address, set up two-factor authentication, find an organisation or follow its Apply link, and apply. A Coordinator answers, and the applicant is told.
+- **Found an organisation** on the web, with a Board of at least three people when it is ready for one.
+- **Take part.** Discuss matters in working groups, called Circles. Take on practical tasks, write for the shared Library, keep a private Reading List and Study Notes, and follow a Course.
+- **Govern.** Take the Board's voting rules from the constitution, fill seats, hold elections and record Policies. In the next update, the reasons for a decision are kept with it.
+- **Get help, or leave.** Ask INTEVIA Support, leave an organisation, and ask for personal data to be removed.
+
+## Who has looked at this so far
+
+Interest is early and small. At least three people outside the team have responded publicly to the film or article: a governance professional, a software engineer and someone who works on AI in the charity sector. The governance professional's comments shaped how INTEVIA records a Board's reasons. After we wrote to it, an organisation that advises charities on AI asked for a demonstration. The engineer has agreed to test the Beta. Nobody has endorsed INTEVIA.
+
+---
+
+## For technical reviewers
+
+**If you are not a technical reviewer, you can stop here.** The rest of this page has version codes and engineering records.
 
 ### Current position
 
-**Current position — 3 December 2026, main `b47064ffc15c2a10581185de3554b3bd5d60eadc`.** INTEVIA is pre-release software being built toward v1.0; on public surfaces the repository is an internal pre-alpha build, and its working Alpha runs locally. The governance services built behind the scenes now have their first pages. A member can open an organisation, its Circles and its Board in light or dark mode; read a Board office's record, with each history row opening its entry in the INTEVIA Lineage-Chain (ILC) for a reader allowed to see it; and read the Board's discussion. Board members start Topics, put Suggestions through preparation and Clarity to a vote, answer it, and read a result page that says whether the decision took effect. A Board can publish and adopt a Policy's new version, and decide a Policy revision with a payment in one bundled ballot that CARE, INTEVIA's assistant, can suggest. The Organisation Coordinator can switch CARE off. This Alpha runs on one computer, on localhost only; it is not online, and nothing here authorises public use. The ALPHA-PREP series closed at main `7a68a778`; this page is current at `b47064ff`, which adds C1-629, the CI work that opened the December programme.
+**30 December 2026, main `81a01739356ead8fe4f6c310950a52d4ee90fb00`.** INTEVIA is pre-release software being built toward v1.0. It runs on two sites: a test site, where each release is tried first, and the live site, called Production. Both are set to run in London. Only the Human Governor, Carmian Owen, uses Production today, and nothing here authorises public use.
 
-The [ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) explains what was built from 16 November to 3 December, toward the funder film *Six months later*, how it was checked and what remains. The [C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) covers the services beneath it, from 2 to 16 November. The [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and its [closing record](docs/holocron/datacrons/D-S015-PKT-B-CLOSING-RECORD.md) remain the records of the packet before it; custom offices still wait for entitlement-lifecycle assurance. The December plan toward v1.0's Beta is the agreed next work; see [the roadmap](ROADMAP.md#agreed-next-work-and-longer-term-direction). This does not authorise public deployment or claim a completed product.
+**What is on the sites.** Both run `9022f6b2`, the version on which INTEVIA was born and the Alpha closed.
 
-## Start here
+**What is in the repository.** This page covers `81a01739`. It adds the fourth Beta landing, which records the reasons behind a decision and the work it starts. Neither site has this update yet.
+
+The [Alpha record](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md) tells how INTEVIA went from one computer to its own birth, from 3 to 30 December: what was built, how it was checked, what went wrong and what remains. The [ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) covers the first pages and the film, from 16 November to 3 December. The [C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) covers the services beneath them, from 2 to 16 November. The [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and its [closing record](docs/holocron/datacrons/D-S015-PKT-B-CLOSING-RECORD.md) remain the records of the packet before it. Opening the Beta is the agreed next work; see [the roadmap](ROADMAP.md#agreed-next-work-and-longer-term-direction). None of this authorises public deployment or claims a completed product.
+
+### Where to look
 
 | If you are… | Read |
 |---|---|
-| **new to INTEVIA** | [A guide for funders and assessors](docs/ASSESSOR_GUIDE.md) — what it is for, what exists today, what is still design work, what comes next |
-| **checking what was built most recently** | [the ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) — the first pages, the Board's decisions on screen and the film, with their evidence and limits |
+| **checking what Alpha delivered** | [the Alpha record](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md) — joining, founding on the web, the Board's rules, the two sites and the birth, with their evidence and limits |
+| **asking how AI was used to build it** | [the journey to IDOPT v1.0](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#the-journey-to-idopt-v10) and [the mistakes the team recorded](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#10-corrections-recorded-against-the-seats--mistakes-and-what-changed) |
+| **checking the first pages and the film** | [the ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) — the Board's decisions on screen |
 | **checking the services beneath them** | [the C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) — Circles, laws, decisions by vote, elections, committees and time |
 | **checking the engineering** | [docs/verification](docs/verification/README.md) — a re-runnable verification route whose result is decided by a program separate from the one producing the evidence, with the evidence retained |
-| **tracing foundations to commits** | [the public S015 crosswalk](docs/S015_PUBLIC_CROSSWALK.md) — PKT-A foundations, PKT-B, the C series and the ALPHA-PREP series, with their evidence and limits |
+| **tracing foundations to commits** | [the public S015 crosswalk](docs/S015_PUBLIC_CROSSWALK.md) — PKT-A foundations, PKT-B, the C series, the ALPHA-PREP series and the Alpha series, with their evidence and limits |
 | **unfamiliar with the terminology** | [the plain-language glossary](docs/public/GLOSSARY.md) — a navigation aid, not an authority source |
 | **assessing evidence states** | [the Current Implementation Crosswalk](docs/architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md) — navigation, not authority |
-| **a developer wanting to run it** | [Provisioning a local instance](#provisioning-a-local-instance) — set up the working local Alpha on your own computer |
+| **a developer wanting to run it** | [Provisioning a local instance](#provisioning-a-local-instance) — set up INTEVIA on your own computer |
 
-If you are a funder or assessor, the guide in the first row is the place to stop: the rest of this page is written for technical reviewers.
-
-A passing check is evidence at the checked properties for the tested tree and environment. It is not review, external reproduction, or acceptance of the wider product.
+A passing check tells you what passed on that version of the code in that environment. Review, independent reproduction and acceptance of the wider product each need their own evidence.
 
 ## The layer this works at
 
@@ -78,19 +121,19 @@ responsibility; it makes Human responsibility visible.**
 
 ## Repository posture
 
-This public repository is an **internal pre-alpha build under active governance** for INTEVIA v1.0.
+This public repository holds the **internal pre-release build** of INTEVIA v1.0. The Human Governor oversees development. Earlier records describe the pre-alpha stages.
 
-Its current centre is the ALPHA-PREP series at main `b47064ffc15c2a10581185de3554b3bd5d60eadc`: the first pages over the C series' governed Circles, laws, decisions by vote, elections, committees and TIMED EVENTS, themselves built on PKT-B's organisations, membership and offices. The [ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) explains the capabilities and the remaining restrictions; the [C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) and the [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) keep their own.
+The code builds on the Alpha series. At main `81a01739356ead8fe4f6c310950a52d4ee90fb00` it includes accounts, applications, founding on the web, the Board's rules and elections, service work, the Library, Courses, Support, and two sites on the web. It rests on the ALPHA-PREP series' first pages, the C series' governed Circles, laws and decisions, and PKT-B's organisations, membership and offices. The [Alpha record](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md) explains the capabilities and the remaining restrictions; the [ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md), the [C-series record](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md) and the [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) keep their own.
 
 It also contains implementation and test-definition paths from earlier work: Identity, Events, Services, Library, CARE, contribution lineage, profile effect, and a bounded Education Course-definition slice.
 
 ## What this repository currently lets you inspect
 
-You can inspect the source, database changes and tests for the foundations below. Recorded founding and registration now have working code. Course delivery and the complete website are still in development. This pre-alpha build has not been qualified for live organisational use.
+You can inspect the source, database changes and tests for the foundations below. Joining, founding an organisation, scheduled Courses and the Board's work now have pages on the web. This pre-release build has not been qualified for live organisational use.
 
 Each unit is designed, reviewed and verified under the Human Governor's authority. **Designated** names the controlling design; **implemented** means built; **landed** means included on `main`; **accepted** records the applicable Human decision. A file being present proves neither verification nor acceptance. Under the standing 19 October ruling, the Human Governor committing or authorising commitment of a Datacron accepts that record. It does not accept unfinished product work. See the [PKT-B record](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md).
 
-That is materially beyond the repository's earlier runtime-seed stage. It is not evidence that every defined test currently passes, that every historical result has been independently reproduced, or that INTEVIA is deployed, release-ready, externally validated, or complete.
+That is materially beyond the repository's earlier runtime-seed stage. It is not evidence that every defined test currently passes, that every historical result has been independently reproduced, or that INTEVIA is open for public use, release-ready, externally validated, or complete.
 
 The repository currently records:
 
@@ -108,7 +151,7 @@ For the evidence states behind any capability statement, use the [Current Implem
 - **Developers:** begin with this README, then the [architecture entry point](architecture/README.md) and [implementation crosswalk](docs/architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md).
 - **Funders and assessors:** begin with [the assessor guide](docs/ASSESSOR_GUIDE.md), then the repository posture above, then inspect the crosswalk's separate fields for repository presence, test definitions, recorded execution, Human acceptance, unresolved findings, and non-claims.
 - **Governance readers:** use the [root governance index](GOVERNANCE_INDEX.md), the [governance navigation index](docs/governance/governance-index.md), and the exact constitutional or Human-issued sources they identify.
-- **AI assessors:** do not compress path presence, test definitions, recorded execution, independent reproduction, Human acceptance, unresolved deferral, and release readiness into one maturity label. The [ALPHA-PREP Datacron](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md), the [C-series Datacron](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md), the [PKT-B Datacron](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and the earlier packet records carry their own status and limits; read those before the code.
+- **AI assessors:** do not compress path presence, test definitions, recorded execution, independent reproduction, Human acceptance, unresolved deferral, and release readiness into one maturity label. The [Alpha Datacron](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md), the [ALPHA-PREP Datacron](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md), the [C-series Datacron](docs/holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md), the [PKT-B Datacron](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md) and the earlier packet records carry their own status and limits; read those before the code.
 
 ## The Human-AI Team (HAT)
 
@@ -120,6 +163,8 @@ INTEVIA is developed through the Human-AI Team, or HAT: **one Human and ten AI f
 - **Custody, retrieval and production** — *Drive Custodian* (places durable objects, halts on any difference from the instruction), *Curator* (finds and reports what exists, without ruling on it), *Scriptorium* (renders governed objects for publication; corrects within declared limits and reports every change; never decides what may be claimed).
 
 The practice is written at [HAT — The Human-AI Team v0.3](docs/governance/HAT_THE_HUMAN_AI_TEAM_v0_3.md), including the cycle (construction → review → correction → review closure → adversarial examination → Human ruling), the rule that a seat may not decide which reserved questions reach the Human, and the evidence for why separated functions catch what a single seat cannot see in itself. HAT is a working practice, not a product, not a standard, and not a claim that AI output is trustworthy — the opposite: it assumes individual seats will err and structures the work so errors surface.
+
+**How the team hands work over.** An AI's memory is limited, so work passes from one long conversation to the next. In December, work kept being lost on the way. The team introduced **IDOPT v1.0**, now at v1.1. This registry lists the records and recurring jobs so a machine can check them. The next conversation can pick up where the last one left off. It has not ended every lapse, and its effect has yet to be measured. [The journey to IDOPT v1.0](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#the-journey-to-idopt-v10) tells the story.
 
 > **Delegation without governance is authority drift.**
 
@@ -136,7 +181,7 @@ Repository evidence must be read by class:
 
 At the PKT-B base, the [PKT-B census](docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md#2-identity) counts repository text and distinguishes the archive from the live tests. It is a measure of volume, not protection.
 
-**GitHub continuous integration (CI) is the evidence of record.** It passed on `b47064ff`, pull-request and main. The kept suite runs as six parallel parts under a combining check, and no CI run may exceed an hour (Human Governor, 1 December 2026). Under test admission rule TAR-7, a test whose claim a use-case walk already covers is not admitted to CI; it goes on the use-case sheet instead, and CI admits hidden-risk claims only; moving a test there is not itself a record that it was walked. The current counts and runs are kept in one place, [the verification guide](docs/verification/README.md#current-suite-and-evidence). Each part builds one database template and uses disposable copies of it, called clone mode. The old suite of about 1,800 tests was archived on 29 October and is not run, and the smaller suite is not proven to give equivalent coverage. See [verification](docs/verification/README.md) for the route and evidence.
+**GitHub continuous integration (CI) provides the official test results.** The checks for `81a01739` passed on both the pull request and main. The kept suite runs as 17 parallel parts under a combining check, and no CI run may exceed an hour (Human Governor, 1 December 2026). Each landing runs a smaller set. Before a release to Production, the team runs every kept test on the exact version it plans to release. Under test admission rule TAR-7, CI checks only risks that a person walking through the software cannot see. If a walk already covers the question, the test goes on the use-case sheet instead. Listing it there does not prove anyone has walked it. The current counts and runs are kept in one place, [the verification guide](docs/verification/README.md#current-suite-and-evidence). Each part builds one database template and uses disposable copies of it, called clone mode. The old suite of about 1,800 tests was archived on 29 October and is not run, and the smaller suite is not proven to give equivalent coverage. See [verification](docs/verification/README.md) for the route and evidence.
 
 ## Current governed implementation families
 
@@ -164,13 +209,15 @@ The C series then added, behind the scenes: Circles and their continuity when a 
 
 The ALPHA-PREP series then gave those services their first pages, on one computer: organisation, Circle, Board and office pages in light and dark; the office record and its ILC history reader; the Board's discussion from a Topic to a recorded result; the law pages and a Policy's publication and adoption; CARE's own system account, its on/off setting and its bundled-ballot suggestion; and the local Alpha deployment. [The ALPHA-PREP record](docs/holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) maps each to its units, evidence and limits.
 
-These are bounded implementation families, not claims of complete modules or operational product capability. S014 does not establish curriculum delivery, class delivery, enrolment, assessment, certification, educator qualification, payment, or launched cohorts or Circles; its Datacron keeps `MAT-S014-01` visibly deferred. The earlier S015 packet records retain their September limitations. They are not a current status list for PKT-B. The current Datacron names remaining office safeguards, custom-office restrictions and other follow-up work; no release or operational use is established.
+The Alpha series then put INTEVIA on the web: accounts with two-factor authentication; finding and applying to an organisation; founding one; discussion and service work in every Circle; Library documents, Reading Lists and Study Notes; Courses in a curriculum, with dates, seats and enrolment; voting rules read from a constitution, Board seats and elections; INTEVIA Support and the removal of personal data; and releases to a test site and to Production. An off-site backup is built and not yet in service. [The Alpha record](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md) maps each to its commits, evidence and limits.
+
+These are bounded implementation families, not claims of complete modules or operational product capability. S014, taken alone, does not establish curriculum delivery, class delivery, enrolment, assessment, certification, educator qualification, payment, or launched cohorts or Circles; its Datacron keeps `MAT-S014-01` visibly deferred. The earlier S015 packet records retain their September limitations. They are not a current status list for PKT-B. The current Datacron names remaining office safeguards, custom-office restrictions and other follow-up work; no release or operational use is established.
 
 ## HPCC, Organisms, and Circles
 
 HPCC is the Human capability pathway being developed around governed Human–AI work. Repository materials support formation and curriculum design; they do not establish an active certification programme or a launched Circle.
 
-Within INTEVIA, an Organism is an organisation and a Circle is a sub-unit, team, or grouping within it. The schema for Organisms, Circles and their memberships is present on `main` since S015, with every governed act on them recorded on an append-only chain. INTEVIA's own root organisation now has a governed founding route (`docs/governance/root_genesis/`, migration `0062`), not yet run on any host. No Organism or Circle is claimed here as created, launched, populated, or operational.
+Within INTEVIA, an Organism is an organisation and a Circle is a sub-unit, team, or grouping within it. The schema for Organisms, Circles and their memberships is present on `main` since S015, with every governed act on them recorded on an append-only chain. INTEVIA's own root organisation has a governed founding route (`docs/governance/root_genesis/`). It was run on Production on 30 December 2026, and INTEVIA was born there with ten Circles, as a dress rehearsal: that database is emptied when the Beta opens. Its founder is its only user. No other Organism or Circle is claimed here as launched, populated, or operational.
 
 ## Repository map
 
@@ -184,6 +231,7 @@ INTEVIA/
 ├── intevia/                          Django project settings and URL configuration
 ├── intevia_test_clock/               the INTEVIA Clock's test-only control, for owned test databases
 ├── email_foundation/                 the confirmed address, account links, request limits and the one function that sends an email
+├── ops/                              releases to the two sites, the off-site backup, restore and the hourly stamp
 ├── tools/                            repository tooling (including the F0 stylesheet check)
 ├── archive/                          the archived test suite, retained and not run
 ├── run.py                            bounded local run entry point
@@ -195,7 +243,7 @@ INTEVIA/
 ├── vectors/                          the S015 canonical-form rule and its fixed test vectors
 ├── architecture/                     conceptual architecture and boundaries
 ├── docs/ASSESSOR_GUIDE.md            guide for funders and assessors
-├── docs/S015_PUBLIC_CROSSWALK.md     PKT-A history and current PKT-B paths
+├── docs/S015_PUBLIC_CROSSWALK.md     foundation history and the series built on it
 ├── docs/verification/                decision rules, qualification reports and navigation
 ├── docs/architecture/                current implementation crosswalk
 ├── docs/constitution/                ratified constitutional core and doctrines
@@ -269,7 +317,7 @@ pip install -r requirements-verification.txt
 | `INTEVIA_POSTGRES_HOST`     | no       | Defaults to `127.0.0.1`                                 |
 | `INTEVIA_POSTGRES_PORT`     | no       | Defaults to `5432`                                      |
 
-Django will not start without these. Missing configuration raises `ImproperlyConfigured` rather than falling back to another database. Management
+Django needs every variable marked **yes** to start. Missing configuration raises `ImproperlyConfigured` rather than falling back to another database. Management
 commands that only read files, such as `makemigrations --check`, still need them,
 because settings must load before any command runs.
 
@@ -278,7 +326,7 @@ uses isolated test settings and does not reuse an operational key.
 
 ## Development approach
 
-INTEVIA is developed through bounded, reviewed changes that preserve Human authority and an inspectable record. The current development practice is **IDOPT (formerly IDOP)** — INTEVIA Development Operating Protocol and Thinking. Historical records and protocol filenames retain IDOP.
+The team agrees the scope of each change, reviews it and keeps a record that people can check. The Human Governor retains authority. The team uses **IDOPT (formerly IDOP)** to commission, check and record work. The name stands for INTEVIA Development Operating Protocol and Thinking. Older records and protocol filenames still use IDOP. Since 17 December 2026 the team has used a registry that a machine can check, first released as **IDOPT v1.0** and now at v1.1. See [the Alpha record](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#the-journey-to-idopt-v10) for the story of how it came about.
 
 See [Current Direction and Decision Gates](ROADMAP.md), the [selected change record](CHANGELOG.md), and the [governance index](GOVERNANCE_INDEX.md).
 
@@ -292,13 +340,22 @@ A charity can run INTEVIA for its trustees. Using it does not put its minutes, v
 - **Ownership.** This release carries no public assignment record. [NOTICE](NOTICE) identifies the basis on which the rights holders offer this release.
 - **Name and logo.** The INTEVIA name and logo are not covered by the code licence ([TRADEMARKS.md](TRADEMARKS.md)).
 - **Contributions.** Outside code contributions are not being accepted yet ([CONTRIBUTING.md](CONTRIBUTING.md)).
-- **Source for network users.** A built-in Source link is planned. If section 13 applies to your deployment, provide the offer now and link to the Corresponding Source for the version you actually run, including the required build and installation scripts.
+- **Source for network users.** Pages carry a Source code link to the version that the site declares. If section 13 applies to your deployment, provide the offer now and link to the Corresponding Source for the version you actually run, including the required build and installation scripts.
 
 ## Current non-claims
 
-This repository does not claim finished-product maturity, deployment, production readiness, scientific validation, universal productivity improvement, active certification, launched cohorts or Circles, a populated Organism, or that INTEVIA has solved AI governance.
+The live deployment is a rehearsal. It does not establish readiness for wider use. The rehearsal included the ten founding Circles. It establishes no wider Circle launch. There is no claim of an Organism with members beyond its founder, an active certification programme or launched cohorts.
 
-It also does not claim, as of main `b47064ffc15c2a10581185de3554b3bd5d60eadc`: that INTEVIA is online (the Alpha runs on one computer, on localhost); that anyone can found an organisation or open an account on the web (founding, Birthing and registration are operator commands today); that TIMED EVENTS runs on any host (it is switched off everywhere until a host rehearsal passes; a due vote result is recorded by a member's press); that notices or email are sent for due work; that CARE calls a language model (its words are composed by rule); that the moving test clock is available outside owned test databases (INTEVIA refuses to serve one); that the older LIBRARY resources (beyond laws and Policies), EVENTS, SERVICE and EDUCATION are joined to organisations; or that a vote approving a payment moves money.
+The product remains unfinished. This repository makes no claim of scientific validation, universal productivity gains or a solution to AI governance.
+
+Read these limits alongside the code at main `81a01739356ead8fe4f6c310950a52d4ee90fb00`.
+
+- Beta has yet to open. Applications to test it are open. Only the founder uses Production.
+- The off-site backup is not in service. No restore has been proven. The first exercise is scheduled for 2 January 2027 on the test site.
+- Board meetings and constitution import are switched off. The hourly outside stamp on the record is not in service.
+- Committees have no pages of their own. Neither site's settings in this repository switch on TIMED EVENTS.
+- CARE composes its words by rule. It does not call a language model.
+- The repository makes no claim that INTEVIA charges anyone or that its texts comply with the law. Voting to approve a payment moves no money.
 
 ## Keeper
 
