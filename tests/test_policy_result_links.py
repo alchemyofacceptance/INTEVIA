@@ -175,7 +175,25 @@ class PolicyResultLinksTests(TransactionTestCase):
         for number, (url, topic, pub, adopted, at, content) in enumerate(versions, 1):
             with self.subTest(version=number):
                 page = reader.get(url)
-                self.assertEqual(links(page, label="View vote result"), [pub, adopted], "L07 exact publication and adoption")
+                # "The path here", newest first: each entry that speaks of a vote links to it. Version 2's adoption ended version 1.
+                path_votes = [(f"Version {number} in force", [adopted]), (f"Version {number} published", [pub])]
+                if number < len(versions):
+                    path_votes.insert(0, ("In force until", [versions[number][3]]))
+                every_vote = [pub, *(link for _, found in path_votes for link in found)]
+                markup = Markup(page.content.decode())
+                article, = markup.select("article", classes=("office-provision",))
+                path, = markup.select("section", **{"aria-labelledby": "law-path-heading"})
+                timeline, = markup.select("ol", within=path, classes=("office-timeline",))
+
+                def votes(place):
+                    return [a["attrs"]["href"] for a in markup.select("a", within=place)
+                            if a["text"].strip() == "View vote result"]
+
+                entries = [li for li in markup.select("li", within=timeline) if li["parents"][-1] is timeline]
+                self.assertEqual(votes(article), [pub], "L07 the law links to its own publication")
+                self.assertEqual([(markup.select("strong", within=li)[0]["text"], votes(li)) for li in entries if votes(li)],
+                                 path_votes, "L07 exact publication and adoption")
+                self.assertEqual(links(page, label="View vote result"), every_vote, "L07 no other vote link")
                 self.assertContains(page, f"The Board published version {number} on")
                 self.assertEqual(page.context["publication"]["at"], at)
                 self.assertIn(pub, links(reader.get(topic), label="View vote result"))
@@ -187,7 +205,8 @@ class PolicyResultLinksTests(TransactionTestCase):
                     withheld = reader.get(url)
                     self.assertContains(withheld, f"The Board published version {number} on")
                     self.assertEqual(links(withheld, label="View vote result"), [])
-                    self.assertNotContains(withheld, pub.rstrip("/").rsplit("/", 1)[-1])
+                    for link in set(every_vote):
+                        self.assertNotContains(withheld, link.rstrip("/").rsplit("/", 1)[-1])
 
     def test_plain_payment_destination(self):
         """L12-payment. The payment clause, Topic and result use the same plain vote and independent grant."""

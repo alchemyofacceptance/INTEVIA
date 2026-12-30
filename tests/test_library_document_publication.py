@@ -919,12 +919,20 @@ class DocumentPublicationTests(TransactionTestCase):
         self.assertEqual((resource.state, resource.current_version_id), ("published", latest.version_id))
 
         self.assertContains(success, "Members of Alder Beck Community Trust can now read it.")
+        # The button reads the stored founding name, which the patch of the page's own name read does not reach.
+        stored_name = models.LOFoundingContentVersion.objects.get(living_organism_id=lo.pk, version=1).name
         for screen in (client.get(add), opened, first, stale, success, reader):
             markup = Markup(screen.content.decode())
             trail, = markup.select("nav", **{"aria-label": "Breadcrumb"})
             wide, = markup.select("span", within=trail, classes=("wide-path",))
             self.assertEqual([(n["text"], n["attrs"]["href"]) for n in markup.select("a", within=wide)], [
-                ("Alder Beck", reverse("organisation_home", args=[lo.organism_id])), ("Library", library)])
+                ("Library", library)])
+            # The organisation's button stands above the line and is the way back to the organisation.
+            strip, = markup.select("nav", classes=("org-strip",), **{"aria-label": "Organisations"})
+            chip, = markup.select("a", within=strip, classes=("org-chip",))
+            self.assertEqual((chip["text"], chip["attrs"]["href"], chip["attrs"].get("aria-current")),
+                             (stored_name, reverse("organisation_home", args=[lo.organism_id]), "true"))
+            self.assertLess(markup.nodes.index(strip), markup.nodes.index(trail))
 
     @override_settings(ROOT_URLCONF="intevia.urls", ALLOWED_HOSTS=["testserver"])
     def test_accept_and_publish_requires_csrf(self):
