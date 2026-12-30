@@ -294,7 +294,8 @@ class DatabaseBindingTests(SimpleTestCase):
             self.release_route(source, legacy=True)
             for outcome, message in (("failed", "Database read command failed"), ("host", "wrong website or direct connection"),
                                      ("identity", "wrong database, role or server version"), ("json", "invalid JSON"),
-                                     ("count", "invalid migration count"), ("sha256", "invalid migration fingerprint")):
+                                     ("count", "invalid migration count"), ("sha256", "invalid migration fingerprint"),
+                                     ("names", "incomplete migration list")):
                 with self.subTest(stage=source.stage, outcome=outcome):
                     self.release_route(source, legacy=True, unreadable=(outcome, message))
 
@@ -424,7 +425,7 @@ class DatabaseBindingTests(SimpleTestCase):
                         region="lhr", host_status="ok", checks=[dict(status="passing")], config=dict(env=site))
             use(patch.object(r, "fleet", return_value=[] if initial else [live]))
             use(patch.object(r.warning, "inventory", side_effect=lambda *args: [] if initial and not modes else [live]))
-            modes, sent, actions, demonstration_checks = [], [], [], []
+            modes, sent, actions, demonstration_checks, tried = [], [], [], [], []
             machine = {}
             names = {"intevia_web", "fly-user"} if prod else {"intevia_web"}
 
@@ -469,7 +470,17 @@ class DatabaseBindingTests(SimpleTestCase):
                         return {"Msg": {"backup": {"graph_id": "vs_new"}}}, anchor
                     return list(rows)
                 self.assertEqual(token, "RELEASE_TOKEN")
-                if method == "POST" and url == r.MACHINES:
+                if method == "POST" and url == r.MACHINES and data["name"] == "trial-90":
+                    # The trial: while the site is as it was, with no setting, no login and no secret.
+                    self.assertFalse(modes or rows[1:] or "create" in actions)
+                    self.assertEqual((data["region"], data["config"]["guest"]), ("lhr", r.OWN_CPU))
+                    self.assertNotIn("env", data["config"])
+                    self.assertEqual(data["config"]["processes"], [dict(exec=["sleep", "180"], ignore_app_secrets=True)])
+                    machine.update(deepcopy(data), id="abc", image_ref=dict(digest=IMAGE), state="created")
+                elif machine.get("name") == "trial-90" and (method == "DELETE" or url.endswith("/start")):
+                    tried.append(method)
+                    machine.clear() if method == "DELETE" else machine.update(state="started")
+                elif method == "POST" and url == r.MACHINES:
                     self.assertEqual(db.checked(data["config"]["env"]), selected)
                     self.assertEqual(data["config"]["env"][r.RELEASE_KIND], "begin" if begin else "migration")
                     machine.update(deepcopy(data), id="abc", image_ref=dict(digest=IMAGE), state="created")
@@ -513,7 +524,8 @@ class DatabaseBindingTests(SimpleTestCase):
                     if legacy:
                         self.assertNotIn(db.APPROVAL, site)
                     self.assertTrue(args[-1].endswith(" "+selected.host))
-                    answer = dict(host=selected.host, identity=True, count=201, sha256="d"*64)
+                    answer = dict(host=selected.host, identity=True, count=201, sha256="d"*64,
+                                  names=[f"core.{i:04}_fixture" for i in range(201)])
                     if unreadable:
                         field = unreadable[0]
                         if field == "failed":
@@ -528,6 +540,11 @@ class DatabaseBindingTests(SimpleTestCase):
                     sent.append(True)
                     machine.update(state="stopped", events=[dict(type="exit", request=dict(exit_event=dict(exit_code=0)))])
                     return
+                if args[0] == "logs":
+                    self.assertEqual(token, "RELEASE_TOKEN")
+                    return json.dumps(dict(message=fly_migrate.COUNT.format(
+                        seconds="48.4", ran=79, total=79, worked="40.1 s", stolen="0.0 s",
+                        throttled=fly_migrate.UNSEEN))).encode()
                 self.assertTrue(prod)
                 self.assertEqual((args[:2], args[3], token), (["mpg", "users"], cluster, "MPG_USERS_TOKEN"))
                 role(args[2])
@@ -587,6 +604,11 @@ class DatabaseBindingTests(SimpleTestCase):
             self.assertLess(r.RECORD.stat().st_size, 8192)
             self.assertEqual(proof["health"], "passed")
             self.assertEqual(proof["migration_exit"], 0)
+            self.assertEqual(tried, ["POST", "DELETE"])
+            self.assertEqual({k: proof["trial_machine"][k] for k in r.OWN_CPU}, r.OWN_CPU)
+            self.assertTrue(proof["trial_machine"]["gone"] <= proof["closed_requested"])
+            self.assertEqual(proof["migration_run"], dict(seconds="48.4", ran="79", total="79",
+                                                          worked="40.1 s", stolen="0.0 s", throttled="not seen"))
             if prod:
                 tunnel.assert_not_called()
                 self.assertEqual(proof["backup"]["cluster"], cluster)

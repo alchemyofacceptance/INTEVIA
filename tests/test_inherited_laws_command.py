@@ -119,11 +119,11 @@ class InheritedLawsCommandTests(TransactionTestCase):
         """With ACCEPT, the password and a code, both charters are entered once; a repeat enters nothing more."""
         password = self.found()
         secret, _, _ = turn_on(self, self.founder, password)
-        output, refusal = self.enter(answers=["no"], typed=[AssertionError("No secret before ACCEPT.")])
+        output, refusal = self.enter(answers=["no"] * 3, typed=[AssertionError("No secret before ACCEPT.")])
         self.assertIn("The entry was not accepted.", refusal)
         self.assertEqual(adoptions(), 0)
         good = code(secret, 1)
-        output, refusal = self.enter(typed=[password, good])
+        output, refusal = self.enter(answers=["ACCPET", "ACCEPT"], typed=[password, good])
         self.assertEqual(refusal, "")
         self.assertIn("ENTERED  Both charters", output)
         self.assertIn("NOT ADOPTED  Board minimum of three. " + inherited_laws.NOT_APPROVED, output)

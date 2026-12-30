@@ -22,6 +22,8 @@ with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SELECT app,name FROM public.django_migrations ORDER BY app,name,id")
         history = cursor.fetchall()
         answer.update(count=len(history), sha256=hashlib.sha256(json.dumps(history, separators=(",", ":")).encode()).hexdigest())
+        if not row:
+            answer["names"] = [".".join(entry) for entry in history]  # So the release can count what is missing.
         if row == ["last-migration"]:
             cursor.execute("SELECT app || '.' || name FROM public.django_migrations ORDER BY id DESC LIMIT 1")
             answer["last"], = cursor.fetchone() or (None,)

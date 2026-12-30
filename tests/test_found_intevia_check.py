@@ -33,8 +33,8 @@ TEST_SESSION = ("intevia", "intevia_web", "intevia_web", 5432, 17, False, False,
 LIVE_ENDPOINT = (f"direct.{CLUSTER}.flympg.net", 5432, "intevia", "intevia_web")
 LIVE_SESSION = ("intevia", "intevia_web", "intevia_web", 5432, 17, True, False, True)
 SCOPE = "NOT_ISSUED_TEST_SCOPE"
-# ACCEPT, then the founder's own words for the purpose, then the two words that carry a number made as they are asked for.
-ACCEPTED = ["ACCEPT", "Made-up words for a test.", "END <number>", "KEEP <number>"]
+# ACCEPT and KEEP the pinned test purpose.
+ACCEPTED = ["ACCEPT", "KEEP"]
 
 
 def founder_types(answers, output):
@@ -181,6 +181,10 @@ class FoundingCheckTests(TransactionTestCase):
         text = "\n".join(["A test invocation. It is not the Human Governor's.", f"Site: {terms.STAGES['test'].app}",
                           f"Scope: {SCOPE}", f"Founder: {founder}", f"Terms version: {terms.STAGES['test'].label}", ""])
         (folder / "test.txt").write_bytes(text.encode())
+        purpose = b"Made-up words for a test."
+        (folder / "test-purpose.txt").write_bytes(purpose)
+        self.enterContext(patch.object(contract, "SITE_PURPOSES",
+                                       {"test": ("test-purpose.txt", sha256(purpose).hexdigest())}))
         # The founding service reads the site's own name, so this process stands in for the test site.
         self.enterContext(patch("core.reserved_names.this_site", new=lambda: terms.STAGES["test"].app))
         self.enterContext(patch.object(found_intevia, "INVOCATIONS", folder))
@@ -214,12 +218,12 @@ class FoundingCheckTests(TransactionTestCase):
         password, secret = self.ready_founder()
         text = self.pin()
         self.assertIn("READY  stage=test", self.check("--founder", "first_founder")[0])
-        output, refusal = self.found(["yes"], AssertionError("No secret before ACCEPT."))
+        output, refusal = self.found(["yes"] * 3, AssertionError("No secret before ACCEPT."))
         self.assertIn(text, output, "The invocation's text must be shown before ACCEPT is asked.")
         self.assertIn("The invocation was not accepted.", refusal)
-        output, refusal = self.found(["ACCEPT", " ", "END <number>"], AssertionError("No secret before the purpose."))
-        self.assertIn("No purpose was given. Nothing was founded.", refusal)
-        output, refusal = self.found(ACCEPTED, ["not-the-password"])
+        output, refusal = self.found(["ACCEPT", "no", "no", "no"], AssertionError("No secret before the purpose."))
+        self.assertIn("The purpose was not kept. Nothing was founded.", refusal)
+        output, refusal = self.found(ACCEPTED, ["not-the-password"] * 3)
         self.assertIn("password was not accepted", refusal)
         good = code(secret, 1)
         wrong = "918273" if good != "918273" else "918274"
@@ -252,8 +256,9 @@ class FoundingCheckTests(TransactionTestCase):
         at = found_intevia.database_now()
         root = SimpleNamespace(organism_id=uuid4(), current_state_effective_at=at)
         with patch.object(root_genesis, "execute_for_existing_accounts", return_value=root) as founding:
-            output, refusal = self.found(ACCEPTED, [password, code(secret, 1)])
+            output, refusal = self.found(["ACCEPT", "KPEE", "KEEP"], ["not-the-password", password, code(secret, 1)])
         self.assertEqual(refusal, "")
+        self.assertIn("That password was not accepted. Try again.", output)
         command = founding.call_args.args[0]
         self.assertEqual(command.purpose, "Made-up words for a test.", "The founder's own words, and no note of the command's.")
         self.assertEqual((command.scope, command.founder_username, command.genesis_terms_accepted),
@@ -266,8 +271,12 @@ class FoundingCheckTests(TransactionTestCase):
         self.ready_founder()
         self.pin()
         proved = patch.object(found_intevia, "prove")
+        from psycopg.errors import SerializationFailure
+        aborted = OperationalError()
+        aborted.__cause__ = SerializationFailure()
         for case, outcome, words, never in (
             ("the receipt fails", {"return_value": SimpleNamespace(organism_id=uuid4())}, "FOUNDED. ", "Nothing was founded"),
+            ("the database confirms rollback", {"side_effect": aborted}, "REFUSED. ", "NOT CONFIRMED"),
             ("the answer is lost", {"side_effect": OperationalError("lost")}, "NOT CONFIRMED. ", "Nothing was founded"),
             ("the service refuses", {"side_effect": root_genesis.GenesisRefused("A cause; nothing was created.")},
              "REFUSED. A cause; nothing was created.", "look at the record"),
@@ -277,7 +286,7 @@ class FoundingCheckTests(TransactionTestCase):
                 refusal = self.found(ACCEPTED, [])[1]
                 self.assertTrue(refusal.startswith(words), refusal)
                 self.assertNotIn(never, refusal)
-                if words != "REFUSED. A cause; nothing was created.":
+                if not words.startswith("REFUSED."):
                     self.assertIn("look at the record: run found_intevia --stage test --check", refusal)
 
     def test_production_stage_keeps_the_site_safeguards(self):

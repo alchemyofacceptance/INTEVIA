@@ -1,12 +1,14 @@
 """One bounded forward migration in the dedicated London release Machine."""
 
 import json
+import math
 from pathlib import Path
 import os
 import re
 import secrets
 import socket
 import subprocess
+import threading
 import time
 import sys
 from urllib.parse import quote, quote_plus
@@ -101,9 +103,18 @@ def preflight():
         if cursor.fetchone() != ("schema_admin", os.environ["INTEVIA_POSTGRES_USER"], "intevia"):
             sys.exit("RoleError: The migration session did not enter schema_admin.")
         try:
-            return database_check(cursor, os.environ[KIND] == "begin", os.environ["INTEVIA_FLY_STAGE"] == "production")
+            stop = database_check(cursor, os.environ[KIND] == "begin", os.environ["INTEVIA_FLY_STAGE"] == "production")
         except Exception:
             return 56
+        if not stop and os.environ[KIND] != "code":
+            # How many are to run. It is for the log alone, so nothing here stops a release.
+            try:
+                from django.db.migrations.executor import MigrationExecutor
+                plan = MigrationExecutor(connection)
+                print("PLAN", len(plan.migration_plan(plan.loader.graph.leaf_nodes())), flush=True)
+            except Exception:
+                pass
+        return stop
 
 
 REFUSALS = (
@@ -239,6 +250,103 @@ def progress(stdout):
     return migration_name(done) or "none", migration_name(stopped) or "none"
 
 
+# What the release Machine says of its migrations: one line at each tenth, and one at the end. Numbers alone, no names and no data.
+PACE = "INTEVIA migration pace. Done: {done} of {total}. Seconds: {seconds}. Seconds for the rest at this pace: {rest}."
+OVER = " At this pace the rest does not fit the limit of {limit} seconds."
+COUNT = "INTEVIA migration count. Seconds: {seconds}. Ran: {ran} of {total}. Worked: {worked}. Stolen: {stolen}. Throttled: {throttled}."
+UNSEEN = "not seen"
+
+
+def counters():
+    seen = dict(worked=None, stolen=None, throttled=None)
+    try:
+        # proc(5): user, nice, system, idle, iowait, irq, softirq, steal, in clock ticks since the Machine began.
+        ticks = [int(x) / os.sysconf("SC_CLK_TCK") for x in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
+        seen.update(worked=ticks[0] + ticks[1] + ticks[2] + ticks[5] + ticks[6], stolen=ticks[7])
+    except (OSError, ValueError, IndexError, AttributeError):
+        pass
+    try:
+        # Fly slows a Machine from outside it. This counter is the Machine's own, and may not show that.
+        found = re.search(r"^throttled_usec (\d+)$", Path("/sys/fs/cgroup/cpu.stat").read_text(), re.MULTILINE)
+        seen["throttled"] = int(found[1]) / 1e6 if found else None
+    except OSError:
+        pass
+    return seen
+
+
+def planned(looked):
+    try:
+        return int(re.search(rb"^PLAN (\d{1,6})\r?$", looked.stdout, re.MULTILINE)[1])
+    except (AttributeError, TypeError):
+        return None  # It is for the log alone. With no count the migrations run all the same.
+
+
+def pace_log(line):
+    # Progress is optional. A full or broken Fly log pipe must never stop the pipe reader.
+    try:
+        fd = sys.stderr.fileno()
+    except (AttributeError, OSError):
+        # In-memory stderr used by the offline tests has no descriptor.
+        try:
+            print(line, file=sys.stderr, flush=True)
+        except OSError:
+            pass
+        return
+    except ValueError:
+        return
+    try:
+        blocking = os.get_blocking(fd)
+        os.set_blocking(fd, False)
+        try:
+            os.write(fd, (line + "\n").encode("ascii"))
+        finally:
+            os.set_blocking(fd, blocking)
+    except (OSError, ValueError):
+        pass
+
+
+class Pace:
+    def __init__(self, total):
+        self.total, self.text, self.ran = total, bytearray(), 0
+        self.start, self.before = time.monotonic(), counters()
+        self.last = self.start
+        self.source, self.sink = os.pipe()
+        self.reader = threading.Thread(target=self.follow, daemon=True)
+        self.reader.start()
+
+    def follow(self):
+        pending = False
+        with open(self.source, "rb") as lines:
+            for line in lines:
+                self.text.extend(line)
+                pending = pending or bool(re.match(rb" *Applying \w{1,60}\.\w{1,120}\.\.\.", line))
+                if pending and re.search(rb" OK\r?$", line.rstrip(b"\n")):
+                    pending, self.ran = False, self.ran + 1
+                    if self.ran % 10 == 0:
+                        self.say()
+
+    def say(self):
+        now = time.monotonic()
+        # The last ten count, not all since the start: a Machine that is being slowed shows there first.
+        each, self.last = (now - self.last) / 10, now
+        rest = math.ceil((self.total - self.ran) * each) if self.total is not None else None
+        line = PACE.format(done=self.ran, total="not known" if self.total is None else self.total, seconds=round(now - self.start),
+                           rest="not known" if rest is None else rest)
+        if rest is not None and now - self.start + rest > MIGRATE_SECONDS:
+            line += OVER.format(limit=MIGRATE_SECONDS)
+        pace_log(line)
+
+    def end(self):
+        os.close(self.sink)
+        self.reader.join(5)
+        if self.reader.is_alive():
+            return  # No final count if the transcript has not finished draining.
+        after = counters()
+        used = {k: UNSEEN if v is None or self.before[k] is None else f"{v - self.before[k]:.1f} s" for k, v in after.items()}
+        pace_log(COUNT.format(seconds=f"{time.monotonic() - self.start:.1f}", ran=self.ran,
+                              total="not known" if self.total is None else self.total, **used))
+
+
 CHANNEL = "/tmp/intevia-release.sock"
 # Each limit leaves three times the worst on record. Loading the application took up to 30.3 seconds
 # on a Machine of this size, and migrating an empty database took 418.9 (20 and 23 December 2026).
@@ -367,12 +475,12 @@ def main():
                INTEVIA_POSTGRES_PASSWORD=receive())
     env.update(target.connection)
     env[fly_database.APPROVAL] = target.binding
-    failed, late = 41, 42
+    failed, late, pace = 41, 42, None
     try:
         probe = "from intevia.fly_migrate import preflight; raise SystemExit(preflight())"
         timeout_message = f"{action} preflight exceeded the {CHECK_SECONDS}-second limit."
-        subprocess.run([sys.executable, "-c", probe], env={**env, KIND: kind}, timeout=CHECK_SECONDS, check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        looked = subprocess.run([sys.executable, "-c", probe], env={**env, KIND: kind}, timeout=CHECK_SECONDS, check=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if kind == "code":
             # Approved as a release without a migration: nothing is migrated. The plan is read, and must be empty.
             failed, late = 47, 48
@@ -383,17 +491,21 @@ def main():
             failed, late = 43, 44
             timeout_message = f"Migration exceeded the {MIGRATE_SECONDS}-second limit."
             # Its output is kept here to read the names of the migrations (progress), and is never printed.
-            subprocess.run([sys.executable, "manage.py", "migrate", "--noinput", "--verbosity", "1"],
-                           env={**env, "PYTHONUNBUFFERED": "1"}, timeout=MIGRATE_SECONDS, check=True, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE)
+            pace = Pace(planned(looked))
+            try:
+                subprocess.run([sys.executable, "manage.py", "migrate", "--noinput", "--verbosity", "1"],
+                               env={**env, "PYTHONUNBUFFERED": "1"}, timeout=MIGRATE_SECONDS, check=True, stdout=pace.sink,
+                               stderr=subprocess.PIPE)
+            finally:
+                pace.end()
     except subprocess.CalledProcessError as error:
         if failed == 41 and error.returncode in DATABASE_STOPS:
             raise Ended(heading + DATABASE_STOPS[error.returncode], error.returncode) from None
         status = 45 if error.returncode < 0 else failed
-        log_failure(error.stderr, env, f"{action} process exited with status {error.returncode}.", kind, error.stdout)
+        log_failure(error.stderr, env, f"{action} process exited with status {error.returncode}.", kind, pace and pace.text or error.stdout)
     except subprocess.TimeoutExpired as error:
         status = late
-        log_failure(None, env, timeout_message, kind, error.stdout)
+        log_failure(None, env, timeout_message, kind, pace and pace.text or error.stdout)
     except OSError as error:
         status = 46
         log_failure(None, env, f"Cannot launch {action.lower()} process (OS error {error.errno}).", kind)

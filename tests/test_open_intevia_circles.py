@@ -35,6 +35,18 @@ class OpenInteviaCirclesTests(TransactionTestCase):
         self.assertEqual((again.batch_uuid, circles.count(), models.RootCircleBatch.objects.count()),
                          (first.batch_uuid, 10, 1))
 
+    def test_interrupted_receipt_does_not_deny_the_opening(self):
+        """An interrupted receipt still acknowledges the committed batch of ten Circles."""
+        lo, founder, _ = self.inventory_args()
+        with patch.object(found_intevia, "_this_pc"), patch.object(found_intevia, "_pc_session"), \
+                patch.object(opening, "_examine", return_value=([], founder, lo, None)), \
+                patch.object(found_intevia, "confirm"), patch.object(found_intevia, "prove"), \
+                patch.object(opening, "_receipt", side_effect=KeyboardInterrupt), self.assertRaises(CommandError) as caught:
+            call_command("open_intevia_circles", "--stage", "pc", "--open", "--founder",
+                         founder.canonical_username, stdout=StringIO())
+        self.assertEqual(models.Circle.objects.filter(parent_organism=lo).count(), 10)
+        self.assertTrue(str(caught.exception).startswith("OPENED."), str(caught.exception))
+
     def test_the_alpha_on_one_pc_opens_the_ten_by_the_same_command(self):
         """Direction 248. On the Alpha on one PC the command checks, asks for OPEN and the founder's proof, and opens the ten once. Anywhere else the PC's stage is refused."""
         lo, founder, _ = self.inventory_args()
@@ -56,9 +68,9 @@ class OpenInteviaCirclesTests(TransactionTestCase):
                 patch.object(found_intevia, "prove") as proved:
             self.assertIn("This is the Alpha on this PC", run("--check"))
             self.assertIn("READY  stage=pc", run("--check"))
-            self.assertIn("The opening was not accepted.", run("--open", "open"))
+            self.assertIn("The opening was not accepted.", run("--open", "open", "open", "open"))
             self.assertEqual((circles.count(), proved.call_count), (0, 0))
-            self.assertIn("OPENED  stage=pc  app=intevia-alpha-on-this-pc", run("--open", "OPEN"))
+            self.assertIn("OPENED  stage=pc  app=intevia-alpha-on-this-pc", run("--open", "OPNE", "OPEN"))
             self.assertEqual((circles.count(), proved.call_count), (10, 1))
             self.assertIn("ALREADY OPEN  stage=pc", run("--open"))
             self.assertEqual(circles.count(), 10)

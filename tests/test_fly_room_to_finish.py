@@ -200,7 +200,9 @@ class RoomToFinishTests(SimpleTestCase):
             self.observed.append(self.tick)
             return dict(machine, **next(answers, dict(state="stopped")))
 
-        def deliver(*args, **kwargs):
+        def deliver(args, *others, **kwargs):
+            if args[0] == "logs":
+                return b""
             self.deliveries.append(self.tick)
 
         with patch.object(r, "machines", return_value=[]), patch.object(r, "bound", return_value=fly_database.target("test")), \

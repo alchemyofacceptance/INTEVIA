@@ -65,7 +65,7 @@ class ReleaseMachineTests(SimpleTestCase):
         """TAR-1: direction 379. The log holds one line of our own with both names and the type of error, and no data in it."""
         code, log = self.ends([None, FAILED])
         self.assertIn(NOTE, log)
-        self.assertEqual(self.run_calls[1].kwargs["stdout"], subprocess.PIPE)
+        self.assertIsInstance(self.run_calls[1].kwargs["stdout"], int)  # Read as it comes, and never printed.
         self.assertNotIn(PRIVATE, NOTE)
         self.assertEqual(log[-1], "Forward migration failed. Check the applied head.")
         self.assertEqual(log[-2], "Forward migration failed. Migration process exited with status 1. "
@@ -101,6 +101,65 @@ class ReleaseMachineTests(SimpleTestCase):
             self.assertTrue(fly_migrate.OWN.fullmatch("Forward migration failed. " + words), words)
         for words in ("X: y.", "ValueError: Smith.", f"Known as {PRIVATE}."):
             self.assertFalse(fly_migrate.OWN.fullmatch("Forward migration failed. " + words), words)
+
+    def test_each_tenth_migration_says_the_pace_and_whether_the_rest_fits(self):
+        """618, 619: a slowed build says so while it runs, in numbers alone, and its end is read back into the record."""
+        for each, late in ((4.5, True), (.6, False)):
+            log, tick = StringIO(), [0.0]
+            with patch.object(fly_migrate.time, "monotonic", side_effect=lambda: tick[0]), redirect_stderr(log):
+                pace = fly_migrate.Pace(290)
+                pace.start = pace.last = 0
+                for number in range(1, 26):
+                    tick[0] = number * each
+                    os.write(pace.sink, f"  Applying core.{number:04}_{'x'*9}... OK\n".encode())
+                    while pace.ran < number:
+                        threading.Event().wait(.001)
+                pace.end()
+            lines = log.getvalue().splitlines()
+            self.assertEqual(len(lines), 3)
+            self.assertIn(f"Done: 10 of 290. Seconds: {round(each*10)}. Seconds for the rest at this pace: {round(each*280)}.", lines[0])
+            self.assertEqual(["does not fit the limit of 1260 seconds" in line for line in lines[:2]], [late]*2)
+            self.assertNotIn("xxx", log.getvalue())
+            record = {}
+            r.counted([dict(message=lines[2])], record)
+            self.assertEqual((record["migration_run"]["ran"], record["migration_run"]["total"]), ("25", "290"))
+
+    def test_a_full_progress_log_does_not_stop_the_pipe_reader(self):
+        """Optional progress on a full or broken log pipe does not prevent draining migration output."""
+        stderr = Mock()
+        stderr.fileno.return_value = 999
+        real_write = os.write
+
+        def write(fd, data):
+            if fd == 999:
+                raise BlockingIOError()
+            return real_write(fd, data)
+
+        with redirect_stderr(stderr), patch.object(os, "get_blocking", return_value=True), \
+                patch.object(os, "set_blocking") as blocking, patch.object(os, "write", side_effect=write):
+            pace = fly_migrate.Pace(11)
+            output = b"  Applying core.0001_fixture... OK\n" * 11
+            os.write(pace.sink, output)
+            pace.end()
+        self.assertEqual((pace.ran, pace.text), (11, output))
+        self.assertFalse(pace.reader.is_alive())
+        self.assertIn((999, False), [call.args for call in blocking.call_args_list])
+
+    def test_optional_count_leaves_time_for_cleanup(self):
+        """A slow count read returns without spending the last seconds of the forward phase."""
+        tick, record = [100.0], {}
+
+        def cli(*args, timeout):
+            tick[0] += timeout
+            raise subprocess.TimeoutExpired("fixture", timeout)
+
+        with patch.object(r.time, "monotonic", side_effect=lambda: tick[0]), \
+                patch.object(r.time, "sleep", side_effect=lambda n: tick.__setitem__(0, tick[0] + n)), \
+                patch.object(r, "cli", side_effect=cli), \
+                patch.object(r, "ended", side_effect=lambda seconds, call: call()):
+            r.read_count("abc", record, 105.0)
+        self.assertLessEqual(tick[0], 103.0)
+        self.assertEqual(record["migration_run"], "not read")
 
     def test_each_bad_end_has_an_exit_code_of_its_own(self):
         """TAR-1: direction 379. Where the log cannot be read, the exit code says what kind of end it was."""
@@ -142,7 +201,7 @@ class FailedReleaseTests(SimpleTestCase):
     trial = base.TrialReleaseTests.trial
 
     def fails(self, *, exit_code=43, oom=False, log=(NOTE, f"Forward migration failed. X: {PRIVATE}"), after=202, read=None,
-              check=False, interrupt=False):
+              check=False, interrupt=False, no_guest=False, trial=None):
         """Run it, with the migration ending as asked. Gives the record, the words on the job and the time that passed."""
         machine, self.reads, tick = {}, [], [1000.0]
         real, real_deploy = r.release, r.deploy
@@ -154,11 +213,24 @@ class FailedReleaseTests(SimpleTestCase):
                 if method == "POST":
                     return None, started
                 return [] if self.shots < 3 else [dict(id="vs_new", status="created", created_at=started.isoformat())]
+            tried = (data or machine).get("name", machine.get("name", "")).startswith("trial-")
+            if tried and trial == "refused" and url == r.MACHINES and method == "POST":
+                raise r.HTTPError("u", 422, "x", {}, None)
+            if tried and ((trial == "asleep" and url.endswith("/start")) or (trial == "stays" and method == "DELETE")):
+                return dict(machine)
             if method == "POST" and url == r.MACHINES:
                 machine.update(id="abc", name=data["name"], region="lhr", config=data["config"], state="created",
                                image_ref=dict(digest=IMAGE))
+                if tried and trial == "wrong_size":
+                    machine["config"] = dict(machine["config"], guest=dict(r.SHARED_CPU))
+                if no_guest:
+                    machine["config"] = dict(machine["config"])
+                    machine["config"].pop("guest", None)
             elif url.endswith("/start"):
                 machine["state"] = "started"
+                if tried and trial == "wrong_when_started":
+                    machine["config"] = dict(machine["config"], guest=dict(r.SHARED_CPU))
+                    return {"state": "started"}
             elif method == "DELETE":
                 machine.clear()
                 return None
@@ -182,7 +254,7 @@ class FailedReleaseTests(SimpleTestCase):
                 return read()
             count = 201 if len(self.reads) == 1 else after
             return json.dumps(dict(host=r.db.PRIVATE, identity=True, count=count, sha256=("a" if count == 201 else "b")*64,
-                                   last=DONE)).encode()
+                                   last=DONE, names=["core.x"]*count)).encode()
 
         def deploy(record, save, config, digest, mode, operator):
             if check and mode == "check":
@@ -190,7 +262,7 @@ class FailedReleaseTests(SimpleTestCase):
             return real_deploy(record, save, config, digest, mode, operator)
 
         def release(production):
-            with patch.object(r, "migrate", self.migrate), patch.object(r, "api", api), patch.object(r, "cli", cli), \
+            with patch.object(r, "migrate", self.migrate), patch.object(r, "try_machine", self.try_machine), patch.object(r, "api", api), patch.object(r, "cli", cli), \
                     patch.object(r, "machines", side_effect=lambda: [dict(machine)] if machine else []), \
                     patch.object(r, "issue", side_effect=issue), patch.object(r, "retire", side_effect=retire), \
                     patch.object(r, "deploy", deploy), patch.object(r.time, "monotonic", side_effect=lambda: tick[0]), \
@@ -225,7 +297,79 @@ class FailedReleaseTests(SimpleTestCase):
         return text
 
     def setUp(self):
-        self.migrate, self.shots = r.migrate, 0
+        self.migrate, self.try_machine, self.shots = r.migrate, r.try_machine, 0
+
+    def test_the_release_machine_is_not_slowed_and_the_record_keeps_what_it_cost(self):
+        """618, 619: a release that migrates has a CPU of its own, and its size, life and cost stay in the record."""
+        record, _, _ = self.fails()
+        machine = record["release_machine"]
+        self.assertEqual({k: machine[k] for k in r.OWN_CPU}, dict(cpu_kind="performance", cpus=1, memory_mb=2048))
+        self.assertEqual(machine["gone"], record["machine_removed"])
+        self.assertGreaterEqual(machine["lived_seconds"], 0)
+        machine = dict(r.OWN_CPU, asked="2026-12-30T12:00:00+00:00")
+        with redirect_stdout(StringIO()):
+            r.machine_cost(dict(release_machine=machine, machine_removed="2026-12-30T12:26:40+00:00"))
+        self.assertEqual((machine["lived_seconds"], machine["dollars_at_most"]), (1600, 0.0232))
+        machine["cpus"] = []  # An incomplete provider figure must not invalidate proved removal.
+        with redirect_stdout(StringIO()):
+            r.machine_cost(dict(release_machine=machine, machine_removed="2026-12-30T12:26:40+00:00"))
+        self.assertEqual(machine["dollars_at_most"], "not known")
+        self.shots = 0
+        record, _, _ = self.fails(no_guest=True)
+        self.assertEqual(record["release_machine"]["cpu_kind"], "not known")
+        self.assertEqual(record["release_machine"]["requested"], r.OWN_CPU)
+        self.assertEqual(record["release_machine"]["dollars_at_most"], "not known")
+
+    def test_a_shared_trial_does_not_prove_a_dedicated_machine(self):
+        """A trial reported as shared is removed before any closure, backup or login."""
+        for trial in ("wrong_size", "wrong_when_started"):
+            with self.subTest(trial=trial):
+                record, said, _ = self.fails(trial=trial)
+                self.assertIn("different Machine size", said)
+                self.assertEqual((record["site"], record["backup"], self.shots), ("before", None, 0))
+                self.assertIn("machine_removed", record["trial_machine"])
+                self.assertNotIn("creation_attempt", record)
+
+    def test_more_migrations_than_the_limit_holds_stop_the_release_while_the_site_is_open(self):
+        """619: the count, the time and the limit are said, and nothing is closed, backed up or made."""
+        with patch.object(r, "MIGRATE_SECONDS", 100):
+            record, said, _ = self.fails()
+            with self.assertRaisesRegex(SystemExit, "whole list would not fit"):
+                r.check_room({}, None)
+        self.assertRegex(said, r"Too many migrations for one release\. Migrations missing: \d{3}\. .* Limit: 100 seconds\.")
+        self.assertEqual((record["site"], record["backup"], self.shots), ("before", None, 0))
+        self.assertNotIn("machine_name", record)
+        self.assertEqual(record["migration_room"]["limit"], 100)
+        self.assertNotIn("names", record["predecessor"] if "predecessor" in record else {})
+
+    def test_a_machine_that_fly_will_not_make_or_start_or_remove_stops_the_release_while_the_site_is_open(self):
+        """637: the reason is one plain line, and nothing was closed, copied or migrated."""
+        for trial, words in (("refused", "Fly refused the Machine that this release needs (HTTP 422). The site was not closed, and nothing was changed."),
+                             ("asleep", "Fly did not start the Machine that this release needs. The site was not closed, and nothing was changed. "
+                                        "Release receiver did not start in time (last state created)."),
+                             ("stays", "The trial Machine trial-21 may still be there. The site was not closed, and nothing was changed. "
+                                       "Look at intevia-alpha-release-test at Fly. If trial-21 is listed there, remove it before any further release. (Release Machine removal unconfirmed.)")):
+            with self.subTest(trial=trial):
+                self.shots = 0
+                record, said, _ = self.fails(trial=trial)
+                self.assertIn(words, said)
+                self.assertEqual((record["site"], record["backup"], self.shots), ("before", None, 0))
+                self.assertNotIn("machine_name", record)
+                self.assertEqual("machine_removed" in record["trial_machine"], trial == "asleep")
+
+    def test_a_trial_machine_left_by_a_run_that_was_cut_off_is_removed(self):
+        """637: the cleanup step looks for the trial Machine too, and proves it gone."""
+        row = dict(id="abc", name="trial-21", state="started")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/"release.json"
+            path.write_text(json.dumps(dict(run="21", stage="test", release_app="fixture", site="before", phase="p", trial_machine=dict(
+                machine_name="trial-21", machine_id="abc"))))
+            with patch.multiple(r, ENV=dict(GITHUB_RUN_ID="21"), STAGE="test", RELEASE="fixture", RECORD=path), \
+                    patch.object(r, "machines", side_effect=[[row], [], []]), patch.object(r, "api") as api, \
+                    patch.object(r.time, "sleep"):
+                r.recover()
+            self.assertEqual([call.args[2] for call in api.call_args_list], ["DELETE"])
+            self.assertTrue(json.loads(path.read_text())["trial_machine"]["machine_removed"])
 
     def test_a_failed_migration_leaves_its_names_its_exit_and_the_databases_list(self):
         """TAR-1: direction 379. The record holds what the log, the exit code and the database each say, and where it stopped."""
