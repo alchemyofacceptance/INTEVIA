@@ -12,7 +12,7 @@
 <section class="record-section" aria-labelledby="compared"><h2 class="record-heading" id="compared">What INTEVIA compared</h2>
 <div class="card"><dl class="record-facts">{% for name, said, mark in answer.compared %}<dt>{{ name }}</dt><dd><span class="tag {{ mark }}">{{ said }}</span></dd>{% endfor %}</dl></div></section>
 <section class="record-section" aria-labelledby="not-compared"><h2 class="record-heading" id="not-compared">What this check does not cover</h2>
-<p>{% if law %}The wording of the {{ law }} was not compared: the public lists do not hold a fingerprint of it.{% else %}Only the record was compared, and not the words that it speaks of.{% endif %}</p>
+<p>{% if reasons %}This check leaves out the vote, the count of ticks, private thoughts and any later answer about looking again.{% elif law %}The wording of the {{ law }} was not compared: the public lists do not hold a fingerprint of it.{% else %}Only the record was compared, and not the words that it speaks of.{% endif %}</p>
 <p>This check was made by INTEVIA itself.</p>
 {% if lists %}{% if time_proven %}<p>Anyone can check the public lists and their time stamps without INTEVIA.</p>{% else %}<p>Anyone can read the public lists without INTEVIA.</p>
 <p>No independent service proves their time yet.</p>{% endif %}

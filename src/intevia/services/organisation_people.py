@@ -60,7 +60,7 @@ class _Places:
 
     def __call__(self, circle_id):
         if circle_id not in self.names:
-            circle = models.Circle.objects.get(pk=circle_id)
+            circle = models.Circle.objects.select_related("parent_organism").get(pk=circle_id)
             full, short = _record_names.full_name_and_short_label(owner_id=self.owner, cut=self.cut, circle=circle)
             self.names[circle_id] = (short if circle.kind == "GOVERNANCE" else full, circle.kind == "GOVERNANCE")
         return self.names[circle_id]

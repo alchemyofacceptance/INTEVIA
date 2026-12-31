@@ -1,0 +1,30 @@
+{% if work.completed %}
+<h1 class="record-heading page-title">Work you have completed</h1>
+{% include "core/components/service_list.html" with page=work.projects heading="Service Projects" empty="You have no completed or stopped Service Projects." %}
+{% include "core/components/service_list.html" with page=work.activities heading="Service activities" empty="You have completed no service activities yet." %}
+{% else %}
+<h1 class="record-heading page-title">Your service work</h1>
+<p>Your work stays here until it is complete.</p>
+{% include "core/components/service_list.html" with page=work.projects heading="Service Projects you lead" empty="You have no Service Projects to lead." %}
+{% include "core/components/service_list.html" with page=work.activities heading="Service activities you hold" empty="You hold no service activities." %}
+{% endif %}
+<section class="record-section" aria-labelledby="other-work">
+  <h2 class="record-heading" id="other-work">{% if work.completed %}Active{% else %}Completed{% endif %}</h2>
+  <ul class="circle-list">
+    <li><a href="{{ you }}?tab=service{% if not work.completed %}&amp;show=completed{% endif %}">
+      <span>
+        {% if work.completed %}
+        <strong>Your active work</strong>
+        <small>{{ work.other_projects }} Service Project{{ work.other_projects|pluralize }} and {{ work.other_activities }} activit{{ work.other_activities|pluralize:"y,ies" }}.</small>
+        {% else %}
+        <strong>Work you have completed</strong>
+        {% if work.other_projects or work.other_activities %}
+          <small>{{ work.other_activities }} activit{{ work.other_activities|pluralize:"y,ies" }} and {{ work.other_projects }} Service Project{{ work.other_projects|pluralize }}.</small>
+        {% else %}
+          <small>Nothing yet.</small>
+        {% endif %}
+        {% endif %}
+      </span><span aria-hidden="true">›</span>
+    </a></li>
+  </ul>
+</section>

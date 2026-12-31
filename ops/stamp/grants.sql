@@ -16,3 +16,5 @@ GRANT EXECUTE ON FUNCTION public.s015_anchor_map(), public.s015_0022_digest(text
     public.s015_0022_l1_preimage(regclass, jsonb), public.s015_canonical_event_record(regclass, jsonb),
     public.s015_canonical_value(regtype, jsonb), public.s015_canonical_json_string(text),
     public.s015_canonical_json_ts(timestamptz), public.s015_canonical_ts(timestamptz) TO intevia_stamp;
+-- After 0392. For an existing login run this grant alone. No access to the lines or their keys.
+GRANT EXECUTE ON FUNCTION public.cv_stamp_faults() TO intevia_stamp;

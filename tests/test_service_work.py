@@ -9,7 +9,7 @@ from django.db import IntegrityError, connections, transaction
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
-from core import models, service_projects, service_work, service_work_law, service_work_pages
+from core import home_notices, models, service_projects, service_work, service_work_law, service_work_pages
 from src.intevia.services import circle_commands, cq, cq_reads, law_acts
 from tests import test_uc2_pages as uc2
 from tests import committee_support, test_election_mandates as mandates, test_law_acts as acts
@@ -153,19 +153,29 @@ class StartWorkTests(Voted, TransactionTestCase):
         self.assertEqual(models.ServiceProject.objects.count(), 0)
 
     def test_work_given_to_a_trustee_waits_for_them_and_keeps_what_was_saved(self):
-        """Work given to somebody waits until they start it; when they put it back, another trustee takes it with what was saved."""
+        """Opening clears Home while the single activity retains its state and saved work through handover."""
         self.vote()
         project = self.begin(self.trustee, leader=self.founder)
         row = project.activities.get()
         page, client = service_work_pages.address(project, self.org), signed_in(self.founder)
         home = lambda person: signed_in(person).get(reverse("shell"))
-        self.assertContains(home(self.founder), page)
+        opening = reverse("open_given", args=[project.steps.get(kind="GIVEN").pk])
+        self.assertContains(home(self.founder), opening)
+        self.assertEqual(client.get(opening).status_code, 405)
+        self.assertRedirects(client.post(opening), page, fetch_redirect_response=False)
+        self.assertNotContains(home(self.founder), opening)
+        tab = client.get(reverse("f0-you") + "?tab=service")
+        self.assertContains(tab, "Start it, or put it back.")
+        self.assertEqual(tab.context["work"]["projects"]["total"], 0)
+        self.assertEqual(tab.context["work"]["activities"]["total"], 1)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "NOT_STARTED")
         self.assertContains(client.get(page), "You have been given this work")
         with self.assertRaises(service_projects.Refused):
             service_projects.take(row, self.chair)
         client.post(page, {"do": "begin"})
         client.post(page, {"do": "keep", "shown": client.get(page).context["shown"], "did": "Asked one carpenter."})
-        self.assertNotContains(home(self.founder), page)
+        self.assertNotContains(home(self.founder), opening)
         client.post(page, {"do": "back"})
         self.assertContains(home(self.chair), "Nobody holds this work now: Mend the footbridge")
         self.assertNotContains(home(self.trustee), "Nobody holds this work now")
@@ -175,6 +185,13 @@ class StartWorkTests(Voted, TransactionTestCase):
         project.refresh_from_db()
         self.assertEqual(project.leader, self.chair)
         self.assertEqual(list(project.steps.values_list("kind", flat=True)), ["STARTED", "GIVEN", "BEGUN", "PUT_BACK", "TAKEN"])
+        notice, = home_notices.read(self.trustee)
+        self.assertEqual(notice["url"], page)
+        service_projects.stop(project, self.chair, "Start again.")
+        self.begin(self.chair)
+        self.assertFalse(home_notices.read(self.trustee))
+        stale = reverse("open_notice", args=[notice["notice"]])
+        self.assertRedirects(signed_in(self.trustee).post(stale), reverse("shell"), fetch_redirect_response=False)
 
     def test_two_corrections(self):
         """A stale deadline edit cannot erase another person's saved instructions."""
@@ -269,6 +286,7 @@ class ProjectFromADecisionTests(Voted, TransactionTestCase):
         self.assertContains(signed_in(self.chair).get(reverse("shell")), "Choose somebody to lead it.")
         self.assertNotContains(signed_in(self.trustee).get(reverse("shell")), "Choose somebody to lead it.")
         self.assertContains(signed_in(self.chair).get(page), "Nobody leads this work now")
+        self.assertEqual([n["url"] for n in home_notices.read(self.trustee)], [page])
         signed_in(self.chair).post(act, {"do": "take"})
         project.refresh_from_db()
         self.assertEqual(project.leader, self.chair)
@@ -289,8 +307,11 @@ class ProjectFromADecisionTests(Voted, TransactionTestCase):
         self.assertNotContains(signed_in(self.founder).get(reverse("shell")), url)
         service_projects.take(row, self.founder)
         row.refresh_from_db()
-        self.assertEqual(row.answers["did"], "An earlier note.")
         self.assertNotContains(signed_in(self.chair).get(reverse("shell")), url)
+        self.assertEqual(row.answers["did"], "An earlier note.")
+        service_projects.hand(row, self.chair, self.trustee)
+        service_projects.put_back(row, self.chair)
+        self.assertEqual([n["url"] for n in home_notices.read(self.trustee)], [url])
 
     def test_the_project_is_complete_when_its_last_activity_is_and_an_added_one_opens_it(self):
         """Two activities finished by two trustees complete the project; one more opens it again."""
@@ -369,6 +390,8 @@ class LawsBehindTheWorkTests(Voted, TransactionTestCase):
         project.refresh_from_db()
         self.assertEqual(project.status, "COMPLETE")
         self.assertContains(trustee.get(page), "The reason given: We had three.")
+        self.assertEqual([n["url"] for n in home_notices.read(self.trustee)], [page])
+        self.assertFalse(home_notices.read(self.chair))
         self.assertNotContains(chair.get(home), ask)
 
     def test_a_later_check_starts_from_the_version_that_was_answered(self):
@@ -465,6 +488,10 @@ class AskedOfACircleTests(Voted, TransactionTestCase):
         self.assertNotContains(signed_in(self.founder).get(home), "Mend it")
         self.act(self.trustee, project, "ask", to=str(self.river.circle_uuid))
         self.assertEqual(service_work.on(project).asked, self.river)
+        with self.assertNumQueries(1):
+            note, = home_notices.read(self.trustee)
+        self.assertEqual(note["kind"], "no")
+        self.assertFalse(home_notices.read(self.chair))
         service_projects.hand(row, self.founder, self.trustee)
         self.assertIsNone(service_work.on(project).asked)
         self.assertContains(signed_in(self.founder).get(home), "You have been given this work: Mend it")

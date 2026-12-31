@@ -21,6 +21,7 @@ from core import board_clarity, board_meeting_pages, collective_voice_pages
 from core import education_pages as education
 from core import library_pages, reading_list_pages as reading, study_note_pages as notes
 from core import my_courses, organisation_people
+from core import home_notices, my_service
 from core import support_pages, law_flag_pages, removal_decision, privacy_office_pages, meeting_rules_pages
 from core import application_personal, voting_rules_check, voting_rules_page
 from core import application_office
@@ -39,6 +40,8 @@ from core import office_holders, chair_appointment, chair_end_vote
 from core import board_confirmation
 from core.founding import constitution_words
 from core import board_seats, circle_birth, circle_join, circle_recovery, coordinator_waiting, discussion_edit, discussion_forms, discussion_pages, discussion_picker, discussion_vote, law_pages, organisation_assistance, organisation_pages, policy_add, ui_views, views
+
+handler500 = "core.page_failure.server_error"
 
 urlpatterns = [
     path("", include("core.accounts.urls")),
@@ -91,6 +94,7 @@ urlpatterns = [
     path("intevia/<uuid:org>/board/meetings/call/", board_meeting_pages.call, name="board_meeting_call"),
     path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/cancel/", board_meeting_pages.cancel, name="board_meeting_cancel"),
     path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/", board_meeting_pages.detail, name="board_meeting"),
+    path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/business/", board_meeting_pages.agenda, name="board_meeting_agenda"),
     path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/status/", board_meeting_pages.status, name="board_meeting_status"),
     path("intevia/<uuid:org>/settings/voting/outside/", voting_rules_page.outside, name="outside_meeting"),
     path('intevia/<uuid:org>/settings/voting/by-hand/', voting_rules_page.by_hand, name='voting_rules_by_hand'),
@@ -138,6 +142,8 @@ urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/lead/', service_work_pages.lead, name='service_work_lead'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/activity/', service_work_pages.add, name='service_work_add'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/law/<int:question>/', service_work_pages.answer, name='service_work_answer'),
+    path('intevia/<uuid:org>/service/activity/new/', service_pages.new_where, {"single": True}, name='service_activity_where'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/service/activity/new/', service_pages.new_activity, name='service_activity_new'),
     path('intevia/<uuid:org>/service/new/', service_pages.new_where, name='service_new_where'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/new/', service_pages.new, name='service_new'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/add/', service_pages.add, name='service_project_add'),
@@ -212,6 +218,7 @@ urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/', discussion_pages.discussion_topic, name='discussion_topic'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/', discussion_pages.discussion_result, name='discussion_result'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/reasons/', collective_voice_pages.decision_reasons, name='decision_reasons'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/reasons/<uuid:version>/check/', record_check.voice, name='voice_record_check'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/look-again/', collective_voice_pages.decision_look_again, name='decision_look_again'),
     path('history/', ui_views.placeholder, {"section": "history"}, name='f0-history'),
     path('you/', ui_views.you, name='f0-you'),
@@ -223,6 +230,8 @@ urlpatterns = [
     path('you/courses/<uuid:taking>/<slug:action>/', my_courses.change, name='my_course_change'),
     path('removal-decision/', removal_decision.page, name='removal_decision'),
     path('you/support/', support_pages.index, name='support_requests'),
+    path('you/service/given/<slug:step>/', my_service.open_given, name='open_given'),
+    path('notices/<int:notice>/open/', home_notices.open_notice, name='open_notice'),
     path('you/support/privacy-office/', privacy_office_pages.appointment, name='privacy_office'),
     path('you/support/ask/', support_pages.ask, name='support_ask'),
     path('you/support/remove-my-data/', support_pages.removal, name='support_removal'),

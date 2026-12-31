@@ -198,7 +198,7 @@ def office_vacancy(credential, org, office, facts, board, can_start):
     return vacancy
 
 
-def _context(request, org, office):
+def _context(request, org, office, *, allow_existing=False):
     """Everything the call needs, read afresh: the office, the Board, its one rule and the planner's answer."""
     from src.intevia.services.office_record import office_record
 
@@ -217,7 +217,15 @@ def _context(request, org, office):
         raise discussion.DiscussionUnavailable()
     called, latest = election_pages.calls(credential=request.user, organism_uuid=org, code=code)
     if called:
-        raise discussion.DiscussionUnavailable()
+        if not allow_existing:
+            raise discussion.DiscussionUnavailable()
+        return {
+            "office": facts, "office_org": org, "office_uuid": office, "board_circle": circle, "library_org": org,
+            "organisation_url": reverse("organisation_home", args=(org,)),
+            "office_url": reverse("office_page", args=(org, office)),
+            "existing_url": reverse("discussion_topic", args=(org, circle, called["thread_uuid"])) + "#vote",
+            "problem": CALL_ALREADY,
+        }, None, None
     rule = rules[0]
     record = election_pages.open_vacancy(credential=request.user, organism_uuid=org, code=code)
     citation = dict(binding_uuid=rule["binding_uuid"], version_id=rule["version_id"], provision=rule["provision"],
@@ -246,6 +254,7 @@ def _context(request, org, office):
     return context, citation, category["category_uuid"]
 
 
+CALL_ALREADY = "An election for this office is already open. This press opened no other election. Copy your words below if you need them."
 CALL_FORM_IS_OLD = "This page was not up to date. No election was called. Read it again, then press."
 HELD_SINCE = ("An election for this office was held while your page was open, and it has ended. No election was called. "
               "If you press again, a new election opens.")
@@ -264,8 +273,11 @@ def call(request, org, office):
                                                 for key in ("Purpose", "Sec-Purpose"))):
         return forms.refusal(request, "preview")
     try:
-        context, citation, category = _context(request, org, office)
+        context, citation, category = _context(request, org, office, allow_existing=posting)
         circle = context["board_circle"]
+        if context.get("existing_url"):
+            context.update(title=forms._one(request.POST, "title", ""), markdown=forms._one(request.POST, "markdown", ""))
+            return render(request, "core/election_call.html", context, status=409)
         if not posting or "refused" in context:
             context["command"] = forms.issue_form(request, "election", org, circle, office=office,
                                                   confirmation={"latest": context["latest"]})
@@ -298,7 +310,11 @@ def call(request, org, office):
                                    version_uuid=topic["version"])
         except IntegrityError as error:
             cq.translate_refusal(error)
-        if not there and drawn != now:
+        if there:
+            context.update(problem=CALL_ALREADY,
+                           existing_url=reverse("discussion_topic", args=(org, circle, thread)) + "#vote")
+            return render(request, "core/election_call.html", context, status=409)
+        if drawn != now:
             # Drawn before an election that has been held since: the person is told, and presses again on a fresh form.
             context.update(problem=HELD_SINCE if "latest" in drawn else CALL_FORM_IS_OLD,
                            command=forms.issue_form(request, "election", org, circle, office=office, confirmation=now))
@@ -869,18 +885,19 @@ def _nominate(request, scope, key, election, before, opened=True):
     chosen = _chosen(request, election)
     own = chosen["person"] == election["reader"]
     done = "You are a candidate." if own else f"{chosen['name']} is nominated, and is a candidate once they accept."
+    statement = forms._one(request.POST, "statement", "").strip()
     there = next((row for row in election["rows"] if row["person"] == chosen["person"] and not row["withdrawn"]), None)
     if there:
+        if statement and statement != (there.get("statement") or "").strip():
+            raise MovedOn("This person is already on the list. Your new words were not saved. Nothing was changed.")
         # A second press, or a second trustee choosing the same person: the nomination is there. Nothing is made twice.
         if _state(there) == "accepted":
-            return done if own else f"{chosen['name']} is a candidate already."
-        return NOT_YET if own else done
+            return "You are a candidate already." if own else f"{chosen['name']} is a candidate already."
+        return NOT_YET if own else f"{chosen['name']} is nominated already. They are a candidate once they accept."
     if opened:
         _in_time(election)
     # A person's own name carries their own proposal for the office. A nomination of another carries the person
     # alone: the nominee's own acceptance makes the office's record (migration 0255).
-    statement = forms._one(request.POST, "statement", "").strip()
-
     def act(assignment=None):
         before()
         nomination = elections.nominate(**scope, request_uuid=key, person_uuid=chosen["person"], assignment_uuid=assignment,
@@ -890,7 +907,8 @@ def _nominate(request, scope, key, election, before, opened=True):
         current = election_pages.nominations(**scope)
         saved = next((row for row in current["rows"] if str(row["nomination"]) == str(nomination)), None)
         if (not saved or saved["person"] != chosen["person"] or saved["withdrawn"]
-                or (assignment and saved["assignment"] != assignment)):
+                or (assignment and saved["assignment"] != assignment)
+                or (statement and statement != (saved.get("statement") or "").strip())):
             raise MovedOn(MOVED.format(why=NOT_UP_TO_DATE))
 
     if own and election["plan"].get("type") == "OFFICE":
@@ -1057,6 +1075,7 @@ def nomination(request, org, circle, thread, action):
     if is_prefetch(request) or any("prerender" in request.headers.get(key, "").lower() for key in ("Purpose", "Sec-Purpose")):
         return forms.refusal(request, "preview")
     topic = reverse("discussion_topic", args=(org, circle, thread)) + "#vote"
+    nomination_words = ""
     try:
         token = forms._envelope(request, forms._one(request.POST, "command"),
                                 {"nominate": "nominate", "vote": "election-vote"}.get(action, "nomination"),
@@ -1067,6 +1086,8 @@ def nomination(request, org, circle, thread, action):
             raise discussion.DiscussionUnavailable()
         key = UUID(token["request"])
         scope = dict(credential=request.user, organism_uuid=org, circle_uuid=circle, thread_uuid=thread)
+        if action == "nominate":
+            nomination_words = forms._one(request.POST, "statement", "")
         try:
             # Office intake stays top level. Its business transaction includes the election act.
             done = (_nominate(request, scope, key, election, _still_open(scope, election)) if action == "nominate"
@@ -1080,6 +1101,10 @@ def nomination(request, org, circle, thread, action):
     except discussion.DiscussionRefused as refused:
         if refused.code == "DISC_UNAVAILABLE":
             return forms._unavailable(request, org, refused_submission=True)
+        if nomination_words.strip() and isinstance(refused, (cq.CQRefused, MovedOn)):
+            return render(request, "core/election_nomination_refused.html", {
+                "why": str(refused), "statement": nomination_words, "topic_url": topic,
+            }, status=409)
         messages.error(request, str(refused) if isinstance(refused, (cq.CQRefused, CannotPropose)) else forms.REASONS.get(
             refused.code, (409, NOT_RECORDED))[1])
     except Exception as error:  # The office services refuse by their own classes. Say so plainly and name none.

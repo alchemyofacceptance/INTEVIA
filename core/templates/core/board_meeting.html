@@ -12,6 +12,7 @@
 
 {% if catch_up_warning %}{% include "core/components/notice.html" with kind="warning" message=catch_up_warning only %}{% endif %}
 {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+{% if agenda_unsaved_account %}<p>Your unsaved words:</p><p>{{ agenda_unsaved_account|linebreaksbr }}</p>{% endif %}
 {% if press_message %}{% include "core/components/notice.html" with kind="success" message=press_message only %}{% endif %}
 {% if vote_sent %}{% include "core/components/notice.html" with kind="success" message="Your vote was sent." only %}{% endif %}
 {% if draft_vote %}<p>Your unsent choice: {{ draft_vote }}.</p>{% endif %}
@@ -60,36 +61,38 @@
 {% elif tab == "commitments" %}
 {% include "core/components/meeting_commitments.html" %}
 {% else %}
+{% if agenda_data.preparing %}{% include "core/components/meeting_agenda_live.html" %}{% else %}
 <section class="record-section">
-<h2 class="record-heading">On the table</h2>
-{% for motion in current_motions %}
+{% if not agenda_data or phase != "CLOSED" or current_motions %}<h2 class="record-heading">On the table</h2>{% endif %}
+{% if agenda_data %}{% include "core/components/meeting_agenda_live.html" %}{% endif %}
+{% for motion in unbound_live_motions %}
 <article class="card">
-  <h3 class="record-heading">{{ motion.title }}</h3>
-  <p>{% if motion.vote.phase == "PREPARATION" %}The Board is discussing this motion.{% elif motion.vote.phase == "CLARITY" %}Asking for clarity.{% elif motion.vote.phase == "VOTING" %}<span class="tag ok">Everybody is clear</span> Vote open{% elif motion.vote.phase == "AWAITING_CAST" %}A casting vote is awaited.{% endif %}</p>
-  {% if motion.vote.wording %}{% post_text motion.vote.wording.words motion.vote.wording.grammar %}{% else %}<p>The exact words are not available to read here.</p>{% endif %}
-  {% if motion.link %}<p class="link-row"><a href="{{ motion.link.url }}">{{ motion.link.words }}</a></p>{% endif %}
+  {% include "core/components/meeting_live_motion_words.html" with motion=motion %}
 </article>
 <section class="record-section">
 {% include "core/components/meeting_motion_vote.html" with vote=motion.vote meeting_url=meeting_url draft_vote=draft_vote draft_cast=draft_cast %}
 </section>
 {% include "core/components/meeting_vote_rules_fold.html" with vote=motion.vote only %}
-{% empty %}<p>No motion is on the table.</p>{% endfor %}
+{% empty %}{% if not agenda_data %}<p>No motion is on the table.</p>{% endif %}{% endfor %}
 </section>
 
+{% endif %}
+{% include "core/components/meeting_agenda_history.html" %}
 {% if waiting_motions or motion_preview or suggestion_start_url %}
+{% if not agenda_data.current or suggestion_start_url %}
 <section class="record-section">
-<h2 class="record-heading">Waiting for its turn</h2>
-{% if motion_preview %}
+<h2 class="record-heading">{% if agenda_data %}Suggestions{% else %}Waiting for its turn{% endif %}</h2>
+{% if motion_preview and not agenda_data.current %}
 <h3 class="record-heading">{{ motion_preview.title }}</h3>
 <article class="card">{% post_text motion_preview.words motion_preview.grammar %}</article>
 <p>Take these exact words to this meeting.</p>
 <form method="post" action="{{ meeting_url }}" class="card field-stack">
   {% csrf_token %}<input type="hidden" name="action" value="take_motion">
   <input type="hidden" name="shown" value="{{ motion_preview.token }}">
-  <div class="button-row">{% include "core/components/button.html" with type="submit" label="Take to this meeting" only %}</div>
+  <div class="button-row">{% if agenda_data %}{% include "core/components/button.html" with type="submit" label="Take this Suggestion to the vote" only %}{% else %}{% include "core/components/button.html" with type="submit" label="Take to this meeting" only %}{% endif %}</div>
 </form>
 <p class="link-row"><a href="{{ business_url }}">Back to the meeting</a></p>
-{% elif waiting_motions %}
+{% elif waiting_motions and not agenda_data.current %}
 {% if current_motions %}<p>Read these Suggestions while the current motion is being dealt with.</p>{% endif %}
 <ul class="circle-list card">
 {% for suggestion in waiting_motions %}
@@ -100,11 +103,12 @@
 {% if suggestion_start_url %}<p class="link-row"><a href="{{ suggestion_start_url }}">Add a Suggestion</a></p>{% endif %}
 </section>
 {% endif %}
+{% endif %}
 
-{% if settled_motions %}
+{% if decided_motions %}
 <section class="record-section">
 <h2 class="record-heading">Decided at this meeting</h2>
-{% for motion in settled_motions %}
+{% for motion in decided_motions %}
 <details class="card">
   <summary><strong>{{ motion.title }}</strong> —
   {% if motion.vote.result %}{{ motion.vote.result.label }} {{ motion.vote.result.votes_for }} For · {{ motion.vote.result.against }} Against{% if motion.vote.result.abstention %} · {{ motion.vote.result.abstained }} Abstain{% endif %}.
@@ -117,6 +121,17 @@
   {% if motion.vote.result.url %}<p class="link-row"><a href="{{ motion.vote.result.url }}">Read the full result</a></p>{% endif %}
   {% if motion.link %}<p class="link-row"><a href="{{ motion.link.url }}">{{ motion.link.words }}</a></p>{% endif %}
   </section>
+</details>
+{% endfor %}
+</section>
+{% endif %}
+{% if withdrawn_motions %}
+<section class="record-section">
+<h2 class="record-heading">Withdrawn motions</h2>
+{% for motion in withdrawn_motions %}
+<details class="card">
+  <summary><strong>{{ motion.title }}</strong> — Withdrawn{% if motion.phase_at %} · {% include "core/components/office_time.html" with stamp=motion.phase_at only %}{% endif %}</summary>
+  {% if motion.link %}<p class="link-row"><a href="{{ motion.link.url }}">{{ motion.link.words }}</a></p>{% endif %}
 </details>
 {% endfor %}
 </section>

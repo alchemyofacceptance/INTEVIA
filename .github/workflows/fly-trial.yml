@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: "Rehearse interrupts TEST only (choose code and no). Promotion changes PRODUCTION."
+        description: "Optional rehearsal interrupts TEST only (choose code and no). Promotion changes PRODUCTION and needs the successful test push, not a rehearsal."
         type: choice
         required: true
         default: choose
@@ -221,7 +221,7 @@ jobs:
           WITHDRAWAL: ${{ steps.withdrawal.outcome }}
         run: python3 -I ops/fly/release.py warning-summary
 
-  # The jobs API exposes the name. No log download, signed record or production setting.
+  # The code digest labels the optional manual rehearsal result; promotion does not read this job.
   warning-result:
     needs: rehearse
     if: success() && needs.rehearse.result == 'success'

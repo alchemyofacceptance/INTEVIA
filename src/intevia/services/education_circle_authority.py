@@ -63,6 +63,15 @@ def people(alias, lo, circle, at, actor=None):
         return row[0] if row else None
 
 
+def own_circle_ids(alias, lo, circle_ids, at, actor):
+    with connections[alias].cursor() as cur:
+        cur.execute(f"""WITH places AS ({LIVE_PLACES})
+            SELECT DISTINCT circle_id FROM places WHERE circle_id=ANY(%(circles)s)
+              AND identity_id=%(person)s""",
+                    dict(lo=lo.organism_id, at=at, known=at, circles=list(circle_ids), person=actor.pk))
+        return {row[0] for row in cur.fetchall()}
+
+
 def coordinated(alias, circle, at):
     """Whether this Circle counts as having a Coordinator, which its work on Courses needs. For any Circle: somebody
     is seated as its Coordinator. For a Board with nobody seated: somebody may act for it, its Chair or a stand-in

@@ -10,7 +10,6 @@ core/removal.py and core/removal_press.py.{% endcomment %}
 <p class="meta"><span class="tag {{ tag }}">{{ state_name }}</span> · {% include "core/components/support_number.html" with number=number only %}</p>
 {% if late %}{% include "core/components/notice.html" with kind="warning" message=late only %}{% endif %}
 {% if notice %}{% include "core/components/notice.html" with kind="success" message=notice only %}{% endif %}
-{% if record_unsent %}{% include "core/components/notice.html" with kind="warning" lines=record_unsent only %}{% endif %}
 {% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
 <section class="office-path record-section" aria-labelledby="removal-path">
   <h2 class="record-heading" id="removal-path">The path here</h2>
@@ -19,10 +18,8 @@ core/removal.py and core/removal_press.py.{% endcomment %}
 {% if record_line %}<section class="record-section" id="record">
   <h2 class="record-heading">The record of this removal</h2>
   <p>This line is the exact record of what was removed. It holds nobody's name, address or words.</p>
-  <p>If a backup is ever used, a builder needs it to remove this person's data again.</p>
-  <p>INTEVIA tries once to email it to the Privacy Coordinator.</p>
-  <p>If the email "A removal was carried out: {{ number }}" came, keep it.</p>
-  <p>If it did not come, copy the line and keep it outside INTEVIA.</p>
+  <p>If INTEVIA is restored from a backup, this line is needed to remove this person's data again.</p>
+  <p>Copy this line and keep it outside INTEVIA.</p>
   <div class="address-copy"><p class="address-copy-text">{{ record_line }}</p>
     <button type="button" class="address-copy-button" aria-label="Copy this line" title="Copy this line" hidden><span class="address-copy-plain">{% include "core/components/icon.html" with name="copy" only %}</span><span class="address-copy-done">{% include "core/components/icon.html" with name="copied" only %}</span></button>
     <span class="address-copy-said" role="status" aria-live="polite" aria-atomic="true"></span></div>

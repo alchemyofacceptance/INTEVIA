@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from django.db import connections, transaction
 from django.test import TransactionTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core import board_confirmation, board_seats, models
@@ -67,16 +68,66 @@ class AVoteFillsTheSeatItWasAskedAboutTests(TransactionTestCase):
         self.assertIn(TAKEN, board_seats.outcome(clerk.org, thread))
         result = carried_by(clerk, thread, [*clerk.trustees, before, between])
         said = ["The vote carried.", TAKEN, "The Board can be asked again from the Board's page."]
-        self.assertEqual(board_seats.outcome(clerk.org, thread)[1:], said)
+        self.assertEqual(board_seats.outcome(clerk.org, thread)[1:], [
+            *said[:2], "The Board can be asked again once a seat is free."])
+        topic = reverse("discussion_topic", args=[clerk.org, clerk.board.circle_uuid, thread])
+        self.assertContains(signed_in(clerk.trustees[0]).get(topic), "The Board can be asked again once a seat is free.")
         page = reverse("discussion_result", args=[clerk.org, clerk.board.circle_uuid, thread, result["post_uuid"]])
         self.assertIn(TAKEN, text(signed_in(clerk.trustees[0]).get(page)))
         board_seats.give_notice(between.credential, clerk.lo, board_seats._board(clerk.lo), place(clerk, between))
         self.assertNotIn(place(clerk, between), [holder for _, holder in board_seats._board(clerk.lo)["held"]])
         self.assertEqual(board_seats.outcome(clerk.org, thread)[1:], said)
-        self.assertNotIn(str(result["post_uuid"]), clerk.client.get(clerk.page).content.decode())
+        self.assertNotIn(f'name="decision" value="{result["post_uuid"]}"', clerk.client.get(clerk.page).content.decode())
         self.assertIn(TAKEN, text(self.make(clerk, chosen, decision=result["post_uuid"])))
         self.assertFalse(models.BoardSeatOffer.objects.filter(membership_id=chosen).exists())
         self.assertTrue(ask(clerk, "fill", chosen, no_term=True))
+
+    def test_overtaken_seat_vote_offers_no_service_work(self):
+        """D630: A carried seat vote offers work while usable but not after its vacancy is lost."""
+        from core import service_work
+
+        clerk = opened(seated=4)
+        chosen = newcomer(clerk)
+        thread = ask(clerk, "fill", chosen, no_term=True)
+        result = carried_by(clerk, thread, clerk.trustees)["post_uuid"]
+        page = reverse("discussion_result", args=[clerk.org, clerk.board.circle_uuid, thread, result])
+        trustee = clerk.trustees[0]
+        client = signed_in(trustee)
+        self.assertContains(client.get(page), "Start the work")
+        self.seated(clerk, law.add_member(clerk.lo))
+        self.assertContains(client.get(page), TAKEN)
+        self.assertNotContains(client.get(page), "Start the work")
+        self.assertFalse(service_work.may_begin(clerk.board, thread, result, trustee))
+        start = reverse("service_work_start", args=[clerk.org, clerk.board.circle_uuid, thread, result])
+        self.assertEqual(client.get(start).status_code, 404)
+        self.assertFalse(models.ServiceWork.objects.filter(result_uuid=result).exists())
+
+    def test_board_query_count_with_three_and_thirty_overtaken_votes(self):
+        """D630: The Coordinator's Board page uses the same query count at three and thirty overtaken decisions."""
+        clerk = opened(seated=4)
+        results = []
+        for number in range(1, 31):
+            chosen = newcomer(clerk)
+            thread = ask(clerk, "fill", chosen, no_term=True)
+            between = law.add_member(clerk.lo)
+            self.seated(clerk, between)
+            result = carried_by(clerk, thread, [*clerk.trustees, between])["post_uuid"]
+            results.append(str(result))
+            board_seats.give_notice(between.credential, clerk.lo, board_seats._board(clerk.lo), place(clerk, between))
+            if number in (3, 30):
+                self.assertEqual(clerk.client.get(clerk.page).status_code, 200)
+                with CaptureQueriesContext(connections["default"]) as queries:
+                    response = clerk.client.get(clerk.page)
+                self.assertEqual(response.status_code, 200)
+                listed = response.context["board_seats"]["overtaken_votes"]
+                self.assertEqual(len(listed), number)
+                self.assertTrue(all(row["why"] == TAKEN for row in listed))
+                for key in results:
+                    self.assertContains(response, key)
+                if number == 3:
+                    small = len(queries)
+                else:
+                    self.assertEqual(small, len(queries))
 
     def test_the_database_refuses_a_question_about_a_seat_that_is_taken(self):
         """Finding 65. A draft for a seat that somebody has sat in since. The same words for the seat that is still free are accepted."""

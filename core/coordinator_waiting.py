@@ -12,7 +12,7 @@ from uuid import UUID
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import connection, transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -35,29 +35,58 @@ TOLD_FOR = timedelta(days=14)
 
 
 def _coordinators(circle, at):
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT DISTINCT person FROM public.circle_holders(%s,%s,%s)", [circle, at, at])
-        return {person for person, in cursor.fetchall()}
+    return _coordinators_many([circle], at)[circle]
+
+
+def _coordinators_many(circles, at):
+    holders = {circle: set() for circle in circles}
+    if holders:
+        with connection.cursor() as cursor:
+            cursor.execute("""SELECT DISTINCT selected.circle_id, h.person
+                FROM unnest(%s::bigint[]) AS selected(circle_id)
+                CROSS JOIN LATERAL public.circle_holders(selected.circle_id,%s,%s) h""", [list(holders), at, at])
+            for circle, person in cursor.fetchall():
+                holders[circle].add(person)
+    return holders
 
 
 def _held(kind, subjects, holders):
-    # A claim counts only while the person who made it is still a Coordinator of the Circle.
+    return _held_for(kind, [(subjects, holders)])
+
+
+def _held_for(kind, batches):
+    # A claim counts only while its holder is still a Coordinator of that subject's Circle.
+    conditions = Q()
+    for subjects, holders in batches:
+        if subjects and holders:
+            conditions |= Q(subject__in=subjects, holder__in=holders)
+    if not conditions:
+        return {}
     return {row.subject: row for row in models.CoordinatorClaim.objects.select_related("holder").filter(
-        kind=kind, subject__in=subjects, released_at__isnull=True, holder__in=holders)}
+        conditions, kind=kind, released_at__isnull=True)}
+
+
+def _claimable(person, holders):
+    return person in holders and len(holders) >= 2
+
+
+def _claim_flags(row, person):
+    mine = row is not None and row.holder_id == person
+    return mine, row is not None and not mine
 
 
 def claims(kind, subjects, *, person, org, circle, circle_uuid, at):
     # For each subject, what its card says about a claim, or None where the Circle has one Coordinator.
     holders = _coordinators(circle, at)
-    if person not in holders or len(holders) < 2:
+    if not _claimable(person, holders):
         return dict.fromkeys(subjects)
     held, shown = _held(kind, subjects, holders), {}
     for subject in subjects:
         row = held.get(subject)
-        mine = row is not None and row.holder_id == person
+        mine, other = _claim_flags(row, person)
         words = "" if row is None else "Claimed by you" if mine else f"Claimed by {_name(row.holder)}"
         action = ("claim", "Claim") if row is None else ("give-back", "Give back") if mine else (None, None)
-        shown[subject] = {"words": words, "mine": mine, "other": row is not None and not mine, "action": action[0],
+        shown[subject] = {"words": words, "mine": mine, "other": other, "action": action[0],
                           "label": action[1], "kind": kind, "subject": subject,
                           "url": reverse("waiting_claim", args=[org, circle_uuid])}
     return shown
@@ -71,17 +100,28 @@ def _name(identity):
 
 
 def _releases(owner, circle):
-    # The newest release of each Course this Circle owns now, where somebody's offer to teach is open.
+    return _releases_for(owner, [circle])[circle]
+
+
+def _open_interests(owner):
+    return models.CourseTeachingInterest.objects.filter(
+        closed_at__isnull=True, release__placement__introduced_in__curriculum__organisation=owner)
+
+
+def _releases_for(owner, circles):
+    # The newest release of each Course with an open offer, and the Circle that owns it now.
+    found = {circle: [] for circle in circles}
     newer = models.CourseRelease.objects.filter(placement=OuterRef("placement"), number__gt=OuterRef("number"))
     rows = models.CourseRelease.objects.filter(
         placement__introduced_in__curriculum__organisation=owner,
-        pk__in=models.CourseTeachingInterest.objects.filter(closed_at__isnull=True).values("release"),
+        pk__in=_open_interests(owner).values("release"),
     ).filter(~Exists(newer)).select_related(
         "definition", "placement__course", "placement__introduced_in__curriculum").order_by("pk")
     for row in rows:
         current = head(row.placement.introduced_in.curriculum)
-        if current and current.owner_id == circle:
-            yield row
+        if current and current.owner_id in found:
+            found[current.owner_id].append(row)
+    return found
 
 
 def _teaching_url(org, circle_uuid, release):
@@ -98,19 +138,19 @@ def _offers(user, person, org, circle_uuid, release):
                                        release=release.reference)
 
 
-def _answerable(user, person, owner, org, circle, circle_uuid):
+def _answerable(user, person, owner, org, circle, circle_uuid, releases=None):
     # Each release with the offers that this Coordinator can answer now. A release whose offers have ended, because the
     # Circle's permission to deliver Courses is another one now, asks nobody anything and hides nothing (direction 269).
-    for release in _releases(owner, circle):
+    for release in _releases(owner, circle) if releases is None else releases:
         try:
             yield release, _offers(user, person, org, circle_uuid, release)
         except CourseRefused:
             continue
 
 
-def _teaching(user, person, owner, org, circle, circle_uuid):
+def _teaching(user, person, owner, org, circle, circle_uuid, releases=None):
     offers = []
-    for release, waits in _answerable(user, person, owner, org, circle, circle_uuid):
+    for release, waits in _answerable(user, person, owner, org, circle, circle_uuid, releases):
         page = _teaching_url(org, circle_uuid, release)
         dated = dict(models.CourseTeachingInterest.objects.filter(release=release).values_list("pk", "offered_at"))
         offers += [(offer.reference, dated[offer.reference], f"{offer.name or 'Member'} · {release.definition.course_name}",
@@ -119,43 +159,81 @@ def _teaching(user, person, owner, org, circle, circle_uuid):
 
 
 @transaction.atomic
-def _circle_work(user, org, circle, circle_uuid):
+def _circle_work(user, org, circles):
     person, owner, at, state = navigation._admitted_scope(user, org)
-    if state != "ACTIVE" or person.pk not in _coordinators(circle, at):
-        return [], [], False
-    organisation = navigation._organisation_name(org, owner, at)["full_name"]
-    name = _record_names.full_name_and_short_label(
-        owner_id=owner, cut=at, circle=models.Circle.objects.get(pk=circle))[0]
-    where, joins, offers, failed = f"{organisation} · {name}", [], [], False
-    scope = circle_applications._scope(person, owner, at, circle_uuid)
-    if scope and scope.office and scope.active:
-        rows = circle_applications._records(scope, at)["waiting"]
-        page = reverse("circle_page", args=[org, circle_uuid]) + "#join-requests"
-        joins = [(row["request_uuid"], row["recorded_at"], row["name"], "Asked", page) for row in rows]
+    if state != "ACTIVE":
+        return {}
+    # Select only possible work before the costly office/scope checks. These are candidate reads, not authority.
+    join_candidates = circle_applications._possibly_waiting([circle for circle, _ in circles], at)
+    # Locate possible work before checking offices. A release is only a
+    # candidate here. The answering reader checks its current authority below.
+    releases = {}
+    offer_check_failed = False
     try:
-        # Offers are read apart, so that a fault in them never hides a request to join (direction 269).
         with transaction.atomic():
-            offers = _teaching(user, person, owner, org, circle, circle_uuid)
+            if _open_interests(owner).exists():
+                releases = _releases_for(owner, [circle for circle, _ in circles])
     except Exception as exc:
+        if len(circles) > 1:
+            raise
         log.error("Home could not read the offers to teach in a Circle. %s", type(exc).__name__)
-        failed = True
-    listed = []
+        offer_check_failed = True
+    holders = _coordinators_many([circle for circle, _ in circles
+                                  if circle in join_candidates or releases.get(circle) or offer_check_failed], at)
+    circles = {circle: uuid for circle, uuid in circles if person.pk in holders.get(circle, ())}
+    if not circles:
+        return {}
+    organisation = navigation._organisation_name(org, owner, at)["full_name"]
+    rows = list(models.Circle.objects.filter(pk__in=circles, parent_organism_id=owner))
+    if len(rows) != len(circles):
+        raise ValueError("The selected Circles changed.")
+    labels = _record_names.circle_labels(owner_id=owner, cut=at, circles=rows)
+    scopes = circle_applications._scopes(person, owner, at,
+                                         [uuid for circle, uuid in circles.items() if circle in join_candidates],
+                                         holders=holders)
+    records = circle_applications._coordinator_records(
+        [scope for scope in scopes.values() if scope.active and scope.office], at)
+    joins, offers = {}, {}
+    for circle, circle_uuid in circles.items():
+        page = reverse("circle_page", args=[org, circle_uuid]) + "#join-requests"
+        joins[circle] = [(row["request_uuid"], row["recorded_at"], row["name"], "Asked", page)
+                         for row in records.get(circle, ([], []))[0]]
+    # Offers are read apart, so a fault in them never hides requests to join. On a bulk fault Home retries
+    # each Circle by itself, preserving the old per-Circle isolation.
+    failed = set(circles) if offer_check_failed else set()
+    for circle, circle_uuid in circles.items():
+        offers[circle] = []
+        if releases.get(circle):
+            try:
+                with transaction.atomic():
+                    offers[circle] = _teaching(user, person, owner, org, circle, circle_uuid, releases[circle])
+            except Exception as exc:
+                log.error("Home could not read the offers to teach in a Circle. %s", type(exc).__name__)
+                failed.add(circle)
+    listed = {circle: [] for circle in circles}
     for kind, found in ((JOIN, joins), (TEACH, offers)):
-        held = claims(kind, [row[0] for row in found], person=person.pk, org=org, circle=circle,
-                      circle_uuid=circle_uuid, at=at)
-        # What somebody else has claimed is not waiting for you.
-        listed.append([{"title": title, "organisation": where, "url": url, "at": since,
-                        "waiting": f"{word} {application_actions.stamp(since)}" + (
-                            " · Claimed by you" if (held[key] or {}).get("mine") else "")}
-                       for key, since, title, word, url in found if not (held[key] or {}).get("other")])
-    return *listed, failed
+        held = _held_for(kind, [([row[0] for row in items], holders[circle]) for circle, items in found.items()
+                                 if _claimable(person.pk, holders[circle])])
+        for circle, items in found.items():
+            cards = []
+            for key, since, title, word, url in items:
+                row = held.get(key) if _claimable(person.pk, holders[circle]) else None
+                if row is not None and row.holder_id not in holders[circle]:
+                    row = None
+                mine, other = _claim_flags(row, person.pk)
+                if not other:
+                    cards.append({"title": title, "organisation": f"{organisation} · {labels[circle][0]}",
+                                  "url": url, "at": since, "waiting": f"{word} {application_actions.stamp(since)}" + (
+                                      " · Claimed by you" if mine else "")})
+            listed[circle].append(cards)
+    return {circle: (*items, circle in failed) for circle, items in listed.items()}
 
 
 def home_work(request):
     # Home's groups for a Circle Coordinator, oldest first in each, and whether something could not be read.
     #
-    # The recorded offices only choose which Circles to read. Each Circle is then read afresh under its own admission,
-    # and its rows are what the page that answers them would show this person now.
+    # The recorded offices only choose which Circles to read. One admission and post-lock cut per organisation,
+    # with the same effective Circle office and application/offer readers as the answering pages.
     person = getattr(request, "intevia_identity", None)
     if not getattr(person, "pk", None):
         return [], False
@@ -170,15 +248,28 @@ def home_work(request):
     except Exception as exc:
         log.error("Home could not find this person's Circles. %s", type(exc).__name__)
         return [], True
+    by_org, looked = {}, {}
     for org, circle, circle_uuid in circles:
+        by_org.setdefault(org, []).append((circle, circle_uuid))
+    for org, selected in by_org.items():
         try:
-            asked, offered, missed = _circle_work(request.user, org, circle, circle_uuid)
-        except navigation.NavigationUnavailable:
-            continue
+            looked.update(_circle_work(request.user, org, selected))
         except Exception as exc:
-            log.error("Home could not read what waits in a Circle. %s", type(exc).__name__)
-            failed = True
-            continue
+            # A group read has rolled back. A problem in one Circle must not take the others away.
+            for one in selected if len(selected) > 1 else ():
+                try:
+                    looked.update(_circle_work(request.user, org, [one]))
+                except navigation.NavigationUnavailable:
+                    continue
+                except Exception as item_error:
+                    log.error("Home could not read what waits in a Circle. %s", type(item_error).__name__)
+                    failed = True
+            if len(selected) == 1 and not isinstance(exc, navigation.NavigationUnavailable):
+                log.error("Home could not read what waits in a Circle. %s", type(exc).__name__)
+                failed = True
+    # Retain the original Circle order even when organisations are interleaved.
+    for _, circle, _ in circles:
+        asked, offered, missed = looked.get(circle, ([], [], False))
         joins += asked
         offers += offered
         failed = failed or missed

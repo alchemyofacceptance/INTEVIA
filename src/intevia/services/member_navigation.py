@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from django.db import DatabaseError, InterfaceError, transaction
+from django.db.models import F
 
 from core.models import CircleBirthDescription, CircleStateEvent, OrganismMembership, OrganismRoleDefinition
 from src.intevia.services import _circle_activity, _record_names, discussion, discussion_posts
@@ -212,7 +213,7 @@ def _visible_births(owner_id, reader_id, cut, state):
     births = CircleStateEvent.objects.filter(
         circle__parent_organism_id=owner_id, sequence=1, received_at__lte=cut,
         effective_at__lte=cut, recorded_at__lte=cut,
-    ).select_related("circle").only(
+    ).annotate(platform_root=F("circle__parent_organism__platform_root")).select_related("circle").only(
         "action", "evidence_reference", "circle", "circle__circle_uuid", "circle__kind", "circle__parent_organism_id",
     ).order_by("circle__circle_uuid")
     if state != "PROBATIONARY":
@@ -242,22 +243,20 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
         if circle_uuid is not None and not any(b.circle.circle_uuid == circle_uuid for b in births):
             raise NavigationUnavailable()
 
+        labels = _record_names.circle_labels(owner_id=owner_id, cut=cut, circles=(birth.circle for birth in births),
+                                             platform_root=any(birth.platform_root for birth in births))
         circles = []
         selected = None
         selected_id = None
         for birth in births:
             circle = birth.circle
-            full, short = _record_names.full_name_and_short_label(owner_id=owner_id, cut=cut, circle=circle)
+            full, short = labels[circle.pk]
             destination = {"circle_uuid": circle.circle_uuid, "kind": circle.kind,
                            "full_name": full, "short_label": short}
             circles.append(destination)
             if circle.circle_uuid == circle_uuid:
                 selected_id = birth.circle_id
                 selected = {**destination, "description": _circle_description(birth, full, cut)}
-                if circle.kind in ("FINANCE", "OPERATIONS"):
-                    selected["page_heading"] = _record_names.circle_heading(
-                        owner_id=owner_id, cut=cut, circle=circle, full_name=full,
-                    )
 
         if not include_offices and office_pin is None:
             offices = []

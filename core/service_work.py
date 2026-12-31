@@ -31,9 +31,43 @@ def on(project):
     return models.ServiceWork.objects.select_related("board__parent_organism", "asked", "given_by").filter(project=project).first()
 
 
+def visible_many(projects, identity, places):
+    if not projects:
+        return set()
+    work = {row.project_id: row for row in models.ServiceWork.objects.filter(
+        project_id__in=[p.pk for p in projects]).select_related("board__parent_organism", "asked")}
+    allowed = set()
+    pending = []
+    # Keep the result's precise admission query, without returning its words.
+    for project in projects:
+        row = work[project.pk]
+        if (project.circle_id, identity.pk) in places:
+            allowed.add(project.pk)
+        else:
+            pending.append((project, row))
+    if pending:
+        queries, args = [], []
+        for project, row in pending:
+            query, params = cq_reads.result_scope_query(
+                identity, row.board.parent_organism.organism_id, row.board.circle_uuid, row.thread_uuid)
+            queries.append(f"SELECT %s::bigint AS project_id WHERE EXISTS ({query})")
+            args.extend([project.pk, *params])
+        allowed.update(row["project_id"] for row in discussion._rows(" UNION ALL ".join(queries), args))
+    remaining = [(p, row.asked) for p, row in pending if p.pk not in allowed and row.asked_id]
+    circles = {c.pk: c for _, c in remaining}
+    generic = service_projects._generic_starters([c for c in circles.values() if c.kind == "GENERIC"], identity)
+    starts = {c.pk for c in circles.values() if
+              (bool(generic.get(c.pk)) if c.kind == "GENERIC" else service_projects.may_start(c, identity))}
+    allowed.update(p.pk for p, c in remaining if c.pk in starts)
+    return allowed
+
+
 def step(project, kind, by, *, row=None, to=None, circle=None):
-    models.ServiceWorkStep.objects.create(project=project, activity=row, kind=kind, by=by, to=to, circle=circle,
-                                          at=service_projects._now())
+    event = models.ServiceWorkStep.objects.create(
+        project=project, activity=row, kind=kind, by=by, to=to, circle=circle, at=service_projects._now())
+    if kind in (Step.NO, Step.PUT_BACK):
+        from core.home_notices import tell
+        tell("no" if kind == Step.NO else "back", event.pk)
 
 
 def leaderless(project):
@@ -63,7 +97,7 @@ def chooses(project, identity):
     return service_projects.may_start(project.circle, identity)
 
 
-class FromDecision(service_projects.Template):
+class FromDecision(service_projects.WrittenActivity):
     key = DECISION
     label = "Work from a decision"
     by_hand = kept = asks_first = lapses = True
@@ -112,20 +146,6 @@ class FromDecision(service_projects.Template):
     def completed(self, project):
         close(project)
 
-    def form(self, activity, data=None):
-        from core.service_work_pages import Done
-        return Done(data, initial={"did": (activity.answers or {}).get("did", "")})
-
-    form_template = "core/components/work_done.html"
-
-    def answers(self, activity, form):
-        from core.text_editor_field import UnusableEditorText
-        typed = form["did"].data
-        if isinstance(typed, UnusableEditorText):
-            raise Refused(typed.message)
-        return {"did": typed or ""}
-
-
 service_projects.register(FromDecision())
 
 
@@ -161,8 +181,14 @@ def trustee_now(board, identity):
 
 def may_begin(board, thread, result, identity):
     """The one road that any trustee has: from a carried vote of their own Board, and from nothing else."""
-    return (board.kind == "GOVERNANCE" and trustee_now(board, identity)
-            and carried(board, thread, result) and may_open(identity, board, thread))
+    if not (board.kind == "GOVERNANCE" and trustee_now(board, identity)
+            and carried(board, thread, result) and may_open(identity, board, thread)):
+        return False
+    from core import board_seats
+    from uuid import UUID
+    key = UUID(str(result))
+    return not board_seats._seat_vote_states(
+        board.parent_organism, [{"result": key}]).get(key, (False, None))[1]
 
 
 def current(result):
@@ -401,7 +427,7 @@ def start(board, thread, result, identity, *, name, about, leader, due_at, activ
 
 
 def _rows_waiting(person):
-    """Open work that could wait for this person: given to them, led by nobody in a body where they have a place, or
+    """Open work that could wait for this person: led by nobody in a body where they have a place, or
     with a question about a law while they sit on the Board that decided."""
     return [row["id"] for row in discussion._rows("""
         SELECT p.id FROM public.core_serviceproject p
@@ -415,10 +441,7 @@ def _rows_waiting(person):
              OR (w.asked_id IS NOT NULL
                  AND public.circle_place_at(w.asked_id,m.id,public.intevia_clock_statement(),public.intevia_clock_statement()))
              OR public.circle_place_at(p.circle_id,m.id,public.intevia_clock_statement(),public.intevia_clock_statement())
-           AND (EXISTS(SELECT FROM public.core_serviceprojectactivity a WHERE a.project_id=p.id AND a.holder_id=%s
-                       AND a.status='NOT_STARTED')
-                OR (p.leader_id=%s AND w.answered_at IS NULL)
-                OR (NOT w.alone AND EXISTS(SELECT FROM public.core_serviceprojectactivity a
+           AND ((NOT w.alone AND EXISTS(SELECT FROM public.core_serviceprojectactivity a
                        LEFT JOIN public.core_organismmembership h ON h.living_organism_id=p.living_organism_id AND h.identity_id=a.holder_id
                        WHERE a.project_id=p.id AND a.status<>'COMPLETE'
                          AND ((a.holder_id IS NOT NULL AND NOT coalesce(public.circle_place_at(p.circle_id,h.id,
@@ -427,7 +450,7 @@ def _rows_waiting(person):
                                WHERE t.activity_id=a.id ORDER BY t.id DESC LIMIT 1)='PUT_BACK'))))
                 OR ((p.leader_id IS NULL OR NOT coalesce(public.circle_place_at(p.circle_id,l.id,
                     public.intevia_clock_statement(),public.intevia_clock_statement()),false)))))
-         ORDER BY p.id""", [person.pk, person.pk, person.pk])]
+         ORDER BY p.id""", [person.pk])]
 
 
 def waiting(person, at):
@@ -442,14 +465,6 @@ def waiting(person, at):
     found = []
     for project in projects:
         work, asked = project.work, []
-        given = [row for row in project.activities.filter(holder=person, status=ActivityStatus.NOT_STARTED)
-                 .select_related("given_by")]
-        for row in given:
-            asked.append((row.given_by, row.given_at, "You have been given this work: " + (project.name if work.alone else row.title),
-                          "Start it, or put it back.", None if work.alone else row))
-        if not work.alone and project.leader_id == person.pk and work.answered_at is None:
-            asked.append((work.given_by, work.given_at, "You have been given this work to lead: " + project.name,
-                          "Start it, or put it back.", None))
         if work.asked is not None and service_projects.may_start(work.asked, person):
             asked.append((work.given_by, work.given_at, "Work that your Circle is asked to do: " + project.name, "Say yes or no.", None))
         if chooses(project, person):

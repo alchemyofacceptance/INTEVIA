@@ -1,5 +1,6 @@
 """The Board's authority to decide in Discussion, independent of the numerical rules."""
 from hashlib import sha256
+from uuid import UUID
 
 from django.urls import reverse
 
@@ -35,6 +36,24 @@ def question_notice(thread):
         if row["blocked"]:
             return MEETING_ONLY
     return ""
+
+
+def question_notices(threads):
+    if not threads:
+        return {}
+    rows = discussion._rows("""
+        SELECT h.thread_uuid, a.operation, a.facts#>>'{count,kind}' AS kind,
+               CASE WHEN h.phase IN ('PREPARATION','CLARITY')
+                    THEN public.cq_meeting_only(h.organism_id,h.board_uuid,h.thread_uuid) END AS blocked
+          FROM public.cq_phases h JOIN public.core_cqact a ON a.act_uuid=h.act_uuid
+         WHERE h.thread_uuid=ANY(%s)""", [[UUID(str(thread)) for thread in threads]])
+    notices = {}
+    for row in rows:
+        if row["operation"] == "NO_BALLOT" and row["kind"] == "NO_DECISION_MEETING_ONLY":
+            notices[str(row["thread_uuid"])] = NO_BALLOT
+        elif row["blocked"]:
+            notices[str(row["thread_uuid"])] = MEETING_ONLY
+    return notices
 
 
 def records(org):

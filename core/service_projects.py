@@ -15,27 +15,30 @@ recorded where decisions are: in a vote, or in main's governed records.
 """
 import hashlib
 import json
+from collections import defaultdict
 from dataclasses import dataclass
 from importlib import import_module
 from uuid import uuid4, uuid5
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 
-from core import models
+from core import home_notices, models
 
 Status = models.ServiceProject.Status
 ActivityStatus = models.ServiceProjectActivity.Status
 
 # One sentence a paragraph (practice item 366).
-WHAT_IT_IS = ("A Service Project is a piece of work a Circle shares out.",
+WHAT_IT_IS = ("A Service Activity is one task for one person.",
+              "A Service Project is a piece of work a Circle shares out.",
               "It has a leader, a list of activities, and a count of how many are complete.")
-NONE_YET = "No Service Project has started here yet."
+NONE_YET = "No activity or project has started here yet."
 
 #: The modules that hold templates, each loaded once before the first look. A new template adds its module here.
 TEMPLATE_MODULES = ("core.service_project_review", "core.service_work")
-#: The key of a project a person starts by hand (direction 142). INTEVIA starts every other kind itself.
+#: Templates started by hand without a decision.
 PLAIN = "plain"
+SINGLE = "single-activity"
 
 
 @dataclass(frozen=True)
@@ -242,9 +245,8 @@ def _start(circle, template, start):
         return models.ServiceProject.objects.get(**named)
 
 
-def _look(circle, start):
+def _look_waiting(circle, start, started):
     waiting = []
-    started = set(models.ServiceProject.objects.filter(circle=circle).values_list("template_key", "subject"))
     for template in templates():
         due = template.due(circle)
         if due is None:
@@ -254,7 +256,50 @@ def _look(circle, start):
                 waiting.append((template, words))
         elif start and (template.key, due.subject) not in started:
             _start(circle, template, due)
+    return waiting
+
+
+def _look(circle, start):
+    started = set(models.ServiceProject.objects.filter(circle=circle).values_list("template_key", "subject"))
+    waiting = _look_waiting(circle, start, started)
     return projects(circle), waiting
+
+
+def shown_many(circles, identity, *, start=True):
+    circles = list(circles)
+    keys = [circle.pk for circle in circles]
+    started = defaultdict(set)
+    for key, template, subject in models.ServiceProject.objects.filter(circle_id__in=keys).values_list(
+            "circle_id", "template_key", "subject"):
+        started[key].add((template, subject))
+    waiting = {circle.pk: _look_waiting(circle, start, started[circle.pk]) for circle in circles}
+    projects_by_circle = defaultdict(list)
+    for project in models.ServiceProject.objects.filter(circle_id__in=keys).select_related("leader", "circle"):
+        projects_by_circle[project.circle_id].append(project)
+    from core import service_project_review, service_work
+    all_projects = [p for rows in projects_by_circle.values() for p in rows]
+    decisions = [p for p in all_projects if type(template_for(p)) is service_work.FromDecision]
+    reviews = [p for p in all_projects if type(template_for(p)) is service_project_review.ConstitutionReview]
+    places = _placed_pairs([(p.circle_id, identity.pk) for p in decisions + reviews])
+    visible_decisions = service_work.visible_many(decisions, identity, places)
+    admitted = {circle.pk: [
+        p for p in projects_by_circle[circle.pk]
+        if (p.pk in visible_decisions if type(template_for(p)) is service_work.FromDecision else
+            (p.circle_id, identity.pk) in places if type(template_for(p)) is service_project_review.ConstitutionReview
+            else template_for(p).may_see(p, identity))
+    ] for circle in circles}
+    listed = [p for rows in admitted.values() for p in rows]
+    review_rows = [p for p in listed if type(template_for(p)) is service_project_review.ConstitutionReview]
+    review_details = service_project_review.list_details(review_rows)
+    leaders = {p.pk: review_details[p.pk][0] for p in review_rows}
+    singles = _singles(listed)
+    supported = [p for p in listed if type(template_for(p)) in
+                 (Plain, Single, service_work.FromDecision, service_project_review.ConstitutionReview)]
+    summaries = _plain_summaries(supported, leaders=leaders)
+    return {circle.pk: (
+        [facts(one, summary=summaries.get(one.pk), review=review_details.get(one.pk), single=singles.get(one.pk)) for one in admitted[circle.pk]],
+        [words for template, words in waiting[circle.pk] if template.tells(circle, identity)],
+    ) for circle in circles}
 
 
 def look(circle):
@@ -267,13 +312,21 @@ def look(circle):
     return found, [words for _, words in waiting]
 
 
+def _singles(projects):
+    ids = [p.pk for p in projects if p.template_key == SINGLE]
+    return {a.project_id: a for a in models.ServiceProjectActivity.objects.filter(
+        project_id__in=ids).only("project_id", "activity_uuid", "status")}
+
+
 def shown(circle, identity, *, start=True):
     """What one person sees in a Circle: (facts for each project they may open, what the others wait for).
 
     With `start` false nothing is started: for a page fetched ahead of time, or a HEAD request.
     """
     found, waiting = _look(circle, start)
-    return ([facts(one) for one in visible(found, identity)],
+    admitted = visible(found, identity)
+    singles = _singles(admitted)
+    return ([facts(one, single=singles.get(one.pk)) for one in admitted],
             [words for template, words in waiting if template.tells(circle, identity)])
 
 
@@ -320,28 +373,93 @@ def leader(project):
     return template_for(project).leader(project)
 
 
-def facts(project):
-    """What a list or a page shows for a project: plain values, ready for a template."""
+def _placed_pairs(pairs):
+    from src.intevia.services import discussion
+    pairs = sorted(set(pairs))
+    placed = set()
+    if pairs:
+        circle_ids, people = zip(*pairs)
+        # A recorded participation is necessary, not sufficient, for circle_place_at.
+        # Materialize candidates so the expensive reader cannot run on pairs with no record.
+        placed = {(row["circle_id"], row["person"]) for row in discussion._rows("""
+            WITH candidates AS MATERIALIZED (
+                SELECT pair.circle_id, pair.person, m.id AS membership_id
+                  FROM unnest(%s::bigint[], %s::bigint[]) AS pair(circle_id, person)
+                  JOIN public.core_circle c ON c.id=pair.circle_id
+                  JOIN public.core_organismmembership m
+                    ON m.living_organism_id=c.parent_organism_id AND m.identity_id=pair.person
+                 WHERE EXISTS (
+                     SELECT 1 FROM public.core_circleparticipation p
+                      WHERE p.circle_id=c.id AND p.membership_id=m.id
+                 )
+            )
+            SELECT circle_id, person FROM candidates
+             WHERE public.circle_place_at(circle_id, membership_id,
+                                          public.intevia_clock_statement(), public.intevia_clock_statement())
+        """, [list(circle_ids), list(people)])}
+    return placed
+
+
+def _plain_summaries(projects, *, leaders=None):
+    leaders = leaders or {}
+    leader = {p.pk: leaders.get(p.pk, p.leader_id) for p in projects}
+    if not projects:
+        return {}
+    counts = {row["project_id"]: (row["done"], row["every"]) for row in
+              models.ServiceProjectActivity.objects.filter(project_id__in=[p.pk for p in projects])
+              .values("project_id").annotate(done=Count("pk", filter=Q(status=ActivityStatus.COMPLETE)),
+                                             every=Count("pk"))}
+    owners = defaultdict(set)
+    for project in projects:
+        if leader[project.pk]:
+            owners[project.living_organism_id].add(leader[project.pk])
+    labels = {owner: names(people, organisation=owner) for owner, people in owners.items()}
+    actors = names([person for p in projects for person in (p.created_by_id, p.stopped_by_id)])
+    placed = _placed_pairs((p.circle_id, leader[p.pk]) for p in projects if leader[p.pk])
+    return {p.pk: (*counts.get(p.pk, (0, 0)), bool(leader[p.pk] and (p.circle_id, leader[p.pk]) not in placed),
+                   labels.get(p.living_organism_id, {}).get(leader[p.pk], ""),
+                   "INTEVIA" if p.created_by_id is None else actors.get(p.created_by_id, ""),
+                   actors.get(p.stopped_by_id, "")) for p in projects}
+
+
+def facts(project, *, summary=None, review=None, single=None):
     template = template_for(project)
-    template.settle(project)
-    done, every = count(project)
-    person = template.leader(project)
-    gone = person is not None and not has_place(project.circle, person)
+    if review is None:
+        template.settle(project)
+    else:
+        chair_id, asked, meeting_only, notice = review
+        template.settle_from(project, asked)
+        instructions = template.instructions_from(project, meeting_only)
+        leader_words = "Chair" if chair_id else "the Chair, when the Board has one"
+        status_words = template.status_from(asked, notice=notice)
+    if summary is None:
+        done, every = count(project)
+        person = template.leader(project)
+        gone = person is not None and not has_place(project.circle, person)
+        leader_name = names([person.pk], organisation=project.living_organism_id).get(person.pk, "") if person is not None else ""
+        started_by = "INTEVIA" if project.created_by_id is None else names([project.created_by_id]).get(project.created_by_id, "")
+        stopped_by = names([project.stopped_by_id]).get(project.stopped_by_id, "") if project.stopped_by_id else ""
+    else:
+        done, every, gone, leader_name, started_by, stopped_by = summary
+    if review is None:
+        instructions = template.instructions(project)
+        leader_words = template.leader_words(project)
+        status_words = template.status_words(project)
     return {
-        "project": project, "uuid": project.project_uuid, "name": project.name,
-        "kind": template.label, "instructions": template.instructions(project),
-        "leader": names([person.pk], organisation=project.living_organism_id).get(person.pk, "") if person is not None else "",
-        "leader_words": template.leader_words(project),
+        "single": single, "project": project, "uuid": project.project_uuid, "name": project.name,
+        "kind": template.label, "instructions": instructions,
+        "leader": leader_name,
+        "leader_words": leader_words,
         "leader_left": gone,
         "done": done, "all": every, "left": every - done,
         "percent": round(100 * done / every) if every else 0,
-        "status": template.status_words(project) or project.get_status_display(),
+        "status": status_words or project.get_status_display(),
         "count_title": template.count_title, "left_word": template.left_word, "activity_word": template.activity_word,
-        "started_by": "INTEVIA" if project.created_by_id is None else names([project.created_by_id]).get(project.created_by_id, ""),
+        "started_by": started_by,
         "state": project.status,
         "started_at": project.started_at, "ended_at": project.ended_at, "due_at": project.due_at,
         "stopped_at": project.stopped_at, "stopped_why": project.stopped_why,
-        "stopped_by": names([project.stopped_by_id]).get(project.stopped_by_id, "") if project.stopped_by_id else "",
+        "stopped_by": stopped_by,
         "created_at": project.created_at,
     }
 
@@ -407,7 +525,7 @@ def _running(row):
     locked = lock(row.project)
     if locked.status == Status.STOPPED:
         raise Refused("This Service Project has been stopped. Nothing was changed.")
-    if locked.template_key == "decision":
+    if locked.template_key in ("decision", SINGLE):
         row.refresh_from_db()
         row.project = locked
 
@@ -434,6 +552,9 @@ def take(row, identity):
         raise Refused(_held_by(row))
     _begun(row.project, at)
     template.changed(row.project, "TAKEN", identity, row)
+    if not template.asks_first:
+        # Taking it oneself supersedes any unopened handoff, even at the same clock tick.
+        home_notices.assigned("activity", row.pk, identity, identity, at)
 
 
 @transaction.atomic
@@ -455,6 +576,8 @@ def hand(row, to, by):
     if not waits:
         _begun(row.project, at)
     template.changed(row.project, "GIVEN", by, row, to)
+    if not template.asks_first:
+        home_notices.assigned("activity", row.pk, to, by, at)
 
 
 @transaction.atomic
@@ -619,30 +742,72 @@ def starters(circle, identity=None):
         return [row["person"] for row in rows]
     if circle.kind != "GENERIC":
         return []
-    member = f"""m.living_organism_id=%s AND {whose}
-           AND public.s015_fold_effective_state('core_livingorganism', m.living_organism_id, {now}, {now})='ACTIVE'
-           AND public.s015_fold_effective_state('core_organismmembership', m.id, {now}, {now})='ACTIVE'"""
-    if discussion._rows(
-            "SELECT 1 FROM public.cmt_mandates c WHERE c.organism_id=%s AND c.circle_id=%s LIMIT 1", [owner, place]):
-        rows = discussion._rows(f"""
-            SELECT m.identity_id AS person FROM public.core_organismmembership m
-              JOIN public.cmt_current(%s, {now}, {now}) c ON c.organism_id=m.living_organism_id AND c.circle_id=%s
-              JOIN public.core_contextualroleassignment a ON a.id=public.cmt_chair_at(c.binding, {now}, {now})
-             WHERE {member}
-               AND a.membership_id=m.id AND a.circle_id=c.circle_id
-               AND public.cmt_live(c.binding, {now}, {now})
-               AND public.elect_office_effective(a.id, {now}, {now})
-               AND public.circle_place_at(c.circle_id, a.membership_id, {now}, {now})""",
-                                [place, place, owner, person, person])
-        return [row["person"] for row in rows]
+    return _generic_starters([circle], identity).get(circle.pk, [])
+
+
+def _generic_starters(circles, identity, *, first_only=False):
+    from src.intevia.services import discussion
+    now = "public.intevia_clock_statement()"
+    person = identity.pk if identity is not None else None
+    ids = [circle.pk for circle in circles]
+    if not ids:
+        return {}
+    # Both paths require an assignment and a participation in this Circle.
+    # These are candidate anchors only, without interpreting their status or dates.
+    # Keep all the authoritative checks below, including the mandate distinction.
+    order_or_limit = "LIMIT 1" if first_only else "ORDER BY circle_id, membership_id"
     rows = discussion._rows(f"""
-        SELECT m.identity_id AS person FROM public.core_organismmembership m
-         WHERE {member}
-           AND public.circle_effective_state(%s, {now}, {now})='ACTIVE'
-           AND public.circle_place_at(%s, m.id, {now}, {now})
-           AND public.circle_current_office(%s, m.identity_id, {now}, {now}) IS NOT NULL
-         ORDER BY m.id""", [owner, person, person, place, place, place])
-    return [row["person"] for row in rows]
+        WITH candidates AS MATERIALIZED (
+            SELECT c.id AS circle_id, m.id AS membership_id,
+                   m.identity_id AS person, m.living_organism_id AS organism_id
+              FROM public.core_circle c
+              JOIN public.core_organismmembership m ON m.living_organism_id=c.parent_organism_id
+             WHERE c.id=ANY(%s) AND c.kind='GENERIC'
+               AND (%s::bigint IS NULL OR m.identity_id=%s)
+               AND EXISTS (
+                   SELECT 1 FROM public.core_contextualroleassignment a
+                    WHERE a.circle_id=c.id AND a.membership_id=m.id
+               )
+               AND EXISTS (
+                   SELECT 1 FROM public.core_circleparticipation p
+                    WHERE p.circle_id=c.id AND p.membership_id=m.id
+               )
+        )
+        SELECT candidate.circle_id, candidate.person
+          FROM candidates candidate
+         WHERE public.s015_fold_effective_state('core_livingorganism', candidate.organism_id, {now}, {now})='ACTIVE'
+           AND public.s015_fold_effective_state('core_organismmembership', candidate.membership_id, {now}, {now})='ACTIVE'
+           AND CASE WHEN EXISTS (
+               SELECT 1 FROM public.cmt_mandates cm WHERE cm.organism_id=candidate.organism_id AND cm.circle_id=candidate.circle_id
+           ) THEN EXISTS (
+               SELECT 1 FROM public.cmt_current(candidate.circle_id, {now}, {now}) binding
+                 JOIN public.core_contextualroleassignment a ON a.id=public.cmt_chair_at(binding.binding, {now}, {now})
+                WHERE binding.organism_id=candidate.organism_id AND binding.circle_id=candidate.circle_id
+                  AND a.membership_id=candidate.membership_id AND a.circle_id=binding.circle_id
+                  AND public.cmt_live(binding.binding, {now}, {now})
+                  AND public.elect_office_effective(a.id, {now}, {now})
+                  AND public.circle_place_at(binding.circle_id, a.membership_id, {now}, {now})
+           ) ELSE (
+               public.circle_effective_state(candidate.circle_id, {now}, {now})='ACTIVE'
+               AND public.circle_place_at(candidate.circle_id, candidate.membership_id, {now}, {now})
+               AND public.circle_current_office(candidate.circle_id, candidate.person, {now}, {now}) IS NOT NULL
+           ) END
+         {order_or_limit}
+    """, [ids, person, person])
+    result = defaultdict(list)
+    for row in rows:
+        result[row["circle_id"]].append(row["person"])
+    return result
+
+
+def may_start_any(circles, identity):
+    if getattr(identity, "pk", None) is None:
+        return False
+    circles = list(circles)
+    if any(may_start(circle, identity) for circle in circles if circle.kind != "GENERIC"):
+        return True
+    return bool(_generic_starters([circle for circle in circles if circle.kind == "GENERIC"], identity,
+                                  first_only=True))
 
 
 class Plain(Template):
@@ -654,6 +819,61 @@ class Plain(Template):
 
 
 register(Plain())
+
+
+class WrittenActivity(Template):
+    def form(self, activity, data=None):
+        from core.service_work_pages import Done
+        return Done(data, initial={"did": (activity.answers or {}).get("did", "")})
+
+    form_template = "core/components/work_done.html"
+
+    def answers(self, activity, form):
+        from core.text_editor_field import UnusableEditorText
+        typed = form["did"].data
+        if isinstance(typed, UnusableEditorText):
+            raise Refused(typed.message)
+        return {"did": typed or ""}
+
+
+class Single(WrittenActivity):
+    key = SINGLE
+    label = "Service Activity"
+    by_hand = asks_first = lapses = True
+
+    def may_hand(self, project, identity):
+        return leads(project, identity) or may_start(project.circle, identity)
+
+    def may_reopen(self, activity, identity):
+        return may_start(activity.project.circle, identity)
+
+    def changed(self, project, kind, by, row=None, to=None):
+        if kind in ("TAKEN", "BEGUN", "GIVEN", "PUT_BACK"):
+            # Use the existing per-handoff identity for opening and for telling the giver.
+            if kind == "GIVEN" and to.pk != by.pk or kind == "PUT_BACK" and row.given_by_id:
+                from core.service_work import step
+                step(project, kind, by, row=row, to=to)
+            # One holder, no separate project lead.
+            holder = {"TAKEN": by, "BEGUN": by, "GIVEN": to, "PUT_BACK": None}[kind]
+            models.ServiceProject.objects.filter(pk=project.pk).update(leader=holder)
+
+
+register(Single())
+
+
+@transaction.atomic
+def start_activity(circle, identity, *, key, name, description, holder, due_at):
+    if not may_start(circle, identity):
+        raise Refused("You cannot start a Service Activity here.")
+    project, made = models.ServiceProject.objects.get_or_create(
+        circle=circle, template_key=SINGLE, subject=str(key),
+        defaults=dict(living_organism_id=circle.parent_organism_id, template_version=Single.version,
+                      name=name, due_at=due_at, created_by=identity))
+    if made:
+        row = project.activities.create(position=1, title=name, description=description)
+        if holder is not None:
+            hand(row, holder, identity)
+    return project
 
 
 def start_plain(circle, identity, *, key, name, description, leader, due_at, activities=()):
@@ -671,6 +891,7 @@ def start_plain(circle, identity, *, key, name, description, leader, due_at, act
             models.ServiceProjectActivity.objects.bulk_create([
                 models.ServiceProjectActivity(project=project, position=position, title=title[:300])
                 for position, title in enumerate(activities, start=1)])
+            home_notices.assigned("lead", project.pk, leader, identity, project.created_at)
             return project
     except IntegrityError:
         return models.ServiceProject.objects.get(**named)
@@ -683,6 +904,8 @@ def add_activity(project, identity, title, key=None, description=""):
     `key` is the form's own, so the same form sent twice adds one activity. The activity's own fixed id is made
     from it.
     """
+    if project.template_key == SINGLE:
+        raise Refused("This activity stands on its own.")
     if not template_for(project).by_hand or not (leads(project, identity) or may_start(project.circle, identity)):
         raise Refused("Only the person who leads this work can add to it. Nothing was changed.")
     locked = models.ServiceProject.objects.select_for_update().get(pk=project.pk)
@@ -714,6 +937,8 @@ def may_correct(project, identity):
 
 def taken(project):
     """Whether work was done here: an activity is held or complete, or was put back with something kept in it."""
+    if project.template_key == SINGLE and (project.started_at or project.activities.filter(given_by__isnull=False).exists()):
+        return True
     return template_for(project).kept or project.activities.filter(holder__isnull=False).exists() or project.activities.exclude(
         status=ActivityStatus.NOT_STARTED, answers={}, earlier=[]).exists()
 
@@ -731,7 +956,7 @@ def correct(project, identity, *, name, description, leader, due_at, titles, des
     locked = models.ServiceProject.objects.select_for_update().get(pk=project.pk)
     if not may_correct(locked, identity):
         raise Refused("You cannot correct this Service Project. Nothing was changed.")
-    if locked.template_key == "decision":
+    if locked.template_key in ("decision", SINGLE):
         submitted = set(titles) | set(descriptions or {})
         still_open = set(locked.activities.exclude(status=ActivityStatus.COMPLETE).values_list("pk", flat=True))
         if submitted - still_open:
@@ -745,6 +970,8 @@ def correct(project, identity, *, name, description, leader, due_at, titles, des
     models.ServiceProject.objects.filter(pk=locked.pk).update(
         name=name[:200], description=description, leader=leader, due_at=due_at)
     at = _now()
+    if leader != locked.leader:
+        home_notices.assigned("lead", locked.pk, leader, identity, at)
     for row in locked.activities.exclude(status=ActivityStatus.COMPLETE):
         if descriptions is not None and row.pk in descriptions and descriptions[row.pk] != row.description:
             models.ServiceProjectActivity.objects.filter(pk=row.pk).exclude(status=ActivityStatus.COMPLETE).update(

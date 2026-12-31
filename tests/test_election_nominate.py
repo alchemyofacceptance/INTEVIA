@@ -170,6 +170,10 @@ class NominationFormTests(TransactionTestCase):
         first = self.trustees[0]
         self.assertEqual(self.clients[0].post(self.url, self.form(self.clients[0].get(self.url), first)).status_code, 303)
         thread, _ = self.slate()
+        losing = self.clients[1].post(address, old)
+        self.assertContains(losing, "This press opened no other election.", status_code=409)
+        self.assertContains(losing, "Our Chair has moved away.", status_code=409)
+        self.assertEqual(self.slate()[0], thread)
         journey = self.on_board(first) | {"thread_uuid": thread}
         ballot = fx.end_preparation_by_rule(journey)
         for person in self.trustees:

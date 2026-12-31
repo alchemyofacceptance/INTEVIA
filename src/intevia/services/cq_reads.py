@@ -65,7 +65,7 @@ def result_label(kind, count):
 
 
 def result_scope_query(actor, organism_uuid, circle_uuid, thread_uuid, *, discussion_read=False,
-                       include_reply_grant=False):
+                       include_reply_grant=False, work_notice=False):
     """Keep result admission, private vote standing and access to Topic replies distinct."""
     topic_predicate = "public.disc_read_audience"
     audience = topic_predicate if discussion_read else "public.disc_audience"
@@ -73,6 +73,10 @@ def result_scope_query(actor, organism_uuid, circle_uuid, thread_uuid, *, discus
     if include_reply_grant:
         reply_grant = f""", {topic_predicate}(b.organism_id,b.circle_id,%s,cat.access_level,
             public.intevia_clock_statement()) AS can_read_replies"""
+    # A Home notice correlates this same result check with the outer work row.
+    coordinates = ("b.organism_id=p.living_organism_id AND circle.id=w.board_id AND t.thread_uuid=w.thread_uuid"
+                   if work_notice else
+                   "lo.organism_id=%s AND circle.circle_uuid IS NOT DISTINCT FROM %s::uuid AND t.thread_uuid=%s")
     query = f"""SELECT b.board_uuid,b.organism_id,circle.kind AS circle_kind,
         public.disc_audience(b.organism_id,b.circle_id,%s,cat.access_level,public.intevia_clock_statement()) AS thread_audience{reply_grant}
         FROM public.core_discboard b
@@ -81,7 +85,7 @@ def result_scope_query(actor, organism_uuid, circle_uuid, thread_uuid, *, discus
         JOIN public.disc_categories cat ON cat.board_uuid=b.board_uuid
         JOIN public.core_discthread t USING(category_uuid)
         JOIN public.discp_posts first ON first.thread_uuid=t.thread_uuid AND first.post_number=1
-        WHERE lo.organism_id=%s AND circle.circle_uuid IS NOT DISTINCT FROM %s::uuid AND t.thread_uuid=%s
+        WHERE {coordinates}
         AND ({audience}(b.organism_id,b.circle_id,%s,cat.access_level,public.intevia_clock_statement())
           OR (circle.kind='GOVERNANCE' AND cat.access_level<>'COORDINATORS'
             AND EXISTS(SELECT FROM public.core_cqact o WHERE o.thread_uuid=t.thread_uuid AND o.operation IN ('PROCEED','OPEN_VOTE','CLOSE','NO_BALLOT'))
@@ -91,9 +95,7 @@ def result_scope_query(actor, organism_uuid, circle_uuid, thread_uuid, *, discus
              OR public.disc_office(b.organism_id,b.circle_id,%s,public.intevia_clock_statement()) IS NOT NULL)"""
     args = [
         actor.pk,
-        organism_uuid,
-        circle_uuid,
-        thread_uuid,
+        *([] if work_notice else [organism_uuid, circle_uuid, thread_uuid]),
         actor.pk,
         actor.pk,
         actor.pk,

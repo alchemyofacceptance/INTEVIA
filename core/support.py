@@ -12,6 +12,7 @@ of INTEVIA's own organisation, and no page here shows any of it.
 Never put in a request by INTEVIA itself: words of a constitution, a password or a code, or a person's name.
 The sender's own name is with a request because they sent it; the form says Support will see it.
 """
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
@@ -685,7 +686,7 @@ def _plain(facts):
     return {str(key)[:40]: str(value)[:200] for key, value in (facts or {}).items() if isinstance(value, (str, int))}
 
 
-def fault(key, title, cause, *, organisation=None, facts=None, once=False, complete=None):
+def fault(key, title, cause, *, organisation=None, facts=None, once=False, complete=None, group_minute=False):
     """INTEVIA reports a fault it can name. It never raises: a fault's report must not break the page that met it.
 
     The first report makes the fault and its one request, at tier 2, and tells the team. Each later report adds
@@ -732,6 +733,17 @@ def fault(key, title, cause, *, organisation=None, facts=None, once=False, compl
                         last.facts.update(_plain({complete: facts[complete]}))
                         last.save(update_fields=["facts"])
                 return True
+            # The fault row lock serialises bursts across workers. Keep the first time fixed so
+            # a continuous failure still produces a new observation after each minute.
+            if group_minute and not fresh and request.status != Status.CLOSED:
+                at = _now()
+                recent = known.times.filter(living_organism=organisation, at__gt=at - timedelta(minutes=1),
+                                            at__lte=at).order_by("-at", "-pk").first()
+                if recent and recent.facts.get("INTEVIA") == facts["INTEVIA"]:
+                    recent.facts["_hits"] = _hits(recent.facts) + 1
+                    recent.facts["_last"] = at.isoformat()
+                    recent.save(update_fields=["facts"])
+                    return occurrence(recent)
             met = models.SupportFaultTime.objects.create(fault=known, living_organism=organisation, facts=_plain(facts), at=at)
             if request.status == Status.CLOSED:
                 models.SupportRequest.objects.filter(pk=request.pk).update(
@@ -804,6 +816,14 @@ def fault_for(came_from, organisation, reference=""):
     return met.fault if met else None
 
 
+def _hits(facts):
+    return facts.get("_hits", 1)
+
+
+def _last(time):
+    return datetime.fromisoformat(time.facts["_last"]) if "_last" in time.facts else time.at
+
+
 def fault_shown(known, now):
     """A fault for the team: how often, where, when first and last, its latest facts, and the people's requests joined to it."""
     from collections import Counter
@@ -812,18 +832,25 @@ def fault_shown(known, now):
     times = list(known.times.order_by("at", "pk"))
     if not times:
         return None
-    where = Counter(time.living_organism_id for time in times if time.living_organism_id)
+    where = Counter()
+    count = 0
+    for time in times:
+        count += _hits(time.facts)
+        if time.living_organism_id:
+            where[time.living_organism_id] += _hits(time.facts)
+    latest = max(reversed(times), key=_last)
+    last = _last(latest)
     with transaction.atomic():
         named = sorted(((_record_names.full_name_and_short_label(owner_id=owner, cut=now)[0], count)
                         for owner, count in where.items()), key=lambda pair: (-pair[1], pair[0].casefold()))
     joined = list(known.requests.exclude(kind=Kind.FAULT).order_by("-created_at"))
-    return {"cause": known.cause, "count": len(times), "organisations": len(where), "named": named,
+    return {"cause": known.cause, "count": count, "organisations": len(where), "named": named,
             "first": {"ago": ago(times[0].at, now), "exact": exact(times[0].at)},
-            "last": {"ago": ago(times[-1].at, now), "exact": exact(times[-1].at)},
-            "facts": list(times[-1].facts.items()), "joined": joined,
-            "line": f"Happened {len(times)} time{'' if len(times) == 1 else 's'}"
+            "last": {"ago": ago(last, now), "exact": exact(last)},
+            "facts": [(k, v) for k, v in latest.facts.items() if k not in ("_last", "_hits")], "joined": joined,
+            "line": f"Happened {count} time{'' if count == 1 else 's'}"
                     + (f", in {len(where)} organisation{'' if len(where) == 1 else 's'}" if where else "")
-                    + f". Last {ago(times[-1].at, now)}."}
+                    + f". Last {ago(last, now)}."}
 
 
 # The figures at the head of Support's list (direction 163, box 3; ruling WQ2). They are of the process and not of
@@ -864,7 +891,10 @@ def figures(now):
                                                        sender__isnull=False))
     to_close = [(one.closed_at - one.created_at).total_seconds() for one in closed]
     to_reply = [(one.first_reply_at - one.created_at).total_seconds() for one in closed if one.first_reply_at]
-    causes = Counter(models.SupportFaultTime.objects.filter(at__gte=since).values_list("fault__cause", flat=True)).most_common(3)
+    totals = Counter()
+    for cause, facts in models.SupportFaultTime.objects.filter(at__gte=since).values_list("fault__cause", "facts").iterator():
+        totals[cause] += _hits(facts)
+    causes = totals.most_common(3)
     enough = len(closed) >= ENOUGH
     counted = f"From {len(closed)} request{'' if len(closed) == 1 else 's'} closed in the last {PERIOD_DAYS} days"
     few = f"Fewer than {ENOUGH} requests were closed in the last {PERIOD_DAYS} days"

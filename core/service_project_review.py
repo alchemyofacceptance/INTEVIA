@@ -229,7 +229,9 @@ class ConstitutionReview(service_projects.Template):
         return service_projects.leads(activity.project, identity)
 
     def settle(self, project):
-        asked = latest(project)
+        self.settle_from(project, latest(project))
+
+    def settle_from(self, project, asked):
         if asked and asked["result"] and asked["result"]["carried"]:
             models.ServiceProject.objects.filter(pk=project.pk).exclude(status=service_projects.Status.COMPLETE).update(
                 status=service_projects.Status.COMPLETE, ended_at=_stamp(asked["result"]["at"]),
@@ -238,17 +240,22 @@ class ConstitutionReview(service_projects.Template):
 
     def instructions(self, project):
         from core import outside_meeting
+        return self.instructions_from(project, outside_meeting.meeting_only(project.living_organism.organism_id))
+
+    def instructions_from(self, project, meeting_only):
         words = super().instructions(project)
-        if outside_meeting.meeting_only(project.living_organism.organism_id):
+        if meeting_only:
             return words.replace("When every article is checked, the Board confirms the whole in one vote.",
                                  "Checking the articles does not itself confirm the copy.")
         return words
 
     def status_words(self, project):
-        asked = latest(project)
+        return self.status_from(latest(project))
+
+    def status_from(self, asked, *, notice=None):
         if asked is None:
             return ""
-        if board_confirmation.meeting_notice(asked):
+        if (board_confirmation.meeting_notice(asked) if notice is None else notice):
             return "No vote can open in Discussion" if asked["result"] is None else "No vote opened"
         if asked["result"] is None:
             return "With the Board for its vote"
@@ -413,6 +420,49 @@ def _day(value):
 def askings(project):
     """Each time the Board was asked to confirm this review, oldest first, with how its vote ended if it has."""
     return board_confirmation.every_round(lambda number: _thread(project, number))
+
+
+def list_details(projects):
+    if not projects:
+        return {}
+    owners = sorted({p.living_organism_id for p in projects})
+    chairs = {row["owner"]: row["identity_id"] for row in discussion._rows("""
+        SELECT owner, m.identity_id FROM unnest(%s::bigint[]) AS owners(owner)
+        JOIN public.core_contextualroleassignment a
+          ON a.id=public.cmt_board_chair(owner, public.intevia_clock_statement(), public.intevia_clock_statement())
+        JOIN public.core_organismmembership m ON m.id=a.membership_id
+        """, [owners])}
+    rules = {row.living_organism_id: row.rule["answer"] == "NO" for row in
+             models.VotingRuleCheck.objects.filter(living_organism_id__in=owners, body="BOARD", line="outside")
+             .order_by("living_organism_id", "-pk").distinct("living_organism_id")}
+    unresolved = list(projects)
+    latest_by_project = {}
+    size = 16
+    while unresolved:
+        by_thread = {str(_thread(project, n)): project.pk for project in unresolved for n in range(1, size + 1)}
+        rounds = {project.pk: [] for project in unresolved}
+        for row in board_confirmation.rounds_of([_thread(project, n) for project in unresolved for n in range(1, size + 1)]):
+            rounds[by_thread[str(row["thread"])]].append(row)
+        again = []
+        for project in unresolved:
+            found = rounds[project.pk]
+            if len(found) == size:
+                again.append(project)
+            else:
+                latest_by_project[project.pk] = found[-1] if found else None
+        unresolved = again
+        size *= 2
+    from core import outside_meeting
+    pending = [row["thread"] for row in latest_by_project.values() if row and row["result"] is None]
+    notices = outside_meeting.question_notices(pending)
+    def notice(row):
+        if row is None:
+            return ""
+        if row["result"] is None:
+            return notices.get(str(row["thread"]), "")
+        return board_confirmation.meeting_notice(row)
+    return {p.pk: (chairs.get(p.living_organism_id), latest_by_project[p.pk],
+                   rules.get(p.living_organism_id, False), notice(latest_by_project[p.pk])) for p in projects}
 
 
 def latest(project):

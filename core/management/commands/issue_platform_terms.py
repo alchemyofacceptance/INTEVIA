@@ -194,12 +194,14 @@ def _target(stage, release):
 
 
 def _connection_facts(cursor):
-    info = connection.connection.info
+    # Whether the connection is encrypted is asked at this end, where the certificate is checked. Production's host ends
+    # the encryption in front of its database, whose own answer is then always no.
+    info, encrypted = connection.connection.info, bool(connection.connection.pgconn.ssl_in_use)
     endpoint = info.host, info.port, info.dbname, info.user
     cursor.execute("""
         SELECT current_database(), current_user, session_user, inet_server_port(),
                current_setting('server_version_num')::int / 10000,
-               (SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()),
+               %s,
                (SELECT encrypted FROM pg_stat_gssapi WHERE pid=pg_backend_pid()),
                NOT r.rolsuper AND NOT r.rolcreaterole AND NOT r.rolcreatedb
                AND NOT r.rolbypassrls AND NOT r.rolreplication
@@ -209,7 +211,7 @@ def _connection_facts(cursor):
                    AND c.relkind IN ('r','p','S') AND pg_has_role(current_user,c.relowner,'MEMBER'))
         FROM pg_roles r, pg_database d
         WHERE r.rolname=current_user AND d.datname=current_database()
-    """)
+    """, [encrypted])
     return endpoint, cursor.fetchone()
 
 
@@ -221,7 +223,7 @@ def _session(cursor, release):
     _require(endpoint == (approved.host, port, name, "intevia_web"),
              f"The connected endpoint is not the approved {release.stage} endpoint.", release.review)
     _require(actual is not None, "The database role could not be identified.", release.review)
-    # A cluster is reached over a checked certificate, so the session itself must report SSL.
+    # A cluster is reached over a checked certificate, so this end must report SSL.
     expected = (name, "intevia_web", "intevia_web", port, 17, bool(approved.cluster), False, True)
     route = "direct" if approved.cluster else "private"
     fields = ("database", "current role", "session login", "port", "server version",

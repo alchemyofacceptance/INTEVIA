@@ -9043,3 +9043,55 @@ class DecisionLookAgain(models.Model):
 
     class Meta:
         default_permissions = ()
+
+
+class MeetingAgenda(models.Model):
+    meeting = models.OneToOneField(BoardMeeting, on_delete=models.PROTECT, related_name="agenda")
+    revision = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        default_permissions = ()
+
+
+class MeetingAgendaItem(models.Model):
+    agenda = models.ForeignKey(MeetingAgenda, on_delete=models.PROTECT, related_name="items")
+    position = models.PositiveIntegerField()
+    title = models.CharField(max_length=200)
+    words = models.TextField(blank=True, max_length=2000)
+    kind = models.CharField(max_length=12, choices=[
+        ("DECLARATIONS", "Declarations of interest"), ("DECISION", "Decision"),
+        ("DISCUSSION", "Discussion"), ("NOTE", "Note")])
+    suggestion = models.UUIDField(null=True, blank=True)
+    state = models.CharField(max_length=12, default="WAITING", choices=[
+        ("WAITING", "Waiting"), ("TABLE", "On the table"), ("DONE", "Dealt with"),
+        ("CARRIED", "Carried over"), ("REMOVED", "Removed")])
+    account = models.TextField(blank=True, max_length=2000)
+    source = models.OneToOneField("self", null=True, blank=True, on_delete=models.PROTECT, related_name="next_item")
+    source_request = models.OneToOneField("MeetingAgendaRequest", null=True, blank=True, on_delete=models.PROTECT, related_name="next_item")
+    motion = models.OneToOneField(MeetingMotion, null=True, blank=True, on_delete=models.PROTECT)
+    changed_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=["agenda"], condition=models.Q(state="TABLE"), name="agenda_one_on_table"),
+            models.UniqueConstraint(fields=["agenda"], condition=models.Q(kind="DECLARATIONS"), name="agenda_one_declaration"),
+        ]
+
+
+class MeetingAgendaRequest(models.Model):
+    agenda = models.ForeignKey(MeetingAgenda, on_delete=models.PROTECT, related_name="requests")
+    requester = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    request_uuid = models.UUIDField(unique=True)
+    title = models.CharField(max_length=200)
+    words = models.TextField(blank=True, max_length=2000)
+    asked_at = models.DateTimeField()
+    answered_by = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT, related_name="+")
+    answered_at = models.DateTimeField(null=True)
+    accepted = models.BooleanField(null=True)
+    answer = models.TextField(blank=True, max_length=2000)
+    item = models.OneToOneField(MeetingAgendaItem, null=True, on_delete=models.PROTECT)
+    seen_at = models.DateTimeField(null=True)
+
+    class Meta:
+        default_permissions = ()

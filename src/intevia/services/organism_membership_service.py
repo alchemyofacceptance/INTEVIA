@@ -356,13 +356,20 @@ class OrganismMembershipReader:
         """
         reader_identity_id = self._reader_identity_id(reader)
         now = self._now()
-        memberships = OrganismMembership.objects.using(self._alias).filter(
+        memberships = self._own_rows(reader_identity_id, now).select_related("living_organism")
+        return [self._view(membership, now) for membership in memberships]
+
+    def own_organisation_ids(self, reader: Identity):
+        identity = self._reader_identity_id(reader)
+        return tuple(self._own_rows(identity, self._now()).values_list("living_organism__organism_id", flat=True))
+
+    def _own_rows(self, reader_identity_id, now):
+        return OrganismMembership.objects.using(self._alias).filter(
             identity__identity_id=reader_identity_id,
             state__in=_OWN_MEMBERSHIP_STATES,
             current_state_effective_at__lte=now,
             state_known_at__lte=now,
-        ).select_related("living_organism").order_by("living_organism__organism_id")
-        return [self._view(membership, now) for membership in memberships]
+        ).order_by("living_organism__organism_id")
 
     def read_own_membership(
         self,

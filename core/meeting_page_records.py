@@ -3,8 +3,9 @@ from urllib.parse import urlencode
 from django.urls import reverse
 from zoneinfo import ZoneInfo
 
-from core import meeting_vote_pages, models, service_projects
+from core import meeting_vote_pages, models
 from src.intevia.services import discussion, discussion_posts
+from src.intevia.services.person_names import board_names
 
 
 def _topics(organisation, meeting, person):
@@ -91,8 +92,9 @@ def read(organisation, view, person):
     steps = list(models.MeetingDeparture.objects.filter(arrival__meeting=meeting)
                  .select_related("arrival", "asked").order_by("pk"))
     motions = list(models.MeetingMotion.objects.filter(meeting=meeting).order_by("recorded", "pk"))
-    names = view["names"] | service_projects.names(
-        [r.identity_id for r in arrivals] + [s.actor_id for s in steps] + [m.leader_id for m in motions])
+    names = view["names"] | board_names(
+        [r.identity_id for r in arrivals] + [s.actor_id for s in steps] + [m.leader_id for m in motions],
+        organisation=organisation.pk)
 
     def name(key):
         return names.get(key) or "Trustee"
@@ -143,8 +145,8 @@ def read(organisation, view, person):
                                 "phase_at": phase_times.get(m.thread_uuid)}
                for m in reversed(motions) if phases.get(m.thread_uuid) in ("RESULT", "CLOSED", "WITHDRAWN", "RETURNED")]
     waiting_motions = _eligible(organisation, meeting, person, view["at"], topics) if may_take else []
-    authors = service_projects.names([topics[r["thread"]]["actor_id"] for r in waiting_motions],
-                                     organisation=organisation.pk)
+    authors = board_names([topics[r["thread"]]["actor_id"] for r in waiting_motions],
+                          organisation=organisation.pk, labels=True)
     for candidate in waiting_motions:
         candidate["author"] = authors.get(topics[candidate["thread"]]["actor_id"])
         candidate["topic_url"] = reverse("discussion_topic", args=[organisation.organism_id,
@@ -154,8 +156,11 @@ def read(organisation, view, person):
     returned = {(s.arrival.identity_id, s.recorded) for s in steps if s.action == "BACK"}
     departed = set()
     for r in arrivals:
-        if r.confirmed_at and r.identity_id in departed and (r.identity_id, r.confirmed_at) not in returned:
-            history.append(dict(at=r.confirmed_at, strong=f"{name(r.identity_id)} came back"))
+        if r.confirmed_at:
+            if r.identity_id not in departed:
+                history.append(dict(at=r.confirmed_at, strong=f"{name(r.identity_id)} was confirmed present."))
+            elif (r.identity_id, r.confirmed_at) not in returned:
+                history.append(dict(at=r.confirmed_at, strong=f"{name(r.identity_id)} came back"))
         if r.gone_at:
             if r.left_by_id == r.identity_id:
                 history.append(dict(at=r.gone_at, strong=f"{name(r.identity_id)} left"))
@@ -184,7 +189,7 @@ def read(organisation, view, person):
         if record:
             for row in record["path"]:
                 event = row.get("event")
-                if event in ("TAKEN", "GONE") or (shared and event in ("PRESENT", "END")):
+                if event in ("TAKEN", "GONE", "PRESENT") or (shared and event == "END"):
                     continue
                 history.append(row if event else dict(row, strong=topic["title"] + " · " + row["strong"], link=topic["link"]))
             shared = True

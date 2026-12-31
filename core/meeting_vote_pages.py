@@ -3,9 +3,10 @@ from uuid import UUID, uuid5
 from django.urls import reverse
 from django.utils.dateparse import parse_datetime
 
-from core import meeting_casting, meeting_count, meeting_rules, meeting_rules_pages, meeting_vote, models, service_projects
+from core import meeting_casting, meeting_count, meeting_rules, meeting_rules_pages, meeting_vote, models
 from src.intevia.services import cq, cq_reads, discussion, discussion_posts
 from src.intevia.services.decision_words import board_result_lines
+from src.intevia.services.person_names import board_names
 
 CHOICES = {"QUALIFIED": "For", "NOT_QUALIFIED": "Against", "ABSTAIN": "Abstain"}
 ACTIONS = ("prepare_motion", "clear_motion", "question_motion", "withdraw_motion", "check_vote", "send_vote", "check_count", "count_now", "check_cast", "send_cast", "finish_cast")
@@ -30,8 +31,9 @@ def _terms(motion, plan):
     records = {r.pk: r for r in models.MeetingRule.objects.filter(
         board_id=motion.meeting.board_id, pk__in=[p["rule"] for p in proof.values()])
         .select_related("meetingagreement")}
-    names = service_projects.names(
-        key for r in records.values() for key in (r.coordinator_id, r.meetingagreement.trustee_id))
+    names = board_names(
+        (key for r in records.values() for key in (r.coordinator_id, r.meetingagreement.trustee_id)),
+        organisation=motion.meeting.board.parent_organism_id)
     rows = []
     for line, label in meeting_rules_pages.LABELS.items():
         p = proof[line]
@@ -250,7 +252,8 @@ def _count_reason(held):
     if held["present"] < held["needed"]:
         return f"At least {held['needed']} eligible trustees must be present to count now."
     if held["answered"] < held["needed"]:
-        return f"At least {held['needed']} trustees must answer before the leader can count now."
+        who = "trustee" if held['needed'] == 1 else "trustees"
+        return f"At least {held['needed']} {who} must answer before the leader can count now."
     return ""
 
 

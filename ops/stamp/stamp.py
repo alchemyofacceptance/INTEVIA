@@ -72,8 +72,10 @@ def read(key):
            f" WHERE c.relnamespace='public'::regnamespace AND c.relname IN ({tables}) AND a.attnum>0 AND NOT a.attisdropped;"]
     sql += [("SELECT 'C','{0}',a.{1},coalesce(e.sequence,0),coalesce(e.l1_commitment,'none') FROM public.{0} a " + NEWEST + ";").format(*row)
             for row in found]
+    # Check the words in the same snapshot as the heads. Only affected owners leave the database.
+    sql.append("SELECT 'V',owner FROM public.cv_stamp_faults() AS owner;")
     out = rows("\n".join(sql + ["COMMIT;"]))
-    need(all(row and len(row) == {"B": 2, "S": 4, "C": 5}.get(row[0]) for row in out), "Unexpected database output")
+    need(all(row and len(row) == {"B": 2, "S": 4, "C": 5, "V": 2}.get(row[0]) for row in out), "Unexpected database output")
     need({row[1] for row in out if row[0] == "S"} == {name for row in found for name in (row[0], row[2])},
          "Incomplete table layout")
     boundary = [row[1] for row in out if row[0] == "B"]
@@ -84,7 +86,12 @@ def read(key):
         need(re.fullmatch(UUID, identity) and re.fullmatch("none|s015r1:[0-9a-f]{64}", head), "Unexpected chain row")
         chains.append((code(key, token, identity), int(length), head))
         where[chains[-1][0]] = (next(row for row in found if row[0] == token), identity)
-    return boundary[0], hashlib.sha256("\n".join(shape).encode()).hexdigest(), chains, where
+    changed = []
+    for _, owner in (row for row in out if row[0] == "V"):
+        reference = code(key, "core_livingorganism", owner)
+        need(reference in where, "Unexpected Collective voice owner")
+        changed.append("rewritten " + reference)
+    return boundary[0], hashlib.sha256("\n".join(shape).encode()).hexdigest(), chains, where, sorted(changed)
 
 
 def stamped(previous):
@@ -190,6 +197,9 @@ def full():
             if int(changed) or int(apart) or int(bad_head) or value == "-":
                 broken.append((token, value))
         print(f"{events}: {n} entries, {wrong} links that do not recompute, {loose} that do not follow the entry before, {heads} invalid heads", flush=True)
+    left = WHOLE_LIMIT - (time.monotonic() - start)
+    need(left > 0, f"The whole record was not read in {WHOLE_LIMIT} seconds")
+    broken.extend(("core_livingorganism", owner) for owner, in rows("SELECT * FROM public.cv_stamp_faults();", left))
     print(f"The whole record was read in {time.monotonic() - start:.1f} seconds", flush=True)
     return list(dict.fromkeys(broken))
 
@@ -336,7 +346,7 @@ def status(data, state, faults, opening, begins=False, last=None, wrong=(), quie
     period, boundary = (line.split(" ")[1] for line in data.decode().splitlines()[1:3])
     signed = state and all(v == "ok" for v in state.values())
     words = [period, "checked", boundary] + [f"{name}={state[name]}" for name in sorted(state)]
-    words += ["previous=" + ("opening" if opening else "mismatch" if faults else "held"), "whole=" + ("begun" if begins else "not-read"),
+    words += ["previous=" + ("mismatch" if faults else "opening" if opening else "held"), "whole=" + ("begun" if begins else "not-read"),
               "last-whole=" + (last or "never")]
     if wrong:
         words += [f"mismatched-hours={len(wrong)}", "last-mismatch=" + wrong[0]]
@@ -427,8 +437,9 @@ def run(key, again=False):
     git(work, "clone", "--quiet", "--depth", "1", os.environ.get("STAMP_REPOSITORY", ""), "r")
     root = work / "r"
     previous = newest(root)
-    boundary, schema, chains, where = read(key)
+    boundary, schema, chains, where, changed = read(key)
     faults = check(previous, chains, links(previous, where)) if previous else []
+    faults.extend(fault for fault in changed if fault not in faults)
     data = manifest(boundary, schema, chains, previous)
     period = boundary[:13] + ":00:00Z"
     last, wrong = last_whole(root), mismatches(root)

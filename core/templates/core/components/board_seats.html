@@ -50,8 +50,15 @@
       {% endfor %}
     </ul>
     {% endif %}
-    {% for row in board.declined %}<p class="meta">{% if row.withdrawn %}The offer of a seat to {{ row.name }} was withdrawn on{% else %}{{ row.name }} declined a seat on{% endif %} <time datetime="{{ row.on|date:'c' }}">{{ row.on|date:"j F Y" }}</time>. It can be offered again.</p>{% endfor %}
+    {% for row in board.declined %}<p class="meta">{% if row.withdrawn %}The offer of a seat to {{ row.name }} was withdrawn on{% else %}{{ row.name }} declined a seat on{% endif %} <time datetime="{{ row.on|date:'c' }}">{{ row.on|date:"j F Y" }}</time>. It can be offered again{% if board.full %} once a seat is free{% endif %}.</p>{% endfor %}
   </div>
+  {% if board.overtaken_votes %}
+  <h3>Votes that can no longer change a seat</h3>
+  {% for row in board.overtaken_votes %}
+  <p class="link-row"><a href="{{ row.url }}">{{ row.title }}</a></p>
+  <p>{{ row.why }}</p>
+  {% endfor %}
+  {% endif %}
   {% for row in board.ready %}
   <form class="discussion-form field-stack" method="post" action="{% url 'board_seat_offer_make' board.org %}">
     {% csrf_token %}<input type="hidden" name="member" value="{{ row.member }}"><input type="hidden" name="decision" value="{{ row.result }}">
@@ -88,5 +95,5 @@
     {% else %}<p>Every member is already seated or offered a seat.</p>{% endif %}
     <p class="help">Someone who has not joined yet joins first. <a href="{{ board.apply_url }}">Share your Apply link</a>, then accept their application.</p>
   </form>
-  {% elif board.coordinator %}<p class="meta">Every seat is filled or offered.</p>{% endif %}
+  {% endif %}
 </section>

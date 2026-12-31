@@ -35,6 +35,11 @@ def delivery(lo, circle, at, *, alias="default", state=None):
     require(circle.parent_organism_id == lo.pk)
     if state is None:
         state = _read(lo, at, alias)
+    return _binding(lo, circle, state, alias=alias)
+
+
+def _binding(lo, circle, state, *, alias="default", owners=None):
+    require(circle.parent_organism_id == lo.pk)
     key = str(circle.circle_uuid)
     grants = state["grants"]
     tier = state["package"]["tier"]
@@ -53,14 +58,37 @@ def delivery(lo, circle, at, *, alias="default", state=None):
 
     # The physical free flag records allocation history only. Never pick an
     # arbitrary first row, including when the caller supplied an explicit ID.
-    owners = models.CurriculumVersion.objects.using(alias).filter(
-        curriculum__organisation=lo).order_by("curriculum_id", "-number").distinct("curriculum_id")
+    if owners is None:
+        owners = models.CurriculumVersion.objects.using(alias).filter(
+            curriculum__organisation=lo).order_by("curriculum_id", "-number").distinct("curriculum_id")
     matches = [row for row in owners if row.owner_id == circle.pk]
     require(len(matches) <= 1, _OWNER)
     if not matches:
         return Binding(UUID(reference), None, None, tier)
     current = matches[0]
     return Binding(UUID(reference), current.curriculum, current, tier)
+
+
+def deliveries(lo, circles, at, *, alias="default"):
+    from .education_authority import _read
+
+    circles = list(circles)
+    if not circles:
+        return {}
+    try:
+        state = _read(lo, at, alias)
+    except CourseRefused as exc:
+        return {circle.pk: exc for circle in circles}
+    owners = list(models.CurriculumVersion.objects.using(alias).filter(
+        curriculum__organisation=lo).order_by("curriculum_id", "-number")
+        .distinct("curriculum_id").select_related("curriculum"))
+    result = {}
+    for circle in circles:
+        try:
+            result[circle.pk] = _binding(lo, circle, state, alias=alias, owners=owners)
+        except CourseRefused as exc:
+            result[circle.pk] = exc
+    return result
 
 
 def destination(lo, circle, at, *, replay=None):

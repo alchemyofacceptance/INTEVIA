@@ -237,7 +237,7 @@ class PublishedFirstTests(SimpleTestCase):
         self.git("commit", "--quiet", "-m", words, cwd=self.work / "seed")
         self.git("push", "--quiet", "origin", "HEAD:main", cwd=self.work / "seed")
 
-    def stamp(self, hour, whole, meanwhile=None, said="ok"):
+    def stamp(self, hour, whole, meanwhile=None, said="ok", changed=()):
         # One run at this hour. whole is what the whole reading does. Gives what the run ended with, or None.
         def receipts(folder, issuers, certs):
             if said == "ok":
@@ -247,7 +247,7 @@ class PublishedFirstTests(SimpleTestCase):
                 meanwhile()
             return {"sk": said}
         settings = {"STAMP_ISSUERS": "sk=https://sk.example", "STAMP_REPOSITORY": str(self.work / "up.git"), "STAMP_DEPLOY_KEY": "", "GIT_SSH_COMMAND": ""}
-        with patch.dict(os.environ, settings), patch.object(stamp, "read", return_value=(f"2027-01-12T{hour}:05:00.000001Z", SCHEMA, ROWS, {})), \
+        with patch.dict(os.environ, settings), patch.object(stamp, "read", return_value=(f"2027-01-12T{hour}:05:00.000001Z", SCHEMA, ROWS, {}, changed)), \
                 patch.object(stamp, "links", return_value={A: ONE, B: TWO}), patch.object(stamp, "receipts", receipts), patch.object(stamp, "full", side_effect=whole), \
                 patch.object(stamp.tempfile, "mkdtemp", side_effect=lambda: TEMPORARY(dir=self.work)), patch("builtins.print"):
             try:
@@ -281,6 +281,9 @@ class PublishedFirstTests(SimpleTestCase):
         self.assertRegex(self.page("11/whole.txt"), r"^2027-01-12T11:00:00Z whole=mismatch broken:[0-9a-f]{32}\n$")
         self.assertIsNone(self.stamp("12", AssertionError("not due")))
         self.assertIn("mismatched-hours=1 last-mismatch=2027-01-12T11:00:00Z result=stamped", self.page("12/status.txt"))
+        # Even with the old head intact, a changed reasons line makes this hour fail publicly.
+        self.assertIsInstance(self.stamp("13", AssertionError("not due"), changed=["rewritten " + A]), SystemExit)
+        self.assertTrue(self.page("13/status.txt").endswith("result=mismatch rewritten:" + A + "\n"))
 
     def test_a_run_publishes_which_service_is_silent_and_since_when(self):
         """Three runs in a row get nothing from the service. The third says so in its status, with the first of those hours. The next good answer ends it."""

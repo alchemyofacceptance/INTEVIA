@@ -15,6 +15,16 @@ For Carmian Owen, Human Governor. Check the site and the evidence before choosin
 1. On GitHub, open **Actions** and the failed or cancelled run. Check both addresses immediately if the site may have opened. Read **Write the evidence** when available. If it never appears, use step 2 and stop. **NOT TRIED**
 2. Read **The one next step**. Use the release run ID from `/actions/runs/<R>` in the URL, never the displayed workflow number. For a failed way back, use the original release ID and the same route. Wait for the release run to finish. Never start a second opening after a possible live deployment.
 
+**The release failed and the older version is open at both addresses.** People can use it. Check both addresses and sign in to read a page you know. Do not open again or restore a backup. Send the failed step and the evidence to the Vision Chamber for repair. If a stopped Machine was held, keep it for inspection. The failed release stays red. **NOT TRIED** on Fly.
+
+**The site is closed.** Keep it closed. The last lines say which proof was missing or which check failed. Send the page for repair. Do not force a return from the migration list alone. If either address is uncertain or a live opening was requested without confirmation, use step 2 immediately.
+
+On both sites, an automatic return requires the exact previous image, identical migration names in recorded order, matching public structure and rights, and proof that no pending migration could commit in parts. A release Machine must be gone or proved stopped, its login gone and no migration session or prepared transaction left. An interruption or a possible live opening rules out another opening. A first beginning has no older version.
+
+Look in `release.json` for `history_result`, `structure_result`, `atomic_plan`, `return_reason` and `older_open`. Only an explicit verified opening counts. The checks do not compare ordinary rows. Missing content types or permissions that Django fills in after migration do not by themselves prevent a return.
+
+The manual routes below remain for runs whose evidence expressly calls for them. They are not a substitute for a refused automatic return.
+
 | The page says | Go to |
 |---|---|
 | No closure request is recorded | Check both addresses, then send the page to the Vision Chamber |
@@ -155,3 +165,6 @@ An observed exit is diagnostic only. It does not prove an on-time success.
 | Any other | Not one of ours. Send it to the Vision Chamber |
 
 The mend goes forward: a new version, through the test site, like any other release.
+Production promotion still requires the successful test push and exact tested image receipt.
+Only Production requires the full 15-minute warning proved at both of its addresses before closure.
+A warning rehearsal on Test is optional, manually started by the Human Governor; if started, it still checks the full warning. Its result is not a promotion prerequisite.

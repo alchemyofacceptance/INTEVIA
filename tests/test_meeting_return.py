@@ -18,7 +18,8 @@ class Journey(opening.Ballot):
         meet.close(self.m, self.b, meet.snapshot(self.m, self.b)["mark"])
 
     def later(self):
-        self.m = meet.call(self.lo, self.b, uuid4(), "Next meeting", meet.database_now()+timedelta(minutes=10))
+        from tests.test_board_meeting_called import legacy_call
+        self.m = legacy_call(self.lo, self.b, uuid4(), "Next meeting", meet.database_now()+timedelta(minutes=10))
         together(self.m, self.people)
         self.k = uuid4()
 

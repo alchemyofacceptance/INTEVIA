@@ -29,7 +29,7 @@
   "S": "second set, the 469: moved from the landing run to the sweeps by the Human Governor's rulings YI and ZP of 25 December 2026",
   "T": "third set, 7: moved from the landing run to the full run by the Human Governor's ruling ADN of 26 December 2026, each because a named test that stays fails with it (return 395, ARCHIVE_PROPOSAL.md). Five that stay are each the only such test for one or more of the seven, and leave no landing without a new look: test_board_without_a_chair.ChairWhoCannotActTests.test_two_people_who_hold_the_office_are_not_no_chair, test_election_nominate.NominationFormTests.test_a_form_drawn_while_an_election_is_being_opened_opens_no_other, test_one_act_one_clock_reading.OneActOneClockReadingTests.test_the_clock_stays_back_through_commit_and_the_act_is_recorded, test_circle_committee_dormancy.CircleCommitteeDormancyTests.test_deadline_returns_assigned_work_and_refuses_its_former_worker and test_special_circle_opening.SpecialOpeningTests.test_setting",
   "U": "fourth set, 435: moved from the landing run to the full run by the Human Governor's direction of 27 December 2026, 15:31 (capture AEZ), after a second reader (return 433). One test or more of each class stays",
-  "V": "fifth set, 26: moved from the landing run to the full run by the Human Governor’s ruling AJA1 of 29 December 2026 (THE_LIST_v0_2.csv); all other tests stay",
+  "V": "fifth set, 26: moved from the landing run to the full run by the Human Governor\u2019s ruling AJA1 of 29 December 2026 (THE_LIST_v0_2.csv); all other tests stay",
   "W": "sixth set, 467: moved from the landing run to the full run by the Human Governor's ruling AMA of 30 December 2026 (THE_LIST_AFTER_582.csv). 169 of them check Board meetings and come back before meetings are switched on"
  },
  "parts": 17,
@@ -1275,11 +1275,15 @@
   "test_sr_provider.SRProviderTests.test_02_proposals_apply_the_current_definition_rule_and_custom_gate",
   "test_sr_provider.SRProviderTests.test_05_live_consent_refuses_stale_nomination_but_keeps_withdrawal",
   "test_sr_provider.SRProviderTests.test_08_reserved_office_consent_actions_refuse_at_the_live_provider",
+  "test_support_faults.SupportFaultTests.test_an_unexpected_page_failure_keeps_counts_without_private_words",
+  "test_support_faults.SupportFaultTests.test_the_error_page_needs_no_frame_or_database",
   "test_support_faults.SupportFaultTests.test_one_fault_in_two_organisations_is_one_request_with_its_count",
   "test_support_moves.SupportMovesTests.test_a_request_is_escalated_only_with_a_few_words_of_why_and_the_move_is_kept",
   "test_support_nobody.NobodyOnTheTeamTests.test_a_request_is_kept_and_the_pages_say_that_nobody_is_there_yet",
   "test_support_removal.RemovalRequestTests.test_a_person_asks_and_the_request_shows_its_last_day",
   "test_support_removal.RemovalRequestTests.test_every_table_that_points_to_a_person_has_a_line_or_a_reason",
+  "test_support_removal.RemovalRequestTests.test_meeting_business_request_has_a_retained_record_line",
+  "test_support_removal.RemovalRequestTests.test_meeting_record_line_only_for_someone_with_a_meeting_record",
   "test_support_removal.RemovalRequestTests.test_only_the_privacy_coordinator_sees_it",
   "test_support_removal.TheLastDayTests.test_the_last_day_is_one_calendar_month_from_the_asking",
   "test_support_repaired.LawFlagRepairedTests.test_the_organisations_record_never_loses_a_line",
@@ -1760,7 +1764,10 @@
   "test_who_marks_an_election_rule_prepared.WhoMarksAnElectionRulePreparedTests.test_a_coordinator_with_a_seat_gets_the_button_for_their_own_rule",
   "test_who_marks_an_election_rule_prepared.WhoMarksAnElectionRulePreparedTests.test_a_seat_alone_changes_nothing",
   "test_who_marks_an_election_rule_prepared.WhoMarksAnElectionRulePreparedTests.test_a_trustee_prepares_no_question_whose_words_were_changed",
-  "test_who_marks_an_election_rule_prepared.WhoMarksAnElectionRulePreparedTests.test_every_trustee_gets_the_button_for_an_election_rule"
+  "test_who_marks_an_election_rule_prepared.WhoMarksAnElectionRulePreparedTests.test_every_trustee_gets_the_button_for_an_election_rule",
+  "test_truthful_sentences_486.LateElectionWordsTests.test_a_late_call_returns_the_title_and_words",
+  "test_truthful_sentences_486.LateElectionWordsTests.test_a_second_nomination_does_not_discard_a_new_statement",
+  "test_service_new_committee.CommitteeServiceProjectTests.test_only_the_chair_can_start_work_in_a_mandated_circle_from_the_organisation"
  ],
  "assign": {
   "test_account_address_change": 2,
@@ -1894,7 +1901,7 @@
   "test_board_discussion_floor_pages": 11,
   "test_board_discussion_floors": 13,
   "test_second_board_ask_gate": 9,
-  "test_apply_welcome": 12,
+  "test_apply_welcome": 1,
   "test_chair_appointment_vote": 1,
   "test_chair_step_down": 17,
   "test_election_silence_488": 8,
@@ -1908,7 +1915,13 @@
   "test_discussion_save": 2,
   "test_service_work": 9,
   "test_collective_voice": 4,
-  "test_meeting_return": 14
+  "test_meeting_return": 14,
+  "test_voice_ilc": 2,
+  "test_home_notices": 17,
+  "test_my_service": 4,
+  "test_single_activity": 6,
+  "test_meeting_agenda": 12,
+  "test_many_circle_pages": 15
  },
  "assign_retained": {
   "test_organisation_tabs": 8,
@@ -2217,7 +2230,8 @@
   "test_fly_warning": 5,
   "test_privacy_office_501_pages": 5,
   "test_voting_rules_page": 3,
-  "test_who_marks_an_election_rule_prepared": 17
+  "test_who_marks_an_election_rule_prepared": 17,
+  "test_service_new_committee": 7
  },
  "archived": {
   "R": [
@@ -4516,6 +4530,7 @@
    "test_discussion_save": 5,
    "test_service_work": 14,
    "test_collective_voice": 5,
+   "test_voice_ilc": 5,
    "test_outside_meeting": 5,
    "test_no_vote_opened": 11,
    "test_meeting_departures.Departures": 28,
@@ -4525,7 +4540,12 @@
    "test_meeting_vote_pages.VotePageDrawingTests": 28,
    "test_outside_meeting_votes": 28,
    "test_buttons_in_groups": 6,
-   "test_edit_a_scheduled_class": 13
+   "test_edit_a_scheduled_class": 13,
+   "test_home_notices": 5,
+   "test_my_service": 14,
+   "test_single_activity": 14,
+   "test_meeting_agenda": 28,
+   "test_many_circle_pages": 32
   }
  },
  "known_omissions": [

@@ -10,7 +10,7 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods
-from core import my_courses, organisation_people
+from core import my_courses, my_service, organisation_people
 from core.cache import personal_response
 from core.models import Identity
 from core.ui import DOMAINS, participation
@@ -140,10 +140,12 @@ def you(request):
     403 where the person's session or account has changed since they signed in."""
     tab = request.GET.get("tab") if request.method == "GET" else None
     context = {
-        "you_tab": tab if tab in ("organisation", "library", "education") else "you",
+        "you_tab": tab if tab in ("organisation", "service", "library", "education") else "you",
         "colour_choices": Identity.ColourMode.choices,
     }
-    if context["you_tab"] == "education":
+    if context["you_tab"] == "service":
+        context["work"] = my_service.listing(request)
+    elif context["you_tab"] == "education":
         context["my_courses"] = my_courses.listing(request)
         context["support_told"] = getattr(request, "support_told", ())
     elif context["you_tab"] == "organisation":

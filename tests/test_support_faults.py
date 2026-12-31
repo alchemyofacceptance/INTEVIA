@@ -1,12 +1,16 @@
 """Support, box S3 and the figures (direction 163): a fault INTEVIA can name is one request with its times, and Support's list shows a few figures of the process."""
 
 from datetime import timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
-from django.test import TransactionTestCase, override_settings
-from django.urls import reverse
+from django.conf import settings
+from django.db import OperationalError
+from django.test import Client, RequestFactory, TransactionTestCase, override_settings
+from django.urls import path, reverse
 
 from core import models, support
+from intevia.urls import handler500, urlpatterns as real_pages
 from tests import test_law_acts as law
 from tests.test_support_team import TeamFixture
 from tests.test_uc1_office_page import signed_in
@@ -14,8 +18,55 @@ from tests.test_uc1_office_page import signed_in
 RULE = dict(rule="Quorum for a Board vote", clause="9.3", reason="CQ_SETTINGS_INPUT")
 
 
+def broken(request, org):
+    raise ValueError("private words")
+
+
+urlpatterns = [path("broken/<uuid:org>/", broken, name="broken_page"), *real_pages]
+
+
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class SupportFaultTests(TeamFixture, TransactionTestCase):
+
+    @override_settings(ROOT_URLCONF=__name__, DEBUG=False)
+    def test_an_unexpected_page_failure_keeps_counts_without_private_words(self):
+        """666. One tier 2 request counts a burst across organisations using only code facts."""
+        other, _ = law.ordinary_birth(offering_choice="FREE")
+        client = Client(raise_request_exception=False)
+        with patch.object(support, "_now", return_value=support._now()):
+            for owner in (self.lo, self.lo, other):
+                response = client.post(f"/broken/{owner.organism_id}/?private=query", {"note": "private form"})
+                self.assertContains(response, "INTEVIA Support has been told", status_code=500)
+                self.assertContains(response, "check before sending it again", status_code=500)
+                self.assertNotIn(b"private", response.content)
+        request = models.SupportRequest.objects.get(kind="FAULT")
+        self.assertEqual((request.tier, request.sender), ("2", None))
+        self.assertEqual(request.fault.times.count(), 2)
+        shown = support.fault_shown(request.fault, support._now())
+        self.assertEqual((shown["count"], shown["organisations"], [n for _, n in shown["named"]]), (3, 2, [2, 1]))
+        self.assertEqual(dict(shown["facts"]), {"Page": "broken_page", "Error": "ValueError",
+                         "File": __name__.replace(".", "/") + ".py", "Line": str(broken.__code__.co_firstlineno + 1),
+                         "INTEVIA": settings.INTEVIA_RELEASE})
+
+    def test_the_error_page_needs_no_frame_or_database(self):
+        """666. When reporting fails the standalone page gives the email and warns only about a submission."""
+        from core.page_failure import server_error
+        for method in ("GET", "POST"):
+            request = RequestFactory().generic(method, "/")
+            try:
+                raise RuntimeError("private words")
+            except RuntimeError:
+                with self.assertNumQueries(0), patch.object(support, "fault", side_effect=OperationalError("private")):
+                    response = server_error(request)
+            self.assertContains(response, "mailto:support@openintevia.org", status_code=500)
+            self.assertEqual(b"check before sending it again" in response.content, method == "POST")
+            self.assertNotIn(b"private", response.content)
+        try:
+            raise BrokenPipeError()
+        except BrokenPipeError:
+            with patch.object(support, "fault") as report:
+                server_error(request)
+                report.assert_not_called()
 
     def test_one_fault_in_two_organisations_is_one_request_with_its_count(self):
         """TAR-1: S3 count (WN4). The same refused rule in two organisations is one request at tier 2, sent by INTEVIA itself, with two times; the team's list and the fault's page say so, with the rule and its clause number."""

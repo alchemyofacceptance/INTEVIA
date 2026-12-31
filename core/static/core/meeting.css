@@ -1,0 +1,2 @@
+/* Item title is subordinate to the section heading. */
+.record-heading.meeting-offer-title { font-size: var(--text-lg); }

@@ -4,8 +4,9 @@ from django.conf import settings
 from django.db import transaction
 from django.utils.dateparse import parse_datetime
 
-from core import board_meetings as meetings, models, service_projects
+from core import board_meetings as meetings, models
 from src.intevia.services import cq_reads, discussion as disc
+from src.intevia.services.person_names import board_names
 
 
 def read(**asked):
@@ -93,7 +94,7 @@ def _path(meeting, motion, head, board):
             people.add(int(act["leader"]))
         if act["casting"]:
             people.add(act["casting"]["holder"])
-    names = service_projects.names(people)
+    names = board_names(people, organisation=meeting.board.parent_organism_id)
     path = []
 
     def add(at, strong, **more):

@@ -81,6 +81,16 @@ class ConstitutionReviewBeginsTests(ReviewFixture, TransactionTestCase):
         self.assertEqual(list(project.activities.values_list("title", flat=True)), ["Article 1: Name", "Article 2: Objects",
                                                                                  "Article 3: A page of signatures (left out of the copy)"])
         self.assertEqual(service_projects.leader(project), self.people[1])
+        chair = signed_in(self.people[1])
+        home = reverse("shell")
+        line = "You have been given this work to lead: Review the imported constitution"
+        self.assertContains(chair.get(home), line)
+        self.assertNotContains(trustee.get(home), line)
+        card, = chair.get(reverse("f0-you") + "?tab=service").context["work"]["projects"]["rows"]
+        self.assertRedirects(chair.post(reverse("open_given", args=[card["gift"]])), card["url"])
+        self.assertNotContains(chair.get(home), line)
+        service_projects.hand(project.activities.first(), self.people[2], self.people[1])
+        self.assertContains(trustee.get(home), "You have been given this work: Article 1: Name")
 
     def test_only_trustees_see_the_review(self):
         """TAR-1: R1 trustees. A member with no place on the Board is shown neither the review nor what it waits for, and cannot open it."""

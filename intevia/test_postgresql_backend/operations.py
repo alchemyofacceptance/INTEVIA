@@ -203,6 +203,7 @@ S015_UNMODELLED_RESET_TABLES = (
     "core_chairappointmentvote",
     "core_chairappointmentdecision",
     "core_privacyofficeact",
+    "core_homenotice",
     "core_privacyofficeevent",
     "core_discpostact",
     "core_discthread",

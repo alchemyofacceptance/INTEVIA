@@ -3,7 +3,7 @@
   {% if not errors.laws %}<p class="help">{% if entered.several %}A project names at least one law.{% else %}You can leave this empty.{% endif %}</p>{% endif %}
   {% if errors.laws %}<ul class="errorlist"><li>{{ errors.laws }}</li></ul>{% elif laws.gone %}<ul class="errorlist"><li>A law that you ticked is no longer in force in that version, so INTEVIA took it out.</li></ul>{% endif %}
   {% if laws.laws %}<p><strong>Chosen</strong></p>
-  <div class="field">{% for law in laws.laws %}<div><label><input type="checkbox" name="law" value="{{ law.binding }}" checked><span>{{ law.title }}, version {{ law.version }}</span></label><p class="help"><a href="{{ law.url }}" target="_blank" rel="noopener">Read version {{ law.version }}<span class="sr-only"> of {{ law.title }} (opens in a new page)</span>{% pop_out_icon %}</a></p></div>{% endfor %}</div>
+  <div class="field">{% for law in laws.laws %}<div><label><input type="checkbox" name="law" value="{{ law.binding }}" checked><span>{{ law.title }}, version {{ law.version }}</span></label><p class="help link-row"><a href="{{ law.url }}" target="_blank" rel="noopener">Read version {{ law.version }}<span class="sr-only"> of {{ law.title }} (opens in a new page)</span>{% pop_out_icon %}</a></p></div>{% endfor %}</div>
   <p class="help">Untick a law to take it out.</p>{% endif %}
   {% include "core/components/law_find_fields.html" with find=laws.find only %}
   <div class="button-row"><button class="button secondary" name="do" value="law_find" formaction="#laws">Find</button></div>
