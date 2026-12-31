@@ -47,6 +47,34 @@ class CommitteeServiceProjectTests(TransactionTestCase):
                          (self.committee, self.chair, service_projects.PLAIN))
         service_projects.take(project.activities.get(), self.voters[1])
 
+    def test_only_the_chair_can_start_work_in_a_mandated_circle_from_the_organisation(self):
+        """D612: The organisation's batched starter check and the creation endpoint admit only the mandated Circle's Chair."""
+        chair, member = signed_in(self.chair), signed_in(self.voters[1])
+        owner = self.committee.parent_organism
+        picker = reverse("service_new_where", args=[owner.organism_id])
+        self.assertTrue(service_projects.may_start_any([self.committee], self.chair))
+        self.assertFalse(service_projects.may_start_any([self.committee], self.voters[1]))
+        for client, allowed in ((chair, True), (member, False)):
+            response = client.get(picker)
+            if response.status_code == 302:
+                self.assertEqual(response["Location"] == self.form, allowed)
+            elif response.status_code == 200:
+                if allowed:
+                    self.assertContains(response, self.form)
+                else:
+                    self.assertNotContains(response, self.form)
+            else:
+                self.assertFalse(allowed)
+                self.assertEqual(response.status_code, 404)
+        data = {"key": str(uuid4()), "name": "Mandated reading list",
+                "description": "Read the proposed list.", "leader": str(self.chair.pk),
+                "activities": "Read the list"}
+        before = models.ServiceProject.objects.filter(circle=self.committee).count()
+        self.assertEqual(member.post(self.form, data).status_code, 404)
+        self.assertEqual(models.ServiceProject.objects.filter(circle=self.committee).count(), before)
+        self.assertEqual(chair.post(self.form, data).status_code, 302)
+        self.assertEqual(models.ServiceProject.objects.filter(circle=self.committee).count(), before + 1)
+
     def test_nobody_has_the_button_in_the_application_circle(self):
         """TAR-1: WL2, WL3. The Application Circle has no button, because an application is a CSA and not a project. In Finance and Operations a member who is not the Circle Coordinator has none either."""
         for kind in ("APPLICATION", "FINANCE", "OPERATIONS"):

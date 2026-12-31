@@ -169,6 +169,47 @@ class RoomToFinishTests(SimpleTestCase):
         self.assertEqual(record["start_refusals"], [412, 412])
         self.assertEqual(record["start_states"], ["created", "stopped"])
 
+    def test_start_404_after_two_412s_requires_a_fresh_resting_machine(self):
+        """658. After two 412s and a 404, only the same unused Machine at rest earns another start."""
+        machine = dict(id="abc", name="trial-7", region="lhr", instance_id="v1", image_ref=dict(digest="image"))
+        rested = dict(machine, state="stopped", events=[  # Newest first, as Fly lists them.
+            dict(type="update", status="stopped", source="flyd"), dict(type="launch", status="created", source="user"),
+            dict(type="launch", status="pending", source="flyd")])
+        refused = r.HTTPError("u", 412, "preparing", {}, None)
+        missing = r.HTTPError("u", 404, "missing", {}, None)
+        created = dict(machine, state="created")
+        started = dict(machine, state="started", events=[dict(type="start")])
+        for first in ([created], [missing, rested]):
+            record = dict(run="7", phase="trial", digest="image")
+            replies = [created, refused, *first, refused, rested, missing, rested, {}, missing, rested, started]
+            with patch.object(r, "api", side_effect=replies) as api, patch.object(r.time, "sleep"), \
+                    patch.object(r, "remove", side_effect=lambda trial, save: trial.update(machine_removed=True)):
+                r.try_machine(record, Mock())
+            methods = [c.args[2] if len(c.args) > 2 else "GET" for c in api.call_args_list]
+            self.assertEqual(methods, ["POST", "POST"] + ["GET"] * len(first)
+                             + ["POST", "GET", "POST", "GET", "POST", "GET", "GET", "GET"])
+            trial = record["trial_machine"]
+            self.assertEqual(trial["start_refusals"], [412, 412, 404])
+            self.assertEqual(trial["start_states"][-3:], ["stopped", "stopped", "started"])
+            self.assertEqual(trial["start_look_refusals"], [404] * len(first))
+
+    def test_missing_or_unproved_machine_gets_no_second_start(self):
+        """658. A missing or unproved receiver after a 404 ends the attempt without a second start."""
+        machine = dict(id="abc", name="migration-7", region="lhr", instance_id="v1", image_ref=dict(digest="image"))
+        rested = dict(machine, state="stopped", events=[])
+        missing = r.HTTPError("u", 404, "missing", {}, None)
+        for look in (missing, dict(rested, id="def"), dict(rested, instance_id="v2"),
+                     dict(rested, events=[dict(type="exit")]), dict(rested, events=[dict(type="start")]),
+                     dict(rested, events=[dict(type="start", status="starting"), dict(type="update", status="stopped"),
+                                          dict(type="launch", status="created")])):
+            record = {}
+            with patch.object(r, "api", side_effect=[missing, look]) as api, patch.object(r.time, "sleep"), \
+                    self.assertRaises(SystemExit):
+                r.start_receiver("u", "abc", record, Mock(), r.time.monotonic() + 90, created=machine)
+            self.assertEqual([c.args[0] for c in api.call_args_list], ["u/start", "u"])
+            if look is missing:
+                self.assertEqual(record["start_look_refusals"], [404])
+
     def receiver_after_two_refusals(self, accepted, readings):
         """Drive migrate with a simulated clock. Each start or status request takes a tenth of a second."""
         self.record = dict(stage="test", run="7", digest="image", phase="login")
@@ -670,7 +711,7 @@ class RoomToFinishTests(SimpleTestCase):
                     if r.clear_no(asked, r.HTTPError("u", c, "x", {}, None))]
         self.assertEqual([no(a) for a in ("look", "create", "start", "remove")],
                          [[302, 403, 404, 409, 412, 422], [403, 404, 409, 412, 422, 429],
-                          [302, 403, 404, 422], [302, 403, 422]])
+                          [302, 403, 422], [302, 403, 422]])
         self.assertFalse(any(r.clear_no(a, TimeoutError()) for a in r.NOT_CLEAR))
 
     def test_a_machine_that_shows_only_at_a_later_look_is_asked_to_go(self):
@@ -751,7 +792,7 @@ class RoomToFinishTests(SimpleTestCase):
         with patch.object(r, "api", side_effect=r.HTTPError("u", 412, "private", {}, None)), \
                 patch.object(r.time, "monotonic", side_effect=lambda: clock[0]), \
                 patch.object(r.time, "sleep", side_effect=lambda n: clock.__setitem__(0, clock[0] + n)), \
-                patch.object(r, "read_start", side_effect=lambda *a: clock.__setitem__(0, 90)), \
+                patch.object(r, "read_start", side_effect=lambda *a, **kw: clock.__setitem__(0, 90)), \
                 self.assertRaisesRegex(SystemExit, "did not start in time .*Fly last refused with HTTP 412"):
             r.start_receiver("u", "abc", record, Mock(), 90)
         self.assertEqual(record["start_last_status"], 412)

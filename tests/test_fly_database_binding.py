@@ -295,7 +295,8 @@ class DatabaseBindingTests(SimpleTestCase):
             for outcome, message in (("failed", "Database read command failed"), ("host", "wrong website or direct connection"),
                                      ("identity", "wrong database, role or server version"), ("json", "invalid JSON"),
                                      ("count", "invalid migration count"), ("sha256", "invalid migration fingerprint"),
-                                     ("names", "incomplete migration list")):
+                                     ("names", "incomplete migration list"), ("ordered_sha256", "inconsistent ordered list"),
+                                     ("schema_sha256", "structure could not be read")):
                 with self.subTest(stage=source.stage, outcome=outcome):
                     self.release_route(source, legacy=True, unreadable=(outcome, message))
 
@@ -373,6 +374,8 @@ class DatabaseBindingTests(SimpleTestCase):
                        GITHUB_STEP_SUMMARY=str(root/"summary"), RUNNER_TEMP=str(root), RELEASE_TOKEN="fixture",
                        TEST_DECLARATION=sha+":no", PREVIOUS_PRODUCTION_DIGEST=IMAGE, WINDOW_CONFIRMED="true",
                        FLY_API_TOKEN="fixture")
+            flags = dict(image=IMAGE, checked=300, non_atomic=[])
+            use(patch.object(r, "image_atomicity", return_value=flags))
             if begin:
                 env["BEGIN_DATABASE"] = f"{selected.stage}:{sha}:begin"
             anchor = datetime(2026, 12, 21, 18, tzinfo=timezone.utc)
@@ -387,8 +390,7 @@ class DatabaseBindingTests(SimpleTestCase):
                 (root/"admission.json").write_text(json.dumps(slot))
                 use(patch.object(r.windows, "admission", return_value=slot))
                 use(patch.object(r.windows, "actual"))
-                use(patch.object(r, "passing_rehearsal", return_value=19))
-                proof = dict(digest=IMAGE, run="21", schema_head="head", previous_digest=IMAGE,
+                proof = dict(digest=IMAGE, atomicity=flags, run="21", schema_head="head", previous_digest=IMAGE,
                              every_row="no", impact_declaration=sha+":no", window_confirmed=True,
                              smoke="passed", smoke_digest=IMAGE, smoke_schema="head")
                 if initial:
@@ -517,15 +519,20 @@ class DatabaseBindingTests(SimpleTestCase):
                     demonstration_checks.append(True)
                     return json.dumps(dict(app=True, passed=True, held=0))
                 if args[0] == "ssh" and token == "FLY_API_TOKEN":
-                    self.assertFalse(modes or initial)
+                    if modes:
+                        self.assertEqual(modes, ["closed"])
+                        self.assertTrue(args[-1].endswith(" after-release"))
+                    self.assertFalse(initial)
                     self.assertEqual(args[5], "site")
                     self.assertNotIn(b"fly_database", payload)
                     self.assertIn(b"ORDER BY app,name,id", payload)
                     if legacy:
                         self.assertNotIn(db.APPROVAL, site)
-                    self.assertTrue(args[-1].endswith(" "+selected.host))
+                    self.assertTrue(args[-1].endswith(" "+selected.host+(" after-release" if modes else "")))
                     answer = dict(host=selected.host, identity=True, count=201, sha256="d"*64,
                                   names=[f"core.{i:04}_fixture" for i in range(201)])
+                    answer["schema_sha256"] = "c"*64
+                    answer["ordered_sha256"] = r.ordered_digest(answer["names"])
                     if unreadable:
                         field = unreadable[0]
                         if field == "failed":
@@ -586,8 +593,9 @@ class DatabaseBindingTests(SimpleTestCase):
                 r.release(prod)
             proof = json.loads(r.RECORD.read_bytes())
             if not initial:
+                ordered = [f"core.{i:04}_fixture" for i in range(201)]
                 self.assertEqual(proof["predecessor"], dict(digest=IMAGE, schema_head="head", target=selected.binding,
-                                 count=201, sha256="d"*64))
+                                 count=201, sha256="d"*64, schema_sha256="c"*64, names=ordered, ordered_sha256=r.ordered_digest(ordered)))
                 output.assert_any_call(f"Predecessor image={IMAGE} head=head database={selected.binding} "
                                        f"migrations=201 sha256={'d'*64}", flush=True)
             self.assertEqual(proof["database_target"], selected.binding)
@@ -599,9 +607,19 @@ class DatabaseBindingTests(SimpleTestCase):
             self.assertEqual(sent, [] if key else [True])
             if key:
                 self.assertNotIn("sent", proof)
-                self.assertEqual(modes, ["closed"])
+                if not initial:
+                    self.assertEqual(proof["history_result"], "same")
+                    self.assertEqual(proof["database_after"]["names"], ordered)
+                    self.assertEqual((proof["result"], proof["site"], proof["older_open"]), ("stopped", "reopened", True))
+                    self.assertEqual(modes, ["closed", "check", "live"])
+                    if prod:
+                        self.assertEqual(demonstration_checks, [True])
+                        op.reopened.assert_called_once()
+                else:
+                    self.assertEqual(modes, ["closed"])
+                    self.assertNotIn("returning", proof)
                 return
-            self.assertLess(r.RECORD.stat().st_size, 8192)
+            self.assertLess(r.RECORD.stat().st_size, 8192 + r.LIST_BYTES)
             self.assertEqual(proof["health"], "passed")
             self.assertEqual(proof["migration_exit"], 0)
             self.assertEqual(tried, ["POST", "DELETE"])

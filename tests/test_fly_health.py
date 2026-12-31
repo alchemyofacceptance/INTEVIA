@@ -112,3 +112,26 @@ class ReadinessTests(TestCase):
                 with self.assertLogs("intevia.fly_health", level="ERROR") as log:
                     self.assertEqual(Readiness(self.fail)(request).status_code, 503)
                 self.assertIn("pg_execute_server_program", log.output[0])
+
+    def test_a_right_given_and_taken_back_is_no_change_of_the_structure(self):
+        """The release's reading of the structure is the same once a right is given and taken back, and another while it stands or once a usual right is gone."""
+        import ast
+        import hashlib
+        import json
+
+        # The reader is a program for the website's own Machine, so only its two functions are taken from it.
+        tree = ast.parse((Path(__file__).resolve().parents[1] / "ops/fly/way_back_read.py").read_text())
+        reader = dict(hashlib=hashlib, json=json)
+        exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef)], []), "reader", "exec"), reader)
+        with connection.cursor() as cursor:
+            cursor.execute("CREATE TABLE public.fly_trial (id integer)")
+            cursor.execute("CREATE FUNCTION public.fly_trial() RETURNS integer LANGUAGE sql AS 'SELECT 1'")
+            for thing, right in (("TABLE public.fly_trial", "SELECT"), ("FUNCTION public.fly_trial()", "EXECUTE")):
+                with self.subTest(thing=thing):
+                    before = reader["public_schema"](cursor)
+                    cursor.execute(f"GRANT {right} ON {thing} TO pg_monitor")
+                    self.assertNotEqual(reader["public_schema"](cursor), before)
+                    cursor.execute(f"REVOKE {right} ON {thing} FROM pg_monitor")
+                    self.assertEqual(reader["public_schema"](cursor), before)
+                    cursor.execute(f"REVOKE {right} ON {thing} FROM PUBLIC, CURRENT_USER")
+                    self.assertNotEqual(reader["public_schema"](cursor), before)

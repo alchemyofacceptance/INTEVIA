@@ -102,14 +102,14 @@ def resolve(page):
     page.circles = {str(c["circle_uuid"]): c for c in menu["circles"]}
     page.groups = {}
     page.owners = {}
-    for c in m.Circle.objects.filter(parent_organism=lo, circle_uuid__in=page.circles).order_by("pk"):
-        key = str(c.circle_uuid)
-        scope = auth.Scope(page.user, actor.identity_id, actor.access_epoch, page.org, c.circle_uuid)
-        if not auth.people("default", lo, c, at, actor):
-            continue
-        result = drafts.read_drafts(scope=scope)
-        if result:
-            page.owners[key] = (scope, result)
+    circles = list(m.Circle.objects.filter(parent_organism=lo, circle_uuid__in=page.circles).order_by("pk"))
+    placed = auth.own_circle_ids("default", lo, [c.pk for c in circles], at, actor)
+    scopes = [auth.Scope(page.user, actor.identity_id, actor.access_epoch, page.org, c.circle_uuid)
+              for c in circles if c.pk in placed]
+    results = drafts.read_many_drafts(scopes)
+    for scope in scopes:
+        if scope.circle in results:
+            page.owners[str(scope.circle)] = (scope, results[scope.circle])
     for anchor in m.Curriculum.objects.filter(organisation=lo).order_by("pk"):
         head = auth.head(anchor)
         if not head or not release._committed(anchor.versions.all()).filter(pk=head.pk).exists():

@@ -43,6 +43,16 @@ def _many(word):
 
 
 def _project_card(org, row, facts):
+    single = facts.get("single")
+    if single:
+        state = facts["state"] if facts["state"] == service_projects.Status.STOPPED else single.status
+        held = facts["leader"] if not facts["leader_left"] or state == ActivityStatus.COMPLETE else ""
+        return facts | {
+            "url": reverse("service_activity", args=[org, row["circle_uuid"], facts["uuid"], single.activity_uuid]),
+            "state": state, "tag": TAGS.get(state, "neutral"),
+            "status": "Stopped" if state == service_projects.Status.STOPPED else single.get_status_display(),
+            "held_by": held,
+        }
     done, every = facts["done"], facts["all"]
     word = facts["activity_word"]
     plural = word if every == 1 else _many(word)
@@ -62,18 +72,21 @@ def organisation(request, org):
     try:
         with transaction.atomic():
             page = navigation.member_navigation(credential=request.user, organism_uuid=org, include_offices=False)
-            groups, any_project, may_start = [], False, []
-            for row, circle in _circles(page):
-                found, waiting = service_projects.shown(circle, request.intevia_identity, start=_starts(request))
+            groups, any_project = [], False
+            admitted = _circles(page)
+            circles = [circle for _, circle in admitted]
+            shown = service_projects.shown_many(circles, request.intevia_identity, start=_starts(request))
+            may_start = service_projects.may_start_any(circles, request.intevia_identity)
+            for row, circle in admitted:
+                found, waiting = shown[circle.pk]
                 any_project = any_project or bool(found)
-                if service_projects.may_start(circle, request.intevia_identity):
-                    may_start.append(row)
                 groups.append({"circle": row, "url": reverse("service_circle", args=[org, row["circle_uuid"]]),
                                "projects": [_project_card(org, row, facts) for facts in found], "waiting": waiting})
     except navigation.NavigationUnavailable:
         return _unavailable(request)
     return render(request, "core/service_org.html", {
         "organisation": page["organisation"], "library_org": org, "groups": groups, "any_project": any_project,
+        "activity_url": reverse("service_activity_where", args=[org]) if may_start else "",
         "new_url": reverse("service_new_where", args=[org]) if may_start else "",
         "what_it_is": service_projects.WHAT_IT_IS, "none_yet": service_projects.NONE_YET})
 
@@ -99,6 +112,7 @@ def circle(request, org, circle):
         "open": [card for card in cards if card["state"] not in (complete, service_projects.Status.STOPPED)],
         "stopped": [card for card in cards if card["state"] == service_projects.Status.STOPPED],
         "done": [card for card in cards if card["state"] == complete],
+        "activity_url": reverse("service_activity_new", args=[org, circle]) if may_start else "",
         "new_url": reverse("service_new", args=[org, circle]) if may_start else "",
         "waiting": waiting, "what_it_is": service_projects.WHAT_IT_IS, "none_yet": service_projects.NONE_YET})
 
@@ -255,7 +269,7 @@ def activity(request, org, circle, project, activity):
                 except service_projects.Refused as said:
                     refusal, status = str(said), 409
                     one = service_projects.activity(found, activity)
-                    if found.template_key == service_work.DECISION and do in ("keep", "complete"):
+                    if found.template_key in (service_work.DECISION, service_projects.SINGLE) and do in ("keep", "complete"):
                         if form is not None:
                             recovery = service_work_pages.recovery_words(form["did"].data)
                     if isinstance(said, service_projects.Changed):
@@ -304,6 +318,14 @@ def activity(request, org, circle, project, activity):
                 context["crumbs"].pop()
                 context["up_url"], context["back"] = ((extra["decision"]["url"], "Back to the vote") if extra["decision"]
                                                       else (context["crumbs"][-1][1], "Back to Service Projects"))
+            if found.template_key == service_projects.SINGLE:
+                context["crumbs"][-1] = ("Service", context["up_url"])
+                context["back"] = "Back to Service"
+                if context["correct_url"]:
+                    extra["removable"] = not service_projects.taken(found)
+                if stopped:
+                    context.update(state="Stopped", held=False)
+                    extra.update(given=False, waiting=False, lapsed=False)
             if mine:
                 context.update(template.form_context(one, form))
     except (navigation.NavigationUnavailable, IndexError):
@@ -438,7 +460,7 @@ def new(request, org, circle):
 @personal_response
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD"])
-def new_where(request, org):
+def new_where(request, org, single=False):
     """From the organisation's Service page: which Circle is the new project for? With one Circle, straight to its form."""
     try:
         with transaction.atomic():
@@ -448,11 +470,12 @@ def new_where(request, org):
         return _unavailable(request)
     if not mine:
         return _unavailable(request)
+    route = "service_activity_new" if single else "service_new"
     if len(mine) == 1:
-        return HttpResponseRedirect(reverse("service_new", args=[org, mine[0]["circle_uuid"]]))
+        return HttpResponseRedirect(reverse(route, args=[org, mine[0]["circle_uuid"]]))
     return render(request, "core/service_new_where.html", {
         "organisation": page["organisation"], "library_org": org, "up_url": reverse("service_org", args=[org]),
-        "circles": [(row, reverse("service_new", args=[org, row["circle_uuid"]])) for row in mine]})
+        "heading": "New Service Activity" if single else "New Service Project", "circles": [(row, reverse(route, args=[org, row["circle_uuid"]])) for row in mine]})
 
 
 @personal_response
@@ -492,10 +515,11 @@ def _own(request, org, circle, project):
 
 
 def _project_crumbs(page, row, org, circle, found):
+    single = found.template_key == service_projects.SINGLE
     return [(page["organisation"]["short_label"], reverse("organisation_home", args=[org])),
             (row["short_label"], reverse("circle_page", args=[org, circle])),
-            ("Service Projects", reverse("service_circle", args=[org, circle])),
-            (found.name, reverse("service_project", args=[org, circle, found.project_uuid]))]
+            ("Service" if single else "Service Projects", reverse("service_circle", args=[org, circle])),
+            (found.name, service_work_pages.address(found, org) if single else reverse("service_project", args=[org, circle, found.project_uuid]))]
 
 
 @personal_response
@@ -510,7 +534,7 @@ def correct(request, org, circle, project):
             if mine is None:
                 return service_work_pages.own_words(request) or _unavailable(request)
             page, row, owner, found = mine
-            if found.template_key == service_work.DECISION:
+            if found.template_key in (service_work.DECISION, service_projects.SINGLE):
                 return service_work_pages.correct(request, org, page, row, owner, found)
             up = reverse("service_project", args=[org, circle, project])
             rows = list(found.activities.exclude(status=ActivityStatus.COMPLETE))
@@ -573,6 +597,8 @@ def remove(request, org, circle, project):
                 try:
                     if taken:
                         service_projects.stop(found, request.intevia_identity, why)
+                        if found.template_key == service_projects.SINGLE:
+                            return HttpResponseRedirect(service_work_pages.address(found, org))
                         return HttpResponseRedirect(reverse("service_project", args=[org, circle, project]))
                     service_projects.remove(found, request.intevia_identity)
                     return HttpResponseRedirect(reverse("service_circle", args=[org, circle]))
@@ -583,7 +609,57 @@ def remove(request, org, circle, project):
         return service_work_pages.own_words(request) or _unavailable(request)
     return render(request, "core/service_remove.html", {
         "organisation": page["organisation"], "library_org": org, "circle": row, "name": found.name, "taken": taken,
+        "single": found.template_key == service_projects.SINGLE,
         "again": found.template_key == service_work.DECISION, "refusal": refusal, "why": why, "done": done, "all": every,
         "action": reverse("service_project_remove", args=[org, circle, project]),
         "up_url": reverse("service_project_correct", args=[org, circle, project]),
         "crumbs": _project_crumbs(page, row, org, circle, found)}, status=400 if request.method == "POST" else 200)
+
+
+@personal_response
+@login_required(login_url="login")
+@require_http_methods(["GET", "HEAD", "POST"])
+def new_activity(request, org, circle):
+    from datetime import datetime, time, timezone
+    from django import forms
+    from core.text_editor_field import TextEditorField
+
+    class ActivityForm(forms.Form):
+        key = forms.UUIDField(widget=forms.HiddenInput)
+        name = forms.CharField(label="What needs doing?", max_length=200)
+        description = TextEditorField(label="A few more words (optional)", required=False)
+        holder = forms.ChoiceField(label="Who does it?")
+        due = forms.DateField(label="Deadline (optional)", required=False, widget=forms.DateInput(attrs={"type": "date"}))
+
+    me, refusal = request.intevia_identity, ""
+    try:
+        with transaction.atomic():
+            page = navigation.member_navigation(credential=request.user, organism_uuid=org, circle_uuid=circle,
+                                                include_offices=False)
+            row, owner = _circles(page | {"circles": [page["selected_circle"]]})[0]
+            if not service_projects.may_start(owner, me):
+                return _unavailable(request)
+            form = ActivityForm(request.POST if request.method == "POST" else None,
+                                initial={"key": uuid4(), "holder": str(me.pk)}, label_suffix="")
+            form.fields["description"].widget.attrs.update({"rows": 4, "aria-label": "A few more words", "dir": "auto"})
+            form.fields["holder"].choices = [("any", "Anyone in the Circle can take it"), *service_projects.people(owner)]
+            if form.is_valid():
+                fields = form.cleaned_data
+                who, due = fields["holder"], fields["due"]
+                try:
+                    made = service_projects.start_activity(
+                        owner, me, key=fields["key"], name=fields["name"], description=fields["description"].strip(),
+                        holder=None if who == "any" else models.Identity.objects.get(pk=who),
+                        due_at=datetime.combine(due, time(23, 59), tzinfo=timezone.utc) if due else None)
+                    return HttpResponseRedirect(service_work_pages.address(made, org))
+                except service_projects.Refused as error:
+                    refusal = str(error)
+    except (navigation.NavigationUnavailable, IndexError):
+        return _unavailable(request)
+    return render(request, "core/service_new_activity.html", {
+        "organisation": page["organisation"], "library_org": org, "circle": row, "form": form, "refusal": refusal,
+        "up_url": reverse("service_circle", args=[org, circle]),
+        "crumbs": [(page["organisation"]["short_label"], reverse("organisation_home", args=[org])),
+                   (row["short_label"], reverse("circle_page", args=[org, circle])),
+                   ("Service", reverse("service_circle", args=[org, circle]))]},
+        status=400 if request.method == "POST" else 200)

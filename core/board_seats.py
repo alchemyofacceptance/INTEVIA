@@ -581,21 +581,30 @@ def _board(organisation):
 def _open_offers(organisation, board):
     """Offers nobody has declined, whose member is not seated and whose request has no decision yet."""
     seated = {member for _, member in board["held"]}
-    found = []
-    for offer in models.BoardSeatOffer.objects.filter(
-            living_organism=organisation, seat_rule_uuid=board["rule"].rule_uuid, declined_at__isnull=True,
-    ).select_related("membership").order_by("offered_at", "pk"):
-        if offer.membership_id in seated:
-            continue
-        request = models.CircleJoinRequest.objects.filter(
-            circle=board["circle"], membership=offer.membership, seat_rule_uuid=offer.seat_rule_uuid,
-            seat_id=offer.seat_id, recorded_at__gte=offer.offered_at,
-        ).filter(~Q(consent_reference__startswith="board-seat:") |
-                 Q(consent_reference=_keys(offer, "REQUEST")["request_reference"])).order_by("-pk").first()
-        if request and models.CircleAdmissionDecision.objects.filter(request=request).exists():
-            continue
-        found.append((offer, request))
-    return found
+    offers = list(models.BoardSeatOffer.objects.filter(
+        living_organism=organisation, seat_rule_uuid=board["rule"].rule_uuid, declined_at__isnull=True,
+    ).exclude(membership_id__in=seated).select_related("membership").order_by("offered_at", "pk"))
+    if not offers:
+        return []
+    # The newest matching request (including the legacy, non-offer consent reference) is
+    # selected before checking its decision, exactly as the individual reader did.
+    rows = _rows("""
+        SELECT o.id AS offer, r.id AS request
+        FROM unnest(%s::bigint[],%s::text[]) AS keys(offer, reference)
+        JOIN public.core_boardseatoffer o ON o.id=keys.offer
+        LEFT JOIN LATERAL (
+            SELECT j.id FROM public.core_circlejoinrequest j
+            WHERE j.circle_id=%s AND j.membership_id=o.membership_id AND j.seat_rule_uuid=o.seat_rule_uuid
+              AND j.seat_id=o.seat_id AND j.recorded_at>=o.offered_at
+              AND (j.consent_reference NOT LIKE 'board-seat:%%' OR j.consent_reference=keys.reference)
+            ORDER BY j.id DESC LIMIT 1
+        ) r ON true
+        WHERE NOT EXISTS(SELECT FROM public.core_circleadmissiondecision d WHERE d.request_id=r.id)
+        """, [[offer.pk for offer in offers], [_keys(offer, "REQUEST")["request_reference"] for offer in offers],
+              board["circle"].pk])
+    opened = {row["offer"]: row["request"] for row in rows}
+    requests = models.CircleJoinRequest.objects.in_bulk([key for key in opened.values() if key is not None])
+    return [(offer, requests.get(opened[offer.pk])) for offer in offers if offer.pk in opened]
 
 
 def _apart(organisation, memberships):
@@ -635,6 +644,11 @@ def _names(memberships):
             FROM public.core_organismmembership m WHERE m.id = ANY(%s)""", [list(memberships)])}
 
 
+def _free_seats(board, offers):
+    taken = {seat for seat, _ in board["held"]} | {offer.seat_id for offer, _ in offers}
+    return [seat for seat in board["seats"] if seat not in taken]
+
+
 def panel(request, org):
     """The Board page's "Trustees" card: how full the Board is and, for the Coordinator, who is offered what."""
     organisation = models.LivingOrganism.objects.filter(organism_id=org).first()
@@ -644,8 +658,7 @@ def panel(request, org):
     seated, seats = len(board["held"]), len(board["seats"])
     need = lawful_smallest(organisation)
     offers = _open_offers(organisation, board)
-    free = [seat for seat in board["seats"]
-            if seat not in {held for held, _ in board["held"]} | {offer.seat_id for offer, _ in offers}]
+    free = _free_seats(board, offers)
     lines, press = next_step(seated, seats, need, need, progress.voting_switch(organisation),
                              board["circle"].state == "ACTIVE", free)
     today = database_now().date()
@@ -669,6 +682,8 @@ def panel(request, org):
     if not coordinator:
         return context
     context["term"] = suggested_term(organisation, today)
+    if board["circle"].state == "ACTIVE":
+        context["overtaken_votes"] = overtaken_votes(organisation, board, request.intevia_identity)
     if press == "voting":
         from core import voting_rules
         from src.intevia.services import cq
@@ -720,6 +735,15 @@ def panel(request, org):
     return context
 
 
+def overtaken_votes(organisation, board, person):
+    candidates = [row for row in decisions(organisation, board, person) if row["act"]]
+    reasons = _seat_vote_states(organisation, candidates, latest=True)
+    return [{"title": row["title"], "why": reasons[row["thread"]][1],
+             "url": reverse("discussion_result", args=[
+                 organisation.organism_id, board["circle"].circle_uuid, row["thread"], row["result"]])}
+            for row in candidates if reasons.get(row["thread"], (False, None))[1]]
+
+
 WORDS_KEPT = """EXISTS(SELECT FROM public.core_cqact o
             JOIN public.core_discbody body ON body.version_uuid=(o.facts->>'version')::uuid
             WHERE o.act_uuid::text=r.request->>'ballot' AND o.thread_uuid=r.thread_uuid AND body.markdown=s.words)"""
@@ -727,19 +751,24 @@ REWORDED = ("The words of this vote are not the words INTEVIA wrote for it, so i
             "Ask the Board again from the Board's page.")
 
 
-def decisions(organisation, board, person, act=None, membership_id=None):
+def decisions(organisation, board, person, act=None, membership_id=None, *, per_subject=False):
     """The Board's carried decisions this reader may see, newest first, each with what it is about if it says.
 
     With an act (fill, renew or end) and a person: only the carried votes whose subject is that act for that
     person in this Board's seats, and that no seat has used yet. A vote with no subject is never among them."""
     about, values = "", [organisation.pk, board["circle"].pk, person.pk]
-    if act is not None:
+    if per_subject:
+        about = "AND s.seat_rule_uuid=%s AND " + WORDS_KEPT
+        values += [board["rule"].rule_uuid]
+    elif act is not None:
         # The words are the vote (direction 140): the wording the trustees answered is the wording kept with the subject.
         about = "AND s.act=%s AND s.membership_id=%s AND s.seat_rule_uuid=%s AND " + WORDS_KEPT
         values += ["renew" if act == "change" else act, membership_id, board["rule"].rule_uuid]
-    rows = _rows(f"""SELECT r.act_uuid AS result, r.thread_uuid AS thread, r.effective_at AS decided_at, {seat_vote_title_sql("t.thread_uuid", "t.title")} AS title,
+    rank = (", s.act AS raw_act, row_number() OVER (PARTITION BY s.act,s.membership_id "
+            "ORDER BY r.effective_at DESC, r.act_uuid) AS position" if per_subject else "")
+    query = f"""SELECT r.act_uuid AS result, r.thread_uuid AS thread, r.effective_at AS decided_at, {seat_vote_title_sql("t.thread_uuid", "t.title")} AS title,
                CASE WHEN s.act='renew' AND s.words LIKE '{CHANGES}%%' THEN 'change' ELSE s.act END AS act,
-               s.membership_id AS member, s.seat_id AS seat, s.last_day, s.term_ends_on, s.no_term, s.started_at, s.changes_term_id AS changes_term
+               s.membership_id AS member, s.seat_id AS seat, s.last_day, s.term_ends_on, s.no_term, s.started_at, s.changes_term_id AS changes_term{rank}
         FROM public.core_cqact r JOIN public.core_discboard b ON b.board_uuid=r.board_uuid
         JOIN public.core_discthread t ON t.thread_uuid=r.thread_uuid
         JOIN public.discp_posts first ON first.thread_uuid=r.thread_uuid AND first.post_number=1
@@ -748,7 +777,12 @@ def decisions(organisation, board, person, act=None, membership_id=None):
           AND r.facts->'count'->>'kind'='QUALIFIED' AND coalesce(r.facts->>'event_kind','DECISION')='DECISION'
           AND NOT first.coordinator_hidden AND NOT first.author_hidden
           AND public.cq3_result_visible(r.act_uuid,b.organism_id,%s,public.intevia_clock_statement()) {about}
-        ORDER BY r.effective_at DESC, r.act_uuid LIMIT 30""", values)
+        """
+    if per_subject:
+        rows = _rows("SELECT * FROM (" + query + ") ranked WHERE position<=30 "
+                     "ORDER BY raw_act, member, act, position", values)
+        return rows
+    rows = _rows(query + " ORDER BY r.effective_at DESC, r.act_uuid LIMIT 30", values)
     return rows if act is None else [row for row in rows if row["act"] == act and not used(organisation, row["result"])
                                      and not overtaken(organisation, board["rule"].rule_uuid, row)]
 
@@ -791,6 +825,66 @@ def overtaken(organisation, seat_rule, row):
     return OVERTAKEN if since.exists() else None
 
 
+def _seat_vote_states(organisation, candidates, *, latest=False):
+    if not candidates:
+        return {}
+    # The recent list used outcome(thread), which reads the latest counted act, not necessarily
+    # the result that supplied the list's link. Other callers qualify their exact carried result.
+    key = "thread" if latest else "result"
+    keys = list({row[key] for row in candidates})
+    result_join = ("""JOIN LATERAL (SELECT * FROM public.core_cqact x
+                     WHERE x.thread_uuid=s.thread_uuid AND x.organism_id=s.living_organism_id
+                       AND x.facts ? 'count' ORDER BY x.ordinal DESC LIMIT 1) r ON true"""
+                   if latest else
+                   """JOIN public.core_cqact r ON r.thread_uuid=s.thread_uuid AND r.organism_id=s.living_organism_id""")
+    key_sql = "s.thread_uuid" if latest else "r.act_uuid"
+    rows = _rows(f"""
+        SELECT {key_sql} AS key, r.effective_at AS decided_at, s.act, s.words, s.term_ends_on, s.changes_term_id,
+          ({WORDS_KEPT}) AS kept,
+          (EXISTS(SELECT FROM public.core_boardseatoffer o
+              WHERE o.living_organism_id=s.living_organism_id AND o.board_result_uuid=r.act_uuid)
+           OR EXISTS(SELECT FROM public.core_boardseatterm t
+              WHERE t.living_organism_id=s.living_organism_id AND t.board_result_uuid=r.act_uuid)
+           OR EXISTS(SELECT FROM public.core_cqact u WHERE u.organism_id=s.living_organism_id
+              AND u.operation='BOARD_RESIGN' AND u.facts->>'result'=r.act_uuid::text)) AS used,
+          EXISTS(SELECT FROM public.core_circleparticipation p JOIN public.core_circle c ON c.id=p.circle_id
+            WHERE c.parent_organism_id=s.living_organism_id AND c.kind='GOVERNANCE' AND p.seat_id=s.seat_id
+              AND NOT EXISTS(SELECT FROM public.core_circleparticipationend e
+                             WHERE e.participation_id=p.id AND e.effective_at<=s.started_at)) AS seat_taken,
+          (SELECT t.id FROM public.core_boardseatterm t
+           WHERE t.living_organism_id=s.living_organism_id AND t.seat_rule_uuid=s.seat_rule_uuid
+             AND t.seat_id=s.seat_id AND t.membership_id=s.membership_id
+           ORDER BY t.recorded_at DESC,t.id DESC LIMIT 1) AS newest,
+          EXISTS(SELECT FROM public.core_boardseatterm t
+            WHERE t.living_organism_id=s.living_organism_id AND t.seat_rule_uuid=s.seat_rule_uuid
+              AND t.seat_id=s.seat_id AND t.membership_id=s.membership_id AND t.recorded_at>s.started_at
+              AND (s.act<>'end' OR t.renewal OR t.board_result_uuid IS NOT NULL)) AS later
+        FROM public.core_boardvotesubject s {result_join}
+        WHERE s.living_organism_id=%s AND {key_sql}=ANY(%s)
+          AND r.facts->'count'->>'kind'='QUALIFIED'
+        """, [organisation.pk, keys])
+    if not rows:
+        return {}
+    today = database_now().date()
+    states = {}
+    for row in rows:
+        if not row["kept"] or row["used"]:
+            states[row["key"]] = (False, None)
+            continue
+        act = "change" if row["act"] == "renew" and row["words"].startswith(CHANGES) else row["act"]
+        ends = row["term_ends_on"]
+        if act == "fill":
+            why = SEAT_TAKEN if row["seat_taken"] else TERM_OVER if ends is not None and ends <= today else None
+        elif act == "renew" and ends is not None and ends <= row["decided_at"].date():
+            why = OVER_ALREADY
+        elif row["changes_term_id"] is not None:
+            why = OVERTAKEN if row["newest"] != row["changes_term_id"] else None
+        else:
+            why = OVERTAKEN if row["later"] else None
+        states[row["key"]] = (why is None, why)
+    return states
+
+
 class AlreadyAsked(Exception):
     """The Board is already being asked about this. It carries the thread of the question that is there."""
 
@@ -801,10 +895,12 @@ class AlreadyAsked(Exception):
 
 def carried_seat_votes(organisation, board, person):
     """Every carried vote about a seat of this Board that can still change it: not used, and in INTEVIA's own words."""
-    subjects = models.BoardVoteSubject.objects.filter(living_organism=organisation, seat_rule_uuid=board["rule"].rule_uuid)
-    asked_about = {("renew" if act == "change" else act, member) for act, member in subjects.values_list("act", "membership_id")}
-    return [row for act, member in sorted(asked_about) for each in (("renew", "change") if act == "renew" else (act,))
-            for row in decisions(organisation, board, person, each, member)]
+    rows = decisions(organisation, board, person, per_subject=True)
+    states = _seat_vote_states(organisation, rows)
+    # Renew precedes change in the original grouped reader; both share the raw-renew limit.
+    rows.sort(key=lambda row: (row["raw_act"], row["member"], row["act"] == "change", row["position"]))
+    return [{key: value for key, value in row.items() if key not in ("raw_act", "position")}
+            for row in rows if states.get(row["result"], (False, None))[0]]
 
 
 def asked_for(organisation, board, person):
@@ -1062,7 +1158,8 @@ def words_kept(thread):
     return _rows("SELECT public.disc_board_words_kept(%s) AS kept", [thread])[0]["kept"]
 
 
-ASK_AGAIN = ("The Board can be asked again from the Board's page.",
+ASK_AGAIN = ("The Board can be asked again once a seat is free.",
+             "The Board can be asked again from the Board's page.",
              "To offer the seat again, ask the Board again from the Board's page.",
              "Ask the Board again from the Board's page.", "Ask the Board again below.")
 
@@ -1078,6 +1175,14 @@ def outcome(org, thread):
     """For the Topic's page: what this vote is about, and what has happened to the seat by it. None for any other vote."""
     lines = _outcome(org, thread)
     return lines and [_said_now(org, line) for line in lines]
+
+
+def _ask_again_after_late_vote(organisation, subject):
+    if subject.act == "fill":
+        board = _board(organisation)
+        if board is None or not _free_seats(board, _open_offers(organisation, board)):
+            return "The Board can be asked again once a seat is free."
+    return "The Board can be asked again from the Board's page."
 
 
 def _outcome(org, thread):
@@ -1109,7 +1214,7 @@ def _outcome(org, thread):
         late = overtaken(organisation, subject.seat_rule_uuid, {
             "act": "fill", "seat": subject.seat_id, "started_at": subject.started_at,
             "term_ends_on": subject.term_ends_on}) if subject.act == "fill" else None
-        return lines + ([late, "The Board can be asked again from the Board's page."] if late else
+        return lines + ([late, _ask_again_after_late_vote(organisation, subject)] if late else
                         ["The seat changes only if this vote carries."])
     if closed[0]["kind"] != "QUALIFIED":
         return lines + ["The vote did not carry, so the seat is unchanged."]
@@ -1122,7 +1227,7 @@ def _outcome(org, thread):
                  started_at=subject.started_at, changes_term=subject.changes_term_id, term_ends_on=subject.term_ends_on, decided_at=closed[0]["decided_at"])
     late = None if used(organisation, result) else overtaken(organisation, subject.seat_rule_uuid, about)
     if late:
-        return lines + ["The vote carried.", late, "The Board can be asked again from the Board's page."]
+        return lines + ["The vote carried.", late, _ask_again_after_late_vote(organisation, subject)]
     if subject.act == "fill":
         offer = models.BoardSeatOffer.objects.filter(living_organism=organisation, board_result_uuid=result).first()
         if offer is not None and offer.withdrawn_by_id is not None:
@@ -1157,7 +1262,11 @@ def _outcome(org, thread):
 
 def overtaken_result(org, thread):
     """For the result's page: why a carried vote on a seat changes nothing now, in one sentence, or None."""
-    lines = outcome(org, thread) or []
+    return overtaken_lines(outcome(org, thread))
+
+
+def overtaken_lines(lines):
+    lines = lines or []
     return next((line for line in lines if line in (SEAT_TAKEN, TERM_OVER, OVERTAKEN, OVER_ALREADY)), None) if (
         "The vote carried." in lines) else None
 
@@ -1433,6 +1542,22 @@ def offer(request, org):
     return redirect(reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees")
 
 
+def _closed_offer(request, org, offer, person):
+    # Only the original addressee can learn that this particular offer existed.
+    if person is None or not models.BoardSeatOffer.objects.filter(
+            offer_uuid=offer, living_organism__organism_id=org,
+            membership__living_organism__organism_id=org, membership__identity_id=person.pk).exists():
+        return _unavailable(request, request.method == "POST")
+    try:
+        named = navigation.member_organisation_name(credential=request.user, organism_uuid=org)
+    except navigation.NavigationUnavailable:
+        named = None
+    home = reverse("organisation_home", args=[org]) if named else reverse("f0-organisation")
+    return render(request, "core/board_seat_offer_closed.html", {
+        "organisation": named, "library_org": org if named else None, "home": home,
+        "why": NOT_YOURS}, status=409 if request.method == "POST" else 200)
+
+
 @personal_response
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -1440,7 +1565,9 @@ def answer(request, org, offer):
     """The offered member reads what a trustee is here, and accepts or declines."""
     found = _find(request, org, offer)
     person = request.intevia_identity
-    if found is None or person is None or found[2].membership.identity_id != person.pk:
+    if found is None:
+        return _closed_offer(request, org, offer, person)
+    if person is None or found[2].membership.identity_id != person.pk:
         return _unavailable(request, request.method == "POST")
     organisation, board, row, request_ = found
     try:
@@ -1464,7 +1591,10 @@ def answer(request, org, offer):
             elif request.POST.get("answer") == "decline":
                 updated = models.BoardSeatOffer.objects.filter(pk=row.pk, declined_at__isnull=True).update(
                     declined_at=database_now())
-                messages.success(request, "You declined the seat. Nothing else has changed." if updated else NOT_YOURS)
+                if updated:
+                    messages.success(request, "You declined the seat. Nothing else has changed.")
+                else:
+                    messages.error(request, NOT_YOURS)
             else:
                 messages.error(request, NOT_DONE)
         except Exception as exc:

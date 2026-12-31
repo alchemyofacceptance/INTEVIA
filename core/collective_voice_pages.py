@@ -121,6 +121,11 @@ def on_result(request, org, circle, thread, result, context):
     critical = voice["critical"]
     times = context.get("times") or {}
     rows = collective_voice.path_rows(voice["versions"])
+    for row, version in zip(rows, voice["versions"]):
+        row["link"] = {"url": reverse("voice_record_check", args=(org, circle, thread, result, version["id"])),
+                       "words": "Check this record"}
+        if version["linked_later"]:
+            row["sentences"].append("The link was made after the reasons were written.")
     if critical["how"] == "RAISED":
         rows.append({"at": critical["raised_at"], "strong": "The Chair raised the decision to critical", "sentences": []})
         rows.sort(key=lambda row: row["at"], reverse=True)

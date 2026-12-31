@@ -5,23 +5,23 @@
 {% with up=crumbs|last %}{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=up.0 parent_url=up.1 current="Are you sure?" only %}{% endwith %}
 <h1 class="record-heading page-title">{% if taken %}Stop “{{ name }}”?{% else %}Remove “{{ name }}”?{% endif %}</h1>
 {% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
-<form class="field-stack" method="post" action="{{ action }}">{% csrf_token %}{% if again %}<input type="hidden" name="work" value="1">{% endif %}
+<form class="{% if single %}card {% endif %}field-stack" method="post" action="{{ action }}">{% csrf_token %}{% if again %}<input type="hidden" name="work" value="1">{% endif %}
   {% if taken %}
-  <p>{{ done }} of its {{ all }} activit{{ all|pluralize:"y,ies" }} {{ done|pluralize:"is,are" }} complete.</p>
+  {% if not single %}<p>{{ done }} of its {{ all }} activit{{ all|pluralize:"y,ies" }} {{ done|pluralize:"is,are" }} complete.</p>{% endif %}
   <p>Stopping it ends the work.</p>
   <p>Nothing more can be taken or completed.</p>
   <p>It stays in the list as Stopped, with your name, today's date and your reason.</p>
-  {% if again %}<p>A trustee can start new work from the same decision.</p>{% else %}<p>A stopped project cannot be started again.</p>{% endif %}
+  {% if again %}<p>A trustee can start new work from the same decision.</p>{% elif single %}<p>A stopped activity cannot be started again.</p>{% else %}<p>A stopped project cannot be started again.</p>{% endif %}
   <div class="field"><label for="why">Why is it stopped?</label>
     <textarea id="why" name="why" rows="3" required>{{ why }}</textarea>
-    <p class="help">A few words. Everyone who can see the project can read this.</p></div>
+    <p class="help">{% if not single %}A few words. {% endif %}Everyone who can see the {% if single %}activity{% else %}project{% endif %} can read this.</p></div>
   {% else %}
-  <p>Nobody has taken any of its activities.</p>
+  {% if single %}<p>Nobody has taken this activity.</p>{% else %}<p>Nobody has taken any of its activities.</p>
   <p>Removing it takes away the project and its {{ all }} activit{{ all|pluralize:"y,ies" }}.</p>
-  <p>This cannot be undone.</p>
+  {% endif %}<p>This cannot be undone.</p>
   {% endif %}
   <div class="button-row">
-    {% include 'core/components/button.html' with href=up_url variant='secondary' label='No, go back' only %}
+    {% if single %}<a href="{{ up_url }}">No, go back</a>{% else %}{% include 'core/components/button.html' with href=up_url variant='secondary' label='No, go back' only %}{% endif %}
     <button class="button danger" name="do" value="{% if taken %}stop{% else %}remove{% endif %}">{% if taken %}Yes, stop it{% else %}Yes, remove it{% endif %}</button>
   </div>
 </form>

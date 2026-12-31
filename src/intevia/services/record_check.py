@@ -10,6 +10,7 @@ from django.db import transaction
 from src.intevia.services import discussion, office_record
 
 MATCH, DIFFERS, NOT_YET, UNREAD = "match", "differs", "not-yet", "unread"
+SHORTER, UNCERTAIN = "shorter", "uncertain"
 #: An entry gets its time a moment before it is saved. One written this shortly before a list was made may be missing from it.
 JUST_BEFORE = timedelta(minutes=5)
 #: How long the database may take to make the fingerprints again, in milliseconds.
@@ -46,6 +47,8 @@ def compare(owner_id, event_uuid, listed):
             return None
         first, last, recorded = found[0]["sequence"], found[0]["newest"], found[0]["recorded_at"]
         held = None
+        due = bool(listed) and recorded <= listed["at"] - JUST_BEFORE
+        gap = None
         if listed:
             # Which line of the list is this organisation's is not said there. No two records share a fingerprint, so the
             # fingerprint itself finds the line, and it must stand at the same place there as here.
@@ -58,11 +61,18 @@ def compare(owner_id, event_uuid, listed):
                          or same[0]["recorded_at"] > listed["at"]
                          or same[0]["sequence"] >= first and recorded > listed["at"]
                          or same[0]["sequence"] < first and recorded <= listed["at"] - JUST_BEFORE):
-                listed = None
+                listed, due = None, False
             elif same and same[0]["sequence"] >= first:
                 held, last = True, same[0]["sequence"]
             else:
                 held = False
+                if due and not same and max(heads.values(), default=0) > last:
+                    # The public lines are anonymous. A longer line alone could belong to someone else.
+                    # Exclude lengths too short to include even our newest entry due at the boundary.
+                    floor = discussion._rows("""SELECT max(sequence) AS due FROM public.core_livingorganismevent
+                        WHERE living_organism_id=%s AND sequence<=%s AND recorded_at<=%s""",
+                                             [owner_id, last, listed["at"] - JUST_BEFORE])[0]["due"]
+                    gap = UNCERTAIN if any(floor <= n <= last for n in heads.values()) else SHORTER
         made = discussion._rows("""
             WITH line AS (
                 SELECT e.sequence, e.id, e.predecessor_id, e.predecessor_l1_commitment, e.l1_commitment,
@@ -76,9 +86,10 @@ def compare(owner_id, event_uuid, listed):
             SELECT bool_or(whole) FILTER (WHERE sequence=%(first)s) AS whole,
                    coalesce(bool_and(whole AND follows IS TRUE) FILTER (WHERE sequence>%(first)s),true)
                    AND count(*)=%(last)s-%(first)s+1 AS follows FROM joined""", {"owner": owner_id, "first": first, "last": last})[0]
-    due = bool(listed) and recorded <= listed["at"] - JUST_BEFORE
-    if not made["whole"] or not made["follows"] or due and not held:
+    if not made["whole"] or not made["follows"]:
         state = DIFFERS
+    elif due and not held:
+        state = gap or DIFFERS
     else:
         state = UNREAD if not listed else MATCH if held else NOT_YET
     return {"state": state, "whole": made["whole"], "follows": made["follows"], "held": held, "due": due,

@@ -1,10 +1,14 @@
 """The Collective voice, part 1 (direction 585): the reasons of a Board decision, who writes them, and who reads them."""
+from datetime import timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.db import IntegrityError, transaction
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
+from core import stamp_watch
+from src.intevia.services.clock import database_now
 from src.intevia.services import collective_voice, cq_reads, discussion
 from tests.cq_settings_support import settle
 from tests.test_f0_ui import Markup
@@ -27,6 +31,18 @@ def decided():
                        if collective_voice.standing(person.credential, case.result) is not None)
     case.others = [person for person in case.people if person is not case.writer]
     return case
+
+
+def address(case, version):
+    return reverse("voice_record_check", args=(case.owner.organism_id, case.board.circle_uuid,
+                                               case.thread, case.result, version))
+
+
+def listed(case):
+    head, = discussion._rows("""SELECT e.sequence,e.l1_commitment FROM public.core_livingorganismevent e
+        JOIN public.core_livingorganism o ON o.head_event_id=e.id WHERE o.organism_id=%s""", [case.owner.organism_id])
+    return dict(at=database_now() + timedelta(hours=1), address="https://example.invalid/list",
+                heads={head["l1_commitment"]: head["sequence"]})
 
 
 def form(client, url):
@@ -220,6 +236,11 @@ class CollectiveVoiceRemovalTests(TransactionTestCase):
         left = discussion._rows("SELECT words, fingerprint_key FROM public.core_decisionreasonsline WHERE reasons_id=%s", [version])
         self.assertEqual({(row["words"], row["fingerprint_key"]) for row in left}, {("", None)}, "Every line's words and key must be gone.")
         page = client.get(case.result_url).content.decode()
+        self.assertFalse(discussion._rows("SELECT * FROM public.cv_stamp_faults()"))
+        with patch.object(stamp_watch, "newest_list", return_value=listed(case)):
+            check = client.get(address(case, version))
+            self.assertContains(check, "This record matches the public list")
+            self.assertContains(check, "Only the fingerprint that remains can be checked.")
         self.assertIn("These words were removed on a privacy request.", page)
         self.assertNotIn(WORDS["why"], page, "The removed words must not be shown anywhere on the decision's page.")
 

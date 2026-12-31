@@ -5,7 +5,12 @@
 {% record_breadcrumb "Call an election" office.organisation_short_label|default:"Organisation" organisation_url office.label office_url %}
 <h1 class="record-heading page-title">Call an election</h1>
 <p class="lede">{{ office.label }} · {{ office.organisation_full_name }}</p>
-{% if refused %}
+{% if existing_url %}
+  {% include 'core/components/notice.html' with kind='warning' message=problem only %}
+  <h2>Your words</h2>
+  <div class="card"><p><strong>{{ title }}</strong></p>{{ markdown|linebreaks }}</div>
+  <p class="link-row">{% include "core/components/button.html" with href=existing_url variant="secondary" label="Open the election" only %}</p>
+{% elif refused %}
   {% include 'core/components/notice.html' with kind='refusal' title='This election cannot be called yet' message=refused only %}
   <p class="discussion-actions link-row">{% include "core/components/button.html" with href=office_url variant="secondary" label="Back to the office" only %}</p>
 {% else %}

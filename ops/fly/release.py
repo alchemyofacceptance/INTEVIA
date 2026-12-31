@@ -27,6 +27,7 @@ from intevia import fly_database as db
 from intevia.fly_migrate import ERRORS, MIGRATE_SECONDS, OWN, migration_name
 from intevia.fly_notice import HOSTS
 from ops.fly import warning, windows
+from ops.fly.evidence import return_words
 
 ENV = os.environ
 TEST = "intevia-alpha-test"
@@ -68,8 +69,6 @@ def github(path):
                            ENV["GH_TOKEN"])[0])
 
 
-BLOCKED = "Production blocked. Run a warning rehearsal for this warning code first."
-GITHUB_UNAVAILABLE = "Production blocked. GitHub could not be checked for a rehearsal. Try again later."
 WARNING_FILES = ("ops/fly/warning.py", "ops/fly/release.py", "ops/fly/windows.py",
                  "intevia/fly_notice.py", "intevia/fly_warning.py")
 
@@ -78,7 +77,7 @@ def warning_digest():
     parts = {}
     for name in WARNING_FILES:
         path = Path(__file__).resolve().parents[2] / name
-        need(path.is_file() and not path.is_symlink(), BLOCKED)
+        need(path.is_file() and not path.is_symlink(), "Test warning code unavailable.")
         parts[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     return hashlib.sha256(warning.canonical(parts)).hexdigest()
 
@@ -97,44 +96,6 @@ def dispatch(operation):
 def check_head():
     need(github("/git/ref/heads/fly-trial")["object"]["sha"] == ENV["GITHUB_SHA"],
          "The test branch changed. Check the serving push.")
-
-
-def passing_rehearsal():
-    digest = warning_digest()
-    try:
-        workflow = github("/actions/runs/" + ENV["GITHUB_RUN_ID"])["workflow_id"]
-        actor = int(ENV["HG_ID"])
-        repo = ENV["GITHUB_REPOSITORY"]
-        base = (f"/actions/workflows/{workflow}/runs?branch=fly-trial&event=workflow_dispatch"
-                "&status=success&per_page=100&page=")
-        # GitHub returns at most 1,000 matches for a filtered search.
-        for page in range(1, 11):
-            runs = github(base + str(page))["workflow_runs"]
-            for run in sorted(runs, key=lambda row: row["run_number"], reverse=True):
-                if not (run["workflow_id"] == workflow and run["path"] == WORKFLOW
-                        and run["event"] == "workflow_dispatch" and run["head_branch"] == "fly-trial"
-                        and run["head_repository"]["full_name"] == repo
-                        and run["status"] == "completed" and run["conclusion"] == "success"
-                        and re.fullmatch(r"[0-9a-f]{40}", run["head_sha"])
-                        and run["run_attempt"] == 1 and run["actor"]["id"] == actor
-                        and run["triggering_actor"]["id"] == actor
-                        and run["display_title"] == "Rehearse test warning · " + run["head_sha"]):
-                    continue
-                rid = run["id"]
-                need(type(rid) is int and rid > 0, GITHUB_UNAVAILABLE)
-                result = github(f"/actions/runs/{rid}/attempts/1/jobs?per_page=100")
-                jobs = result["jobs"]
-                need(isinstance(jobs, list) and result["total_count"] == len(jobs), GITHUB_UNAVAILABLE)
-                passed = [j["name"] for j in jobs if j["run_id"] == rid
-                          and j["head_sha"] == run["head_sha"] and j["status"] == "completed"
-                          and j["conclusion"] == "success"]
-                if passed.count("Rehearse test warning") == 1 and passed.count("Warning code " + digest) == 1:
-                    return rid
-            if len(runs) < 100:
-                break
-    except (Exception, SystemExit):
-        raise SystemExit(GITHUB_UNAVAILABLE) from None
-    raise SystemExit(BLOCKED)
 
 
 def rehearsal_error(record):
@@ -1031,17 +992,67 @@ def check_blockers(record, *, check_branch=False):
                (lambda: leftover_logins(record), "Check leftover migration login."))
 
 
-def read_site(app, machine, selected, row="", *, last=False, named=False):
+# Reserve two complete lists in addition to the existing receipt allowance.
+LIST_BYTES = 24 * 1024
+
+
+def image_atomicity(digest):
+    try:
+        script = Path(__file__).with_name("atomic_read.py").read_bytes()
+        raw = subprocess.run(["docker", "run", "--rm", "--pull=never", "--network=none",
+                              "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                              "-i", "--entrypoint", "python", IMAGE + "@" + digest, "-I", "-"],
+                             env=runner_env(), input=script, timeout=60, check=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+        flags = json.loads(raw)
+        expected = {f"{app}.{file.stem}" for app in APPS
+                    for file in (Path(__file__).resolve().parents[2] / app / "migrations").glob("[0-9]*.py")}
+        if (not isinstance(flags, dict) or not expected or not expected.issubset(flags)
+                or not all(re.fullmatch(r"\w+\.\w+", name) and type(value) is bool for name, value in flags.items())):
+            return None
+        exceptions = sorted(name for name in flags if not flags[name])
+        if len(json.dumps(exceptions)) <= 2048:
+            return dict(image=digest, checked=len(flags), non_atomic=exceptions)
+    except Exception:
+        pass
+    return None
+
+
+def atomic_plan(proof, digest, names):
+    if (not isinstance(proof, dict) or proof.get("image") != digest
+            or type(proof.get("checked")) is not int or proof["checked"] <= 0):
+        return "unknown"
+    excluded = proof.get("non_atomic")
+    if (not isinstance(excluded, list) or len(excluded) > proof["checked"]
+            or not all(isinstance(n, str) and re.fullmatch(r"\w+\.\w+", n) for n in excluded)):
+        return "unknown"
+    return "non-atomic" if set(excluded).difference(names) else "atomic"
+
+
+def ordered_digest(names):
+    encoded = json.dumps(names, separators=(",", ":")).encode()
+    need(len(encoded) <= LIST_BYTES, "Database migration list too large to keep in the release record.")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def read_site(app, machine, selected, row="", *, last=False, named=False, deadline=None):
     try:
         data = Path(__file__).with_name("way_back_read.py").read_bytes()
-        query = "last-migration" if last and not row else row
+        query = "after-release" if named and last else "last-migration" if last else row
         command = f"/usr/local/bin/python - {app} {selected.host} {query}".rstrip()
-        raw = console_read(["ssh", "console", "--app", app, "--machine", machine, "--pty=false", "-C", command],
-                           "FLY_API_TOKEN", data)
+        args = ["ssh", "console", "--app", app, "--machine", machine, "--pty=false", "-C", command]
+        if deadline is None:
+            raw = console_read(args, "FLY_API_TOKEN", data)
+        else:
+            raw = cli(args, "FLY_API_TOKEN", data, timeout=allowance(deadline, AFTER_SECONDS))
     except subprocess.TimeoutExpired:
+        if deadline is not None:
+            raise TimeoutError from None
         raise SystemExit(f"Database read ran out of time twice, at {READ_SECONDS} seconds a try. "
                          "The read itself changes nothing.") from None
-    except Exception:
+    except Exception as error:
+        if deadline is not None and isinstance(error, TimeoutError):
+            raise
         raise SystemExit("Database read command failed. Check website SSH access, app settings and database password"
                          + (", or the WAY_BACK_ROW table and field names." if row else ".")) from None
     try:
@@ -1049,22 +1060,33 @@ def read_site(app, machine, selected, row="", *, last=False, named=False):
     except (ValueError, TypeError):
         answer = None
     need(isinstance(answer, dict), "Database read returned invalid JSON.")
+    if named and last and answer.get("writers") is True:
+        raise WriterPresent
     need(answer.get("host") == selected.host, "Database read returned the wrong website or direct connection.")
     need(answer.get("identity") is True, "Database read returned the wrong database, role or server version.")
     count, digest = answer.get("count"), answer.get("sha256")
-    need(type(count) is int and count > 0, "Database read returned an invalid migration count.")
+    need(type(count) is int and (count > 0 or named and last and count == 0),
+         "Database read returned an invalid migration count.")
     need(isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest), "Database read returned an invalid migration fingerprint.")
     if row:
         need(type(answer.get("matches")) is int and answer["matches"] == 1, "Database read did not match the known record exactly once.")
     found = dict(target=selected.binding, count=count, sha256=digest)
-    if last:
+    if last and not named:
         found["last"] = migration_name(answer.get("last"))
     if named:  # Only on asking: the way back compares the rest of this whole.
         names = answer.get("names")
         need(isinstance(names, list) and len(names) == count and
              all(isinstance(n, str) and re.fullmatch(r"\w+\.\w+", n) for n in names),
              "Database read returned an incomplete migration list. Site remains open.")
-        found["names"] = names
+        digest = ordered_digest(names)
+        need(answer.get("ordered_sha256") == digest, "Database read returned an inconsistent ordered list.")
+        schema = answer.get("schema_sha256")
+        if not isinstance(schema, str) or not re.fullmatch("[a-f0-9]{64}", schema):
+            need(last, "Database structure could not be read. Site remains open.")
+            schema = None
+        found.update(names=names, ordered_sha256=digest, schema_sha256=schema)
+        if last:
+            found["last"] = migration_name(names[-1]) if names else None
     return found
 
 
@@ -1101,36 +1123,77 @@ def check_room(record, names):
 AFTER_SECONDS = 120
 
 
+def outstanding_machine(record, deadline):
+    rows = within(deadline, machines)
+    if record.get("machine_hold") and record.get("stopped_at") and len(rows) == 1:
+        item = rows[0]
+        if (item["id"] == record["machine_id"] and item["name"] == record["machine_name"]
+                and item["state"] == "stopped"):
+            return False
+    return bool(rows)
+
+
+class WriterPresent(Exception):
+    pass
+
+
 def database_after(record, save):
-    """For a failed release, wait up to AFTER_SECONDS for a diagnostic history summary.
-    Skip without recording a result if input was not sent, this is a rehearsal, opening was requested,
-    the site is outside closed or checking, or an error contains "interrupted". After a creation attempt,
-    require verified cleanup or a held, stopped Machine with the login absent.
-    Without removal or a recorded stop, store "not read". Store the same on an exception or SystemExit
-    during the lookup. Ending the wait does not cancel the worker. The caller saves the record."""
-    if (not record.get("sent") or record.get("rehearsal") or record.get("live_requested")
+    if (record.get("rehearsal") or record.get("live_requested") or "database_after" in record
             or record.get("site") not in ("closed", "checking")
             or any("interrupted" in error for error in record["errors"])):
         return
+    before = record.get("predecessor")
+    compare = isinstance(before, dict)
+    if not compare and not record.get("sent"):
+        return
+    # Never spend the read allowance ahead of cleanup. A stopped, held Machine
+    # still needs a matching stopped identity. Silence does not establish a stop.
+    held = record.get("machine_hold") and record.get("stopped_at")
+    settled = record.get("absent") and (record.get("cleanup_verified") or held)
+    receiver = record.get("sent") or record.get("machine_name") or record.get("creation_unconfirmed")
+    stopped = record.get("machine_removed") or record.get("stopped_at")
+    if (record.get("creation_attempt") and not settled) or (receiver and not stopped):
+        record.update(database_after="not read", history_result="cleanup unconfirmed")
+        return
 
-    # Never spend the optional read allowance ahead of a pending cleanup retry.
-    if record.get("creation_attempt") and not (record.get("cleanup_verified") or
-            (record.get("machine_hold") and record.get("absent") and record.get("stopped_at"))):
-        return
-    if not (record.get("machine_removed") or record.get("stopped_at")):
-        # The migration may still be running. A list that has not changed yet would say that nothing was touched.
-        record["database_after"] = "not read"
-        return
+    deadline = time.monotonic() + AFTER_SECONDS
 
     def look():
+        selected = bound(record)
+        if compare:
+            # A blocker can itself be the reason this release stopped after closure.
+            try:
+                still_none((lambda: outstanding_machine(record, deadline), "A release Machine may still be working."))
+            except SystemExit as error:
+                if "interrupted" in str(error):
+                    raise
+                raise WriterPresent from None
         live, = fleet(record["app"])
-        return read_site(record["app"], live["id"], bound(record), last=True)
+        if compare:
+            serving_target(live, selected)
+            need(live["config"]["env"].get("INTEVIA_MODE") in ("closed", "check"),
+                 "Website closure not confirmed.")
+        return read_site(record["app"], live["id"], selected, last=True, named=compare, deadline=deadline)
 
     try:
-        record["database_after"] = ended(AFTER_SECONDS, look)
+        after = ended(AFTER_SECONDS, look)
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        if compare:
+            fields = ("target", "count", "sha256", "ordered_sha256", "names")
+            same = all(before[key] == after[key] for key in fields)
+            record["history_result"] = "same" if same else "different"
+            prior = before.get("schema_sha256")
+            current = after.get("schema_sha256")
+            record["structure_result"] = ("unreadable" if not prior or not current else
+                                          "same" if prior == current else "different")
+        record["database_after"] = after
+    except WriterPresent:
+        record.update(database_after="not read", history_result="writers")
+    except (TimeoutError, subprocess.TimeoutExpired):
+        record.update(database_after="not read", history_result="late")
     except (Exception, SystemExit):
-        record["database_after"] = "not read"
-    # The normal final save persists this. Never add another fallible write here.
+        record.update(database_after="not read", history_result="unreadable")
 
 
 def failed_here(record, *, stopped=False):
@@ -1141,7 +1204,7 @@ def failed_here(record, *, stopped=False):
         record["failed_time"] = "not known" if stopped else now().isoformat(timespec="seconds")
 
 
-def demonstration_check(record, save, timing):
+def demonstration_check(record, save, timing, *, digest=None):
     # Production only. The new image is serving closed, in check mode, on the migrated database:
     # the one moment its own code can read production before the site opens. Any refusal here
     # leaves the site closed. Job logs and release records of a public repository are public, so
@@ -1149,9 +1212,10 @@ def demonstration_check(record, save, timing):
     need(STAGE == record["stage"] == "production" and record["app"] == PROD and record["site"] == "closed",
          "Demonstration check out of place.")
     timing.guard()
+    digest = digest or record["digest"]
     save("checking demonstration accounts")
     end = timing.limit(time.monotonic() + 60)
-    ident, generation = warning.retry(lambda: warning.machine(PROD, record["digest"], "check", end),
+    ident, generation = warning.retry(lambda: warning.machine(PROD, digest, "check", end),
                                       end, "Checking demonstration accounts")
     try:
         data = Path(__file__).with_name("second_step_check.py").read_bytes()
@@ -1176,7 +1240,7 @@ def demonstration_check(record, save, timing):
          "Demonstration check returned no usable answer.")
     # The read may have used up the first deadline, so this look has its own.
     end = timing.limit(time.monotonic() + 20)
-    need(warning.machine(PROD, record["digest"], "check", end) == (ident, generation),
+    need(warning.machine(PROD, digest, "check", end) == (ident, generation),
          "The website changed during the demonstration check.")
     if held:
         record["demonstration_accounts"] = held
@@ -1534,7 +1598,7 @@ NO_ANSWER = (OSError, HTTPException, ValueError, UnclearAnswer)
 # listed here, a 5xx or a missing answer is inconclusive. Retry decisions belong to the caller. In particular,
 # an unanswered start is never repeated (ACC1). A creation is never asked twice: there "not clear"
 # means "not sure", and only a 4xx that is not listed is a clear no.
-NOT_CLEAR = {"look": (408, 429), "create": (408,), "start": (408, 409, 412, 429),
+NOT_CLEAR = {"look": (408, 429), "create": (408,), "start": (404, 408, 409, 412, 429),
              "remove": (404, 408, 409, 412, 429)}
 
 
@@ -1786,6 +1850,89 @@ LIVE = "The site was verified live. Report the incident to the Human Governor."
 UNCLEARED = "Closure was not attempted. Check that the warning has cleared."
 
 
+def return_block(record):
+    if record.get("live_requested"):
+        return "live"
+    if record.get("interrupted") or any("interrupted" in e for e in record["errors"]):
+        return "interrupted"
+    if record.get("site") != "closed" or not (record.get("closed") or record.get("closed_confirmed_again")):
+        return "closure"
+    if record.get("record_failed") or record.get("returning"):
+        return "record"
+    if record.get("overrun") or record.get("overrun_or_clock_incident"):
+        return "window"
+    if record.get("creation_attempt") and not record.get("absent"):
+        return "cleanup"
+    if record.get("sent") or record.get("machine_name") or record.get("creation_unconfirmed"):
+        if not (record.get("machine_removed") or record.get("stopped_at")) or not record.get("absent"):
+            return "cleanup"
+    history = record.get("history_result")
+    if history != "same":
+        return {"different": "history", "late": "late", "writers": "writers",
+                "cleanup unconfirmed": "cleanup"}.get(history, "unreadable")
+    prior, after = record["predecessor"], record.get("database_after")
+    if not isinstance(after, dict) or not re.fullmatch(DIGEST, prior.get("digest") or ""):
+        return "record"
+    if (prior.get("target") != record["database_target"] or not prior.get("names")
+            or prior.get("ordered_sha256") != ordered_digest(prior["names"])
+            or any(prior.get(key) != after.get(key) for key in ("target", "names", "count", "sha256", "ordered_sha256"))):
+        return "history"
+    if not all(re.fullmatch("[a-f0-9]{64}", note.get("schema_sha256") or "") for note in (prior, after)):
+        return "schema unknown"
+    if prior["schema_sha256"] != after["schema_sha256"]:
+        return "schema"
+    plan = atomic_plan(record.get("atomicity"), record["digest"], prior["names"])
+    if plan != "atomic":
+        return plan
+    return None
+
+
+def return_older(record, save, config, operator, error):
+    if isinstance(error, (KeyboardInterrupt, GeneratorExit, InterruptedError)) or _interrupted:
+        record["interrupted"] = True
+    reason = return_block(record)
+    if reason:
+        record["return_reason"] = reason
+        return
+    prior = record["predecessor"]
+    old = prior["digest"]
+    record.update(returning=old, database_unchanged=True, return_reason="check")
+    try:
+        save("checking the older version")
+        need(not record.get("record_failed"), "Return record unavailable.")
+        head = deploy(record, save, config, old, "check", operator)
+        need(head == prior["schema_head"], "The older version reported a different schema.")
+        if record["stage"] == "production":
+            demonstration_check(record, save, operator.timing, digest=old)
+        record["return_reason"] = "cleanup"
+        still_none((lambda: outstanding_machine(record, time.monotonic() + CALL_SECONDS),
+                    "A release Machine may still be working."),
+                   (lambda: leftover_logins(record), "A migration login remains."))
+        record["return_reason"] = "record"
+        need(not record.get("record_failed"), "Return record unavailable.")
+        record["return_reason"] = "check"
+        head = deploy(record, save, config, old, "live", operator)
+        need(head == prior["schema_head"], "The older version reported a different schema.")
+        if operator is not None:
+            warning.save(operator.owner, operator.boot, "done")
+            operator.timing.enter(None)
+        record.update(return_reason="opened", older_open=True)
+        save("older version verified live")
+        if record.get("record_failed"):
+            record["return_reason"] = "final"
+    except BaseException as failure:
+        if record["site"] == "reopened":
+            record["return_reason"] = "final"
+        elif record.get("live_requested"):
+            record["return_reason"] = "opening"
+        elif isinstance(failure, KeyboardInterrupt) or (isinstance(failure, SystemExit) and "interrupted" in str(failure)):
+            record["return_reason"] = "interrupted"
+        elif record.get("overrun"):
+            record["return_reason"] = "window"
+        remember(record, save, "older version", failure)
+        incident(record, save)
+
+
 def status_message(record):
     errors = record["errors"]
     cause = errors[0]
@@ -1795,6 +1942,8 @@ def status_message(record):
         cause += " Cleanup is not confirmed. Inspect the release Machine and login before another release."
     if cause.startswith("release: "):
         cause = cause[len("release: "):]
+    if record.get("return_reason"):
+        return cause.replace(windows.SAFE, "").replace(" Site closure not attempted.", ""), return_words(record)
     if state == "before":
         if record.get("clearance") == "unconfirmed":
             if windows.SAFE in cause:
@@ -1875,11 +2024,14 @@ def incident(record, save):
             end = time.monotonic() + 10
             item, = warning.inventory(record["app"], end)
             digest = item["image_ref"]["digest"]
-            need(digest in (record["digest"], record.get("previous_digest")), "Unrecognised image.")
-            generation = warning.machine(record["app"], digest, "closed", end)
-            warning.ready(record["stage"], "closed", HEAD, end)
+            need(digest in (record["digest"], record.get("previous_digest"), record.get("returning")), "Unrecognised image.")
+            mode = "closed"
+            if record["site"] == "checking" and item.get("config", {}).get("env", {}).get("INTEVIA_MODE") == "check":
+                mode = "check"
+            generation = warning.machine(record["app"], digest, mode, end)
+            warning.ready(record["stage"], mode, HEAD, end)
             warning.pages(record["stage"], end)
-            need(warning.machine(record["app"], digest, "closed", end) == generation, "Generation changed.")
+            need(warning.machine(record["app"], digest, mode, end) == generation, "Generation changed.")
         except (Exception, SystemExit):
             record["notes"].append("Independent closure inspection inconclusive.")
         else:
@@ -1905,13 +2057,15 @@ def remember(record, save, operation, error, *, note=False):
 
 def report(record):
     cause, detail = status_message(record)
-    if record.get("phase") in ("checking addresses", "recording predecessor") or cause.startswith("Database "):
+    if not record.get("return_reason") and (record.get("phase") in ("checking addresses", "recording predecessor")
+                                            or cause.startswith("Database ")):
         raise ReportedError(cause) from None
     raise ReportedError(cause + "\n" + detail) from None
 
 
 _cleanup_errors = None
 _interrupt_index = None
+_interrupted = False
 
 
 def cleanup(record, save):
@@ -1997,9 +2151,9 @@ START_STATES = PREPARING + STARTABLE + RUNNING + (
     "destroyed", "failed", "launch_failed", "replaced", "migrated")
 
 
-# A record this large or larger is not read back, by the next release or by the way back.
-# A Production record that went well is near 8,000 bytes, and a failed one near 9,000.
-RECORD_BYTES = 16384
+# Both readers allow the original receipt plus one bounded list on either side.
+BASE_BYTES = 16384
+RECORD_BYTES = BASE_BYTES + 2 * LIST_BYTES
 # The most of a start's states, or of its refusals, that the record lists.
 KEPT = 20
 
@@ -2011,6 +2165,13 @@ def receipt_text(record):
     OSError."""
     # Count the bytes actually written, including JSON escapes and the newline. Never lose recovery fields.
     evidence = {k: v for k, v in record.items() if k != "_pending"}
+    # The extra space belongs only to the names. Keep the original trimming
+    # rules for every other field, including receipts from earlier releases.
+    limit = BASE_BYTES
+    for key in ("predecessor", "database_after"):
+        note = evidence.get(key)
+        if isinstance(note, dict) and isinstance(note.get("names"), list):
+            limit += min(LIST_BYTES, len(json.dumps(note["names"], separators=(",", ":"))))
 
     def encoded():
         return json.dumps(evidence, separators=(",", ":")) + "\n"
@@ -2018,7 +2179,7 @@ def receipt_text(record):
     text = encoded()
     for key in ("snapshot_listings", "notes", "phase_times"):
         rows = evidence.get(key, [])
-        while len(text) >= RECORD_BYTES and len(rows) > 2:
+        while len(text) >= limit and len(rows) > 2:
             # Promotion also reads the verified-live transition.
             index = next((i for i in range(1, len(rows) - 1)
                           if key != "phase_times" or rows[i]["phase"] != "verified live"), None)
@@ -2028,15 +2189,15 @@ def receipt_text(record):
             evidence[key + "_left_out"] = evidence.get(key + "_left_out", 0) + 1
             text = encoded()
     # The page must never crowd the recovery receipt out of its byte budget.
-    for key in ("database_after", "migration_note", "failed_time", "failed_at"):
-        if len(text) >= RECORD_BYTES and key in evidence:
+    for key in ("migration_note", "failed_time", "failed_at"):
+        if len(text) >= limit and key in evidence:
             del evidence[key]
             text = encoded()
     # The reason that the migration failed is kept nowhere else, so it is shortened last.
-    if len(text) >= RECORD_BYTES and len(evidence.get("migration_cause", "")) > 160:
+    if len(text) >= limit and len(evidence.get("migration_cause", "")) > 160:
         evidence["migration_cause"] = evidence["migration_cause"][:160] + " [shortened]"
         text = encoded()
-    if len(text) >= RECORD_BYTES:
+    if len(text) >= limit:
         raise OSError("Release evidence exceeds the read limit.")
     return text
 
@@ -2061,23 +2222,51 @@ def start_state(record, machine):
     return state
 
 
-def read_start(url, ident, record, save, until, state):
+# All that Fly lists for a Machine that was made and never started. It comes to rest through "update, stopped".
+NEVER_STARTED = (("launch", "pending"), ("launch", "created"), ("update", "stopped"))
+
+
+def read_start(url, ident, record, save, until, state, created, *, may_start=False):
+    confirming = record.get("start_404_pending", False)
     try:
         machine = within(until, lambda: api(url, "RELEASE_TOKEN"), CALL_SECONDS)
     except NO_ANSWER as error:
+        if isinstance(error, HTTPError) and error.code == 404:
+            keep(record, "start_look_refusals", 404)
+            record["start_last_status"] = 404
+            record["start_404_pending"] = True
+            save("starting isolated receiver")
+            if not confirming:  # One further look after a missing read, never another create.
+                return None
         if clear_no("look", error):
             raise SystemExit(f"Release receiver unavailable (HTTP {error.code}, last state {state}).") from None
         if isinstance(error, HTTPError):
             record["start_last_status"] = error.code
         return None
+    if confirming:
+        need(isinstance(machine, dict) and machine.get("id") == ident and machine.get("state") and created
+             and all(created.get(k) and created[k] == machine.get(k) for k in ("id", "name", "region"))
+             and (not created.get("instance_id") or created["instance_id"] == machine.get("instance_id"))
+             and isinstance(machine.get("image_ref"), dict)
+             and machine["image_ref"].get("digest") == created["image_ref"]["digest"],
+             "Release Machine identity unconfirmed after HTTP 404.")
     if not isinstance(machine, dict):
         return None
     need(not machine.get("id") or machine["id"] == ident, f"Release Machine changed (last state {state}).")
     if not machine.get("id") or not machine.get("state"):
         check_accepted_start(machine, state)
         return None
-    start_state(record, machine)
+    observed = start_state(record, machine)
+    if confirming and observed not in PREPARING:
+        del record["start_404_pending"]
     save("starting isolated receiver")
+    if confirming and may_start and observed not in RUNNING:
+        check_accepted_start(machine, observed)
+        # A start event can outlive a stale stopped reading.
+        events = machine.get("events")
+        need(isinstance(events, list) and all(
+            isinstance(event, dict) and (event.get("type"), event.get("status")) in NEVER_STARTED for event in events),
+            "Prior start cannot be excluded after HTTP 404. No second start.")
     return machine
 
 
@@ -2103,10 +2292,11 @@ def too_late(record, state):
 # listed: Fly itself said "not now". Any other status that is no clear refusal may come from a server in front of Fly
 # that got no answer (502, 504, 520 to 524), or says that Fly gave up (408). To a start all of them are silence (ACC1).
 # HTTP 500 does not establish that the start had no effect.
-NOT_NOW = (409, 412, 429, 503)
+# A 404 additionally requires confirmation against the original create reply.
+NOT_NOW = (404, 409, 412, 429, 503)
 
 
-def start_receiver(url, ident, record, save, until, state="created"):
+def start_receiver(url, ident, record, save, until, state="created", *, created=None):
     """Retry an explicit temporary refusal only after inspecting this single-use Machine. Silence ends the run."""
     while time.monotonic() < until:
         if state in RUNNING:
@@ -2117,6 +2307,8 @@ def start_receiver(url, ident, record, save, until, state="created"):
                                CALL_SECONDS)
             except NO_ANSWER as error:
                 if isinstance(error, HTTPError):
+                    if error.code == 404:
+                        record["start_404_pending"] = True
                     keep(record, "start_refusals", error.code)
                     record["start_last_status"] = error.code
                     save("starting isolated receiver")
@@ -2141,7 +2333,7 @@ def start_receiver(url, ident, record, save, until, state="created"):
         # Read errors are not POST refusals. Never resend on the strength of an old observation.
         while time.monotonic() < until:
             time.sleep(min(3, max(0, until - time.monotonic())))
-            machine = read_start(url, ident, record, save, until, state)
+            machine = read_start(url, ident, record, save, until, state, created, may_start=True)
             if machine:
                 state = record["start_states"][-1]
                 check_accepted_start(machine, state)
@@ -2213,12 +2405,13 @@ def try_machine(record, save):
         again(None)
         url, until, state = MACHINES + "/" + ident, time.monotonic() + START_SECONDS, start_state(trial, m)
         check_accepted_start(m, state)
-        start_receiver(url, ident, trial, again, until, state)
+        created = m
+        start_receiver(url, ident, trial, again, until, state, created=created)
         while True:
             state = trial["start_states"][-1]
             if time.monotonic() >= until:
                 raise too_late(trial, state)
-            m = read_start(url, ident, trial, again, until, state)
+            m = read_start(url, ident, trial, again, until, state, created)
             if m:
                 check_accepted_start(m, trial["start_states"][-1])
                 observed_size(trial["release_machine"], m)
@@ -2243,6 +2436,7 @@ def try_machine(record, save):
             raise problem
         raise SystemExit(f"Fly did not start the Machine that this release needs. {untouched} {said}") from None
     record["trial_machine"] = trial["release_machine"]
+    record["trial_machine"].update({k: v for k, v in trial.items() if k.startswith("start_")})
     save("Fly made and removed the trial Machine")
 
 
@@ -2292,11 +2486,11 @@ def migrate(record, save, recheck, timing):
         if timing:
             timing.guard()
         until = phase_end(timing, START_SECONDS)
-        start_receiver(url, ident, record, save, until, initial)
+        start_receiver(url, ident, record, save, until, initial, created=m)
         # Poll only. Acceptance neither restarts the clock nor permits another start.
         state = record["start_states"][-1]
         while time.monotonic() < until:
-            machine = read_start(url, ident, record, save, until, state)
+            machine = read_start(url, ident, record, save, until, state, m)
             if machine:
                 state = record["start_states"][-1]
                 check_accepted_start(machine, state)
@@ -2413,6 +2607,9 @@ def deploy(record, save, config, digest, mode, operator):
     record[mode + "_requested"] = now().isoformat()
     try:
         save("deploying " + mode)
+        if record.get("returning"):
+            need(not _interrupted, "Release interrupted.")
+            need(not record.get("record_failed"), "The return could not be recorded.")
         if mode == "closed" and operator is not None:
             if timing:
                 timing.dispatch()
@@ -2453,6 +2650,8 @@ def deploy(record, save, config, digest, mode, operator):
     need(len(live) == 1 and (live[0]["id"], live[0]["instance_id"]) == generation,
          "Database check lost the verified website Machine.")
     serving_target(live[0], selected)
+    if record.get("returning"):
+        need(head == record["predecessor"]["schema_head"], "The older version reported a different schema.")
     record["site"] = "reopened" if mode == "live" else "closed"
     if mode in ("closed", "live"):
         record["closed" if mode == "closed" else "reopened"] = now().isoformat()
@@ -2626,8 +2825,6 @@ def release(production, *, rehearsal=False):
             record["slot"] = windows.admission(ENV, time.time())
             admitted = Path(ENV["RUNNER_TEMP"]) / "admission.json"
             need(json.loads(admitted.read_bytes()) == record["slot"], "The admitted window changed.")
-            save("checking warning rehearsal")
-            record["warning_rehearsal_run"] = passing_rehearsal()
         save("checking addresses")
         check_addresses(stage)
         save("addresses verified")
@@ -2651,6 +2848,10 @@ def release(production, *, rehearsal=False):
             record["digest"] = digest
         if not warned:
             command(["docker", "pull", IMAGE + "@" + record["digest"]])
+            record["atomicity"] = image_atomicity(record["digest"])
+        elif production:
+            # The verified test receipt belongs to this commit and this exact image.
+            record["atomicity"] = test.get("atomicity")
         save("checking release logins")
         if rehearsal:
             current = fleet(TEST)
@@ -2659,6 +2860,7 @@ def release(production, *, rehearsal=False):
             predecessor = current[0]
         else:
             predecessor = plan(record, production, test if production else None)
+        operator = None
         if predecessor:
             serving_target(predecessor, selected, legacy=True)
         record["login"] = "migrate_" + record["run"]
@@ -2683,7 +2885,8 @@ def release(production, *, rehearsal=False):
                      and re.fullmatch(DIGEST, prior_digest) and re.fullmatch(HEAD, prior_head),
                      "Database predecessor changed before capture. Site remains open.")
                 note = read_site(app, prior_generation[0], selected, named=True)
-                names = note.pop("names", None)
+                names = note["names"]
+                record["atomic_plan"] = atomic_plan(record.get("atomicity"), record["digest"], names)
                 if not (production and record["slot"]["kind"] == "code"):
                     check_room(record, names)
                 record["predecessor"] = dict(note, digest=prior_digest, schema_head=prior_head)
@@ -2697,7 +2900,6 @@ def release(production, *, rehearsal=False):
                  f"Release record too large ({RECORD_BYTES} bytes or more). Site remains open.")
             if not (production and (record.get("slot") or {}).get("kind") == "code"):
                 try_machine(record, save)
-        operator = None
         if warned:
             if production:
                 need(windows.admission(ENV, timing.now()) == timing.slot, "The admitted window changed.")
@@ -2833,12 +3035,6 @@ def release(production, *, rehearsal=False):
             if isinstance(error, SystemExit) and str(error).startswith("Database "):
                 raise
             raise SystemExit(rehearsal_error(record)) from None
-        if record["phase"] == "checking warning rehearsal":
-            record["errors"].append("release: " + (GITHUB_UNAVAILABLE if isinstance(error, SystemExit)
-                                    and error.code == GITHUB_UNAVAILABLE else BLOCKED))
-            if isinstance(error, SystemExit) and error.code == GITHUB_UNAVAILABLE:
-                raise
-            raise SystemExit(BLOCKED) from None
         if not isinstance(error, ReportedError):
             remember(record, save, "release", error)
         if production:
@@ -2846,6 +3042,8 @@ def release(production, *, rehearsal=False):
             confirm_wait(record, timing)
         incident(record, save)
         database_after(record, save)
+        if isinstance(record.get("predecessor"), dict) and record.get("site") != "before":
+            return_older(record, save, config, operator, error)
         record["reported"] = len(record["errors"])
         report(record)
     finally:
@@ -2942,7 +3140,8 @@ if __name__ == "__main__":
     import signal
 
     def interrupted(*_):
-        global _interrupt_index
+        global _interrupt_index, _interrupted
+        _interrupted = True
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         if _cleanup_errors is not None:

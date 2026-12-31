@@ -318,8 +318,10 @@ class RootLabelGuard(TransactionTestCase):
             circle_uuid=special.circle_uuid, include_offices=False)
         selected = page["selected_circle"]
         directory = next(row for row in page["circles"] if row["circle_uuid"] == special.circle_uuid)
-        self.assertEqual((selected["short_label"], directory["short_label"], directory["full_name"]),
-                         (kind.title(),) * 3, "The prefix is never part of the directory or short label.")
+        self.assertEqual((selected["short_label"], directory["short_label"]), (kind.title(),) * 2,
+                         "The prefix is never part of the short label.")
+        self.assertEqual((selected["full_name"], directory["full_name"]), (expected,) * 2,
+                         "The page and the directory must show the same full name.")
         response = signed_in(actor).get(reverse("circle_page", args=[lo.organism_id, special.circle_uuid]))
         self.assertContains(response, f'<h1 class="record-heading page-title">{expected}</h1>',
                             count=1, msg_prefix="The visible heading must follow the admitted owner.")
@@ -328,7 +330,7 @@ class RootLabelGuard(TransactionTestCase):
                             msg_prefix="The browser tab must use the same heading.")
 
     def test_root_heading(self):
-        """H09: the qualified root prefixes only the two special page headings."""
+        """H09: the qualified root prefixes the two special Circles' full names."""
         lo, actor = self.root()
         key = uuid4()
         with transaction.atomic():
@@ -476,8 +478,8 @@ class RootLabelGuard(TransactionTestCase):
         self.storage_boundary(lo, actor, args, "U4H_ROOT_RESERVATION")
 
     def test_unqualified_heading(self):
-        """H21: the platform flag alone cannot give an admitted Finance page the root prefix."""
-        from src.intevia.services._record_names import circle_heading
+        """H21: the platform flag alone cannot give an admitted Finance Circle the root prefix."""
+        from src.intevia.services._record_names import full_name_and_short_label
 
         lo, actor = self.root()
         root_circles.birth_inventory(credential=actor.credential, organism_uuid=lo.organism_id, request_uuid=uuid4())
@@ -489,9 +491,8 @@ class RootLabelGuard(TransactionTestCase):
             cur.execute("SELECT prosrc FROM pg_proc WHERE oid=%s::regprocedure", [sig])
             clock.swap(cur, sig, cur.fetchone()[0], " SELECT false")
             self.assertTrue(lo.platform_root, "Keep the platform flag set.")
-            self.assertEqual(circle_heading(owner_id=lo.pk, cut=database_now(), circle=special,
-                                            full_name="Finance", alias="default"), "Finance",
-                             "A failed qualification must leave the heading plain.")
+            self.assertEqual(full_name_and_short_label(owner_id=lo.pk, cut=database_now(), circle=special),
+                             ("Finance", "Finance"), "A failed qualification must leave the name plain.")
             transaction.set_rollback(True)
 
     test_unqualified_heading.ISOLATION_FULL_CAPTURE = True

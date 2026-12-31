@@ -1,0 +1,38 @@
+{% if agenda_data and not agenda_data.preparing %}
+{% if agenda_data.history_waiting %}
+<section class="record-section">
+<h2 class="record-heading">{% if phase == "CLOSED" %}Not dealt with{% else %}Waiting for its turn{% endif %}</h2>
+{% for item in agenda_data.history_waiting %}
+<article class="card">
+  <h3 class="record-heading">{{ item.title }}</h3>
+  {% if item.kind != "DECLARATIONS" %}<p>{{ item.get_kind_display }}</p>{% endif %}
+  {% if item.words %}<p>{{ item.words|linebreaksbr }}</p>{% endif %}
+  {% if item.topic_url %}<p class="link-row"><a href="{{ item.topic_url }}">Read the Suggestion</a></p>{% endif %}
+{% if agenda_data.leader and not agenda_data.current and not agenda_data.live_motion and item in agenda_data.offered %}
+<p>Take this item ahead of the others.</p>
+<form method="post" action="{{ meeting_url }}" class="field-stack">
+ {% csrf_token %}<input type="hidden" name="action" value="agenda_serve"><input type="hidden" name="revision" value="{{ agenda_data.agenda.revision|add:1 }}"><input type="hidden" name="item" value="{{ item.pk }}">
+ {% include "core/components/button.html" with type="submit" label="Take this first" variant="secondary" only %}
+</form>
+{% endif %}
+</article>
+{% endfor %}
+</section>{% endif %}
+{% if agenda_data.current and phase == "CLOSED" %}
+<section class="record-section"><h2 class="record-heading">On the table when the meeting ended</h2>
+<article class="card"><h3 class="record-heading">{{ agenda_data.current.title }}</h3><p>{{ agenda_data.current.get_kind_display }}</p>{% if agenda_data.current.words %}<p>{{ agenda_data.current.words|linebreaksbr }}</p>{% endif %}{% if agenda_data.current.withdrawn %}<p class="tag warning">Withdrawn</p>{% endif %}{% include "core/components/meeting_agenda_result.html" with item=agenda_data.current meeting_url=meeting_url %}</article>
+</section>{% endif %}
+{% if agenda_data.done %}
+<section class="record-section"><h2 class="record-heading">Dealt with</h2>
+{% for item in agenda_data.done %}<article class="card"><h3 class="record-heading">{{ item.title }}</h3>{% include "core/components/meeting_agenda_result.html" with item=item meeting_url=meeting_url %}{% if item.words %}<p>{{ item.words|linebreaksbr }}</p>{% endif %}{% if item.account %}<p>{{ item.account|linebreaksbr }}</p>{% endif %}</article>{% endfor %}
+</section>{% endif %}
+{% if agenda_data.withdrawn_items %}
+<section class="record-section"><h2 class="record-heading">Withdrawn items</h2>
+{% for item in agenda_data.withdrawn_items %}<article class="card"><h3 class="record-heading">{{ item.title }}</h3>{% include "core/components/meeting_agenda_result.html" with item=item meeting_url=meeting_url %}{% if item.words %}<p>{{ item.words|linebreaksbr }}</p>{% endif %}{% if item.account %}<p>{{ item.account|linebreaksbr }}</p>{% endif %}</article>{% endfor %}
+</section>{% endif %}
+{% if agenda_data.carried_items %}
+<section class="record-section"><h2 class="record-heading">Left for the next meeting</h2>
+{% for item in agenda_data.carried_items %}<article class="card"><h3 class="record-heading">{{ item.title }}</h3>{% if item.withdrawn %}<p class="tag warning">Withdrawn</p>{% endif %}{% include "core/components/meeting_agenda_result.html" with item=item meeting_url=meeting_url %}{% if item.words %}<p>{{ item.words|linebreaksbr }}</p>{% endif %}{% if item.account %}<p>{{ item.account|linebreaksbr }}</p>{% endif %}</article>{% endfor %}
+</section>{% endif %}
+<p class="link-row"><a href="{{ agenda_url }}">Read the prepared business and requests</a></p>
+{% endif %}

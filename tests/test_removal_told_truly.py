@@ -410,15 +410,16 @@ class ThePagesTests(TransactionTestCase):
             self.assertFalse([row for row in rows if "could think again" in row], rows)
 
     def test_the_record_is_not_said_to_be_emailed_where_it_went_to_nobody(self):
-        """Finding 106. INTEVIA tries once, and here nobody had an address."""
+        """Finding 106 / D630: the record has one copy instruction and no promise of an email."""
         checks = self.granted()
         self.leave()
         with patch.object(support, "privacy_coordinators", return_value=[]):
             self.assertFalse(removal_press.carry_out(self.privacy, self.request, **checks)["record_kept"])
         page = removal_pages.coordinator(count.TheRecordTests.asked(self, "?unsent=1&record=unsent"), self.request, "/here", "/up", [],
                                          lambda lines, at: lines)
-        self.assertContains(page, "went to nobody by email")
-        self.assertContains(page, "INTEVIA tries once to email it")
+        self.assertContains(page, "Copy this line and keep it outside INTEVIA.", count=1)
+        self.assertNotContains(page, "INTEVIA tries once to email it")
+        self.assertNotContains(page, "If the email")
         self.assertNotContains(page, "INTEVIA emails it")
 
     def test_a_request_asked_afterwards_is_not_called_an_earlier_one(self):

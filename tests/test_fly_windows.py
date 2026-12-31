@@ -829,7 +829,7 @@ class RunnerEvidenceTests(SimpleTestCase):
                 patch.object(r, "github", return_value=run):
             path = Path(root)/"proof"/"release.json"
             path.parent.mkdir()
-            path.write_text("{}".ljust(16384), encoding="utf-8")
+            path.write_text("{}".ljust(r.RECORD_BYTES), encoding="utf-8")
             with self.assertRaisesRegex(SystemExit, "Test record too large to read"):
                 r.verify_test()
 
@@ -1116,7 +1116,6 @@ class TrialReleaseTests(SimpleTestCase):
             use(patch.multiple(r, ENV=env, STAGE="production", RELEASE="intevia-alpha-release-production",
                                RECORD=root/"release.json"))
             use(patch.object(r, "Path", side_effect=lambda name: ROOT / name))
-            use(patch.object(r, "passing_rehearsal", return_value=19))
             addresses = use(patch.object(r, "check_addresses"))
             use(patch.object(r.windows, "admission", return_value={}))
             proof = dict(digest=IMAGE, run="21", schema_head="head", previous_digest="initial",
@@ -1140,8 +1139,8 @@ class TrialReleaseTests(SimpleTestCase):
             clear.assert_called_once()
             backup.assert_not_called()
 
-    def promotion(self, declared, tested, *, impact=None):
-        """Exercise plan in a simulated first promotion. Stub admission, preliminary reads and test verification.
+    def promotion(self, declared, tested, *, impact=None, receipt_digest=None):
+        """Exercise plan in a simulated first promotion. Stub admission and preliminary reads; exercise test verification when given a receipt digest.
         Return the refusal, receipt and calls to arm, command, deploy, named_backup and migrate.
         An accepted plan reaches a deliberate stop at arm."""
         with ExitStack() as stack:
@@ -1159,14 +1158,30 @@ class TrialReleaseTests(SimpleTestCase):
             use(patch.multiple(r, ENV=env, STAGE="production", RELEASE="intevia-alpha-release-production",
                                RECORD=root/"release.json"))
             use(patch.object(r, "Path", side_effect=lambda name: ROOT / name))
-            use(patch.object(r, "passing_rehearsal", return_value=19))
             use(patch.object(r, "check_addresses"))
             use(patch.object(r.windows, "admission", return_value={}))
-            use(patch.object(r, "verify_test", return_value=dict(
-                digest=IMAGE, run="21", schema_head="head", previous_digest="initial", every_row=tested,
-                impact_declaration=SHA+":"+tested if impact is None else impact, window_confirmed=True,
-                smoke="no previous production",
-                smoke_digest=IMAGE, smoke_schema="head")))
+            proof = dict(digest=IMAGE, run="21", schema_head="head", previous_digest="initial", every_row=tested,
+                         impact_declaration=SHA+":"+tested if impact is None else impact, window_confirmed=True,
+                         smoke="no previous production", smoke_digest=IMAGE, smoke_schema="head")
+            if receipt_digest is None:
+                use(patch.object(r, "verify_test", return_value=proof))
+            else:
+                env.update(TEST_RUN="21", REQUEST_DIGEST=IMAGE, GITHUB_REPOSITORY="example/repo")
+                proof.update(digest=receipt_digest, stage="test", app=r.TEST, release_app="intevia-alpha-release-test",
+                             actor_id=7, commit=SHA, created=True, absent=True, machine_removed=True,
+                             cleanup_verified=True, migration_exit=0, notice_capability_verified=False,
+                             notice=r.TEST_NOTICE, armed_at=None, notice_target=None, site="reopened",
+                             reopened=True, checked=True, phase_times=[{"phase": "verified live"}, {"phase": "complete"}],
+                             backup=dict(type="volume", status="created", id="vs_proved", volume="vol_db",
+                                         created_at=datetime.fromtimestamp(T, timezone.utc).isoformat()),
+                             health="passed", phase="complete")
+                (root/"proof").mkdir()
+                (root/"proof"/"release.json").write_text(json.dumps(proof), encoding="utf-8")
+                run = dict(event="push", path=r.WORKFLOW, workflow_id=3, status="completed", conclusion="success",
+                           head_repository={"full_name": "example/repo"}, head_branch="fly-trial", head_sha=SHA,
+                           run_attempt=1, actor={"id": 7})
+                github = use(patch.object(r, "github", side_effect=lambda path: {
+                    "/actions/runs/21": run, "/actions/runs/22": {"workflow_id": 3}}[path]))
             use(patch.object(r, "fleet", return_value=[]))
             use(patch.object(r, "Timing", return_value=Mock(slot={}, phase=None)))
             use(patch.object(r, "check_blockers"))
@@ -1182,6 +1197,9 @@ class TrialReleaseTests(SimpleTestCase):
                 r.release(True)
             if declared == "yes":
                 r.fleet.assert_not_called()
+            if receipt_digest is not None:
+                self.assertEqual([c.args for c in github.call_args_list],
+                                 [("/actions/runs/21",), ("/actions/runs/22",)])
             return str(refused.exception), json.loads(r.RECORD.read_bytes()), outside
 
     def test_the_test_site_takes_a_declared_yes(self):
@@ -1211,6 +1229,18 @@ class TrialReleaseTests(SimpleTestCase):
         said, _, outside = self.promotion("no", "no")
         self.assertIn("Armed.", said)
         outside.arm.assert_called_once()
+
+    def test_production_without_rehearsal_requires_exact_test_receipt(self):
+        """D655: Production reaches warning arming without rehearsal but refuses another tested image."""
+        said, record, outside = self.promotion("no", "no", receipt_digest=IMAGE)
+        self.assertIn("Armed.", said)
+        outside.arm.assert_called_once()
+        self.assertEqual(record["digest"], IMAGE)
+        self.assertNotIn("warning_rehearsal_run", record)
+        self.assertNotIn("checking warning rehearsal", [p["phase"] for p in record["phase_times"]])
+        said, record, outside = self.promotion("no", "no", receipt_digest="sha256:"+"c"*64)
+        self.assertIn("The test evidence does not match.", said)
+        self.assertEqual((record["site"], outside.mock_calls), ("before", []))
 
     def test_the_test_site_refuses_an_answer_that_is_not_for_this_commit(self):
         """TAR-1: direction 386. An answer for another commit, none at all, and a third word stop the test release before it closes the site."""
@@ -1247,8 +1277,10 @@ class TrialReleaseTests(SimpleTestCase):
                        GITHUB_STEP_SUMMARY=str(root/"summary"))
         env.update(dict.fromkeys(("FLY_API_TOKEN", "RELEASE_TOKEN", "TEST_DB_ADMIN",
                                   "TEST_PROXY_TOKEN", "TEST_SNAPSHOT_TOKEN"), marker))
+        use(patch.object(r, "image_atomicity", return_value=dict(image=IMAGE, checked=300, non_atomic=[])))
+        names = [f"core.{i:04}_fixture" for i in range(201)]
         use(patch.object(r, "cli", return_value=json.dumps(dict(host=r.db.PRIVATE, identity=True, count=201,
-                                                               sha256="a"*64, names=[f"core.{i:04}_fixture" for i in range(201)]))))
+                                                               sha256="a"*64, schema_sha256="c"*64, names=names, ordered_sha256=r.ordered_digest(names)))))
         path = root/"release.json"
         (root/"image.json").write_text(json.dumps({"containerimage.digest": IMAGE}), encoding="utf-8")
         use(patch.multiple(r, ENV=env, STAGE="test", RELEASE="intevia-alpha-release-test", RECORD=path))
@@ -1292,7 +1324,7 @@ class TrialReleaseTests(SimpleTestCase):
         r.release(False)
         self.assertEqual([c.args[1] for c in ready.call_args_list][-4:], ["closed", "check", "check", "live"])
         self.assertEqual(sum("deploy" in c.args[0] for c in deploys.call_args_list), 4)
-        self.assertLess(path.stat().st_size, 8192)
+        self.assertLess(path.stat().st_size, 8192 + r.LIST_BYTES)
         record = json.loads(path.read_bytes())
         # The record of a public repository's release names its dispatcher by number alone.
         self.assertNotIn("actor", record)
@@ -1340,7 +1372,7 @@ class TrialReleaseTests(SimpleTestCase):
 
 
 class RehearsalTests(SimpleTestCase):
-    """Manual test interruptions and GitHub promotion evidence, entirely offline."""
+    """Manual test interruptions and their evidence, entirely offline."""
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -1390,13 +1422,7 @@ class RehearsalTests(SimpleTestCase):
             phase_times=[dict(phase="verified live"), dict(phase="complete")])))
         self.forbidden = [self.enterContext(patch.object(r, name, side_effect=AssertionError(name)))
                           for name in ("migrate", "issue", "retire", "volume_snapshot", "test_volume", "named_backup")]
-        self.past = dict(workflow_id=3, id=20, run_number=20, head_sha="c"*40, path=r.WORKFLOW,
-                         head_repository={"full_name": "org/repo"}, head_branch="fly-trial", run_attempt=1,
-                         event="workflow_dispatch", status="completed", conclusion="success",
-                         actor={"id": 7}, triggering_actor={"id": 7}, display_title="Rehearse test warning · " + "c"*40)
-        self.runs = [self.past]
         self.code = r.warning_digest()
-        self.job_status = "success"
 
     def advance(self, seconds):
         self.tick += seconds
@@ -1414,15 +1440,6 @@ class RehearsalTests(SimpleTestCase):
     def github(self, path):
         if path == "/git/ref/heads/fly-trial":
             return dict(object=dict(sha="f"*40 if self.problem == "stale" else SHA))
-        if path == "/actions/runs/22":
-            return dict(workflow_id=3)
-        if path.startswith("/actions/workflows/3/runs?"):
-            return dict(workflow_runs=self.runs)
-        for run in self.runs:
-            if path == f"/actions/runs/{run['id']}/attempts/1/jobs?per_page=100":
-                return dict(total_count=2, jobs=[dict(run_id=run["id"], head_sha=run["head_sha"], name=name,
-                                                       status="completed", conclusion=self.job_status)
-                                                  for name in ("Rehearse test warning", "Warning code " + self.code)])
         raise ValueError(path)
 
     def fleet(self, app):
@@ -1500,15 +1517,13 @@ class RehearsalTests(SimpleTestCase):
                     dict(WINDOW_CONFIRMED="false"), dict(EVERY_ROW="yes"), dict(RELEASE_KIND="migration")):
             with self.subTest(bad=bad), patch.dict(env, bad), self.assertRaises(SystemExit):
                 self.rehearse()
-        # Give a foreign caller an otherwise valid production request and matching rehearsal.
+        # Give a foreign caller an otherwise valid production request.
         (self.root/"admission.json").write_text("{}")
         with patch.dict(env, FLY_OPERATION="promote-production", GITHUB_ACTOR_ID="8",
                         MPG_CLUSTER_ID=r.LEGACY_PRODUCTION, MPG_BACKUP_TOKEN=self.marker, MPG_USERS_TOKEN=self.marker), \
                 patch.object(r, "STAGE", "production"), patch.object(r.windows, "admission", return_value={}), \
-                patch.object(r, "passing_rehearsal", return_value=19) as lookup, \
                 patch.object(r, "github") as github, self.assertRaisesRegex(SystemExit, "Governor dispatch required"):
             r.release(True)
-        lookup.assert_not_called()
         github.assert_not_called()
         self.addresses.assert_not_called()
         self.assertFalse(self.calls)
@@ -1662,71 +1677,6 @@ class RehearsalTests(SimpleTestCase):
                 self.site = server.Notice()
         self.assertEqual(self.deployments, ["closed"])
         self.assertNotIn(self.marker, self.summary.read_text())
-
-    def test_production_refuses_without_passing_rehearsal(self):
-        """Production sees no Fly access without the exact GitHub run, job and current code."""
-        (self.root/"admission.json").write_text("{}")
-        unavailable = ("unavailable", 403, 429, "incomplete-jobs")
-        for bad in ("absent", "failed-job", "digest", *unavailable, dict(conclusion="failure"),
-                    dict(run_attempt=2), dict(actor={"id": 8}), dict(triggering_actor={"id": 8}),
-                    dict(head_branch="main"), dict(event="push"), dict(path="other"), dict(workflow_id=4),
-                    dict(head_repository={"full_name": "other/repo"})):
-            self.runs = [] if bad == "absent" else [dict(self.past, **bad) if isinstance(bad, dict) else self.past]
-            self.job_status = "failure" if bad == "failed-job" else "success"
-            self.code = "0"*64 if bad == "digest" else r.warning_digest()
-
-            def lookup(path):
-                if bad == "unavailable":
-                    raise OSError(self.marker)
-                response = self.github(path)
-                if "jobs" in response:
-                    if bad in (403, 429):
-                        raise r.HTTPError(path, bad, self.marker, {}, None)
-                    if bad == "incomplete-jobs":
-                        response["total_count"] += 1
-                return response
-
-            with self.subTest(bad=bad), patch.dict(os.environ, FLY_OPERATION="promote-production",
-                    MPG_CLUSTER_ID=r.LEGACY_PRODUCTION, MPG_BACKUP_TOKEN=self.marker, MPG_USERS_TOKEN=self.marker), \
-                    patch.object(r, "STAGE", "production"), patch.object(r.windows, "admission", return_value={}), \
-                    patch.object(r, "github", side_effect=lookup), \
-                    patch.object(r, "api") as api, self.assertRaises(SystemExit) as err:
-                r.release(True)
-            expected = ("Production blocked. GitHub could not be checked for a rehearsal. Try again later."
-                        if bad in unavailable else "Production blocked. Run a warning rehearsal for this warning code first.")
-            self.assertEqual(str(err.exception), expected, bad)
-            api.assert_not_called()
-        self.addresses.assert_not_called()
-        self.assertFalse(self.calls or self.deployments)
-
-    def test_promotion_checks_run_and_warning_code(self):
-        """Choose the newest qualifying run, allow an unrelated commit and pin exactly five source files."""
-        self.runs.extend([dict(self.past, id=24, run_number=24), dict(self.past, id=25, run_number=25, run_attempt=2)])
-        self.assertEqual(r.passing_rehearsal(), 24)
-
-        def pages(path):
-            if path.endswith("&page=1"):
-                return {"workflow_runs": [dict(self.past, run_number=n, run_attempt=2) for n in range(100, 200)]}
-            return self.github(path)
-
-        with patch.object(r, "github", side_effect=pages):
-            self.assertEqual(r.passing_rehearsal(), 24)
-        for bad in (dict(conclusion="skipped"), dict(status="in_progress"), dict(head_sha="f"*40), dict(run_id=26)):
-            def altered(path):
-                response = self.github(path)
-                if "jobs" in response:
-                    response["jobs"][1].update(bad)
-                return response
-
-            with patch.object(r, "github", side_effect=altered), self.assertRaisesRegex(SystemExit, "Production blocked"):
-                r.passing_rehearsal()
-        self.assertEqual(set(r.WARNING_FILES), {"ops/fly/warning.py", "ops/fly/release.py", "ops/fly/windows.py",
-                                                "intevia/fly_notice.py", "intevia/fly_warning.py"})
-        original = Path.read_bytes
-        for changed in r.WARNING_FILES:
-            with patch.object(Path, "read_bytes", lambda p: original(p)+(b"x" if p.as_posix().endswith(changed) else b"")):
-                with self.assertRaisesRegex(SystemExit, "Production blocked"):
-                    r.passing_rehearsal()
 
     def test_a_slow_tunnel_opens_before_the_login_is_sent(self):
         """A tunnel opening after ten seconds receives exactly one login call."""

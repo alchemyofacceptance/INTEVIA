@@ -21,12 +21,17 @@
     <div class="field"><label for="{{ one.field }}">Name</label><input id="{{ one.field }}" name="{{ one.field }}_name" maxlength="300" value="{{ one.name }}">{% if one.error %}<ul class="errorlist"><li>{{ one.error }}</li></ul>{% endif %}</div>
     <div class="field"><span><strong>What to do</strong></span>{{ one.box }}</div></fieldset>{% endfor %}
   <div class="button-row">{% if not stale %}<button class="button primary command">Save the corrections</button>{% endif %}
-    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the work' only %}</div>
+    {% if single %}<a href="{{ up_url }}">Back to the work</a>{% else %}{% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the work' only %}{% endif %}</div>
 </form>
-<section class="record-section" aria-labelledby="end-heading">
+{% if removable %}<section class="record-section" aria-labelledby="end-heading">
+  <h2 class="record-heading" id="end-heading">Remove this activity</h2>
+  <p>Nobody has taken it yet.</p>
+  <a href="{{ remove_url }}">Remove this activity</a>
+</section>
+{% else %}<section class="record-section" aria-labelledby="end-heading">
   <h2 class="record-heading" id="end-heading">Stop this work</h2>
   <p>It then stays in the list as Stopped, with your name and your reason.</p>
   <p>You are asked once more before anything happens.</p>
-  <div class="button-row"><a class="button danger" href="{{ remove_url }}">Stop this work</a></div>
-</section>
+  <div class="button-row"><a{% if not single %} class="button danger"{% endif %} href="{{ remove_url }}">Stop this work</a></div>
+</section>{% endif %}
 {% endblock %}

@@ -106,7 +106,7 @@ def vacancy_notice(lo, name, at):
 def home_offers(request):
     """List only live vacancies, with a fresh admission per candidate before naming it."""
     from django.urls import reverse
-    from src.intevia.services.organism_membership_service import OrganismMembershipReader
+    from core.home_memberships import candidate_organisations
 
     person = getattr(request, "intevia_identity", None)
     if not getattr(person, "pk", None):
@@ -115,9 +115,9 @@ def home_offers(request):
     failed = False
     try:
         with transaction.atomic():
-            own = OrganismMembershipReader().list_own_memberships(person)
+            own = candidate_organisations(request, person)
             candidates = list(models.LivingOrganism.objects.filter(
-                organism_id__in=[row.organism_id for row in own], platform_root=False,
+                organism_id__in=own, platform_root=False,
                 state__in=["RESTRICTED_CONTINUITY", "DORMANT"]).order_by("organism_id")
                 .values_list("organism_id", flat=True))
     except Exception as exc:

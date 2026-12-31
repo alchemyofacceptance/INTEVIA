@@ -256,7 +256,8 @@ def projected_forms(*, office_id=None):
 
     The Topic is no vote on a Board seat, so the page's seat outcome is None, as it is for any other Topic.
     It asks the Board to confirm no entered document either, so the page's list of them is None.
-    It was not started to look at a decision again, and its Board records no Collective voice."""
+    It was not started to look at a decision again, so it links back to none, and its Board records no
+    Collective voice."""
     org, circle, category, thread = (uuid4() for _ in range(4))
     row = dict(category_uuid=category, name="Discussion", can_start_topic=True, can_reply=True, retired=False,
                functional_code="DISCUSSION", access_level="MEMBERS", probation_open=False)

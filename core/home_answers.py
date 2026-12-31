@@ -3,7 +3,7 @@ import logging
 from django.db.models import OuterRef, Subquery, Exists
 from django.urls import reverse
 
-from core import board_seats, models, service_projects, service_work
+from core import home_notices, my_service, board_seats, meeting_agenda, models, service_projects, service_work
 from src.intevia.services import _draft_snapshot, discussion
 from src.intevia.services._record_names import organisation_labels
 from src.intevia.services.clock import database_now
@@ -154,7 +154,7 @@ def home_rows(request):
     if not person or not getattr(person, "pk", None) or getattr(person, "credential_id", None) != request.user.pk:
         return {"answers": {"items": [], "failed": False}}
     items, failed = [], False
-    for reader in (_privacy, _board, _nominations, _reasons, _look_again, service_work.waiting):
+    for reader in (_privacy, _board, _nominations, _reasons, _look_again, service_work.waiting, my_service.waiting, meeting_agenda.home_rows):
         try:
             with _draft_snapshot.home_read():
                 rows = reader(person) if reader is _privacy else reader(person, database_now())
@@ -162,5 +162,4 @@ def home_rows(request):
         except Exception as exc:
             log.warning("Home could not read questions awaiting an answer. %s", type(exc).__name__)
             failed = True
-    items.sort(key=lambda row: row["at"], reverse=True)
-    return {"answers": {"items": items, "failed": failed}}
+    return home_notices.page(request, person, items, failed)

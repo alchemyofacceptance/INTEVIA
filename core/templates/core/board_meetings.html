@@ -17,6 +17,7 @@
 {% empty %}<p>No meetings are planned.</p>{% endfor %}
 {% else %}
 <p>Only trustees can read the Board's meetings.</p>
+{% for link in prepare_own %}<p class="link-row"><a href="{{ link }}">Prepare business for a meeting you called</a></p>{% endfor %}
 {% for link in own %}<p class="link-row"><a href="{{ link }}">Cancel a meeting you called</a></p>{% endfor %}
 {% endif %}
 <p class="link-row"><a href="{{ home }}">Back to your organisation</a></p>

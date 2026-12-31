@@ -12,7 +12,7 @@ stays, and not whether it still says who they were.
 GOES, REQUEST, BOARDS = "what goes", "their request", "the Boards that keep their name"
 SAID = {
     GOES: "core_identity core_identityresolution core_secondstep core_readinglistentry core_studynote core_studynoteact "
-          "email_foundation_addressrecord email_foundation_outbox core_ballotthought core_ballottick",
+          "email_foundation_addressrecord email_foundation_outbox core_ballotthought core_ballottick core_homenotice",
     REQUEST: "core_removalstep core_removalpostopened core_removalreasonsopened",
     BOARDS: "core_keptname core_officeholderrecord core_boardseatterm",
     "reasons": "core_decisionreasons",
@@ -34,6 +34,9 @@ SAID = {
     "laws": "core_lawparticulars",
     "rules": "core_votingrulecheck core_votingrulechoice core_earlierclauseanswer",
     "offers": "core_boardseatoffer",
+    "meetings": "core_boardmeeting core_boardmeetingclose core_boardmeetinghere core_meetingagreement core_meetinganswer "
+                "core_meetingdeparture core_meetingmotion core_meetingnomination core_meetingrule "
+                "core_meetingagendaitem core_meetingagendarequest",
     "member": "core_organismmembership core_organismmembershiptransition core_membershipcondition core_membershipconditionstateevent",
     "requests": "core_supportrequest core_supportmessage core_lawflag",
     "replies": "",  # Messages of the same table, on other people's requests.
@@ -83,10 +86,6 @@ NEED_NOT = {
         "core_serviceactivityassignment core_serviceactivityevidencereference core_serviceactivityreview core_serviceactivitytransition "
         "core_servicedeliveryevidencereference core_serviceeventassociation core_serviceevidencereference core_servicetransition "
         "core_serviceversion core_serviceworksubmission",
-    # Before a page of a Board meeting can be reached, its box moves these to a line of the person's page.
-    "It is a record of a Board's meeting: who called it, came, confirmed, chose or led. No page shows it to anybody yet.":
-        "core_boardmeeting core_boardmeetingclose core_boardmeetinghere core_meetingagreement core_meetinganswer core_meetingdeparture core_meetingmotion "
-        "core_meetingnomination core_meetingrule",
     "It is for the few who run INTEVIA's own server.": "auth_user_groups auth_user_user_permissions django_admin_log",
 }
 

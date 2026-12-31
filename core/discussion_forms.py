@@ -639,7 +639,11 @@ def _dispatch(request, org, circle, thread, data, context):
     if token.get("meeting"):
         # The signed form supplies only the meeting identity, never an address.
         context["return_meeting"] = token["meeting"]
-        context["meeting_return_url"] = reverse("board_meeting", args=(org, UUID(token["meeting"]))) + "?tab=business"
+        from core.board_meeting_pages import meeting_return
+        try:
+            _, context["meeting_return_url"] = meeting_return(request, org, circle, token["meeting"])
+        except Http404:
+            context["meeting_return_url"] = reverse("board_meeting", args=(org, UUID(token["meeting"]))) + "?tab=business"
     topic_type = _one(data, "type")
     if office_id and topic_type != "TOPIC":
         raise discussion.DiscussionRefused(code="office_type")

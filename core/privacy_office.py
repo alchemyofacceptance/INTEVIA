@@ -63,7 +63,11 @@ def command(identity, operation, *, key, holder, head, revision=None, proposal=N
             lock_root()  # In a statement of its own: the act then reads the time after any wait, not before it.
             cursor.execute("SELECT public.privacy_501_command(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                            [key, identity.pk, epoch, operation, holder, head, revision, proposal, nominee])
-            return cursor.fetchone()[0]
+            result = cursor.fetchone()[0]
+            if operation == "DECLINE" and result == "RECORDED":
+                from core.home_notices import tell
+                tell("privacy", key)
+            return result
     except DatabaseError as exc:
         cause = getattr(exc, "__cause__", None)
         marker = getattr(getattr(cause, "diag", None), "message_primary", None)

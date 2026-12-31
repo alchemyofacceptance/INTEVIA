@@ -355,6 +355,10 @@ def _page(request, org, circle, thread=None):
             # Only a law that a Coordinator without a seat asked for can carry and put nothing in force for its words (0304).
             context["seat_outcome"] = board_seats.outcome(org, thread) or (
                 first_laws.not_in_force(thread) if context["asked_by"] else None)
+            if board_seats.overtaken_lines(context["seat_outcome"]):
+                for post in context["posts"]:
+                    if post.get("time_word") == "Took effect" and post.get("result_url"):
+                        post["time_word"] = "Decided"
             # Who asked is history and stays. That any trustee may prepare it lasts while its words do (direction 347).
             context["trustees_prepare"] = bool(context["asked_by"]) and board_seats.words_kept(thread)
             if (context["vote"] or {}).get("election"):
@@ -430,8 +434,8 @@ def discussion_topic(request, org, circle, thread):
 
 
 # INTEVIA's words on a carried decision with no act attached (HG capture Z of 24 Nov 2026, Q4).
-NO_ACTION = ("This vote had no action attached. INTEVIA recorded the Board's decision and carried out "
-             "nothing further. INTEVIA does not move money.")
+NO_ACTION = ("INTEVIA recorded the Board's decision here, separately from any work on it. "
+             "INTEVIA does not move money.")
 # The outcomes in which the body decided the wording; in any other, the wording was only voted on.
 _DECIDED = ("QUALIFIED", "NOT_QUALIFIED_VOTE", "NOT_QUALIFIED_TIE")
 
@@ -462,7 +466,7 @@ def _minute(stamp):
     return stamp.astimezone(timezone.utc).replace(second=0, microsecond=0)
 
 
-def _result_context(record):
+def _result_context(record, seat_late=None):
     """Give the result page its times, its wording heading and INTEVIA's no-action words.
 
     The act's facts hold the closing time as ISO 8601 text, while its stamps are datetimes, so
@@ -476,6 +480,8 @@ def _result_context(record):
     recorded = record.get("recorded_at")
     differs = closed is not None and recorded is not None and _minute(recorded) != _minute(closed)
     time_word, first_time = result_time(record["count"]["kind"], record["effective_at"], recorded, record.get("disposition"))
+    if seat_late and time_word == "Took effect":
+        time_word = "Decided"
     decided = record["count"]["kind"] in _DECIDED
     board = ("board_total" in record["count"] and (record.get("rule") or {}).get("total") == "SEATED_AT_CLOSE"
              and record.get("event_kind", "DECISION") == "DECISION")
@@ -524,13 +530,14 @@ def discussion_result(request, org, circle, thread, result):
                       {"back_organisation": _back_organisation(request.user, org)}, status=404)
     from core.independent_pages import settlement_card
     from core.office_journey import office_return
-    context = {"result": record, "office_return": office_return(request, org), **_result_context(record)}
+    from core import board_seats
+    seat_late = board_seats.overtaken_result(org, thread)
+    context = {"result": record, "office_return": office_return(request, org),
+               "seat_late": seat_late, **_result_context(record, seat_late)}
     if record.get("event_kind") == "ELECTION":
         # An election is never "Carried": its own words say who was elected, or that nobody was.
         from core import election_pages
         context.update(is_election=True, election_result=election_pages.result_page(request, org, circle, thread, result))
-    from core import board_seats
-    context["seat_late"] = board_seats.overtaken_result(org, thread)
     from core import chair_end_vote
     context["chair_ending"] = chair_end_vote.result_note(record.get("chair_ending"))
     context["settlement"] = settlement_card(request, org, circle, thread, result, record.get("settled_policy"))
@@ -595,7 +602,7 @@ def discussion_result(request, org, circle, thread, result):
         from core.policy_suggestions import entry_url
         context["suggest_url"] = entry_url(request.user, org, circle=circle, thread=thread, result=result)
     from core import service_work_pages
-    context["work"] = service_work_pages.on_decision(request, org, circle, thread, result)
+    context["work"] = service_work_pages.on_decision(request, org, circle, thread, result, seat_late=seat_late)
     from core import collective_voice_pages
     collective_voice_pages.on_result(request, org, circle, thread, result, context)
     return render(request, "core/discussion_result.html", dict(context, library_org=org))

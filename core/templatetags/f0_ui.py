@@ -128,11 +128,14 @@ def circle_kind_label(kind):
     return "General Circle" if kind == "GENERIC" else f"{kind.title()} Circle"
 
 
-def _frame_memberships(identity):
+def _frame_memberships(request, identity):
     if not getattr(identity, "pk", None):
         return []
     try:
         with transaction.atomic():
+            if getattr(getattr(request, "resolver_match", None), "url_name", None) == "shell":
+                from core.home_memberships import candidate_organisations
+                return list(candidate_organisations(request, identity))
             return [row.organism_id for row in OrganismMembershipReader().list_own_memberships(identity)]
     except DatabaseError:
         return []
@@ -276,7 +279,7 @@ def ui_frame(context):
         active = "organisation"
     restricted_page = current == "restricted"
     refused_page = getattr(context, "template_name", None) in REFUSED_PAGES
-    memberships = [] if restricted or context.get("hide_membership_navigation") else _frame_memberships(identity)
+    memberships = [] if restricted or context.get("hide_membership_navigation") else _frame_memberships(request, identity)
     tabs = [
         {"id":"home", "label":"Home", "icon":"home", "url":reverse("shell")},
         {"id":"explore", "label":"Explore", "icon":"explore", "url":reverse("f0-explore")},

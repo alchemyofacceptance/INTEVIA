@@ -714,6 +714,19 @@ PAGE_PLACES = (
     ("suggested", """public.core_identity i WHERE i.id=%s AND (
         EXISTS (SELECT 1 FROM public.core_heldpolicyproposal h WHERE h.author_id=i.id)
         OR EXISTS (SELECT 1 FROM public.core_c500alternative a WHERE a.proposer=i.id AND a.changed_words IS NOT NULL))"""),
+    # A meeting's record stays. The direct identity links are counted even after the person's name goes.
+    ("meetings", """public.core_identity i WHERE i.id=%s AND (
+        EXISTS (SELECT 1 FROM public.core_boardmeeting b WHERE b.called_by_id=i.id)
+        OR EXISTS (SELECT 1 FROM public.core_boardmeetinghere h WHERE i.id IN (h.identity_id, h.confirmed_by_id, h.left_by_id))
+        OR EXISTS (SELECT 1 FROM public.core_boardmeetingclose c WHERE c.closed_by_id=i.id)
+        OR EXISTS (SELECT 1 FROM public.core_meetingagreement a WHERE a.trustee_id=i.id)
+        OR EXISTS (SELECT 1 FROM public.core_meetinganswer a WHERE a.trustee_id=i.id)
+        OR EXISTS (SELECT 1 FROM public.core_meetingdeparture d WHERE d.actor_id=i.id)
+        OR EXISTS (SELECT 1 FROM public.core_meetingmotion m WHERE m.leader_id=i.id)
+        OR EXISTS (SELECT 1 FROM public.core_meetingnomination n WHERE i.id IN (n.proposer_id, n.nominee_id))
+        OR EXISTS (SELECT 1 FROM public.core_meetingrule r WHERE r.coordinator_id=i.id)
+        OR EXISTS (SELECT 1 FROM public.core_meetingagendaitem b WHERE b.changed_by_id=i.id)
+        OR EXISTS (SELECT 1 FROM public.core_meetingagendarequest r WHERE i.id IN (r.requester_id, r.answered_by_id)))"""),
     ("chosen", """public.core_boardvotesubject s JOIN public.core_organismmembership m ON m.id=s.membership_id
         WHERE m.identity_id=%s AND s.act='fill' AND {no_name_kept}"""),
 )

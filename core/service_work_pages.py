@@ -27,16 +27,16 @@ Step = models.ServiceWorkStep.Kind
 def address(project, org=None):
     """Where a piece of work is read: its one activity's page, or the project's."""
     places = [org or project.living_organism.organism_id, project.circle.circle_uuid, project.project_uuid]
-    work = service_work.on(project)
-    if work is not None and work.alone:
+    if project.template_key == service_projects.SINGLE or getattr(service_work.on(project), "alone", False):
         return reverse("service_activity", args=[*places, project.activities.get().activity_uuid])
     return reverse("service_project", args=places)
 
 
 def after(project, org, up):
     """Where a finished activity leads: its own page where it stands alone, else its project's list."""
-    work = service_work.on(project)
-    return address(project, org) if work is not None and work.alone else up + "#activities"
+    if project.template_key == service_projects.SINGLE or getattr(service_work.on(project), "alone", False):
+        return address(project, org)
+    return up + "#activities"
 
 
 def decision(credential, org, board, thread, result):
@@ -59,7 +59,7 @@ def decision(credential, org, board, thread, result):
             "body": record["deciding_body"]["full_name"], "at": record["effective_at"]}
 
 
-def on_decision(request, org, circle, thread, result):
+def on_decision(request, org, circle, thread, result, *, seat_late=False):
     """"The work" on a vote's own page, or None where there is nothing that this reader may be told."""
     board = models.Circle.objects.select_related("parent_organism").filter(
         circle_uuid=circle, parent_organism__organism_id=org, kind="GOVERNANCE").first()
@@ -67,7 +67,9 @@ def on_decision(request, org, circle, thread, result):
     if board is None or not service_work.carried(board, thread, result):
         return None
     project = service_work.current(result)
-    begin = service_work.may_begin(board, thread, result, me)
+    if seat_late and project is None:
+        return None
+    begin = not seat_late and service_work.may_begin(board, thread, result, me)
     start = {"url": reverse("service_work_start", args=[org, circle, thread, result]), "label": "Start the work"}
     if project is None:
         lines = ["No work has started from this decision yet."]
@@ -564,21 +566,26 @@ def _people(project, work, me):
 
 def beside(request, org, project, row=None):
     """The decision, the path and the state of the lead, for a project's page or an activity's. None for other projects."""
-    if project.template_key != service_work.DECISION:
+    me = request.intevia_identity
+    single = project.template_key == service_projects.SINGLE
+    if single:
+        found = {"alone": True, "single": True, "decision": None, "markdown": SIMPLE_MARKDOWN_1}
+    elif project.template_key == service_work.DECISION:
+        work = service_work.on(project)
+        vote = decision(request.user, org, work.board, work.thread_uuid, work.result_uuid)
+        reads = service_work_law.Reader(request, org)
+        questions, kept = reads.questions(project), reads.kept(project) if row is None or work.alone else []
+        if vote:
+            vote["laws"] = kept
+        found = {"alone": work.alone, "decision": vote if row is None or work.alone else None, "markdown": SIMPLE_MARKDOWN_1,
+                 "path": path(request, org, project, work, vote, row, questions), "laws": kept, "law_notices": _law_notices(
+                     org, project, work, me, questions),
+                 "leaderless": service_work.leaderless(project)}
+        found.update(_asking(request, org, project, work, me))
+        if row is None and not work.alone:
+            found.update(_people(project, work, me))
+    else:
         return None
-    me, work = request.intevia_identity, service_work.on(project)
-    vote = decision(request.user, org, work.board, work.thread_uuid, work.result_uuid)
-    reads = service_work_law.Reader(request, org)
-    questions, kept = reads.questions(project), reads.kept(project) if row is None or work.alone else []
-    if vote:
-        vote["laws"] = kept
-    found = {"alone": work.alone, "decision": vote if row is None or work.alone else None, "markdown": SIMPLE_MARKDOWN_1,
-             "path": path(request, org, project, work, vote, row, questions), "laws": kept, "law_notices": _law_notices(
-                 org, project, work, me, questions),
-             "leaderless": service_work.leaderless(project)}
-    found.update(_asking(request, org, project, work, me))
-    if row is None and not work.alone:
-        found.update(_people(project, work, me))
     if row is not None:
         holder = row.holder if service_projects.has_place(project.circle, row.holder) else None
         given = row.status == ActivityStatus.NOT_STARTED and row.holder_id is not None
@@ -588,7 +595,7 @@ def beside(request, org, project, row=None):
             given=given and row.holder_id == me.pk and holder is not None, waiting=given and holder is not None,
             giver=names.get(row.given_by_id, "") or "A former member",
             did=(row.answers or {}).get("did", "") if row.status == ActivityStatus.COMPLETE else "",
-            reopener=("The Chair of the Board" if project.circle.kind == "GOVERNANCE" else "The Chair or Coordinator here")
+            reopener="Whoever can start work here" if single else ("The Chair of the Board" if project.circle.kind == "GOVERNANCE" else "The Chair or Coordinator here")
             if work.alone else "")
     return found
 
@@ -602,7 +609,9 @@ def _correction_mark(project, activities):
 
 def correct(request, org, page, row, owner, project):
     """Put right work made from a decision. Who holds it is changed on its own page, and the decision never."""
-    work, me = service_work.on(project), request.intevia_identity
+    single = project.template_key == service_projects.SINGLE
+    alone = single or service_work.on(project).alone
+    me = request.intevia_identity
     here = [org, owner.circle_uuid, project.project_uuid]
     up, data, sent = address(project, org), request.POST, request.method == "POST"
     if sent:
@@ -610,14 +619,14 @@ def correct(request, org, page, row, owner, project):
         project = service_projects.lock(project)
         if project.circle_id != owner.pk or not service_projects.may_correct(project, me):
             return own_words(request) or HttpResponseRedirect(up)
-    rows = [] if work.alone else list(project.activities.exclude(status=ActivityStatus.COMPLETE))
-    only = project.activities.get() if work.alone else None
-    shown = _correction_mark(project, [only] if work.alone else rows)
+    rows = [] if alone else list(project.activities.exclude(status=ActivityStatus.COMPLETE))
+    only = project.activities.get() if alone else None
+    shown = _correction_mark(project, [only] if alone else rows)
     stale = sent and data.get("shown") != shown
     recovery = []
     name = data.get("name", "") if sent else project.name
     about = (_editor("").widget.value_from_datadict(data, request.FILES, "about") if sent
-             else only.description if work.alone else project.description)
+             else only.description if alone else project.description)
     due = data.get("due", "") if sent else project.due_at.date().isoformat() if project.due_at else ""
     entries = [{"row": one, "field": f"a{one.pk}",
                 "name": data.get(f"a{one.pk}_name", one.title) if sent else one.title,
@@ -639,7 +648,7 @@ def correct(request, org, page, row, owner, project):
         for entry in entries:
             if len(entry["name"].strip()) > 300:
                 errors[entry["field"]] = "Use at most 300 characters for this name."
-        if work.alone:
+        if alone:
             if only.status != ActivityStatus.COMPLETE:
                 titles, descriptions = {only.pk: name}, {only.pk: words}
             elif name.strip() != only.title or words != only.description:
@@ -657,7 +666,7 @@ def correct(request, org, page, row, owner, project):
             refusal = "This form is out of date. Nothing was saved. Copy your words below and open the work again."
         elif not errors:
             try:
-                service_projects.correct(project, me, name=name.strip(), description="" if work.alone else words,
+                service_projects.correct(project, me, name=name.strip(), description="" if alone else words,
                                          leader=service_projects.UNCHANGED, due_at=when, titles=titles, descriptions=descriptions)
                 return HttpResponseRedirect(up)
             except Refused as said:
@@ -669,16 +678,17 @@ def correct(request, org, page, row, owner, project):
                                          (f"Activity {entry['row'].position} words", recovery_words(entry["words"]))])
                 entries = [entry for entry in entries if entry["row"].pk not in closed_ids]
     return render(request, "core/service_work_correct.html", {
-        "organisation": page["organisation"], "library_org": org, "circle": row, "name": project.name, "alone": work.alone,
+        "organisation": page["organisation"], "library_org": org, "circle": row, "name": project.name, "alone": alone,
+        "single": single, "removable": single and not service_projects.taken(project),
         "shown": shown, "stale": stale,
-        "typed": name, "about": _box("about", about, "What to do" if work.alone else "What it is for"), "due": due,
+        "typed": name, "about": _box("about", about, "What to do" if alone else "What it is for"), "due": due,
         "entries": [one | {"box": _box(one["field"] + "_text", one["words"], "What to do"),
                            "error": errors.get(one["field"])} for one in entries],
         "recovery": recovery, "errors": errors, "refusal": refusal, "up_url": up, "action": reverse("service_project_correct", args=here),
         "remove_url": reverse("service_project_remove", args=here),
         "crumbs": [(page["organisation"]["short_label"], reverse("organisation_home", args=[org])),
                    (row["short_label"], reverse("circle_page", args=here[:2])),
-                   ("Service Projects", reverse("service_circle", args=here[:2])), (project.name, up)]},
+                   ("Service" if single else "Service Projects", reverse("service_circle", args=here[:2])), (project.name, up)]},
         status=400 if refusal else 200)
 
 

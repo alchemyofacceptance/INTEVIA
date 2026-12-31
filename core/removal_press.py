@@ -228,7 +228,7 @@ def _say_removed(held, address, at, kept):
     """The last email, to the address as it was before it was blanked. It goes only once the removal is committed.
     Returns whether one was handed to INTEVIA's mail. Nobody here can know whether it arrives."""
     from email_foundation import mail
-    if not address:
+    if not address or mail.off():
         return False
     # A telephone may show an email's first line on a locked screen, so that line says nothing of what was done (C1-2203).
     lines = [LAST_EMAIL_OPENS, f"Your personal data was removed from INTEVIA on {support._day(at)}.", f"This was your request {held.number}.",
@@ -442,6 +442,7 @@ def second_half(officer, done, *, texts=(), reasons=()):
     user.set_unusable_password()
     replaced = "removed-" + uuid4().hex
     with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM public.core_homenotice WHERE recipient_id=%s", [person.pk])
         cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [person.pk])
     get_user_model().objects.filter(pk=user.pk).update(
         username=replaced, first_name="", last_name="", email="", password=user.password, is_active=False)

@@ -150,11 +150,11 @@
 {% if vote.casting %}<p>{{ vote.casting }}</p>{% endif %}
 {% for clause in vote.clauses %}{% include "core/components/meeting_rule_clause.html" with clause=clause only %}{% empty %}<p>No clause is available to show here.</p>{% endfor %}
 {% elif vote.phase == "RESULT" %}
-<h3 class="record-heading">Result</h3>
+{% if not embedded_result %}<h3 class="record-heading">Result</h3>{% endif %}
 {% if vote.result %}
-{% if vote.result.carried %}{% include "core/components/notice.html" with kind="success" message=vote.result.label only %}
-{% else %}{% include "core/components/notice.html" with kind="warning" message=vote.result.label only %}{% endif %}
-<article class="card">
+{% if not embedded_result %}{% if vote.result.carried %}{% include "core/components/notice.html" with kind="success" message=vote.result.label only %}
+{% else %}{% include "core/components/notice.html" with kind="warning" message=vote.result.label only %}{% endif %}{% endif %}
+<article{% if not embedded_result %} class="card"{% endif %}>
   <p>{{ vote.result.votes_for }} For · {{ vote.result.against }} Against{% if vote.result.abstention %} · {{ vote.result.abstained }} Abstain{% endif %}</p>
   <p>{{ vote.result.answered }} of {{ vote.result.eligible }} answered; {{ vote.result.unanswered }} did not answer.</p>
   <p>{{ vote.result.present }} eligible trustees were present out of {{ vote.result.total }} seated ({{ vote.result.needed }} needed present and {{ vote.result.needed }} answers).</p>
@@ -167,7 +167,7 @@
 {% if vote.result.wording %}
 <section class="record-section">
 <h4 class="record-heading">Wording voted on</h4>
-<article class="card">{% post_text vote.result.wording vote.result.grammar %}</article>
+<article{% if not embedded_result %} class="card"{% endif %}>{% post_text vote.result.wording vote.result.grammar %}</article>
 </section>
 {% endif %}
 {% else %}

@@ -12,9 +12,9 @@ class YouTabTests(SimpleTestCase):
     def test_bookmarks_open_only_the_chosen_domain(self):
         """Each tab has its own current link and exposes only its domain's actions without scripts."""
         you = reverse("f0-you")
-        tabs_of_you = [you, you + "?tab=organisation", you + "?tab=library", you + "?tab=education"]
+        tabs_of_you = [you, you + "?tab=organisation", you + "?tab=service", you + "?tab=library", you + "?tab=education"]
         # The tab "Organisation" reads the record, so it has its own tests: tests/test_organisation_people.py.
-        urls = [tabs_of_you[0], *tabs_of_you[2:]]
+        urls = [tabs_of_you[0], *tabs_of_you[3:]]
         destinations = [
             ("Your activity", ["event-list"]),
             ("Reading and notes", ["my_reading_list", "my_study_notes"]),
@@ -32,7 +32,7 @@ class YouTabTests(SimpleTestCase):
                 tabs, = page.select("nav", within=main, classes=("form-tabs",))
                 links = page.select("a", within=tabs)
                 self.assertEqual([link["attrs"]["href"] for link in links], tabs_of_you)
-                self.assertEqual([link["text"] for link in links], ["You", "Organisation", "Library", "Education"])
+                self.assertEqual([link["text"] for link in links], ["You", "Organisation", "Service", "Library", "Education"])
                 self.assertEqual(page.select("a", within=tabs, **{"aria-current": "page"}), [links[tabs_of_you.index(address)]])
                 self.assertEqual(page.select("h1", within=main)[0]["text"], destinations[index][0])
                 for other, (_, routes) in enumerate(destinations):

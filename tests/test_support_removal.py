@@ -89,6 +89,79 @@ class RemovalRequestTests(TransactionTestCase):
                 for line in [*never, *removal.STAYS_BY_RULE, *removal.STAYS_UNREAD]:
                     self.assertContains(page, f"<p>{line}</p>", count=1 if line in own else 0, html=True)
 
+    def _meeting_removal(self, meeting, people, *, danger):
+        from core import board_meetings, removal, removal_pages, removal_press
+        from src.intevia.services.person_names import shown_name
+        from tests import test_removal_press as press
+        from tests.test_board_discussion_count import BoardDiscussionCountTests
+        from tests.test_board_meeting import together
+        from tests.test_removal_decision import named
+
+        observer, caller, person, untouched = people
+        self.organisation, self.asker = meeting.board.parent_organism, person
+        name = "Merrin Fennimere"
+        named(person, name)
+        together(meeting, (observer, caller, person))
+        board_meetings.close(meeting, caller, board_meetings.snapshot(meeting, caller)["mark"])
+        page = reverse("board_meeting", args=[self.organisation.organism_id, meeting.meeting_uuid])
+        reader = signed_in(observer)
+        self.assertContains(reader.get(page), f"{name} was confirmed present.")
+        self.asker.credential.set_password(press.PASSWORD)
+        self.asker.credential.save(update_fields=["password"])
+        self.request = support.ask_removal(person, key=uuid4())
+        checks = press.RemovalPressTests.ready(self)
+        BoardDiscussionCountTests.leave_seat(self, self.organisation, person)
+        press.RemovalPressTests.leave(self)
+        grounds = [(removal.Ground.NAME_OFF_DANGER, self.organisation, "")] if danger else []
+        removal.decide(self.privacy, self.request, removal.GRANTED, grounds)
+        line = "Records of your part in Board meetings stay without your name"
+        line += "." if danger else ", unless they were records of a Board named above."
+        own = signed_in(person).get(reverse("support_request", args=[self.request.request_uuid]))
+        self.assertContains(own, line)
+        press.read_it(self.request)
+        removal_press.carry_out(self.privacy, self.request, **checks)
+        self.assertEqual(shown_name(person.pk), "Former member")
+        self.assertEqual(models.KeptName.objects.filter(identity=person, living_organism=self.organisation).exists(), not danger)
+        expected = "Former member" if danger else name
+        after = reader.get(page)
+        self.assertContains(after, f"{expected} was confirmed present.")
+        if danger:
+            self.assertNotContains(after, name)
+        self.assertIn(line.replace(" stay", " were kept", 1), removal_pages.stays(
+            person, boards=not danger, done=True, request=self.request))
+
+    @override_settings(INTEVIA_BOARD_MEETINGS=True, INTEVIA_TIMED_EVENTS_WAKE=False)
+    def test_meeting_record_line_only_for_someone_with_a_meeting_record(self):
+        """649: actual retained meeting records keep a former trustee's name only on the Board's record."""
+        from core import removal, removal_pages
+        from tests.test_board_meeting_called import called
+        meeting, people = called(size=4, prepared=True)
+        observer, caller, attendee, untouched = people
+        made = support.ask_removal(caller, key=uuid4())
+        self.assertContains(signed_in(caller).get(reverse("support_request", args=[made.request_uuid])),
+                            "Records of your part in Board meetings stay without your name, unless they were records of a Board named above.")
+        self.assertFalse(any("Records of your part in Board meetings" in line
+                             for line in removal_pages.stays(untouched, boards=True)))
+        with patch.object(removal, "was_trustee", return_value=None):
+            lines = removal_pages.stays(caller, boards=None, request=made)
+            self.assertFalse(any("Records of your part in Board meetings" in line for line in lines))
+            self.assertIn(removal.STAYS_UNREAD[0], lines)
+        self._meeting_removal(meeting, people, danger=False)
+
+    @override_settings(INTEVIA_BOARD_MEETINGS=True, INTEVIA_TIMED_EVENTS_WAKE=False)
+    def test_meeting_business_request_has_a_retained_record_line(self):
+        """649: business alone entails the line; a safety decision removes the name from its Board's meeting record."""
+        from core import meeting_agenda, removal_pages
+        from tests.test_board_meeting_called import called
+        meeting, people = called(size=4, prepared=True)
+        observer, caller, requester, untouched = people
+        meeting_agenda.ask(meeting, requester, uuid4(), "Garden", "Discuss the garden.")
+        self.assertIn("Records of your part in Board meetings stay without your name, unless they were records of a Board named above.",
+                      removal_pages.stays(requester, boards=True))
+        self.assertFalse(any("Records of your part in Board meetings" in line
+                             for line in removal_pages.stays(untouched, boards=True)))
+        self._meeting_removal(meeting, people, danger=True)
+
     def test_every_table_that_points_to_a_person_has_a_line_or_a_reason(self):
         """Direction 357, point 4. The database says which tables point to a person. Each one stands once in core/removal_tables.py:
         beside a line of the person's page, beside a reason why they need not be told, or among those that have no line yet."""

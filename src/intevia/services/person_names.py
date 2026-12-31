@@ -139,6 +139,19 @@ def board_name_or_sql(person, organisation, otherwise):
             f" AND keptname_.living_organism_id={organisation}),'{FORMER_MEMBER}') ELSE {otherwise} END)")
 
 
+def board_names(people, *, organisation, labels=False):
+    from src.intevia.services import discussion
+
+    ids = sorted({pk for pk in people if pk is not None})
+    if not ids:
+        return {}
+    plain = board_name_or_sql("p.id", "o.id", shown_name_sql("p.id"))
+    name = organisation_label_sql("p.id", "o.id", plain) if labels else plain
+    return {row["id"]: row["name"] for row in discussion._rows(
+        f"SELECT p.id, {name} AS name FROM public.core_identity p "
+        "JOIN public.core_livingorganism o ON o.id=%s WHERE p.id=ANY(%s)", [organisation, ids])}
+
+
 def vote_name_sql(person, organisation, discussion):
     """Return SQL for a name on a vote's own record. On a Board's own Discussion a past trustee reads by their kept
     name, by rule (WX1); everywhere else, and for everybody else, as ``shown_name_sql`` reads them.

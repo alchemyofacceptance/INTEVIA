@@ -90,6 +90,8 @@ def _admit(credential, organism_uuid, circle_uuid, thread_uuid, result_uuid):
 def versions(result_uuid):
     rows = disc._rows("""
         SELECT r.id, r.version, r.standing, r.tier, r.recorded_at,
+               EXISTS(SELECT FROM public.core_livingorganismevent e WHERE e.event_uuid=r.id
+                      AND e.evidence_reference='voice-later:'||r.id) AS linked_later,
                EXISTS(SELECT FROM public.core_removedtext g WHERE g.kind='VOICE' AND g.version_uuid=r.id) AS removed,
                (SELECT a.again_on FROM public.core_decisionlookagain a WHERE a.reasons_id=r.id) AS again_on,
                (SELECT jsonb_object_agg(l.kind, l.words) FROM public.core_decisionreasonsline l WHERE l.reasons_id=r.id) AS words
@@ -209,6 +211,7 @@ def record(*, credential, organism_uuid, circle_uuid, thread_uuid, result_uuid, 
             for kind, _ in wanted:
                 disc._rows("""INSERT INTO public.core_decisionreasonsline (id, reasons_id, kind, words, fingerprint_key)
                               VALUES (%s,%s,%s,%s,%s)""", [uuid4(), new, kind, cleaned[kind], keys[kind]])
+            disc._rows("SELECT public.cv_link(%s)", [new])
             forget_thoughts(found["ballot"])
     except IntegrityError:
         raise disc.DiscussionUnavailable() from None

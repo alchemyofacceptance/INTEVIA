@@ -492,7 +492,7 @@ for _meeting_head in ("0349_meeting_rules", "0350_board_meeting_called", "0351_b
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD[_meeting_head] = dict(
         MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0348_the_alpha_production_sites_founding_instruction_pinned"])
 
-for _circle_head in ('0361_coordinator_claims_and_declined_offers', '0362_circle_office_set_aside', '0363_a_circle_with_a_task_finds_its_coordinator', '0364_when_a_nomination_ended', '0365_an_ended_nomination_appoints_nobody', '0366_edit_a_scheduled_class', '0367_meeting_return', '0370_teaching_continues_at_board_activation', '0371_discussion_save', '0372_from_a_decision_to_the_work', '0373_collective_voice', '0375_collective_voice_part_2'):
+for _circle_head in ('0361_coordinator_claims_and_declined_offers', '0362_circle_office_set_aside', '0363_a_circle_with_a_task_finds_its_coordinator', '0364_when_a_nomination_ended', '0365_an_ended_nomination_appoints_nobody', '0366_edit_a_scheduled_class', '0367_meeting_return', '0370_teaching_continues_at_board_activation', '0371_discussion_save', '0372_from_a_decision_to_the_work', '0373_collective_voice', '0375_collective_voice_part_2', '0376_home_notice', '0390_meeting_agenda', '0391_agenda_request_source', '0392_collective_voice_ilc', '0393_home_office_proofs'):
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD[_circle_head] = dict(MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0359_application_emails"])
 
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
@@ -656,6 +656,11 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0372_from_a_decision_to_the_work": 972,  # One check on work made from a decision.
                           "0373_collective_voice": 975,  # core_decisionreasons, core_decisionreasonsline, core_ballotthought.
                           "0375_collective_voice_part_2": 978,  # core_ballottick, core_decisiontally, core_decisionraise.
+                          "0376_home_notice": 978,  # Ordinary notices, no trigger.
+                          "0390_meeting_agenda": 979,  # Three tables, one item closure/binding guard.
+                          "0391_agenda_request_source": 979,  # One column of plain data, no trigger DDL.
+                          "0392_collective_voice_ilc": 981,  # Version completion and review date.
+                          "0393_home_office_proofs": 981,  # Office function bodies only.
                           "0347_board_meeting_only": 953,  # One function and two rule edits, no trigger DDL.
                           "0285_an_answer_and_the_words_it_was_given_to": 935,  # Three columns of plain data, no trigger DDL.
                           "0300_what_a_casting_vote_means": 935,  # One column of plain data, no trigger DDL.

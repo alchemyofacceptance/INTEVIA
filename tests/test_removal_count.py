@@ -440,7 +440,8 @@ class TheRecordTests(press.RemovalPressTests):
         drawn = lambda query: removal_pages.coordinator(self.asked(query), self.request, "/here", "/up", [], lambda said, now: said).content.decode()
         page = drawn("?done=1&record=unsent")
         self.assertIn(list_in_sql(FIRST_HOME).splitlines()[1], html.unescape(page))
-        self.assertIn("The record of this removal went to nobody by email.", page)
+        self.assertIn("Copy this line and keep it outside INTEVIA.", page)
+        self.assertNotIn("went to nobody by email", page)
         self.assertNotIn("went to nobody by email", drawn("?done=1"))
         self.assertIs(done["record_kept"], False)
 

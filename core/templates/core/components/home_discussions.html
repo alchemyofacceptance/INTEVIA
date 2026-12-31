@@ -4,7 +4,7 @@ Applications to join follows Voting when both appear
 (C1-1014, capture QU). Keep available results. Show one
 line per failed read and no empty waiting message if either
 read failed.{% endcomment %}
-{% if birthing or discussions.answers.items or discussions.answers.failed or discussions.recoveries or discussions.recovery_failed or discussions.circle_offices or discussions.circle_offices_failed or discussions.waiting or discussions.applications_failure or discussions.offers_answered or discussions.offers_ended or discussions.classes_changed or discussions.teaching_failure or discussions.circle_work_failure or discussions is not None and not discussions.discussions_failed %}
+{% if discussions.answers.newer or birthing or discussions.answers.items or discussions.answers.failed or discussions.recoveries or discussions.recovery_failed or discussions.circle_offices or discussions.circle_offices_failed or discussions.waiting or discussions.applications_failure or discussions.offers_answered or discussions.offers_ended or discussions.classes_changed or discussions.teaching_failure or discussions.circle_work_failure or discussions is not None and not discussions.discussions_failed %}
 <section class="record-section" aria-labelledby="waiting-heading">
   <h2 id="waiting-heading" class="record-heading">Waiting for you</h2>
   {% for row in birthing %}
@@ -79,7 +79,7 @@ read failed.{% endcomment %}
     {% if discussions.applications_failure %}<p class="meta">{{ discussions.applications_failure }}</p>{% endif %}
     {% if discussions.circle_work_failure %}<p class="meta">{{ discussions.circle_work_failure }}</p>{% endif %}
   </article>
-  {% elif not birthing and not discussions.recoveries and not discussions.recovery_failed and not discussions.circle_offices and not discussions.circle_offices_failed and not discussions.answers.items and not discussions.answers.failed and not discussions.offers_answered and not discussions.offers_ended and not discussions.classes_changed and not discussions.teaching_failure %}<article class="card"><p>{{ discussions.waiting_empty }}</p></article>{% endif %}{% include "core/components/home_answers.html" with answers=discussions.answers only %}
+  {% elif not discussions.answers.newer and not birthing and not discussions.recoveries and not discussions.recovery_failed and not discussions.circle_offices and not discussions.circle_offices_failed and not discussions.answers.items and not discussions.answers.failed and not discussions.offers_answered and not discussions.offers_ended and not discussions.classes_changed and not discussions.teaching_failure %}<article class="card"><p>{{ discussions.waiting_empty }}</p></article>{% endif %}{% include "core/components/home_answers.html" with answers=discussions.answers csrf_token=csrf_token only %}
 </section>
 {% endif %}
 {% if discussions.personal_applications_failure %}

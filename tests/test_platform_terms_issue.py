@@ -11,6 +11,7 @@ import secrets
 import tomllib
 from tempfile import TemporaryDirectory
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import SESSION_KEY
@@ -41,6 +42,7 @@ VERSIONS = PlatformTermsVersion.objects
 PRIVATE = "untrusted-detail-must-never-appear"
 RELEASE = command.STAGES["test"]
 CLUSTER = "abcdefgh12345678"
+FACTS = command._connection_facts
 
 
 def release(**changes):
@@ -281,6 +283,15 @@ class PlatformTermsIssueTests(TransactionTestCase):
         self.assertEqual(error, "")
         self.assertTrue(out.startswith(f"READY  stage=production  app={env['FLY_APP_NAME']}  label=TEST-MADE-1  "), out)
         self.assertFalse(VERSIONS.exists(), "Nothing in this test may reach storage.")
+
+    def test_encryption_is_asked_at_this_end(self):
+        """Whether the connection is encrypted is what this end says, whatever the database sees."""
+        with connection.cursor() as cursor:
+            info = connection.connection.info
+            for encrypted in (True, False):
+                here = SimpleNamespace(info=info, pgconn=SimpleNamespace(ssl_in_use=encrypted))
+                with patch.object(command, "connection", SimpleNamespace(connection=here)):
+                    self.assertIs(FACTS(cursor)[1][5], encrypted)
 
     def test_real_account_approvals_bind_both_sites(self):
         """Each issued approval covers its own text, and neither covers the other site's account terms."""

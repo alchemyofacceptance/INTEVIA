@@ -1,0 +1,127 @@
+{% extends "core/base.html" %}
+{% load f0_ui static %}
+{% block preview %}<link rel="stylesheet" href="{% static 'core/meeting.css' %}">{% endblock %}
+{% block title %}Prepared business | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' library_org as home %}
+{% record_breadcrumb "Prepared business" organisation.short_label home "Board meetings" back %}
+<h1 class="record-heading page-title">Prepared business: {{ meeting.title }}</h1>
+<p>{{ when }}</p>
+{% if problem %}{% include "core/components/notice.html" with kind="warning" message=problem only %}{% endif %}
+{% if problem and not business.preparer %}{% if pending.title or pending.words %}<p>Your unsaved title: {{ pending.title }}</p><p>{{ pending.words|linebreaksbr }}</p>{% endif %}{% endif %}
+{% if problem and not business.preparer and pending.answer %}<p>Your unsaved answer: {{ pending.answer|linebreaksbr }}</p>{% endif %}
+{% if meeting_url %}<p class="link-row"><a href="{{ meeting_url }}">Back to the meeting</a></p>{% endif %}
+{% if business.preparing %}<p>The Chair or Secretary can change this list until the meeting opens.</p>{% else %}<p>The preparation of this meeting has ended.</p>{% endif %}
+<section class="record-section">
+<h2 class="record-heading">Items of business</h2>
+{% for item in business.items %}
+<article class="card">
+  <h3 class="record-heading">{{ forloop.counter }}. {{ item.title }}</h3>
+  {% if item.kind == "DECLARATIONS" %}<p>Always first</p>{% else %}<p>{{ item.get_kind_display }}</p>{% endif %}
+  {% if item.words %}<p>{{ item.words|linebreaksbr }}</p>{% endif %}
+  {% if item.needs_new_suggestion %}<p>A new Suggestion is needed for a vote.</p>{% endif %}
+  {% if item.topic_url and not item.display_motion %}<p class="link-row"><a href="{{ item.topic_url }}">Read the Suggestion</a></p>{% endif %}
+  {% if not business.preparing %}{% if item.withdrawn %}<p>Withdrawn</p>{% endif %}{% if item.display_result %}{% include "core/components/meeting_agenda_result.html" with item=item only %}{% elif not item.withdrawn or item.state == "CARRIED" %}<p>{% if item.state == "CARRIED" %}Left for the next meeting{% else %}{{ item.get_state_display }}{% endif %}</p>{% endif %}{% if item.account %}<p>{{ item.account|linebreaksbr }}</p>{% endif %}{% endif %}
+  {% if business.preparer and item.kind != "DECLARATIONS" %}<p class="link-row"><a href="{{ agenda_url }}?edit={{ item.pk }}#change-item">Change item</a></p>{% endif %}
+{% if business.preparer and item.kind != "DECLARATIONS" %}
+<form method="post" action="{{ agenda_url }}">
+ {% csrf_token %}<input type="hidden" name="revision" value="{{ business.agenda.revision }}"><input type="hidden" name="item" value="{{ item.pk }}">
+ <div class="button-row">
+ {% if forloop.counter > 2 %}<button class="button secondary" name="action" value="up">Move earlier</button>{% endif %}
+ {% if not forloop.last %}<button class="button secondary" name="action" value="down">Move later</button>{% endif %}
+ </div>
+</form>
+{% endif %}
+</article>
+{% endfor %}
+</section>
+{% if business.preparer %}
+<section class="record-section" id="change-item">
+<h2 class="record-heading">{% if edit %}Change item{% else %}Add an item{% endif %}</h2>
+{% if not edit %}
+<p>Choose what to add.</p>
+<div class="button-row"><a class="button secondary" href="{{ agenda_url }}?kind=DECISION#change-item">Decision</a><a class="button secondary" href="{{ agenda_url }}?kind=DISCUSSION#change-item">Discussion</a><a class="button secondary" href="{{ agenda_url }}?kind=NOTE#change-item">Note</a></div>
+{% endif %}
+{% if edit or show_add_form %}
+{% if form.kind.value == "DECISION" %}<p>A decision needs a Suggestion from the Board's discussion.</p>
+{% if suggestion_start_url %}<p class="link-row"><a href="{{ suggestion_start_url }}">Add a Suggestion</a></p>{% endif %}
+{% endif %}
+<form method="post" action="{{ agenda_url }}#change-item" class="card field-stack">
+ {% csrf_token %}<input type="hidden" name="action" value="{% if edit %}edit{% else %}add{% endif %}">
+ {% for field in form.hidden_fields %}{{ field }}{{ field.errors }}{% endfor %}
+ {% for field in form.visible_fields %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+ <div class="button-row">{% include "core/components/button.html" with type="submit" label="Save item" only %}</div>
+</form>
+{% if edit %}
+<form method="post" action="{{ agenda_url }}" class="card field-stack">
+ {% csrf_token %}<input type="hidden" name="revision" value="{{ business.agenda.revision }}"><input type="hidden" name="item" value="{{ form.item.value }}">
+ <div class="button-row"><button class="button danger" name="action" value="remove">Remove item</button></div>
+</form>
+<p class="link-row"><a href="{{ agenda_url }}#change-item">Add a different item</a></p>{% endif %}
+{% endif %}
+</section>
+{% if business.unanswered %}
+<section class="record-section"><h2 class="record-heading">Requests not answered before an earlier meeting</h2>
+{% for row in business.unanswered %}
+<article class="card">
+<h3 class="record-heading meeting-offer-title">{{ row.title }}</h3>
+<p>{{ row.agenda.meeting.title }} · {% include "core/components/office_time.html" with stamp=row.agenda.meeting.starts_at only %}</p>
+<form method="post" action="{{ agenda_url }}" class="field-stack">
+ {% csrf_token %}<input type="hidden" name="action" value="import_request"><input type="hidden" name="revision" value="{{ business.agenda.revision }}"><input type="hidden" name="item" value="{{ row.pk }}">
+ <p>{{ row.words|linebreaksbr }}</p>
+ <div class="button-row">{% include "core/components/button.html" with type="submit" label="Add this item to the list" only %}</div>
+</form>
+</article>
+{% endfor %}
+</section>{% endif %}
+{% if business.carried %}
+<section class="record-section"><h2 class="record-heading">Left from earlier meetings</h2>
+{% for item in business.carried %}
+<article class="card">
+<h3 class="record-heading meeting-offer-title">{{ item.title }}</h3>
+<p>{{ item.agenda.meeting.title }} · {% include "core/components/office_time.html" with stamp=item.agenda.meeting.starts_at only %}</p>
+<p>{{ item.words|linebreaksbr }}</p>
+{% if item.withdrawn %}<p>This will be added as a discussion. A new Suggestion is needed for a vote.</p>{% endif %}
+{% if item.account %}<p><strong>What was said</strong></p><p>{{ item.account|linebreaksbr }}</p>{% endif %}
+<form method="post" action="{{ agenda_url }}" class="field-stack">
+ {% csrf_token %}<input type="hidden" name="action" value="import"><input type="hidden" name="revision" value="{{ business.agenda.revision }}"><input type="hidden" name="item" value="{{ item.pk }}">
+ <div class="button-row">{% include "core/components/button.html" with type="submit" label="Add this item to the list" only %}</div>
+</form>
+</article>
+{% endfor %}
+</section>{% endif %}
+{% endif %}
+{% if business.may_ask %}
+<section class="record-section"><h2 class="record-heading">Ask for an item</h2>
+<p>Ask the Chair or Secretary to put something on the list.</p>
+<form method="post" action="{{ agenda_url }}" class="card field-stack">
+ {% csrf_token %}<input type="hidden" name="action" value="ask"><input type="hidden" name="key" value="{{ ask_key }}">
+ <label for="ask-title">Title</label><input id="ask-title" name="title" maxlength="200" required value="{{ pending.title }}">
+ <label for="ask-words">A few words</label><textarea id="ask-words" name="words" maxlength="2000" rows="3">{{ pending.words }}</textarea>
+ <div class="button-row">{% include "core/components/button.html" with type="submit" label="Ask for this item" only %}</div>
+</form></section>
+{% endif %}
+{% if business.requests %}
+<section class="record-section"><h2 class="record-heading">Requests for business</h2>
+{% for row in business.requests %}
+{% if row.answered_at %}<details class="card" id="request-{{ row.pk }}"{% if not row.seen_at and row.requester_id == reader_id %} open{% endif %}><summary><strong>{{ row.title }}</strong> — {% if row.accepted %}Added to the list{% else %}Not added to the list{% endif %}</summary><p>{{ row.words|linebreaksbr }}</p>{% if row.answer %}<p>{{ row.answer|linebreaksbr }}</p>{% endif %}
+{% else %}<article class="card" id="request-{{ row.pk }}"><h3 class="record-heading">{{ row.title }}</h3><p>{{ row.words|linebreaksbr }}</p>
+ {% if business.preparing %}<p>Waiting for an answer.</p>{% else %}<p>Not answered before the meeting.</p>{% endif %}
+</article>{% endif %}
+{% if row.answered_at and not row.seen_at and row.requester_id == reader_id %}
+<form method="post" action="{{ agenda_url }}" class="field-stack">
+ {% csrf_token %}<input type="hidden" name="action" value="acknowledge"><input type="hidden" name="request" value="{{ row.pk }}">
+ <div class="button-row">{% include "core/components/button.html" with type="submit" label="I have read the answer" variant="secondary" only %}</div>
+</form>
+{% elif business.preparer and not row.answered_at %}
+<p>Answer this request.</p>
+<form method="post" action="{{ agenda_url }}" class="card field-stack">
+ {% csrf_token %}<input type="hidden" name="action" value="answer"><input type="hidden" name="request" value="{{ row.pk }}">
+ <label for="answer-{{ row.pk }}">A few words (optional)</label><textarea id="answer-{{ row.pk }}" name="answer" maxlength="2000" rows="2">{% if pending.request == row.pk|stringformat:"s" %}{{ pending.answer }}{% endif %}</textarea>
+ <div class="button-row"><button class="button primary" name="answer_choice" value="yes">Add to the list</button><button class="button secondary" name="answer_choice" value="no">Do not add</button></div>
+</form>{% endif %}
+{% if row.answered_at %}</details>{% endif %}
+{% endfor %}</section>
+{% endif %}
+<p class="link-row"><a href="{{ back }}">Board meetings</a></p>
+{% endblock %}

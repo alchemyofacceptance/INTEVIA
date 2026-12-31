@@ -57,6 +57,16 @@ class CheckARecord(TransactionTestCase):
              patch("core.record_check.database_now", return_value=now or support.database_now()):
             return (client or self.client).get(address or self.page)
 
+    def make_line_again(self):
+        # Somebody makes every link of the line again, so that INTEVIA's own record agrees with itself. The public list does not.
+        tamper(f"UPDATE {CHAIN} e SET evidence_reference='changed' WHERE id=%s", [self.event.pk])
+        tamper(f"UPDATE {CHAIN} e SET l1_commitment={MADE_AGAIN} WHERE id=%s", [self.event.pk])
+        last = models.LivingOrganismEvent.objects.filter(living_organism=self.owner).order_by("-sequence").first().sequence
+        for sequence in range(self.event.sequence + 1, last + 1):
+            tamper(f"UPDATE {CHAIN} e SET predecessor_l1_commitment=(SELECT p.l1_commitment FROM {CHAIN} p WHERE p.id=e.predecessor_id) "
+                   "WHERE living_organism_id=%s AND sequence=%s", [self.owner.pk, sequence])
+            tamper(f"UPDATE {CHAIN} e SET l1_commitment={MADE_AGAIN} WHERE living_organism_id=%s AND sequence=%s", [self.owner.pk, sequence])
+
     def test_an_unchanged_record_matches_and_shows_no_number(self):
         """A record that stands as the public list holds it matches, and the page gives away no fingerprint and no length of the line."""
         at, page = self.listed()
@@ -69,6 +79,62 @@ class CheckARecord(TransactionTestCase):
         law = Markup(self.client.get(reverse("organisation_law_version", args=(self.owner.organism_id, self.law.proposal, 1))).content.decode())
         path, = law.select("ol", classes=("office-timeline",))
         self.assertEqual([link["attrs"]["href"] for link in law.select("a", within=path) if link["text"].strip() == "Check this record"], [self.page])
+
+    def test_two_whole_records_after_restore_tell_support_once_for_the_organisation(self):
+        """666. Two intact records behind the public list give one organisation warning and no accusation of change."""
+        second = adopt(self, self.owner, self.founder, Document(self.founder, content="# Travel Policy\n[#1] Ask."))
+        other = reverse("law_record_check", args=(self.owner.organism_id, second.proposal, 1))
+        # The public list still carries a later head which is absent from this restored database.
+        at, page = self.listed()
+        with connection.cursor() as cursor:
+            cursor.execute(f"SELECT sequence,l1_commitment FROM {CHAIN} WHERE living_organism_id=%s ORDER BY sequence DESC LIMIT 1",
+                           [self.owner.pk])
+            place, head = cursor.fetchone()
+        page = page.replace(f" {place} {head}", f" {place + 1} s015r1:{'d' * 64}")
+        answers = [self.check(page, now=at, address=url) for url in (self.page, other)]
+        self.assertEqual((sum(b"This record does not match" in a.content for a in answers),
+                          models.SupportRequest.objects.filter(kind="FAULT", tier="2").count()), (0, 1))
+        for answer in answers:
+            self.assertContains(answer, "INTEVIA’s record for this organisation is shorter than the public list says")
+            self.assertContains(answer, "INTEVIA Support has been told.")
+            self.assertNotContains(answer, "This record matches the public list")
+            self.assertNotRegex(answer.content.decode(), r"s015r1|[0-9a-f]{64}")
+        self.assertEqual(models.SupportFaultTime.objects.get().living_organism_id, self.owner.pk)
+
+    def test_an_unidentified_longer_line_does_not_prove_a_restore(self):
+        """666. Two possible anonymous lengths cannot establish which belongs to this organisation."""
+        at, page = self.listed()
+        with connection.cursor() as cursor:
+            cursor.execute(f"SELECT max(sequence) FROM {CHAIN} WHERE living_organism_id=%s", [self.owner.pk])
+            place, = cursor.fetchone()
+        page = (page.split("chains ")[0] + f"chains 2\nchain {'a' * 32} {place} s015r1:{'b' * 64}\n"
+                f"chain {'c' * 32} {place + 1} s015r1:{'d' * 64}\n")
+        answer = self.check(page, now=at)
+        self.assertContains(answer, "INTEVIA’s record may be shorter")
+        self.assertNotContains(answer, "This record does not match")
+        self.assertNotContains(answer, "This record matches the public list")
+        self.assertEqual(models.SupportRequest.objects.get(kind="FAULT").tier, "2")
+
+    def longer_line_beside(self, page):
+        lines = page.split("chains ")[1].splitlines()[1:]
+        place = max(int(line.split()[2]) for line in lines) + 1
+        return (page.split("chains ")[0] + f"chains {len(lines) + 1}\n" + "\n".join(lines) + f"\nchain {'c' * 32} {place} s015r1:{'d' * 64}\n")
+
+    def test_a_line_made_again_beside_a_longer_one_is_said_to_be_perhaps_changed(self):
+        """669. A whole line made again is not explained as shorter alone when another organisation's line is longer."""
+        at, page = self.listed()
+        self.make_line_again()
+        answer = self.check(self.longer_line_beside(page), now=at)
+        self.assertContains(answer, "INTEVIA’s record may be shorter than the public list says, or it may have been changed.")
+        self.assertContains(answer, "INTEVIA Support has been told.")
+
+    def test_a_later_gap_of_the_same_organisation_reaches_support_again(self):
+        """669. One list gives one request however often it is read, and a gap against a later list gives another."""
+        first, later = self.listed(), self.listed(timedelta(hours=2))
+        self.make_line_again()
+        for at, page in (first, first, later):
+            self.check(self.longer_line_beside(page), now=at)
+        self.assertEqual(models.SupportRequest.objects.filter(kind="FAULT").count(), 2)
 
     def test_a_changed_record_is_caught_and_told_once(self):
         """A changed record, a changed later one, and a whole line made again all fail to match; INTEVIA Support is told once for the record."""
@@ -90,14 +156,7 @@ class CheckARecord(TransactionTestCase):
                 self.assertEqual(models.SupportRequest.objects.filter(fault__key=f"record-does-not-match:{self.event.event_uuid}").count(), 1)
                 self.assertEqual(models.SupportFaultTime.objects.count(), 1)
                 transaction.set_rollback(True)
-        # Somebody makes every link of the line again, so that INTEVIA's own record agrees with itself. The public list does not.
-        tamper(changed, [self.event.pk])
-        tamper(again, [self.event.pk])
-        last = models.LivingOrganismEvent.objects.filter(living_organism=self.owner).order_by("-sequence").first().sequence
-        for sequence in range(self.event.sequence + 1, last + 1):
-            tamper(f"UPDATE {CHAIN} e SET predecessor_l1_commitment=(SELECT p.l1_commitment FROM {CHAIN} p WHERE p.id=e.predecessor_id) "
-                   "WHERE living_organism_id=%s AND sequence=%s", [self.owner.pk, sequence])
-            tamper(f"UPDATE {CHAIN} e SET l1_commitment={MADE_AGAIN} WHERE living_organism_id=%s AND sequence=%s", [self.owner.pk, sequence])
+        self.make_line_again()
         answer = self.check(page, now=at)
         self.assertContains(answer, "This record does not match")
         self.assertContains(answer, "does not hold it.")

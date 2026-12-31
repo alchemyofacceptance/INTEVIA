@@ -403,8 +403,8 @@ class WayBackTests(SimpleTestCase):
     def test_a_record_too_large_to_read_is_refused_in_its_own_words(self):
         """TAR-1: direction 354, C1-2241. A record over the limit is not called missing or expired."""
         self.start("test", mode="closed")
-        self.file.write_text(json.dumps(self.body).ljust(16384))
-        self.refused("release record is too large to read .16384 bytes or more")
+        self.file.write_text(json.dumps(self.body).ljust(r.RECORD_BYTES))
+        self.refused("release record is too large to read .65536 bytes or more")
         self.assertFalse(self.deploys)
 
     def test_the_record_of_a_failed_production_release_is_small_enough_to_go_back_with(self):

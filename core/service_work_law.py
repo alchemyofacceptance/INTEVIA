@@ -92,6 +92,8 @@ def answer(question, identity, matters, why):
     if not models.ServiceWorkQuestion.objects.filter(pk=question.pk, matters__isnull=True).update(
             matters=matters, why=why.strip(), answered_by=identity, answered_at=service_projects._now()):
         raise Refused("This has been answered already. Nothing was changed.")
+    from core.home_notices import tell
+    tell("law", question.pk)
     service_work.close(project)
 
 

@@ -44,6 +44,10 @@ class TruthfulSentencesTests(SimpleTestCase):
             lines = removal_pages._press_does(object(), object(), 0)
         self.assertTrue(any('No email' in line for line in lines))
         self.assertFalse(any('handed over for sending' in line for line in lines))
+        from core import removal_press
+        with patch.object(mail, 'off', return_value=True), patch.object(mail, 'send') as send:
+            self.assertFalse(removal_press._say_removed(object(), 'example@example.invalid', None, []))
+            send.assert_not_called()
 
     def test_unshown_course_gives_a_way_to_ask_again(self):
         """An old automatic report can be closed, so the card offers a way to ask instead of promising a new alert."""
@@ -207,3 +211,31 @@ class NoEmailIsPromisedWhileEmailIsOffTests(SimpleTestCase):
             for line in promises:
                 self.assertIn('{% if not ' + key + ' %}', line, name)
             self.assertNotIn('{% if has_address %}', words, name)
+
+
+class LateElectionWordsTests(SimpleTestCase):
+    def test_a_second_nomination_does_not_discard_a_new_statement(self):
+        """An existing nomination cannot take a later statement as if it were just saved."""
+        from django.http import QueryDict
+        chosen = {'person': uuid4(), 'name': 'Rowan'}
+        post = QueryDict('', mutable=True)
+        post.update({'statement': 'These are new words.'})
+        request = SimpleNamespace(POST=post)
+        election = {'reader': uuid4(), 'rows': [chosen | {'withdrawn': False, 'statement': 'Earlier words.'}]}
+        with patch.object(election_pages, '_chosen', return_value=chosen), \
+             patch.object(election_pages, '_alone') as write:
+            with self.assertRaisesMessage(election_pages.MovedOn, 'Your new words were not saved'):
+                election_pages._nominate(request, {}, uuid4(), election, lambda: None)
+            write.assert_not_called()
+
+    def test_a_late_call_returns_the_title_and_words(self):
+        """The losing call returns its own text and the link to the open election."""
+        import inspect
+        from django.test import RequestFactory
+        request = RequestFactory().post('/call/', {'title': 'My title', 'markdown': 'My own words.'})
+        context = {'board_circle': uuid4(), 'existing_url': '/existing/#vote', 'problem': election_pages.CALL_ALREADY}
+        with patch.object(election_pages, '_context', return_value=(context, None, None)), \
+             patch.object(election_pages, 'render', side_effect=lambda request, template, ctx, status: (ctx, status)):
+            result, status = inspect.unwrap(election_pages.call)(request, uuid4(), uuid4())
+        self.assertEqual((result['title'], result['markdown'], result['existing_url'], status),
+                         ('My title', 'My own words.', '/existing/#vote', 409))
