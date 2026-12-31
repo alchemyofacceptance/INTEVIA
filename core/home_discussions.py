@@ -258,6 +258,20 @@ def home_cards(request):
     if applications:
         groups.append({"stage": "APPLICATIONS", "label": "Applications to join",
                        "applications": True, "items": applications})
+    from core import circle_events
+    from src.intevia.services.clock import database_now
+
+    events_failed = False
+    reader = getattr(request, "intevia_identity", None)
+    if getattr(reader, "pk", None) and reader.credential_id == request.user.pk:
+        try:
+            with _draft_snapshot.home_read():
+                events = circle_events.waiting(reader, database_now())
+            if events:
+                groups.append(dict(stage="EVENTS", label="Events", items=events, events=True))
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Home could not read events. %s", type(exc).__name__)
+            events_failed = True
     groups.extend(circle_work)
 
     query = {}
@@ -272,7 +286,7 @@ def home_cards(request):
         page = page_list(group["items"], query, page_key=prefix + "_page", size_key=prefix + "_size",
                          anchor="waiting-" + prefix, label=group["label"])
         waiting.append(dict(group, items=page["rows"], count=page["total"], paging=page))
-    return {**(discussions or {}), "waiting": waiting, "waiting_empty": WAITING_EMPTY,
+    return {**(discussions or {}), "waiting": waiting, "events_failed": events_failed, "waiting_empty": WAITING_EMPTY,
             "recoveries": offers, "recovery_failed": recovery_failed,
             "circle_offices": offices, "circle_offices_failed": offices_failed,
             "offers_answered": answered, "offers_ended": ended, "classes_changed": changed,

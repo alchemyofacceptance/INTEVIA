@@ -130,6 +130,7 @@ class AlphaTrusteeSetupTests(TransactionTestCase):
             self.assertEqual((read["title"], read["author_credit"], read["audience"]), (title, "INTEVIA", "Public"))
             self.assertEqual(sha256(read["content"].encode("utf-8")).hexdigest(), pin)
             detail = models.LibraryDocumentVersion.objects.get(document__document_key=key)
+            self.assertTrue(models.LibraryPublicRelease.objects.filter(version_id=detail.pk, ended_at__isnull=True).exists())
             self.assertEqual(detail.version.created_by_id, root.founder_id)
             self.assertEqual(library_documents._claim(detail.pk)[2:],
                              ("I confirm I may share this exact version publicly.", "SHARED"))

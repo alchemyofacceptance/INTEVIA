@@ -1,0 +1,7 @@
+{% extends "core/base.html" %}
+{% block title %}Choose an organisation again | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">Choose an organisation again</h1>
+<aside class="notice warning"><p>Your organisation has changed.</p><p>Nothing was sent.</p></aside>
+<p class="link-row"><a href="{% url 'news_detail' item.reference %}">Choose an organisation again</a></p>
+{% endblock %}

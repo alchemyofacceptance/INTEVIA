@@ -1,0 +1,7 @@
+{% for change in notices %}<aside class="notice warning" role="status">
+  <h2>{{ change.heading }}</h2>
+  {% for line in change.lines %}<p>{{ line }}</p>
+  {% endfor %}{% for url, words in change.links %}<p class="link-row"><a href="{{ url }}">{{ words }}</a></p>
+  {% endfor %}{% for line in change.after %}<p>{{ line }}</p>
+  {% endfor %}{% if change.answer %}<p class="link-row"><a class="button primary" href="{{ change.answer }}">Say whether it matters</a></p>{% endif %}
+</aside>{% endfor %}

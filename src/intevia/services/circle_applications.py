@@ -55,29 +55,69 @@ def _scope(actor, owner, at, circle):
     owner is the organisation's row id, circle a UUID and
     actor an object with pk. Database errors propagate.
     """
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            SELECT c.id, m.id, m.membership_uuid, public.c1b_period_at(m.id, %(t)s, %(t)s),
+    return next(iter(_scopes(actor, owner, at, [circle]).values()), None)
+
+
+@dataclass(frozen=True)
+class _WaitingScope:
+    circle: int
+    member: int
+    active: bool
+    office: bool
+
+
+def _scopes(actor, owner, at, circles, *, holders=None):
+    # A single source for the one-Circle and all-Circle admission at the caller's locked cut.
+    circles = list(circles)
+    if not circles:
+        return {}
+    # Home already read circle_holders at this post-lock cut. For the GENERIC
+    # Circles admitted below that is exactly circle_generic_offices. The same
+    # ACTIVE organisation check required by circle_current_office is in admitted.
+    # A waiting list needs neither an office UUID nor the application form fields.
+    if holders is not None:
+        shape = _WaitingScope
+        held = [key for key, people in holders.items() if actor.pk in people]
+        projection = """
+            SELECT c.circle_uuid, c.id, m.id,
+                   public.circle_effective_state(c.id, %(t)s, %(t)s) = 'ACTIVE',
+                   c.id = ANY(%(held)s::bigint[])
+        """
+    else:
+        shape = _Scope
+        held = []
+        projection = """
+            SELECT c.circle_uuid, c.id, m.id, m.membership_uuid, m.period,
                    public.circle_effective_state(c.id, %(t)s, %(t)s) = 'ACTIVE',
                    public.circle_eligible(c.id, m.id, %(t)s, %(t)s),
                    public.circle_place_at(c.id, m.id, %(t)s, %(t)s),
                    public.circle_current_office(c.id, %(person)s, %(t)s, %(t)s),
                    EXISTS (SELECT FROM public.circle_holders(c.id, %(t)s, %(t)s) h
                             WHERE h.person <> %(person)s)
+        """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            WITH admitted AS MATERIALIZED (
+                SELECT m.id, m.membership_uuid, public.c1b_period_at(m.id, %(t)s, %(t)s) AS period
+                  FROM public.core_organismmembership m
+                 WHERE m.living_organism_id=%(owner)s AND m.identity_id=%(person)s
+                   AND public.s015_fold_effective_state('core_organismmembership', m.id, %(t)s, %(t)s)='ACTIVE'
+                   AND public.s015_fold_effective_state('core_livingorganism', %(owner)s, %(t)s, %(t)s)='ACTIVE'
+            )
+            """ + projection + """
               FROM public.core_circle c
-              JOIN public.core_organismmembership m ON m.living_organism_id = c.parent_organism_id
-             WHERE c.parent_organism_id = %(owner)s AND c.circle_uuid = %(circle)s AND c.kind = 'GENERIC'
-               AND m.identity_id = %(person)s
-               AND public.s015_fold_effective_state('core_organismmembership', m.id, %(t)s, %(t)s) = 'ACTIVE'
-               AND public.s015_fold_effective_state('core_livingorganism', %(owner)s, %(t)s, %(t)s) = 'ACTIVE'
+              CROSS JOIN admitted m
+             WHERE c.parent_organism_id = %(owner)s AND c.circle_uuid = ANY(%(circles)s::uuid[]) AND c.kind = 'GENERIC'
                AND NOT EXISTS (SELECT FROM public.cmt_mandates h
                                 WHERE h.organism_id = %(owner)s AND h.circle_id = c.id)
             """,
-            {"owner": owner, "person": actor.pk, "circle": circle, "t": at},
+            {"owner": owner, "person": actor.pk, "circles": circles, "t": at, "held": held},
         )
-        rows = cursor.fetchmany(2)
-    return _Scope(*rows[0]) if len(rows) == 1 else None
+        groups = {}
+        for circle_uuid, *row in cursor.fetchall():
+            groups.setdefault(circle_uuid, []).append(row)
+    return {circle_uuid: shape(*rows[0]) for circle_uuid, rows in groups.items() if len(rows) == 1}
 
 
 def _requests(scope):
@@ -91,16 +131,29 @@ def _requests(scope):
     Returns an unordered QuerySet for callers to refine.
     answer and answered_at are None while a request is open.
     """
+    return _requests_for([scope.circle])
+
+
+def _requests_for(circles):
     decisions = models.CircleAdmissionDecision.objects.filter(request_id=OuterRef("pk"))
     # A request that closed because the person's data was removed waits for nobody (direction 236).
     closed = models.RemovalClosed.objects.filter(kind="CIRCLE_REQUEST").values("closed_uuid")
     return models.CircleJoinRequest.objects.filter(
-        circle_id=scope.circle, initiated_by="CIRCLE_MEMBER",
+        circle_id__in=circles, initiated_by="CIRCLE_MEMBER",
     ).exclude(request_uuid__in=closed).annotate(
         answer=Subquery(decisions.values("outcome")[:1]),
         answered_at=Subquery(decisions.values("recorded_at")[:1]),
         answered_by=Subquery(decisions.values("decision_uuid")[:1]),
     )
+
+
+def _requests_at(circles, at):
+    return _requests_for(circles).filter(effective_at__lte=at, recorded_at__lte=at, received_at__lte=at)
+
+
+def _possibly_waiting(circles, at):
+    # A candidate list only: departure and own-request checks may remove rows, never add a waiting row.
+    return set(_requests_at(circles, at).filter(answer__isnull=True).order_by().values_list("circle_id", flat=True).distinct())
 
 
 def _mark_departures(rows, at):
@@ -181,7 +234,7 @@ def _records(scope, at):
     not the decision's. Other members get empty waiting and
     answered lists.
     """
-    requests = _requests(scope).filter(effective_at__lte=at, recorded_at__lte=at, received_at__lte=at)
+    requests = _requests_at([scope.circle], at)
     waiting = []
     answered = []
     own = list(requests.filter(membership_id=scope.member).order_by("-recorded_at", "-pk").values(
@@ -191,31 +244,7 @@ def _records(scope, at):
     _mark_departures(own, at)
     own = [row for row in own if row["answer"] != "WITHDRAWN"]
     if scope.office:
-        rows = list(requests.order_by("recorded_at", "pk").values(
-            "pk", "membership", "request_uuid", "answer", "answered_by", "join_message", "recorded_at",
-            "membership__identity_id",
-        ))
-        _mark_departures(rows, at)
-        rows = [row for row in rows if row["answer"] != "WITHDRAWN"]
-        names = {}
-        if rows:
-            people = {row["membership__identity_id"] for row in rows}
-            with connection.cursor() as cursor:
-                cursor.execute("""
-                    SELECT i.id, __APPLICANT__
-                      FROM public.core_identity i
-                      LEFT JOIN public.core_identityresolution r ON r.identity_id = i.id
-                     WHERE i.id = ANY(%s)
-                """.replace("__APPLICANT__", former_or_sql("i.id", "r.display_name")), [list(people)])
-                names = dict(cursor.fetchall())
-        for row in rows:
-            if row["answer"] == "LEFT":
-                row["join_message"] = None  # As with a withdrawal, the reason stays in the record and is not shown.
-            row["name"] = (names.get(row.pop("membership__identity_id")) or "").strip() or "Member"
-            # Nobody is asked to answer their own request. One made before they held the office stays theirs to take back.
-            if row["answer"] is None and row["membership"] == scope.member:
-                continue
-            (waiting if row["answer"] is None else answered).append(row)
+        waiting, answered = _coordinator_records([scope], at)[scope.circle]
     pending = [row for row in own if row["answer"] is None or row.get("standing")]
     return {
         "period": str(scope.period), "office": scope.office, "waiting": waiting, "answered": answered,
@@ -223,6 +252,44 @@ def _records(scope, at):
         "can_ask": scope.active and scope.eligible and not scope.seated and not pending,
         "active": scope.active, "seated": scope.seated, "has_other": scope.has_other,
     }
+
+
+def _coordinator_records(scopes, at):
+    # Only an admitted Circle Coordinator's scope may contribute these lists.
+    by_circle = {scope.circle: scope for scope in scopes if scope.office}
+    groups = {circle: ([], []) for circle in by_circle}
+    if not groups:
+        return groups
+    requests = _requests_at(by_circle, at)
+    rows = list(requests.order_by("recorded_at", "pk").values(
+        "pk", "circle_id", "membership", "request_uuid", "answer", "answered_by", "join_message", "recorded_at",
+        "membership__identity_id",
+    ))
+    _mark_departures(rows, at)
+    rows = [row for row in rows if row["answer"] != "WITHDRAWN"]
+    names = {}
+    if rows:
+        people = {row["membership__identity_id"] for row in rows}
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT i.id, __APPLICANT__
+                  FROM public.core_identity i
+                  LEFT JOIN public.core_identityresolution r ON r.identity_id = i.id
+                 WHERE i.id = ANY(%s)
+            """.replace("__APPLICANT__", former_or_sql("i.id", "r.display_name")), [list(people)])
+            names = dict(cursor.fetchall())
+    for row in rows:
+        circle = row.pop("circle_id")
+        scope = by_circle[circle]
+        if row["answer"] == "LEFT":
+            row["join_message"] = None
+        row["name"] = (names.get(row.pop("membership__identity_id")) or "").strip() or "Member"
+        # Nobody is asked to answer their own request.
+        if row["answer"] is None and row["membership"] == scope.member:
+            continue
+        waiting, answered = groups[circle]
+        (waiting if row["answer"] is None else answered).append(row)
+    return groups
 
 
 def _ask(scope, args, message, reason_valid):

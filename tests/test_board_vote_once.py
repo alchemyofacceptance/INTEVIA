@@ -3,7 +3,9 @@
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, override_settings
+from django.urls import reverse
+from tests.test_uc1_office_page import signed_in
 
 from core import board_seats, models
 from src.intevia.services.clock import database_now
@@ -29,6 +31,30 @@ class BoardVoteOnceTests(TransactionTestCase):
                 living_organism=self.owner, membership_id=self.member.pk, seat_rule_uuid=offer.seat_rule_uuid,
                 seat_id=offer.seat_id, offered_at=database_now(), offered_by=self.founder, board_result_uuid=result)
         self.assertEqual(models.BoardSeatOffer.objects.filter(board_result_uuid=result).count(), 1)
+
+    @override_settings(ALLOWED_HOSTS=["testserver"])
+    def test_closed_offer_tells_only_the_person_it_was_made_to(self):
+        """D630: The addressee of a closed offer sees the refusal and back link; another member sees unavailable."""
+        result = self.carried("fill", self.member.pk, no_term=True)
+        offer = board_seats.offer_seat(self.founder, self.owner, self.member.pk, decision=str(result))
+        person = self.member.identity
+        address = reverse("board_seat_offer", args=[self.owner.organism_id, offer.offer_uuid])
+        mine = signed_in(person)
+        self.assertContains(mine.get(address), "Accept the seat")
+        mine.post(address, {"answer": "decline"})
+        offer.refresh_from_db()
+        before = offer.declined_at
+        self.assertIsNotNone(before)
+        response = mine.post(address, {"answer": "decline"})
+        self.assertContains(response, board_seats.NOT_YOURS, status_code=409)
+        self.assertContains(response, reverse("organisation_home", args=[self.owner.organism_id]), status_code=409)
+        self.assertContains(mine.get(address), board_seats.NOT_YOURS)
+        other = signed_in(self.founder)
+        for response in (other.get(address), other.post(address, {"answer": "decline"})):
+            self.assertEqual(response.status_code, 404)
+            self.assertNotContains(response, board_seats.NOT_YOURS, status_code=404)
+        offer.refresh_from_db()
+        self.assertEqual(offer.declined_at, before)
 
     def test_one_vote_renews_one_term_and_the_recorded_term_is_the_one_said(self):
         """TAR-1, direction 140, box 2: the reported faults were concurrent renewals writing two terms and an empty form date causing failure. The tested repeat makes no second term, the database refuses another, and the sentence uses the date recorded by the vote."""

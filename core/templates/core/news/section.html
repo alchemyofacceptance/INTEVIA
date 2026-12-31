@@ -1,0 +1,22 @@
+{% load tz %}
+<section class="record-section" id="intevia-news">
+<h2 class="record-heading">INTEVIA</h2>
+<p>Announcements from INTEVIA</p>
+{% if news.unavailable %}
+<p class="notice warning">Announcements could not be checked just now.</p>
+{% else %}
+{% for item in news.current %}
+{% include "core/news/open.html" with org=news.org %}
+{% empty %}<p>There are no current announcements.</p>{% endfor %}
+{% if news.current.has_previous %}<a href="{% querystring news=news.current.previous_page_number %}#intevia-news">Newer announcements</a>{% endif %}
+{% if news.current.has_next %}<a href="{% querystring news=news.current.next_page_number %}#intevia-news">Older announcements</a>{% endif %}
+<h3 id="archive" class="record-heading">{% if news.earlier != None %}Earlier announcements{% else %}<a href="{% querystring earlier=1 %}#archive">Earlier announcements</a>{% endif %}</h3>
+{% if news.earlier != None %}
+<p class="link-row"><a href="{% querystring earlier=None %}#archive">Hide earlier announcements</a></p>
+{% for item in news.earlier %}<p><a href="{% url 'news_detail' item.reference %}?org={{ news.org }}">{{ item.title }}</a> · {{ item.published_at|utc|date:"j F Y" }} UTC{% if item.latest > 1 %} · Corrected{% endif %}</p>
+{% empty %}<p>There are no earlier announcements.</p>{% endfor %}
+{% if news.earlier.has_previous %}<a href="{% querystring earlier=news.earlier.previous_page_number %}#archive">More recent</a>{% endif %}
+{% if news.earlier.has_next %}<a href="{% querystring earlier=news.earlier.next_page_number %}#archive">Further back</a>{% endif %}
+{% endif %}
+{% endif %}
+</section>

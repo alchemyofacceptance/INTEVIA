@@ -1,0 +1,12 @@
+{% extends "core/base.html" %}
+{% block title %}Privacy hold | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">Privacy hold</h1>
+<p>{{ report.reason }}</p>
+{% if held %}<aside class="notice success"><p>This version is under a privacy hold.</p></aside>{% else %}
+<p>A privacy hold stops public display of this exact version, in every switch position.</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+<label><input type="checkbox" name="confirm" value="yes" required> Place this version under a privacy hold.</label>
+<div class="button-row"><button class="button danger">Place privacy hold</button></div>
+</form>{% endif %}
+{% endblock %}

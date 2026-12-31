@@ -282,8 +282,10 @@ class TheWholeRoadByThePagesTests(TransactionTestCase):
     def vote(self, founder, members, said):
         """A trustee puts something forward, the others are clear on it, all three vote, and it is carried."""
         author, *others = members if said != "yes" else [*members, founder]
-        author.go(board_page(self.lo)).follow("Topics and Board votes No Topics yet ›")
-        author.follow("Start a Topic").press("Start Topic", type="SUGGESTION", title="Open on Saturdays", markdown="We open on Saturdays.")
+        author.go(board_page(self.lo)).follow("Start a Topic")
+        category = next(o["attrs"]["value"] for o in author.page.select("option")
+                        if o["text"].strip() == "Discussion")
+        author.press("Start Topic", category=category, type="SUGGESTION", title="Open on Saturdays", markdown="We open on Saturdays.")
         topic = author.at
         author.press("Put to a Board vote")
         author.follow("Mark as prepared").press("Proceed to Clarity")

@@ -110,7 +110,7 @@ WITH clock AS (SELECT public.intevia_clock_statement() AS t),
  ), work AS (
  SELECT r.*,h.phase AS task,h.act_uuid AS occurrence,h.board_uuid,h.thread_uuid,
         x.request_uuid AS motion,a.facts->>'ballot' AS ballot
- FROM rooms r JOIN public.core_meetingmotion x ON x.meeting_id=r.id
+ FROM rooms r JOIN public.meeting_current x ON x.meeting_id=r.id
  JOIN public.cq_phases h USING(thread_uuid) JOIN public.core_cqact a USING(act_uuid)
  WHERE (NOT public.c500_governed_topic(h.thread_uuid) OR public.c500_recovery_state(r.owner_id)='OPEN')
  AND CASE h.phase WHEN 'VOTING' THEN public.cq_can_settle(h.act_uuid,r.t)
@@ -119,7 +119,7 @@ WITH clock AS (SELECT public.intevia_clock_statement() AS t),
  UNION ALL
  SELECT r.*,'END',r.meeting_uuid,NULL,NULL,NULL,NULL FROM rooms r WHERE r.ends<=r.t
  AND NOT EXISTS(SELECT FROM public.core_boardmeetingclose z WHERE z.meeting_id=r.id)
- AND NOT EXISTS(SELECT FROM public.core_meetingmotion x JOIN public.cq_phases h USING(thread_uuid)
+ AND NOT EXISTS(SELECT FROM public.meeting_current x JOIN public.cq_phases h USING(thread_uuid)
                 WHERE x.meeting_id=r.id AND h.phase='VOTING')
  )
 SELECT * FROM work ORDER BY ends,id,task='END'

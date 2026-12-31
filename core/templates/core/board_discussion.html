@@ -9,6 +9,7 @@
 <h1 class="page-title record-heading">{{ discussion_label }}</h1>
 <p>{% firstof circle.full_name circle_word "Board" %}{% if organisation %} · {{ organisation.full_name }}{% endif %}</p>
 {% if reads_without_board_place %}{% include "core/components/board_read_only.html" %}{% endif %}
+{% if governance_board %}{% include "core/news/section.html" %}{% endif %}
 <section class="record-section" aria-labelledby="categories-heading" data-forum-reader="{{ forum_reader }}">
   <h2 id="categories-heading" class="record-heading">Categories</h2>
   {% for category in categories %}

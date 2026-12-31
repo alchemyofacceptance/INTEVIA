@@ -137,8 +137,8 @@
       <legend>Will members decide by vote?</legend>
       <p class="help">Without voting, you decide as Organisation Coordinator, and each decision is recorded.</p>
       <div class="field">
-        <label><input type="radio" name="votes" value="yes" disabled><span>Yes, once three members can vote</span></label>
-        <p class="help">{{ voting_later }}</p>
+        <label><input type="radio" name="votes" value="yes" disabled><span>Yes</span></label>
+        <p class="help">{{ voting_needs_a_board }}</p>
         <label><input type="radio" name="votes" value="no"{% if state.votes == "no" %} checked{% endif %}><span>No</span></label>
       </div>
     </fieldset>

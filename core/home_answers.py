@@ -3,7 +3,7 @@ import logging
 from django.db.models import OuterRef, Subquery, Exists
 from django.urls import reverse
 
-from core import board_seats, models, service_projects
+from core import home_notices, my_service, board_seats, meeting_agenda, models, service_projects, service_work
 from src.intevia.services import _draft_snapshot, discussion
 from src.intevia.services._record_names import organisation_labels
 from src.intevia.services.clock import database_now
@@ -134,12 +134,29 @@ def _nominations(person, at):
             for row in rows]
 
 
+def _reasons(person, at):
+    from src.intevia.services import collective_voice
+    return [{"kind": "reasons", "by": "The Board", "at": row["at"],
+             "url": reverse("decision_reasons", args=(row["org"], row["circle"], row["thread"], row["result"])),
+             "title": f"Record the reasons for {row['title']}"} for row in collective_voice.waiting_for(person.pk)]
+
+
+def _look_again(person, at):
+    from src.intevia.services import collective_voice
+    from datetime import datetime, time, timezone
+    return [{"kind": "look-again", "by": "The Board", "at": datetime.combine(row["again_on"], time.min, tzinfo=timezone.utc),
+             "url": reverse("discussion_result", args=(row["org"], row["circle"], row["thread"], row["result"])) + "#look-again",
+             "title": f"Look again at {row['title']}"} for row in collective_voice.look_again_waiting_for(person.pk)]
+
+
 def home_rows(request):
+    from core import objective_pages, objective_vote
     person = getattr(request, "intevia_identity", None)
     if not person or not getattr(person, "pk", None) or getattr(person, "credential_id", None) != request.user.pk:
         return {"answers": {"items": [], "failed": False}}
+    from src.intevia.services import library_public
     items, failed = [], False
-    for reader in (_privacy, _board, _nominations):
+    for reader in (_privacy, _board, _nominations, _reasons, _look_again, service_work.waiting, my_service.waiting, meeting_agenda.home_rows, objective_pages.waiting, objective_vote.waiting, library_public.waiting):
         try:
             with _draft_snapshot.home_read():
                 rows = reader(person) if reader is _privacy else reader(person, database_now())
@@ -147,5 +164,4 @@ def home_rows(request):
         except Exception as exc:
             log.warning("Home could not read questions awaiting an answer. %s", type(exc).__name__)
             failed = True
-    items.sort(key=lambda row: row["at"], reverse=True)
-    return {"answers": {"items": items, "failed": failed}}
+    return home_notices.page(request, person, items, failed)

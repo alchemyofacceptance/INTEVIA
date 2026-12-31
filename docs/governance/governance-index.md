@@ -3,16 +3,16 @@
 **Path:** `docs/governance/governance-index.md`  
 **Status:** Live navigation; not authority  
 **Owner:** Carmian Owen  
-**Qualified repository ref:** `b47064ffc15c2a10581185de3554b3bd5d60eadc`  
-**Last verified:** 2026-12-03 (documentation and path review)
+**Qualified repository ref:** `81a01739356ead8fe4f6c310950a52d4ee90fb00`  
+**Last verified:** 2026-12-30 (documentation and path review)
 
 ## Purpose
 
-This index routes readers through live governance documentation. It supports discoverability, continuity, contributor orientation, Human-AI Team alignment, and governance traceability. It does not ratify an object or override the object's own status and authority source.
+Use this index to find the governance documents the team works from. Contributors and members of the Human-AI Team can trace a rule back to its source and see how earlier work connects to it. Each document keeps its own status. Listing it here gives it no approval or new authority.
 
 For the current position and its limits, see [the README](../../README.md#current-position).
 
-The current development practice is **IDOPT (formerly IDOP)** — INTEVIA Development Operating Protocol and Thinking. Historical records and protocol filenames retain IDOP.
+The team uses **IDOPT (formerly IDOP)** to commission, check and record work. The name stands for INTEVIA Development Operating Protocol and Thinking. Older records and protocol filenames still use IDOP. Since 17 December 2026 the team has used a registry that a machine can check, first released as **IDOPT v1.0** and now at v1.1. See [the Alpha record](../holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#the-journey-to-idopt-v10) for the story of how it came about.
 
 ## The operating practice
 
@@ -46,7 +46,7 @@ Moved to [`../superseded/governance/`](../superseded/governance/), retained as l
 - Slice and packet lineage records: [`../holocron/datacrons/`](../holocron/datacrons/)
 - Current implementation crosswalk: [`../architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md`](../architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md)
 
-Current lineage: [The ALPHA-PREP Series — Screens, the Board's Decisions and the Film](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md), covering 16 November to 3 December 2026. Before it: [The C Series — Governed Circles, Laws, Decisions and Time](../holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md), covering 2 to 16 November 2026. Packet lineage before it: [Governed Organisations, Membership and Offices](../holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md). Its §8 explains the six test admission rules (TAR), archived old suite and GitHub evidence; the active route now uses database copies. See [verification](../verification/README.md). Its [closing record](../holocron/datacrons/D-S015-PKT-B-CLOSING-RECORD.md) covers SR-H, the accepted re-plan and where each unfinished item goes; the Human Governor closed PKT-B on 1 November 2026.
+Start with [The Alpha Series — From One Computer to INTEVIA's Own Birth](../holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md), covering 3 to 30 December 2026. The preceding stages were [The ALPHA-PREP Series — Screens, the Board's Decisions and the Film](../holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md), covering 16 November to 3 December 2026, and [The C Series — Governed Circles, Laws, Decisions and Time](../holocron/datacrons/D-S015-C-SERIES-GOVERNED-CIRCLES-LAWS-DECISIONS-AND-TIME.md), covering 2 to 16 November 2026. For the earlier PKT-B work, read [Governed Organisations, Membership and Offices](../holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md). §8 explains the six test admission rules (TAR) in force at the time, the archived suite and the GitHub evidence. Current checks use database copies. See [verification](../verification/README.md). The PKT-B [closing record](../holocron/datacrons/D-S015-PKT-B-CLOSING-RECORD.md) covers SR-H, the accepted re-plan and where each unfinished item goes. The Human Governor closed PKT-B on 1 November 2026.
 
 ## Interpretation rules
 

@@ -46,6 +46,11 @@ def address(value):
     return local + "@" + domain.lower()
 
 
+def privacy_notice_url():
+    value = settings.INTEVIA_PRIVACY_NOTICE_URL
+    return value if value.startswith("https://") else ""
+
+
 def base_url():
     value = getattr(settings, "INTEVIA_EMAIL_BASE_URL", "http://localhost:8000")
     parsed = urlsplit(value)

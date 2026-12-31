@@ -7,5 +7,6 @@
 {% if row.attribution %}<dl class="record-facts"><dt>Adopting body</dt><dd>{{ row.attribution.body }}</dd>{% include "core/components/policy_people.html" with facts=row.attribution only %}</dl>{% endif %}
 {% if row.locator %}<span class="office-timeline-note">{% include "core/components/office_source.html" with locator=row.locator version=row.version only %}</span>{% endif %}
 {% if row.ilc_address %}<a href="{% office_entry_href request row.ilc_address %}">View in ILC</a>
+{% if row.ilc_check %}{% office_check_href request row.ilc_address as check %}{% include "core/components/check_record.html" with href=check only %}{% endif %}
 {% else %}<span class="office-timeline-note">This ILC entry is unavailable to you.</span>
 {% endif %}

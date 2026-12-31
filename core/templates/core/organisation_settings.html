@@ -5,17 +5,32 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "Organisation settings" organisation.short_label home %}
 <h1 class="record-heading page-title">Organisation settings</h1>
+{% if has_objectives is None %}<p class="notice warning" role="status">INTEVIA could not check which Guiding Intentions and public sharing settings to show. Try again.</p>{% endif %}
 <aside class="notice info" role="status">
   <h2>Who decides changes here</h2>
   <p>The Organisation Coordinator decides CARE assistance, on this page.</p>
   <p>Each other setting opens on its own page. That page says who decides it.</p>
 </aside>
+{% if setting.can_change %}
+<section class="record-section">
+  <h2 class="record-heading">Organisation time</h2>
+  <p>Use each member’s time, or show the organisation’s local time beside it.</p>
+  <a href="{% url 'event_clock' organisation.organism_uuid %}">Choose the organisation’s time</a>
+</section>
+{% endif %}
+{% if public_library_switch %}
+<section class="record-section">
+  <h2 class="record-heading">Public Library sharing</h2>
+  <p class="link-row"><a href="{% url 'library_public_switch' organisation.organism_uuid %}">Change public sharing</a></p>
+</section>
+{% endif %}
 {% if setting_up %}
 <section class="record-section" aria-labelledby="setting-up-heading">
   <h2 class="record-heading" id="setting-up-heading">Setting up</h2>
   <ul class="circle-list"><li><a href="{% url 'organisation_setting_up' organisation.organism_uuid %}"><span><strong>Birthing {{ organisation.full_name }}</strong><small>The steps, and what each one needs</small></span><span aria-hidden="true">›</span></a></li></ul>
 </section>
 {% endif %}
+{% if has_objectives %}<section class="record-section"><h2 class="record-heading">Guiding Intentions</h2><p class="link-row"><a href="{% url "objective_requirement" library_org %}">Requirement for new Service Projects</a></p></section>{% endif %}
 <section class="record-section" aria-labelledby="voting-heading">
   <h2 class="record-heading" id="voting-heading">Voting</h2>
   <ul class="circle-list"><li><a href="{% url 'voting_rules' organisation.organism_uuid %}"><span><strong>How your organisation votes</strong><small>Voting rules and where they come from</small></span><span aria-hidden="true">›</span></a></li></ul>

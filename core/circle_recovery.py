@@ -365,7 +365,7 @@ def home_offices(request):
     #
     # One reading without a lock chooses the Circles. Each organisation that has one is then locked once, and its Circles
     # are read under that admission. A Circle Coordinator is not told on Home that another could be added.
-    from src.intevia.services.organism_membership_service import OrganismMembershipReader
+    from core.home_memberships import candidate_organisations
 
     person = getattr(request, "intevia_identity", None)
     if not getattr(person, "pk", None):
@@ -373,7 +373,7 @@ def home_offices(request):
     items, failed, found = [], False, {}
     try:
         with transaction.atomic():
-            own = [row.organism_id for row in OrganismMembershipReader().list_own_memberships(person)]
+            own = list(candidate_organisations(request, person))
             if own:
                 at = database_now()
                 with connection.cursor() as cursor:

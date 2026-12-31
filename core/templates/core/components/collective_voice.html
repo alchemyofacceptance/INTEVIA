@@ -1,0 +1,13 @@
+{# The Collective voice on a decision's page (directions 578 and 585): the Board's reasons, in its own voice. #}
+{% if voice %}<article class="card" id="collective-voice" aria-labelledby="voice-heading">
+  <h2 class="record-heading" id="voice-heading">Collective voice{% if voice.critical.how %} · Critical decision{% endif %}</h2>
+  {% if voice.removed %}<p>These words were removed on a privacy request.</p>
+  <p>The decision is unchanged.</p>
+  {% elif voice.lines %}{% for line in voice.lines %}<h3>{{ line.label }}</h3>
+  <div class="motion-wording">{{ line.words|linebreaks }}</div>{% endfor %}
+  {% if voice.again_on %}<dl class="record-facts"><dt>Look again on</dt><dd><time datetime="{{ voice.again_on|date:'Y-m-d' }}">{{ voice.again_on|date:"j F Y" }}</time></dd></dl>{% endif %}
+  <p class="meta">{{ voice.written_by }}</p>
+  <p class="meta">The Board has not voted on these words.</p>
+  {% else %}<p>{{ voice.waiting }}</p>{% endif %}
+  {% if voice.write_url %}<p class="link-row">{% if voice.versions %}<a href="{{ voice.write_url }}">{{ voice.write_label }}</a>{% else %}{% include "core/components/button.html" with href=voice.write_url label=voice.write_label only %}{% endif %}</p>{% endif %}
+</article>{% endif %}

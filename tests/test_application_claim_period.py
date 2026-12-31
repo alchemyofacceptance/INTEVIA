@@ -39,13 +39,14 @@ def current_body(migration, signature, body):
     """Return 0148's declared body as later migrations leave it installed.
 
     0161 adds COURSE_MEMBER_VISIBILITY to s015_entitlement_effective's
-    subscriber capabilities; the guard function is unchanged.
+    subscriber capabilities, and 0395 adds LIBRARY_PUBLIC_DOCUMENTS after it.
+    The guard function is unchanged.
     """
     if signature.startswith("public.s015_entitlement_effective("):
         anchor = "'DISCUSSION_CUSTOM_CATEGORIES'"
         if body.count(anchor) != 1:
             raise AssertionError("0161's anchor must occur once in 0148's body.")
-        body = body.replace(anchor, anchor + ",'COURSE_MEMBER_VISIBILITY'")
+        body = body.replace(anchor, anchor + ",'COURSE_MEMBER_VISIBILITY','LIBRARY_PUBLIC_DOCUMENTS'")
     return body
 
 class ClaimPeriodTests(TransactionTestCase):

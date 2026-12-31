@@ -15,7 +15,7 @@
 <form class="card discussion-form field-stack" method="post" action="{{ edit.save_url }}">
   {% csrf_token %}<input type="hidden" name="command" value="{{ edit.command }}">
   <input type="hidden" name="grammar" value="{{ edit.grammar }}">
-  <div class="field"><span>{{ edit.field_label }}</span>{% author_field edit.markdown edit.grammar 6 edit.field_label edit.plain_box %}</div>
+  <div class="field"><label for="discussion-markdown">{{ edit.field_label }}</label>{% author_field edit.markdown edit.grammar 6 edit.field_label edit.plain_box %}</div>
   <div class="discussion-actions">
     {% include "core/components/button.html" with type="submit" variant="primary" label="Save new version" only %}
     {% include "core/components/button.html" with href=edit.cancel_url variant="secondary" label="Cancel" only %}

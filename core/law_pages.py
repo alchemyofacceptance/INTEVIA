@@ -12,6 +12,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_safe
 
 from core.cache import personal_response
+from core.paging import page_list
 from src.intevia.services import first_laws, library_laws, library_policy, member_navigation, policy_work
 from src.intevia.services.office_record import adoption_disclosure, law_ending_result
 from src.intevia.services.policy_provenance import board_publication
@@ -205,9 +206,14 @@ def law_list(request, org):
             inherited = [row for group in library_laws.law_class_groups(
                 [row for row in rows if row["binding"] in foreign]) for row in group["rows"]]
             owner = member_navigation.member_organisation_name(**scope)
+            from core import law_find
+            found = law_find.find(request.user, org, law_find.asked(request.GET), release=release, once=once)
     except (library_laws.LawReadUnavailable, member_navigation.NavigationUnavailable):
         return _unavailable(request)
+    paging = page_list(found["found"] or [], request.GET, page_key="found_page", size_key="found_show", anchor="found",
+                       label="laws found")
     return render(request, "core/organisation_laws.html", {
+        "find": found, "found": {**paging, "back": "Previous", "on": "Next"}, "laws": reverse("organisation_laws", args=(org,)),
         "organisation": owner, "library_org": org, "groups": groups, "catalogue_domains": True,
         "add_policy": _add_policy(request.user, org), "proposed": first_laws.proposed(org),
         "inherited": inherited,
@@ -239,6 +245,9 @@ def law_version(request, org, binding, version_number):
             publication = board_publication(request.user, org, row)
             ending_result = law_ending_result(request.user, org, row, page["end_at"])
             applies_from = page.get("applies_from")
+            from core import record_check
+            checks = record_check.law_links(request.user, org, [(binding, version_number), *(
+                (law["binding"], law["version_number"]) for law in page["earlier"])])
     except (library_laws.LawReadUnavailable, member_navigation.NavigationUnavailable):
         return _unavailable(request)
     from core.policy_suggestions import law_entry_state
@@ -251,7 +260,9 @@ def law_version(request, org, binding, version_number):
     from core.founding import constitution_words
     from core import service_project_review
     review = service_project_review.law_page(org, binding, request.intevia_identity)
+    from core.objective_pages import from_law
     return render(request, "core/organisation_law_version.html", {
+        "objectives": from_law(request, org, binding, row.get("version")),
         # The Organisation Coordinator is offered the clause on officers as the start of the election rule.
         "lineage": constitution_words.lineage(org, binding, rule_start=(
             constitution_words.election_rule_start(org) if _add_policy(request.user, org) else None)),
@@ -264,7 +275,8 @@ def law_version(request, org, binding, version_number):
         "wrong_here": board_confirmation.wrong_here(org, binding, entry.get("suggest_url")),
         "corrected": board_confirmation.corrected(org, binding),
         **entry, "library_org": org, "office_return": office_return(request, org),
-        "organisation": owner, "catalogue_domains": True, "mark": mark, "earlier": page["earlier"],
+        "organisation": owner, "catalogue_domains": True, "mark": mark, "check_url": checks.get(binding),
+        "earlier": [dict(law, check_url=checks.get(law["binding"])) for law in page["earlier"]],
         "as_of": page.get("evaluated_at"),
         "title": page_title, "version": row["version_number"],
         "is_current": page["status"] == "In force now", "status": page["status"],

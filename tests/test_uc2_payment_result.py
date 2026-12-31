@@ -27,8 +27,8 @@ from tests.test_uc2_due_result import second_overdue_vote
 from tests.test_uc2_pages import FIXTURE_HASHERS, path, seated_board
 
 # The ruled words (capture Z, Q4), pinned apart from the production constant.
-NO_ACTION = ("This vote had no action attached. INTEVIA recorded the Board's decision and carried out "
-             "nothing further. INTEVIA does not move money.")
+NO_ACTION = ("INTEVIA recorded the Board's decision here, separately from any work on it. "
+             "INTEVIA does not move money.")
 TITLE = "Door repair, private title"
 FIRST_WORDING = "Approve one payment."
 DECIDED_WORDING = "Approve the £84 repair to the community room door."

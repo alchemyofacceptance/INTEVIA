@@ -20,7 +20,7 @@ def has_page(vote, thread):
     if vote["phase"] == "CLARITY":
         return True
     return vote["phase"] in ("VOTING", "RESULT", "CLOSED", "WITHDRAWN") and bool(disc._rows(
-        """SELECT 1 FROM public.core_cqact WHERE thread_uuid=%s AND facts->>'phase'='CLARITY' LIMIT 1""",
+        """SELECT 1 FROM public.cq_round_acts WHERE thread_uuid=%s AND facts->>'phase'='CLARITY' LIMIT 1""",
         [thread]))
 
 
@@ -45,13 +45,13 @@ WITH stage AS (
             CASE WHEN %(at)s>=h.response_deadline THEN 'RESPONSE_DUE' ELSE 'WITHDRAW' END,
             jsonb_build_object('window',h.act_uuid),%(reader)s,%(at)s)
           ELSE last_record.facts END AS record, last_record.effective_at AS ended
- FROM public.cq_phases h JOIN public.core_discboard b USING(board_uuid)
- JOIN public.core_cqact head ON head.act_uuid=h.act_uuid
- JOIN public.core_cqact i ON i.thread_uuid=h.thread_uuid AND i.operation='INITIATE'
- JOIN LATERAL (SELECT operation,facts FROM public.core_cqact
+ FROM public.cq_round_phases h JOIN public.core_discboard b USING(board_uuid)
+ JOIN public.cq_round_acts head ON head.act_uuid=h.act_uuid
+ JOIN public.cq_round_acts i ON i.thread_uuid=h.thread_uuid AND i.operation='INITIATE'
+ JOIN LATERAL (SELECT operation,facts FROM public.cq_round_acts
      WHERE thread_uuid=h.thread_uuid AND facts->>'phase'='CLARITY' AND ordinal<=h.ordinal
      ORDER BY ordinal DESC LIMIT 1) w ON true
- LEFT JOIN LATERAL (SELECT facts,effective_at FROM public.core_cqact
+ LEFT JOIN LATERAL (SELECT facts,effective_at FROM public.cq_round_acts
      WHERE thread_uuid=h.thread_uuid AND ordinal<=h.ordinal AND facts ? 'responses'
        AND facts ? 'clarity_board_total' AND operation IN ('PROCEED','OPEN_VOTE','CLOSE','WITHDRAW','NO_BALLOT')
      ORDER BY ordinal LIMIT 1) last_record ON h.phase<>'CLARITY'
@@ -60,7 +60,7 @@ WITH stage AS (
    AND (i.facts#>>'{settings,clarity_gate}')::boolean
 )
 SELECT extended, end_time, ended,
-       (SELECT max(a.ordinal) FROM public.core_cqact a WHERE a.thread_uuid=stage.thread_uuid) AS revision,
+       (SELECT max(a.ordinal) FROM public.cq_round_acts a WHERE a.thread_uuid=stage.thread_uuid) AS revision,
        (initial#>>'{settings,cdpt_percent}')::int AS chosen, (initial#>>'{settings,clarity_days}')::int AS days,
        standing IN ('ACTIVE','PROBATIONARY') AS counts,
        seated AND standing='ACTIVE' AS named,

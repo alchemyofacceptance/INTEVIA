@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 _SALT = "founding.germinate"
 YES, NOT_YET, NOT_SURE, NO = "yes", "not_yet", "not_sure", "no"
 UNANSWERED = "Answer each question before you germinate."
-VOTING_LATER = ("Voting by members without a Board opens during Beta. You can start now and switch it on then.")
+VOTING_NEEDS_A_BOARD = "Members can vote only where there is a Board."
 WAITING = "Nothing is lost. Come back to this step from Home."
 TOO_SMALL = ("Your governing document allows a Board of fewer than three. INTEVIA does not run a Board that small. "
              "You can start without a Board.")
@@ -118,7 +118,7 @@ def _page(request, organisation, journey, state, errors=(), status=200, saved_wi
         "journey": journey, "state": state, "errors": list(errors), "command": command,
         "ask_on_board": state["with_board"] and _asks_on_board(organisation),
         "can_vote_at": board_seats._number(max(FLOOR, state["minimum"] or FLOOR)),
-        "voting_later": VOTING_LATER, "too_small": TOO_SMALL, "saved_without": saved_without,
+        "voting_needs_a_board": VOTING_NEEDS_A_BOARD, "too_small": TOO_SMALL, "saved_without": saved_without,
         "sources": sources or {}, "agreed_choices": list(library_policy.AGREED_BY.items()),
         "declaration": library_policy.OWN_DOCUMENT, "import_open": progress.import_open(),
         # A kept copy is named as soon as the step opens, before any answer is given (direction 301).

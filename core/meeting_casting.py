@@ -2,14 +2,15 @@ from uuid import UUID, uuid5
 
 from django.db import transaction
 
-from core import meeting_vote as vote, service_projects
+from core import meeting_vote as vote
 from core.meeting_rules import Refused
 from src.intevia.services import cq, discussion as disc
+from src.intevia.services.person_names import board_names
 
 
 @transaction.atomic
 def offer(motion, person, ballot):
-    _, x = vote._current(motion, person)
+    meeting, x = vote._current(motion, person)
     rows = disc._rows("""SELECT public.meeting_cast_terms(a,public.intevia_clock_instant()) AS terms,
         a.facts->'frozen' AS figures FROM public.cq_phases h JOIN public.core_cqact a USING(act_uuid)
         WHERE h.thread_uuid=%s AND h.phase='AWAITING_CAST' AND a.facts->>'ballot'=%s""",
@@ -20,7 +21,7 @@ def offer(motion, person, ballot):
     holder = terms["holder"]
     if person.pk != holder:
         terms["choices"] = []
-    return dict(terms, name=service_projects.names([holder])[holder], figures=rows[0]["figures"],
+    return dict(terms, name=board_names([holder], organisation=meeting.board.parent_organism_id)[holder], figures=rows[0]["figures"],
                 tie=UUID(terms["tie"]), ballot=ballot)
 
 

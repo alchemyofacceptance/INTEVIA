@@ -1,0 +1,13 @@
+{% comment %}The fields that find a law, with no form around them, so that they can stand inside another form too.
+"find" is what core/law_find.py gives. "find.prefix" keeps the names apart from the other fields of that form.{% endcomment %}
+{% with p=find.prefix %}
+<div class="field"><label for="{{ p }}law-words">Words</label><input type="search" id="{{ p }}law-words" name="{{ p }}words" maxlength="200" value="{{ find.words }}"{% if find.problems.words %} aria-invalid="true" aria-describedby="{{ p }}law-words-error"{% endif %}>{% if find.problems.words %}<div class="errors" id="{{ p }}law-words-error">{{ find.problems.words }}</div>{% endif %}</div>
+<details{% if find.problems %} open{% endif %}>
+  <summary>Narrow the search</summary>
+  <div class="field-stack">
+    {% for one in find.fields %}<div class="field"><label for="{{ p }}law-{{ one.name }}">{{ one.label }}</label><select id="{{ p }}law-{{ one.name }}" name="{{ p }}{{ one.name }}"{% if one.error %} aria-invalid="true" aria-describedby="{{ p }}law-{{ one.name }}-error"{% endif %}>{% for value, words in one.options %}<option value="{{ value }}"{% if value == one.chosen %} selected{% endif %}>{{ words }}</option>{% endfor %}</select>{% if one.error %}<div class="errors" id="{{ p }}law-{{ one.name }}-error">{{ one.error }}</div>{% endif %}</div>{% endfor %}
+    <div class="field"><label for="{{ p }}law-from">In force from this day or later</label><input type="date" id="{{ p }}law-from" name="{{ p }}from" value="{{ find.since }}"{% if find.from_error %} aria-invalid="true" aria-describedby="{{ p }}law-from-error"{% endif %}>{% if find.from_error %}<div class="errors" id="{{ p }}law-from-error">{{ find.from_error }}</div>{% endif %}</div>
+    <div class="field"><label for="{{ p }}law-to">In force from this day or earlier</label><input type="date" id="{{ p }}law-to" name="{{ p }}to" value="{{ find.until }}"{% if find.to_error %} aria-invalid="true" aria-describedby="{{ p }}law-to-error"{% endif %}>{% if find.to_error %}<div class="errors" id="{{ p }}law-to-error">{{ find.to_error }}</div>{% endif %}</div>
+  </div>
+</details>
+{% endwith %}

@@ -89,7 +89,12 @@ class RenderedScreenTests(SimpleTestCase):
         cards = [node for node in page.nodes if "content-insets" in node["attrs"].get("class", "").split()]
         self.assertEqual([node["text"] for node in page.select("h1")], ["Your activity"])
         self.assertEqual([node["text"] for node in page.select("h2")], ["Help from INTEVIA", "Appearance"])
-        self.assertEqual(len(cards), 3)
+        self.assertEqual(len(cards), 2)
+        events, = page.select("a", href=reverse("event-list"), within=page.select("main")[0])
+        # The link carries the title of the page it opens, which is now "Your calendar".
+        self.assertEqual(page.select("strong", within=events)[0]["text"], "Your calendar")
+        self.assertTrue(any(node["tag"] == "ul" and "circle-list" in node["attrs"].get("class", "").split()
+                            for node in events["parents"]))
         for card in cards:
             self.assertFalse(page.select("h1", within=card) or page.select("h2", within=card),
                              "Section headings sit outside the inset cards.")

@@ -197,10 +197,14 @@ def _member_page(request, org, circle=None, tab="organisation"):
 
     owner = page["organisation"]
     context = {"organisation": owner, "library_org": org}
+    from core.objective_pages import offered
+    context["has_objectives"] = offered(org)
     if circle is None and tab == "circles":
         context.update(circles=page["circles"], show_circle_birth=page.get("show_circle_birth", False))
         return render(request, "core/organisation_circles.html", context)
     if circle is None:
+        from core import circle_events
+        context["organisation_events"] = circle_events.panel(request, org, None)
         context.update(notices)
         try:
             with transaction.atomic():
@@ -282,11 +286,25 @@ def _member_page(request, org, circle=None, tab="organisation"):
     # Every Circle links to its discussion once it has one and this reader may read it.
     context["discussion_available"] = page.get("discussion_available", False)
     context["discussion_topic_count"] = page.get("discussion_topic_count")
+    context["discussion_can_start"] = page.get("discussion_can_start", False)
+    context["discussion_latest"] = page.get("discussion_latest")
+    if context["discussion_latest"]:
+        from core import vote_words
+        vote_words.retitle([context["discussion_latest"]])
+
     description = selected["description"]
     text = description["text"] if description else ""
     excerpt = _excerpt(text) if description and description["source"] == "birth_purpose" else ""
     context.update(circle=selected, status=status, description=text, excerpt=excerpt,
                    people=page.get("people"), activity=page.get("activity"), **applications)
+    try:
+        # The Circle's page stands without this card if its read fails.
+        from core import announcements
+        context["news_team"] = announcements.office(request.intevia_identity, org, circle, announcements.database_now())
+    except Exception as exc:
+        log.error("Announcements card unavailable. %s", type(exc).__name__)
+    from core import circle_events
+    context["events"] = circle_events.panel(request, org, circle)
     return render(request, "core/circle_page.html", context)
 
 
@@ -377,6 +395,11 @@ def organisation_settings(request, org):
         context = {"organisation": owner, "setting": setting,
                    "application_settings_offered": application_settings.offered(request, org),
                    "ownership_offered": _ownership_offered(request, org)}
+        from core.objective_pages import offered
+        # Both links are for INTEVIA's own organisation alone, so the one answer serves both.
+        context["has_objectives"] = offered(org)
+        from src.intevia.services import library_public
+        context["public_library_switch"] = context["has_objectives"] and library_public.switch_offered(request, org)
         context["setting_up"] = _birthing(request, org, owner["full_name"]) is not None
         if setting["can_change"]:
             context["request_uuid"] = uuid4()

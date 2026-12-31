@@ -37,7 +37,7 @@ def visible_event_queryset(identity: Identity) -> QuerySet[Event]:
         | Q(registrations__participant=identity)
         | Q(participations__participant=identity)
         | Q(attendance_records__subject=identity)
-    ).distinct()
+    ).filter(circleevent__isnull=True).distinct()
 
 
 REGISTRATION_CURRENT = "A current registration record exists for you."

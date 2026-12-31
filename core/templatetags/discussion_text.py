@@ -24,7 +24,7 @@ def post_text(context, text, grammar="plain"):
     admitted = bool(getattr(user, "is_authenticated", False))
     return render_text(str(text or ""), grammar=SIMPLE_MARKDOWN_1,
                        public=not admitted, credential=user if admitted else None,
-                       glossary_available=admitted)
+                       glossary_available=admitted, hide_unavailable=True)
 
 
 @register.simple_tag(takes_context=True)

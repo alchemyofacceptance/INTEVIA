@@ -120,7 +120,10 @@ def request_verification(*, credential, proposed_address, request_id, web=False)
         subject = VERIFY_SUBJECT
         body = f"{VERIFY_TEXT}\n\nRequest: {challenge}\nCode: {token}\nExpires: {record.expires_at.isoformat()}\nIf you did not request this, ignore it."
     # A new request replaces the one before it: the record keeps one live proof, so an earlier link is spent.
-    mail.send(proposed_address, subject, body)
+    if web:
+        mail.send(proposed_address, subject, body, title="Confirm your email address", button="Confirm my address")
+    else:
+        mail.send(proposed_address, subject, body)
     return record
 
 

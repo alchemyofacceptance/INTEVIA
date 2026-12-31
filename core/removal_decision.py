@@ -174,6 +174,8 @@ def decision(request, row):
     if not back and not refused:
         posts = len(removal.ticked_posts(request))
         goes = [*removal_pages.goes(request, done=done), *([f"The words of {posts} post{'' if posts == 1 else 's'} you wrote."] if posts else []),
+                *([f"The words of {said} record{'' if said == 1 else 's'} of a Board's reasons, which said who you are."]
+                  if (said := len(removal.ticked_reasons(request))) else []),
                 *removal.closed_with(request)]
         kept = [row_.living_organism for row_ in models.KeptName.objects.filter(request=request).select_related(
             "living_organism").order_by("pk")] if done else removal.kept_boards_shown(request)

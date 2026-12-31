@@ -1,4 +1,4 @@
-{% extends 'core/base.html' %}{% block title %}{{ title }} | INTEVIA{% endblock %}{% block content %}<h1>{{ heading }}</h1>
+{% extends 'core/base.html' %}{% block title %}{{ title }} | INTEVIA{% endblock %}{% block content %}<h1 class="record-heading page-title">{{ heading }}</h1>
 {% if discovery and request.user.is_authenticated and section == "explore" %}
 <p>{{ message }}</p>
 {% url "event-list" as events_url %}
@@ -10,7 +10,7 @@
   {% include "core/components/button.html" with href=sign_in label="Sign in" only %}
 </section>
 {% else %}
-<section class="card"><h2>What is available here</h2><p>{{ message }}</p>{% if request.user.is_authenticated %}{% url 'event-list' as action_url %}{% include 'core/components/button.html' with href=action_url label='Open Events in your view' only %}{% else %}{% url 'login' as action_url %}{% include 'core/components/button.html' with href=action_url label='Sign in' only %}{% endif %}{% if not discovery and not request.user.is_authenticated %}<p>Sign in to see the Events available to your account. Public does not mean anonymous access to every record.</p>{% endif %}</section>
+<section class="card">{% if message_lines %}{% for line in message_lines %}<p>{{ line }}</p> {% endfor %}{% else %}<p>{{ message }}</p>{% endif %}{% if request.user.is_authenticated %}{% if action_url %}{% include 'core/components/button.html' with href=action_url label=action_label only %}{% else %}{% url 'event-list' as events_url %}{% include 'core/components/button.html' with href=events_url label='Open Events in your view' only %}{% endif %}{% else %}{% url 'login' as action_url %}{% include 'core/components/button.html' with href=action_url label='Sign in' only %}{% endif %}</section>
 {% endif %}
 {% if discovery and request.user.is_authenticated %}
 {% include "core/components/application_entry.html" with application_entry_status=application_entry_status only %}

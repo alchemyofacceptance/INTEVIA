@@ -1,6 +1,7 @@
 """Conceive, the first Birthing page: who may open it, and what one press records."""
 
 from hashlib import sha256
+from types import SimpleNamespace
 from unittest import mock
 from uuid import uuid4
 
@@ -44,6 +45,40 @@ def answers(command, **changes):
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class ConceiveEntryTests(TransactionTestCase):
+    def test_home_leads_to_the_four_paths_and_they_lead_to_step_1(self):
+        """Home links to the page before step 1 and never to step 1: a main button for a person in no organisation, a plain link for a member."""
+        person, terms = founder_with_terms()
+        client, home, paths = ready_client(self, person), reverse("shell"), reverse("founding-four-paths")
+        alone = client.get(home)
+        self.assertContains(alone, f'<a class="button primary" href="{paths}">See how to start</a>', html=True)
+        shown = client.get(paths)
+        assert_private(self, shown)
+        self.assertContains(shown, "If you have a constitution but no Board, voting stays off.")
+        self.assertNotContains(shown, "Your organisation is born straight away.")
+        self.assertContains(shown, "At step 3, choose how people join and what help you want.")
+        self.assertContains(shown, f'href="{reverse("founding-conceive")}"', count=1)
+        page._record(SimpleNamespace(user=person.credential), dict(
+            name="Fennimere Meadow Trust", purpose="Care.", vision="A meadow.", mission=None, values=None), terms, uuid4().hex)
+        member = client.get(home)
+        self.assertContains(member, f'<a href="{paths}">Start another organisation</a>', html=True)
+        for read in (alone, member):
+            self.assertNotContains(read, f'href="{reverse("founding-conceive")}"')
+
+    def test_path_1_says_when_no_file_can_be_read(self):
+        """The line about applying for the Beta stands on path 1 only where INTEVIA cannot read a constitution from its file."""
+        person, _ = founder_with_terms()
+        client, line = signed_in(person), "INTEVIA cannot read a file yet."
+        with override_settings(INTEVIA_CONSTITUTION_IMPORT_OPEN=False):
+            closed = client.get(reverse("founding-four-paths"))
+            self.assertContains(closed, line, count=1)
+            self.assertNotContains(closed, "You can ask INTEVIA to read the file.")
+            self.assertNotContains(closed, "Give INTEVIA your constitution as a Word or PDF file.")
+            self.assertContains(closed, "Enter the title of your constitution, when it was agreed and who agreed it.")
+        with override_settings(INTEVIA_CONSTITUTION_IMPORT_OPEN=True):
+            opened = client.get(reverse("founding-four-paths"))
+            self.assertNotContains(opened, line)
+            self.assertContains(opened, "You can ask INTEVIA to read the file. You check what it finds.")
+
     def test_address_then_two_factor_open_the_page(self):
         """Birthing opens only to a person with a confirmed address and two-factor authentication on."""
         person, _ = founder_with_terms()

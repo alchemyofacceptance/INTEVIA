@@ -17,7 +17,7 @@
   const tell = message => { region.textContent = message; region.hidden = !message; };
   const id = () => crypto.randomUUID().replaceAll("-", "");
   const fields = new Map();
-  const notice = "This tab keeps an unencrypted copy of unsaved words for up to 24 hours after your last edit. On a shared device, save or discard, sign out and close the tab.";
+  const notice = "Your words are kept in this tab for up to 24 hours. On a shared computer, save or discard them before you leave.";
   const unavailable = "Local draft recovery is unavailable. Copy your words before you leave this page.";
   const uncertain = "We could not confirm your save. Check the saved version before trying again.";
   const login = "Sign in again in this tab to recover your work.";
@@ -33,7 +33,7 @@
   // Never hide, replace, disable or delay the server's original form.
   function withdraw(message = "") {
     for (const group of fields.values()) group.area.replaceChildren();
-    if (message) tell(message + (fields.size ? " " + (enabled ? notice : unavailable) : ""));
+    if (message) tell(message + (fields.size && !enabled ? " " + unavailable : ""));
   }
   try { window.opener = null; } catch { /* Browser enforces isolation. */ }
 
@@ -43,16 +43,23 @@
     if (!Array.isArray(all)) throw Error();
     return all;
   }
+  function showNotices(all) {
+    for (const group of fields.values()) {
+      group.notice.hidden = dead || !enabled || !all.some(row => matches(row, group));
+    }
+  }
   function write(all) {
     if (!enabled) return;
     if (all.length) sessionStorage.setItem(storage, JSON.stringify(all));
     else sessionStorage.removeItem(storage);
+    showNotices(all);
     clearTimeout(timer);
     if (all.length) timer = setTimeout(sweep, Math.max(1, Math.min(...all.map(r => r.until)) - Date.now()));
   }
   function failStorage() {
     try { sessionStorage.removeItem(storage); } catch { /* Access denied. */ }
     enabled = false;
+    showNotices([]);
     withdraw();
     tell(unavailable);
   }
@@ -84,6 +91,7 @@
     // Used only for deliberate exit, an invalidated generation or a positively
     // different member. Transport errors and refused probes do not come here.
     dead = true; ++checking;
+    showNotices([]);
     withdraw(login);
     for (const group of fields.values()) clearWorkingCopy(group);
     document.querySelectorAll("[data-draft-preview]").forEach(node => node.replaceChildren());
@@ -204,7 +212,10 @@
       line.dataset.copy = row.id;
       line.dataset.seq = String(row.seq);
       const title = document.createElement("p");
-      title.textContent = "Draft " + (index + 1) + " · " + new Date(row.edited).toLocaleString() +
+      title.textContent = "Draft " + (index + 1) + " · " + new Intl.DateTimeFormat("en-GB", {
+        day:"numeric", month:"long", year:"numeric", hour:"2-digit", minute:"2-digit",
+        hourCycle:"h23", timeZone:"UTC", timeZoneName:"short"
+      }).format(new Date(row.edited)).replace(" at ", ", ") +
         (row.pending ? " · last edited here" : "") + (row.sent ? " · " + uncertain : "");
       line.append(title, button("Restore", async () => {
         const current = await validateRow(row);
@@ -378,7 +389,7 @@
       if (epoch !== checking || dead || !enabled) return;
       if (problem) { failCheck(Error(problem)); return; }
       for (const group of fields.values()) offer(group, admitted);
-      if (fields.size && region.textContent !== notice) tell(notice);
+      if (fields.size) tell("");
     } catch (error) {
       if (epoch === checking && !dead) failCheck(error);
     }
@@ -402,8 +413,14 @@
       const key = JSON.stringify(inputs.map(el => prefix + el.name).sort());
       const area = document.createElement("div");
       area.className = "field-stack"; area.dataset.draftRecovery = "";
-      form.before(area);
-      const group = {area, inputs, key, form, revision:version({fields:initial}, key)};
+      const warning = document.createElement("p");
+      warning.className = "notice form-width";
+      warning.dataset.draftNotice = "";
+      warning.hidden = true;
+      warning.setAttribute("role", "status");
+      warning.textContent = notice;
+      form.before(area, warning);
+      const group = {area, notice:warning, inputs, key, form, revision:version({fields:initial}, key)};
       group.last = JSON.stringify(values(group));
       for (const input of inputs) input.autocomplete = "off";
       fields.set(form, group);
@@ -429,7 +446,11 @@
         checkpoint(group, true);
       }
     }
-    if (fields.size) tell(enabled ? notice : unavailable);
+    if (fields.size && !enabled) tell(unavailable);
+    if (enabled) {
+      try { showNotices(rows()); }
+      catch { failStorage(); }
+    }
     refresh(true);
     setInterval(() => { if (!document.hidden && !dead && enabled) refresh(); }, 60000);
   }

@@ -58,7 +58,8 @@ class PresentationTests(TransactionTestCase):
         sources = {p.relative_to(templates).as_posix(): p.read_text(encoding="utf-8")
                    for p in templates.glob("*/templates/**/*.html")}
         self.assertEqual({name for name, text in sources.items() if "brand-tagline" in text},
-                         {"core/templates/core/base.html"}, "Only the shared header may carry the tagline.")
+                         {"core/templates/core/base.html", "core/templates/core/guest_page.html"},
+                         "Only the shared header, and the page of a guest without an account, may carry the tagline.")
         self.assertFalse([name for name, text in sources.items() if "identity_tagline" in text],
                          "No page may replace or remove the header tagline.")
 

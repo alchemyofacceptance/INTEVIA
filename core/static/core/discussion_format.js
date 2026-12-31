@@ -2,6 +2,18 @@
 import {mountTextEditor, unmountTextEditor} from "./text_editor_widget.js";
 
 for (const form of document.querySelectorAll("[data-discussion-start]")) {
+    const category = form.elements.category;
+    const audience = form.querySelector("[data-category-audience]");
+    if (category && audience) {
+        const describe = () => {
+            audience.textContent = category.selectedOptions[0]?.dataset.audience || "";
+            audience.hidden = !audience.textContent;
+        };
+        category.addEventListener("change", describe);
+        // Going back, the browser puts the earlier choice in again after this script has run.
+        window.addEventListener("pageshow", describe);
+        describe();
+    }
     const type = form.elements.type;
     if (!type || type.tagName !== "SELECT") continue;
     const marker = form.elements.grammar;

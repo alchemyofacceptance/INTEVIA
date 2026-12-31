@@ -1,0 +1,12 @@
+{% extends "core/base.html" %}
+{% block title %}Nomination not recorded | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">Nomination not recorded</h1>
+{% include 'core/components/notice.html' with kind='refusal' message=why only %}
+{% if statement %}
+<h2>Your words</h2>
+<p>Copy these if you need them.</p>
+<div class="card">{{ statement|linebreaks }}</div>
+{% endif %}
+<p class="link-row">{% include 'core/components/button.html' with href=topic_url label='Back to the election' variant='secondary' only %}</p>
+{% endblock %}

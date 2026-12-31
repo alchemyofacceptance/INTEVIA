@@ -15,6 +15,9 @@ _LAWS = {"organisation_laws", "organisation_law_version", "constitution_document
          "board_confirmation_ask", "law_proposed", "law_propose_again", "policy_revise", "policy_draft_receipt"}
 _LIBRARY = {"organisation_library", "library_document", "library_document_version", "library_document_add", "library_document_edit",
             "library_document_review"}
+# The two tabs beside an organisation's first page. Whoever has a chip may open both there, in every state of membership that
+# gives a chip (own_organisations and _admitted_scope name the same four).
+_TABS = {"organisation_people", "organisation_circles"}
 # These pages know their organisation by their address alone. A page that says "unavailable" is never among them: it
 # looks the same to every reader. The chips show only where the address names an organisation of the reader's own.
 _BY_ADDRESS = {"core/" + name + ".html" for name in (
@@ -31,9 +34,16 @@ def domain(route, *, events=False, discussion=False):
     """The domain that a page is in, by its route. None for the organisation's own pages, a Circle, the Board and the settings."""
     if events or discussion:
         return "events" if events else "discussion"
+    if route.startswith("circle_event"):
+        return "events"
     if route in _LAWS | _LIBRARY:
         return "library"
     return next((name for name in ("education", "service") if route.startswith(name + "_")), None)
+
+
+def place(route, *, events=False, discussion=False):
+    """What another organisation's chip keeps: the domain, or the tab People or Circles. The bar marks the domain alone."""
+    return domain(route, events=events, discussion=discussion) or (route if route in _TABS else None)
 
 
 def present(context, request, route, memberships, *, events=False):
@@ -45,9 +55,12 @@ def present(context, request, route, memberships, *, events=False):
         named = context["organisation"].get("organism_uuid")
     if named is None and events:
         # No event records its organisation. The address carries the one that the person came from.
-        named = memberships[0] if len(memberships) == 1 else request.GET.get("org")
+        named = getattr(request, "GET", {}).get("org") or (memberships[0] if len(memberships) == 1 else None)
     if named is None and getattr(context, "template_name", None) in _BY_ADDRESS and request.resolver_match:
         named = request.resolver_match.kwargs.get("org")
+    address = request.resolver_match.kwargs.get("org") if request.resolver_match else None
+    if address is not None and str(address) != str(named):
+        return None
     return next((org for org in memberships if str(org) == str(named)), None)
 
 
@@ -56,7 +69,7 @@ def events_address(org):
 
 
 def _way(row, into, boards):
-    """Where a chip leads: the same domain where this person can open it there, or the organisation's first page."""
+    """Where a chip leads: the same domain or tab where this person can open it there, or the organisation's first page."""
     org = row["organism_uuid"]
     if into == "library":
         return reverse("organisation_library", args=[org])
@@ -67,9 +80,9 @@ def _way(row, into, boards):
     if into == "education" and row["active"]:
         return reverse("education_org", args=[org])
     if into == "discussion":
-        rooms = [board["circle_uuid"] for board in boards if board["organism_uuid"] == org]
-        if len(rooms) == 1:
-            return reverse("board_discussion", args=[org, rooms[0]])
+        return reverse("discussion_index", args=[org])
+    if into in _TABS:
+        return reverse(into, args=[org])
     return reverse("organisation_home", args=[org])
 
 

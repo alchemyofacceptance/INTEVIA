@@ -1,0 +1,11 @@
+{% extends "core/base.html" %}
+{% load tz %}
+{% block title %}{% if words.revision > 1 %}Correction{% else %}Announcement{% endif %} published | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">{% if words.revision > 1 %}Correction{% else %}Announcement{% endif %} published</h1>
+<aside class="notice success"><p>{% if words.revision > 1 %}Correction{% else %}Announcement{% endif %} published.</p></aside>
+<p>Published on {{ words.original.published_at|utc|date:"j F Y" }}.</p>
+{% include "core/news/words.html" with until=words.original.show_until %}
+<p class="link-row"><a href="{% url 'news_detail' words.original.reference %}">Open the announcement</a></p>
+<p class="link-row"><a href="{% url 'news_manage' org circle %}">Back to announcements</a></p>
+{% endblock %}

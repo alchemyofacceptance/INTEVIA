@@ -1,0 +1,11 @@
+{# The thoughts gathered for whoever writes a decision's reasons: words only, in no order (capture CH1; directions 585 and 592). #}
+{% if thoughts %}<section class="record-section" aria-labelledby="thoughts-heading">
+  <h2 class="record-heading" id="thoughts-heading">Thoughts from the Board</h2>
+  <p>{% if thoughts.writers == 1 %}1 trustee wrote a thought.{% else %}{{ thoughts.writers }} trustees wrote a thought.{% endif %}</p>
+  <p>They are shown without names and in no order, and only those who may write the reasons can read them.</p>
+  <p>They are deleted when the reasons are recorded, or once thirty days have passed after the decision.</p>
+  <div id="thoughts">{% for group in thoughts.groups %}{% if thoughts.groups|length > 1 or critical %}<h3 id="thoughts-{{ forloop.counter }}">{{ group.label }}</h3>{% endif %}
+  <ul class="circle-list" aria-label="{{ group.label }}">{% for words in group.said %}<li class="content-insets"><span>{{ words|linebreaksbr }}</span></li>{% endfor %}</ul>{% endfor %}
+  {% if thoughts.dates %}<h3>A date to look again</h3>
+  <ul class="circle-list" aria-label="A date to look again">{% for day in thoughts.dates %}<li class="content-insets"><span><time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"j F Y" }}</time></span></li>{% endfor %}</ul>{% endif %}</div>
+</section>{% endif %}

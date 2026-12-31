@@ -7,6 +7,12 @@
    "submit",
    "src.intevia.services.cq.put_forward",
    2
+  ],
+  [
+   "core/objective_forms.py",
+   "edit",
+   "core.objective_forms.editor",
+   2
   ]
  ],
  "admitted": [
@@ -144,9 +150,25 @@
    "core/service_project_review.py",
    "ConstitutionReview.send",
    "src.intevia.services.cq.put_forward"
+  ],
+  [
+   "core/objective_forms.py",
+   "edit",
+   "core.objective_forms.editor"
+  ],
+  [
+   "core/objective_vote.py",
+   "propose",
+   "src.intevia.services.cq.put_forward"
+  ],
+  [
+   "core/objective_vote.py",
+   "vote",
+   "core.objective_vote.respond"
   ]
  ],
  "about_board_seats": "Read again on 25 December 2026 (direction 223): ask_board, _ask_board and _end_as_it_stands hold the organisation's row while they press, so that two presses cannot act on one seat. Their pages catch every failure and say that nothing was changed.",
  "about_term": "Read on 25 December 2026 (direction 302): term asks the Board inside _term_as_shown, which holds the organisation's row, so that the question is put about the term that the page showed. asked() catches every failure that comes while it runs, and says that nothing was changed. It does not catch one that comes only when the transaction ends, as main's checks at the commit do: that is after asked(). The person then gets an error page, and nothing was started or recorded. No case is known in which those checks fail there (direction 316).",
- "about_meeting": "Read on 29 December 2026 (test run 10): _count_write and _cast_write hold the meeting's row while they press, so that the count or the casting vote is the one the page showed. meeting_vote._command opens an ordinary transaction and may be wrapped."
+ "about_meeting": "Read on 29 December 2026 (test run 10): _count_write and _cast_write hold the meeting's row while they press, so that the count or the casting vote is the one the page showed. meeting_vote._command opens an ordinary transaction and may be wrapped.",
+ "about_objectives": "Read on 31 December 2026 (direction 721): edit runs editor in one transaction, and again after a refusal; propose starts the Topic and puts it forward together, so that a refusal leaves no Topic that was never put forward; vote makes the one press of its form inside the page's transaction. Each makes one press, and it is recorded whole or not at all. A refusal is said on the page, and main's own receipt of it is not kept."
 }

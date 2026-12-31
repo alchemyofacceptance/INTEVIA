@@ -12,9 +12,13 @@ stays, and not whether it still says who they were.
 GOES, REQUEST, BOARDS = "what goes", "their request", "the Boards that keep their name"
 SAID = {
     GOES: "core_identity core_identityresolution core_secondstep core_readinglistentry core_studynote core_studynoteact "
-          "email_foundation_addressrecord email_foundation_outbox",
-    REQUEST: "core_removalstep core_removalpostopened",
+          "email_foundation_addressrecord email_foundation_outbox core_ballotthought core_ballottick core_homenotice core_announcementopen core_circleeventchoice core_personhours core_circleeventreply",
+    "announcements": "core_announcementversion",
+    "circle_events": "core_circleevent core_circleeventchange core_circleeventseries core_eventguest",
+    REQUEST: "core_removalstep core_removalpostopened core_removalreasonsopened",
     BOARDS: "core_keptname core_officeholderrecord core_boardseatterm",
+    "reasons": "core_decisionreasons",
+    "lookagain": "core_decisionlookagain",
     "posts": "core_discpost core_discpostact core_educationquestion",
     "votes": "core_cqact",
     "put_to_a_vote": "",  # The first posts among those above, where a question was put to a body.
@@ -23,15 +27,19 @@ SAID = {
     "successor": "core_rootsuccessornomination",
     "teaching_offers": "core_courseteachinginterest core_courseteachingrequest",
     "documents": "core_libraryresource core_libraryresourceversion core_libraryresourcetransition core_libdocumentauthorclaim "
-                 "core_libdocumentpublicationfact",
+                 "core_libdocumentpublicationfact core_librarypublicrequest core_librarypublicrelease core_librarypublicreport",
     "applications": "core_application core_applicationwithdrawal core_applicationlineageevent core_applicationnoticerecipient",
     "joins": "core_circlejoinrequest",
     "constitution": "core_constitutionfile",
-    "projects": "core_serviceproject",
+    "projects": "core_projectobjective core_serviceproject core_servicework core_serviceworkstep core_serviceworkquestion",
     "activities": "core_serviceprojectactivity",
     "laws": "core_lawparticulars",
+    "objective_settings": "core_objectiverequirement",
     "rules": "core_votingrulecheck core_votingrulechoice core_earlierclauseanswer",
     "offers": "core_boardseatoffer",
+    "meetings": "core_boardmeeting core_boardmeetingclose core_boardmeetinghere core_meetingagreement core_meetinganswer "
+                "core_meetingdeparture core_meetingmotion core_meetingnomination core_meetingrule "
+                "core_meetingagendaitem core_meetingagendarequest",
     "member": "core_organismmembership core_organismmembershiptransition core_membershipcondition core_membershipconditionstateevent",
     "requests": "core_supportrequest core_supportmessage core_lawflag",
     "replies": "",  # Messages of the same table, on other people's requests.
@@ -53,7 +61,7 @@ NEED_NOT = {
     "It says what somebody did for an organisation, a Circle or INTEVIA by holding an office. The line about offices speaks of it.":
         "core_applicationdecision core_applicationengagement core_applylinkreplacement core_authoritybasis core_authoritydecision "
         "core_authorityinvalidationevent core_c500division core_c500edition core_careassistancesettingact core_circlebirthdescription "
-        "core_circleofficesetaside core_circlestateevent core_cmtcustody core_cmtmandateend core_constitutionimport "
+        "core_circleofficesetaside core_circlestateevent core_decisionraise core_cmtcustody core_cmtmandateend core_constitutionimport "
         "core_coordinatorclaim core_coverageassessment core_csaassignment "
         "core_csaassignmentend core_determinationcontestevent core_discact core_educationdecision core_electvacancy "
         "core_emergencyauthorityenvelope core_giact core_governeddetermination core_governedrule core_libpublicationfact "
@@ -71,7 +79,7 @@ NEED_NOT = {
     "It is how INTEVIA works underneath: that an account was made, that its terms were accepted, that a press was made once. No page shows it.":
         "core_careofficeobservation core_commandintake core_identitytransition core_learnerregistration "
         "core_organismcommandreceipt core_originatingmembershipprovisioningrequest "
-        "core_platformtermsacceptance",
+        "core_platformtermsacceptance core_librarypublicswitch",
     "It says only that a name was removed, and when.": "core_identityresolutionsevered",
     "It comes from the first parts of INTEVIA, before organisations. No page says who it was.":
         "core_careresponse core_contribution core_contributiondecision core_contributiontransition core_contributionversion core_event "
@@ -81,10 +89,6 @@ NEED_NOT = {
         "core_serviceactivityassignment core_serviceactivityevidencereference core_serviceactivityreview core_serviceactivitytransition "
         "core_servicedeliveryevidencereference core_serviceeventassociation core_serviceevidencereference core_servicetransition "
         "core_serviceversion core_serviceworksubmission",
-    # Before a page of a Board meeting can be reached, its box moves these to a line of the person's page.
-    "It is a record of a Board's meeting: who called it, came, confirmed, chose or led. No page shows it to anybody yet.":
-        "core_boardmeeting core_boardmeetingclose core_boardmeetinghere core_meetingagreement core_meetinganswer core_meetingdeparture core_meetingmotion "
-        "core_meetingnomination core_meetingrule",
     "It is for the few who run INTEVIA's own server.": "auth_user_groups auth_user_user_permissions django_admin_log",
 }
 

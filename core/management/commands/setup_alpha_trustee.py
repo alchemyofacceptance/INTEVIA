@@ -114,10 +114,10 @@ def source_bytes(directory):
 LIBRARY_DIRECTORY = Path(__file__).resolve().parents[3] / "docs/library"
 
 
-def library_drafts(stop=refuse):
+def library_drafts(stop=refuse, *, pages=None):
     # Check every adopted source against its pin and build its draft. Nothing is written.
     drafts = {}
-    for key, (title, filename, pin) in library_how_pages.PAGES.items():
+    for key, (title, filename, pin) in (library_how_pages.PAGES if pages is None else pages).items():
         try:
             raw = (LIBRARY_DIRECTORY / filename).read_bytes()
         except OSError:

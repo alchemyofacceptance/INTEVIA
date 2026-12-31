@@ -1,0 +1,20 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Review the proposal | Our objectives{% endblock %}
+{% block content %}
+{% record_breadcrumb "Review the proposal" "Our objectives" back %}
+<h1 class="record-heading page-title">Review the proposal</h1>
+<p>The members of {{ label }} will decide.</p>
+<h2 class="record-heading">{{ heading }}</h2>
+{% if item %}<p class="link-row"><a href="{{ back }}">Current version {{ item.number }} · {{ item.title }}</a></p>{% endif %}
+<h3 class="record-heading">{{ title }}</h3>{{ text|linebreaks }}
+{% for law in chosen %}<p class="link-row"><a href="{% url 'organisation_law_version' library_org law.binding law.version_number %}">{{ law.title }} · Version {{ law.version_number }}</a></p>{% endfor %}
+<p>Check the wording before you put this Suggestion forward.</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+<input type="hidden" name="preview" value="{{ preview }}"><input type="hidden" name="stamp" value="{{ stamp }}">
+<input type="hidden" name="confirm" value="yes"><input type="hidden" name="title" value="{{ title }}">
+<textarea hidden name="text">{{ text }}</textarea>
+{% for law in chosen %}<input type="hidden" name="law" value="{{ law.key }}">{% endfor %}
+<button class="button" name="do" value="save">Put forward for a vote</button>
+<button class="button secondary" name="do" value="edit">Return to the wording</button></form>
+{% endblock %}

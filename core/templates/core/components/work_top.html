@@ -1,0 +1,38 @@
+{% load discussion_text %}{% if work.law_notices %}{% include "core/components/work_law.html" with notices=work.law_notices only %}{% endif %}{% if work.asking %}{% include "core/components/work_asking.html" %}{% endif %}{% if work.lead_given %}
+<section class="record-section" aria-labelledby="lead-given"><h2 class="record-heading" id="lead-given">You have been given this work to lead</h2>
+<p>{{ work.lead_giver }} gave it to you.</p>
+<p>Start it, or put it back.</p>
+<form method="post" action="{{ work.lead_url }}">{% csrf_token %}<div class="button-row"><button class="button primary command" name="do" value="begin">Start leading</button>
+  <button class="button secondary" name="do" value="back">Put it back</button></div></form></section>
+{% elif work.lead_free %}
+<section class="record-section" aria-labelledby="lead-free"><h2 class="record-heading" id="lead-free">Nobody leads this work now</h2>
+<p>You can take it, because you have a place in {{ circle.full_name }}.</p>
+<form method="post" action="{{ work.lead_url }}">{% csrf_token %}<div class="button-row"><button class="button primary command" name="do" value="take">Lead this work</button></div></form></section>
+{% endif %}
+{% if work.decision or instructions %}<div class="edu-grid">
+{% if work.decision %}{% include "core/components/work_decision.html" with decision=work.decision %}{% endif %}
+{% if project.project.description %}<section class="card" aria-labelledby="what-this-is"><h2 class="record-heading" id="what-this-is">What this is</h2>{% post_text project.project.description project.project.grammar %}</section>{% endif %}
+</div>{% endif %}
+<div class="edu-grid">
+<section class="record-section" aria-labelledby="progress">
+  <h2 class="record-heading" id="progress">How far it has got</h2>
+  {% include "core/components/work_count.html" with figures=figures only %}
+</section>
+<section class="record-section" aria-labelledby="people">
+  <h2 class="record-heading" id="people">Who is taking part</h2>
+  <div class="card"><dl class="record-facts">
+    <dt>Primary Learner</dt><dd>{% if work.asking %}Nobody until the answer comes{% elif work.gone %}Nobody now{% else %}{{ work.primary }}{% if work.lead_waiting or work.lead_given %}, who has not started yet{% endif %}{% endif %}</dd>
+    {% if work.secondary %}<dt>Secondary Learners</dt><dd>{{ work.secondary|join:", " }}</dd>{% endif %}
+    <dt>Started by</dt><dd>{{ project.started_by }} on {{ project.created_at|date:"j F Y" }}</dd></dl></div>
+</section>
+</div>
+{% if work.lead_to %}
+<section class="record-section" aria-labelledby="lead-to"><h2 class="record-heading" id="lead-to">{% if work.lead_mine %}Give the lead to somebody else{% else %}Choose who leads it{% endif %}</h2>
+{% if work.asking %}<p>If you choose somebody now, the Circle is no longer asked.</p>
+{% endif %}<p>INTEVIA tells them on their Home, and they can put it back.</p>
+<form method="post" action="{{ work.lead_url }}" class="card field-stack">{% csrf_token %}
+  <div class="field"><label for="lead-person">Who should lead it?</label><select id="lead-person" name="to">{% for person, name in work.lead_to %}<option value="{{ person }}">{{ name }}</option>{% endfor %}</select></div>
+  <div class="button-row"><button class="button secondary" name="do" value="give">Give the lead</button>{% if work.lead_mine %}<button class="button secondary" name="do" value="back">Put it back</button>{% endif %}</div>
+</form></section>
+{% endif %}
+{% if work.ask_to %}{% include "core/components/work_asking.html" %}{% endif %}

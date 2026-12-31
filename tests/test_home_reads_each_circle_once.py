@@ -66,8 +66,8 @@ class EachCircleIsReadOnceTests(TransactionTestCase):
         for _ in range(3):
             self.another_circle()
         self.assertEqual(questions(self.home), home)
-        # The page names each Circle of the organisation in its directory: one question for each, and no other.
-        self.assertEqual(questions(page), first + 3)
+        # The page names every Circle of the organisation in its directory with one question for all.
+        self.assertEqual(questions(page), first)
 
     def test_each_circle_the_reader_wrote_in_costs_the_same(self):
         """Direction 248. Each further Circle with the reader's own Topic adds the same number of questions."""

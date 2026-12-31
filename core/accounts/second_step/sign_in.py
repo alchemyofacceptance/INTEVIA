@@ -103,6 +103,8 @@ def _complete(request, person, result, recovery):
     request.session.pop(PENDING, None)
     login(request, person.credential, backend=settings.AUTHENTICATION_BACKENDS[0])
     bind_identity_session(request, person)
+    from core.event_hours import remember_browser
+    remember_browser(request, person)
     request.session[SESSION_SECOND_STEP_KEY] = str(result.session_tag)
     if recovery:
         left = result.remaining

@@ -15,6 +15,8 @@ INTEVIA_FIXTURE_SUBSTITUTES_PERMITTED = True
 INTEVIA_TEST_CONTEXT = True
 # The tests of the import need it open. Those of the lock shut it themselves.
 INTEVIA_CONSTITUTION_IMPORT_OPEN = True
+# Older tests of the vote engine use organisations without a Board. The tests of the lock set it themselves.
+INTEVIA_VOTING_NEEDS_A_BOARD = False
 APPLICATION_LINK_SIGNING_KEY = "test-only-application-links"
 
 requested_s015_route = os.environ.get("INTEVIA_S015_TEST_ROUTE")

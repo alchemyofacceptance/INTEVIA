@@ -54,7 +54,11 @@ class StampChainTests(TransactionTestCase):
                     cursor.execute("SELECT has_table_privilege(current_user, %s, 'SELECT')", ["public." + table])
                     self.assertTrue(cursor.fetchone()[0], table)
                     cursor.execute(f"SELECT count(*) FROM public.{connection.ops.quote_name(table)}")
-            for refused in ("SELECT count(*) FROM public.core_identity", "DELETE FROM public.core_livingorganismevent",
+            cursor.execute("SELECT * FROM public.cv_stamp_faults()")
+            self.assertEqual(cursor.fetchall(), [])
+            for refused in ("SELECT count(*) FROM public.core_decisionreasonsline",
+                            "SELECT count(*) FROM public.core_ballotthought",
+                            "SELECT count(*) FROM public.core_identity", "DELETE FROM public.core_livingorganismevent",
                             "SELECT count(*) FROM public.core_discbody"):
                 with self.subTest(refused=refused), self.assertRaisesRegex(DatabaseError, "permission denied"), transaction.atomic():
                     cursor.execute(refused)

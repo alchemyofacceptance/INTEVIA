@@ -7,11 +7,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.db import transaction
 from django.utils.timezone import is_naive
 
-from core import meeting_rules as rules, models, service_projects
+from core import meeting_rules as rules, models
 from core.meeting_rules import Refused
 from src.intevia.services import contribution_authority, event_attendance_service as attendance, event_service
 from src.intevia.services.clock import database_now
 from src.intevia.services.discussion import _rows
+from src.intevia.services.person_names import board_names
 from src.intevia.services.organism_command_support import _lock_registered_organism
 
 REFERENCE = "board-meeting:v1"
@@ -69,6 +70,8 @@ def call(lo, person, key, title, starts_at, *, zone="UTC", place=""):
         writer.transition_event(identity=person.credential, event_id=name, command=action)
     row = models.BoardMeeting.objects.create(meeting_uuid=uid, event=event, **data)
     row.refresh_from_db()
+    from core import meeting_agenda
+    meeting_agenda.initialise(row, person)
     return row
 
 
@@ -127,7 +130,7 @@ def snapshot(meeting, person):
         selection = dict(state="CLOSED", phase=phase, leader=end.snapshot["leader"],
                          present=end.snapshot["present"], mark=None, can_propose=False, can_answer=False)
         return dict(end.snapshot, phase=phase, at=end.closed_at, waiting=[], mark=None, selection=selection,
-                    names=service_projects.names(end.snapshot["seats"]), meeting=m, mine=None, can_confirm=[])
+                    names=board_names(end.snapshot["seats"], organisation=m.board.parent_organism_id), meeting=m, mine=None, can_confirm=[])
     roster = _roster(m, t)
     waiting = list(models.BoardMeetingHere.objects.filter(meeting=m, gone_at=None, confirmed_at=None)
                    .order_by("pk").values_list("pk", "identity_id"))
@@ -138,7 +141,7 @@ def snapshot(meeting, person):
     departures = meeting_departures.at(m, person, t, roster)
     return dict(roster, phase=phase, at=t, waiting=waiting, departures=departures,
                 mark=rules.digest([m.pk, phase, roster, waiting, departures["revision"]]),
-                names=service_projects.names(roster["seats"]), meeting=m, mine=mine, can_confirm=choices,
+                names=board_names(roster["seats"], organisation=m.board.parent_organism_id), meeting=m, mine=mine, can_confirm=choices,
                 selection=meeting_leader.at(m, person, t, roster["present"]))
 
 
@@ -147,7 +150,7 @@ def close(meeting, person, mark):
     m = _locked(meeting, person)
     view = snapshot(m, person)
     if models.MeetingMotion.objects.filter(meeting=m).exists() and _one(
-            "EXISTS(SELECT FROM public.core_meetingmotion x JOIN public.cq_phases h USING(thread_uuid) "
+            "EXISTS(SELECT FROM public.meeting_current x JOIN public.cq_phases h USING(thread_uuid) "
             "WHERE x.meeting_id=%s AND h.phase='VOTING')", m.pk):
         raise Refused("Finish this vote before closing the meeting.")
     if view["phase"] != "OPEN" or view["mark"] != mark or (view["leader"] or {}).get("person") != person.pk:

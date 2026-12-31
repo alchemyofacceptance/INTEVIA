@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 from datetime import datetime
+import json
 from hashlib import sha256
 from uuid import UUID, uuid4
 
@@ -205,10 +206,10 @@ def _authority(actor, lo, received):
                      public.intevia_clock_statement() AS cut) AS authority_row
     """, [lo.pk, actor.pk, root, lo.pk, actor.pk, received, received,
           root, lo.pk, actor.pk, lo.pk, actor.pk, received, received])[0]
-    if not source or source != current or (root and (not founder or founder != still_founder)):
+    if not source or source != current or (root and founder != still_founder):
         raise _Inactive
     declaration_id = None
-    if root:
+    if root and founder:
         declaration_id = models.RootPublicationDeclaration.objects.filter(
             living_organism=lo, actor=actor, effective_at__lte=received, recorded_at__lte=received,
         ).values_list("pk", flat=True).first()
@@ -286,14 +287,14 @@ def _load(act, key, version_id):
 def _preview(act, doc, version, detail, draft):
     return Preview(doc.document_key, version.pk, version.version_number, detail.digest,
                    act.home.organism_id, act.actor.identity_id, act.actor.access_epoch,
-                   act.source, "Public" if act.home.platform_root else "Members only",
+                   act.source, "Members only",
                    act.declaration_id, draft, detail.grammar)
 
 
 def _save(act, draft, previous, *, editing=False, seed_key=None):
     if (type(draft) is not Draft or not isinstance(draft.declaration_kind, str)
             or draft.declaration_kind not in DECLARATIONS
-            or draft.declaration != (sharing_declaration(act.home.platform_root)
+            or draft.declaration != (sharing_declaration(json.loads(act.source).get("route") == "ROOT_EXCEPTION")
                                      if draft.declaration_kind == "SHARED" else AUTHOR_DECLARATION)):
         _refuse("AUTHOR_DECLARATION_REQUIRED")
     if draft.declaration_kind == "OWN":
@@ -381,7 +382,7 @@ def _retry(act, preview, operation):
 
 
 def _publish(act, resource, preview, operation):
-    if act.home.platform_root and act.declaration_id is None:
+    if act.home.platform_root and json.loads(act.source).get("route") == "ROOT_EXCEPTION" and act.declaration_id is None:
         _refuse("ROOT_DECLARATION_REQUIRED")
     old = _retry(act, preview, operation)
     if old is not None:
@@ -389,7 +390,7 @@ def _publish(act, resource, preview, operation):
     if resource.current_version_id != preview.version_id or resource.state != "draft":
         raise DocumentRefused("STALE", _STALE)
     if (preview.draft.declaration_kind == "SHARED"
-            and preview.draft.declaration != sharing_declaration(act.home.platform_root)):
+            and preview.draft.declaration != sharing_declaration(json.loads(act.source).get("route") == "ROOT_EXCEPTION")):
         _refuse("AUDIENCE_DECLARATION_REQUIRED")
     acceptance = _fact(act, preview, operation, "ACCEPTANCE")
     service = _service(act, "publish_library_resource", resource)
@@ -400,12 +401,145 @@ def _publish(act, resource, preview, operation):
     )
     with transaction.atomic():
         publication = _fact(act, preview, operation, "PUBLICATION", step.pk)
+        guide = library_how_pages.PAGES.get(preview.document_key)
+        old_guide = (act.home.platform_root and act.declaration_id and guide
+                and preview.draft == root_guide_draft(guide[0], preview.draft.content)
+                and sha256(preview.draft.content.encode("utf-8")).hexdigest() == guide[2]
+                and preview.version_number == 1)
+        if old_guide or _approved_release_publication(act, preview, operation):
+            models.LibraryPublicRelease.objects.create(document_id=resource.pk, version_id=preview.version_id,
+                approved_by=act.actor, approved_at=act.received, digest=preview.digest)
     return Receipt(operation, preview.document_key, preview.version_id, acceptance, publication, act.received)
 
 
-def root_guide_draft(title, content):
+def root_guide_draft(title, content, owning_circle_id=None):
     return Draft(title=title, content=content, author_credit="INTEVIA", source="INTEVIA platform guide",
-                 declaration_kind="SHARED", declaration=sharing_declaration(True))
+                 declaration_kind="SHARED", declaration=sharing_declaration(True), owning_circle_id=owning_circle_id)
+
+
+def _release_refused():
+    raise DocumentRefused("SEED_INPUT", "The adopted release or its existing edition could not be checked.",
+                          "Check the root, Circle, existing versions and exact adopted sources.")
+
+
+def _release_homes(act):
+    from src.intevia.services.root_circles import INVENTORY
+    if (not act.home.platform_root or json.loads(act.source).get("route") != "ROOT_EXCEPTION"
+            or not models.LOBirthingSnapshot.objects.filter(living_organism=act.home,
+                effective_at__lte=act.received, received_at__lte=act.received, recorded_at__lte=act.received).exists()):
+        _release_refused()
+    batch = models.RootCircleBatch.objects.filter(living_organism=act.home, effective_at__lte=act.received,
+                                                   recorded_at__lte=act.received).first()
+    if batch is None or not isinstance(batch.circles, list):
+        _release_refused()
+    try:
+        homes = {item["name"]: UUID(item["circle_uuid"]) for item in batch.circles}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        _release_refused()
+    if len(batch.circles) != len(INVENTORY) or set(homes) != {name for name, _ in INVENTORY}:
+        _release_refused()
+    circles = dict(models.Circle.objects.filter(parent_organism=act.home,
+                  circle_uuid__in=homes.values()).values_list("circle_uuid", "pk"))
+    if len(circles) != len(homes) or models.CircleStateEvent.objects.filter(
+            circle_id__in=circles.values(), sequence=1, effective_at__lte=act.received,
+            recorded_at__lte=act.received, received_at__lte=act.received).count() != len(homes):
+        _release_refused()
+    return circles[homes["INTEVIA Support"]]
+
+
+def _release_draft(key, draft, support):
+    page = library_how_pages.RELEASE_PAGES.get(key)
+    home = support if key in library_how_pages.SUPPORT_PAGES else None
+    if (page is None or type(draft) is not Draft or not isinstance(draft.content, str)
+            or library_how_pages.approved_page(key, draft.content) != page):
+        _release_refused()
+    expected = root_guide_draft(page[0], draft.content, home)
+    if draft != root_guide_draft(page[0], draft.content) and draft != expected:
+        _release_refused()
+    return expected
+
+
+def _approved_release_publication(act, preview, operation):
+    key = preview.document_key
+    if (not act.home.platform_root or not act.declaration_id
+            or key not in library_how_pages.RELEASE_PAGES
+            or operation != library_how_pages.release_operation(key)):
+        return False
+    support = _release_homes(act)
+    return preview.draft == _release_draft(key, preview.draft, support)
+
+
+def _release_plan(act, key, draft, support):
+    draft = _release_draft(key, draft, support)
+    existing = models.LibraryDocument.objects.filter(document_key=key).first()
+    if existing is None:
+        return "new", draft, None
+    if existing.organisation_id != act.home.pk or existing.owning_circle_id != draft.owning_circle_id:
+        _release_refused()
+    resource = existing.resource
+    if resource.archived_at is not None or resource.state not in ("draft", "published"):
+        _release_refused()
+    ids = list(models.LibraryResourceVersion.objects.filter(resource=resource)
+               .order_by("version_number").values_list("pk", flat=True))
+    if not ids or len(ids) > 2 or resource.current_version_id != ids[-1]:
+        _release_refused()
+    loaded = _load(act, key, ids[-1])
+    if loaded[4] == draft:
+        if len(ids) == 2:
+            old = _load(act, key, ids[0])
+            prior = library_how_pages.PAGES.get(key)
+            if (not prior or library_how_pages.approved_page(key, old[4].content) != prior
+                    or old[4] != root_guide_draft(prior[0], old[4].content)
+                    or not models.LibraryPublicRelease.objects.filter(version_id=ids[0], ended_at__isnull=True).exists()):
+                _release_refused()
+        if resource.state == "published":
+            if not models.LibraryPublicRelease.objects.filter(document=existing, version_id=ids[-1],
+                    ended_at__isnull=True, digest=loaded[3].digest).exists():
+                _release_refused()
+            # A same-text but differently published edition is not the command's receipt.
+            _retry_result = _retry(act, _preview(act, loaded[1], loaded[2], loaded[3], loaded[4]),
+                                   library_how_pages.release_operation(key))
+            if _retry_result is None:
+                _release_refused()
+            return "published", draft, loaded
+        return "resume draft", draft, loaded
+    prior = library_how_pages.PAGES.get(key)
+    if (len(ids) != 1 or resource.state != "published" or not prior
+            or library_how_pages.approved_page(key, loaded[4].content) != prior
+            or loaded[4] != root_guide_draft(prior[0], loaded[4].content)
+            or not models.LibraryPublicRelease.objects.filter(document=existing, version_id=ids[0],
+                   ended_at__isnull=True, digest=loaded[3].digest).exists()):
+        _release_refused()
+    return "successor", draft, loaded
+
+
+def guide_release(*, credential, organism_uuid, drafts, key=None):
+    if set(drafts) != set(library_how_pages.RELEASE_PAGES) or (key is not None and key not in drafts):
+        _release_refused()
+    if connection.in_atomic_block or not connection.get_autocommit():
+        _release_refused()
+    try:
+        with transaction.atomic(durable=True):
+            act = _begin(credential, organism_uuid, True)
+            support = _release_homes(act)
+            if not act.declaration_id and models.RootPublicationDeclaration.objects.filter(living_organism=act.home).exists():
+                _release_refused()
+            plans = {k: _release_plan(act, k, drafts[k], support) for k in library_how_pages.RELEASE_ORDER}
+            if key is None:
+                return [(k, state, draft.owning_circle_id,
+                         loaded[2].version_number if loaded else None)
+                        for k, (state, draft, loaded) in plans.items()]
+            if not act.declaration_id:
+                _release_refused()
+            state, draft, loaded = plans[key]
+            if state in ("new", "successor"):
+                return _save(act, draft, loaded, seed_key=key if loaded is None else None)
+            _, doc, version, detail, saved = loaded
+            return _preview(act, doc, version, detail, saved)
+    except (_Inactive, NotAuthorised, ObjectDoesNotExist, ValidationError, LibraryServiceError):
+        _release_refused()
+    except Error as error:
+        raise _failure(error) from None
 
 
 def _seed_preview(act, key, draft):

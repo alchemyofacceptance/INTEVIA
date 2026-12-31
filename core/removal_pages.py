@@ -7,6 +7,7 @@ import logging
 from uuid import uuid4
 
 from django import forms
+from django.contrib import messages
 from django.db import transaction
 from email_foundation import mail
 
@@ -21,6 +22,7 @@ _log = logging.getLogger(__name__)
 # What the person is told goes and stays, in their own words (the pictures he has seen: 183 box 4, 192 box 1).
 GOES = ["Your name, as INTEVIA shows it.", "Your username, your email address and your password.",
         "Any authenticator and recovery codes.", "Any Study Notes and Reading List.",
+        "Any thought you wrote for a Chair while voting.",
         "What you wrote to INTEVIA Support."]
 #: A name that comes off a Board's record because showing it puts the person in danger. It names no Board and no danger:
 #: somebody may be reading over their shoulder. They hear it here, and nowhere that the Board keeps their name.
@@ -36,6 +38,9 @@ STAYS = [("posts", "Posts you wrote stay, and show Former member in place of you
          ("successor", "Your nomination to succeed INTEVIA's founder stays on its founding record."),
          ("votes", "Votes you gave stay in each result, without your name{unless}."),
          ("motions", "Other things you did about votes stay on record, such as starting one or changing how votes work."),
+         ("reasons", "Reasons you wrote for a Board's decision stay, and say only which office wrote them."),
+         ("lookagain", "A sentence you wrote when a decision was looked at again stays, without your name."),
+         ("announcements", "Announcements you published stay in the Circle’s name."),
          ("documents", "A Library document you published keeps your name as its author."),
          ("applications", "Your answers on applications to join an organisation stay with that organisation, without your name."),
          ("joins", "The words you wrote when you asked to join a Circle stay, without your name."),
@@ -43,9 +48,12 @@ STAYS = [("posts", "Posts you wrote stay, and show Former member in place of you
          ("projects", "Service Projects you led or worked on stay with their Circle, without your name."),
          ("activities", "What you did in a Service Project stays with its Circle, without your name."),
          ("laws", "Laws you entered in INTEVIA stay with their organisation, without your name."),
+         ("objective_settings", "Changes you made to the requirement for new projects stay without your name."),
          ("rules", "Voting rules you checked or chose stay with their organisation, without your name."),
          ("offers", "If a Board offered you a seat and you did not take it, the offer stays with that Board."),
          ("chosen", "If a Board voted on giving you a seat, that vote stays with that Board, without your name."),
+         ("circle_events", "The record of events you planned or hosted, changes you made and invitations you sent stays without your name."),
+         ("meetings", "Records of your part in Board meetings stay without your name{unless_meeting}."),
          ("member", "A record that you were a member stays with each organisation you have left, without your name."),
          ("requests", "Your other requests to Support stay, with their numbers, their dates and Support's replies."),
          ("replies", "What you wrote for INTEVIA on other people's requests stays, without your name.")]
@@ -54,6 +62,7 @@ STAYS = [("posts", "Posts you wrote stay, and show Former member in place of you
 COURSES, POLICIES = [("courses", "enrolled on"), ("taught", "were named to teach"), ("wrote_course", "wrote")], [("wrote", "wrote"), ("suggested", "suggested")]
 ON_RECORD = [("circles", "Circles you belonged to"), ("offices", "offices you held")]
 UNLESS = ", unless it was a vote of a Board named above"
+UNLESS_MEETING = ", unless they were records of a Board named above"
 
 
 def goes(request, *, done=False):
@@ -89,8 +98,9 @@ def stays(person, *, boards, done=False, emptied=0, request=None):
     if held["posts"] is not None:
         held["posts"] = max(held["posts"] - emptied, 0)
     if boards is None or removal.was_trustee(person) is None:
-        held["votes"] = None  # A Board they sat on keeps their votes with their name, and which Boards those are is not known now.
-    lines = [line.replace("{unless}", UNLESS if boards else "") for key, line in STAYS
+        held["votes"] = held["meetings"] = None  # The Board name rule cannot be read now.
+    lines = [line.replace("{unless}", UNLESS if boards else "").replace("{unless_meeting}", UNLESS_MEETING if boards else "")
+             for key, line in STAYS
              if held[key] and not (done and "tell the Privacy Coordinator" in line)]
     lines += on_record(held)
     if None in held.values():
@@ -198,8 +208,8 @@ F6_NOTICES = {"decided": "Your decision is recorded.", "ticks": "Your ticks are 
               "unsent": "This person's data has been removed. No email was sent to them."}
 
 
-RECORD_UNSENT = ["The record of this removal went to nobody by email.", "Copy its line below now, and keep it outside INTEVIA.",
-                 "The removal stands."]
+RECORD_UNSENT = "The record of this removal went to nobody by email. The removal stands."
+RECORD_HANDED = "The record was handed over for sending to a Privacy Coordinator. INTEVIA cannot tell whether it arrived."
 
 
 def _check_code(me, password, code):
@@ -232,7 +242,7 @@ def _press(me, one, post):
     try:
         _check_code(me, post.get("password", ""), post.get("code", ""))
         return removal_press.carry_out(me, one, number=post.get("number"), password=post.get("password", ""),
-                                       texts=post.getlist("selected"))
+                                       texts=post.getlist("selected"), reasons=post.getlist("selected_reasons"))
     except support.Refused:
         raise
     except Exception as error:  # Whatever stopped it: a sentence, and no error page.
@@ -255,7 +265,7 @@ def _decide(me, one, post):
     removal.decide(me, one, post.get("outcome", ""), grounds, kept=post.get("kept", ""))
 
 
-def _press_does(one, person, ticked):
+def _press_does(one, person, ticked, reasons_ticked=0):
     """Give back the lines that tell the Privacy Coordinator what a press would do now. ``ticked`` is the number
     of ticked posts. It changes nothing."""
     lines = ["Each application they made to join an organisation and that still waits is withdrawn.",
@@ -268,6 +278,8 @@ def _press_does(one, person, ticked):
               for board in removal.kept_boards(one)]
     if ticked:
         lines.append(f"The words of {ticked} ticked post{'' if ticked == 1 else 's'} go.")
+    if reasons_ticked:
+        lines.append(f"The words of {reasons_ticked} ticked version{'' if reasons_ticked == 1 else 's'} of a Board's reasons go.")
     return lines + ["What they wrote to INTEVIA Support is emptied.",
                     *(["No email is sent because email is switched off."] if mail.off() else
                       ["One last email, to the address they had, is handed over for sending. INTEVIA cannot tell whether it is sent, or whether it arrives."]
@@ -297,6 +309,12 @@ def coordinator(request, one, here, up_url, crumbs, timed):
             if act == "ticks":
                 removal.tick_posts(me, one, request.POST.getlist("go"), shown=request.POST.getlist("shown"))
                 return HttpResponseRedirect(here + "?ticks=1#posts")
+            if act == "open-reasons":
+                removal.open_reasons(me, one, forms.UUIDField().clean(request.POST.get("reasons", "")))
+                return HttpResponseRedirect(here + "#reasons")
+            if act == "reasons-ticks":
+                removal.tick_reasons(me, one, request.POST.getlist("go"), shown=request.POST.getlist("shown"))
+                return HttpResponseRedirect(here + "?ticks=1#reasons")
             if act == "decide":
                 _decide(me, one, request.POST)
                 return HttpResponseRedirect(here + "?decided=1")
@@ -305,6 +323,10 @@ def coordinator(request, one, here, up_url, crumbs, timed):
                 return HttpResponseRedirect(here + "?closed=1")
             if act == "press":
                 done = _press(me, one, request.POST)
+                if done["record_kept"]:
+                    messages.info(request, RECORD_HANDED)
+                else:
+                    messages.warning(request, RECORD_UNSENT)
                 return HttpResponseRedirect(here + ("?done=1" if done["last_email"] else "?unsent=1")
                                             + ("" if done["record_kept"] else "&record=unsent"))
             support.reply(me, one, key=forms.UUIDField().clean(request.POST.get("key", "")), words=words)
@@ -345,8 +367,7 @@ def _coordinator_read(request, one, here, up_url, crumbs, timed, refusal, words)
                "open": support.can_write(one)}
     if found == removal.CARRIED_OUT:
         from core import removal_press
-        context |= {"record_line": removal_press.record_line(one),
-                    "record_unsent": RECORD_UNSENT if request.GET.get("record") == "unsent" else None}
+        context |= {"record_line": removal_press.record_line(one)}
     if not ended and person is not None:
         in_ = removal.memberships(person)
         still = [removal.named(row["organisation"]) for row in in_ if row["active"]]
@@ -360,6 +381,13 @@ def _coordinator_read(request, one, here, up_url, crumbs, timed, refusal, words)
                  "words": [line for line in read.get(str(row["post_uuid"]), "").splitlines() if line.strip()],
                  "old": row["permanent"], "put_forward": row["put_forward"], "gone": row["already_gone"]} for row in removal.posts(person)]
         ticked = sum(1 for row in rows if row["go"])
+        reasons_opened = {str(row.reasons_id) for row in records.RemovalReasonsOpened.objects.filter(request=one)}
+        reasons_read, reasons_going = removal.reasons_words(one), {str(value) for value in removal.ticked_reasons(one)}
+        reasons_rows = [{"id": str(row["id"]), "at": row["at"], "where": removal.named(_organisation(row["organisation"])),
+                         "opened": str(row["id"]) in reasons_opened, "go": str(row["id"]) in reasons_going,
+                         "words": reasons_read.get(str(row["id"]), []), "gone": row["already_gone"]}
+                        for row in removal.reasons(person)]
+        reasons_ticked = sum(1 for row in reasons_rows if row["go"])
         waits = removal_decision.wait_until(one, now)
         context |= {
             "memberships": [{"name": removal.named(row["organisation"]), "active": row["active"],
@@ -378,7 +406,10 @@ def _coordinator_read(request, one, here, up_url, crumbs, timed, refusal, words)
             "not_seen": ["This person has not opened the decision yet." if not support.no_email(person) else
                          "No email can reach this person, and they have not opened the decision yet.",
                          f"You can carry it out once they have, or from {removal_decision.moment(waits)}, whichever is first."] if waits else None,
-            "ticked": ticked, "selected": [row for row in rows if row["go"]], "press_does": _press_does(one, person, ticked)}
+            "ticked": ticked, "selected": [row for row in rows if row["go"]],
+            "press_does": _press_does(one, person, ticked, reasons_ticked),
+            "reasons": page_list(reasons_rows, request.GET, page_key="rpage", size_key="rsize", anchor="reasons", label="versions"),
+            "reasons_ticked": reasons_ticked, "selected_reasons": [row for row in reasons_rows if row["go"]]}
     return render(request, "core/removal_coordinator.html", context, status=400 if refusal else 200)
 
 

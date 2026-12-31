@@ -51,6 +51,7 @@ def open_at(home):
         return fly_health.cleared(cursor)
 
 
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class TheRecordTests(press.RemovalPressTests):
     def setUp(self):
         super().setUp()
@@ -169,7 +170,7 @@ class TheRecordTests(press.RemovalPressTests):
         self.assertEqual([sorted(first), sorted(line)], [
             ["home", "lines", "list", "opened", "site", "v", "written"],
             ["asked", "carried_out", "decided", "grounds", "kind", "left", "mark", "n", "name_kept", "name_off", "number", "outcome",
-             "page_ends", "person", "posts", "request", "site", "v", "written"]])
+             "page_ends", "person", "posts", "reasons", "request", "site", "v", "written"]])
         self.assertEqual(json.loads(list_in_sql("production:newcluster01").splitlines()[0])["opened"], "NOT_CLEARED")
 
     def test_a_removal_being_carried_out_is_in_the_list_written_during_it(self):
@@ -396,7 +397,7 @@ class TheRecordTests(press.RemovalPressTests):
             removal_press.carry_out(self.privacy, self.request, **checks)
         told, = [message for message in mail.outbox if message.to == ["officer@example.invalid"]]
         self.assertNotIn("of this site", told.body)
-        self.assertEqual(told.body.split("\n\n")[1:3] + told.body.split("\n\n")[-1:], [
+        self.assertEqual(told.body.split("\n\n")[1:3] + told.body.split("\n\n")[-2:-1], [
             "Keep this email. It is the record of this removal outside INTEVIA.",
             "The next line is the exact record, with its mark. It holds nobody's name, address or words. Do not change it.",
             models.RemovalCount.objects.get().text])
@@ -439,7 +440,8 @@ class TheRecordTests(press.RemovalPressTests):
         drawn = lambda query: removal_pages.coordinator(self.asked(query), self.request, "/here", "/up", [], lambda said, now: said).content.decode()
         page = drawn("?done=1&record=unsent")
         self.assertIn(list_in_sql(FIRST_HOME).splitlines()[1], html.unescape(page))
-        self.assertIn("The record of this removal went to nobody by email.", page)
+        self.assertIn("Copy this line and keep it outside INTEVIA.", page)
+        self.assertNotIn("went to nobody by email", page)
         self.assertNotIn("went to nobody by email", drawn("?done=1"))
         self.assertIs(done["record_kept"], False)
 

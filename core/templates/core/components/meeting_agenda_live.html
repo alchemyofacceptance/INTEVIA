@@ -1,0 +1,88 @@
+{% load f0_ui discussion_text %}
+{% if agenda_data.preparing %}
+<section class="record-section">
+  <h2 class="record-heading">Prepared business</h2>
+  <p>Read the list before the meeting opens.</p>
+  {% for item in agenda_data.items %}
+  <article class="card">
+    <h3 class="record-heading">{{ forloop.counter }}. {{ item.title }}</h3>
+    {% if item.kind == "DECLARATIONS" %}<p>Always first</p>{% else %}<p>{{ item.get_kind_display }}</p>{% endif %}
+    {% if item.words %}<p>{{ item.words|linebreaksbr }}</p>{% endif %}
+  </article>
+  {% endfor %}
+  <div class="button-row">{% if agenda_data.preparer %}{% include "core/components/button.html" with href=agenda_url label="Prepare the business" only %}{% else %}{% include "core/components/button.html" with href=agenda_url label="Read or ask for an item" only %}{% endif %}</div>
+</section>
+{% elif phase == "OPEN" %}
+{% if agenda_data.current %}
+  <article class="card">
+    <h3 class="record-heading">{{ agenda_data.current.title }}</h3>
+    <p>{{ agenda_data.current.get_kind_display }}</p>
+    {% if agenda_data.current.words %}<p>{{ agenda_data.current.words|linebreaksbr }}</p>{% endif %}
+    {% if agenda_data.current.needs_new_suggestion %}<p>A new Suggestion is needed for a vote.</p>{% endif %}
+    {% if agenda_data.current.withdrawn %}<p class="tag warning">Withdrawn</p>{% endif %}
+    {% if agenda_data.current.topic_url and not agenda_data.current.display_live_motion and not agenda_data.current.display_motion %}<p class="link-row"><a href="{{ agenda_data.current.topic_url }}">Read the Suggestion</a></p>{% endif %}
+    {% if agenda_data.current.display_live_motion %}
+      {% include "core/components/meeting_live_motion_words.html" with motion=agenda_data.current.display_live_motion item=agenda_data.current %}
+    {% endif %}
+    {% include "core/components/meeting_agenda_result.html" with item=agenda_data.current meeting_url=meeting_url %}
+    {% if motion_preview %}
+      <h4>Suggestion: {{ motion_preview.title }}</h4>
+      {% post_text motion_preview.words motion_preview.grammar %}
+      <p>Take these exact words to this meeting.</p>
+      <form method="post" action="{{ meeting_url }}" class="field-stack">
+        {% csrf_token %}<input type="hidden" name="action" value="take_motion">
+        <input type="hidden" name="shown" value="{{ motion_preview.token }}">
+        <div class="button-row">{% include "core/components/button.html" with type="submit" label="Take this Suggestion to the vote" only %}</div>
+      </form>
+      <p class="link-row"><a href="{{ business_url }}">Back to the meeting</a></p>
+    {% elif waiting_motions %}
+      {% for suggestion in waiting_motions %}
+        <p class="link-row"><a href="{{ business_url }}&amp;motion={{ suggestion.thread }}">Take this Suggestion to the vote</a></p>
+      {% endfor %}
+    {% endif %}
+  </article>
+  {% if agenda_data.current.display_live_motion %}
+  {% with motion=agenda_data.current.display_live_motion %}
+  <section class="record-section">
+  {% include "core/components/meeting_motion_vote.html" with vote=motion.vote meeting_url=meeting_url draft_vote=draft_vote draft_cast=draft_cast %}
+  </section>
+  {% include "core/components/meeting_vote_rules_fold.html" with vote=motion.vote only %}
+  {% endwith %}
+  {% endif %}
+  {% if agenda_data.leader and not agenda_data.live_motion %}
+  {% if agenda_data.current.kind != "DECISION" or agenda_data.current.motion_id %}
+  <h3 class="record-heading">Finish this item</h3>
+  <p>Keep a line on what was said, if wanted.</p>
+  {% else %}
+  <p>Or leave this item for the next meeting.</p>
+  {% endif %}
+  <form method="post" action="{{ meeting_url }}" class="card field-stack">
+    {% csrf_token %}
+    <input type="hidden" name="revision" value="{{ agenda_data.agenda.revision|add:1 }}">
+    <input type="hidden" name="item" value="{{ agenda_data.current.pk }}">
+    <label for="agenda-account">What was said (optional)</label>
+    <textarea id="agenda-account" name="account" maxlength="2000" rows="3">{{ agenda_account }}</textarea>
+    <div class="button-row">
+      {% if agenda_data.current.kind != "DECISION" or agenda_data.current.motion_id %}<button class="button primary" name="action" value="agenda_finish">Finish item</button>{% endif %}
+      {% if agenda_data.current_can_carry %}<button class="button secondary" name="action" value="agenda_carry">Leave for the next meeting</button>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+{% else %}
+  {% if agenda_data.waiting %}
+  {% with item=agenda_data.waiting.0 %}
+  <p>Next on the table</p>
+  <article class="card"><h3 class="record-heading">{{ item.title }}</h3>
+    {% if item.words %}<p>{{ item.words|linebreaksbr }}</p>{% endif %}
+    {% if item.kind != "DECLARATIONS" %}<p>{{ item.get_kind_display }}</p>{% endif %}
+    {% if item.topic_url %}<p class="link-row"><a href="{{ item.topic_url }}">Read the Suggestion</a></p>{% endif %}
+  {% if agenda_data.leader and not agenda_data.live_motion %}
+  <form method="post" action="{{ meeting_url }}" class="field-stack">
+    {% csrf_token %}<input type="hidden" name="action" value="agenda_serve"><input type="hidden" name="revision" value="{{ agenda_data.agenda.revision|add:1 }}"><input type="hidden" name="item" value="{{ item.pk }}">
+    {% include "core/components/button.html" with type="submit" label="Take next item" only %}
+  </form>{% endif %}
+  </article>
+  {% endwith %}
+  {% else %}<p>No prepared business is waiting.</p>{% endif %}
+{% endif %}
+{% endif %}

@@ -1,8 +1,11 @@
+from urllib.parse import urlencode
+
 from django.urls import reverse
 from zoneinfo import ZoneInfo
 
-from core import meeting_vote_pages, models, service_projects
+from core import meeting_vote_pages, models
 from src.intevia.services import discussion, discussion_posts
+from src.intevia.services.person_names import board_names
 
 
 def _topics(organisation, meeting, person):
@@ -16,9 +19,24 @@ def _topics(organisation, meeting, person):
             if row["title"] is not None and not row["hidden"]}
 
 
+def _suggestion_start(organisation, meeting, person):
+    try:
+        listing = discussion.board_categories(
+            credential=person.credential, organism_uuid=organisation.organism_id,
+            circle_uuid=meeting.board.circle_uuid, governance_only=True)
+    except discussion.DiscussionUnavailable:
+        return ""
+    allowed = [row for row in listing["categories"] if row["can_start_topic"]]
+    if not allowed:
+        return ""
+    category = next((row for row in allowed if row["functional_code"] == "DISCUSSION"), allowed[0])
+    url = reverse("discussion_start_form", args=[organisation.organism_id, meeting.board.circle_uuid])
+    return url + "?" + urlencode(dict(category=category["category_uuid"], meeting=meeting.meeting_uuid))
+
+
 def _eligible(organisation, meeting, person, at, topics):
     ids = [key for key, row in topics.items() if row["topic_type"] == "SUGGESTION"
-           and row["record_kind"] == "ORDINARY" and not row["closed"]]
+           and not row["closed"]]
     if not ids:
         return []
     rows = discussion._rows("""
@@ -39,7 +57,7 @@ def _eligible(organisation, meeting, person, at, topics):
           AND NOT EXISTS(SELECT FROM public.c500_independent_words WHERE child=d.thread_uuid)
           AND NOT EXISTS(SELECT FROM public.core_boardvotesubject WHERE thread_uuid=d.thread_uuid)
           AND public.elect_attachment(d.thread_uuid) IS NULL
-          AND NOT EXISTS(SELECT FROM public.core_cqact WHERE thread_uuid=d.thread_uuid AND operation='INITIATE')
+          AND NOT EXISTS(SELECT FROM public.cq_round_acts WHERE thread_uuid=d.thread_uuid AND operation='INITIATE')
           AND NOT public.cq3_carried_conflict(d.thread_uuid,%s,t)
           AND public.cq3_board(b.organism_id,t,t)=b.circle_id
           AND public.board_seated(b.circle_id,t)>=public.board_smallest(b.organism_id,t)
@@ -74,8 +92,9 @@ def read(organisation, view, person):
     steps = list(models.MeetingDeparture.objects.filter(arrival__meeting=meeting)
                  .select_related("arrival", "asked").order_by("pk"))
     motions = list(models.MeetingMotion.objects.filter(meeting=meeting).order_by("recorded", "pk"))
-    names = view["names"] | service_projects.names(
-        [r.identity_id for r in arrivals] + [s.actor_id for s in steps] + [m.leader_id for m in motions])
+    names = view["names"] | board_names(
+        [r.identity_id for r in arrivals] + [s.actor_id for s in steps] + [m.leader_id for m in motions],
+        organisation=organisation.pk)
 
     def name(key):
         return names.get(key) or "Trustee"
@@ -98,32 +117,50 @@ def read(organisation, view, person):
                and r.pk not in pending_ids]
     may_take = view["phase"] == "OPEN" and leader == person.pk and person.pk in present
     topics = _topics(organisation, meeting, person) if may_take or motions else {}
+    suggestion_start_url = (_suggestion_start(organisation, meeting, person)
+                            if view["phase"] == "OPEN" and person.pk in present else "")
 
     def topic_read(m):
         topic = topics.get(m.thread_uuid)
         return dict(title=topic["title"] if topic else "A Suggestion",
                     link=dict(url=reverse("discussion_topic", args=[organisation.organism_id,
-                                  meeting.board.circle_uuid, m.thread_uuid]), words="Read Suggestion") if topic else None)
+                                  meeting.board.circle_uuid, m.thread_uuid]), words="Read the Suggestion and its discussion") if topic else None)
 
-    phases = {}
+    phases, phase_times = {}, {}
     if motions:
-        phases = {r["thread_uuid"]: r["phase"] for r in discussion._rows("""
-            SELECT x.thread_uuid,h.phase FROM public.core_meetingmotion x
-            LEFT JOIN public.cq_phases h USING(thread_uuid)
+        phase_rows = discussion._rows("""
+            SELECT x.thread_uuid,CASE WHEN r.receipt IS NOT NULL THEN 'RETURNED' ELSE h.phase END AS phase,
+                   coalesce(r.ended_at,a.effective_at) AS phase_at
+            FROM public.core_meetingmotion x LEFT JOIN public.meeting_returns r ON r.motion_id=x.id
+            LEFT JOIN public.cq_phases h ON h.thread_uuid=x.thread_uuid
+            LEFT JOIN public.core_cqact a ON a.act_uuid=h.act_uuid AND a.facts->>'motion'=x.request_uuid::text
             WHERE x.meeting_id=%s
-            """, [meeting.pk])}
-    live = {key for key, phase in phases.items() if phase not in ("RESULT", "CLOSED", "WITHDRAWN")}
+            """, [meeting.pk])
+        phases = {r["thread_uuid"]: r["phase"] for r in phase_rows}
+        phase_times = {r["thread_uuid"]: r["phase_at"] for r in phase_rows}
+    live = {key for key, phase in phases.items() if phase not in ("RESULT", "CLOSED", "WITHDRAWN", "RETURNED")}
     current = [topic_read(m) | {"vote": meeting_vote_pages.read(organisation, m, person, view, names)}
                for m in motions if m.thread_uuid in live]
-    settled = [topic_read(m) | {"vote": meeting_vote_pages.settled(organisation, m, person, phases[m.thread_uuid])}
-               for m in reversed(motions) if phases.get(m.thread_uuid) in ("RESULT", "CLOSED", "WITHDRAWN")]
-    candidates = _eligible(organisation, meeting, person, view["at"], topics) if may_take and not live else []
+    settled = [topic_read(m) | {"vote": meeting_vote_pages.settled(organisation, m, person, phases[m.thread_uuid]),
+                                "phase_at": phase_times.get(m.thread_uuid)}
+               for m in reversed(motions) if phases.get(m.thread_uuid) in ("RESULT", "CLOSED", "WITHDRAWN", "RETURNED")]
+    waiting_motions = _eligible(organisation, meeting, person, view["at"], topics) if may_take else []
+    authors = board_names([topics[r["thread"]]["actor_id"] for r in waiting_motions],
+                          organisation=organisation.pk, labels=True)
+    for candidate in waiting_motions:
+        candidate["author"] = authors.get(topics[candidate["thread"]]["actor_id"])
+        candidate["topic_url"] = reverse("discussion_topic", args=[organisation.organism_id,
+                                             meeting.board.circle_uuid, candidate["thread"]])
+    candidates = waiting_motions if not live else []
     history = []
     returned = {(s.arrival.identity_id, s.recorded) for s in steps if s.action == "BACK"}
     departed = set()
     for r in arrivals:
-        if r.confirmed_at and r.identity_id in departed and (r.identity_id, r.confirmed_at) not in returned:
-            history.append(dict(at=r.confirmed_at, strong=f"{name(r.identity_id)} came back"))
+        if r.confirmed_at:
+            if r.identity_id not in departed:
+                history.append(dict(at=r.confirmed_at, strong=f"{name(r.identity_id)} was confirmed present."))
+            elif (r.identity_id, r.confirmed_at) not in returned:
+                history.append(dict(at=r.confirmed_at, strong=f"{name(r.identity_id)} came back"))
         if r.gone_at:
             if r.left_by_id == r.identity_id:
                 history.append(dict(at=r.gone_at, strong=f"{name(r.identity_id)} left"))
@@ -148,11 +185,11 @@ def read(organisation, view, person):
     for m in motions:
         topic = topic_read(m)
         record = meeting_history.read(credential=person.credential, organism_uuid=organisation.organism_id,
-                                      circle_uuid=meeting.board.circle_uuid, thread_uuid=m.thread_uuid)
+                                      circle_uuid=meeting.board.circle_uuid, thread_uuid=m.thread_uuid, motion_id=m.pk)
         if record:
             for row in record["path"]:
                 event = row.get("event")
-                if event in ("TAKEN", "GONE") or (shared and event in ("PRESENT", "END")):
+                if event in ("TAKEN", "GONE", "PRESENT") or (shared and event == "END"):
                     continue
                 history.append(row if event else dict(row, strong=topic["title"] + " · " + row["strong"], link=topic["link"]))
             shared = True
@@ -162,6 +199,6 @@ def read(organisation, view, person):
         history.append(dict(at=view["at"], strong="Meeting ended"))
     history.reverse()
     history.sort(key=lambda r: r["at"], reverse=True)
-    return dict(report_options=options, pending_reports=pending, back_step=departures.get("back"),
-                candidates=candidates, current_motions=current, settled_motions=settled, history=history,
+    return dict(suggestion_start_url=suggestion_start_url, report_options=options, pending_reports=pending, back_step=departures.get("back"),
+                candidates=candidates, waiting_motions=waiting_motions, current_motions=current, settled_motions=settled, history=history,
                 ballot_waiting=any(p in ("VOTING", "AWAITING_CAST") for p in phases.values()))

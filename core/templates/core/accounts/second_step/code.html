@@ -6,6 +6,8 @@
   {% if problem %}{% include 'core/components/notice.html' with kind="refusal" message=problem effect=hint only %}{% endif %}
   <form method="post" class="panel content-insets" novalidate>
     {% csrf_token %}
+    <input type="hidden" name="browser_zone" data-browser-zone>
+    <p class="meta">When you sign in, we save this browser’s time zone for events.</p>
     {% include 'core/components/field.html' with field=form.code only %}
     {% include 'core/components/button.html' with type='submit' label='Sign in' only %}
     <p class="link-row"><a href="{{ recovery_url }}">Use a recovery code</a></p>

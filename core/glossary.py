@@ -22,6 +22,12 @@ ENTRIES = (
         "The ILC connects a decision to the records behind it. You can follow those links to "
         "see what happened and why, where you have permission to read the records.",
     ),
+    Entry(
+        "Fingerprint", "fingerprint", "",
+        "A fingerprint is a value calculated from a record that helps INTEVIA check whether the record has changed. "
+        "Where there is a public list holding that fingerprint, INTEVIA can also compare with the earlier list. "
+        "A match does not tell you whether the words were true when they were recorded.",
+    ),
 )
 
 

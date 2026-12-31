@@ -2,13 +2,15 @@
 
 For the current position and its limits, see [the README](../README.md#current-position).
 
-The current development practice is **IDOPT (formerly IDOP)** — INTEVIA Development Operating Protocol and Thinking. Historical records and protocol filenames retain IDOP.
+The team uses **IDOPT (formerly IDOP)** to commission, check and record work. The name stands for INTEVIA Development Operating Protocol and Thinking. Older records and protocol filenames still use IDOP. Since 17 December 2026 the team has used a registry that a machine can check, first released as **IDOPT v1.0** and now at v1.1. See [the Alpha record](../docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#the-journey-to-idopt-v10) for the story of how it came about.
+
+The software here checks a specific version of the code. A separate program decides whether the evidence meets the rules. Both checks must pass.
 
 ## Rules
 
 **GitHub continuous integration (CI) is the evidence of record.** The [workflow](../.github/workflows/s015-verification.yml) checks the exact candidate, extracts and verifies its committed `verification/bootstrap.py`, runs it with an explicit candidate and tree identity, then applies [the separate gate](../.github/s015_gate.py). The full route and the gate must both pass. The [run requirements](../docs/operations/RUN_REQUIREMENTS.md), especially R10 and R16, govern closure and merge evidence.
 
-The current suite follows seven test admission rules (TAR-1 to TAR-7) and runs on GitHub as six parallel parts, with no run over an hour. The current counts and runs are in [the verification guide](../docs/verification/README.md#current-suite-and-evidence); at `e9b842e0` (16 November) the suite was 322 tests in one job; SR-H recorded 134 and 19 (GitHub run 41352656205). The old suite of about 1,800 tests is archived and not run. Its [archive record](../archive/tests_2026_10/00_ARCHIVE_RECORD.md) controls any selective reuse and names the test that must never run again.
+The current suite follows seven test admission rules (TAR-1 to TAR-7) and runs on GitHub as 17 parallel parts, with a limit of one hour per run. A full run of every kept test, started by hand on one exact commit, is defined in [its own workflow](../.github/workflows/s015-full-run.yml). The current counts and runs are in [the verification guide](../docs/verification/README.md#current-suite-and-evidence). Earlier results used different sets. At `e9b842e0` (16 November) the suite was 322 tests in one job. SR-H recorded 134 product tests and 19 deliberate-defect checks (GitHub run 41352656205). The old suite of about 1,800 tests is archived and not run. Its [archive record](../archive/tests_2026_10/00_ARCHIVE_RECORD.md) controls any selective reuse and names the test that must never run again.
 
 Direct entrypoints remain available for authorised local inspection; they are not merge evidence:
 
@@ -31,7 +33,7 @@ The workflow starts the verified `verification/bootstrap.py`. That startup code 
 
 Generated evidence files include `LAUNCH_ATTESTATION.json`, `POST_RUN_SNAPSHOT_CHECK.json`, `summary.json`, `SOURCE_AUDIT.json` and `SURFACE_RESULT.json`. These are outputs of a run, not repository files. The workflow requires Python 3.12, PostgreSQL 17, PowerShell 7 and Node.js. The offline self-tests check the tools; they do not replace product tests or the qualifying GitHub run.
 
-All 19 registry entries — the deliberate-defect checks listed in `verification/mutations.py` — are part of the recorded C5 route. Labelling a check for admission (when a test first joins the suite) does not by itself make it run only once.
+All 31 registry entries — the deliberate-defect checks listed in `verification/mutations.py` — are part of the recorded C5 route. Labelling a check for admission (when a test first joins the suite) does not by itself make it run only once.
 
 ## Current route
 

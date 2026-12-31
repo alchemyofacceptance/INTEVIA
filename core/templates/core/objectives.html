@@ -1,0 +1,33 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Our objectives | {{ heading }}{% endblock %}
+{% block content %}
+{% record_breadcrumb "Our objectives" title home %}
+<h1 class="record-heading page-title">Our objectives</h1>
+<p class="meta">{% if place == "all" %}Organisation and all Circles{% else %}{{ heading }}{% endif %}</p>
+<p>A Guiding Intention is a strategic objective that says what we want to achieve and which law it rests on.</p>
+{% for action in offers %}<p class="link-row"><a class="button" href="{{ action.url }}">{{ action.words }}</a></p>{% endfor %}
+<section class="record-section">
+<h2 class="record-heading">Find a Guiding Intention</h2>
+<p>Search the titles and wording of our intentions.</p>
+<form class="card field-stack" method="get">
+<div class="field"><label for="words">Words</label><input type="search" id="words" name="words" value="{{ words }}" maxlength="200"></div>
+{% if not circle %}<div class="field"><label for="place">Whose intentions?</label><select name="place" id="place">
+<option value="">{{ title }}</option><option value="all"{% if place == "all" %} selected{% endif %}>Organisation and all Circles</option>
+{% for value, label in choices.items %}<option value="{{ value }}"{% if place == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+</select></div>{% endif %}
+<input type="hidden" name="show" value="{{ mode }}"><div class="button-row"><button class="button secondary">Find</button><a href="{{ request.path }}">Clear search</a></div>
+</form></section>
+<nav class="form-tabs you-tabs">
+{% for value,label in modes %}<a class="form-tab" href="?show={{ value }}&amp;place={{ place|urlencode }}&amp;words={{ words|urlencode }}"{% if mode == value %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+<section id="objectives">
+{% include "core/components/list_paging.html" with paging=listing part="size" only %}
+<ul class="circle-list">{% for item in listing.rows %}<li><a href="{{ item.url }}"><span><strong>{{ item.title }}</strong><small>{{ item.text|truncatechars:150 }}</small><small>{{ item.label }} · Version {{ item.number }}{% if item.retired %} · Retired{% elif item.needs_review %} · Needs review{% endif %}</small></span><span aria-hidden="true">›</span></a></li>{% empty %}<li>No Guiding Intentions to show here.</li>{% endfor %}</ul>
+{% include "core/components/list_paging.html" with paging=listing part="links" only %}
+</section>
+{% if votes.total %}<section class="record-section" id="votes"><h2 class="record-heading">Suggestions and votes</h2>
+{% include "core/components/list_paging.html" with paging=votes part="size" only %}
+<ul class="circle-list">{% for vote in votes.rows %}<li><a href="{{ vote.url }}">{{ vote.title }} · {{ vote.phase|title }}</a></li>{% endfor %}</ul>
+{% include "core/components/list_paging.html" with paging=votes part="links" only %}</section>{% endif %}
+{% endblock %}

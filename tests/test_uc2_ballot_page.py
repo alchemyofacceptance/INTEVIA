@@ -89,8 +89,9 @@ class BallotPageTests(TransactionTestCase):
         radios = page.select("input", within=form, type="radio", name="choice")
         self.assertEqual([node["attrs"]["value"] for node in radios], ["QUALIFIED", "NOT_QUALIFIED"],
                          "The form must offer the options this ballot captured: For and Against only.")
-        self.assertEqual([label["text"].strip() for label in page.select("label", within=form)], ["For", "Against"],
-                         "The options must read For and Against.")
+        self.assertEqual([label["text"].strip() for label in page.select("label", within=form)],
+                         ["For", "Against", "This decision is critical"],
+                         "The options must read For and Against, and the tick under them is no third answer (direction 592).")
         self.assertEqual([b["text"].strip() for b in page.select("button", within=form)], ["Submit answer"],
                          "The form's one submit button must read Submit answer.")
         self.assertEqual([(a["text"].strip(), a["attrs"]["href"]) for a in page.select("a", within=form)],

@@ -1,0 +1,9 @@
+{% extends "core/base.html" %}
+{% block title %}Thought not kept | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">Thought not kept</h1>
+<div class="notice refusal" role="alert"><p>{{ reason }} Your answer is unchanged.</p></div>
+<div class="card field-stack"><p>Your own words are below so you can copy them.</p>
+{% for label, words in typed %}<label>{{ label }}<textarea readonly rows="4">{{ words }}</textarea></label>{% endfor %}
+<a href="{{ topic }}#thought">Back to the Topic</a></div>
+{% endblock %}

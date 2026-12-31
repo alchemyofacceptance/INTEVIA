@@ -1,12 +1,12 @@
 # INTEVIA Architecture
 
-*A guided entry point into INTEVIA's conceptual architectural spine.*
+*Start here to understand how the parts of INTEVIA are meant to fit together.*
 
-> **Reading boundary — refreshed 2026-12-03:** These documents describe architecture intent and conceptual scope. They are not a current implementation-status surface. Use the [Current Implementation Crosswalk](../docs/architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md) to distinguish repository presence, test definitions, recorded execution, Human acceptance, unresolved findings, and release state at its header ref `b47064ffc15c2a10581185de3554b3bd5d60eadc`; each block keeps the ref at which its own paths were checked.
+> **Reading boundary — refreshed 2026-12-30:** These documents describe architecture intent and conceptual scope. They are not a current implementation-status surface. Use the [Current Implementation Crosswalk](../docs/architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md) to distinguish repository presence, test definitions, recorded execution, Human acceptance, unresolved findings, and release state at its header ref `81a01739356ead8fe4f6c310950a52d4ee90fb00`; each block keeps the ref at which its own paths were checked.
 
 For the current position and its limits, see [the README](../README.md#current-position).
 
-The current development practice is **IDOPT (formerly IDOP)** — INTEVIA Development Operating Protocol and Thinking. Historical records and protocol filenames retain IDOP.
+The team uses **IDOPT (formerly IDOP)** to commission, check and record work. The name stands for INTEVIA Development Operating Protocol and Thinking. Older records and protocol filenames still use IDOP. Since 17 December 2026 the team has used a registry that a machine can check, first released as **IDOPT v1.0** and now at v1.1. See [the Alpha record](../docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#the-journey-to-idopt-v10) for the story of how it came about.
 
 ## Purpose of this directory
 
@@ -34,11 +34,11 @@ Architecture language describes intended meaning. Whether a corresponding path e
 
 ## v1.0 implementation boundary at the qualified ref
 
-The repository contains paths associated with bounded governed foundations across contribution lineage, Identity, Events, Services, Library, CARE, resource relationships, service activity, profile effect, an Education Course-definition slice, and — since September 2026 — the Living Organism substrate (organism, circle and membership anchors on an append-only recorded chain with a bitemporal fold) and the INTEVIA Lineage-Chain contract laid onto that chain. Those two foundation packets retain their September status in their own records. PKT-B has since added recorded organisation and office actions; its current boundaries are in the [PKT-B Datacron](../docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md).
+The repository contains paths associated with bounded governed foundations across contribution lineage, Identity, Events, Services, Library, CARE, resource relationships, service activity, profile effect, an Education Course-definition slice, and — since September 2026 — the Living Organism substrate (organism, circle and membership anchors on an append-only recorded chain with a bitemporal fold) and the INTEVIA Lineage-Chain contract laid onto that chain. Those two foundation packets retain their September status in their own records. PKT-B has since added recorded organisation and office actions ([its Datacron](../docs/holocron/datacrons/D-S015-PKT-B-GOVERNED-ORGANISATIONS-MEMBERSHIP-AND-OFFICES.md)). The Alpha series joined service work, the Library and Education to organisations, and put INTEVIA on a test site and on Production ([its Datacron](../docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md)).
 
 The crosswalk distinguishes files being present from tests being run and work being accepted. GitHub continuous integration (CI) is now the evidence of record. The smaller suite follows six test admission rules (TAR), uses prepared database copies, and does not run the archived old suite. See [verification](../docs/verification/README.md).
 
-For Education specifically, S014 introduces a bounded governed Course aggregate and version lineage. It does not establish curriculum delivery, class delivery, enrolment, completion, assessment, certification, educator qualification, payment, or a full learning system. `MAT-S014-01` remains visibly deferred in the S014 record at this baseline.
+For Education, S014 introduced a bounded governed Course aggregate and version lineage. The Alpha series added curricula, scheduled Courses, enrolment, withdrawal and completion. Assessment, certification, educator qualification, payment and a full learning system are not established. `MAT-S014-01` remains visibly deferred in the S014 record at this baseline.
 
 Broader conceptual domains—including Exchange, Locations, marketplace mechanics, integrations, broader Education, Recognition, and HAT productisation—remain architecture intent unless exact current evidence establishes a narrower implemented boundary.
 

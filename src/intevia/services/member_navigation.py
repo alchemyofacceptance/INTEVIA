@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from django.db import DatabaseError, InterfaceError, transaction
+from django.db.models import F
 
 from core.models import CircleBirthDescription, CircleStateEvent, OrganismMembership, OrganismRoleDefinition
 from src.intevia.services import _circle_activity, _record_names, discussion, discussion_posts
@@ -179,13 +180,6 @@ def _linked_office(offices, owner_id, cut, pin):
     return by_definition.get(head["role_uuid"]) if head else None
 
 
-def _open_topic_ids(credential, organism_uuid, circle_uuid, *, governance_only):
-    # BY and AG1 use exactly the discussion list's category audience and title test.
-    scope = {"credential": credential, "organism_uuid": organism_uuid, "circle_uuid": circle_uuid}
-    topics = discussion_posts.board_topics(**scope, governance_only=governance_only)["topics"]
-    return [row["thread_uuid"] for rows in topics.values() for row in rows if row["title"] is not None]
-
-
 def _circle_people(organism_uuid, circle_id, cut):
     """Give back the names of the people with a place in this Circle at ``cut``, in two sorted lists:
     "coordinators" and "members". A person is in one of them only. "Former member" for a removed person, and
@@ -219,7 +213,7 @@ def _visible_births(owner_id, reader_id, cut, state):
     births = CircleStateEvent.objects.filter(
         circle__parent_organism_id=owner_id, sequence=1, received_at__lte=cut,
         effective_at__lte=cut, recorded_at__lte=cut,
-    ).select_related("circle").only(
+    ).annotate(platform_root=F("circle__parent_organism__platform_root")).select_related("circle").only(
         "action", "evidence_reference", "circle", "circle__circle_uuid", "circle__kind", "circle__parent_organism_id",
     ).order_by("circle__circle_uuid")
     if state != "PROBATIONARY":
@@ -249,22 +243,20 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
         if circle_uuid is not None and not any(b.circle.circle_uuid == circle_uuid for b in births):
             raise NavigationUnavailable()
 
+        labels = _record_names.circle_labels(owner_id=owner_id, cut=cut, circles=(birth.circle for birth in births),
+                                             platform_root=any(birth.platform_root for birth in births))
         circles = []
         selected = None
         selected_id = None
         for birth in births:
             circle = birth.circle
-            full, short = _record_names.full_name_and_short_label(owner_id=owner_id, cut=cut, circle=circle)
+            full, short = labels[circle.pk]
             destination = {"circle_uuid": circle.circle_uuid, "kind": circle.kind,
                            "full_name": full, "short_label": short}
             circles.append(destination)
             if circle.circle_uuid == circle_uuid:
                 selected_id = birth.circle_id
                 selected = {**destination, "description": _circle_description(birth, full, cut)}
-                if circle.kind in ("FINANCE", "OPERATIONS"):
-                    selected["page_heading"] = _record_names.circle_heading(
-                        owner_id=owner_id, cut=cut, circle=circle, full_name=full,
-                    )
 
         if not include_offices and office_pin is None:
             offices = []
@@ -292,18 +284,27 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
                         page["people"] = _circle_people(organism_uuid, selected_id, cut)
                 except (DatabaseError, InterfaceError):
                     page["people"] = {"unavailable": True}
-            open_topics = None
-            if include_activity and state in ("ACTIVE", "SUSPENDED", "RESTRICTED"):
+            listing = None
+            activity_requested = include_activity and state in ("ACTIVE", "SUSPENDED", "RESTRICTED")
+            if include_discussion or activity_requested:
                 try:
                     with transaction.atomic():
-                        try:
-                            open_topics = _open_topic_ids(
-                                credential, organism_uuid, circle_uuid, governance_only=selected["kind"] == "GOVERNANCE",
-                            )
-                        except discussion.DiscussionUnavailable:
-                            # No readable discussion is normal for a Circle without a board or a place.
-                            open_topics = []
-                        page["activity"] = _circle_activity.read(owner_id, selected_id, cut, open_topics)
+                        listing = discussion_posts.board_topics(
+                            credential=credential, organism_uuid=organism_uuid, circle_uuid=circle_uuid,
+                            governance_only=selected["kind"] == "GOVERNANCE",
+                        )
+                except discussion.DiscussionUnavailable:
+                    pass
+                except (DatabaseError, InterfaceError):
+                    if activity_requested:
+                        page["activity"] = {"unavailable": True}
+            topics = [row for rows in (listing or {}).get("topics", {}).values()
+                      for row in rows if row["title"] is not None]
+            if activity_requested and "activity" not in page:
+                try:
+                    with transaction.atomic():
+                        page["activity"] = _circle_activity.read(
+                            owner_id, selected_id, cut, [row["thread_uuid"] for row in topics])
                 except (DatabaseError, InterfaceError):
                     page["activity"] = {"unavailable": True}
             if include_applications and selected["kind"] == "GENERIC" and state == "ACTIVE":
@@ -312,23 +313,14 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
                 page["applications"] = circle_applications._panel(actor, owner_id, cut, circle_uuid)
             elif include_applications and selected["kind"] == "GENERIC" and state in ("SUSPENDED", "RESTRICTED"):
                 page["applications"] = {"blocked": True}
-            # A Board's discussion is read by every member; any other Circle's by its own members alone.
             if include_discussion:
-                try:
-                    destinations = discussion_posts.visible_boards(credential=credential, circle_uuid=circle_uuid)
-                except discussion.DiscussionUnavailable:
-                    destinations = ()
-                page["discussion_available"] = any(
-                    row["organism_uuid"] == organism_uuid and row["circle_uuid"] == circle_uuid
-                    for row in destinations
-                )
-                if page["discussion_available"]:
-                    try:
-                        if open_topics is None:
-                            open_topics = _open_topic_ids(credential, organism_uuid, circle_uuid,
-                                                          governance_only=selected["kind"] == "GOVERNANCE")
-                        page["discussion_topic_count"] = len(open_topics)
-                    except discussion.DiscussionUnavailable:
-                        # The discussion closed to this reader between the two reads: no row and no count.
-                        page["discussion_available"] = False
+                categories = (listing or {}).get("categories", [])
+                page["discussion_available"] = bool(categories)
+                if categories:
+                    visible = [row for row in topics if row.get("latest_activity") is not None]
+                    page["discussion_topic_count"] = len(visible)
+                    page["discussion_can_start"] = any(row["can_start_topic"] for row in categories)
+                    page["discussion_latest"] = max(
+                        visible, key=lambda row: (row["latest_activity"], row["created_sequence"], row["thread_uuid"]),
+                        default=None)
         return page

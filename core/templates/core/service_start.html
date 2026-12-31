@@ -1,0 +1,61 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Start the work | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent="Vote result" parent_url=up_url current="Start the work" only %}
+<h1 class="record-heading page-title">Start the work</h1>
+{% include "core/components/work_decision.html" with decision=decision %}
+<section class="record-section" aria-labelledby="set-up">
+<h2 class="record-heading" id="set-up">Set up the work</h2>
+{% if entered.name and not entered.sent %}<p>INTEVIA has filled in the name from the decision.</p>{% endif %}
+<p>You can change everything here. You cannot change the decision.</p>
+<p>Everyone who can open this work can read what you write.</p>
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+<form class="card field-stack" method="post" novalidate>{% csrf_token %}
+  <fieldset><legend class="record-heading">What needs doing?</legend>
+    <div class="field">
+      <label><input type="radio" name="kind" value="one"{% if not entered.several %} checked{% endif %}><span>One activity: one person, one thing to do</span></label>
+      <label><input type="radio" name="kind" value="several"{% if entered.several %} checked{% endif %}><span>A project: several activities, with a leader and a count</span></label></div>
+    <button class="button secondary" name="do" value="kind" data-with-choice>Show this form</button></fieldset>
+  <div class="field"><label for="name">Name</label><input id="name" name="name" maxlength="200" value="{{ entered.name }}">
+    {% if errors.name %}<ul class="errorlist"><li>{{ errors.name }}</li></ul>{% endif %}</div>
+  <div class="field"><span><strong>{% if entered.several %}What it is for{% else %}What to do{% endif %}</strong></span>{{ about }}
+    {% if errors.about %}<ul class="errorlist"><li>{{ errors.about }}</li></ul>{% endif %}</div>
+  {% if whose.any %}<fieldset id="whose"><legend class="record-heading">Whose work is it?</legend>
+    <p class="help">The Board can keep it, or ask a committee or a Circle to do it.</p>
+    {% if whose.search %}<div class="field"><label for="whose-words">Find a Circle</label><input type="search" id="whose-words" name="whose_words" maxlength="200" value="{{ whose.words }}">
+      <p class="help">Type part of its name.</p></div>
+    <div class="button-row"><button class="button secondary" name="do" value="whose_find" formaction="#whose">Find</button></div>
+    {% if whose.said %}<p class="help" role="status">{{ whose.said }}</p>{% endif %}{% endif %}
+    {% if whose.listed %}<div class="field"><label for="whose-list">The Board, a committee or a Circle</label><select id="whose-list" name="whose"><option value="">The Board</option>{% for one in whose.rows %}<option value="{{ one.value }}"{% if one.value == whose.value %} selected{% endif %}>{{ one.name }}</option>{% endfor %}</select></div>
+    {% else %}<div class="field"><label><input type="radio" name="whose" value=""{% if not whose.circle %} checked{% endif %}><span>The Board</span></label>
+      {% for one in whose.rows %}<label><input type="radio" name="whose" value="{{ one.value }}"{% if one.value == whose.value %} checked{% endif %}><span>{{ one.name }}</span></label>{% endfor %}</div>{% endif %}
+    {% if errors.whose %}<ul class="errorlist"><li>{{ errors.whose }}</li></ul>{% endif %}
+    <button class="button secondary" name="do" value="whose" formaction="#whose" data-with-choice>Show who does it</button></fieldset>{% endif %}
+  {% if whose.circle %}<input type="hidden" name="leader" value="{{ entered.leader }}"><div class="field"><span><strong>{% if entered.several %}Who leads it?{% else %}Who does it?{% endif %}</strong></span>
+    <p>{{ whose.answers.answers }} answers for this Circle: {{ whose.answers.name }}.</p>
+    <p>INTEVIA asks on their Home.</p>
+    <p>Whoever says yes holds the work, and can give it to somebody else there.</p>
+    <p>If the answer is no, INTEVIA tells you, and the work waits with the Board.</p></div>
+  {% else %}<div class="field"><label for="leader">{% if entered.several %}Who leads it?{% else %}Who does it?{% endif %}</label>
+    <select id="leader" name="leader">{% if leader_missing %}<option value="{{ entered.leader }}" selected>Choose somebody who still has a seat</option>{% endif %}{% for person, name in leaders %}<option value="{{ person }}"{% if person == entered.leader %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+    {% if errors.leader %}<ul class="errorlist"><li>{{ errors.leader }}</li></ul>{% endif %}
+    {% if entered.leader == me %}<p class="help">You are chosen because you are starting it.</p>{% endif %}
+    <p class="help">If you choose somebody else, INTEVIA tells them on their Home, and they can put it back.</p></div>{% endif %}
+  <div class="field"><label for="due">Deadline, if there is one</label><input type="date" id="due" name="due" value="{{ entered.due }}">
+    {% if errors.due %}<ul class="errorlist"><li>{{ errors.due }}</li></ul>{% endif %}</div>
+  <input type="hidden" name="rows" value="{{ rows|length }}">
+  {% if entered.several %}{% for one in rows %}<fieldset><legend class="record-heading">Activity {{ one.number }}</legend>
+    <div class="field"><label for="a{{ one.number }}">Name</label><input id="a{{ one.number }}" name="a{{ one.number }}_name" maxlength="300" value="{{ one.name }}">
+      {% if one.error %}<ul class="errorlist"><li>{{ one.error }}</li></ul>{% endif %}</div>
+    <div class="field"><span><strong>What to do</strong></span>{{ one.box }}</div>
+    {% if rows|length > 1 %}<div class="button-row"><button class="button secondary" name="do" value="drop:{{ one.number }}">Take out activity {{ one.number }}</button></div>{% endif %}</fieldset>{% endfor %}
+  {% if errors.rows %}<ul class="errorlist"><li>{{ errors.rows }}</li></ul>{% endif %}
+  {% if rows|length < 60 %}<div class="button-row" id="add-activity"><button class="button secondary" name="do" value="add" formaction="#add-activity">Add another activity</button></div>{% endif %}
+  {% else %}{% for one in rows %}{% if one.name or one.box %}<div hidden><input name="a{{ one.number }}_name" value="{{ one.name }}"><textarea name="a{{ one.number }}_text">{{ one.words }}</textarea>{% if one.encoding %}<input name="a{{ one.number }}_text__encoding" value="{{ one.encoding }}">{% endif %}</div>{% endif %}{% endfor %}{% endif %}
+  {% include "core/components/objective_choice.html" %}
+  {% include "core/components/work_laws.html" %}
+  <div class="button-row"><button class="button primary command" name="do" value="start">Start the work</button>
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the vote' only %}</div>
+</form></section>
+{% endblock %}

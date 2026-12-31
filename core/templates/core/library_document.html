@@ -18,12 +18,14 @@
       {% endif %}
       <dt>Published</dt><dd>{{ document.published_at|utc|date:"j M Y" }}</dd>
       <dt>Version</dt><dd>{{ document.version_number }}</dd>
-      <dt>Who can read</dt><dd><span class="audience-label">{{ document.audience }}</span></dd>
+      <dt>Who can read</dt><dd><span class="audience-label">{% if sharing_unknown %}Public access could not be checked{% elif everybody %}Public{% else %}{{ document.audience }}{% endif %}</span></dd>
       {% if document.circle_label %}
         <dt>Circle</dt><dd>{% if document.circle_uuid %}<a href="{% url 'circle_page' library_org document.circle_uuid %}">{{ document.circle_label }}</a>{% else %}{{ document.circle_label }}{% endif %}</dd>
       {% endif %}
     </dl>
   </details>
+  {% include "core/components/library_public_member.html" %}
+  {% if everybody %}<p class="link-row"><a href="{% url 'library_public_report' document.document_key document.version_number %}">Report a concern about this document</a></p>{% endif %}
   {% if document.views != None %}<p class="meta">Views · {{ document.views }}</p>{% endif %}
   {% if reading %}
   <section class="record-section office-source-pair" aria-label="My reading">

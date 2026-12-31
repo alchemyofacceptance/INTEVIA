@@ -76,6 +76,7 @@ DEBUG = False
 # As in the first home: a release number the footer can show as ruled (IL2), and a source link that is https.
 _check("INTEVIA_RELEASE", re.fullmatch(r"v1\.0(\.[1-9][0-9]*)?", INTEVIA_RELEASE), "Name the release v1.0 or v1.0.n in intevia/settings.py.")  # noqa: F405
 _check("INTEVIA_SOURCE_URL", valid_source_address(INTEVIA_SOURCE_URL), "Give the source code's https address.")  # noqa: F405
+_check("INTEVIA_PRIVACY_NOTICE_URL", not INTEVIA_PRIVACY_NOTICE_URL or valid_source_address(INTEVIA_PRIVACY_NOTICE_URL), "Leave it empty, or give the privacy notice's https address.")  # noqa: F405
 ALLOWED_HOSTS = [x.strip() for x in _need("ALLOWED_HOSTS").split(",")]
 _check("ALLOWED_HOSTS", all(map(_dns, ALLOWED_HOSTS)), "List only exact host names.")
 CSRF_TRUSTED_ORIGINS = ["https://" + host for host in ALLOWED_HOSTS]
@@ -91,7 +92,7 @@ DATABASES["default"].update(
     NAME="intevia", USER="intevia_web", PASSWORD=os.environ["INTEVIA_POSTGRES_PASSWORD"], HOST=_host, PORT=_port,
     OPTIONS={"sslmode": "verify-full", "sslrootcert": _ca, "connect_timeout": 5, "gssencmode": "disable"})
 STATIC_ROOT = BASE_DIR / "static-collected"
-MIDDLEWARE = [MIDDLEWARE[0], "intevia.fly_health.Readiness", "whitenoise.middleware.WhiteNoiseMiddleware", *MIDDLEWARE[1:]]
+MIDDLEWARE = [MIDDLEWARE[0], "intevia.fly_health.Readiness", "whitenoise.middleware.WhiteNoiseMiddleware", "core.clearing.AfterThePage", *MIDDLEWARE[1:]]
 # Mail is Django's own SMTP backend, pointed where INTEVIA_MAIL_HOST says. With a value missing or wrong a
 # send fails and is one line in the log; nothing here stops the site.
 _mail_on = os.environ.get("INTEVIA_ACCOUNT_MAIL", "off") == "on"

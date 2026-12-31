@@ -1,18 +1,14 @@
-# S015 — public crosswalk for PKT-A foundations, PKT-B, the C series and the ALPHA-PREP series
+# S015 — public crosswalk for PKT-A foundations, PKT-B, the C series, the ALPHA-PREP series and the Alpha series
 
-**v1.3 · 3 December 2026 · current at main `b47064ffc15c2a10581185de3554b3bd5d60eadc`** (v1.3 adds the ALPHA-PREP mapping; the C-series mapping was added on 16 November; v1.2 recorded SR-H's GitHub evidence)
+**v1.4 · 30 December 2026 · current at main `81a01739356ead8fe4f6c310950a52d4ee90fb00`** (v1.4 adds the Alpha mapping; v1.3 added the ALPHA-PREP mapping; the C-series mapping was added on 16 November; v1.2 recorded SR-H's GitHub evidence)
 
 The September v1.0 foundation account is retained below and marked as history. Current PKT-B implementation paths and restrictions are added in §3.
 
-This document ties INTEVIA's public description of the S015 slice to the commits that actually
-implemented it, and states the limitations the lineage record already admits. It was written because an
-external reviewer, inspecting the public repository in September 2026 without running anything, asked
-for exactly this: a crosswalk citing the commits and the admitted limitations, rather than more
-doctrine.
+In September 2026, an external reviewer read the public repository without running the software. The reviewer wanted to trace each public claim about S015 to the commit that delivered it and see what limits the team had recorded. This guide makes those connections.
 
 For the current position and its limits, see [the README](../README.md#current-position).
 
-The current development practice is **IDOPT (formerly IDOP)** — INTEVIA Development Operating Protocol and Thinking. Historical records and protocol filenames retain IDOP.
+The team uses **IDOPT (formerly IDOP)** to commission, check and record work. The name stands for INTEVIA Development Operating Protocol and Thinking. Older records and protocol filenames still use IDOP. Since 17 December 2026 the team has used a registry that a machine can check, first released as **IDOPT v1.0** and now at v1.1. See [the Alpha record](holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#the-journey-to-idopt-v10) for the story of how it came about.
 
 Read a path as a place to inspect the claim, not proof that every behaviour in that file has current test coverage.
 
@@ -75,7 +71,11 @@ From 2 to 16 November 2026 the C series added, behind the scenes: Circles and th
 
 ### Current ALPHA-PREP mapping
 
-From 16 November to 3 December 2026 the ALPHA-PREP series gave those services their first pages, on a local Alpha (one computer, localhost): organisation, Circle, Board and office pages; the office record and its ILC history reader; the Board's discussion from a Topic to a recorded result; law pages and a Policy's publication and adoption; CARE's own account and setting; and CI in six parts under an hour. The [ALPHA-PREP Datacron](holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) maps each unit to its commit and evidence (§§5 and 8) and lists its limits and open work (§§9 and 13); [the implementation crosswalk §11](architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md#11-the-alpha-prep-series-the-first-pages-the-boards-decisions-and-the-film) maps them to source files. No one can yet found an organisation or open an account on the web, and the Alpha is not online.
+From 16 November to 3 December 2026 the ALPHA-PREP series gave those services their first pages, on a local Alpha (one computer, localhost): organisation, Circle, Board and office pages; the office record and its ILC history reader; the Board's discussion from a Topic to a recorded result; law pages and a Policy's publication and adoption; CARE's own account and setting; and CI in six parts under an hour. The [ALPHA-PREP Datacron](holocron/datacrons/D-S015-ALPHA-PREP-SERIES-SCREENS-BOARD-DECISIONS-AND-THE-FILM.md) maps each unit to its commit and evidence (§§5 and 8) and lists its limits and open work (§§9 and 13); [the implementation crosswalk §11](architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md#11-the-alpha-prep-series-the-first-pages-the-boards-decisions-and-the-film) maps them to source files. At that series' close no one could found an organisation or open an account on the web, and the Alpha was not online.
+
+### Current Alpha mapping
+
+From 3 to 30 December 2026 the Alpha series put INTEVIA on the web: accounts, applying to join, founding an organisation, Circles, service work, the Library, Courses, the Board's rules and elections, Support, the removal of personal data, a test site and Production. The [Alpha Datacron](holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md) maps each landing to its commit (§5) and its evidence (§8), and lists its limits and open work (§§9 and 13). [The implementation crosswalk §12](architecture/CURRENT_IMPLEMENTATION_CROSSWALK.md#12-the-alpha-series-intevia-on-the-web) maps them to source files. Only the Human Governor uses Production. Beta has yet to open.
 
 ## 4. The limitations the earlier lineage record admitted
 
@@ -108,7 +108,7 @@ All nine findings with their September status:
 
 ## 6. What can be checked today
 
-GitHub continuous integration (CI) is the evidence of record. The [SR-H run](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/41352656205) records 134 product tests plus 19 deliberate-defect checks. New tests follow six test admission rules (TAR). The old suite of about 1,800 tests is archived and not run; the current route builds one template database and uses copies in clone mode. The smaller suite is not proven to provide equivalent coverage.
+GitHub continuous integration (CI) is the evidence of record. At `81a01739`, pull-request run [52825278958](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52825278958) and main's run [52829341768](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52829341768) both passed. Each ran 2,694 tests in 17 parallel parts. A final check combined the results. Before a release to Production, a separate **full run** checks every kept test on one exact commit. The most recent full run was on `9022f6b2`, the version INTEVIA was born on. Run [52780731511](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52780731511) passed 4,073 tests. At PKT-B's close, the [SR-H run](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/41352656205) recorded 134 product tests plus 19 deliberate-defect checks. New tests follow the test admission rules (TAR). The old suite of about 1,800 tests is archived and not run; the current route builds one template database and uses copies in clone mode. The smaller suite is not proven to provide equivalent coverage.
 
 | Current route or record | Repository path |
 |---|---|

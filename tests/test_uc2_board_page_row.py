@@ -50,33 +50,35 @@ class BoardDiscussionRowTests(SimpleTestCase):
             return Markup(match.func(request, **match.kwargs).content.decode())
 
     def test_pb7_01_the_board_discussion_is_a_headed_row_with_its_topic_count(self):
-        """PB7-01. A teal "Board discussion" heading over one shared-list row: label, Topic count, chevron.
-
-        With no Topic this reader may open, the row reads "No Topics yet" (HG capture BJ of 25 Nov 2026, BJ2).
-        """
+        """PB7-01. The Board card has its teal heading, label, visible count and discussion button."""
         index = reverse("board_discussion", args=(self.owner["organism_uuid"], self.board["circle_uuid"]))
-        for count, words in ((3, "3 Topics"), (1, "1 Topic"), (0, "No Topics yet")):
+        for count, words in ((3, "3 Topics."), (1, "1 Topic."), (0, "Nobody has started a Topic yet.")):
             with self.subTest(count=count):
                 page = self.read(discussion_available=True, discussion_topic_count=count)
                 heading, = by_id(page, "h2", "board-discussion-heading")
-                self.assertEqual(heading["text"].strip(), "Board discussion",
-                                 "The Board discussion must have its own heading on the Board page.")
-                self.assertIn("record-heading", heading["attrs"].get("class", "").split(),
-                              "The Board discussion heading must be the shared teal section heading.")
-                rows, = page.select("ul", classes=("circle-list", "board-discussion-row"))
-                link, = page.select("a", within=rows)
-                self.assertEqual(link["attrs"]["href"], index, "The row must open this Board's discussion.")
+                self.assertEqual(heading["text"].strip(), "Board discussion")
+                self.assertIn("record-heading", heading["attrs"].get("class", "").split())
+                card, = page.select("section", classes=("card",), **{"aria-labelledby": "board-discussion-heading"})
+                link, = page.select("a", within=card, href=index)
+                self.assertEqual(link["text"].strip(), "Open the discussion")
                 label, = by_id(page, "strong", "board-discussion-label")
-                self.assertEqual(label["text"].strip(), "Topics and Board votes", "The row must be named for what it opens.")
-                shown, = by_id(page, "small", "board-discussion-count")
-                self.assertEqual(shown["text"].strip(), words, "The row must give this reader's Topic count beneath its name.")
-                self.assertEqual((link["attrs"].get("aria-labelledby"), link["attrs"].get("aria-describedby")),
-                                 ("board-discussion-label", "board-discussion-count"),
-                                 "A screen reader must hear the row's name, then its Topic count.")
-                self.assertFalse(page.select("p", classes=("board-discussion-destination",)),
-                                 "The plain Board discussion link must be gone from the Board page.")
-                self.assertNotIn("board-discussion-destination", rows["attrs"]["class"].split(),
-                                 "The row must not take the old link's class, which sets it 32 px lower than the offices list.")
+                self.assertEqual(label["text"].strip(), "Topics and Board votes")
+                shown, = by_id(page, "p", "board-discussion-count")
+                self.assertEqual(shown["text"].strip(), words)
+        start = reverse("discussion_start_form", args=(self.owner["organism_uuid"], self.board["circle_uuid"]))
+        empty = self.read(discussion_available=True, discussion_topic_count=0, discussion_can_start=True)
+        self.assertTrue(empty.select("a", href=start, classes=("primary",)))
+        self.assertFalse(empty.select("a", href=index))
+        from datetime import datetime, timezone
+        topic = uuid4()
+        latest = reverse("discussion_topic", args=(self.owner["organism_uuid"], self.board["circle_uuid"], topic))
+        populated = self.read(discussion_available=True, discussion_topic_count=1, discussion_can_start=True,
+                              discussion_latest={"thread_uuid": topic, "title": "A new plan",
+                                                 "latest_activity": datetime(2026, 12, 29, 12, tzinfo=timezone.utc)})
+        self.assertTrue(populated.select("a", href=start, classes=("primary",)))
+        self.assertTrue(populated.select("a", href=index, classes=("secondary",)))
+        self.assertTrue(populated.select("a", href=latest))
+        self.assertTrue(any("29 December 2026" in t["text"] for t in populated.select("time")))
 
     def test_pb7_02_a_reader_without_the_discussion_gets_no_section_and_no_hint(self):
         """PB7-02. No discussion for this reader: no heading, no row, no count and no word of it."""
@@ -85,7 +87,7 @@ class BoardDiscussionRowTests(SimpleTestCase):
                 page = self.read(**facts)
                 self.assertFalse(by_id(page, "h2", "board-discussion-heading"),
                                  "A reader who cannot see the discussion must get no Board discussion heading.")
-                self.assertFalse(page.select("ul", classes=("board-discussion-row",)),
+                self.assertFalse(page.select("section", **{"aria-labelledby": "board-discussion-heading"}),
                                  "A reader who cannot see the discussion must get no Board discussion row.")
                 words = " ".join(node["text"] for node in page.select("main"))
                 for hint in ("Board discussion", "Topics and Board votes", "Topic"):
@@ -139,7 +141,7 @@ class BoardTopicCountTests(TransactionTestCase):
     def shown_count(self, client, owner, board):
         response = client.get(reverse("circle_page", kwargs={"org": owner.organism_id, "circle": board.circle_uuid}))
         page = Markup(response.content.decode())
-        shown = by_id(page, "small", "board-discussion-count")
+        shown = by_id(page, "p", "board-discussion-count")
         return response, (shown[0]["text"].strip() if shown else None)
 
     def listed(self, client, index):
@@ -147,7 +149,7 @@ class BoardTopicCountTests(TransactionTestCase):
         return sum(len(page.select("a", within=topics)) for topics in page.select("ul", classes=("discussion-topics",)))
 
     def test_pb7_05_the_count_is_the_topics_this_reader_may_open(self):
-        """PB7-05. Each reader's count equals the Topics the Board discussion lists for that reader; no title leaks."""
+        """PB7-05. The Board card counts only visible Topics, even for the Coordinator who may moderate hidden ones."""
         from tests import test_discussion_posts as post_support
         from tests.test_uc1_office_page import signed_in
         from tests.test_law_acts import add_member
@@ -158,7 +160,7 @@ class BoardTopicCountTests(TransactionTestCase):
         member = signed_in(add_member(owner))
         reader, steward = signed_in(trustee), signed_in(coordinator)
         index = path(owner, board)
-        self.assertEqual(self.shown_count(reader, owner, board)[1], "No Topics yet",
+        self.assertEqual(self.shown_count(reader, owner, board)[1], "Nobody has started a Topic yet.",
                          "An opened discussion with no Topic must say so on the Board page (capture BJ2).")
         support = post_support.DiscussionPostTests()
         args = support.board(owner, coordinator, board)
@@ -172,15 +174,15 @@ class BoardTopicCountTests(TransactionTestCase):
         with patch("src.intevia.services.timed_events.run") as wake:
             before = read_counts()
             response, shown = self.shown_count(reader, owner, board)
-            self.assertEqual(shown, "2 Topics", "A trustee's count must hold only the two Topics that trustee may open.")
-            self.assertEqual(shown, f"{self.listed(reader, index)} Topics",
+            self.assertEqual(shown, "2 Topics.", "A trustee's count must hold only the two Topics that trustee may open.")
+            self.assertEqual(shown, f"{self.listed(reader, index)} Topics.",
                              "The trustee's count must equal the Topics the Board discussion lists for that trustee.")
-            for withheld in ("Open question one", "Withheld opening", "Private coordination"):
+            for withheld in ("Withheld opening", "Private coordination"):
                 self.assertNotContains(response, withheld,
-                                       msg_prefix="The Board page gives a count only, never a Topic's or category's name.")
+                                       msg_prefix="The Board card must never show a withheld title.")
             response, shown = self.shown_count(member, owner, board)
             self.assertContains(response, index, msg_prefix="The Board row must link to its own discussion.")
-            self.assertEqual(shown, "2 Topics", "An unseated member counts only the two released openings.")
+            self.assertEqual(shown, "2 Topics.", "An unseated member counts only the two released openings.")
             listing = member.get(index)
             self.assertContains(listing, "You can read this Board discussion. Only Board members can contribute.", count=1)
             self.assertNotContains(listing, "Start a Topic")
@@ -190,9 +192,7 @@ class BoardTopicCountTests(TransactionTestCase):
             self.assertCountEqual(titles, ["Open question one", "Open question two"],
                                   "Coordination and the hidden opening must stay out of the member's list.")
             _, wider = self.shown_count(steward, owner, board)
-            self.assertEqual(wider, f"{self.listed(steward, index)} Topics",
-                             "The Coordinator's count must equal the Topics the Board discussion lists for the Coordinator.")
-            self.assertEqual(wider, "4 Topics", "The Coordinator may open the hidden and the private Topic, so counts four.")
+            self.assertEqual(wider, "3 Topics.", "The Coordinator may moderate the hidden Topic, but the card excludes it.")
             self.assertEqual(read_counts(), before, "Reading the Board page's count must record nothing.")
         self.assertFalse(wake.called, "Reading the Board page's count must never wake due decisions.")
 

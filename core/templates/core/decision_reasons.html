@@ -1,0 +1,54 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}The reasons for a decision | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as organisation_url %}
+{% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
+{% record_breadcrumb "The reasons" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
+<h1 class="page-title record-heading">The reasons for this decision</h1>
+{% if topic_url and topic_title %}<p class="lede discussion-office">Topic: <a href="{{ topic_url }}">{{ topic_title }}</a></p>{% endif %}
+{% if stale %}{% include "core/components/notice.html" with kind="warning" message="The reasons changed while this page was open." effect="Your words are still in the form below." next_instruction="Read them against the decision's page, then record them again if they are still right." only %}{% endif %}
+{% if critical %}<aside class="notice" role="status"><p><strong>This decision is critical.</strong></p><p>{{ critical }}</p></aside>{% endif %}
+<article class="card"><h2 class="record-heading">Decision</h2>
+  <dl class="record-facts">
+    {% if outcome_word %}<dt>Outcome</dt><dd>{{ outcome_word }}</dd>{% endif %}
+    {% if voting_closed %}<dt>Voting closed</dt><dd>{% include "core/components/office_time.html" with stamp=voting_closed only %}</dd>{% endif %}
+  </dl>
+  <p class="link-row"><a href="{{ result_url }}">Read the decision</a></p>
+</article>
+{% include "core/components/reasons_thoughts.html" %}
+<section class="record-section" aria-labelledby="reasons-heading">
+  <h2 class="record-heading" id="reasons-heading">The Board's reasons</h2>
+  <p>Write in the Board's voice, as "we", and name nobody.</p>
+  <p>Everybody who can read the decision will read these words on its page.</p>
+  <p>The decision stands whatever is written here, and nothing reopens it.</p>
+  {% if correcting %}<p>Recording these words makes a new version, and the earlier one is kept.</p>
+  {% else %}<p>You can correct the words later, and each version is kept.</p>{% endif %}
+  <form class="card field-stack" method="post" action="{{ action }}" aria-labelledby="reasons-heading">
+    {% csrf_token %}<input type="hidden" name="request" value="{{ request_key }}"><input type="hidden" name="after" value="{{ after }}">
+    {% for field in fields %}<div class="field"><label><span>{{ field.label }}</span>
+    <textarea name="{{ field.name }}" rows="{{ field.rows }}" maxlength="999" required{% if field.problem %} aria-invalid="true" aria-describedby="{{ field.name }}-problem"{% endif %}>{{ field.words }}</textarea></label>
+    {% if field.problem %}<p class="errors" id="{{ field.name }}-problem">{{ field.problem }}</p>{% endif %}</div>{% endfor %}
+    {% if critical and looked %}<p class="muted">This decision has been looked at again, so it has no further date.</p>{% elif critical %}<div class="field"><label><span>A date to look again (optional)</span>
+    <input type="date" name="again_on" value="{{ again_on }}"{% if again_problem %} aria-invalid="true" aria-describedby="again-problem"{% endif %}></label>
+    {% if again_problem %}<p class="errors" id="again-problem">{{ again_problem }}</p>{% endif %}</div>{% endif %}
+    <div class="discussion-actions">
+      {% if correcting %}{% include "core/components/button.html" with type="submit" label="Record the correction" only %}
+      {% else %}{% include "core/components/button.html" with type="submit" label="Record the reasons" only %}{% endif %}
+      {% include "core/components/button.html" with href=result_url variant="secondary" label="Cancel" only %}
+    </div>
+  </form>
+</section>
+{% if may_raise %}<section class="record-section" id="raise" aria-labelledby="raise-heading">
+  <h2 class="record-heading" id="raise-heading">Raise this decision to critical</h2>
+  {% if counted %}<p>{{ counted }}, which is not most of them.</p>{% endif %}
+  <p>You may raise it yourself.</p>
+  <p>The reasons then also say what the Board set aside, and when to look again.</p>
+  <p>Nobody can lower a critical decision afterwards, and that includes you.</p>
+  <form class="card field-stack" method="post" action="{{ action }}#raise" aria-labelledby="raise-heading">
+    {% csrf_token %}<input type="hidden" name="act" value="raise">
+    <p>Raising it changes nothing in the decision itself.</p>
+    <div class="discussion-actions">{% include "core/components/button.html" with type="submit" variant="secondary" label="Raise to critical" only %}</div>
+  </form>
+</section>{% endif %}
+{% endblock %}

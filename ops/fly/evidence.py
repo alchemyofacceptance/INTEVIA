@@ -16,7 +16,7 @@ from intevia.fly_notice import HOSTS
 SHEET = "ops/fly/IF_A_RELEASE_FAILS.md"
 UNKNOWN = "Not known"
 SAFE = r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"
-RECORD_BYTES = 16384
+RECORD_BYTES = 65536  # release.RECORD_BYTES includes two ordered migration lists.
 
 # Why the Machine was kept, or why there is no reason, in the script's words and in plain ones.
 HELD = {"out of memory": "Fly ended the release Machine because it ran out of memory.",
@@ -95,6 +95,47 @@ def history(row, target):
             and word(target, r"test:volume|production:[a-z0-9]{8,32}") and row.get("target") == target)
 
 
+RETURN_REASONS = {
+    "history": "The recorded list of migrations changed.",
+    "late": "The database reading came too late.",
+    "unreadable": "The migration list or its database could not be verified.",
+    "schema": "The structure or rights of the public database changed.",
+    "schema unknown": "The database structure could not be verified.",
+    "non-atomic": "A pending migration can commit work in parts.",
+    "unknown": "The release could not prove that every pending migration was atomic.",
+    "cleanup": "The release Machine or the removal of its login could not be confirmed.",
+    "writers": "A Machine, migration session or prepared transaction may still be working.",
+    "interrupted": "The release was interrupted.",
+    "live": "A live opening was already requested.",
+    "closure": "Closure could not be confirmed.",
+    "record": "The previous version or the release evidence could not be verified.",
+    "window": "The approved release window could not be confirmed.",
+    "check": "The older version did not pass its opening checks.",
+    "opening": "The older version was asked to open but the answer is uncertain.",
+    "final": "The older version opened but the final release checks did not finish.",
+}
+
+
+def return_words(record):
+    why = record.get("return_reason")
+    site = record.get("site")
+    if why == "opened" and site == "reopened" and record.get("older_open") is True:
+        text = ("The release failed. The migration list and database structure are unchanged. "
+                "The older version is open at both addresses. People can use the site. "
+                "Repair the failed release before trying again.")
+        if record.get("machine_hold"):
+            text += " The stopped release Machine is still held for inspection."
+        return text
+    cause = RETURN_REASONS.get(why, "The return could not be verified.") if isinstance(why, str) else "The return is unconfirmed."
+    if site == "reopened":
+        action = "The site was verified open. Check both addresses and report the incident. Do not open it again."
+    elif site != "closed" or record.get("live_requested"):
+        action = "People may have access. Check both addresses now. Do not try another opening."
+    else:
+        action = "The site is closed. People cannot use it. Keep it closed and send the evidence for repair."
+    return "The release failed. " + cause + " " + action
+
+
 def migrations(record):
     """Give back what the record tells of the database, as a dict. "touched" is "yes", "no" or "not known".
 
@@ -112,7 +153,15 @@ def migrations(record):
     code = record.get("observed_exit")
     refused = (type(code) is int and code in DATABASE_STOPS and not complete
                and not record.get("exit_problem") and not record.get("stop_attempt"))
-    if not sent:
+    if record.get("structure_result") == "different":
+        touched, words = "yes", "The structure or rights of the public database changed."
+    elif record.get("structure_result") == "unreadable":
+        touched, words = "not known", "The public schema could not be verified."
+    elif record.get("database_unchanged") is True:
+        touched, words = "no", "The ordered migration list and the public schema matched."
+    elif record.get("history_result") == "different":
+        touched, words = "yes", "Yes. The recorded migration history changed."
+    elif not sent:
         touched, words = "no", "No release migration input was sent."
     elif refused:
         touched, words = "no", "The database check stopped the release before any migration ran."
@@ -282,6 +331,8 @@ def release_facts(record):
     database, saved = migrations(record), backup(record)
     left, clean = left_on_fly(record)
     key, words = next_step(record, state, database, clean)
+    if record.get("return_reason"):
+        key, words = "report", return_words(record)
     return dict(kind="release", stage=word(record.get("stage")), run=word(record.get("run")),
                 commit=word(record.get("commit")), image=word(record.get("digest")),
                 failed=re.sub(r"^(release check|release|migration|recovery|cleanup): ", "", errors[0]) if errors else None,

@@ -8,9 +8,14 @@ was away is still told.
 
 Nothing here is a secret and nothing is written but the fault for Support. A fault names no organisation and no
 person: an hour, a result, and the chain codes the run itself published.
+
+``newest_list`` reads the newest list itself, for somebody who checks one record (core/record_check.py).
 """
 from datetime import datetime, timedelta, timezone
-from http.client import HTTPException
+from http.client import HTTPException, HTTPSConnection
+from threading import Event, Lock, Thread
+from time import monotonic
+from urllib.parse import urlsplit
 import re
 import urllib.error
 import urllib.request
@@ -39,7 +44,9 @@ BACK_AFTER = timedelta(hours=24)
 SERVICE_SILENT = re.compile(r"silent=([a-z0-9-]{1,83}):(\d{4}-\d\d-\d\dT\d\d:00:00Z)")
 
 
-def fetch(address, timeout=20):
+def fetch(address, timeout=20, *, manifest=False):
+    if manifest:
+        return _manifest_page(address, timeout)
     # The text at a public https address. None where the page is not there. Raises OSError where it cannot be asked.
     if not address.startswith("https://"):
         raise OSError("The receipts' address is not https.")
@@ -261,3 +268,125 @@ def comes_back(key, facts, closed_at, now):
     # Whether a request that Support closed, at closed_at, is due to come back: a silence that still lasts, a day after the closing.
     lasting = key == UNSIGNED or key.startswith(SERVICE + ":") and ENDED not in facts
     return lasting and closed_at is not None and now - closed_at >= BACK_AFTER
+
+
+#: The heads of every line in the newest public list are kept this long, so that many checks do not read it many times.
+KEPT = timedelta(minutes=5)
+PAGE_WAITS = 2
+PAGE_BYTES = 1024 * 1024
+_kept = {}
+_reading = Lock()
+_CHAIN = re.compile(r"chain ([0-9a-f]{32}) (0 none|[1-9][0-9]{0,18} s015r1:[0-9a-f]{64})")
+_PRIOR = re.compile(r"previous ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:00:00Z) [0-9a-f]{64}")
+
+
+def public_base(value):
+    try:
+        url = urlsplit(value)
+        if (url.scheme == "https" and url.hostname and url.username is None and url.port != 0
+                and not url.query and not url.fragment and value.isascii()
+                and not re.search(r"[\s\\\x00-\x1f\x7f]", value)):
+            return value.rstrip("/")
+    except ValueError:
+        pass
+    return ""
+
+
+def _manifest_page(address, timeout):
+    # One configured HTTPS origin. No redirect, compressed body or partial response.
+    url = urlsplit(address)
+    deadline = monotonic() + timeout
+    connection = HTTPSConnection(url.hostname, url.port, timeout=timeout)
+    try:
+        connection.request("GET", url.path, headers={"User-Agent": "INTEVIA record check"})
+        with connection.getresponse() as reply:
+            if reply.status != 200 or reply.getheader("Content-Encoding", "identity") != "identity" or reply.getheader("Content-Range"):
+                return None
+            length = reply.getheader("Content-Length")
+            if length is not None and (not re.fullmatch(r"[0-9]{1,10}", length) or int(length) > PAGE_BYTES):
+                return None
+            data = bytearray()
+            while len(data) <= PAGE_BYTES and monotonic() < deadline:
+                chunk = reply.read1(PAGE_BYTES + 1 - len(data))
+                if not chunk:
+                    break
+                data.extend(chunk)
+            else:
+                return None
+            if length is not None and len(data) != int(length):
+                return None
+            return data.decode("ascii")
+    finally:
+        connection.close()
+
+
+def _read_list(base, now, read):
+    # Match the stamp writer's complete ordered format, including its final newline.
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    address = f"{base}/stamps/{hour:%Y/%m/%d/%H}/manifest.txt"
+    page = read(address)
+    if not isinstance(page, str) or len(page) > PAGE_BYTES or not page.isascii() or not page.endswith("\n"):
+        return None
+    lines = page[:-1].split("\n")
+    if (len(lines) < 7 or lines[0] != "intevia-stamp 1" or lines[1] != f"period {hour:%Y-%m-%dT%H}:00:00Z"
+            or not re.fullmatch(r"boundary \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z", lines[2])
+            or not re.fullmatch(r"schema [0-9a-f]{64}", lines[4]) or lines[5] != f"chains {len(lines)-6}"):
+        return None
+    at = datetime.strptime(lines[2][9:], "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
+    if not hour <= at <= now:
+        return None
+    if lines[3] != "previous opening":
+        prior = _PRIOR.fullmatch(lines[3])
+        if not prior or datetime.strptime(prior[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) >= hour:
+            return None
+    heads, last = {}, ""
+    for line in lines[6:]:
+        row = _CHAIN.fullmatch(line)
+        if not row or row[1] <= last:
+            return None
+        last = row[1]
+        place, head = row[2].split()
+        if head != "none":
+            if head in heads or int(place) > 2**63 - 1:
+                return None
+            heads[head] = int(place)
+    return {"at": at, "address": address, "heads": heads} if heads else None
+
+
+def newest_list(base, now, read=None):
+    base = public_base(base)
+    now = now.astimezone(timezone.utc)
+    if not base:
+        return None
+    if read is None:
+        start, until, known = _kept.get(base, (now, now, None))
+        if start <= now < until and start.hour == now.hour:
+            return known
+    # One outstanding read per process, no waiting queue. A socket timeout alone
+    # cannot bound DNS or an answer that keeps arriving one byte at a time.
+    if not _reading.acquire(blocking=False):
+        return None
+    done = Event()
+    listed = None
+
+    def look():
+        nonlocal listed
+        try:
+            listed = _read_list(base, now, read or (lambda url: fetch(url, timeout=PAGE_WAITS, manifest=True)))
+        except (OSError, HTTPException, ValueError, OverflowError):
+            pass
+        finally:
+            _reading.release()
+            done.set()
+
+    try:
+        Thread(target=look, daemon=True).start()
+    except RuntimeError:
+        _reading.release()
+        return None
+    if not done.wait(PAGE_WAITS):
+        return None
+    if read is None:
+        _kept.clear()
+        _kept[base] = (now, now + (KEPT if listed else timedelta(seconds=10)), listed)
+    return listed

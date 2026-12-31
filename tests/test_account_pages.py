@@ -277,7 +277,7 @@ class AccountPagesTests(TransactionTestCase):
 
     def _reset_payload(self, person):
         row, = self._recovery_mails(wait=True)
-        line = row.body.splitlines()[-1]
+        line = next(line for line in row.body.splitlines() if line.startswith("https://"))
         self.assertTrue(line.startswith("https://accounts.example.invalid/choose-password/#"))
         holder, token = line.split("#")[1].split(".")
         self.assertEqual(holder, str(person.identity_id))

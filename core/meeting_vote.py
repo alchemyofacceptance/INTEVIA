@@ -1,4 +1,5 @@
 """Take one ordinary Board Suggestion into preparation at an open meeting."""
+from contextlib import contextmanager
 from uuid import UUID
 from django.db import transaction
 
@@ -6,9 +7,57 @@ from django.db import IntegrityError
 
 from core import board_meetings as meetings, models
 from core.meeting_rules import Refused
-from src.intevia.services import cq, discussion as disc
+from src.intevia.services import committee_refresh, cq, discussion as disc
 
 Motion = models.MeetingMotion
+
+
+@contextmanager
+def taking():
+    # The whole of taking a motion is one command, which owns its transaction and answers a busy database itself.
+    try:
+        with cq.command_atomic():
+            yield
+    except IntegrityError as error:
+        code = getattr(getattr(error.__cause__, "diag", None), "message_primary", None)
+        if code not in cq.MESSAGES and code not in disc.MESSAGES:
+            raise
+        raise Refused(cq.MESSAGES.get(code) or disc.MESSAGES[code]) from None
+    except (disc.DiscussionUnavailable, disc.DiscussionRefused) as error:
+        if getattr(error, "code", None) == committee_refresh.CODE:
+            raise Refused(str(error)) from None
+        raise Refused("You cannot take this Suggestion at this meeting.") from None
+
+
+def admit(meeting, person, request_uuid):
+    actor = disc._actor(person.credential)
+    if actor.pk != person.pk or actor.access_epoch != person.access_epoch:
+        raise Refused("Sign in again before taking a motion.")
+    cq._lock(str(request_uuid), str(meeting.board.parent_organism.organism_id))
+    return actor
+
+
+def bind(meeting, actor, thread_uuid, version_uuid, request_uuid):
+    # Only inside taking(), after admit().
+    m = meetings._locked(meeting, actor)
+    old = Motion.objects.filter(request_uuid=request_uuid).first()
+    if old:
+        if (old.meeting_id, old.leader_id, old.actor_epoch, old.thread_uuid, old.version_uuid) != (
+                m.pk, actor.pk, actor.access_epoch, thread_uuid, version_uuid):
+            raise Refused(cq.MESSAGES["CQ_REQUEST"])
+        source = disc._rows(
+            """SELECT public.cq_source(b.organism_id,b.board_uuid,%s,'INITIATE',%s,
+                      public.intevia_clock_instant()) AS authority
+               FROM public.core_discboard b WHERE b.circle_id=%s""",
+            [thread_uuid, actor.pk, m.board_id],
+        )
+        if not source or source[0]["authority"].get("meeting") != str(m.meeting_uuid):
+            raise Refused(cq.MESSAGES["CQ_MEETING_LEAD"])
+        return old
+    row = Motion.objects.create(meeting=m, leader=actor, actor_epoch=actor.access_epoch,
+                                thread_uuid=thread_uuid, version_uuid=version_uuid, request_uuid=request_uuid)
+    row.refresh_from_db()
+    return row
 
 
 def take(meeting, person, thread_uuid, version_uuid, request_uuid, *, attachment=None):
@@ -16,39 +65,8 @@ def take(meeting, person, thread_uuid, version_uuid, request_uuid, *, attachment
         raise Refused(cq.MESSAGES["CQ_MEETING_ORDINARY"])
     if not all(isinstance(k, UUID) for k in (thread_uuid, version_uuid, request_uuid)):
         raise Refused("Choose the Suggestion again.")
-    try:
-        with cq.command_atomic():
-            actor = disc._actor(person.credential)
-            if actor.pk != person.pk or actor.access_epoch != person.access_epoch:
-                raise Refused("Sign in again before taking a motion.")
-            owner = meeting.board.parent_organism.organism_id
-            cq._lock(str(request_uuid), str(owner))
-            m = meetings._locked(meeting, actor)
-            old = Motion.objects.filter(request_uuid=request_uuid).first()
-            if old:
-                if (old.meeting_id, old.leader_id, old.actor_epoch, old.thread_uuid, old.version_uuid) != (
-                        m.pk, actor.pk, actor.access_epoch, thread_uuid, version_uuid):
-                    raise Refused(cq.MESSAGES["CQ_REQUEST"])
-                source = disc._rows(
-                    """SELECT public.cq_source(b.organism_id,b.board_uuid,%s,'INITIATE',%s,
-                              public.intevia_clock_instant()) AS authority
-                       FROM public.core_discboard b WHERE b.circle_id=%s""",
-                    [thread_uuid, actor.pk, m.board_id],
-                )
-                if not source or source[0]["authority"].get("meeting") != str(m.meeting_uuid):
-                    raise Refused(cq.MESSAGES["CQ_MEETING_LEAD"])
-                return old
-            row = Motion.objects.create(meeting=m, leader=actor, actor_epoch=actor.access_epoch,
-                                        thread_uuid=thread_uuid, version_uuid=version_uuid, request_uuid=request_uuid)
-            row.refresh_from_db()
-            return row
-    except IntegrityError as error:
-        code = getattr(getattr(error.__cause__, "diag", None), "message_primary", None)
-        if code not in cq.MESSAGES and code not in disc.MESSAGES:
-            raise
-        raise Refused(cq.MESSAGES.get(code) or disc.MESSAGES[code]) from None
-    except (disc.DiscussionUnavailable, disc.DiscussionRefused):
-        raise Refused("You cannot take this Suggestion at this meeting.") from None
+    with taking():
+        return bind(meeting, admit(meeting, person, request_uuid), thread_uuid, version_uuid, request_uuid)
 
 
 def catch_up(credential):
@@ -58,11 +76,13 @@ def catch_up(credential):
     return wake_meetings(person=person)
 
 
-def _current(motion, person):
+def _current(motion, person, *, history=False):
     m = meetings._locked(motion.meeting, person)
     row = Motion.objects.select_for_update().get(pk=motion.pk, meeting=m)
     if row.request_uuid != motion.request_uuid:
         raise Refused("Check which motion this is.")
+    if not history and not meetings._one("EXISTS(SELECT FROM public.meeting_current WHERE id=%s)", row.pk):
+        raise Refused(cq.MESSAGES["CQ_MEETING_BOUND"])
     return m, row
 
 
@@ -74,9 +94,12 @@ def _review(row):
 
 @transaction.atomic
 def clarity(motion, person):
-    m, x = _current(motion, person)
+    m, x = _current(motion, person, history=True)
     if meetings._phase(m, meetings.database_now()) == "CLOSED":
         meetings._one("public.meeting_finish(%s)", m.pk)
+    receipt = meetings._one("(SELECT receipt FROM public.meeting_returns WHERE motion_id=%s)", x.pk)
+    if receipt:
+        return dict(phase="WITHDRAWN", head=receipt, returned=True)
     return _review(x)
 
 

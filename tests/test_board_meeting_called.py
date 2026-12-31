@@ -1,6 +1,7 @@
 """Call authority, privacy and the immutable schedule."""
 from datetime import timedelta
 from uuid import uuid4
+from unittest.mock import patch
 
 from django.db import DatabaseError, transaction
 from django.test import TransactionTestCase, override_settings
@@ -29,9 +30,16 @@ def board(size=3, chairs=(), vice=(), offices=(), *, clarity_on=True):
     return lo, people
 
 
-def called(size=3, chairs=(1,), vice=(), offices=(), *, clarity_on=True):
+def legacy_call(*args, **kwargs):
+    # A pre-609 meeting has no prepared list. Preserve that fixture without rewinding migrations.
+    with patch("core.meeting_agenda.initialise"):
+        return meetings.call(*args, **kwargs)
+
+
+def called(size=3, chairs=(1,), vice=(), offices=(), *, clarity_on=True, prepared=False):
     lo, people = board(size, chairs, vice, offices, clarity_on=clarity_on)
-    m = meetings.call(lo, people[chairs[0] if chairs else 0], uuid4(), "Budget", database_now()+timedelta(minutes=10))
+    call = meetings.call if prepared else legacy_call
+    m = call(lo, people[chairs[0] if chairs else 0], uuid4(), "Budget", database_now()+timedelta(minutes=10))
     return m, people
 
 

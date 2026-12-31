@@ -1,0 +1,26 @@
+<section class="record-section" aria-labelledby="{{ page.anchor }}">
+  <h2 class="record-heading" id="{{ page.anchor }}">{{ heading }}</h2>
+  <div class="education">
+    {% include "core/components/list_paging.html" with paging=page part="size" only %}
+    <div class="edu-grid">
+      {% for row in page.rows %}
+      <article class="card">
+        {% if row.gift %}
+        <form method="post" action="{% url 'open_given' row.gift %}">{% csrf_token %}
+          <h3><button type="submit" class="text-command">{{ row.title }}</button></h3>
+        </form>
+        {% else %}
+        <h3><a href="{{ row.url }}">{{ row.title }}</a></h3>
+        {% endif %}
+        {% if not row.activity %}<p>{{ row.done }} of {{ row.total }} activit{{ row.total|pluralize:"y,ies" }} complete</p>
+        {% elif row.ref %}<p>Claimed by you</p>
+        {% elif not row.alone %}<p>Part of {{ row.project_name }}{% if row.leader %}, led by {{ row.leader }}{% endif %}.</p>{% endif %}
+        {% if row.giver %}<p>{{ row.giver }} gave you this work.</p><p>Start it, or put it back.</p>{% endif %}
+        <p class="meta">{{ row.organisation }}{% if row.place and not work.completed or row.place and not row.activity %} · {{ row.place }}{% endif %} · {% if work.completed %}{% if row.status == 'STOPPED' %}Stopped{% else %}Completed{% endif %} {{ row.ended|date:"j F Y" }}{% elif row.due %}Due {{ row.due|date:"j F Y" }}{% else %}No deadline{% endif %}</p>
+        <p>{% if row.status == 'COMPLETE' %}<span class="tag ok">Complete</span>{% else %}<span class="tag neutral">{% if row.status == 'STOPPED' %}Stopped{% elif row.status == 'NOT_STARTED' %}Not started{% else %}In progress{% endif %}</span>{% endif %}</p>
+      </article>
+      {% empty %}<p>{{ empty }}</p>{% endfor %}
+    </div>
+    {% include "core/components/list_paging.html" with paging=page part="links" only %}
+  </div>
+</section>

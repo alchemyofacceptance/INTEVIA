@@ -1,5 +1,6 @@
 """The production admission step contains a verbatim copy. No checkout or secrets."""
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
 import os
@@ -124,7 +125,35 @@ def begins(env, stage):
     return True
 
 
+def repair_slot(env, now, *, frozen=None, log=False):
+    fields = env.get("REPAIR_PLAN", "").split("|")
+    reason = "Check the incident, Governor approval, confirmed schedule and repair scope."
+    require(len(fields) == 11 and not env.get("BEGIN_DATABASE") and not env.get("WARNING_PLAN"), reason)
+    run, receipt, commit, image, trial, previous, kind, cluster, bounds, expiry, ruling = fields
+    require(ruling == "schedule-confirmed-and-approved" and env.get("EVERY_ROW") == "no"
+            and env.get("WINDOW_CONFIRMED") == "true" and kind in LIMITS and kind == env["RELEASE_KIND"]
+            and re.fullmatch(SHA, commit) and commit == env["GITHUB_SHA"]
+            and re.fullmatch(r"[1-9][0-9]{0,19}", run) and run == env["REPAIR_RUN"]
+            and re.fullmatch(r"[a-f0-9]{64}", receipt)
+            and re.fullmatch(r"[1-9][0-9]{0,19}", trial) and trial == env["TEST_RUN"]
+            and cluster and cluster == env["MPG_CLUSTER_ID"]
+            and image == env["REQUEST_DIGEST"] and previous == env["PREVIOUS_PRODUCTION_DIGEST"]
+            and image != previous and all(re.fullmatch(r"sha256:[a-f0-9]{64}", x) for x in (image, previous))
+            and bounds == hashlib.sha256(env["BACKUP_WINDOWS"].encode()).hexdigest()
+            and re.fullmatch("[0-9]{10}", expiry) and now < int(expiry), reason)
+    picked = frozen["picked"] if frozen is not None else now
+    require(picked <= now, CLOCK)
+    slot = calculate(env, now, None, None, kind, False, log, ready=picked)
+    require(slot["cutoff"] + slot["D"] <= int(expiry), "Repair approval expires too soon.")
+    slot.update(picked=picked, source=run, receipt=receipt, approval=hashlib.sha256(
+        env["REPAIR_PLAN"].encode()).hexdigest())
+    require(frozen is None or slot == frozen, "The repair slot changed.")
+    return slot
+
+
 def admission(env, now, *, preparing=True, log=False):
+    if env.get("REPAIR_PLAN") or env.get("REPAIR_RUN"):
+        return repair_slot(env, now, log=log)
     # GitHub supplies dispatch identity, the protected environment supplies A's
     # announcement. No second release manifest or generated approval is needed.
     plan = env.get("WARNING_PLAN", "").split("|")
@@ -152,7 +181,7 @@ def admission(env, now, *, preparing=True, log=False):
         raise SystemExit(SETTING) from None
 
 
-def calculate(env, now, t, announced_cutoff, kind, preparing, log):
+def calculate(env, now, t, announced_cutoff, kind, preparing, log, *, ready=None):
     w = parse(env["BACKUP_WINDOWS"], SETTING)
     require(set(w) == set("setting version approved measured exceeded valid_from expires widths "
                           "code migration reserve dispatch_ms".split())
@@ -169,6 +198,17 @@ def calculate(env, now, t, announced_cutoff, kind, preparing, log):
         require(set(p) == set(PHASES) and p["copies"] + p["login"] + w["reserve"] < 600)
     phases = w[kind]
     d = sum(phases.values()) + w["reserve"]
+    if ready is not None:
+        first = math.ceil(ready / 60) * 60
+        # Include the following day when the step could span midnight. Use the same gap model.
+        candidates = sorted(set(gaps(first, w["widths"]) + gaps(first + 180 * 60, w["widths"])))
+        choices = ((max(first, (left + 59) // 60 * 60), right)
+                   for left, right in candidates if right > first)
+        choice = next(((minute, right) for minute, right in choices
+                       if minute + d + w["dispatch_ms"] / 1000 + 0.1 < right), None)
+        require(choice, "No safe repair minute. Keep closed and review the measured bounds.")
+        t, boundary = choice
+        announced_cutoff = min(t + 300, boundary - d)
     available = gaps(t, w["widths"])
     longest = max((end - start for start, end in available), default=0)
     if log:

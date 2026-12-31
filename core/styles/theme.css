@@ -353,7 +353,8 @@ main label:has(>input) a:not(.button):not(.nav-item):not(.domain-item){display:i
 .circle-list small { display:block; color:var(--color-muted) }
 /* An office's Vacant or Held pill sits a regular space under the office's name (HG capture F of 2 Dec 2026). */
 .circle-list small:has(> .board-office-state) { margin-block-start:var(--space-sm) }
-.tag{display:inline-flex;align-items:center;padding:.17rem .6rem;border-radius:2rem;font-size:.78rem;font-weight:650}
+/* The round end is as deep as one line of the label. So a label of two or three lines keeps its corners clear of its words. */
+.tag{display:inline-flex;align-items:center;padding:.17rem .6rem;border-radius:.8rem;font-size:.78rem;font-weight:650}
 .tag.ok{background:var(--color-success-bg);color:var(--color-success)}
 .tag.neutral{background:var(--color-pending-bg);color:var(--color-pending)}
 .board-office-state { display:inline-block; padding:.05rem .45rem; border-radius:var(--radius-pill);
@@ -704,11 +705,12 @@ svg.pop-out-icon {
 :is(.card,.notice).field-stack > :last-child:has(> .button) { margin-block:0 }
 .field-stack > .field { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin:0 }
 .field-stack > .field > * { margin:0 }
-.field-stack > .field > :is(input,textarea,select) { font-weight:var(--weight); width:100%; min-width:0; min-height:44px }
+/* What a person types stands plain; the label above it is the bold part (direction 585). */
+.field-stack > .field > :is(input,textarea,select) { font-weight:400; width:100%; min-width:0; min-height:44px }
 /* Existing forms keep their enclosing labels and native fieldsets. */
 .field-stack > .discussion-actions { margin-block:0 }
 .field-stack > .field > label > :is(input:not([type=checkbox]),textarea,select) {
- font-weight:var(--weight); width:100%; min-width:0; min-height:44px;
+ font-weight:400; width:100%; min-width:0; min-height:44px;
 }
 .field-stack > fieldset { margin:0; padding:0; border:0; min-inline-size:0 }
 /* A box to type in stands under "No" once it is chosen. A browser that does not know :has() shows it always. */
@@ -870,6 +872,11 @@ svg.pop-out-icon {
 }
 .you-tabs { flex-wrap:wrap }
 .you-tabs .form-tab { display:flex; align-items:center; text-decoration:none }
+@media (max-width:40rem) {
+  /* Three tabs stand on one line of a phone. */
+  .you-tabs { column-gap:0; padding-inline:0 }
+  .you-tabs .form-tab { padding-inline:var(--space-sm) }
+}
 /* The You tab uses one card inset. Its appearance form is the whole
    card, so it must not pick up the shared footer row's extra margin. */
 .you-tabs ~ .record-section { padding-block-start:var(--space-lg) }
@@ -943,6 +950,10 @@ main:has(> .founding-title) > .notice { max-width:48rem }
 main:has(> .founding-title) legend { font-weight:var(--weight) }
 /* A choice that cannot be made yet is greyed, and still readable. */
 main:has(> .founding-title) label:has(> input:disabled) { color:var(--color-muted); cursor:not-allowed }
+/* The four paths, before step 1: the steps are numbered, and what to have ready is a list. */
+main:has(> .four-paths) > .card :is(ol,ul) { margin:0; padding-inline-start:1.4rem }
+main:has(> .four-paths) > .card ol { list-style:decimal }
+main:has(> .four-paths) > .card ul { list-style:disc }
 /* "Check before you birth it": the label bold, the content not, 12px between entries; stacked on a phone. */
 .record-facts.founding-check { gap:12px var(--space-md); margin:0 }
 .record-facts.founding-check dt { color:inherit; font-weight:var(--weight) }
@@ -1025,3 +1036,9 @@ main:has(> .founding-title) label:has(> input:disabled) { color:var(--color-mute
   .told-by-answer:has(input:checked):not(:has(input[value="not_yet"]:checked))>.help[data-answer="not_yet"],
   .told-by-answer:has(input:checked)>.help[data-answer]>strong{display:none}
 }
+
+/* Board meeting attendance: at most three readable name cards across. */
+.meeting-present { display:grid; grid-template-columns: minmax(0,1fr); gap:var(--space-sm); list-style:none; margin:0; padding:0 }
+.meeting-present > .card { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--space-sm); min-width:0; margin:0; padding:var(--space-sm) var(--space-md); overflow-wrap:anywhere }
+@media(min-width:48rem) { .meeting-present { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@media(min-width:70rem) { .meeting-present { grid-template-columns:repeat(3,minmax(0,1fr)) } }

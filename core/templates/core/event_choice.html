@@ -1,0 +1,35 @@
+{% extends "core/base.html" %}
+{% block title %}Which times suit you? | INTEVIA{% endblock %}
+{% block content %}
+<p class="link-row"><a href="{{ back }}">{{ group_name }}</a></p>
+<h1 class="record-heading page-title">Which times suit you?</h1>
+<p>{{ planner }} is planning {{ item.title }}.</p>
+{{ item.words|linebreaks }}
+<p>Answer by {{ item.answer_by|date:"j F Y" }} ({{ item.zone }}).</p>
+{% if late %}<p>Answers have closed.</p>{% else %}
+<p>Mark every time that suits you, or choose None of these.</p>
+<p>If one of your times is chosen, you will be down as coming.</p>
+{% if own %}<p class="notice success">Your answer is saved.</p>{% endif %}
+<form class="card field-stack" method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}">
+{% for row in options %}
+<div><label><input type="checkbox" name="suits" value="{{ row.position }}"{% if row.selected %} checked{% endif %}> {{ row.stamp }}</label>
+<p class="meta">{{ row.label }}</p>
+{% if row.clash %}<p class="notice info">This overlaps another event or class on your calendar.</p>{% endif %}</div>
+{% endfor %}
+<label><input type="checkbox" name="suits" value="none"{% if own and not own.suits %} checked{% endif %}> None of these suits me</label>
+<label>A few words for the planner<textarea name="words" rows="3" maxlength="500">{{ own.words }}</textarea></label>
+<p class="help">Only the Coordinator can read your note.</p>
+<div class="button-row"><button class="button primary">Send my answer</button><a href="{{ back }}" class="button secondary">Cancel</a></div></form>
+{% endif %}
+{% if manage %}
+<h2 class="record-heading">Choose the time for {{ item.title }}</h2>
+<p>{{ count }} of {{ total }} have answered.</p>
+{% if not settle %}<p>Choose when everybody has answered or the day has passed.</p>{% endif %}
+{% if not whole %}<p>You can invite a guest once the time is chosen.</p>{% endif %}
+<form class="card field-stack" method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}">
+{% for row in options %}<div><p>{{ row.stamp }}</p><p>{{ row.voters|length }} can come{% if row.voters %} · {{ row.voters|join:", " }}{% endif %}</p>
+{% if settle and not row.past %}<button class="button secondary" name="settle" value="{{ row.position }}">Choose this time</button>{% endif %}</div>{% endfor %}
+{% for name, note, suits in notes %}<p>{{ name }}{% if not suits %} · None of these times{% endif %}</p>{% if note %}<p>{{ note }}</p>{% endif %}{% endfor %}
+</form>
+{% endif %}
+{% endblock %}

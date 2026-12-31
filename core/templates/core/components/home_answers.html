@@ -1,6 +1,37 @@
 {% load tz %}{% for item in answers.items %}
+{% if item.announcement %}
+<p class="meta">INTEVIA · Announcement</p>
+<h3 class="record-heading">{{ item.title }}</h3>
+<p>Published {{ item.at|utc|date:"j F Y" }} UTC</p>
+<form class="card" method="post" action="{% url 'news_detail' item.announcement %}">{% csrf_token %}
+  <button class="button secondary">Open announcement</button>
+</form>
+{% elif item.gift %}
+<article class="card">
+  <p id="given-{{ item.gift }}">{{ item.title }}</p>
+  <p class="meta"><time datetime="{{ item.at|utc|date:'c' }}">{{ item.at|utc|date:"j F Y, H:i" }} UTC</time></p>
+  <form method="post" action="{% url 'open_given' item.gift %}">{% csrf_token %}
+    <button class="button secondary" type="submit" aria-describedby="given-{{ item.gift }}">Open work</button>
+  </form>
+</article>
+{% elif item.notice %}
+<article class="card">
+  <p id="news-{{ item.notice }}">{{ item.title }}</p>
+  <p class="meta"><time datetime="{{ item.at|utc|date:'c' }}">{{ item.at|utc|date:"j F Y, H:i" }} UTC</time></p>
+  <form method="post" action="{% url 'open_notice' item.notice %}">{% csrf_token %}
+    <button class="button secondary" type="submit" aria-describedby="news-{{ item.notice }}">Open notice</button>
+  </form>
+</article>
+{% else %}
 <article class="card">
   <p class="link-row"><a href="{{ item.url }}">{{ item.title }}</a></p>
-  <p>{{ item.by }} asked you on <time datetime="{{ item.at|utc|date:'c' }}">{{ item.at|utc|date:"j F Y, H:i" }} UTC</time>.</p>
+  <p>{% if item.line %}{{ item.line }}</p>
+  <p class="meta">{{ item.organisation }} · {% else %}{{ item.by }} asked you on {% endif %}<time datetime="{{ item.at|utc|date:'c' }}">{{ item.at|utc|date:"j F Y, H:i" }} UTC</time>{% if not item.line %}.{% endif %}</p>
 </article>
-{% endfor %}{% if answers.failed %}<p class="meta">We could not check questions waiting for your answer just now.</p>{% endif %}
+{% endif %}{% endfor %}{% if answers.failed %}<p class="meta">We could not check questions waiting for your answer just now.</p>{% endif %}
+{% if answers.newer or answers.older %}
+<nav class="link-row" aria-label="Waiting for you">
+  {% if answers.newer %}<a href="?waiting={{ answers.newer }}#waiting-heading">Newer items</a>{% endif %}
+  {% if answers.older %}<a href="?waiting={{ answers.older }}#waiting-heading">Older items</a>{% endif %}
+</nav>
+{% endif %}

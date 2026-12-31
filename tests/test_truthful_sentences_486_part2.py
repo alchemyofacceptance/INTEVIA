@@ -22,6 +22,18 @@ class TruthfulVotePagesTests(SimpleTestCase):
         post = render_to_string('core/components/vote_result.html', {'result': {'time_word': word, 'time_at': stamp}})
         self.assertIn('Decided', post)
         self.assertNotIn('Took effect', post)
+        late = record | {'disposition': 'APPLIED'}
+        self.assertEqual(discussion_pages._result_context(late)['time_word'], 'Took effect')
+        late_context = discussion_pages._result_context(late, 'The seat was taken.')
+        self.assertEqual(late_context['time_word'], 'Decided')
+        from core import board_seats
+        owner = SimpleNamespace(organism_id=uuid4())
+        circle = SimpleNamespace(circle_uuid=uuid4())
+        row = {'act': 'fill', 'title': 'Choose a trustee', 'thread': uuid4(), 'result': uuid4()}
+        with patch.object(board_seats, 'decisions', return_value=[row]), \
+             patch.object(board_seats, '_seat_vote_states', return_value={row['thread']: (False, board_seats.SEAT_TAKEN)}):
+            listed = board_seats.overtaken_votes(owner, {'circle': circle}, object())
+        self.assertEqual(listed[0]['why'], board_seats.SEAT_TAKEN)
 
     def test_settings_vote_does_not_claim_author_or_chair_can_prepare(self):
         """A settings vote with no prepared route must not tell the reader that one exists."""

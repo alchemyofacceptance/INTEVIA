@@ -1,0 +1,68 @@
+{% load static f0_ui %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>Invitation | INTEVIA</title>
+<link rel="stylesheet" href="{% static 'core/f0.css' %}"><link rel="stylesheet" href="{% static 'core/guest.css' %}">
+<script src="{% static 'core/guest.js' %}" defer></script></head>
+<body>
+<header class="identity-bar"><span class="brand"><img class="light-tree" src="{% static 'core/brand/tree.png' %}" alt=""><img class="dark-tree" src="{% static 'core/brand/tree-dark-title.png' %}" alt=""><span>INTEVIA</span></span>
+<span class="brand-tagline"><span>Decide together.</span> <span>Remember why.</span></span>
+{% if not request.user.is_authenticated %}<a class="profile-link" href="{% url 'login' %}">Sign in</a>{% endif %}</header>
+<main class="invitation">
+{% if landing %}
+<h1 class="record-heading page-title">Open your invitation</h1>
+<p>If the invitation does not open, paste the full link below.</p>
+<form method="post" class="card field-stack" data-invitation>{% csrf_token %}
+  <label for="guest-key">Invitation link</label><input autocomplete="off" id="guest-key" name="key" required>
+  <button class="button primary">Open invitation</button>
+</form>
+{% elif not guest %}<h1 class="record-heading page-title">Invitation unavailable</h1>
+<p>This invitation is no longer available.</p>
+{% else %}
+<h1 class="record-heading page-title">{{ first }}, you are invited</h1>
+<p>{{ sender }} invites you to an event of {{ group }}, at {{ organisation }}.</p>
+{% if guest.words %}<article class="card">{{ guest.words|linebreaks }}<p class="meta">{{ sender }}, Circle Coordinator</p></article>{% endif %}
+<h2 class="record-heading">{{ item.title }}</h2>
+{% if cancelled %}<aside class="notice refusal"><h3>This event was cancelled</h3><p>{{ latest.reason }}</p></aside>
+{% elif latest.kind == 'changed' %}<aside class="notice"><h3>This event has changed</h3><p>{{ latest.reason }}</p></aside>{% endif %}
+<article class="card">
+  <p><span class="meta">Starts</span> <span data-start="{{ item.starts_at.isoformat }}" data-minutes="{{ item.minutes }}">{{ utc }}</span> ({{ local }} in {{ zone }})</p>
+  {% if not cancelled %}
+  <p><span class="meta">Where</span> {% if item.online %}Online{% else %}{{ item.place }}{% endif %}</p>
+  {% if item.online %}{% if guest.coming %}<p class="link-row"><a href="{{ item.call_link }}" rel="noreferrer">Join the call</a></p>
+  {% elif opened %}<p>The link to the call appears here when you say yes.</p>{% endif %}{% endif %}
+  {% endif %}
+  {{ item.words|linebreaks }}
+</article>
+{% if not cancelled %}
+{% if opened %}
+<h2 class="record-heading">{% if guest.coming == None %}Will you come?{% elif guest.coming %}You are coming{% else %}You are not coming{% endif %}</h2>
+<form class="card" method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="version" value="{{ latest.pk }}">
+  {% if guest.coming != None %}<p><strong class="guest-yes">You said {{ guest.coming|yesno:"yes,no" }}</strong></p>
+  <p>The Circle Coordinator can see your answer.</p><details><summary>Change my answer</summary>{% endif %}
+  <div class="button-row"><button class="button primary" name="answer" value="yes">Yes, I will come</button>
+  <button class="button secondary" name="answer" value="no">No, not this time</button></div>
+  {% if guest.coming != None %}</details>{% endif %}
+</form>
+{% else %}<p>Answers have closed.</p>{% endif %}
+<form action="{% url 'guest_file' %}" method="post" class="card">{% csrf_token %}
+<input type="hidden" name="key" value="{{ key }}"><button class="button secondary">Add to my calendar</button></form>
+{% endif %}
+{% if joining %}
+<h2 class="record-heading">See INTEVIA for yourself</h2>
+<p>{{ organisation }} plans, discusses and decides in INTEVIA.</p>
+<p>Make an account, and this invitation will be waiting for you on your Home.</p>
+<form method="post" class="card">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}">
+<button class="button secondary" name="join" value="yes">Make an account</button></form>
+{% endif %}
+{% if guest.email %}
+<h2 class="record-heading">Future invitations</h2>
+<p>The button below stops INTEVIA sending invitations to your address.</p>
+<p>{{ promise }}</p>
+<form method="post" class="card">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}">
+<button class="button secondary" name="stop" value="yes">Do not invite me by INTEVIA again</button></form>
+{% elif declined_mail %}<p role="status">INTEVIA will send no more invitations to this address.</p>{% endif %}
+{% endif %}
+</main>
+{% site_release as release %}{% if release.privacy %}<footer class="invitation site-footer"><p class="link-row meta"><a href="{{ release.privacy }}" rel="noopener">Privacy notice</a></p></footer>{% endif %}
+</body></html>

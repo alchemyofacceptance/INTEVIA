@@ -6,7 +6,7 @@
 <p class="glossary-index">{% for entry in entries %}<a href="#{{ entry.anchor }}">{{ entry.term }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>
 {% for entry in entries %}
 <section class="card glossary-entry" id="{{ entry.anchor }}" aria-labelledby="{{ entry.anchor }}-heading">
-  <h2 id="{{ entry.anchor }}-heading" tabindex="-1">{{ entry.term }} — {{ entry.expansion }}</h2>
+  <h2 id="{{ entry.anchor }}-heading" tabindex="-1">{{ entry.term }}{% if entry.expansion %} — {{ entry.expansion }}{% endif %}</h2>
   <p>{{ entry.text }}</p>
 </section>
 {% endfor %}

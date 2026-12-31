@@ -10,7 +10,7 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods
-from core import my_courses, organisation_people
+from core import my_courses, my_service, organisation_people
 from core.cache import personal_response
 from core.models import Identity
 from core.ui import DOMAINS, participation
@@ -19,7 +19,7 @@ PAGES = {
     "explore": ("Explore", "Explore the spaces open to you", "You can see which events are available to you."),
     "organisation": ("Organisation", "Organisation", ("There's no organisation to open with this account. "
                       "You can see which events are available to you.")),
-    "history": ("History", "Your record history", "The combined history view arrives in a later website slice. For now, open an Event to read the registration or attendance history available to you. Visitor access to public-marked records arrives with the privacy slice; this page grants no new access."),
+    "history": ("History", "Your record history", "Your records are not gathered here yet. Open an Event to read your registration or attendance history."),
 }
 
 @personal_response
@@ -43,7 +43,10 @@ def landing_page(request, section):
     elif discovery:
         message = "Sign in to see the organisations and events available to you."
     return render(request, "core/ui_placeholder.html", {
-        "title": title, "heading": heading, "message": message, "section": section, "discovery": discovery,
+        "title": title, "heading": heading, "message": message,
+        "message_lines": (["Your records are not gathered here yet.", "Open an Event to read your registration or attendance history." if request.user.is_authenticated else "Sign in to read your registration or attendance history."]
+                          if section == "history" else ["There's no organisation to open with this account.",
+                          "You can see which events are available to you."] if section == "organisation" and request.user.is_authenticated else None), "section": section, "discovery": discovery,
         "application_entry_status": status,
     })
 
@@ -137,10 +140,12 @@ def you(request):
     403 where the person's session or account has changed since they signed in."""
     tab = request.GET.get("tab") if request.method == "GET" else None
     context = {
-        "you_tab": tab if tab in ("organisation", "library", "education") else "you",
+        "you_tab": tab if tab in ("organisation", "service", "library", "education") else "you",
         "colour_choices": Identity.ColourMode.choices,
     }
-    if context["you_tab"] == "education":
+    if context["you_tab"] == "service":
+        context["work"] = my_service.listing(request)
+    elif context["you_tab"] == "education":
         context["my_courses"] = my_courses.listing(request)
         context["support_told"] = getattr(request, "support_told", ())
     elif context["you_tab"] == "organisation":
@@ -171,9 +176,17 @@ def domain(request, scope, domain):
         return redirect_to_login(request.get_full_path(), login_url=reverse("login"))
     if scope == "organisation" and domain == "events":
         return redirect("event-list")
+    words = {
+        "library": ("There is no Library to open from this page.", "Open your Library", "library_entry"),
+        "education": ("There are no courses listed on this page.", "Explore Education", "education_home"),
+        "events": ("Your Events are listed on the Events page.", "Open Events", "event-list"),
+        "service": ("Service Projects are listed in your organisations.", "Open Organisations", "f0-organisation"),
+        "discussion": ("Discussions are listed in your organisations.", "Open Organisations", "f0-organisation"),
+    }
+    message, label, route = words[domain]
     return render(request,"core/ui_placeholder.html",{
         "title":DOMAINS[domain],"heading":DOMAINS[domain],
-        "message":"This view arrives with its domain website slice (peek 6). F0 does not show or create domain records here.",
+        "message":message, "action_label":label, "action_url":reverse(route),
         "section":scope,"domain_placeholder":True,
     })
 

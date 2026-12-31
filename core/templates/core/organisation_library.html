@@ -5,7 +5,8 @@
 {% if member %}{% url 'organisation_home' library_org as home %}{% endif %}
 {% record_breadcrumb "Library" organisation.short_label home %}
 <h1 class="record-heading page-title">Library</h1>
-<p class="lede">{% if public_root %}Documents published by INTEVIA. Anyone can read them.{% else %}Documents published by {{ organisation.full_name }} for its members.{% endif %}</p>
+<p class="lede">{% if public_root %}{% if member %}Documents published by INTEVIA for its Library.{% else %}Documents INTEVIA has made public. Anyone can read them.{% endif %}{% else %}Documents published by {{ organisation.full_name }} for its members.{% endif %}</p>
+{% if public_library_open %}<p class="link-row"><a href="{% url 'library_public_list' %}">Public Library</a></p>{% endif %}
 {% if may_add or member %}<div class="button-row library-actions">
   {% if may_add %}{% include "core/components/button.html" with href=add_url label="Add a document" only %}{% endif %}
   {% if member %}{% url 'organisation_laws' library_org as laws %}{% include "core/components/button.html" with href=laws variant="secondary" label="Organisation laws" only %}{% endif %}

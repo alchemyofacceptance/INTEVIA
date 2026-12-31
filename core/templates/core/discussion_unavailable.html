@@ -3,4 +3,6 @@
 {% block content %}
 <h1 class="page-title record-heading">Discussion unavailable</h1>
 {% include "core/components/private_page.html" with back_organisation=back_organisation refused_submission=refused_submission outcome_uncertain=outcome_uncertain only %}
+{% if voice_typed %}<div class="card field-stack"><p>Your own words are below so you can copy them.</p>
+{% for label, words in voice_typed %}<label>{{ label }}<textarea readonly rows="4">{{ words }}</textarea></label>{% endfor %}</div>{% endif %}
 {% endblock %}

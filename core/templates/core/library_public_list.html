@@ -1,0 +1,11 @@
+{% extends "core/base.html" %}
+{% block title %}Public Library | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">Public Library</h1>
+<p class="lede">Documents organisations have chosen to share with everybody.</p>
+{% for document in page %}
+<section class="card"><h2 class="record-heading"><a href="{% url 'library_public_document' document.document_key document.version_number %}">{{ document.title }}</a></h2>
+<p>{{ document.organisation_name }} · Version {{ document.version_number }}</p></section>
+{% empty %}<p>There are no documents to show.</p>{% endfor %}
+<nav aria-label="Pages" class="button-row">{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous page</a>{% endif %}<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next page</a>{% endif %}</nav>
+{% endblock %}

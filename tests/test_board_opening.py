@@ -65,6 +65,8 @@ class BoardOpeningWordsTests(SimpleTestCase):
         self.assertIn("It can be offered again.", page)
         self.assertIn(">Kit Vale</option>", page)
         self.assertIn("Switch voting on", page)
+        full = render_to_string("core/components/board_seats.html", {"board": dict(board, full=True)})
+        self.assertIn("It can be offered again once a seat is free.", full)
         reader = render_to_string("core/components/board_seats.html", {"board": {"org": ORG, "headline": "", "lines": []}})
         self.assertNotIn("Switch voting on", reader)
 

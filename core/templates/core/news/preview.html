@@ -1,0 +1,17 @@
+{% extends "core/base.html" %}
+{% block title %}Preview {% if words.original_id %}correction{% else %}announcement{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">Preview {% if words.original_id %}correction{% else %}announcement{% endif %}</h1>
+<p>This is how people will read your announcement.</p>
+{% if words.original_id %}<p>The published words have not changed.</p>{% else %}<p>Nothing has been published.</p>{% endif %}
+{% include "core/news/words.html" with until=words.show_until preview=True %}
+{% if token %}
+<h2 class="record-heading">Publish to everyone</h2>
+<p>{% if words.original_id %}Check the words and the reason before publishing.{% else %}Check the words and date before publishing.{% endif %}</p>
+<form method="post" action="{% url 'news_publish' org circle words.key %}" class="card field-stack">{% csrf_token %}
+<input type="hidden" name="preview" value="{{ token }}">
+<div class="button-row"><button class="button primary">Publish {% if words.original_id %}correction{% else %}announcement{% endif %}</button></div></form>
+{% else %}<p>Your draft is ready for the Circle Coordinator to preview and publish.</p>{% endif %}
+<p class="link-row"><a href="{% url 'news_edit' org circle words.key %}">Change words</a></p>
+<p class="link-row"><a href="{% url 'news_manage' org circle %}">Back to announcements</a></p>
+{% endblock %}

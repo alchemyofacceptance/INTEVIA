@@ -16,6 +16,7 @@
   {% if office %}<p class="discussion-office">Office: <a href="{% url 'office_page' board_org office.office_definition_uuid %}">{{ office.label }}</a></p>{% endif %}
 </article>
 {% endwith %}
+{% if meeting_return_url %}<p class="link-row"><a href="{{ meeting_return_url }}">Back to the meeting</a></p>{% endif %}
 {% if pair %}<section class="record-section"><h2 class="record-heading">Policy change and payment</h2><p>Version {{ pair.ordinal }} · A vote For agrees to both parts.</p>
 <article class="card"><h3>Policy change</h3>{% if pair.clauses %}{% include "core/components/law_text.html" with parts=pair.clauses only %}{% endif %}
 {% if pair.law_url %}<p class="link-row"><a href="{{ pair.law_url }}">Read this Policy and its earlier versions</a></p>{% endif %}
@@ -47,7 +48,15 @@
 {% if seat_outcome %}{% include 'core/components/notice.html' with kind='info' lines=seat_outcome only %}{% endif %}
 {% if decision_sentence %}<section class="record-section"><h2 class="record-heading">What this vote decides</h2>
 <div class="card motion-wording">{{ decision_sentence|linebreaks }}</div></section>{% endif %}
+{% if looks_again_url %}<p class="link-row"><a href="{{ looks_again_url }}">The decision that this Topic looks at again</a></p>{% endif %}
 {% if vote %}{% include 'core/components/board_vote.html' %}{% endif %}
+{% if thought %}{% url "discussion_thought" board_org board_circle topic.thread_uuid as thought_url %}{% include "core/components/vote_thought.html" with thought=thought url=thought_url %}{% endif %}
+{% if meeting_returns %}
+<section class="record-section">
+  <h2 class="record-heading">The path here</h2>
+  {% include "core/components/path.html" with rows=meeting_returns only %}
+</section>
+{% endif %}
 {% if election %}{% include 'core/components/election_nominations.html' %}{% endif %}
 <section class="record-section" aria-labelledby="replies-heading">
   <h2 class="record-heading" id="replies-heading">Replies</h2>

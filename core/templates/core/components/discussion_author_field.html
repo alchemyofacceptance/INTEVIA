@@ -1,5 +1,5 @@
 {% load discussion_editor %}
 <input type="hidden" name="grammar" value="{{ grammar }}">
-<div class="field"><span>{{ field_label }}</span>
+<div class="field"><label for="discussion-markdown">{{ field_label }}</label>
 {% if entered.editor_value != None %}{% author_field entered.editor_value grammar rows field_label %}{% else %}{% author_field entered.markdown grammar rows field_label %}{% endif %}
 </div>

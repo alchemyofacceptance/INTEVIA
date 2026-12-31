@@ -29,6 +29,16 @@ def _publish(args, prior=None, circle_id=None):
         draft = replace(publishing._draft(), owning_circle_id=circle_id)
         saved = docs.document(**args, action="add", draft=draft)
     publishing._confirm(args, saved, uuid4())
+    return _share_root(args, saved)
+
+
+def _share_root(args, saved):
+    if args["root"]:
+        from types import SimpleNamespace
+        from src.intevia.services import library_public
+        library_public.root_signoff(SimpleNamespace(user=args["credential"]), args["organism_uuid"],
+            saved.document_key, saved.version_number, saved.digest, ["yes"] * 3)
+        return replace(saved, audience="Public")
     return saved
 
 
@@ -282,6 +292,7 @@ class DocumentLinkChoiceTests(TransactionTestCase):
         saved = docs.document(**args, action="add", draft=draft, **previous)
         if publish:
             publishing._confirm(args, saved, uuid4())
+            saved = _share_root(args, saved)
         return saved
 
     def test_link_choice_audience(self):
@@ -500,7 +511,7 @@ class LibraryHomeTests(TransactionTestCase):
         saved = _publish(publishing._args(root, founder))
         url = reverse("organisation_library", args=[root.organism_id])
         visitor = self.client.get(url)
-        self.assertContains(visitor, "Documents published by INTEVIA. Anyone can read them.")
+        self.assertContains(visitor, "Documents INTEVIA has made public. Anyone can read them.")
         self.assertContains(visitor, "/" + docs.document_address(saved.document_key))
         page = Markup(visitor.content.decode())
         self.assertEqual(len(page.select("a", classes=("domain-item",), href=url, **{"aria-current": "page"})), 1,

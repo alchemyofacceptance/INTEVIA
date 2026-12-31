@@ -94,7 +94,13 @@ class ControlTests(SimpleTestCase):
     def test_self_contained_maintenance_page(self):
         self.assertEqual(PAGE.count(b"data:image/png;base64,"), 2)
         self.assertIn(b"data:font/woff2;base64,", PAGE)
-        self.assertIn(b"We will be back shortly.<br>Please try again in a few minutes.", PAGE)
+        self.assertIn(b"The site is closed for an update or repair.<br>Please try again later.", PAGE)
+        from intevia.fly_maintenance import REFUSED
+        self.assertIn(b"Keep this tab open and try again when the site reopens.", REFUSED)
+        self.assertNotIn(b"Keep this tab open", PAGE)
+        for body in (PAGE, b"We will be back shortly.<br>Please try again in a few minutes."):
+            with patch.object(runner, "exchange", return_value=(body, {"Cache-Control": "no-store", "Retry-After": "60"})):
+                runner.pages("test", runner.time.monotonic()+5)
         self.assertIn(b"Find your people. Decide together. Remember why.", PAGE)
         for forbidden in (b"Estimated", b"<script", b"/static/", b"20:45"):
             self.assertNotIn(forbidden, PAGE)

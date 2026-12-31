@@ -5,10 +5,11 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import DatabaseError, transaction
 from django.shortcuts import render
+from django.urls import reverse
 from django.views.decorators.http import require_safe
 
 from core.cache import personal_response
-from core.office_journey import office_return
+from core.office_journey import office_onward, office_return
 from src.intevia.services.care_assistance import SettingRefused
 from src.intevia.services.discussion import DiscussionUnavailable
 from src.intevia.services import care_assistance, library_laws, library_policy
@@ -61,7 +62,10 @@ def office_entry(request, org, office, kind, key):
     how = None
     if entry.get("act"):
         how = how_agreed(request.user, source_org, entry["act"]["binding"], entry["act"]["version"])
-    return render(request, template, {"entry": entry, "how_agreed": how, "library_org": source_org, "org": source_org, "office": source_office,
+    check = None
+    if entry["state"] == "released" and kind != "publication" and not entry.get("inherited"):
+        check = office_onward(reverse("ilc_record_check", args=(source_org, source_office, kind, source_key)), origin)
+    return render(request, template, {"entry": entry, "check_url": check, "how_agreed": how, "library_org": source_org, "org": source_org, "office": source_office,
                                       "office_return": origin, "read_at": read_at})
 
 

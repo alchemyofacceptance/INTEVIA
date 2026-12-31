@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: "Rehearse interrupts TEST only (choose code and no). Promotion changes PRODUCTION."
+        description: "Optional rehearsal interrupts TEST only (choose code and no). Promotion changes PRODUCTION and needs the successful test push, not a rehearsal."
         type: choice
         required: true
         default: choose
@@ -70,12 +70,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FLYCTL_SHA256: ${{ vars.FLYCTL_SHA256 }}
         run: python3 -I ops/fly/release.py install
+      - name: Read the failed Test release if identified
+        if: vars.TEST_REPAIR_RUN != ''
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        timeout-minutes: 8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ vars.TEST_REPAIR_RUN }}
+          name: fly-test-${{ vars.TEST_REPAIR_RUN }}
+          path: ${{ runner.temp }}/incident
       - name: Publish once and prove the test deployment
         id: release
         timeout-minutes: 250
         env:
           BEGIN_DATABASE: ${{ vars.BEGIN_DATABASE }}
           PREVIOUS_PRODUCTION_DIGEST: ${{ vars.PREVIOUS_PRODUCTION_DIGEST }}
+          GH_TOKEN: ${{ github.token }}
+          REPAIR_RUN: ${{ vars.TEST_REPAIR_RUN }}
           TEST_DECLARATION: ${{ vars.TEST_DECLARATION }}
           WINDOW_CONFIRMED: ${{ startsWith(vars.TEST_DECLARATION, format('{0}:', github.sha)) }}
           TEST_SNAPSHOT_TOKEN: ${{ secrets.TEST_SNAPSHOT_TOKEN }}
@@ -221,7 +232,7 @@ jobs:
           WITHDRAWAL: ${{ steps.withdrawal.outcome }}
         run: python3 -I ops/fly/release.py warning-summary
 
-  # The jobs API exposes the name. No log download, signed record or production setting.
+  # The code digest labels the optional manual rehearsal result; promotion does not read this job.
   warning-result:
     needs: rehearse
     if: success() && needs.rehearse.result == 'success'
@@ -262,6 +273,11 @@ jobs:
         timeout-minutes: 1
         env:
           WARNING_PLAN: ${{ vars.WARNING_PLAN }}
+          REPAIR_PLAN: ${{ vars.PRODUCTION_REPAIR_PLAN }}
+          REPAIR_RUN: ${{ vars.PRODUCTION_REPAIR_RUN }}
+          TEST_RUN: ${{ inputs.test_run }}
+          REQUEST_DIGEST: ${{ inputs.digest }}
+          MPG_CLUSTER_ID: ${{ vars.MPG_CLUSTER_ID }}
           BEGIN_DATABASE: ${{ vars.BEGIN_DATABASE }}
           PREVIOUS_PRODUCTION_DIGEST: ${{ vars.PREVIOUS_PRODUCTION_DIGEST }}
           RELEASE_KIND: ${{ inputs.release_kind }}
@@ -272,6 +288,7 @@ jobs:
           python3 -I - <<'ADMISSION'
           """The production admission step contains a verbatim copy. No checkout or secrets."""
           from datetime import datetime, timezone
+          import hashlib
           import json
           import math
           import os
@@ -396,7 +413,35 @@ jobs:
               return True
 
 
+          def repair_slot(env, now, *, frozen=None, log=False):
+              fields = env.get("REPAIR_PLAN", "").split("|")
+              reason = "Check the incident, Governor approval, confirmed schedule and repair scope."
+              require(len(fields) == 11 and not env.get("BEGIN_DATABASE") and not env.get("WARNING_PLAN"), reason)
+              run, receipt, commit, image, trial, previous, kind, cluster, bounds, expiry, ruling = fields
+              require(ruling == "schedule-confirmed-and-approved" and env.get("EVERY_ROW") == "no"
+                      and env.get("WINDOW_CONFIRMED") == "true" and kind in LIMITS and kind == env["RELEASE_KIND"]
+                      and re.fullmatch(SHA, commit) and commit == env["GITHUB_SHA"]
+                      and re.fullmatch(r"[1-9][0-9]{0,19}", run) and run == env["REPAIR_RUN"]
+                      and re.fullmatch(r"[a-f0-9]{64}", receipt)
+                      and re.fullmatch(r"[1-9][0-9]{0,19}", trial) and trial == env["TEST_RUN"]
+                      and cluster and cluster == env["MPG_CLUSTER_ID"]
+                      and image == env["REQUEST_DIGEST"] and previous == env["PREVIOUS_PRODUCTION_DIGEST"]
+                      and image != previous and all(re.fullmatch(r"sha256:[a-f0-9]{64}", x) for x in (image, previous))
+                      and bounds == hashlib.sha256(env["BACKUP_WINDOWS"].encode()).hexdigest()
+                      and re.fullmatch("[0-9]{10}", expiry) and now < int(expiry), reason)
+              picked = frozen["picked"] if frozen is not None else now
+              require(picked <= now, CLOCK)
+              slot = calculate(env, now, None, None, kind, False, log, ready=picked)
+              require(slot["cutoff"] + slot["D"] <= int(expiry), "Repair approval expires too soon.")
+              slot.update(picked=picked, source=run, receipt=receipt, approval=hashlib.sha256(
+                  env["REPAIR_PLAN"].encode()).hexdigest())
+              require(frozen is None or slot == frozen, "The repair slot changed.")
+              return slot
+
+
           def admission(env, now, *, preparing=True, log=False):
+              if env.get("REPAIR_PLAN") or env.get("REPAIR_RUN"):
+                  return repair_slot(env, now, log=log)
               # GitHub supplies dispatch identity, the protected environment supplies A's
               # announcement. No second release manifest or generated approval is needed.
               plan = env.get("WARNING_PLAN", "").split("|")
@@ -424,7 +469,7 @@ jobs:
                   raise SystemExit(SETTING) from None
 
 
-          def calculate(env, now, t, announced_cutoff, kind, preparing, log):
+          def calculate(env, now, t, announced_cutoff, kind, preparing, log, *, ready=None):
               w = parse(env["BACKUP_WINDOWS"], SETTING)
               require(set(w) == set("setting version approved measured exceeded valid_from expires widths "
                                     "code migration reserve dispatch_ms".split())
@@ -441,6 +486,17 @@ jobs:
                   require(set(p) == set(PHASES) and p["copies"] + p["login"] + w["reserve"] < 600)
               phases = w[kind]
               d = sum(phases.values()) + w["reserve"]
+              if ready is not None:
+                  first = math.ceil(ready / 60) * 60
+                  # Include the following day when the step could span midnight. Use the same gap model.
+                  candidates = sorted(set(gaps(first, w["widths"]) + gaps(first + 180 * 60, w["widths"])))
+                  choices = ((max(first, (left + 59) // 60 * 60), right)
+                             for left, right in candidates if right > first)
+                  choice = next(((minute, right) for minute, right in choices
+                                 if minute + d + w["dispatch_ms"] / 1000 + 0.1 < right), None)
+                  require(choice, "No safe repair minute. Keep closed and review the measured bounds.")
+                  t, boundary = choice
+                  announced_cutoff = min(t + 300, boundary - d)
               available = gaps(t, w["widths"])
               longest = max((end - start for start, end in available), default=0)
               if log:
@@ -518,11 +574,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FLYCTL_SHA256: ${{ vars.FLYCTL_SHA256 }}
         run: python3 -I ops/fly/release.py install
+      - name: Read the failed Production release if identified
+        if: vars.PRODUCTION_REPAIR_RUN != ''
+        timeout-minutes: 8
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ vars.PRODUCTION_REPAIR_RUN }}
+          name: fly-production-${{ vars.PRODUCTION_REPAIR_RUN }}
+          path: ${{ runner.temp }}/incident
       - name: Verify receipt, bind full backup, promote exact image
         id: release
         timeout-minutes: 180
         env:
           WARNING_PLAN: ${{ vars.WARNING_PLAN }}
+          REPAIR_PLAN: ${{ vars.PRODUCTION_REPAIR_PLAN }}
+          REPAIR_RUN: ${{ vars.PRODUCTION_REPAIR_RUN }}
           WARNING_SIGNING_KEY: ${{ secrets.WARNING_SIGNING_KEY }}
           BEGIN_DATABASE: ${{ vars.BEGIN_DATABASE }}
           PREVIOUS_PRODUCTION_DIGEST: ${{ vars.PREVIOUS_PRODUCTION_DIGEST }}

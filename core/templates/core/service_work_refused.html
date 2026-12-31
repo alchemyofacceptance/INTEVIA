@@ -1,0 +1,9 @@
+{% extends "core/base.html" %}
+{% block title %}Work unavailable | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">Work unavailable</h1>
+<p>INTEVIA could not open this work.</p>
+<p>Nothing was recorded.</p>
+<p>Your own words are below, so that you can copy them.</p>
+<div class="card field-stack">{% for label, words in fields %}{% if words %}<label>{{ label }}<textarea readonly rows="4">{{ words }}</textarea></label>{% endif %}{% endfor %}</div>
+{% endblock %}

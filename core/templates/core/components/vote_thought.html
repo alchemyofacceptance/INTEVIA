@@ -1,0 +1,28 @@
+{# A trustee's thought for the Chair, under their own recorded answer (capture CH1; directions 578, 585 and 592). One form, its own request. #}
+<section class="record-section" id="thought" aria-labelledby="thought-heading">
+  <h2 class="record-heading" id="thought-heading">A thought for the Chair</h2>
+  <p>You may tell the Chair what the Board should remember about this decision.</p>
+  <p>The Chair reads the thoughts together once voting has closed, without names, and writes the Board's reasons from them.</p>
+  <p>Your thought is kept apart from your answer, and it is deleted when the reasons are recorded, or once thirty days have passed after the decision.</p>
+  <p>You can change it until then.</p>
+  {% if thought.caution %}<p>{{ thought.caution }}</p>{% endif %}
+  <form class="card field-stack" method="post" action="{{ url }}" aria-labelledby="thought-heading">
+    {% csrf_token %}
+    <input type="hidden" name="ballot" value="{{ thought.ballot }}">
+    <div class="field"><label><span>What should the Board remember?</span>
+    <textarea name="thought" rows="4" maxlength="999">{{ thought.words }}</textarea></label>
+    <p class="help">Write nothing that names a person.</p></div>
+    {% if thought.further %}<p>{{ thought.further }}</p>
+    <p>These two answers are used if most of those who vote mark the decision critical, or if the Chair raises it.</p>
+    <div class="field"><label><span>What did we consider and set aside?</span>
+    <textarea name="set_aside" rows="3" maxlength="999">{{ thought.set_aside }}</textarea></label></div>
+    <div class="field"><label><span>When should we look at this again?</span>
+    <textarea name="again_if" rows="3" maxlength="999">{{ thought.again_if }}</textarea></label></div>
+    <div class="field"><label><span>A date to look again (optional)</span>
+    <input type="date" name="again_on" value="{{ thought.again_on }}"></label></div>{% endif %}
+    <div class="discussion-actions">
+      {% if thought.sent %}{% include "core/components/button.html" with type="submit" label="Change my thought" only %}
+      {% else %}{% include "core/components/button.html" with type="submit" label="Send to the Chair" only %}{% endif %}
+    </div>
+  </form>
+</section>

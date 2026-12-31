@@ -7,6 +7,7 @@ import logging
 from uuid import uuid4
 
 from django import forms
+from django.core import signing
 from django.db import transaction
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseRedirect
@@ -126,10 +127,40 @@ def ask(request):
     # An announcement's own reference, or the reference of the very time a voting rule was refused (support.fault_for).
     about_record = source.get("about_record" if posting else "about", "")[:64] if came_from in ("announcement", "voting", "vote", "vote_confirm") else ""
     about_org = source.get("organisation" if posting else "org", "")
-    about_org = about_org if about_org in named else (next(iter(named)) if len(named) == 1 else "")
+    announcement, refusal, proof = None, "", ""
+    if came_from == "announcement":
+        from core.announcements import source as announcement_source
+        announcement = announcement_source(about_record)
+        about_record = str(announcement.reference)
+        if posting:
+            try:
+                origin = signing.loads(source.get("origin", ""), salt="support.announcement")
+            except signing.BadSignature:
+                return _missing(request)
+            if origin[:3] != [me.pk, about_record, source.get("key")]:
+                return _missing(request)
+            about_org = origin[3]
+            proof = source["origin"]
+        elif about_org == "intevia":
+            about_org = ""
+        elif not about_org and len(named) == 1:
+            about_org = next(iter(named))
+        if about_org and about_org not in named:
+            refusal = "Your organisation has changed. Nothing was sent. Choose an organisation again."
+    else:
+        if posting and source.get("origin"):
+            return _missing(request)
+        about_org = about_org if about_org in named else (next(iter(named)) if len(named) == 1 else "")
     form = AskForm(request.POST if posting else None, owners, organisation=about_org, came_from=came_from,
                    about_record=about_record)
-    refusal = ""
+    if announcement:
+        form.fields.pop("organisation", None)
+        form.initial.update(kind="QUESTION", about=announcement.title[:support.ABOUT_LENGTH])
+        if not posting:
+            proof = signing.dumps([me.pk, about_record, str(form.initial["key"]), about_org],
+                                  salt="support.announcement")
+    if refusal:
+        return render(request, "core/news/changed.html", dict(item=announcement), status=409)
     if posting and form.is_valid():
         said = form.cleaned_data
         chosen = said.get("organisation", about_org) if "organisation" in form.fields else about_org
@@ -149,7 +180,7 @@ def ask(request):
         "told": support.fault_for(came_from, form.owners.get(about_org), about_record) is not None,
         "came_from": ", ".join(part for part in (place, named.get(about_org, "")) if part) if place else "",
         "vote_reference": support.vote_reference(about_record) if came_from in ("vote", "vote_confirm") else "",
-        "one_organisation": named.get(about_org, "") if len(named) == 1 else "",
+        "origin": proof, "one_organisation": named.get(about_org, "") if announcement or len(named) == 1 else "",
         "up_url": reverse("support_requests"), "crumbs": _crumbs(("Your requests to Support", reverse("support_requests")))},
         status=400 if posting else 200)  # A POST that reaches here was not accepted.
 

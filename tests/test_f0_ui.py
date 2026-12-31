@@ -169,8 +169,7 @@ class F0PresentationTests(SimpleTestCase):
             self.assertEqual(len(navs),1,"The visitor sign-in page must expose one primary navigation region.")
             self.assertIn("Sign in",navs[0]["text"],"The visitor's account slot must invite sign-in.")
             response=self.client.get(reverse("f0-history"))
-            # TEMPORARY F0-TEMP-03: VC retires this prose assertion when the privacy slice lands.
-            self.assertContains(response,"public-marked records",msg_prefix="Visitor history must explain its future boundary.")
+            self.assertContains(response,"Your records are not gathered here yet.",msg_prefix="History explains its present boundary in plain words.")
             self.assertNotContains(response,"A registration record was created.",msg_prefix="A visitor placeholder must not show a personal record.")
             self.assertEqual(self.client.get(reverse("f0-you")).status_code,302,"Personal account access must require sign-in.")
             for route in ["f0-explore","f0-organisation","f0-history"]:

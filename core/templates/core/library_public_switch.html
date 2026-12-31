@@ -1,0 +1,40 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}Public Library sharing | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_settings' library_org as settings %}
+{% record_breadcrumb "Public Library sharing" "INTEVIA" "" "Organisation settings" settings %}
+<h1 class="record-heading page-title">Public Library sharing</h1>
+<p>Only the Founder Steward can change public sharing for subscribing organisations.</p>
+<p>INTEVIA's own Library is not changed by this switch.</p>
+{% if position == "OPEN" %}
+<aside class="notice success"><p>Public sharing is open.</p></aside>
+{% elif position == "PAUSED" %}
+<aside class="notice warning"><p>INTEVIA takes no new requests at the moment.</p></aside>
+{% else %}
+<p>Public sharing is closed.</p>
+{% endif %}
+{% if latest %}<p class="meta">Last changed {{ latest.recorded_at|utc|date:"j M Y, H:i" }} UTC.</p>{% endif %}
+<h2 class="record-heading">What each position does</h2>
+<dl class="record-facts">
+  <dt>Closed</dt><dd>No new requests can be sent, open requests wait, and ordinary organisations' documents are not shown to the public.</dd>
+  <dt>Open</dt><dd>Requests can be sent and signed-off versions can be read by everybody.</dd>
+  <dt>No new requests for now</dt><dd>Signed-off versions stay public and Librarians can answer requests already sent.</dd>
+</dl>
+<p>No sign-off is lost when you close public sharing.</p>
+<p>When public sharing returns, signed-off versions return unless something else has ended their public access.</p>
+<p>Taking a document back, reporting a document and placing a privacy hold remain possible in every position.</p>
+<h2 class="record-heading">Change public sharing</h2>
+<p>Choose a new position to record who made the change and when.</p>
+<form method="post" class="card field-stack">
+  {% csrf_token %}
+  <input type="hidden" name="predecessor" value="{% if latest %}{{ latest.pk }}{% endif %}">
+  <div class="field"><fieldset><legend>Position</legend>
+    {% if position != "CLOSED" %}<label><input type="radio" name="choice" value="CLOSED" required> Closed</label>{% endif %}
+    {% if position != "OPEN" %}<label><input type="radio" name="choice" value="OPEN" required> Open</label>{% endif %}
+    {% if position != "PAUSED" %}<label><input type="radio" name="choice" value="PAUSED" required> No new requests for now</label>{% endif %}
+  </fieldset></div>
+  <div class="button-row"><button type="submit" class="button primary">Record choice</button></div>
+</form>
+<p class="link-row"><a href="{{ settings }}">Back to organisation settings</a></p>
+{% endblock %}

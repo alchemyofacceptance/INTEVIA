@@ -201,10 +201,12 @@ class FailedReleaseTests(SimpleTestCase):
     trial = base.TrialReleaseTests.trial
 
     def fails(self, *, exit_code=43, oom=False, log=(NOTE, f"Forward migration failed. X: {PRIVATE}"), after=202, read=None,
-              check=False, interrupt=False, no_guest=False, trial=None):
+              check=False, interrupt=False, no_guest=False, trial=None, schema="c"*64, atomic=True, lose_live=False):
         """Run it, with the migration ending as asked. Gives the record, the words on the job and the time that passed."""
         machine, self.reads, tick = {}, [], [1000.0]
         real, real_deploy = r.release, r.deploy
+        self.return_calls = []
+        self.old = "sha256:" + "d"*64
 
         def api(url, token, method="GET", data=None, statuses=(), *, dated=False):
             started = base.datetime.fromtimestamp(base.T, base.timezone.utc)
@@ -253,15 +255,27 @@ class FailedReleaseTests(SimpleTestCase):
             if len(self.reads) > 1 and read:
                 return read()
             count = 201 if len(self.reads) == 1 else after
+            names = ["core.x"]*(count-1) + [DONE]
             return json.dumps(dict(host=r.db.PRIVATE, identity=True, count=count, sha256=("a" if count == 201 else "b")*64,
-                                   last=DONE, names=["core.x"]*count)).encode()
+                                   schema_sha256="c"*64 if len(self.reads) == 1 else schema,
+                                   names=names, ordered_sha256=r.ordered_digest(names))).encode()
 
         def deploy(record, save, config, digest, mode, operator):
+            if record.get("returning"):
+                self.return_calls.append((mode, digest))
+                if lose_live and mode == "live":
+                    r.warning.ready.side_effect = SystemExit("Addresses disagree.")
             if check and mode == "check":
                 raise SystemExit("Checking check: no healthy website.")
-            return real_deploy(record, save, config, digest, mode, operator)
+            head = real_deploy(record, save, config, digest, mode, operator)
+            r.fleet.return_value[0]["config"]["env"]["INTEVIA_MODE"] = mode
+            return head
 
         def release(production):
+            r.fleet.return_value[0]["image_ref"]["digest"] = self.old
+            if atomic is not True:
+                r.image_atomicity.return_value = (None if atomic is None else
+                    dict(image=IMAGE, checked=300, non_atomic=["core.pending"]))
             with patch.object(r, "migrate", self.migrate), patch.object(r, "try_machine", self.try_machine), patch.object(r, "api", api), patch.object(r, "cli", cli), \
                     patch.object(r, "machines", side_effect=lambda: [dict(machine)] if machine else []), \
                     patch.object(r, "issue", side_effect=issue), patch.object(r, "retire", side_effect=retire), \
@@ -340,7 +354,7 @@ class FailedReleaseTests(SimpleTestCase):
         self.assertEqual((record["site"], record["backup"], self.shots), ("before", None, 0))
         self.assertNotIn("machine_name", record)
         self.assertEqual(record["migration_room"]["limit"], 100)
-        self.assertNotIn("names", record["predecessor"] if "predecessor" in record else {})
+        self.assertNotIn("predecessor", record)
 
     def test_a_machine_that_fly_will_not_make_or_start_or_remove_stops_the_release_while_the_site_is_open(self):
         """637: the reason is one plain line, and nothing was closed, copied or migrated."""
@@ -377,7 +391,10 @@ class FailedReleaseTests(SimpleTestCase):
             record, said, _ = self.fails()
         self.assertEqual(record.get("migration_note"), dict(stopped=STOPPED, done=DONE, error="django.db.utils.IntegrityError"))
         self.assertEqual(record.get("observed_exit"), 43)
-        self.assertEqual(record.get("database_after"), dict(target="test:volume", count=202, sha256="b"*64, last=DONE))
+        names = ["core.x"]*201 + [DONE]
+        self.assertEqual(record.get("database_after"), dict(target="test:volume", count=202, sha256="b"*64,
+                         last=DONE, schema_sha256="c"*64, names=names, ordered_sha256=r.ordered_digest(names)))
+        self.assertEqual(record["history_result"], "different")
         self.assertEqual(record["failed_at"], "forward migration started")
         self.assertTrue(r.timed(record.get("failed_time")))
         self.assertTrue(said.startswith("migration: Forward migration failed."))
@@ -393,7 +410,7 @@ class FailedReleaseTests(SimpleTestCase):
     def test_the_page_of_a_failed_migration(self):
         """TAR-1: direction 379. In plain words: what failed, where and when, both migrations, the database, the backup, what is left and one next step."""
         self.fails()
-        for words in ("## The one next step\n\nKeep the test site closed.", "Forward migration failed.", "(Exit code 43.)",
+        for words in ("## The one next step\n\nThe release failed. The recorded list of migrations changed.", "Forward migration failed.", "(Exit code 43.)",
                       "Type of error: django.db.utils.IntegrityError.", "| Step | forward migration started |",
                       f"| Last recorded migration | {DONE} |", f"| Last migration seen without completion | {STOPPED} |",
                       "Yes. The recorded migration history changed.",
@@ -411,14 +428,14 @@ class FailedReleaseTests(SimpleTestCase):
         self.assertEqual(record["machine_hold"], "log unreadable")
         for words in ("The release Machine's log could not be read.", "The migration command failed. (Exit code 43.)",
                       "| Last migration seen without completion | Not known |",
-                      "**The release Machine may still be there:** migration-21 abc", "**The script will refuse the way back"):
+                      "**The release Machine may still be there:** migration-21 abc", "Keep it closed"):
             self.assertIn(words, self.page)
 
     def test_too_little_memory(self):
         """TAR-1: direction 379. Fly's own word for it is shown, with the database's list, though the Machine said nothing."""
         self.fails(oom=True, exit_code=137, log=(), after=201)
         self.assertIn("ran out of memory", self.page)
-        self.assertIn("Its list of migrations is as it was before the release.", self.page)
+        self.assertIn("The migration list and database structure are unchanged.", self.page)
         self.assertIn(f"| Last recorded migration | {DONE} |", self.page)
 
     def test_the_look_at_the_database_cannot_hide_the_cause_or_go_on_for_ever(self):
@@ -427,22 +444,120 @@ class FailedReleaseTests(SimpleTestCase):
         for bad in (OSError("x"), subprocess.TimeoutExpired("x", 1), SystemExit("Release interrupted."), ValueError("x")):
             self.shots = 0
             record, said, _ = self.fails(read=Mock(side_effect=bad))
-            self.assertEqual((said, record.get("database_after"), record["result"]), (plain, "not read", "stopped"))
+            self.assertEqual((said.splitlines()[0], record.get("database_after"), record["result"]),
+                             (plain.splitlines()[0], "not read", "stopped"))
+            self.assertIn("came too late" if isinstance(bad, subprocess.TimeoutExpired) else "could not be verified", said)
             self.assertEqual(len(record["errors"]), 1)
+            self.assertEqual(record["history_result"], "late" if isinstance(bad, subprocess.TimeoutExpired) else "unreadable")
+            self.assertEqual(len(self.reads), 2)
             self.assertIn("Not known. No verified comparison is available.", self.page)
         record, wait = dict(sent="x", site="closed", stopped_at="x", errors=[], phase="p", app="a"), threading.Event()
-        with patch.object(r, "AFTER_SECONDS", 0.05), patch.object(r, "fleet", side_effect=lambda app: wait.wait(20)):
+        with patch.object(r, "AFTER_SECONDS", 0.05), patch.object(r, "bound"), \
+                patch.object(r, "fleet", side_effect=lambda app: wait.wait(20)):
             started = r.time.monotonic()
             r.database_after(record, Mock())
         wait.set()
         self.assertLess(r.time.monotonic() - started, 5)
         self.assertEqual(record["database_after"], "not read")
+        self.assertEqual(record["history_result"], "late")
+
+    def test_the_actual_predecessor_reopens_but_the_release_still_fails(self):
+        """A failed migration with both proofs intact restores the serving test image and still fails the job."""
+        record, said, _ = self.fails(after=201)
+        self.assertNotIn(self.old, (record["digest"], record["previous_digest"]))
+        self.assertEqual(self.return_calls, [("check", self.old), ("live", self.old)])
+        self.assertEqual((record["result"], record["site"], record["older_open"]), ("stopped", "reopened", True))
+        self.assertEqual(len(self.reads), 2)
+        self.assertIn("The older version is open at both addresses", said)
+        self.assertIn("People can use the site", self.page)
+
+    def test_same_names_are_insufficient_without_structure_and_atomicity(self):
+        """No deployment follows a missing or unequal structure digest or an unproved atomic plan."""
+        for options, reason in ((dict(schema="e"*64), "schema"), (dict(schema=None), "schema unknown"),
+                                (dict(atomic=False), "non-atomic"), (dict(atomic=None), "unknown")):
+            with self.subTest(reason=reason):
+                self.shots = 0
+                record, said, _ = self.fails(after=201, **options)
+                self.assertEqual((record["history_result"], record["return_reason"]), ("same", reason))
+                self.assertEqual(self.return_calls, [])
+                self.assertIn("People cannot use it", said)
+
+    def test_an_active_writer_or_a_lost_cleanup_proof_prevents_the_return(self):
+        """A matching list cannot stand in for proof that the release has stopped writing."""
+        record, said, _ = self.fails(after=201, read=lambda: b'{"writers":true}')
+        self.assertEqual(self.return_calls, [])
+        self.assertIn("prepared transaction", said)
+        self.assertEqual(record["return_reason"], "writers")
+        self.shots = 0
+        record, _, _ = self.fails(after=201)
+        for field in ("live_requested", "returning", "return_reason"):
+            record.pop(field, None)
+        record["site"] = "closed"
+        self.assertIsNone(r.return_block(record))
+        for change, reason in ((dict(absent=None), "cleanup"), (dict(machine_removed=None, stopped_at=None), "cleanup"),
+                               (dict(interrupted=True), "interrupted"), (dict(live_requested="yes"), "live"),
+                               (dict(record_failed=True), "record"), (dict(overrun="forward"), "window")):
+            with self.subTest(reason=reason):
+                self.assertEqual(r.return_block(dict(record, **change)), reason)
+
+    def test_atomicity_uses_the_pending_names_of_this_site(self):
+        """The same image can have a non-atomic change pending on only one of the two sites."""
+        flags = {f"{app}.{file.stem}": True for app in r.APPS
+                 for file in (ROOT / app / "migrations").glob("[0-9]*.py")}
+        flags["core.future"] = False
+        with patch.object(r.subprocess, "run", return_value=Mock(stdout=json.dumps(flags).encode())) as call:
+            proof = r.image_atomicity(IMAGE)
+        self.assertIn("--network=none", call.call_args.args[0])
+        self.assertIn(r.IMAGE + "@" + IMAGE, call.call_args.args[0])
+        self.assertEqual(r.atomic_plan(proof, IMAGE, ["core.future"]), "atomic")
+        self.assertEqual(r.atomic_plan(proof, IMAGE, []), "non-atomic")
+        self.assertEqual(r.atomic_plan(proof, "another", []), "unknown")
+        with patch.object(r.subprocess, "run", return_value=Mock(stdout=b"{}")):
+            self.assertIsNone(r.image_atomicity(IMAGE))
+
+    def test_an_unconfirmed_return_never_claims_live_or_repeats_the_request(self):
+        """A lost live check on the older version leaves its opening unconfirmed with no second request."""
+        record, said, _ = self.fails(after=201, lose_live=True)
+        self.assertEqual(self.return_calls, [("check", self.old), ("live", self.old)])
+        self.assertNotIn("older_open", record)
+        self.assertIn("Check both addresses now", said)
+
+    def test_a_reordered_list_changes_history_even_with_the_same_old_fingerprint(self):
+        """A change of recorder order alone survives a failed release in the two saved lists."""
+        before = ["core.x"]*200 + [DONE]
+        after = before[::-1]
+        reply = dict(host=r.db.PRIVATE, identity=True, count=len(after), sha256="a"*64,
+                     names=after, schema_sha256="c"*64, ordered_sha256=r.ordered_digest(after))
+        record, _, _ = self.fails(read=lambda: json.dumps(reply).encode())
+        self.assertEqual(record["predecessor"]["names"], before)
+        self.assertEqual(record["database_after"]["names"], after)
+        self.assertEqual(record["history_result"], "different")
+        self.assertIn("Yes. The recorded migration history changed.", self.page)
+        self.assertEqual(record["result"], "stopped")
+
+    def test_one_look_after_closure_even_before_login_creation(self):
+        """A closed site without a login gets one bounded history read with no retry on timeout."""
+        selected = r.db.target("test")
+        env = dict(selected.connection, INTEVIA_MODE="closed", INTEVIA_POSTGRES_USER="intevia_web",
+                   INTEVIA_DATABASE_TARGET=selected.binding)
+        live = dict(id="id", config=dict(env=env))
+        record = dict(site="closed", app=r.TEST, errors=[], predecessor=dict(target=selected.binding))
+        with patch.object(r, "fleet", return_value=[live]), patch.object(r, "bound", return_value=selected), \
+                patch.object(r, "machines", return_value=[]), patch.object(r.time, "sleep"), \
+                patch.object(r, "cli", side_effect=subprocess.TimeoutExpired("look", 1)) as cli:
+            r.database_after(record, Mock())
+            r.database_after(record, Mock())
+        self.assertEqual(cli.call_count, 1)
+        self.assertTrue(0 < cli.call_args.kwargs["timeout"] <= r.AFTER_SECONDS)
+        self.assertEqual((record["history_result"], record["database_after"]), ("late", "not read"))
 
     def test_a_cancelled_release_does_not_wait_for_the_look(self):
         """TAR-1: direction 379. GitHub gives a cancelled step ten seconds. They are not spent on the evidence."""
         record, said, _ = self.fails(interrupt=True)
         self.assertEqual(len(self.reads), 1, "Only the reading from before the release.")
         self.assertIn("Release interrupted.", said)
+        self.assertEqual(self.return_calls, [])
+        self.assertEqual(record["return_reason"], "interrupted")
         self.assertEqual(record["failed_at"], "sending migration input")
         self.assertIn("Not known. No verified comparison is available. Treat it as changed.", self.page)
 
@@ -478,6 +593,11 @@ class FailedReleaseTests(SimpleTestCase):
 
     def test_the_list_is_not_read_while_the_migration_may_still_run(self):
         """TAR-1: direction 381. A list that has not changed yet would say that nothing was touched. A Machine that is not proved stopped gives no such answer."""
+        blocked = dict(site="closed", app=r.TEST, errors=[], predecessor=dict(target="test:volume"))
+        with patch.object(r, "bound"), patch.object(r, "machines", return_value=[dict(state="started")]), \
+                patch.object(r, "read_site") as look:
+            r.database_after(blocked, Mock())
+            look.assert_not_called()
         for change, read in (({}, False), (dict(stopped_at="x"), True), (dict(machine_removed="x"), True),
                              (dict(stopped_at="x", site="checking"), True), (dict(stopped_at="x", site="opening"), False)):
             record = dict(dict(sent="x", site="closed", errors=[], phase="p", app="a", database_target="test:volume"), **change)

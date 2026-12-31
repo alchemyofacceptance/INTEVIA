@@ -1,7 +1,9 @@
 {% extends "core/base.html" %}
-{% block title %}Events | INTEVIA{% endblock %}
+{% block title %}Your calendar | INTEVIA{% endblock %}
 {% block content %}
-  <h1>Events in your view</h1>
+  <h1 class="record-heading page-title">Your calendar</h1>
+  {% include "core/components/calendar.html" with calendar=calendar only %}
+  {% if events %}<h2>Events in your view</h2>
   <div class="event-list">
     {% for event in events %}
       <article class="event-item">
@@ -12,5 +14,6 @@
       <p>No Events are currently shown in your view.</p>
     {% endfor %}
   </div>
+  {% endif %}
   <p class="link-row"><a href="{% url 'shell' %}">Return to your INTEVIA home</a></p>
 {% endblock %}

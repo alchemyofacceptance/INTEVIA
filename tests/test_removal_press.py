@@ -97,11 +97,17 @@ class RemovalPressTests(TransactionTestCase):
 
         checks = self.granted()
         was = self.asker.canonical_username
+        discussion._rows("""
+            INSERT INTO public.core_homenotice(recipient_id,kind,record_id,happened_at,opened_at)
+            VALUES (%s,'privacy',1,public.intevia_clock_statement(),NULL),
+                   (%s,'privacy',2,public.intevia_clock_statement(),public.intevia_clock_statement())
+        """, [self.asker.pk, self.asker.pk])
         self.leave()
         asked = support.ask(self.asker, key=uuid4(), kind="QUESTION", about="My address has changed",
                             words="I have moved to 4 Mill Lane.")
         done = removal_press.carry_out(self.privacy, self.request, **checks)
         self.assertEqual(removal.state(self.request), removal.CARRIED_OUT)
+        self.assertFalse(discussion._rows("SELECT id FROM public.core_homenotice WHERE recipient_id=%s", [self.asker.pk]))
         # WX3: what the person wrote to Support goes too. The request stays, with its number.
         asked.refresh_from_db()
         self.assertEqual((asked.about, [line.words for line in asked.messages.filter(author=self.asker)]),
@@ -243,4 +249,7 @@ class RemovalPressTests(TransactionTestCase):
                 self.assertEqual(officer.post(here, press)["Location"], here + "?unsent=1&record=unsent",
                                  "Neither of the two had a confirmed address.")
             self.assertEqual(removal.state(self.request), removal.CARRIED_OUT)
-            self.assertContains(officer.get(here + "?unsent=1"), "This person&#x27;s data has been removed. No email was sent to them.")
+            page = officer.get(here + "?unsent=1")
+            self.assertContains(page, "This person&#x27;s data has been removed. No email was sent to them.")
+            self.assertContains(page, "The record of this removal went to nobody by email.")
+            self.assertContains(page, "Copy this line and keep it outside INTEVIA.", count=1)

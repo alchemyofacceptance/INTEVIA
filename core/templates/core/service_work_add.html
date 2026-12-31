@@ -1,0 +1,17 @@
+{% extends "core/base.html" %}
+{% block title %}Add an activity | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=name parent_url=up_url current="Add an activity" only %}
+<h1 class="record-heading page-title">Add an activity</h1>
+<p>It joins the work “{{ name }}”.</p>
+<p>Anyone with a place in {{ circle.full_name }} can then take it.</p>
+{% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
+<form class="card field-stack" method="post" novalidate>{% csrf_token %}<input type="hidden" name="key" value="{{ key }}">
+  <div class="field"><label for="name">Name</label><input id="name" name="name" maxlength="300" value="{{ typed }}">
+    {% if errors.name %}<ul class="errorlist"><li>{{ errors.name }}</li></ul>{% endif %}</div>
+  <div class="field"><span><strong>What to do</strong></span>{{ box }}
+    {% if errors.words %}<ul class="errorlist"><li>{{ errors.words }}</li></ul>{% endif %}</div>
+  <div class="button-row"><button class="button primary command">Add this activity</button>
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the project' only %}</div>
+</form>
+{% endblock %}

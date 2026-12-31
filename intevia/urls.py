@@ -15,29 +15,37 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
+from core import event_guests, circle_events, event_calendar, event_hours
 from django.urls import include, path, re_path
+from core import objective_pages, objective_forms, objective_vote, objective_work
 
-from core import board_clarity, board_meeting_pages
+from core import board_clarity, board_meeting_pages, collective_voice_pages
 from core import education_pages as education
+from core import library_public_pages
+from core import announcements as news
 from core import library_pages, reading_list_pages as reading, study_note_pages as notes
 from core import my_courses, organisation_people
+from core import home_notices, my_service
 from core import support_pages, law_flag_pages, removal_decision, privacy_office_pages, meeting_rules_pages
 from core import application_personal, voting_rules_check, voting_rules_page
 from core import application_office
 from core import application_case
 from core import application_decision
 from core import application_settings
-from core import application_entry, glossary, ilc_pages, policy_pages, policy_suggestions, bundle_pages, independent_pages
+from core import application_entry, glossary, ilc_pages, record_check, policy_pages, policy_suggestions, bundle_pages, independent_pages
 from core import election_pages
 from core import board_offices
 from core import service_pages
+from core import service_work_pages
 from core import election_nominate
 from core import election_rule
 from core import election_rules
 from core import office_holders, chair_appointment, chair_end_vote
 from core import board_confirmation
 from core.founding import constitution_words
-from core import board_seats, circle_birth, circle_join, circle_recovery, coordinator_waiting, discussion_edit, discussion_forms, discussion_pages, discussion_vote, law_pages, organisation_assistance, organisation_pages, policy_add, ui_views, views
+from core import board_seats, circle_birth, circle_join, circle_recovery, coordinator_waiting, discussion_edit, discussion_forms, discussion_pages, discussion_picker, discussion_vote, law_pages, organisation_assistance, organisation_pages, policy_add, ui_views, views
+
+handler500 = "core.page_failure.server_error"
 
 urlpatterns = [
     path("", include("core.accounts.urls")),
@@ -84,12 +92,22 @@ urlpatterns = [
     path('intevia/<uuid:org>/people/<uuid:membership>/', organisation_people.member, name='organisation_member'),
     path('intevia/<uuid:org>/leave/', organisation_pages.organisation_leave, name='organisation_leave'),
     path('intevia/<uuid:org>/support-looks/', support_pages.organisation_looks, name='organisation_support_looks'),
+    path("announcements/<uuid:reference>/", news.detail, name="news_detail"),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/announcements/', news.manage, name='news_manage'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/announcements/<uuid:reference>/correct/', news.edit, name='news_correct'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/announcements/write/', news.edit, name='news_write'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/announcements/<uuid:key>/', news.edit, name='news_edit'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/announcements/<uuid:key>/preview/', news.preview, name='news_preview'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/announcements/<uuid:key>/publish/', news.publish, name='news_publish'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/announcements/<uuid:key>/published/', news.done, name='news_done'),
+    path('intevia/<uuid:org>/settings/public-library/', library_public_pages.switch, name='library_public_switch'),
     path('intevia/<uuid:org>/settings/', organisation_pages.organisation_settings, name='organisation_settings'),
     path('intevia/<uuid:org>/settings/voting/', voting_rules_page.page, name='voting_rules'),
     path("intevia/<uuid:org>/board/meetings/", board_meeting_pages.index, name="board_meetings"),
     path("intevia/<uuid:org>/board/meetings/call/", board_meeting_pages.call, name="board_meeting_call"),
     path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/cancel/", board_meeting_pages.cancel, name="board_meeting_cancel"),
     path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/", board_meeting_pages.detail, name="board_meeting"),
+    path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/business/", board_meeting_pages.agenda, name="board_meeting_agenda"),
     path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/status/", board_meeting_pages.status, name="board_meeting_status"),
     path("intevia/<uuid:org>/settings/voting/outside/", voting_rules_page.outside, name="outside_meeting"),
     path('intevia/<uuid:org>/settings/voting/by-hand/', voting_rules_page.by_hand, name='voting_rules_by_hand'),
@@ -101,14 +119,27 @@ urlpatterns = [
     path('intevia/<uuid:org>/education/picker/', education.picker, name='education_picker'),
     path('intevia/<uuid:org>/education/<slug:task>/', education.screen, name='education_task'),
     path('library/', library_pages.entry, name='library_entry'),
+    path('library/public/', library_public_pages.visitor_list, name='library_public_list'),
+    path('library/public/<uuid:key>/v/<int:number>/', library_public_pages.visitor_document, name='library_public_document'),
+    path('library/public/<uuid:key>/v/<int:number>/report/', library_public_pages.visitor_report, name='library_public_report'),
+    path('library/public/privacy/<int:report_id>/', library_public_pages.hold, name='library_public_hold'),
     path('documents/<uuid:document_key>/', library_pages.document, name='library_document'),
     path('documents/<uuid:document_key>/v/<int:version_number>/', library_pages.document,
          name='library_document_version'),
     re_path(r'^documents(?:/.*)?\Z', library_pages.document, name='library_unavailable'),
+    path('intevia/<uuid:org>/library/<uuid:key>/public/<int:number>/', library_public_pages.request_page, name='library_public_request'),
     path('intevia/<uuid:org>/library/<uuid:document_key>/review/', library_pages.review, name='library_document_review'),
     path('intevia/<uuid:org>/library/<uuid:document_key>/edit/<int:version_number>/', library_pages.edit, name='library_document_edit'),
     path('intevia/<uuid:org>/library/add/', library_pages.add, name='library_document_add'),
     path('intevia/<uuid:org>/library/', library_pages.home, name='organisation_library'),
+    path("intevia/<uuid:org>/objectives/", objective_pages.objectives, name="objectives"),
+    path("intevia/<uuid:org>/settings/objectives/", objective_work.requirement, name="objective_requirement"),
+    path("intevia/<uuid:org>/objectives/votes/<uuid:thread>/", objective_vote.vote, name="objective_vote"),
+    path("intevia/<uuid:org>/circles/<uuid:circle>/objectives/votes/<uuid:thread>/", objective_vote.vote, name="circle_objective_vote"),
+    path("intevia/<uuid:org>/objectives/make/", objective_forms.edit, name="objective_make"),
+    path("intevia/<uuid:org>/objectives/<uuid:key>/<str:op>/", objective_forms.edit, name="objective_change"),
+    path("intevia/<uuid:org>/circles/<uuid:circle>/objectives/", objective_pages.objectives, name="circle_objectives"),
+    path("intevia/<uuid:org>/objectives/<uuid:key>/", objective_pages.objective, name="objective"),
     path('intevia/<uuid:org>/laws/', law_pages.law_list, name='organisation_laws'),
     path('intevia/<uuid:org>/laws/constitution-document/', constitution_words.document, name='constitution_document'),
     path('intevia/<uuid:org>/laws/election-rule/', election_rule.rule, name='election_rule'),
@@ -121,6 +152,7 @@ urlpatterns = [
     path('intevia/<uuid:org>/laws/proposed/<slug:reference>/again/', policy_add.again, name='law_propose_again'),
     path('intevia/<uuid:org>/laws/<uuid:binding>/versions/<int:version_number>/',
          law_pages.law_version, name='organisation_law_version'),
+    path('intevia/<uuid:org>/laws/<uuid:binding>/versions/<int:version_number>/check/', record_check.law, name='law_record_check'),
     path('intevia/<uuid:org>/laws/<uuid:binding>/versions/<int:version_number>/flag/', law_flag_pages.flag, name='law_flag'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/support/<uuid:request_uuid>/flagged-law/',
          law_flag_pages.team_law, name='law_flag_team'),
@@ -130,7 +162,21 @@ urlpatterns = [
          policy_pages.receipt, name='policy_draft_receipt'),
     path('intevia/<uuid:org>/circles/create/', circle_birth.create, name='circle_birth'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/', organisation_pages.circle_page, name='circle_page'),
+    path('intevia/<uuid:org>/events/plan/', circle_events.page, name='organisation_event_plan'),
+    path('intevia/<uuid:org>/events/<uuid:event>/', circle_events.page, name='organisation_event'),
+    path('intevia/<uuid:org>/events/<uuid:event>/change/', circle_events.page, {"action": "change"}, name='organisation_event_change'),
+    path('intevia/<uuid:org>/events/<uuid:event>/cancel/', circle_events.page, {"action": "cancel"}, name='organisation_event_cancel'),
+    path('intevia/<uuid:org>/events/<uuid:event>/calendar.ics', event_calendar.download, name='organisation_event_file'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/events/plan/', circle_events.page, name='circle_event_plan'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/events/<uuid:event>/', circle_events.page, name='circle_event'),
     path('intevia/<uuid:org>/service/', service_pages.organisation, name='service_org'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/work/',
+         service_work_pages.start, name='service_work_start'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/lead/', service_work_pages.lead, name='service_work_lead'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/activity/', service_work_pages.add, name='service_work_add'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/law/<int:question>/', service_work_pages.answer, name='service_work_answer'),
+    path('intevia/<uuid:org>/service/activity/new/', service_pages.new_where, {"single": True}, name='service_activity_where'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/service/activity/new/', service_pages.new_activity, name='service_activity_new'),
     path('intevia/<uuid:org>/service/new/', service_pages.new_where, name='service_new_where'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/new/', service_pages.new, name='service_new'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/service/<uuid:project>/add/', service_pages.add, name='service_project_add'),
@@ -150,6 +196,7 @@ urlpatterns = [
          ilc_pages.adoption_act, name='office_adoption_act'),
     path('intevia/<str:org>/offices/<str:office>/ilc/<str:kind>/<str:key>/',
          ilc_pages.office_entry, name='ilc_office_entry'),
+    path('intevia/<uuid:org>/offices/<uuid:office>/ilc/<slug:kind>/<uuid:key>/check/', record_check.office_entry, name='ilc_record_check'),
     path('intevia/<uuid:org>/offices/<uuid:office>/election/', election_pages.call, name='election_call'),
     path('intevia/<uuid:org>/offices/<uuid:office>/nominate/', election_nominate.nominate, name='election_nominate'),
     path('intevia/<uuid:org>/offices/<uuid:office>/appointments/<uuid:appointment>/step-down/',
@@ -176,7 +223,11 @@ urlpatterns = [
     path('intevia/<uuid:org>/board/open/', board_seats.open_board, {"step": "open"}, name='board_open'),
     path('intevia/<uuid:org>/board/seats/<uuid:offer>/', board_seats.answer, name='board_seat_offer'),
     path('intevia/<uuid:org>/board/seats/<uuid:offer>/confirm/', board_seats.confirm, name='board_seat_confirm'),
+    path('intevia/<uuid:org>/discussion/', discussion_pages.discussion_index, name='discussion_index'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/', discussion_pages.board_discussion, name='board_discussion'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/new/picker/', discussion_picker.picker, name='discussion_start_picker'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/reply/picker/', discussion_picker.picker, name='discussion_reply_picker'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/posts/<uuid:post>/edit/picker/', discussion_picker.picker, name='discussion_edit_picker'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/new/', discussion_forms.start_form, name='discussion_start_form'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/start/', discussion_forms.submit, name='discussion_start'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/reply/', discussion_forms.submit, name='discussion_reply'),
@@ -184,6 +235,7 @@ urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/prepare/', discussion_vote.submit, {"operation": "PREPARED"}, name='discussion_prepare'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/record-result/', discussion_vote.submit, {"operation": "RECORD_DUE"}, name='discussion_record_result'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/answer/', discussion_vote.submit, {"operation": "ANSWER"}, name='discussion_answer'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/thought/', collective_voice_pages.discussion_thought, name='discussion_thought'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/clarity/', board_clarity.page, name='discussion_clarity'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/clarity/confirm/', discussion_vote.submit, {"operation": "CONFIRM"}, name='discussion_confirm_clarity'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/clarity/question/', discussion_vote.submit, {"operation": "QUESTION"}, name='discussion_clarity_question'),
@@ -198,6 +250,9 @@ urlpatterns = [
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/posts/<uuid:post>/edit/save/', discussion_edit.save, name='discussion_edit'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/', discussion_pages.discussion_topic, name='discussion_topic'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/', discussion_pages.discussion_result, name='discussion_result'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/reasons/', collective_voice_pages.decision_reasons, name='decision_reasons'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/reasons/<uuid:version>/check/', record_check.voice, name='voice_record_check'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/results/<uuid:result>/look-again/', collective_voice_pages.decision_look_again, name='decision_look_again'),
     path('history/', ui_views.placeholder, {"section": "history"}, name='f0-history'),
     path('you/', ui_views.you, name='f0-you'),
     path('you/organisations/<uuid:org>/', organisation_people.mine, name='my_membership'),
@@ -208,6 +263,8 @@ urlpatterns = [
     path('you/courses/<uuid:taking>/<slug:action>/', my_courses.change, name='my_course_change'),
     path('removal-decision/', removal_decision.page, name='removal_decision'),
     path('you/support/', support_pages.index, name='support_requests'),
+    path('you/service/given/<slug:step>/', my_service.open_given, name='open_given'),
+    path('notices/<int:notice>/open/', home_notices.open_notice, name='open_notice'),
     path('you/support/privacy-office/', privacy_office_pages.appointment, name='privacy_office'),
     path('you/support/ask/', support_pages.ask, name='support_ask'),
     path('you/support/remove-my-data/', support_pages.removal, name='support_removal'),
@@ -231,6 +288,20 @@ urlpatterns = [
     path('', views.shell, name='shell'),
     path('login/', views.product_login, name='login'),
     path('restricted/', views.restricted, name='restricted'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/events/<uuid:event>/change/', circle_events.page,
+         {"action": "change"}, name='circle_event_change'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/events/<uuid:event>/cancel/', circle_events.page,
+         {"action": "cancel"}, name='circle_event_cancel'),
+    path('guest/mine/<int:mine>/', event_guests.page, name='guest_mine'),
+    path('guest/', event_guests.page, name='guest_page'),
+    path('guest/calendar/', event_guests.page, {"calendar": True}, name='guest_file'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/events/<uuid:event>/guests/', event_guests.manage,
+         name='guest_manage'),
+    path('events/news/<int:notice>/', circle_events.open_news, name='circle_event_news'),
+    path('intevia/<uuid:org>/circles/<uuid:circle>/events/<uuid:event>/calendar.ics', event_calendar.download,
+         name='circle_event_file'),
+    path('you/hours/', event_hours.hours, name='event_hours'),
+    path('intevia/<uuid:org>/settings/clock/', event_hours.convention, name='event_clock'),
     path('events/', views.event_list, name='event-list'),
     path('events/<str:event_id>/', views.event_detail, name='event-detail'),
     path(

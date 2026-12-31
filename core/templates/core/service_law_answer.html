@@ -1,0 +1,33 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Does this change matter? | INTEVIA{% endblock %}
+{% block content %}
+{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=project_name parent_url=up_url current="Does this change matter?" only %}
+<h1 class="record-heading page-title">Does this change matter?</h1>
+<p class="meta">{{ project_name }}</p>
+{% for line in lines %}<p>{{ line }}</p>
+{% endfor %}
+<div class="edu-grid">
+  {% for law in versions %}<article class="card" aria-labelledby="law-{{ forloop.counter }}">
+    <h2 class="record-heading" id="law-{{ forloop.counter }}">Version {{ law.version }}</h2>
+    <p class="meta">{{ law.when }}</p>
+    {% include "core/components/law_text.html" with parts=law.parts formatted=True heading_level=3 only %}
+    <p class="link-row"><a href="{{ law.url }}">Read all of version {{ law.version }}</a></p>
+  </article>{% endfor %}
+</div>
+<section class="record-section" aria-labelledby="answer"><h2 class="record-heading" id="answer">Your answer</h2>
+<p>You answer for the Board, because you are its Chair.</p>
+<p>Your answer changes no law and no decision.</p>
+<form class="card field-stack" method="post" novalidate>{% csrf_token %}
+  <fieldset><legend class="record-heading">Does the change matter to this work?</legend>
+    <p class="help">Read what is above first.</p><div class="field">
+    <label><input type="radio" name="matters" value="no"{% if choice == "no" %} checked{% endif %}><span>No. The work goes on as it was decided.</span></label>
+    <label><input type="radio" name="matters" value="yes"{% if choice == "yes" %} checked{% endif %}><span>Yes. The people doing the work need to know why.</span></label></div>
+    {% if errors.matters %}<ul class="errorlist"><li>{{ errors.matters }}</li></ul>{% endif %}</fieldset>
+  <div class="field"><label for="why">Say why in a few words</label><textarea id="why" name="why" rows="3">{{ why }}</textarea>
+    {% if errors.why %}<ul class="errorlist"><li>{{ errors.why }}</li></ul>{% endif %}
+    <p class="help">Everyone who can open this work can read your answer, with your name and the date.</p></div>
+  <div class="button-row"><button class="button primary command">Record my answer</button>
+    {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the work' only %}</div>
+</form></section>
+{% endblock %}

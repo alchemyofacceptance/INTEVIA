@@ -1,0 +1,5 @@
+{% load discussion_text f0_ui %}
+  {% if item %}<h4>Suggestion: {{ motion.title }}</h4>{% else %}<h3 class="record-heading">{{ motion.title }}</h3>{% endif %}
+  <p>{% if motion.vote.phase == "PREPARATION" %}{% if agenda_data %}The Board is discussing this Suggestion.{% else %}The Board is discussing this motion.{% endif %}{% elif motion.vote.phase == "CLARITY" %}Asking for clarity.{% elif motion.vote.phase == "VOTING" %}<span class="tag ok">Everybody is clear</span> Vote open{% elif motion.vote.phase == "AWAITING_CAST" %}A casting vote is awaited.{% endif %}</p>
+  {% if motion.vote.wording %}{% post_text motion.vote.wording.words motion.vote.wording.grammar %}{% else %}<p>The exact words are not available to read here.</p>{% endif %}
+  {% if motion.link %}<p class="link-row"><a href="{{ motion.link.url }}">{{ motion.link.words }}</a></p>{% endif %}

@@ -14,8 +14,8 @@ from django.urls import reverse
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_http_methods
 
-from core import (board_meetings as meetings, meeting_departures, meeting_leader,
-                  meeting_page_records, meeting_rules, meeting_vote, meeting_vote_pages, models)
+from core import (board_meetings as meetings, meeting_agenda, meeting_departures, meeting_leader,
+                  meeting_page_records, meeting_rules, meeting_vote, meeting_vote_pages, models, service_work_pages)
 from core.cache import personal_response
 from src.intevia.services import cq, discussion
 from src.intevia.services.clock import database_now
@@ -97,7 +97,7 @@ def index(request, org):
     organisation, person, board, trustee, may_call = _access(request, org)
     if not trustee and not may_call:
         raise Http404
-    upcoming, history, own = [], [], []
+    upcoming, history, own, prepare_own = [], [], [], []
     now = database_now()
     if trustee:
         try:
@@ -118,10 +118,13 @@ def index(request, org):
     elif may_call:
         # A Coordinator without a seat may call, but may not read the Board's private records.
         for meeting in models.BoardMeeting.objects.filter(board=board, called_by=person).order_by("starts_at"):
-            if meetings._phase(meeting, now) == "WAITING":
+            phase = meetings._phase(meeting, now)
+            if phase == "WAITING":
                 own.append(_cancel_url(org, meeting))
+            if phase in ("WAITING", "GATHERING") and models.MeetingAgenda.objects.filter(meeting=meeting).exists():
+                prepare_own.append(reverse("board_meeting_agenda", args=[org, meeting.meeting_uuid]))
     return render(request, "core/board_meetings.html", _context(organisation) | dict(
-        trustee=trustee, upcoming=upcoming, history=history, own=own, may_call=may_call,
+        trustee=trustee, upcoming=upcoming, history=history, own=own, prepare_own=prepare_own, may_call=may_call,
         call_url=reverse("board_meeting_call", args=[org])))
 
 
@@ -186,6 +189,24 @@ def _meeting_access(request, org, meeting):
         raise Http404
     row = get_object_or_404(models.BoardMeeting, board=board, meeting_uuid=meeting)
     return organisation, person, row
+
+
+def meeting_return(request, org, circle, value):
+    if not getattr(settings, "INTEVIA_BOARD_MEETINGS", False):
+        raise Http404
+    try:
+        meeting = UUID(value)
+    except (ValueError, TypeError, AttributeError):
+        raise Http404 from None
+    _, person, row = _meeting_access(request, org, meeting)
+    if row.board.circle_uuid != circle:
+        raise Http404
+    at = database_now()
+    if (meetings._phase(row, at) in ("WAITING", "GATHERING")
+            and models.MeetingAgenda.objects.filter(meeting=row).exists()
+            and meeting_agenda.may_prepare(row, person, at)):
+        return str(row.meeting_uuid), reverse("board_meeting_agenda", args=[org, meeting]) + "?kind=DECISION#change-item"
+    return str(row.meeting_uuid), _meeting_url(org, row) + "?tab=business"
 
 
 def _name(view, person):
@@ -266,7 +287,7 @@ def _report(meeting, person, data):
 def _close(meeting, person, mark):
     actor = discussion._actor(person.credential)
     locked = meetings._locked(meeting, actor)
-    if meetings._one("""EXISTS(SELECT FROM public.core_meetingmotion x JOIN public.cq_phases h USING(thread_uuid)
+    if meetings._one("""EXISTS(SELECT FROM public.meeting_current x JOIN public.cq_phases h USING(thread_uuid)
                         WHERE x.meeting_id=%s AND h.phase IN ('VOTING','AWAITING_CAST'))""", locked.pk):
         raise meetings.Refused("Finish the current vote before closing the meeting.")
     meetings.close(locked, actor, mark)
@@ -305,7 +326,14 @@ def _press(meeting, person, data):
              "back": meeting_departures.back}[action](meeting, person, step)
     elif action == "take_motion":
         thread, version, key = _read_token(meeting, person, "motion", _one_field(data, "shown"))
-        meeting_vote.take(meeting, person, UUID(thread), UUID(version), UUID(key))
+        if models.MeetingAgenda.objects.filter(meeting=meeting).exists():
+            meeting_agenda.take_motion(meeting, person, UUID(thread), UUID(version), UUID(key))
+        else:
+            meeting_vote.take(meeting, person, UUID(thread), UUID(version), UUID(key))
+    elif action in ("agenda_serve", "agenda_finish", "agenda_carry"):
+        revision = _number(_one_field(data, "revision")) - 1
+        meeting_agenda.serve(meeting, person, revision, action.removeprefix("agenda_"),
+                             _number(_one_field(data, "item")), data.get("account", ""))
     elif action in meeting_vote_pages.ACTIONS:
         if action in ("check_vote", "check_count", "check_cast"):
             return []
@@ -338,6 +366,21 @@ def _read(organisation, meeting, person, motion=None):
         # The organisation lock held by snapshot also protects this conditional reading of the terms.
         rule = _rule_words(organisation, person, view["selection"])
         view["page_records"] = meeting_page_records.read(organisation, view, person)
+        view["agenda_data"] = meeting_agenda.read(
+            view["meeting"], person, view["at"], view["phase"], leader=_may_close(view, person))
+        business = view["agenda_data"]
+        if business and view["phase"] == "OPEN":
+            current = business["current"]
+            eligible = view["page_records"]["candidates"]
+            if current:
+                eligible = [c for c in eligible if current.kind == "DECISION" and not current.motion_id and c["thread"] == current.suggestion]
+            elif any(i.kind == "DECLARATIONS" and i.state != "DONE" for i in business["items"]):
+                eligible = []
+            else:
+                prepared = {i.suggestion for i in business["items"] if i.suggestion}
+                eligible = [c for c in eligible if c["thread"] not in prepared]
+            view["page_records"]["candidates"] = eligible
+            view["page_records"]["waiting_motions"] = eligible
         if motion:
             view["motion_preview"] = meeting_page_records.preview(
                 organisation, view["meeting"], person, view["page_records"]["candidates"], motion)
@@ -353,6 +396,7 @@ def _fingerprint(view, rule, person):
         view["phase"], view["mark"], view["leader"], view["present"], view["waiting"],
         view["names"], view["can_confirm"], view["selection"], rule,
         _own_state(view, person), mine.pk if mine else None, view.get("page_records"),
+        [view["agenda_data"]["agenda"].revision, [(r.pk, r.answered_at) for r in view["agenda_data"]["requests"]]] if view.get("agenda_data") else None,
     ])
 
 
@@ -374,6 +418,16 @@ def _wait_until(value, meeting):
     return ""
 
 
+
+def _agenda_results(agenda_data, settled, live=()):
+    if agenda_data:
+        by_motion = {m["vote"]["motion"]: m for m in settled}
+        current_by_motion = {m["vote"]["motion"]: m for m in live}
+        for item in agenda_data["items"]:
+            item.display_motion = by_motion.get(item.motion_id)
+            item.display_result = item.display_motion["vote"].get("result") if item.display_motion else None
+            item.display_live_motion = current_by_motion.get(item.motion_id)
+
 def _meeting_context(organisation, person, view, rule):
     meeting = view["meeting"]
     org = organisation.organism_id
@@ -386,6 +440,21 @@ def _meeting_context(organisation, person, view, rule):
     mine = view["mine"]
     url = _meeting_url(org, meeting)
     mark = _fingerprint(view, rule, person)
+    record_data = dict(view.get("page_records", {}))
+    settled = record_data.get("settled_motions", [])
+    agenda_data = view.get("agenda_data")
+    _agenda_results(agenda_data, settled, record_data.get("current_motions", []))
+    bound = {item.motion_id for item in agenda_data["items"] if item.motion_id} if agenda_data else set()
+    unbound = [m for m in settled if m["vote"]["motion"] not in bound]
+    record_data["withdrawn_motions"] = [m for m in unbound if m["vote"]["phase"] == "WITHDRAWN"]
+    record_data["decided_motions"] = [m for m in unbound if m["vote"]["phase"] != "WITHDRAWN"]
+    current = agenda_data["current"] if agenda_data else None
+    record_data["unbound_live_motions"] = [
+        m for m in record_data.get("current_motions", [])
+        if view["phase"] != "OPEN" or not current or m["vote"]["motion"] != current.motion_id]
+    if agenda_data:
+        agenda_data["history_waiting"] = (agenda_data["waiting"][1:]
+            if view["phase"] == "OPEN" and not current else agenda_data["waiting"])
     return _context(organisation) | dict(
         meeting=meeting, when=_when(meeting), meeting_url=url, refresh_url=url + "?seen=" + mark,
         status_url=reverse("board_meeting_status", args=[org, meeting.meeting_uuid]), change_mark=mark,
@@ -401,7 +470,52 @@ def _meeting_context(organisation, person, view, rule):
         nominee_name=_name(view, selection["nominee"]) if selection.get("nominee") else "",
         may_close=_may_close(view, person) and not view.get("page_records", {}).get("ballot_waiting"), close_url=url + "?close=1",
         history=[dict(at=view["at"], strong="Meeting ended")] if view["phase"] == "CLOSED" else [],
-    ) | view.get("page_records", {})
+        agenda_data=view.get("agenda_data"), agenda_url=reverse("board_meeting_agenda", args=[org, meeting.meeting_uuid]),
+    ) | record_data
+
+
+def _meeting_tab(context, requested, action="", business_link=False):
+    if requested in ("attendance", "business", "commitments"):
+        return requested
+    if action:
+        return "business" if action in (*meeting_vote_pages.ACTIONS, "take_motion", "close", "agenda_serve", "agenda_finish", "agenda_carry") else "attendance"
+    if business_link:
+        return "business"
+    if context["phase"] in ("WAITING", "CLOSED"):
+        return "business" if any(context.get(k) for k in ("current_motions", "settled_motions", "candidates", "agenda_data")) else "attendance"
+    return "business" if context["own_state"] == "PRESENT" else "attendance"
+
+
+def _tab_context(context, tab):
+    root = context["meeting_url"]
+    attendance = root + "?tab=attendance"
+    business = root + "?tab=business"
+    attendance_need = ""
+    if any(r.get("can_here") or r.get("can_no") or r.get("can_next") for r in context.get("pending_reports", [])):
+        attendance_need = "departure to check"
+    elif context.get("offered"):
+        attendance_need = "confirm presence"
+    elif context["selection"].get("can_answer") or context["selection"].get("can_propose"):
+        attendance_need = "choose a leader"
+    elif context["active"] and context["own_state"] != "PRESENT":
+        attendance_need = "your attendance"
+    business_need = ""
+    for motion in context.get("current_motions", []):
+        vote = motion["vote"]
+        commands = vote["commands"]
+        if vote["phase"] == "VOTING" and ("check_vote" in commands or "check_count" in commands):
+            business_need = "vote open"
+        elif "check_cast" in commands or "finish_cast" in commands:
+            business_need = "casting vote"
+        elif "clear_motion" in commands or "question_motion" in commands:
+            business_need = "clarity"
+        elif "prepare_motion" in commands:
+            business_need = "review motion"
+    commitments = root + "?tab=commitments"
+    url = {"attendance": attendance, "commitments": commitments}.get(tab, business)
+    context.update(tab=tab, attendance_url=attendance, business_url=business, commitments_url=commitments,
+                   meeting_url=url, refresh_url=url + "&seen=" + context["change_mark"],
+                   close_url=business + "&close=1", attendance_need=attendance_need, business_need=business_need)
 
 
 @meeting_page
@@ -436,11 +550,22 @@ def detail(request, org, meeting):
             catch_up_warning = ""
     else:
         catch_up_warning = ""
-    motion = request.GET.get("motion") if request.method != "POST" else None
+    motion = request.GET.get("motion") if request.method != "POST" and request.GET.get("tab") != "attendance" else None
     view, rule = _read(organisation, row, person, motion)
     context = _meeting_context(organisation, person, view, rule)
     context["catch_up_warning"] = catch_up_warning
+    if problem and request.method == "POST" and request.POST.get("account"):
+        current = (context.get("agenda_data") or {}).get("current")
+        if current and str(current.pk) == request.POST.get("item") and context["phase"] == "OPEN":
+            context["agenda_account"] = request.POST["account"]
+        else:
+            context["agenda_unsaved_account"] = request.POST["account"]
     vote_action = request.POST.get("action") if request.method == "POST" else ""
+    tab = _meeting_tab(context, request.GET.get("tab"), vote_action,
+                       bool(motion or request.GET.get("close") == "1"))
+    _tab_context(context, tab)
+    if tab == "commitments":
+        context.update(service_work_pages.commitments(request, org, row.board, context.get("settled_motions", [])))
     if vote_action == "send_vote" and not problem:
         context["vote_sent"] = True
     checked = None
@@ -521,7 +646,7 @@ def detail(request, org, meeting):
                 context["draft_vote"] = meeting_vote_pages.CHOICES.get(data[-2])
             except meetings.Refused:
                 pass
-    preview = request.method != "POST" and request.GET.get("close") == "1" and context["may_close"]
+    preview = tab == "business" and request.method != "POST" and request.GET.get("close") == "1" and context["may_close"]
     motion_preview = view.get("motion_preview")
     if motion and not motion_preview:
         problem = "This Suggestion is not available to take at this meeting."
@@ -542,6 +667,29 @@ def detail(request, org, meeting):
     if context.get("report_options"):
         context["report_token"] = _token(row, person, "report", dict(
             mark=view["mark"], arrivals=[r["arrival"] for r in context["report_options"]]))
+    if vote_action and not problem and not results and not any(request.POST.get(k) == "yes" for k in
+            ("refresh", "refresh_vote", "refresh_cast")):
+        context["press_message"] = {
+            "here": "Your arrival was recorded.", "leave": "Your departure was recorded.",
+            "back": "Your return was recorded.", "report": "Your report was recorded.",
+            "departure_here": "Your answer was recorded.", "departure_yes": "Your answer was recorded.",
+            "departure_no": "Your answer was recorded.", "departure_next": "The next trustee was asked.",
+            "propose": "The name was put forward.", "answer": "Your answer was recorded.",
+            "take_motion": "The motion was taken to this meeting.",
+            "agenda_serve": "The item is on the table.",
+            "agenda_finish": "The item was dealt with.",
+            "agenda_carry": "The item was left for the next meeting.", "prepare_motion": "The motion was reviewed.",
+            "clear_motion": "Your answer was recorded.", "question_motion": "Your question was recorded.",
+            "withdraw_motion": "The motion was withdrawn.", "count_now": "The count was called.",
+            "send_cast": "The casting vote was recorded.", "finish_cast": "The casting vote ended unused.",
+            "close": "The meeting was closed.",
+        }.get(vote_action, "")
+        if vote_action == "take_motion" and context.get("agenda_data"):
+            context["press_message"] = "The Suggestion was taken to this meeting."
+        if vote_action == "agenda_finish" and any(
+                str(item.pk) == request.POST.get("item")
+                for item in (context.get("agenda_data") or {}).get("withdrawn_items", [])):
+            context["press_message"] = "The withdrawn item was finished without a decision."
     context.update(problem=problem, results=results,
                    changed=bool(seen and seen != context["change_mark"]),
                    close_preview=preview,
@@ -556,3 +704,114 @@ def status(request, org, meeting):
     organisation, person, row = _meeting_access(request, org, meeting)
     view, rule = _read(organisation, row, person)
     return JsonResponse({"mark": _fingerprint(view, rule, person)})
+
+
+class AgendaWordsForm(forms.Form):
+    revision = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    item = forms.IntegerField(required=False, min_value=1, widget=forms.HiddenInput)
+    title = forms.CharField(max_length=200)
+    words = forms.CharField(label="A few words", required=False, max_length=2000,
+                            widget=forms.Textarea(attrs={"rows": 3}))
+    kind = forms.ChoiceField(choices=[("DISCUSSION", "Discussion"), ("NOTE", "Note"), ("DECISION", "Decision")])
+    suggestion = forms.UUIDField(required=False, widget=forms.Select)
+
+    def __init__(self, *args, choices, selected_kind=None, **kwargs):
+        super().__init__(*args, label_suffix="", **kwargs)
+        if selected_kind:
+            self.fields["kind"].widget = forms.HiddenInput()
+            if selected_kind != "DECISION":
+                self.fields["suggestion"].widget = forms.HiddenInput()
+        self.fields["suggestion"].widget.choices = [("", "Choose a Suggestion")] + [
+            (str(row["thread"]), row["title"]) for row in choices]
+
+
+@meeting_page
+@require_http_methods(["GET", "HEAD", "POST"])
+def agenda(request, org, meeting):
+    from core import meeting_agenda as business
+    organisation, person, board, trustee, _ = _access(request, org)
+    row = get_object_or_404(models.BoardMeeting, board=board, meeting_uuid=meeting)
+    at = database_now()
+    phase = meetings._phase(row, at)
+    try:
+        data = business.read(row, person, at, phase)
+    except meetings.Refused:
+        raise Http404 from None
+    if data is None:
+        raise Http404
+    problem = ""
+    form = None
+    pending = {}
+    url = reverse("board_meeting_agenda", args=[org, meeting])
+    if request.method == "POST":
+        posted = request.POST
+        try:
+            action = _one_field(posted, "action")
+            if action in ("add", "edit", "remove", "up", "down", "import", "import_request", "answer") and not data["preparing"]:
+                raise meetings.Refused("The meeting has opened. Your words were not saved." if at >= row.starts_at
+                                       else "The preparation of this meeting has ended.")
+            if action in ("add", "edit"):
+                form = AgendaWordsForm(posted, choices=data["choices"], selected_kind=posted.get("kind") if action == "add" else None)
+                if not form.is_valid():
+                    raise meetings.Refused("Check the words and kind of business.")
+                f = form.cleaned_data
+                business.prepare(row, person, f["revision"], action, item_id=f["item"],
+                                 title=f["title"], words=f["words"], kind=f["kind"], suggestion=f["suggestion"])
+            elif action in ("remove", "up", "down"):
+                business.prepare(row, person, int(_one_field(posted, "revision")), action,
+                                 item_id=_number(_one_field(posted, "item")))
+            elif action == "import":
+                business.import_item(row, person, int(_one_field(posted, "revision")), _number(_one_field(posted, "item")))
+            elif action == "import_request":
+                business.import_request(row, person, int(_one_field(posted, "revision")), _number(_one_field(posted, "item")))
+            elif action == "ask":
+                business.ask(row, person, UUID(_one_field(posted, "key")), _one_field(posted, "title"), _one_field(posted, "words"))
+            elif action == "answer":
+                choice = _one_field(posted, "answer_choice")
+                if choice not in ("yes", "no"):
+                    raise meetings.Refused("Choose whether to add this item.")
+                business.answer(row, person, _number(_one_field(posted, "request")), choice == "yes", _one_field(posted, "answer"))
+            elif action == "acknowledge":
+                business.acknowledge(row, person, _number(_one_field(posted, "request")))
+            else:
+                raise meetings.Refused(business.CHANGED)
+        except (meetings.Refused, discussion.DiscussionUnavailable, DatabaseError, ValueError) as exc:
+            problem = str(exc) if isinstance(exc, meetings.Refused) else "Nothing changed. Check the business again."
+            pending = dict(title=posted.get("title", ""), words=posted.get("words", ""), answer=posted.get("answer", ""),
+                           request=posted.get("request"), key=posted.get("key", ""))
+        else:
+            response = HttpResponseRedirect(url)
+            response.status_code = 303
+            return response
+        at = database_now()
+        phase = meetings._phase(row, at)
+        try:
+            data = business.read(row, person, at, phase)
+        except meetings.Refused:
+            raise Http404 from None
+    edit = next((i for i in data["items"] if str(i.pk) == request.GET.get("edit") and i.kind != "DECLARATIONS"), None)
+    selected_kind = request.GET.get("kind")
+    if selected_kind not in ("DISCUSSION", "NOTE", "DECISION"):
+        selected_kind = None
+    if form is None:
+        initial = dict(revision=data["agenda"].revision, kind=selected_kind or "DISCUSSION")
+        if edit:
+            initial.update(item=edit.pk, title=edit.title, words=edit.words, kind=edit.kind, suggestion=edit.suggestion)
+        form = AgendaWordsForm(initial=initial, choices=data["choices"], selected_kind=selected_kind if not edit else None)
+    elif problem:
+        # Keep the submitted words, but require a deliberate fresh press against the latest list.
+        values = form.data.copy()
+        values["revision"] = data["agenda"].revision
+        form = AgendaWordsForm(values, choices=data["choices"], selected_kind=values.get("kind") if values.get("action") == "add" else None)
+    suggestion_start_url = ""
+    if trustee and data["preparer"] and form["kind"].value() == "DECISION":
+        suggestion_start_url = meeting_page_records._suggestion_start(organisation, row, person)
+    if trustee and not data["preparing"]:
+        full_view, _ = _read(organisation, row, person)
+        _agenda_results(data, full_view["page_records"].get("settled_motions", []))
+    return render(request, "core/board_meeting_agenda.html", _context(organisation) | dict(
+        business=data, phase=phase, meeting=row, when=_when(row), agenda_url=url,
+        meeting_url=_meeting_url(org, row) + "?tab=business" if trustee else "",
+        form=form, edit=edit or (form["item"].value() and data["preparer"]), show_add_form=bool(selected_kind or request.method == "POST" and form.is_bound),
+        problem=problem, pending=pending, reader_id=person.pk, suggestion_start_url=suggestion_start_url,
+        ask_key=pending.get("key") or uuid4()), status=409 if problem else 200)

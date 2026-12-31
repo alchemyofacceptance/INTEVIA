@@ -4,8 +4,9 @@ from django.conf import settings
 from django.db import transaction
 from django.utils.dateparse import parse_datetime
 
-from core import board_meetings as meetings, models, service_projects
+from core import board_meetings as meetings, models
 from src.intevia.services import cq_reads, discussion as disc
+from src.intevia.services.person_names import board_names
 
 
 def read(**asked):
@@ -14,7 +15,7 @@ def read(**asked):
 
 
 @transaction.atomic
-def _read(*, credential, organism_uuid, circle_uuid, thread_uuid, result_uuid=None):
+def _read(*, credential, organism_uuid, circle_uuid, thread_uuid, result_uuid=None, motion_id=None, returns_only=False):
     if not models.MeetingMotion.objects.filter(thread_uuid=thread_uuid).exists():
         return None
     actor = disc._actor(credential)
@@ -24,7 +25,12 @@ def _read(*, credential, organism_uuid, circle_uuid, thread_uuid, result_uuid=No
         return None
     if not board["thread_audience"] or not board["can_read_replies"] or board["circle_kind"] != "GOVERNANCE":
         return None
-    motion = models.MeetingMotion.objects.select_related("meeting").get(thread_uuid=thread_uuid)
+    motions = models.MeetingMotion.objects.select_related("meeting").filter(thread_uuid=thread_uuid)
+    if motion_id is not None:
+        motions = motions.filter(pk=motion_id)
+    motion = motions.order_by("-recorded", "-pk").first()
+    if not motion:
+        return None
     meeting = motion.meeting
     if not disc._rows("""SELECT 1 FROM public.core_discboard b
         JOIN public.discp_posts p ON p.thread_uuid=%s AND p.post_number=1
@@ -33,10 +39,33 @@ def _read(*, credential, organism_uuid, circle_uuid, thread_uuid, result_uuid=No
         AND public.meeting_trustee(b.circle_id,%s,public.intevia_clock_statement())""",
         [thread_uuid, board["board_uuid"], meeting.board_id, actor.pk]):
         return None
-    head = disc._rows("""SELECT phase,act_uuid FROM public.cq_phases WHERE thread_uuid=%s""", [thread_uuid])[0]
+    if returns_only:
+        return _returns(thread_uuid, meeting.board_id)
+    head = disc._rows("""SELECT h.phase,h.act_uuid FROM public.cq_phases h
+        JOIN public.core_cqact a USING(act_uuid) WHERE h.thread_uuid=%s
+        AND a.facts->>'meeting'=%s""", [thread_uuid, str(meeting.meeting_uuid)])
+    if not head and motion_id is not None:
+        head = disc._rows("SELECT 'WITHDRAWN' AS phase,receipt AS act_uuid FROM public.meeting_returns WHERE motion_id=%s",
+                          [motion.pk])
+    if not head:
+        return None
+    head = head[0]
     if result_uuid is not None and (head["phase"] != "RESULT" or head["act_uuid"] != result_uuid):
         return None
     return _path(meeting, motion, head, board["board_uuid"])
+
+
+def _returns(thread, board_id):
+    rows = disc._rows("""SELECT m.title,x.recorded,r.ended_at FROM public.meeting_returns r
+        JOIN public.core_meetingmotion x ON x.id=r.motion_id
+        JOIN public.core_boardmeeting m ON m.id=r.meeting_id
+        WHERE r.thread_uuid=%s AND m.board_id=%s ORDER BY r.ordinal DESC""", [thread, board_id])
+    path = []
+    for row in rows:
+        path.append(dict(at=row["ended_at"], strong="The Suggestion came back to the Board.",
+                         note=f'{row["title"]} ended before a vote opened.'))
+        path.append(dict(at=row["recorded"], strong=f'The Suggestion went to {row["title"]}.'))
+    return path
 
 
 def _path(meeting, motion, head, board):
@@ -47,7 +76,8 @@ def _path(meeting, motion, head, board):
         facts->>'reason' AS reason, facts->'casting_record' AS casting
         FROM public.core_cqact WHERE thread_uuid=%s AND board_uuid=%s
         AND operation IN ('PREPARED','QUESTION','CONFIRM','OPEN_VOTE','WITHDRAW','SETTLE')
-        ORDER BY ordinal""", [motion.thread_uuid, board])
+        AND facts->>'meeting'=%s
+        ORDER BY ordinal""", [motion.thread_uuid, board, str(meeting.meeting_uuid)])
     end = models.BoardMeetingClose.objects.filter(meeting=meeting).first()
     limit = meeting.starts_at + timedelta(hours=12)
     ended = end.closed_at if end else limit if meetings.database_now() >= limit else None
@@ -64,7 +94,7 @@ def _path(meeting, motion, head, board):
             people.add(int(act["leader"]))
         if act["casting"]:
             people.add(act["casting"]["holder"])
-    names = service_projects.names(people)
+    names = board_names(people, organisation=meeting.board.parent_organism_id)
     path = []
 
     def add(at, strong, **more):
@@ -76,6 +106,7 @@ def _path(meeting, motion, head, board):
             add(arrival.confirmed_at, f"{names[arrival.identity_id]} was confirmed present.", event="PRESENT")
         if arrival.gone_at and (not ended or arrival.gone_at <= ended):
             add(arrival.gone_at, f"{names[arrival.identity_id]} left the meeting.", event="GONE")
+    returned = False
     questions = set()
     clauses = []
     for a in acts:
@@ -94,6 +125,9 @@ def _path(meeting, motion, head, board):
             ids = {row["clause"] for row in a["citations"] or []}
             clauses = [str(c["number"]) for c in a["clauses"] or [] if c["id"] in ids]
         elif op == "WITHDRAW":
+            returned = a["reason"] == "MEETING_ENDED"
+            if returned:
+                add(ended or at, "The Suggestion came back to the Board.")
             add(ended if a["reason"] == "MEETING_ENDED" and ended else at,
                 "The meeting ended. No vote opened." if a["reason"] == "MEETING_ENDED"
                 else "The motion was withdrawn. No vote opened.")
@@ -129,4 +163,4 @@ def _path(meeting, motion, head, board):
         add(cut or ended, "Count pending")
     path.reverse()
     path.sort(key=lambda row: row["at"], reverse=True)
-    return dict(title=meeting.title, phase=head["phase"], ended=ended, path=path, pending=pending)
+    return dict(title=meeting.title, phase=head["phase"], ended=ended, path=path, pending=pending, returned=returned)

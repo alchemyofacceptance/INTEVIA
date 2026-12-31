@@ -127,6 +127,9 @@
         <label class="button-row"><input type="radio" name="choice" value="{{ value }}" required> {{ label }}</label>
         {% endfor %}
       </fieldset>
+      {% if voice_tick %}<div class="field"><label><input type="checkbox" name="critical" value="yes"> <span>This decision is critical</span></label>
+      <p class="help">Tick this if the Board should also record what it set aside and when to look again.</p>
+      <p class="help">Nobody sees how many have ticked until voting closes, and nobody ever sees who.</p></div>{% endif %}
       <div class="discussion-actions">
         {% include "core/components/button.html" with type="submit" variant="success" label="Submit answer" only %}
         {% include "core/components/button.html" with href=vote.ballot_form.cancel variant="secondary" label="Cancel" only %}

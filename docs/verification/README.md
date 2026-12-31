@@ -1,11 +1,10 @@
 # Verifying INTEVIA's database foundations
 
-This folder holds the rules INTEVIA's automated verification decision follows, and the reports of the
-runs that decision has accepted. It is written to be read without a conversation transcript.
+This folder explains how the software decides whether a run passes. It also holds reports of the runs it accepted. You can read them without the team’s conversations.
 
 For the current position and its limits, see [the README](../../README.md#current-position).
 
-The current development practice is **IDOPT (formerly IDOP)** — INTEVIA Development Operating Protocol and Thinking. Historical records and protocol filenames retain IDOP.
+The team uses **IDOPT (formerly IDOP)** to commission, check and record work. The name stands for INTEVIA Development Operating Protocol and Thinking. Older records and protocol filenames still use IDOP. Since 17 December 2026 the team has used a registry that a machine can check, first released as **IDOPT v1.0** and now at v1.1. See [the Alpha record](../holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#the-journey-to-idopt-v10) for the story of how it came about.
 
 ---
 
@@ -21,7 +20,20 @@ The current development practice is **IDOPT (formerly IDOP)** — INTEVIA Develo
 
 ## Current suite and evidence
 
-GitHub continuous integration (CI) is the evidence of record for the exact candidate. Since 1 December 2026 no run may exceed an hour (target under 45 minutes), and the kept suite runs as six parallel parts selected by [`verification/ci_scope.json`](../../verification/ci_scope.json). At `b47064ff` (after C1-629, which followed the ALPHA-PREP series' close at `7a68a778` with 923 kept tests), pull-request run [47097478615](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/47097478615) ran 918 kept tests (177, 159, 166, 178, 121 and 117 by part), with 31 deliberate-defect checks and 38 of 38 qualification controls in every part; main's run [47103197093](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/47103197093) passed. At `e9b842e0` (16 November), main's run [43922648845](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/43922648845) recorded 322 product tests in one job. At SR-H, run [41352656205](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/41352656205) recorded 134 product tests and 19 deliberate-defect checks. These are the registry entries: each deliberately introduces a fault to show that a selected test detects it. New tests follow the test admission rules TAR-1 to TAR-7. Under TAR-7, a test whose claim a use-case walk already covers is not admitted to CI; it goes on the use-case sheet instead. CI admits hidden-risk claims only: authority, privacy and disclosure, record integrity, migrations and database guards, security and output escaping, and the ILC reader.
+GitHub continuous integration (CI) is the evidence of record for the exact candidate. Since 1 December 2026 no run may exceed an hour (target under 45 minutes), and since 9 December the kept suite runs as 17 parallel parts selected by [`verification/ci_scope.json`](../../verification/ci_scope.json). At `81a01739`, pull-request run [52825278958](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52825278958) and main's run [52829341768](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52829341768) both passed. Each ran 2,694 tests in 17 parallel parts. A final check combined the results. Before a release to Production, a separate **full run** checks every kept test on one exact commit. The most recent full run was on `9022f6b2`, the version INTEVIA was born on. Run [52780731511](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/52780731511) passed 4,073 tests.
+
+**Which tests run when?**
+
+- The **landing set** runs on every change.
+- The **archived set** runs only as part of a full run. These tests are still in use. The old suite described below is separate.
+
+At `9022f6b2` the two sets held 3,025 and 1,048 tests respectively. At `81a01739` they hold 2,694 and 1,515. The Human Governor authorised moving 467 tests to the full run only, and the fourth Beta landing added 136 tests.
+
+**Release limit.** The team has yet to run the full set on `81a01739`. A release of that version to Production cannot begin until it does.
+
+Neither set includes the 284 tests of pages and journeys set aside on 1 December. People walk those journeys themselves. The registry also holds 31 deliberate-defect checks.
+
+Earlier points, for comparison. At `b47064ff` (after C1-629, which followed the ALPHA-PREP series' close at `7a68a778` with 923 kept tests), pull-request run [47097478615](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/47097478615) ran 918 kept tests (177, 159, 166, 178, 121 and 117 by part), with 31 deliberate-defect checks and 38 of 38 qualification controls in every part; main's run [47103197093](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/47103197093) passed. At `e9b842e0` (16 November), main's run [43922648845](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/43922648845) recorded 322 product tests in one job. At SR-H, run [41352656205](https://github.com/alchemyofacceptance/INTEVIA/actions/runs/41352656205) recorded 134 product tests and 19 deliberate-defect checks. These are the registry entries: each deliberately introduces a fault to show that a selected test detects it. New tests follow the test admission rules TAR-1 to TAR-7. Under TAR-7, a test whose claim a use-case walk already covers is not admitted to CI; it goes on the use-case sheet instead. CI admits hidden-risk claims only: authority, privacy and disclosure, record integrity, migrations and database guards, security and output escaping, and the ILC reader.
 
 The old suite of about 1,800 tests was archived on 29 October and is not run. Reuse is selective and must follow the [archive restrictions](../../archive/tests_2026_10/00_ARCHIVE_RECORD.md), including the named test that must never run again. A smaller suite is not proven to give equivalent coverage.
 

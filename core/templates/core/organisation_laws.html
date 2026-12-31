@@ -5,6 +5,31 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "Organisation laws" organisation.short_label home %}
 <h1 class="record-heading page-title">Organisation laws</h1>
+<section class="record-section" aria-labelledby="find-law">
+  <h2 id="find-law" class="record-heading">Find a law</h2>
+  <p>Type words that the law uses, or choose from the lists.</p>
+  <p>INTEVIA looks in the titles and the wording of the laws that you may read.</p>
+  <form method="get" class="card field-stack" aria-labelledby="find-law">
+    {% include "core/components/law_find_fields.html" with find=find only %}
+    <div class="button-row"><button class="button primary" type="submit">Find</button>{% if find.any %}<a class="button secondary" href="{{ laws }}">Show all laws</a>{% endif %}</div>
+  </form>
+</section>
+{% if find.found != None %}
+<section class="record-section" id="found" aria-labelledby="laws-found">
+  <h2 id="laws-found" class="record-heading">{% if find.found %}{{ found.total }} law{{ found.total|pluralize }} found{% else %}Laws found{% endif %}</h2>
+  <p>{{ find.said }}</p>
+  {% if find.found %}
+  {% include "core/components/list_paging.html" with paging=found part="size" only %}
+  <ul class="circle-list">
+    {% for law in found.rows %}<li><a href="{{ law.url }}">
+      <span><strong>{{ law.title }}</strong><small>{{ law.kind }}{% if law.holder %} · {{ law.holder }}{% endif %}</small><small>Version {{ law.version }} · {{ law.standing }}</small>{% if law.passage %}<small>{% if law.clause %}Clause {{ law.clause }}: {% endif %}“{{ law.passage }}”</small>{% endif %}</span><span aria-hidden="true">›</span>
+    </a></li>{% endfor %}
+  </ul>
+  {% include "core/components/list_paging.html" with paging=found part="links" only %}
+  {% else %}<aside class="notice warning" role="status"><p>No law matches this search.</p>
+  <p class="link-row"><a href="{{ laws }}">See the whole list of laws</a></p></aside>{% endif %}
+</section>
+{% else %}
 <section class="record-section" aria-labelledby="current-laws">
   <h2 id="current-laws" class="record-heading">Laws in force</h2>
   {% for group in groups %}
@@ -36,5 +61,6 @@
 <ul class="circle-list">{% for law in proposed %}<li><a href="{% url 'law_proposed' organisation.organism_uuid law.reference %}"><span><strong>{{ law.title }}</strong><small>{{ law.class_label }} · {{ law.label }}</small></span><span aria-hidden="true">›</span></a></li>{% endfor %}</ul></section>{% endif %}
 {% if add_policy %}<section class="record-section"><p>{{ add_policy.why }}</p>
 <div class="discussion-actions"><a class="button primary" href="{% url 'policy_add' organisation.organism_uuid %}">{{ add_policy.label }}</a></div></section>{% endif %}
+{% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=home variant="secondary" label="Back to organisation" only %}</div>
 {% endblock %}

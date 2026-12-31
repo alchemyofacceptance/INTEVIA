@@ -1,4 +1,5 @@
 """Source transport for Discussion using the same field as the Library."""
+from django.urls import reverse
 from core.text_editor_field import TextEditorField, UnusableEditorText
 from src.intevia.services import discussion, text_display
 from src.intevia.services.discussion_posts import PLAIN
@@ -51,8 +52,22 @@ def widget(request, value, grammar=MARKDOWN, *, rows=5, label="Text", plain_box=
         user = getattr(request, "user", None)
         admitted = bool(getattr(user, "is_authenticated", False))
         decisions = text_display.editor_link_decisions(value, public=not admitted, credential=user if admitted else None)
-    field = TextEditorField(grammar=mode, decisions=decisions)
+    picker_url = None
+    match = getattr(request, "resolver_match", None)
+    if match and not plain_box:
+        route = match.kwargs
+        if "org" in route and "circle" in route:
+            args = [route["org"], route["circle"]]
+            name = "discussion_start_picker"
+            if "thread" in route:
+                args.append(route["thread"])
+                name = "discussion_reply_picker"
+            if "post" in route:
+                args.append(route["post"])
+                name = "discussion_edit_picker"
+            picker_url = reverse(name, args=args)
+    field = TextEditorField(grammar=mode, decisions=decisions, picker_url=picker_url)
     field.widget.required_message = "Enter the text of your post."
     return field.widget.render("markdown", value, attrs={
-        "rows": rows, "required": True, "aria-label": label, "dir": "auto",
+        "id": "discussion-markdown", "rows": rows, "required": True, "aria-label": label, "dir": "auto",
     })

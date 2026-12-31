@@ -1,0 +1,9 @@
+{% if events %}
+<section class="card" id="events">
+  <h2>Events</h2>
+  {% if events.manage %}<p class="link-row"><a class="button primary" href="{% url 'circle_event_plan' organisation.organism_uuid circle.circle_uuid %}">Plan an event</a></p>{% endif %}
+  {% for row in events.rows %}
+    <p><a href="{% url 'circle_event' organisation.organism_uuid circle.circle_uuid row.uid %}">{{ row.title }}</a>{% if row.cancelled %} · Cancelled{% endif %}<br>{{ row.stamp }}</p>
+  {% empty %}<p>No events yet.</p>{% endfor %}
+</section>
+{% endif %}

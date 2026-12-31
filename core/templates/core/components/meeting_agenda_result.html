@@ -1,0 +1,13 @@
+{% if item.display_result %}
+<p class="tag {% if item.display_result.carried %}ok{% else %}warning{% endif %}">{{ item.display_result.label }}</p>
+{% endif %}
+{% if item.display_motion %}
+<details>
+  <summary>{% if item.display_result %}Read the full account of the vote{% else %}Read the account of the Suggestion{% endif %}</summary>
+  {% if item.display_motion.title != item.title %}<h4>Suggestion: {{ item.display_motion.title }}</h4>{% endif %}
+  {% if item.display_motion.phase_at %}<p>{% include "core/components/office_time.html" with stamp=item.display_motion.phase_at only %}</p>{% endif %}
+  {% include "core/components/meeting_motion_vote.html" with vote=item.display_motion.vote embedded_result=True %}
+  {% if item.display_result.url %}<p class="link-row"><a href="{{ item.display_result.url }}">Read the full result</a></p>{% endif %}
+  {% if item.display_motion.link %}<p class="link-row"><a href="{{ item.display_motion.link.url }}">{{ item.display_motion.link.words }}</a></p>{% endif %}
+</details>
+{% endif %}

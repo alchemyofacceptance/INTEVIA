@@ -1,0 +1,23 @@
+{% extends "core/base.html" %}
+{% load f0_ui support_ui %}
+{% block title %}Check of a record | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as home %}
+{% record_breadcrumb "Check of a record" organisation.short_label home "Record" back %}
+<h1 class="record-heading page-title">Check of a record</h1>
+<p>{{ what }}</p>
+<aside class="notice {{ answer.kind }}" role="{% if answer.kind == 'refusal' %}alert{% else %}status{% endif %}"><h2>{{ answer.title }}</h2>
+{% for line in answer.lines %}<p>{{ line|ask_support }}</p>
+{% endfor %}</aside>
+<section class="record-section" aria-labelledby="compared"><h2 class="record-heading" id="compared">What INTEVIA compared</h2>
+<div class="card"><dl class="record-facts">{% for name, said, mark in answer.compared %}<dt>{{ name }}</dt><dd><span class="tag {{ mark }}">{{ said }}</span></dd>{% endfor %}</dl></div></section>
+<section class="record-section" aria-labelledby="not-compared"><h2 class="record-heading" id="not-compared">What this check does not cover</h2>
+<p>{% if reasons %}This check leaves out the vote, the count of ticks, private thoughts and any later answer about looking again.{% elif law %}The wording of the {{ law }} was not compared: the public lists do not hold a fingerprint of it.{% else %}Only the record was compared, and not the words that it speaks of.{% endif %}</p>
+<p>This check was made by INTEVIA itself.</p>
+{% if lists %}{% if time_proven %}<p>Anyone can check the public lists and their time stamps without INTEVIA.</p>{% else %}<p>Anyone can read the public lists without INTEVIA.</p>
+<p>No independent service proves their time yet.</p>{% endif %}
+<p class="link-row"><a href="{{ lists }}" rel="noopener">See INTEVIA's public lists</a></p>{% endif %}</section>
+<section class="record-section" aria-labelledby="path"><h2 class="record-heading" id="path">The path here</h2>
+{% include "core/components/path.html" with rows=rows only %}</section>
+<div class="discussion-actions">{% include "core/components/button.html" with href=back variant="secondary" label="Back to the record" only %}</div>
+{% endblock %}

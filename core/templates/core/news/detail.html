@@ -1,0 +1,28 @@
+{% extends "core/base.html" %}
+{% load tz %}
+{% block title %}Announcements from INTEVIA | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">Announcements from INTEVIA</h1>
+{% if unavailable %}<p class="notice warning">This announcement could not be opened just now.</p><p>Please try again.</p>
+{% elif words %}
+{% if earlier %}<h2 class="record-heading">Earlier announcement</h2><p>It stopped appearing on Home on {{ stopped|date:"j F Y" }}.</p>{% endif %}
+<p>Published {{ item.published_at|utc|date:"j F Y" }} UTC</p>
+{% include "core/news/words.html" %}
+{% if history %}
+<details><summary>Earlier wording</summary>
+{% for version in history %}
+<h3 class="record-heading">{{ version.title }}</h3>
+<p>{{ version.published_at|utc|date:"j F Y, H:i" }} UTC</p>
+{% if version.reason %}<p>Correction: {{ version.reason }}</p>{% endif %}
+{{ version.body|linebreaks }}
+{% endfor %}
+</details>
+{% endif %}
+{% include "core/news/actions.html" %}
+{% else %}
+<p>Open this announcement to read it and clear it from Home.</p>
+{% include "core/news/open.html" with main=True %}
+{% endif %}
+{% if org %}<p class="link-row"><a href="{% url 'discussion_index' org %}{% if earlier %}?earlier=1#archive{% endif %}">Back to Discussion</a></p>
+{% else %}<p class="link-row"><a href="{% url 'shell' %}">Back to Home</a></p>{% endif %}
+{% endblock %}

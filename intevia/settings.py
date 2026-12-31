@@ -170,6 +170,9 @@ USE_TZ = True
 
 STATIC_URL = '/static/'
 
+# A view that only says login_required sends a visitor to the sign-in page, and to no other address.
+LOGIN_URL = 'login'
+
 SESSION_COOKIE_AGE = 8 * 60 * 60
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_HTTPONLY = True
@@ -215,10 +218,18 @@ def valid_source_address(value):
         return False
 
 
+# The https address of the published privacy notice (C1-2679). Empty: no page and no email shows the link.
+INTEVIA_PRIVACY_NOTICE_URL = os.environ.get("INTEVIA_PRIVACY_NOTICE_URL", "")
+
+# Voting is switched on only where there is a Board (direction 717). No environment variable changes it.
+INTEVIA_VOTING_NEEDS_A_BOARD = True
+
 # Where the public receipts of the hourly stamp are read from, for `manage.py stamp_watch` (direction 182). It is
 # the address of the receipts repository's files, for example
 # https://raw.githubusercontent.com/<owner>/<receipts repository>/main. Empty: the watch reads nothing.
 INTEVIA_RECEIPTS_ADDRESS = os.environ.get("INTEVIA_RECEIPTS_ADDRESS", "")
+# "on" only once a real timestamp service signs the public lists. Until then no page says that a list's time is proven.
+INTEVIA_RECEIPTS_PROVE_TIME = os.environ.get("INTEVIA_RECEIPTS_PROVE_TIME", "off") == "on"
 INTEVIA_EMAIL_BASE_URL = "http://localhost:8000"
 # The confirmation link's life, and the limits on asking for another.
 INTEVIA_EMAIL_CHALLENGE_SECONDS = 1800

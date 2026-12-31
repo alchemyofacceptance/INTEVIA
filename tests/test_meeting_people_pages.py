@@ -120,6 +120,33 @@ class MeetingCallPageTests(TransactionTestCase):
 
 
 class MeetingDrawingTests(SimpleTestCase):
+    def test_tab_default(self):
+        """The plain meeting address follows presence and the meeting's business outside its active time."""
+        early = dict(phase="WAITING", own_state="ABSENT", current_motions=[], settled_motions=[])
+        self.assertEqual(pages._meeting_tab(early, None), "attendance")
+        self.assertEqual(pages._meeting_tab(early | {"phase": "OPEN", "own_state": "PRESENT"}, None), "business")
+        self.assertEqual(pages._meeting_tab(early | {"phase": "OPEN"}, None), "attendance")
+        self.assertEqual(pages._meeting_tab(early | {"phase": "CLOSED", "settled_motions": [1]}, None), "business")
+        self.assertEqual(pages._meeting_tab(early | {"phase": "CLOSED"}, "business"), "business")
+
+    def test_tab_links(self):
+        """Explicit tab links and refresh addresses retain the chosen tab with a notice for another action."""
+        context = dict(meeting_url="/meeting/", change_mark="abc", selection={}, active=True, own_state="PRESENT",
+                       offered=[1], current_motions=[dict(vote=dict(phase="VOTING", commands={"check_vote": []}))])
+        pages._tab_context(context, "attendance")
+        self.assertEqual(context["meeting_url"], "/meeting/?tab=attendance")
+        self.assertEqual(context["refresh_url"], "/meeting/?tab=attendance&seen=abc")
+        self.assertEqual(context["business_need"], "vote open")
+        self.assertEqual(context["attendance_need"], "confirm presence")
+
+    def test_tab_post(self):
+        """A POST remains on its explicit tab and legacy forms without a tab follow their action."""
+        context = dict(phase="OPEN", own_state="PRESENT")
+        self.assertEqual(pages._meeting_tab(context, "attendance", "here"), "attendance")
+        self.assertEqual(pages._meeting_tab(context, None, "leave"), "attendance")
+        self.assertEqual(pages._meeting_tab(context, None, "send_vote"), "business")
+        self.assertEqual(pages._meeting_tab(context, None, business_link=True), "business")
+
     def test_poll_mark_ignores_clock(self):
         """An advancing clock without a change in the meeting does not raise a change notice."""
         person = SimpleNamespace(pk=1)
@@ -175,9 +202,103 @@ class MeetingPeoplePageTests(TransactionTestCase):
     def start(self, size=3, chairs=(1,)):
         self.meeting, self.people = called(size, chairs)
         self.org = self.meeting.board.parent_organism.organism_id
-        self.url = reverse("board_meeting", args=[self.org, self.meeting.meeting_uuid])
+        self.plain_url = reverse("board_meeting", args=[self.org, self.meeting.meeting_uuid])
+        self.url = self.plain_url + "?tab=attendance"
+        self.business_url = self.plain_url + "?tab=business"
         self.status_url = reverse("board_meeting_status", args=[self.org, self.meeting.meeting_uuid])
         self.clients = [signed_in(p) for p in self.people]
+
+    def test_two_tab_addresses(self):
+        """The default follows confirmed presence and both explicit addresses keep one shared path."""
+        self.start()
+        client = self.clients[0]
+        self.assertEqual(client.get(self.plain_url).context["tab"], "attendance")
+        together(self.meeting, self.people)
+        self.assertEqual(client.get(self.plain_url).context["tab"], "business")
+        att = client.get(self.url)
+        business = client.get(self.business_url)
+        self.assertContains(att, "Your attendance")
+        self.assertNotContains(att, "On the table")
+        self.assertContains(business, "On the table")
+        self.assertNotContains(business, "Your attendance</h2>")
+        self.assertEqual(att.context["history"], business.context["history"])
+        self.assertEqual(att.context["change_mark"], business.context["change_mark"])
+
+    def test_add_suggestion_present(self):
+        """An authorised present trustee can open a Suggestion form even with no waiting motions."""
+        self.start()
+        together(self.meeting, self.people)
+        client = self.clients[0]
+        page = client.get(self.business_url)
+        self.assertContains(page, "Waiting for its turn")
+        self.assertContains(page, "Add a Suggestion")
+        self.assertFalse(page.context["waiting_motions"])
+        form = client.get(page.context["suggestion_start_url"])
+        self.assertEqual(form.status_code, 200)
+        self.assertEqual(form.context["board_circle"], self.meeting.board.circle_uuid)
+        self.assertEqual(form.context["entered"]["type"], "SUGGESTION")
+
+    def test_add_suggestion_not_offered(self):
+        """A trustee without confirmed presence or START permission is not offered the link."""
+        from src.intevia.services import discussion
+        self.start()
+        client = self.clients[0]
+        self.assertNotContains(client.get(self.business_url), "Add a Suggestion")
+        x, _, _ = together(self.meeting, self.people)
+        real_categories = discussion.board_categories
+
+        def read_only(**kwargs):
+            listing = real_categories(**kwargs)
+            for row in listing["categories"]:
+                row["can_start_topic"] = False
+            return listing
+
+        with patch.object(discussion, "board_categories", side_effect=read_only):
+            self.assertNotContains(client.get(self.business_url), "Add a Suggestion")
+        meetings.leave(self.meeting, self.people[0], x.pk)
+        self.assertNotContains(client.get(self.business_url), "Add a Suggestion")
+
+    def test_suggestion_meeting_return(self):
+        """The signed start form keeps its same-meeting Business return through correction and receipt."""
+        self.start()
+        together(self.meeting, self.people)
+        client = self.clients[0]
+        form = client.get(client.get(self.business_url).context["suggestion_start_url"])
+        action = reverse("discussion_start", args=(self.org, self.meeting.board.circle_uuid))
+        payload = dict(command=form.context["command"], category=form.context["category"]["category_uuid"],
+                       type="SUGGESTION", title="Repair the west fence", markdown="")
+        refused = client.post(action, payload)
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.context["meeting_return_url"], self.business_url)
+        self.assertContains(refused, "Repair the west fence", status_code=400)
+        saved = client.post(action, payload | {"markdown": "Repair the fence before winter.",
+                                              "meeting": "https://example.invalid/elsewhere"})
+        self.assertEqual(saved.status_code, 303)
+        topic = client.get(saved["Location"])
+        self.assertContains(topic, "Repair the west fence")
+        self.assertContains(topic, f'href="{self.business_url}">Back to the meeting</a>')
+        self.assertEqual(client.get(topic.context["meeting_return_url"]).context["tab"], "business")
+
+    def test_suggestion_foreign_return_refused(self):
+        """A foreign address supplied as a meeting return is refused rather than used as a link."""
+        self.start()
+        together(self.meeting, self.people)
+        client = self.clients[0]
+        start = reverse("discussion_start_form", args=(self.org, self.meeting.board.circle_uuid))
+        for address in ("https://example.invalid/elsewhere", "//example.invalid/elsewhere"):
+            with self.subTest(address=address):
+                response = client.get(start, {"meeting": address})
+                self.assertEqual(response.status_code, 404)
+                self.assertNotContains(response, "Back to the meeting", status_code=404)
+
+    def test_press_stays_on_attendance(self):
+        """An attendance POST retains its explicit address and common receipt after presence changes."""
+        self.start()
+        x, _, _ = together(self.meeting, self.people)
+        response = self.clients[0].post(self.url, {"action": "leave", "arrival": x.pk})
+        self.assertEqual(response.context["tab"], "attendance")
+        self.assertContains(response, "Your departure was recorded.")
+        self.assertEqual(response.context["refresh_url"].split("&")[0], self.url)
 
     def test_detail_access(self):
         """The meeting and change check remain private to current trustees, not callers without seats."""
@@ -197,6 +318,7 @@ class MeetingPeoplePageTests(TransactionTestCase):
             client = signed_in(person)
             with self.subTest(person=person.pk):
                 self.assertEqual(client.get(self.url).status_code, 404)
+                self.assertEqual(client.get(self.business_url).status_code, 404)
                 self.assertEqual(client.get(self.status_url).status_code, 404)
         self.assertEqual(self.clients[1].get(self.url).status_code, 200)
 
@@ -281,7 +403,7 @@ class MeetingPeoplePageTests(TransactionTestCase):
         a, b, c = self.people
         x, y, z = together(self.meeting, self.people)
         client = self.clients[1]
-        preview = client.get(self.url + "?close=1")
+        preview = client.get(self.business_url + "&close=1")
         self.assertContains(preview, "Close the meeting with this list?")
         self.assertEqual(len(preview.context["present"]), 3)
         self.assertFalse(models.BoardMeetingClose.objects.filter(meeting=self.meeting).exists())
@@ -289,10 +411,11 @@ class MeetingPeoplePageTests(TransactionTestCase):
         meetings.leave(self.meeting, c, z.pk)
         self.assertEqual(client.post(self.url, {"action": "close", "shown": preview.context["close_token"]}).status_code, 409)
         self.assertFalse(models.BoardMeetingClose.objects.filter(meeting=self.meeting).exists())
-        fresh = client.get(self.url + "?close=1")
+        fresh = client.get(self.business_url + "&close=1")
         self.assertEqual(len(fresh.context["present"]), 2)
-        closed = client.post(self.url, {"action": "close", "shown": fresh.context["close_token"]})
-        self.assertContains(closed, "Present when the meeting ended")
+        closed = client.post(self.business_url, {"action": "close", "shown": fresh.context["close_token"]})
+        self.assertEqual(closed.context["tab"], "business")
+        self.assertContains(client.get(self.url), "Present when the meeting ended")
         self.assertEqual(models.BoardMeetingClose.objects.get(meeting=self.meeting).snapshot["present"],
                          sorted([a.pk, b.pk]))
 

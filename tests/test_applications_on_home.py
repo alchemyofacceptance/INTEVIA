@@ -68,8 +68,13 @@ class ApplicationsOnHomePageTests(SimpleTestCase):
     def test_failed_read(self):
         """A failed application read leaves discussions and events visible with one quiet warning."""
         self.source.read_home_applications.side_effect = DatabaseError("private detail")
-        with self.assertLogs(personal.actions.log, level="WARNING") as logs:
+        # Home shows the calendar always, and "Events in your view" when there is an event to show.
+        event = SimpleNamespace(title="Open day", description="", event_id="open-day", attendance=None,
+                                registration=SimpleNamespace(message="You are registered."))
+        with self.assertLogs(personal.actions.log, level="WARNING") as logs, \
+                patch.object(views.EventReadService, "home", return_value=SimpleNamespace(events=[event], display_name="Reader")):
             html = self.home()
+        self.assertIn("Your calendar", html)
         self.assertEqual(html.count("Your applications could not be shown just now."), 1)
         self.assertNotIn('id="your-applications-heading"', html)
         self.assertIn(cards.DISCUSSIONS_EMPTY, html)

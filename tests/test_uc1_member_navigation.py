@@ -190,7 +190,9 @@ class MemberNavigationTests(TransactionTestCase):
              patch.object(navigation, "database_now", side_effect=supply_cut), \
              patch.object(navigation, "office_family", wraps=navigation.office_family) as families, \
              patch.object(navigation._record_names, "full_name_and_short_label",
-                          wraps=navigation._record_names.full_name_and_short_label) as names:
+                          wraps=navigation._record_names.full_name_and_short_label) as names, \
+             patch.object(navigation._record_names, "circle_labels",
+                          wraps=navigation._record_names.circle_labels) as labels:
             page = navigation.member_navigation(**scope(owner, reader))
         self.assertEqual(calls, ["owner locked", "cut taken"],
                          "The navigation read must take exactly one cut after obtaining the owner lock.")
@@ -199,10 +201,10 @@ class MemberNavigationTests(TransactionTestCase):
                          "A Circle whose birth lies beyond the cut must remain absent.")
         self.assertIn(office, [row["office_definition_uuid"] for row in page["board_offices"]],
                       "The same cut must still admit the earlier Treasurer definition.")
-        self.assertEqual(len(names.call_args_list), len(page["circles"]) + 1,
-                         "Each visible Circle and the selected organisation must use the name helper.")
+        self.assertEqual((len(names.call_args_list), len(labels.call_args_list)), (1, 1),
+                         "The organisation and its visible Circles must use the name helpers, once each.")
         self.assertTrue(all(call.kwargs["cut"] == before_birth and call.kwargs["owner_id"] == owner.pk
-                            for call in names.call_args_list),
+                            for call in names.call_args_list + labels.call_args_list),
                         "Every name must be bound to the selected owner and the shared cut.")
         self.assertTrue(families.called and all(call.kwargs["at"] == before_birth and call.kwargs["owner_id"] == owner.pk
                                                 for call in families.call_args_list),

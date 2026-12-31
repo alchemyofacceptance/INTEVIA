@@ -5,7 +5,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.db import IntegrityError, connection, transaction
-from django.test import TransactionTestCase
+from django.test import override_settings, TransactionTestCase
 
 from core import models
 from src.intevia.services import circle_commands as circles, cq, root_circles
@@ -37,6 +37,7 @@ def eligible(circle, member, cut):
         return cur.fetchone()[0]
 
 
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class SpecialOpeningTests(TransactionTestCase):
     def denied_insert(self, args, table, field, replacement, reason):
         hits = []

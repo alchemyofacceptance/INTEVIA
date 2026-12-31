@@ -128,11 +128,14 @@ def circle_kind_label(kind):
     return "General Circle" if kind == "GENERIC" else f"{kind.title()} Circle"
 
 
-def _frame_memberships(identity):
+def _frame_memberships(request, identity):
     if not getattr(identity, "pk", None):
         return []
     try:
         with transaction.atomic():
+            if getattr(getattr(request, "resolver_match", None), "url_name", None) == "shell":
+                from core.home_memberships import candidate_organisations
+                return list(candidate_organisations(request, identity))
             return [row.organism_id for row in OrganismMembershipReader().list_own_memberships(identity)]
     except DatabaseError:
         return []
@@ -240,7 +243,7 @@ def ui_frame(context):
     you_url = reverse("restricted") + "#you" if restricted else reverse("f0-you")
     current = request.resolver_match.url_name if request.resolver_match else ""
     active = {
-        "shell": "home", "f0-explore": "explore", "f0-history": "history",
+        "shell": "home", "founding-four-paths": "home", "f0-explore": "explore", "f0-history": "history",
         "f0-you": "you", "glossary": "you", "login": "you", "restricted": "you",
         "f0-organisation": "organisation", "office_page": "organisation", "board_meeting_rules": "organisation",
         "organisation_directory": "organisation", "my_applications": "organisation",
@@ -254,14 +257,14 @@ def ui_frame(context):
         "application_queue": "organisation",
         "withdraw_application": "organisation",
         "my_application": "organisation",
-        "office_adoption_act": "organisation", "ilc_office_entry": "organisation", "organisation_home": "organisation", "organisation_leave": "organisation",
+        "office_adoption_act": "organisation", "ilc_office_entry": "organisation", "ilc_record_check": "organisation", "law_record_check": "organisation", "organisation_home": "organisation", "organisation_leave": "organisation",
         "organisation_recovery": "organisation",
         "organisation_people": "organisation", "organisation_circles": "organisation", "organisation_setting_up": "organisation", "organisation_member": "organisation", "my_membership": "you",
         "organisation_settings": "organisation", "organisation_assistance_change": "organisation",
         "library_document_edit": "organisation", "library_document_review": "organisation", "library_document_add": "organisation", "organisation_library": "organisation", "organisation_laws": "organisation", "organisation_law_version": "organisation",
         "policy_revise": "organisation", "policy_draft_receipt": "organisation",
         "circle_page": "organisation", "circle_birth": "organisation", "library_entry": "organisation",
-        "service_org": "organisation", "service_circle": "organisation", "service_project": "organisation", "service_activity": "organisation", "service_new": "organisation", "service_new_where": "organisation", "service_project_correct": "organisation", "service_project_remove": "organisation",
+        "service_org": "organisation", "service_circle": "organisation", "service_project": "organisation", "service_activity": "organisation", "service_new": "organisation", "service_new_where": "organisation", "service_work_start": "organisation", "service_work_add": "organisation", "service_work_answer": "organisation", "service_project_correct": "organisation", "service_project_remove": "organisation",
         "support_team": "organisation", "support_team_request": "organisation",
     }.get(current, "")
     # Personal Library pages sit under You and show the bottom bar (HG capture AA of 13 Dec 2026).
@@ -276,7 +279,7 @@ def ui_frame(context):
         active = "organisation"
     restricted_page = current == "restricted"
     refused_page = getattr(context, "template_name", None) in REFUSED_PAGES
-    memberships = [] if restricted or context.get("hide_membership_navigation") else _frame_memberships(identity)
+    memberships = [] if restricted or context.get("hide_membership_navigation") else _frame_memberships(request, identity)
     tabs = [
         {"id":"home", "label":"Home", "icon":"home", "url":reverse("shell")},
         {"id":"explore", "label":"Explore", "icon":"explore", "url":reverse("f0-explore")},
@@ -308,9 +311,9 @@ def ui_frame(context):
         "my_application",
         "f0-explore", "organisation_directory", "my_applications", "organisation_apply",
         "organisation_people", "organisation_circles", "organisation_setting_up", "organisation_member", "my_membership",
-        "f0-organisation", "f0-you", "glossary", *SUPPORT_ROUTES, "office_page", "ilc_office_entry", "office_adoption_act", "organisation_home",
+        "f0-organisation", "f0-you", "glossary", *SUPPORT_ROUTES, "office_page", "ilc_office_entry", "ilc_record_check", "law_record_check", "office_adoption_act", "organisation_home",
         "library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
-        "service_org", "service_circle", "service_project", "service_activity", "service_new", "service_new_where", "service_project_correct", "service_project_remove", "support_team", "support_team_request",
+        "service_org", "service_circle", "service_project", "service_activity", "service_new", "service_new_where", "service_work_start", "service_work_add", "service_work_answer", "service_project_correct", "service_project_remove", "support_team", "support_team_request",
     } or (current == "circle_birth" and context.get("library_org") is not None) or context.get("catalogue_domains", False)
     if current == "f0-domain":
         scope = request.resolver_match.kwargs.get("scope", "organisation")
@@ -319,21 +322,43 @@ def ui_frame(context):
     mine = [] if refused_page else memberships
     chosen = organisation_chips.present(context, request, current, mine, events=event_page)
     library_org = chosen if event_page else context.get("library_org")
+    explicit_events = event_page and bool(getattr(request, "GET", {}).get("org"))
+    domain_org = chosen if (signed_in and not restricted and not refused_page and
+                            scope == "organisation" and (not event_page or explicit_events)) else None
+    if domain_org:
+        show_domains = True
+        active = "organisation"
     boards, discussion_url = [], None
     if show_domains and scope == "organisation" and not restricted:
-        boards = _boards(request, memberships)
-        discussion_url = _discussion_url(request, memberships, boards, library_org=library_org if document_route or event_page else None)
+        if domain_org:
+            discussion_url = reverse("discussion_index", args=[domain_org])
+        else:
+            boards = _boards(request, memberships)
+            discussion_url = _discussion_url(request, memberships, boards, library_org=library_org if document_route or event_page else None)
     chips, unread = organisation_chips.read(
         identity, mine if chosen or event_page else [], chosen=chosen, boards=boards,
-        into=organisation_chips.domain(current, events=event_page, discussion=in_discussion))
+        into=organisation_chips.place(current, events=event_page, discussion=in_discussion))
     marked = next((chip for chip in chips if chip["current"]), None)
     if marked:
         context.render_context.dicts[1][_CHIP] = (marked["url"], marked["short_label"])
     # An event does not record its organisation, so for somebody in several the address says which one they came from.
-    events_org = chosen if len(memberships) > 1 else None
+    events_org = domain_org or (chosen if len(memberships) > 1 else None)
     in_library = document_route or current in {"library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_laws", "organisation_law_version"}
     domains=[]
+    scoped_addresses = {}
+    if domain_org:
+        scoped_addresses = {
+            "library": reverse("organisation_library", args=[domain_org]),
+            "education": reverse("education_org", args=[domain_org]),
+            "events": organisation_chips.events_address(domain_org),
+            "service": reverse("service_org", args=[domain_org]),
+            "discussion": reverse("discussion_index", args=[domain_org]),
+        }
+    into = organisation_chips.domain(current, events=event_page, discussion=in_discussion)
     for slug,label in DOMAINS.items():
+        if scoped_addresses:
+            domains.append(dict(slug=slug, label=label, enabled=True, current=slug == into, url=scoped_addresses[slug]))
+            continue
         if slug == "education" and signed_in and not restricted:
             org = library_org if scope == "organisation" else None
             domains.append(dict(slug=slug, label=label, enabled=True,
@@ -460,9 +485,10 @@ def short_label_in_notice(text):
 
 @register.simple_tag
 def site_release():
-    # The release number and the source code's address, for the footer of every page (rulings IL2 and HN1).
+    # The release number, the source code's address and the privacy notice's, for the footer of every page (rulings IL2, HN1; C1-2679).
     from django.conf import settings
-    return {"number": settings.INTEVIA_RELEASE, "source": settings.INTEVIA_SOURCE_URL}
+    from email_foundation.contracts import privacy_notice_url
+    return {"number": settings.INTEVIA_RELEASE, "source": settings.INTEVIA_SOURCE_URL, "privacy": privacy_notice_url()}
 
 
 @register.simple_tag
@@ -628,6 +654,7 @@ def office_timeline(record, query=None, request=None):
         if kind == "setting_change":
             row["setting_change"] = True
         row["ilc_address"] = entry.get("ilc_address")
+        row["ilc_check"] = entry.get("ilc_check")
         if kind == "care_observation":
             row["care"] = True
             if enabled:
@@ -654,6 +681,12 @@ register.simple_tag(office_onward)
 @register.simple_tag
 def office_record_href(request, office, section, route, address):
     return office_destination(request, office, section, route, address)
+
+
+@register.simple_tag
+def office_check_href(request, address):
+    coordinates = (address.organism_uuid, address.office_definition_uuid, address.kind, address.key)
+    return office_destination(request, address.office_definition_uuid, "office-history", "ilc_record_check", coordinates)
 
 
 @register.simple_tag

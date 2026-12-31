@@ -93,7 +93,8 @@ class VotePageDrawingTests(SimpleTestCase):
 class MeetingVotePageTests(Ballot, TransactionTestCase):
     def start(self, **options):
         self.room(**options)
-        self.url = reverse("board_meeting", args=[self.lo.organism_id, self.m.meeting_uuid])
+        self.plain_url = reverse("board_meeting", args=[self.lo.organism_id, self.m.meeting_uuid])
+        self.url = self.plain_url + "?tab=business"
         self.status_url = reverse("board_meeting_status", args=[self.lo.organism_id, self.m.meeting_uuid])
         self.clients = [signed_in(p) for p in self.people]
 
@@ -444,15 +445,46 @@ class MeetingVotePageTests(Ballot, TransactionTestCase):
         """After a casting decision the meeting can take another motion and close."""
         self.tied_page()
         other, _, _ = self.topic(self.scope, title="Another decision")
-        self.assertNotContains(self.clients[1].get(self.url), "Another decision")
+        waiting = self.clients[1].get(self.url)
+        self.assertContains(waiting, "Another decision")
+        self.assertNotContains(waiting, "Take to this meeting")
+        self.assertEqual(self.clients[1].get(self.url + "&motion=" + str(other["thread_uuid"])).status_code, 409)
         self.assertEqual(self.clients[1].post(self.url, self.checked_cast()).status_code, 200)
-        preview = self.clients[1].get(self.url + "?motion=" + str(other["thread_uuid"]))
+        preview = self.clients[1].get(self.url + "&motion=" + str(other["thread_uuid"]))
         self.assertContains(preview, "Take to this meeting")
         taken = self.clients[1].post(self.url, dict(action="take_motion", shown=preview.context["motion_preview"]["token"]))
         self.assertEqual(taken.status_code, 200)
         self.assertTrue(models.MeetingMotion.objects.filter(meeting=self.m, thread_uuid=other["thread_uuid"]).exists())
         self.assertEqual(self.press(1, "withdraw_motion").status_code, 200)
-        close = self.clients[1].get(self.url + "?close=1")
+        close = self.clients[1].get(self.url + "&close=1")
         self.assertTrue(close.context["close_preview"])
         closed = self.clients[1].post(self.url, dict(action="close", shown=close.context["close_token"]))
         self.assertContains(closed, "Meeting ended")
+
+
+    def test_business_frozen_rules(self):
+        """An open ballot displays its eight recorded rules after the action, not on Attendance."""
+        self.open_page_ballot()
+        business = self.clients[0].get(self.url)
+        self.assertEqual(len(self.card(business)["terms"]), 8)
+        html = business.content.decode()
+        self.assertLess(html.index("On the table"), html.index("Check my vote"))
+        self.assertLess(html.index("Check my vote"), html.index("The rules for this vote"))
+        self.assertContains(business, "Confirmed by")
+        self.assertContains(business, "Agreed by")
+        attendance = self.clients[0].get(self.plain_url + "?tab=attendance")
+        self.assertContains(attendance, "Business: vote open")
+        self.assertNotContains(attendance, "Check my vote")
+        self.assertEqual(attendance.context["history"], business.context["history"])
+
+    def test_business_result_fold(self):
+        """A settled motion is folded with its full-result link and does not appear on Attendance."""
+        self.open_page_ballot()
+        for person in self.people:
+            self.cast(person)
+        page = self.clients[1].get(self.url)
+        self.assertContains(page, "Decided at this meeting")
+        result = page.context["settled_motions"][0]["vote"]["result"]
+        self.assertContains(page, result["url"])
+        self.assertContains(page, "Read the full result")
+        self.assertNotContains(self.clients[1].get(self.plain_url + "?tab=attendance"), "Decided at this meeting")

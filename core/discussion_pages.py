@@ -1,15 +1,17 @@
 """Read a Circle's discussion, the Board's included, with the grants of the signed-in reader."""
-from datetime import timezone
+from datetime import timedelta, timezone
 from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, transaction
-from django.shortcuts import render
+from django.http import Http404
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.crypto import salted_hmac
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_safe
 
+from core import announcements
 from core.cache import personal_response
 from core.paging import page_list
 from src.intevia.services.decision_words import board_result_lines, empty_vote, trustee_lines
@@ -312,6 +314,12 @@ def _page(request, org, circle, thread=None):
                       {"back_organisation": _back_organisation(request.user, org)}, status=404)
     if thread is not None:
         from core.discussion_forms import issue_form, reply_gate
+        if "meeting" in request.GET and context.get("governance_board"):
+            from core.board_meeting_pages import meeting_return
+            try:
+                _, context["meeting_return_url"] = meeting_return(request, org, circle, request.GET["meeting"])
+            except Http404:
+                pass
         if context.get("instrument"):
             if context["instrument"]["own"] and not context["instrument"]["reason"]:
                 context["withdraw_review"] = issue_form(request, "withdraw_policy", org, circle, thread=thread)
@@ -323,13 +331,22 @@ def _page(request, org, circle, thread=None):
         if independent:
             from core import independent_pages
             independent_pages.commands(request,independent,org,circle,thread)
+        from core import collective_voice_pages as voice_pages
+        voice_pages.link_back(thread, context)
         show_vote = (bool(independent["phase"]) if independent else not context.get("division"))
         # Every page read says which it is. Only a Circle that says it is not the Board loses the vote.
         if (context.get("governance_board", True) and context["topic"].get("topic_type") == "SUGGESTION" and show_vote
                 and not (context.get("instrument") or {}).get("reason")):
             from core import discussion_vote
             try:
-                context["vote"] = discussion_vote.panel(request, org, circle, thread)
+                from core import meeting_history
+                with transaction.atomic():
+                    context["meeting_returns"] = meeting_history.read(
+                        credential=request.user, organism_uuid=org, circle_uuid=circle, thread_uuid=thread,
+                        returns_only=True)
+                    context["vote"] = discussion_vote.panel(request, org, circle, thread)
+                from core import collective_voice_pages
+                collective_voice_pages.on_topic(request, thread, context)
             except discussion.DiscussionUnavailable:
                 return render(request, "core/discussion_unavailable.html",
                               {"back_organisation": _back_organisation(request.user, org)}, status=404)
@@ -339,6 +356,10 @@ def _page(request, org, circle, thread=None):
             # Only a law that a Coordinator without a seat asked for can carry and put nothing in force for its words (0304).
             context["seat_outcome"] = board_seats.outcome(org, thread) or (
                 first_laws.not_in_force(thread) if context["asked_by"] else None)
+            if board_seats.overtaken_lines(context["seat_outcome"]):
+                for post in context["posts"]:
+                    if post.get("time_word") == "Took effect" and post.get("result_url"):
+                        post["time_word"] = "Decided"
             # Who asked is history and stays. That any trustee may prepare it lasts while its words do (direction 347).
             context["trustees_prepare"] = bool(context["asked_by"]) and board_seats.words_kept(thread)
             if (context["vote"] or {}).get("election"):
@@ -358,8 +379,45 @@ def _page(request, org, circle, thread=None):
         vote_words.put_on_topic(context, found, request.user, org)
     else:
         group_forum(context["categories"], request.GET)
+        if context.get("governance_board"):
+            context["news"] = announcements.section(request, org)
         context["forum_reader"] = salted_hmac("forum-display-preferences", str(request.user.pk)).hexdigest()
     return render(request, template, dict(context, library_org=org))
+
+
+def _discussion_groups(rows):
+    lately, earlier, empty = [], [], []
+    for row in rows:
+        if not row["topic_count"]:
+            empty.append(row)
+        elif row["latest"] >= row["audience_at"] - timedelta(days=30):
+            lately.append(row)
+        else:
+            earlier.append(row)
+    return [dict(heading=heading, rows=group) for heading, group in (
+        ("Lately", sorted(lately, key=lambda r: r["latest"], reverse=True)),
+        ("Earlier", sorted(earlier, key=lambda r: r["latest"], reverse=True)),
+        ("No Topics yet", sorted(empty, key=lambda r: r["label"].casefold())),
+    ) if group]
+
+
+@personal_response
+@login_required(login_url="login")
+@require_safe
+def discussion_index(request, org):
+    try:
+        with transaction.atomic():
+            organisation, rows = discussion_posts.organisation_discussions(credential=request.user, organism_uuid=org)
+            if len(rows) == 1 and rows[0]["circle_kind"] == "GOVERNANCE" and not request.GET:
+                return redirect("board_discussion", org=org, circle=rows[0]["circle_uuid"])
+            from core import vote_words
+            vote_words.retitle(rows)
+    except (member_navigation.NavigationUnavailable, discussion.DiscussionUnavailable):
+        return render(request, "core/organisation_unavailable.html", status=404)
+    for row in rows:
+        row["url"] = reverse("board_discussion", args=(org, row["circle_uuid"]))
+    return render(request, "core/discussion_index.html", dict(organisation=organisation, library_org=org,
+                                                               news=announcements.section(request, org), groups=_discussion_groups(rows)))
 
 
 @personal_response
@@ -379,8 +437,8 @@ def discussion_topic(request, org, circle, thread):
 
 
 # INTEVIA's words on a carried decision with no act attached (HG capture Z of 24 Nov 2026, Q4).
-NO_ACTION = ("This vote had no action attached. INTEVIA recorded the Board's decision and carried out "
-             "nothing further. INTEVIA does not move money.")
+NO_ACTION = ("INTEVIA recorded the Board's decision here, separately from any work on it. "
+             "INTEVIA does not move money.")
 # The outcomes in which the body decided the wording; in any other, the wording was only voted on.
 _DECIDED = ("QUALIFIED", "NOT_QUALIFIED_VOTE", "NOT_QUALIFIED_TIE")
 
@@ -411,7 +469,7 @@ def _minute(stamp):
     return stamp.astimezone(timezone.utc).replace(second=0, microsecond=0)
 
 
-def _result_context(record):
+def _result_context(record, seat_late=None):
     """Give the result page its times, its wording heading and INTEVIA's no-action words.
 
     The act's facts hold the closing time as ISO 8601 text, while its stamps are datetimes, so
@@ -425,6 +483,8 @@ def _result_context(record):
     recorded = record.get("recorded_at")
     differs = closed is not None and recorded is not None and _minute(recorded) != _minute(closed)
     time_word, first_time = result_time(record["count"]["kind"], record["effective_at"], recorded, record.get("disposition"))
+    if seat_late and time_word == "Took effect":
+        time_word = "Decided"
     decided = record["count"]["kind"] in _DECIDED
     board = ("board_total" in record["count"] and (record.get("rule") or {}).get("total") == "SEATED_AT_CLOSE"
              and record.get("event_kind", "DECISION") == "DECISION")
@@ -473,13 +533,14 @@ def discussion_result(request, org, circle, thread, result):
                       {"back_organisation": _back_organisation(request.user, org)}, status=404)
     from core.independent_pages import settlement_card
     from core.office_journey import office_return
-    context = {"result": record, "office_return": office_return(request, org), **_result_context(record)}
+    from core import board_seats
+    seat_late = board_seats.overtaken_result(org, thread)
+    context = {"result": record, "office_return": office_return(request, org),
+               "seat_late": seat_late, **_result_context(record, seat_late)}
     if record.get("event_kind") == "ELECTION":
         # An election is never "Carried": its own words say who was elected, or that nobody was.
         from core import election_pages
         context.update(is_election=True, election_result=election_pages.result_page(request, org, circle, thread, result))
-    from core import board_seats
-    context["seat_late"] = board_seats.overtaken_result(org, thread)
     from core import chair_end_vote
     context["chair_ending"] = chair_end_vote.result_note(record.get("chair_ending"))
     context["settlement"] = settlement_card(request, org, circle, thread, result, record.get("settled_policy"))
@@ -543,4 +604,8 @@ def discussion_result(request, org, circle, thread, result):
     if context.get("topic_url") and (record.get("count") or {}).get("kind") in ("QUALIFIED", "NOT_QUALIFIED_VOTE", "NOT_QUALIFIED_TIE"):
         from core.policy_suggestions import entry_url
         context["suggest_url"] = entry_url(request.user, org, circle=circle, thread=thread, result=result)
+    from core import service_work_pages
+    context["work"] = service_work_pages.on_decision(request, org, circle, thread, result, seat_late=seat_late)
+    from core import collective_voice_pages
+    collective_voice_pages.on_result(request, org, circle, thread, result, context)
     return render(request, "core/discussion_result.html", dict(context, library_org=org))

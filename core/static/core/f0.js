@@ -108,6 +108,15 @@
 
 (() => {
   // A suggestion only. Submission always sends the displayed answer.
+  // A choice that changes the rest of its form: the button that asks for it is pressed for the person, and hidden.
+  for (const button of document.querySelectorAll("button[data-with-choice]")) {
+    const group = button.closest("fieldset, .field");
+    if (!group) continue;
+    button.hidden = true;
+    group.addEventListener("change", event => {
+      if (event.target.matches("input[type=radio], select")) button.click();
+    });
+  }
   for (const form of document.querySelectorAll("form[data-suggest-short-label]")) {
     const name = form.elements.namedItem("name");
     const label = form.elements.namedItem("short_label");
@@ -168,5 +177,16 @@
     field.addEventListener("input", update);
     window.addEventListener("pageshow", update);
     update();
+  }
+})();
+
+(() => {
+  const input = document.querySelector("input[data-browser-zone]");
+  if (input) {
+    try {
+      input.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch {
+      input.value = "";
+    }
   }
 })();

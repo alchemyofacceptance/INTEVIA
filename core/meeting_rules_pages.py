@@ -6,8 +6,9 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
-from core import meeting_rules as rules, models, service_projects, support_look, voting_rules
+from core import meeting_rules as rules, models, support_look, voting_rules
 from core.cache import personal_response
+from src.intevia.services.person_names import board_names
 
 LABELS = {
     "quorum": "Enough trustees",
@@ -79,9 +80,10 @@ def _rounding_choices(rule):
 def _history(board, current):
     records = list(models.MeetingRule.objects.filter(board=board)
                    .select_related("meetingagreement").order_by("pk"))
-    names = service_projects.names(
-        person for row in records for person in
-        (row.coordinator_id, getattr(getattr(row, "meetingagreement", None), "trustee_id", None)))
+    names = board_names(
+        (person for row in records for person in
+         (row.coordinator_id, getattr(getattr(row, "meetingagreement", None), "trustee_id", None))),
+        organisation=board.parent_organism_id)
     entries = []
     for row in records:
         active = current[row.line]["confirmation"]

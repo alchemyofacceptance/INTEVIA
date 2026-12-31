@@ -4,7 +4,7 @@ Applications to join follows Voting when both appear
 (C1-1014, capture QU). Keep available results. Show one
 line per failed read and no empty waiting message if either
 read failed.{% endcomment %}
-{% if birthing or discussions.answers.items or discussions.answers.failed or discussions.recoveries or discussions.recovery_failed or discussions.circle_offices or discussions.circle_offices_failed or discussions.waiting or discussions.applications_failure or discussions.offers_answered or discussions.offers_ended or discussions.classes_changed or discussions.teaching_failure or discussions.circle_work_failure or discussions is not None and not discussions.discussions_failed %}
+{% if discussions.events_failed or discussions.answers.newer or birthing or discussions.answers.items or discussions.answers.failed or discussions.recoveries or discussions.recovery_failed or discussions.circle_offices or discussions.circle_offices_failed or discussions.waiting or discussions.applications_failure or discussions.offers_answered or discussions.offers_ended or discussions.classes_changed or discussions.teaching_failure or discussions.circle_work_failure or discussions is not None and not discussions.discussions_failed %}
 <section class="record-section" aria-labelledby="waiting-heading">
   <h2 id="waiting-heading" class="record-heading">Waiting for you</h2>
   {% for row in birthing %}
@@ -50,7 +50,7 @@ read failed.{% endcomment %}
     </article>
   {% endfor %}
   {% if discussions.teaching_failure %}<p class="meta">{{ discussions.teaching_failure }}</p>{% endif %}
-  {% if discussions.waiting or discussions.applications_failure or discussions.circle_work_failure %}
+  {% if discussions.events_failed or discussions.waiting or discussions.applications_failure or discussions.circle_work_failure %}
   <article class="card">
     {% for group in discussions.waiting %}
     <details class="forum-group" {% if group.paging.total > 10 %}id="{{ group.paging.anchor }}" {% endif %}{% if group.paging %}data-page-key="{{ group.paging.page_key }}" data-size-key="{{ group.paging.size_key }}" {% endif %}open>
@@ -59,7 +59,29 @@ read failed.{% endcomment %}
       <div class="forum-group-body">
         <ul class="discussion-topics">
           {% for item in group.items %}
-          {% if group.applications %}
+          {% if group.events %}
+          <li>
+            {% if item.update %}
+            <form method="post" action="{{ item.url }}">{% csrf_token %}
+              <button class="button secondary" name="update" value="{{ item.update }}">{{ item.title }}</button>
+            </form>
+            {% elif item.guest %}
+            <form method="post" action="{{ item.url }}">{% csrf_token %}
+              <input type="hidden" name="guest" value="{{ item.guest.pk }}">
+              <input type="hidden" name="answered" value="{{ item.guest.answered.isoformat }}">
+              <button class="button secondary" name="action" value="seen">{{ item.title }}</button>
+            </form>
+            {% elif item.notice %}
+            <form method="post" action="{% url 'circle_event_news' item.notice %}">
+              {% csrf_token %}<button type="submit" class="button secondary">{{ item.title }}</button>
+            </form>
+            {% if item.reason %}<p>Reason: {{ item.reason }}</p>{% endif %}
+            {% else %}<a href="{{ item.url }}">{{ item.title }}</a>{% endif %}
+            {% if item.stamp %}<p>{{ item.stamp }}</p>
+            {% if item.shift %}<p class="notice warning">{{ item.shift }}</p>{% endif %}
+            <div class="meta">{{ item.group }} · {{ item.organisation }}</div>{% endif %}
+          </li>
+          {% elif group.applications %}
           <li><a href="{{ item.url }}" aria-describedby="{{ group.stage|lower }}-org-{{ forloop.counter }} {{ group.stage|lower }}-work-{{ forloop.counter }}">{{ item.title }}</a>
             <div class="meta" id="{{ group.stage|lower }}-org-{{ forloop.counter }}">{{ item.organisation }}</div>
             <div class="meta vote-status-line" id="{{ group.stage|lower }}-work-{{ forloop.counter }}">{{ item.waiting }}</div>
@@ -76,10 +98,11 @@ read failed.{% endcomment %}
       </div>
     </details>
     {% endfor %}
+    {% if discussions.events_failed %}<p class="meta">We could not check your events just now.</p>{% endif %}
     {% if discussions.applications_failure %}<p class="meta">{{ discussions.applications_failure }}</p>{% endif %}
     {% if discussions.circle_work_failure %}<p class="meta">{{ discussions.circle_work_failure }}</p>{% endif %}
   </article>
-  {% elif not birthing and not discussions.recoveries and not discussions.recovery_failed and not discussions.circle_offices and not discussions.circle_offices_failed and not discussions.answers.items and not discussions.answers.failed and not discussions.offers_answered and not discussions.offers_ended and not discussions.classes_changed and not discussions.teaching_failure %}<article class="card"><p>{{ discussions.waiting_empty }}</p></article>{% endif %}{% include "core/components/home_answers.html" with answers=discussions.answers only %}
+  {% elif not discussions.answers.newer and not birthing and not discussions.recoveries and not discussions.recovery_failed and not discussions.circle_offices and not discussions.circle_offices_failed and not discussions.answers.items and not discussions.answers.failed and not discussions.offers_answered and not discussions.offers_ended and not discussions.classes_changed and not discussions.teaching_failure %}<article class="card"><p>{{ discussions.waiting_empty }}</p></article>{% endif %}{% include "core/components/home_answers.html" with answers=discussions.answers csrf_token=csrf_token only %}
 </section>
 {% endif %}
 {% if discussions.personal_applications_failure %}

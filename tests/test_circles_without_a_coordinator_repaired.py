@@ -59,14 +59,17 @@ class Direct:
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class CirclesWithATaskRepairedTests(Direct, TransactionTestCase):
     open, leave, holders = (getattr(task.CircleWithATaskTests, name) for name in ("open", "leave", "holders"))
     press, ask, answer = (getattr(task.CircleWithATaskTests, name) for name in ("press", "ask", "answer"))
 
     def fill(self, client, person):
         """The whole way: ask this member, who accepts, and complete."""
-        key = next(key for key, name in client.get(self.url).context["candidates"] if name == self.name(person))
-        self.assertRedirects(self.press(client, client.get(self.url).context["ask"], member=key), self.shown,
+        form = client.get(self.url).context
+        wanted = self.name(person)
+        key = next(key for key, name in form["candidates"] if name == wanted)
+        self.assertRedirects(self.press(client, form["ask"], member=key), self.shown,
                              fetch_redirect_response=False)
         self.answer(self.members.index(person))
         self.assertRedirects(self.press(client, self.accepted(client)[0]["complete"]), self.shown,
@@ -81,8 +84,9 @@ class CirclesWithATaskRepairedTests(Direct, TransactionTestCase):
                 asker, member = signed_in(self.founder), self.members[0]
                 self.ask(asker)
                 self.answer()
-                self.assertContains(asker.get(self.url), COMPLETE)
-                old = self.accepted(asker)[0]
+                offered = asker.get(self.url)
+                self.assertContains(offered, COMPLETE)
+                old = offered.context["accepted"][0]
                 self.leave_circle(self.founder)
                 read = asker.get(self.url)
                 self.assertNotContains(read, COMPLETE)
@@ -102,12 +106,14 @@ class CirclesWithATaskRepairedTests(Direct, TransactionTestCase):
         self.ask()
         self.answer()
         second = signed_in(other)
-        self.assertNotContains(second.get(self.url), COMPLETE)
-        self.assertContains(second.get(self.url), f"only {self.name(self.officer)}, who asked, can complete it.")
+        other_page = second.get(self.url)
+        self.assertNotContains(other_page, COMPLETE)
+        self.assertContains(other_page, f"only {self.name(self.officer)}, who asked, can complete it.")
         self.assertContains(self.seated[0].get(self.url), f"{self.name(self.officer)} can now complete the appointment.")
         self.refused(other, self.accepted(second)[0]["assignment"])
-        self.assertContains(self.parent.get(self.url), COMPLETE)
-        self.appoint(self.officer, self.accepted(self.parent)[0]["assignment"])
+        owner_page = self.parent.get(self.url)
+        self.assertContains(owner_page, COMPLETE)
+        self.appoint(self.officer, owner_page.context["accepted"][0]["assignment"])
         self.assertEqual(self.holders(), [self.members[0].pk])
 
     def gone(self, answered):
@@ -115,7 +121,7 @@ class CirclesWithATaskRepairedTests(Direct, TransactionTestCase):
         self.ask(signed_in(self.founder))
         waiting = self.seated[0].get(self.url)
         if answered:
-            self.answer()
+            self.press(self.seated[0], waiting.context["asked"][0]["consent"])
             self.seated[0].get(self.shown)  # Where the press leads: it says once that the acceptance was recorded.
         self.leave(self.founder)
         read = self.seated[0].get(self.url)
@@ -306,8 +312,9 @@ class CirclesWithATaskRepairedTests(Direct, TransactionTestCase):
                 self.assertIsNone(self.ended(key))
                 self.assertRedirects(self.answer(), self.shown, fetch_redirect_response=False)
                 self.assertContains(member.get(self.shown), "You accepted. It waits until")
-                self.assertContains(member.get(self.url), "It waits until they can.")
-                self.assertNotContains(member.get(self.url), "can now complete the appointment.")
+                accepted = member.get(self.url)
+                self.assertContains(accepted, "It waits until they can.")
+                self.assertNotContains(accepted, "can now complete the appointment.")
                 read = second.get(self.url)
                 self.assertNotContains(read, COMPLETE)
                 self.assertContains(read, "cannot at the moment.")
