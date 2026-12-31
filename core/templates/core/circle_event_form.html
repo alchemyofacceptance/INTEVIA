@@ -1,0 +1,22 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ heading|default:"Plan an event" }} | INTEVIA{% endblock %}
+{% block content %}
+{% record_breadcrumb heading|default:"Plan an event" group_name back %}
+<h1 class="record-heading page-title">{{ heading|default:"Plan an event" }}</h1>
+{% if editing %}<p>{{ item.title }}</p>
+{% if cancelling %}<p>Members who said yes will be told.</p><p>Guests see the cancellation on their invitation and receive it by email where possible.</p>{% else %}<p>Everyone invited will be told what changed and why.</p>{% endif %}
+{% else %}<p>Everyone in {{ group_name }} can see the event and say whether they will come.</p>
+<p>Give a day and use Choose the time to compare hours, or enter a time yourself.</p>
+{% endif %}
+<form method="post" class="card field-stack">
+  {% csrf_token %}{{ form.key }}{{ form.non_field_errors }}
+  {% if item.series_id %}<label>Apply to<select name="span"><option value="one">This one</option><option value="remaining">This one and every later one</option></select></label>{% endif %}
+  {% for field in form.visible_fields %}
+    <div class="field">{{ field.label_tag }}{{ field }}{% if field.help_text %}<p class="meta">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>
+  {% endfor %}
+  <div class="button-row"><button class="button {% if cancelling %}danger{% else %}primary{% endif %}">{{ heading|default:"Plan the event" }}</button>
+  {% if not editing %}<button class="button secondary" name="find" value="1" formnovalidate>Choose the time</button>{% endif %}
+  <a class="button secondary" href="{{ back }}">Go back</a></div>
+</form>
+{% endblock %}

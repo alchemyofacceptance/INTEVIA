@@ -150,11 +150,13 @@ def _look_again(person, at):
 
 
 def home_rows(request):
+    from core import objective_pages, objective_vote
     person = getattr(request, "intevia_identity", None)
     if not person or not getattr(person, "pk", None) or getattr(person, "credential_id", None) != request.user.pk:
         return {"answers": {"items": [], "failed": False}}
+    from src.intevia.services import library_public
     items, failed = [], False
-    for reader in (_privacy, _board, _nominations, _reasons, _look_again, service_work.waiting, my_service.waiting, meeting_agenda.home_rows):
+    for reader in (_privacy, _board, _nominations, _reasons, _look_again, service_work.waiting, my_service.waiting, meeting_agenda.home_rows, objective_pages.waiting, objective_vote.waiting, library_public.waiting):
         try:
             with _draft_snapshot.home_read():
                 rows = reader(person) if reader is _privacy else reader(person, database_now())

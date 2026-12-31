@@ -60,7 +60,7 @@ class AddressChangeTests(TransactionTestCase):
             time.sleep(0.05)
         mail, = self.mails(recovery.SUBJECT)
         self.assertEqual(mail.to, [self.old])
-        holder, token = mail.body.split("#")[1].split(".")
+        holder, token = next(line for line in mail.body.splitlines() if line.startswith("https://")).split("#")[1].split(".")
         return {"holder": holder, "proof": token}
 
     def test_a_confirmed_change_cancels_a_waiting_two_factor_reset(self):

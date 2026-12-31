@@ -1,12 +1,14 @@
-"""Publish INTEVIA's four adopted help pages on a site, with the Founder Steward's own typed declaration."""
+"""Publish INTEVIA's six adopted help pages on a site, with the Founder Steward's own typed declaration."""
 from django.core.management.base import BaseCommand, CommandError
 
 from core import models
-from core.management.commands.setup_alpha_trustee import library_drafts, publish_library_pages
+from core.management.commands.setup_alpha_trustee import library_drafts, scenario_id
+from src.intevia.services import library_documents, library_document_reads, library_how_pages, root_publication
 from core.root_publication_contract import DECLARATION_TEXT
 
 NO_ORGANISATION = "INTEVIA's own organisation does not exist on this site."
 NO_STEWARD = "INTEVIA's own organisation has no Founder Steward who can sign in on this site."
+RELEASE_NOT_ACCEPTED = "The exact release was not confirmed."
 NOT_ACCEPTED = "The standing declaration was not accepted."
 ASK = "{name} must type ACCEPT to make this declaration: "
 
@@ -17,8 +19,8 @@ def stop(reason, next_step):
 
 
 class Command(BaseCommand):
-    help = ("Publish the four adopted help pages under their fixed keys, in INTEVIA's own organisation. "
-            "The Founder Steward types ACCEPT to the standing declaration the first time. Safe to run again.")
+    help = ("Publish the six adopted help pages under their fixed keys, in INTEVIA's own organisation. "
+            "Confirm PUBLISH 699 every run and ACCEPT to the standing declaration the first time.")
 
     def handle(self, *args, **options):
         root = models.RootGenesis.objects.select_related("founder__credential").first()
@@ -29,12 +31,30 @@ class Command(BaseCommand):
         if credential is None or not credential.is_active:
             raise stop(NO_STEWARD, "Check the Founder Steward's account.")
         # Every source is checked against its pin before anything is asked or written.
-        drafts = library_drafts(stop)
+        library_drafts(stop)  # Older approved bytes remain pinned as well.
+        drafts = library_drafts(stop, pages=library_how_pages.RELEASE_PAGES)
+        who = {"credential": credential, "organism_uuid": root.organism_uuid}
+        try:
+            plan = library_documents.guide_release(**who, drafts=drafts)
+        except library_documents.DocumentRefused as error:
+            raise stop(str(error), "No release was recorded. Check the adopted pages and root inventory.") from None
+        self.stdout.write(f"INTEVIA root {root.organism_uuid} — release {library_how_pages.RELEASE}")
+        for key, state, circle, version in plan:
+            title, filename, pin = library_how_pages.RELEASE_PAGES[key]
+            self.stdout.write(f"{title}: {key} | {filename} | SHA-256 {pin} | "
+                              f"{state} | current version {version or 'none'} | "
+                              f"{'Support Circle ' + str(circle) if circle else 'Organisation Library'}")
+        try:
+            answer = input("Founder Steward: type PUBLISH 699 to confirm these exact editions: ")
+        except EOFError:
+            answer = ""
+        if answer != "PUBLISH 699":
+            raise stop(RELEASE_NOT_ACCEPTED, "No release was recorded.")
         declared = models.RootPublicationDeclaration.objects.filter(
             living_organism__organism_id=root.organism_uuid).exists()
         if not declared:
             name = root.founder.display_name.strip() or credential.get_username()
-            self.stdout.write(f"Standing declaration of {name} ({credential.get_username()}), "
+            self.stdout.write(f"Standing declaration of {name}, "
                               "Founder Steward of INTEVIA's own organisation:")
             self.stdout.write("")
             self.stdout.write(DECLARATION_TEXT)
@@ -48,6 +68,16 @@ class Command(BaseCommand):
                                          "when the Founder Steward is ready to type ACCEPT.")
         else:
             self.stdout.write("The standing declaration is already recorded. It is not asked again.")
-        for receipt in publish_library_pages(root, drafts, declare=not declared, stop=stop):
-            self.stdout.write(receipt)
-        self.stdout.write(self.style.SUCCESS("The four help pages are published."))
+        try:
+            if not declared:
+                root_publication.declare(**who, request_uuid=scenario_id("library-standing"),
+                                         accept_declaration=True, access_posture="PRIVATE_DECLARING_ACTOR")
+            for key in library_how_pages.RELEASE_ORDER:
+                preview = library_documents.guide_release(**who, drafts=drafts, key=key)
+                receipt = library_documents.document(**who, root=True, action="publish", preview=preview,
+                    accept=True, operation_uuid=library_how_pages.release_operation(key))
+                number = library_document_reads.publication_number(receipt.version_id)
+                self.stdout.write(f"{drafts[key].title}: {key} (publication {receipt.publication}; edition {number})")
+        except (library_documents.DocumentRefused, root_publication.PublicationRefused) as error:
+            raise stop(str(error), "Check the source and recorded editions before running the command again.") from None
+        self.stdout.write(self.style.SUCCESS("The six help pages are published."))

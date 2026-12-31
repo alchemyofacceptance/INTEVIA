@@ -5,9 +5,13 @@
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
 {% record_breadcrumb circle.short_label organisation.short_label organisation_url short_current=True %}
 <h1 class="record-heading page-title">{{ circle.full_name }}</h1>
+{% if has_objectives is None %}<p class="notice warning" role="status">INTEVIA could not check whether to show Our objectives. Try again.</p>{% endif %}
+{% if news_team %}<section class="card"><h2 class="record-heading">Announcements from INTEVIA</h2><p>Prepare news for everyone using INTEVIA.</p><a href="{% url "news_manage" organisation.organism_uuid circle.circle_uuid %}">Manage announcements</a></section>{% endif %}
+{% include "core/components/circle_events.html" %}
 {% if circle_office.vacant or circle_office.asked or circle_office.accepted or circle_office.mine %}{% include "core/components/circle_coordinator_card.html" with office=circle_office organisation=organisation only %}{% endif %}
 <section class="card"><h2>Courses</h2><p>Courses offered by {{ circle.full_name }}.</p><a href="{% url "education_org" organisation.organism_uuid %}?circle={{ circle.circle_uuid }}">View all courses</a></section>
 {% load support_ui %}{% support_team_url organisation.organism_uuid circle.circle_uuid as support_url %}{% if support_url %}<section class="card"><h2>Support requests</h2><p>Requests people have sent to {{ circle.full_name }}, and who is answering each.</p><a href="{{ support_url }}">View Support requests</a></section>{% endif %}
+{% if has_objectives %}<p class="link-row"><a href="{% url "circle_objectives" library_org circle.circle_uuid %}">Our objectives</a></p>{% endif %}
 <section class="card"><h2 class="record-heading">Service</h2><p>See the activities and projects of {{ circle.full_name }}.</p><a href="{% url "service_circle" organisation.organism_uuid circle.circle_uuid %}">View Service</a></section>
 <p class="eyebrow">{{ circle.kind|circle_kind_label }}</p>
 <section class="card" aria-labelledby="description-heading">

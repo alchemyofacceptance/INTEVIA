@@ -1,6 +1,8 @@
 {% load static %}
 <section class="card field-stack page-width founding-card" aria-labelledby="birthing-card-heading">
   <h2 class="record-heading" id="birthing-card-heading">Birthing {{ card.name }}</h2>
+  {% if card.born %}<p>Members see event times on their own clocks.</p>
+  <p>To show a local clock too, <a href="{% url 'event_clock' card.org %}">choose the organisation’s time</a>.</p>{% endif %}
   <ul class="founding-steps">
     {% for tick in card.ticks %}<li class="done"><span class="founding-tick" aria-hidden="true">{% if tick.done %}✓{% else %}·{% endif %}</span> <strong>{{ tick.label }}</strong> <span class="meta">{% if tick.done %}Done{% else %}Not yet{% endif %}</span></li>{% endfor %}
     {% if card.born %}

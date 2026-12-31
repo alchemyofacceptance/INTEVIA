@@ -1,0 +1,14 @@
+{% extends "core/base.html" %}
+{% block title %}Report a document | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">Report a document</h1>
+{% if received %}<aside class="notice success"><p>Your report has arrived.</p></aside>
+{% elif limited %}<aside class="notice warning"><p>Too many reports from this address. Try again later.</p></aside>
+{% else %}
+<p>Tell INTEVIA what concerns you about this version.</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+<label for="id_reason">Your concern</label>{{ form.reason.errors }}<textarea id="id_reason" name="reason" maxlength="4000" required>{{ form.reason.value|default_if_none:"" }}</textarea>
+<label for="id_reply">Email address (optional)</label>{{ form.reply.errors }}<input id="id_reply" name="reply" type="email" value="{{ form.reply.value|default_if_none:'' }}" maxlength="254">
+<div class="button-row"><button class="button primary">Send report</button></div></form>
+{% endif %}
+{% endblock %}

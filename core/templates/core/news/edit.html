@@ -1,0 +1,21 @@
+{% extends "core/base.html" %}
+{% block title %}{% if draft.original_id %}Correct an announcement{% else %}Write an announcement{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="page-title record-heading">{% if draft.original_id %}Correct an announcement{% else %}Write an announcement{% endif %}</h1>
+<p>Everyone using INTEVIA will be able to read these words once published.</p>
+{% if draft.original_id %}
+<p>The published words stay unchanged until you publish the correction.</p>
+<p>Everyone can see the reason and earlier wording.</p>
+<p>From INTEVIA Marketing and Communications · Published {{ draft.original.published_at|date:"j F Y" }} · Show until {{ draft.show_until|date:"j F Y" }} (UTC)</p>
+{% else %}<p>Nothing has been published.</p>{% endif %}
+<p>Use plain text without personal information.</p>
+<p>Use up to 90 characters for the title and 8,000 for the text.</p>
+<p>Show until includes the whole of that day in UTC.</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+{{ form.non_field_errors }}{% for hidden in form.hidden_fields %}{{ hidden }}{{ hidden.errors }}{% endfor %}
+{% for field in form.visible_fields %}<div>{{ field.label_tag }}{{ field.errors }}{{ field }}</div>{% endfor %}
+<div class="button-row"><button class="button primary" name="action" value="preview">Preview {% if draft.original_id %}correction{% else %}announcement{% endif %}</button>
+<button class="button secondary" name="action" value="save">Save draft</button>
+<a href="{% url 'news_manage' org circle %}">Cancel</a></div>
+</form>
+{% endblock %}

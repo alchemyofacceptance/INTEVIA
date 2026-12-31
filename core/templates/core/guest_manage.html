@@ -1,0 +1,57 @@
+{% extends "core/base.html" %}
+{% load static f0_ui %}
+{% block title %}Invite a guest | INTEVIA{% endblock %}
+{% block content %}
+{% record_breadcrumb "Guests" item.title back %}
+{% if opened %}
+<h1 class="record-heading page-title">{% if preview %}Preview the invitation{% else %}Invite a guest{% endif %}</h1>
+{% if preview %}
+<p>Check the name and your words before you invite {{ preview.name }}.</p>
+<p>{{ sender }} invites you to an event of {{ group }}, at {{ organisation }}.</p>
+<article class="card">
+  {{ preview.words|linebreaks }}<p class="meta">{{ sender }}, Circle Coordinator</p>
+</article>
+<h2 class="record-heading">{{ item.title }}</h2>
+<article class="card">
+  <p>{{ preview_time }} ({{ item.zone }})</p>
+  {% if item.online %}<p>The link to the call appears here when you say yes.</p>{% else %}<p>{{ item.place }}</p>{% endif %}
+  {{ item.words|linebreaks }}
+</article>
+<p>{% if preview.email %}Send to {{ preview.email }}.{% else %}You will copy the invitation link and send it yourself.{% endif %}</p>
+<form class="card" method="post">{% csrf_token %}
+  {% for field in form %}{{ field.as_hidden }}{% endfor %}
+  <input type="hidden" name="proof" value="{{ proof }}">
+  <div class="button-row"><button class="button primary" name="action" value="invite">Invite {{ preview.name }}</button>
+  <button class="button secondary" name="action" value="edit">Edit</button><a href="{{ back }}">Cancel</a></div>
+</form>
+{% else %}
+<p>A guest needs no INTEVIA account.</p>
+<p>They see this event and nothing else of your organisation.</p>
+<form class="card field-stack" method="post">
+  {% csrf_token %}{{ form.non_field_errors }}
+  {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}
+  {% if field.help_text %}<p class="meta">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>{% endfor %}
+  <div class="button-row"><button class="button primary" name="action" value="preview">Preview the invitation</button>
+  <a href="{{ back }}">Cancel</a></div>
+</form>
+{% endif %}
+{% endif %}
+{% if not preview %}
+{% if opened %}<h2 class="record-heading">Guests</h2>{% else %}<h1 class="record-heading page-title">Guests</h1>{% endif %}
+{% for card in cards %}
+<form class="card" method="post">{% csrf_token %}
+  <input type="hidden" name="guest" value="{{ card.row.pk }}">
+  <p><strong>{{ card.row.name }}</strong></p>
+  <p class="meta">{% if card.row.email %}Invited by email{% else %}Invited by link{% endif %}</p>
+  <p>{% if card.row.coming == None %}No answer yet{% elif card.row.coming %}<strong class="guest-yes">Coming</strong>{% else %}Not coming{% endif %}</p>
+  <div class="button-row">
+  {% if card.url %}<button type="button" class="button secondary" data-copy-guest="{{ card.url }}">Copy the invitation link</button>{% endif %}
+  <button class="button secondary" name="action" value="withdraw">Take back the invitation</button></div>
+  {% if card.url %}<p class="meta">Whoever has this link can answer for {{ card.first }}.</p>
+  <p class="meta">Send it in a private message.</p>
+  <p role="status"></p><input aria-label="Invitation link" readonly hidden value="{{ card.url }}">{% endif %}
+</form>
+{% empty %}<p>No guests yet.</p>{% endfor %}
+{% endif %}
+<script src="{% static 'core/guest.js' %}" defer></script>
+{% endblock %}

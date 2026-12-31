@@ -562,6 +562,16 @@ def start_form(request, org, circle):
     try:
         context = _start_context(request, org, circle, request.GET.get("category"), request.GET.get("office"))
         _start_gate(context)
+        if "announcement" in request.GET:
+            from core.announcements import source
+            if (not context["governance_board"] or context["office"] or "meeting" in request.GET
+                    or not context["category"] or context["category"]["functional_code"] != "DISCUSSION"):
+                raise Http404
+            item = source(request.GET["announcement"])
+            context["announcement_url"] = request.build_absolute_uri(reverse("news_detail", args=[item.reference]))
+            context["entered"] = {"type": "TOPIC", "title": ("Discuss: " + item.title)[:90]}
+            context["types"] = [("TOPIC", TOPIC_TYPES["TOPIC"])]
+            context["categories"] = [context["category"]]
         meeting = None
         if "meeting" in request.GET:
             from core.board_meeting_pages import meeting_return
@@ -575,7 +585,7 @@ def start_form(request, org, circle):
                                     office=office["office_definition_uuid"] if office else None, meeting=meeting)
     if meeting and not office:
         context["entered"] = {"type": "SUGGESTION"}
-    if request.GET.get("title"):
+    if request.GET.get("title") and not context.get("announcement_url"):
         # A page that sends a person here may suggest the title. It is a suggestion: the person can change it.
         context.setdefault("entered", {})["title"] = request.GET["title"][:90]
     return render(request, "core/discussion_start.html", dict(context, library_org=org))

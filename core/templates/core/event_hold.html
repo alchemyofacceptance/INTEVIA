@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% block title %}Hold it twice | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">Hold it twice</h1>
+<p>{{ title }} takes place twice on {{ day|date:"j F Y" }} in {{ zone }}.</p>
+<p>Choose a host for each time.</p>
+<p>Each person can say yes to one of the two.</p>
+{% if not whole %}<p>Both times share one discussion.</p>{% endif %}
+<form class="card field-stack" method="post">{% csrf_token %}
+{% for k,v in carry %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+{% for start in pair %}
+<div class="field"><label for="host{{ forloop.counter }}">Host at {{ start }}</label>
+<select name="host{{ forloop.counter }}" id="host{{ forloop.counter }}">
+{% for person,name in names %}<option value="{{ person }}"{% if person == planner %} selected{% endif %}>{{ name }}</option>{% endfor %}
+</select></div>{% endfor %}
+<button class="button primary" name="confirm_pair" value="{{ pair|join:',' }}">Plan both times</button>
+<button class="button secondary" name="revise" value="yes">Back</button>
+</form>
+{% endblock %}

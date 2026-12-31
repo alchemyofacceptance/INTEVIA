@@ -11,8 +11,8 @@
 <p>INTEVIA has already told Support what it refused and why.</p><p>You do not need to describe it again.</p>{% endif %}</aside>{% endif %}
 {% if vote_reference %}<p>Support reference: {{ vote_reference }}</p>{% endif %}
 {% if refusal %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=refusal only %}{% endif %}
-<form class="field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}
-  {{ form.key }}{{ form.came_from }}{{ form.about_record }}
+<form class="card field-stack page-width" method="post" action="{{ action }}" novalidate>{% csrf_token %}
+  {{ form.key }}{{ form.came_from }}{{ form.about_record }}{% if origin %}<input type="hidden" name="origin" value="{{ origin }}">{% endif %}
   <fieldset>
     <legend>{{ form.kind.label }}</legend>
     {% for choice in form.kind %}<label class="button-row">{{ choice.tag }} <span>{{ choice.choice_label }}</span></label>{% endfor %}

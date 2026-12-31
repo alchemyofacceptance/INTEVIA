@@ -1,0 +1,16 @@
+{% load tz %}
+<article class="card">
+<h2 class="record-heading">{{ words.title }}</h2>
+<p class="meta">From INTEVIA Marketing and Communications</p>
+<p class="meta">Show until {{ until|date:"j F Y" }} (UTC)</p>
+{% if words.reason %}
+{% if not preview %}<p>Corrected on {{ words.published_at|utc|date:"j F Y" }}</p>{% endif %}
+<p>Correction: {{ words.reason }}</p>
+{% endif %}
+{{ words.body|linebreaks }}
+{% if preview %}
+<p class="meta">Reader actions (preview only)</p>
+<div class="button-row"><button class="button secondary" disabled>Discuss this with your Board</button>
+<button class="button secondary" disabled>Submit a question to INTEVIA Support</button></div>
+{% endif %}
+</article>

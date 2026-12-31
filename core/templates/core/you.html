@@ -74,7 +74,8 @@
 {% endif %}
 <h1 class="record-heading page-title">Your activity</h1>
 <ul class="circle-list">
-  <li><a href="{% url 'event-list' %}"><span><strong>Events in your view</strong></span><span aria-hidden="true">›</span></a></li>
+  <li><a href="{% url 'event_hours' %}"><span><strong>Your hours</strong><small>Your time zone and when you are usually free.</small></span><span aria-hidden="true">›</span></a></li>
+  <li><a href="{% url 'event-list' %}"><span><strong>Your calendar</strong></span><span aria-hidden="true">›</span></a></li>
 </ul>
 <section class="record-section" aria-labelledby="support-heading">
   <h2 id="support-heading" class="record-heading">Help from INTEVIA</h2>

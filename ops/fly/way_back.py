@@ -156,6 +156,20 @@ def execute(q, record):
     record.update(app=app, login="migrate_"+record["run"], rehearsal=stage == "test", errors=[],
                   release_run=q["release_run"], hold=q["hold_run"], phase="reading release evidence")
     release, rh = evidence("release", q["release_run"], stage)
+    proof = release.get("repair")
+    if release.get("repair_requested") or proof is not None:
+        need(isinstance(proof, dict) and proof.get("source_verified") is True
+             and proof.get("source") == release["repair_requested"]
+             and re.fullmatch(NUMBER, proof["source"]) and re.fullmatch("[a-f0-9]{64}", proof["receipt"])
+             and proof["observations"] >= 2 and "lost_at" not in proof
+             and release["site"] in ("closed", "reopened"), "Unconfirmed repair. Inspect both addresses.")
+        if "live_requested" in release:
+            need(route == "code" and release["site"] == "reopened" and proof.get("verified_live")
+                 and release.get("result") == "complete" and release["run_conclusion"] == "success",
+                 "A live opening was requested. Preserve possible writes and inspect.")
+        else:
+            need(release["site"] == "closed", "Unconfirmed repair state.")
+        record["repair_source"] = proof["source"]
     note = release.get("predecessor")
     need(note != "initial", "First release. There is no previous image to restore.")
     need(isinstance(note, dict) and type(note.get("count")) is int and note["count"] > 0
@@ -203,12 +217,17 @@ def execute(q, record):
         if phase == "deploying live":
             print("WAY BACK If interrupted now, live is uncertain. Inspect immediately. Never repeat.", flush=True)
 
+    allowed = {release["digest"], old}
+    if proof:
+        binding["repair_source"] = proof["source"]
+        if "live_requested" not in release:
+            allowed.add(proof["current"]["image"])
     if q["hold_run"]:
         record["phase"] = "checking the hold receipt"
         held, _ = evidence("hold", q["hold_run"], stage)
         need(held["result"] == "held" and held["app"] == app and held["actor_id"] == record["actor_id"]
              and all(held[k] == v for k, v in binding.items()) and held["mode"] in ("closed", "check")
-             and held["digest"] in (release["digest"], old) and 0 <= time.time()-held["held_at"] <= 3600,
+             and held["digest"] in allowed and 0 <= time.time()-held["held_at"] <= 3600,
              "Wrong or stale hold. Hold again.")
         need(held["owner"]["run"] == held["run"] and held["owner"]["stage"] == stage
              and held["owner"]["attempt"] == "1" and len(held["generation"]) == 2
@@ -225,13 +244,21 @@ def execute(q, record):
         rows = r.fleet(app)
         need(len(rows) == 1, "Cannot prove a single website Machine.")
         mode, digest = rows[0]["config"]["env"]["INTEVIA_MODE"], rows[0]["image_ref"]["digest"]
-        need(mode in ("live", "closed", "check") and (digest == release["digest"] or (mode != "live" and digest == old)),
+        if proof and "live_requested" not in release:
+            need(mode in ("closed", "check") and r.repair.stamp(rows[0]) == proof["current"],
+                 "Repair generation changed. Inspect before recovery.")
+        elif proof:
+            need(mode == "live", "Cannot prove the previously opened site.")
+        need(mode in ("live", "closed", "check") and (digest == release["digest"] or (mode != "live" and digest in allowed)),
              "Unexpected serving mode or image.")
         need(mode != "live" or selected == source, "Hold the live source before approving a restore.")
         on_copy = mode == "check" and digest == old and rows[0]["config"]["env"].get(r.db.APPROVAL) == selected.binding
         current = selected if on_copy else source
         record.update(digest=digest, serving=current.binding)
         mode, generation = close(record, mode, digest, config, current, save, key, history)
+        if proof and "live_requested" not in release:
+            need(generation == [proof["current"]["machine"], proof["current"]["instance"]],
+                 "Repair generation changed during hold.")
         record.update(mode=mode, generation=generation, held_at=time.time(), result="held", site="closed")
         return
     current = r.db.target(stage, held["serving"])
@@ -255,6 +282,13 @@ def execute(q, record):
             # Read the checked generation after the final blocker checks, before the hold expiry check.
             need(r.read_site(app, previous[-1][0], selected, row) == dict(history, target=selected.binding),
                  "Migration history changed. Do not open.")
+        if proof:
+            reading = r.read_site(app, previous[-1][0], previous[2], last=True, named=True, exclusive=True)
+            if route == "code":
+                need(reading.get("schema_sha256") and reading.get("repair_sha256") and all(reading[k] == note.get(k) for k in
+                     ("names", "ordered_sha256", "sha256", "count", "target", "schema_sha256", "repair_sha256")),
+                     "Database changed after repair. Do not open the older version.")
+            observe(app, *previous)
         need(0 <= time.time()-held["held_at"] <= 3600, "Hold expired. Hold again.")
         need(r.deploy(record, save, config, old, mode, op) == head, "Wrong previous schema head.")
         seen, generation, _ = observe(app, old, mode, selected)

@@ -1,0 +1,18 @@
+{% if sharing %}
+<section class="record-section" aria-labelledby="public-sharing">
+  <h2 id="public-sharing" class="record-heading">Public sharing</h2>
+  {% if sharing.mode == "PAUSED" %}
+    {% include "core/components/library_public_slowdown.html" with slowdown=sharing.slowdown only %}
+  {% elif sharing.mode != "CLOSED" and not sharing.subscriber %}
+    <p>Public sharing is a subscriber feature.</p>
+  {% elif sharing.mode != "CLOSED" and not sharing.eligible %}
+    <p>This Circle's document cannot be made public.</p>
+  {% elif sharing.can_send %}
+    <div class="button-row"><a class="button primary" href="{% url 'library_public_request' document.organisation_uuid document.document_key document.version_number %}">{% if sharing.direct %}Choose public access{% else %}Ask to make public{% endif %}</a></div>
+  {% endif %}
+  {% if sharing.past or sharing.pending or sharing.release %}
+    {% if sharing.live %}<p>Version {{ sharing.release_number }} is public.</p>{% endif %}
+    <p class="link-row"><a href="{% url 'library_public_request' document.organisation_uuid document.document_key document.version_number %}">Public sharing record</a></p>
+  {% endif %}
+</section>
+{% endif %}

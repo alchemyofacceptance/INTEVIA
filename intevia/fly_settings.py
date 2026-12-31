@@ -72,6 +72,7 @@ DEBUG = False
 # A live site does not start with a release number the footer could not show as ruled (IL2), or a source link that is not https.
 _check("INTEVIA_RELEASE", re.fullmatch(r"v1\.0(\.[1-9][0-9]*)?", INTEVIA_RELEASE), "Name the release v1.0 or v1.0.n in intevia/settings.py.")  # noqa: F405
 _check("INTEVIA_SOURCE_URL", valid_source_address(INTEVIA_SOURCE_URL), "Give the source code's https address.")  # noqa: F405
+_check("INTEVIA_PRIVACY_NOTICE_URL", not INTEVIA_PRIVACY_NOTICE_URL or valid_source_address(INTEVIA_PRIVACY_NOTICE_URL), "Leave it empty, or give the privacy notice's https address.")  # noqa: F405
 ALLOWED_HOSTS = [x.strip() for x in _need("ALLOWED_HOSTS").split(",")]
 CSRF_TRUSTED_ORIGINS = [x.strip() for x in _need("CSRF_TRUSTED_ORIGINS").split(",")]
 _check("ALLOWED_HOSTS", all(map(_dns, ALLOWED_HOSTS)) and
@@ -96,7 +97,7 @@ DATABASES["default"].update(NAME=_db, USER=_user, PASSWORD=_need("INTEVIA_POSTGR
 STATIC_ROOT = BASE_DIR / "static-collected"
 # Readiness is first: nothing that reads the database answers from a restored copy.
 MIDDLEWARE = [MIDDLEWARE[0], "intevia.fly_health.Readiness", "intevia.fly_warning.Warning",
-              "whitenoise.middleware.WhiteNoiseMiddleware", *MIDDLEWARE[1:]]
+              "whitenoise.middleware.WhiteNoiseMiddleware", "core.clearing.AfterThePage", *MIDDLEWARE[1:]]
 # Same host-specific rehearsal marker as local Alpha. Absent means off.
 INTEVIA_TIMED_EVENTS_WAKE = os.environ.get("INTEVIA_ALPHA_TIMED_EVENTS_WAKE") == "rehearsed"
 # No organisation on the test site or Production imports a constitution before the switches (capture ZT). No secret opens it.

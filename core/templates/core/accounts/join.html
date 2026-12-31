@@ -23,6 +23,7 @@
     <label>{{ form.accept }}<span>I accept the <a href="#terms">INTEVIA terms, version {{ terms.version_label }}</a></span></label>
     {{ form.accept.errors }}
   </div>
+  {% site_release as release %}{% if release.privacy %}<p>What we keep about you, and why: <a href="{{ release.privacy }}" rel="noopener">Privacy notice</a></p>{% endif %}
   <div class="button-row">
     {% include 'core/components/button.html' with type="submit" label="Open account" only %}
     {% include 'core/components/button.html' with href=back variant="secondary" label="Go back" only %}

@@ -10,6 +10,8 @@
     {% if form.non_field_errors %}{% include 'core/components/notice.html' with kind="refusal" lines=form.non_field_errors next_instruction=form.what_next only %}{% endif %}
     {% include 'core/components/field.html' with field=form.username only %}
     {% include 'core/components/field.html' with field=form.password only %}
+    <input type="hidden" name="browser_zone" data-browser-zone>
+    <p class="meta">When you sign in, we save this browser’s time zone for events.</p>
     {% include 'core/components/button.html' with type='submit' label='Sign in' only %}
     {% if accounts.pages %}
       <p class="link-row"><a href="{% url 'account-forgotten' %}">Forgotten your password?</a></p>

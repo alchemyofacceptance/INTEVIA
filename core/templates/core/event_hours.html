@@ -1,0 +1,36 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Your hours | INTEVIA{% endblock %}
+{% block content %}
+{% url 'f0-you' as back %}
+{% record_breadcrumb "Your hours" "You" back %}
+<h1 class="record-heading page-title">Your hours</h1>
+<p>Set the times when you are usually free for events.</p>
+<p>Only you can see your time zone and hours.</p>
+<p>Planners see counts by time and part of the world, even if you are the only person in that part.</p>
+<p>Leave your time zone empty to use the zone your browser reported at sign-in.</p>
+<p class="meta">Browser time zone: {{ browser|default:"Unknown, so we use UTC" }}.</p>
+<form method="post" class="card field-stack">
+  {% csrf_token %}{{ form.non_field_errors }}
+  <div class="field">{{ form.zone.label_tag }}{{ form.zone }}{{ form.zone.errors }}</div>
+  <label>{{ form.every_day }} The same hours every day</label>
+  <div class="button-row">
+    <div class="field">{{ form.from_time.label_tag }}{{ form.from_time }}{{ form.from_time.errors }}</div>
+    <div class="field">{{ form.to_time.label_tag }}{{ form.to_time }}{{ form.to_time.errors }}</div>
+  </div>
+  <details{% if not form.every_day.value %} open{% endif %}>
+    <summary>Different hours by day</summary>
+    <p>Clear “The same hours every day” to use these times.</p>
+    <p>Leave a day blank when you are unavailable.</p>
+    {% for day, start, end in form.week %}
+      <fieldset><legend>{{ day }}</legend>
+        <div class="button-row">
+          <div class="field">{{ start.label_tag }}{{ start }}{{ start.errors }}</div>
+          <div class="field">{{ end.label_tag }}{{ end }}{{ end.errors }}</div>
+        </div>
+      </fieldset>
+    {% endfor %}
+  </details>
+  <div class="button-row"><button class="button primary">Save my hours</button><a href="{{ back }}">Go back</a></div>
+</form>
+{% endblock %}

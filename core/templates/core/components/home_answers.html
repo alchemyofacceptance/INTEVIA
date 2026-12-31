@@ -1,5 +1,12 @@
 {% load tz %}{% for item in answers.items %}
-{% if item.gift %}
+{% if item.announcement %}
+<p class="meta">INTEVIA · Announcement</p>
+<h3 class="record-heading">{{ item.title }}</h3>
+<p>Published {{ item.at|utc|date:"j F Y" }} UTC</p>
+<form class="card" method="post" action="{% url 'news_detail' item.announcement %}">{% csrf_token %}
+  <button class="button secondary">Open announcement</button>
+</form>
+{% elif item.gift %}
 <article class="card">
   <p id="given-{{ item.gift }}">{{ item.title }}</p>
   <p class="meta"><time datetime="{{ item.at|utc|date:'c' }}">{{ item.at|utc|date:"j F Y, H:i" }} UTC</time></p>

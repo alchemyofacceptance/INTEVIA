@@ -27,6 +27,9 @@ S015_DATABASE_PATTERN = re.compile(r"test_intevia_living_organism_[a-z0-9_]+\Z")
 # Guardians the reset has always been required to find (0019/0020). Kept as a required
 # minimum: every entry must still be discovered, enabled, and restored.
 S015_TRUNCATE_GUARDIANS = {
+    "core_platformannouncement": "news_keep_original",
+    "core_announcementversion": "news_keep_wording",
+    "core_librarypublicswitch": "library_public_switch_no_truncate",
     "core_educationauthority": "education_keep_history",
     "core_educationdecision": "education_keep_history",
     "core_scheduledcourse": "sc_keep_history",
@@ -220,6 +223,8 @@ S015_UNMODELLED_RESET_TABLES = (
     "core_giact",
     "core_giversion",
     "core_gicitation",
+    "core_objectiverequirement",
+    "core_projectobjective",
     "core_libpolicyversion",
     "core_libauthorclaim",
     "core_libreleasepermission",

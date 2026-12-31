@@ -154,6 +154,8 @@ def project(request, org, circle, project):
             if found is None or not service_projects.visible([found], request.intevia_identity):
                 return found is None and service_work_pages.moved(request, org, owner, project) or _unavailable(request)
             facts = _project_card(org, row, service_projects.facts(found))
+            from core import objective_work
+            reason = objective_work.reason(request, org, found)
             work = service_work_pages.beside(request, org, found)
             if work and work["alone"]:
                 return HttpResponseRedirect(service_work_pages.address(found, org))
@@ -174,7 +176,7 @@ def project(request, org, circle, project):
                 "percent": f"{facts['percent']}%", "arc": str(facts["percent"])}] if every else []
     people = page.get("people") or {}
     return render(request, "core/service_project.html", {
-        "organisation": page["organisation"], "library_org": org, "circle": row, "project": facts, "work": work,
+        "organisation": page["organisation"], "library_org": org, "circle": row, "project": facts, "work": work, "reason": reason,
         "instructions": [line.strip() for line in facts["instructions"].splitlines() if line.strip()],
         "figures": figures + extra,
         "people": sorted([*people.get("coordinators", []), *people.get("members", [])], key=str.casefold),
@@ -216,6 +218,13 @@ def activity(request, org, circle, project, activity):
     refusal, status = "", 200
     try:
         with transaction.atomic():
+            if request.method == "POST":
+                from core import library_public_service
+                from src.intevia.services import library_public
+                try:
+                    library_public_service.lock_review_homes(request, org, circle, project, activity)
+                except library_public.Refused:
+                    return _unavailable(request)
             page = navigation.member_navigation(credential=request.user, organism_uuid=org, circle_uuid=circle,
                                                 include_offices=False)
             row, owner = _circles(page | {"circles": [page["selected_circle"]]})[0]
@@ -226,6 +235,9 @@ def activity(request, org, circle, project, activity):
             one = service_projects.activity(found, activity)
             if one is None:
                 return service_work_pages.own_words(request) or _unavailable(request)
+            if found.template_key == "library-public":
+                from core.library_public_pages import review
+                return review(request, one)
             template = service_projects.template_for(found)
             here = reverse("service_activity", args=[org, circle, project, activity])
             up = reverse("service_project", args=[org, circle, project])
@@ -430,16 +442,21 @@ def new(request, org, circle):
             if not service_projects.may_start(owner, me):
                 return _unavailable(request)
             people = service_projects.people(owner)
-            form = _new_form(people, request.POST if request.method == "POST" else None)
+            from core import objective_work
+            intentions = objective_work.choices(request, org, owner)
+            finding = bool(intentions and ("find_objective" in request.POST or "turn" in request.POST))
+            form = _new_form(people, request.POST if request.method == "POST" and not finding else None)
+            if finding:
+                form.initial.update({key: request.POST.get(key, "") for key in form.fields})
             if request.method != "POST":
                 form.fields["leader"].initial = str(me.pk)
             refusal = ""
-            if request.method == "POST" and form.is_valid():
+            if request.method == "POST" and not finding and form.is_valid():
                 said = form.cleaned_data
                 words = _sentences(said["description"])
                 try:
                     made = service_projects.start_plain(
-                        owner, me, key=said["key"], name=said["name"].strip(), description=words,
+                        owner, me, objective=request.POST.get("objective"), key=said["key"], name=said["name"].strip(), description=words,
                         leader=models.Identity.objects.filter(pk=int(said["leader"])).first(),
                         due_at=datetime.combine(said["due"], time(23, 59), tzinfo=timezone.utc) if said["due"] else None,
                         activities=[line.strip() for line in said["activities"].splitlines() if line.strip()])
@@ -449,12 +466,12 @@ def new(request, org, circle):
     except (navigation.NavigationUnavailable, IndexError):
         return _unavailable(request)
     return render(request, "core/service_new.html", {
-        "organisation": page["organisation"], "library_org": org, "circle": row, "form": form, "refusal": refusal,
+        "organisation": page["organisation"], "library_org": org, "circle": row, "form": form, "refusal": refusal, "intentions": intentions,
         "action": reverse("service_new", args=[org, circle]), "up_url": reverse("service_circle", args=[org, circle]),
         "crumbs": [(page["organisation"]["short_label"], reverse("organisation_home", args=[org])),
                    (row["short_label"], reverse("circle_page", args=[org, circle])),
                    ("Service Projects", reverse("service_circle", args=[org, circle]))]},
-        status=400 if request.method == "POST" else 200)  # A POST that reaches here was not accepted.
+        status=400 if request.method == "POST" and not finding else 200)  # A POST that reaches here was not accepted.
 
 
 @personal_response
@@ -465,17 +482,29 @@ def new_where(request, org, single=False):
     try:
         with transaction.atomic():
             page = navigation.member_navigation(credential=request.user, organism_uuid=org, include_offices=False)
-            mine = [row for row, circle in _circles(page) if service_projects.may_start(circle, request.intevia_identity)]
+            suffix = ""
+            available = _circles(page)
+            if not single and request.GET.get("objective"):
+                from core import objective_work
+                from src.intevia.services import library_laws
+                try:
+                    data = objective_work.read.catalogue(request.user, org)
+                except library_laws.LawReadUnavailable:
+                    return _unavailable(request)
+                key = request.GET["objective"]
+                available = [(r, c) for r, c in available if key in objective_work.eligible(data, c)]
+                suffix = "?objective=" + key
+            mine = [row for row, circle in available if service_projects.may_start(circle, request.intevia_identity)]
     except navigation.NavigationUnavailable:
         return _unavailable(request)
     if not mine:
         return _unavailable(request)
     route = "service_activity_new" if single else "service_new"
     if len(mine) == 1:
-        return HttpResponseRedirect(reverse(route, args=[org, mine[0]["circle_uuid"]]))
+        return HttpResponseRedirect(reverse(route, args=[org, mine[0]["circle_uuid"]]) + suffix)
     return render(request, "core/service_new_where.html", {
         "organisation": page["organisation"], "library_org": org, "up_url": reverse("service_org", args=[org]),
-        "heading": "New Service Activity" if single else "New Service Project", "circles": [(row, reverse(route, args=[org, row["circle_uuid"]])) for row in mine]})
+        "heading": "New Service Activity" if single else "New Service Project", "circles": [(row, reverse(route, args=[org, row["circle_uuid"]]) + suffix) for row in mine]})
 
 
 @personal_response

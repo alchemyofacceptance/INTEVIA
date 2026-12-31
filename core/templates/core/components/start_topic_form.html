@@ -1,8 +1,11 @@
 {% load f0_ui static discussion_editor %}
 {% if office %}<p>About this office · {{ office.label }}</p>{% endif %}
 {% if correctable %}<h2 class="record-heading">Start a Topic</h2>{% endif %}
-<p>Write your Topic in the box below. Suggestions use plain text.</p>
-<p>When switching type, check the formatting marks in your text before submitting.</p>
+<p>Write your Topic in the box below.</p>
+{% if announcement_url %}<p>You can include this link to the announcement in your text.</p>
+<p class="link-row" style="overflow-wrap:anywhere"><a href="{{ announcement_url }}">{{ announcement_url }}</a></p>
+{% else %}<p>Suggestions use plain text.</p>
+<p>When switching type, check the formatting marks in your text before submitting.</p>{% endif %}
 {% if governance_board %}
   {% include "core/components/notice.html" with kind="info" message="The Board's discussion can be read by members of your organisation who are not trustees." next_instruction="Please keep confidential matters out of it." only %}
 {% endif %}

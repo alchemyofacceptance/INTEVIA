@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% block title %}Three times to choose from | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">Three times to choose from</h1>
+<p>Offer three times for {{ title }} in {{ zone }}.</p>
+<p>Answers close at the end of the day in this time zone.</p>
+<p>You can choose a time when everyone has answered or the day has passed.</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+{% for k,v in carry %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+{{ form.non_field_errors }}
+{% for field in form.visible_fields %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+<div class="button-row"><button class="button primary" name="offer" value="1">Ask which times suit</button>
+<button name="revise" value="yes" formnovalidate class="button secondary">Back</button></div>
+</form>
+{% endblock %}

@@ -68,8 +68,9 @@ class DecisionPageTests(TransactionTestCase):
                 self.assertEqual(Client().get(address).status_code, 200, "The link opens with no sign-in.")
                 page = self.read(secret)
                 for words in (self.request.number, "Your request was granted.", "Your personal data was removed on",
-                              "What was removed", "What was kept", "What you can do next", "Information Commissioner"):
+                              "What was removed", "What was kept", "What you can do next", "Information Commission"):
                     self.assertContains(page, words)
+                self.assertNotContains(page, "Information Commissioner")
                 self.assertNotContains(page, "sam@example.invalid")
 
     def test_an_ended_link_a_wrong_link_and_a_wrong_number_say_one_thing(self):
@@ -255,8 +256,9 @@ class DecisionPageTests(TransactionTestCase):
                 for page in (mine, private):
                     for words in ("INTEVIA cannot remove your data now.", f"It must keep this: {KEPT}", said, "Nothing was removed.",
                                   "You can ask again.", "answer", "complain to INTEVIA itself", "privacy@openintevia.org",
-                                  "Information Commissioner", "You can also go to a court."):
+                                  "Information Commission", "You can also go to a court."):
                         self.assertContains(page, words)
+                    self.assertNotContains(page, "Information Commissioner")
                 transaction.set_rollback(True)
 
     def test_after_a_refusal_the_person_can_ask_again_from_the_same_form(self):

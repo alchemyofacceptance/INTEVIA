@@ -175,6 +175,8 @@ class PickerTests(TransactionTestCase):
                                  request_uuid=uuid4(), accept_declaration=True,
                                  access_posture="PRIVATE_DECLARING_ACTOR")
         saved = _publish(root, founder, "Public guide")
+        from tests.test_library_document_reads import _share_root
+        _share_root(dict(root=True, credential=founder.credential, organism_uuid=root.organism_id), saved)
         page = self.payload(_post(founder, root, {"intent": "search", "public": "false"}))
         self.assertIsNone(page["glossary"], "A signed-in Founder cannot lend Glossary access to visitors.")
         expected = reverse("library_document", kwargs={"document_key": saved.document_key})
@@ -409,19 +411,19 @@ class PickerTests(TransactionTestCase):
                                  "draft", "Preview may save the version but cannot publish it.")
 
     def test_root_add_sharing(self):
-        """U5-ADD-02. The root form, saved declaration and review all name the public audience."""
+        """U5-ADD-02. Permission to share publicly does not itself publish to visitors."""
         root = root_genesis.execute(root_genesis_support.command())
         person = root.founder_identity
         client = signed_in(person)
         url = reverse("library_document_add", args=[root.organism_id])
-        self.assertContains(client.get(url), "I may share this document publicly. Anyone can read it.")
+        self.assertContains(client.get(url), "I may share this document publicly.")
         reviewed = client.post(url, {"title": "A public text", "content": "Text", "may_share": "on",
                                      "author_credit": "Jo Henley", "source": "Handbook", "action": "add"}, follow=True)
-        self.assertContains(reviewed, person.display_name + " (you), who may share it publicly")
+        self.assertContains(reviewed, person.display_name + " (you), who may share it with members")
         self.assertEqual(docs._claim(reviewed.context["preview"].version_id)[2:],
                          ("I confirm I may share this exact version publicly.", "SHARED"))
 
-        root_note = "You are publishing at the INTEVIA root under the Founder Steward exception. Anyone can read this document, members or not."
+        root_note = "You are publishing to INTEVIA’s members. Public sharing is a separate choice."
         self.assertContains(reviewed, root_note)
         page = Markup(reviewed.content.decode())
         form, = page.select("form", classes=("library-actions",))
@@ -433,9 +435,15 @@ class PickerTests(TransactionTestCase):
                                  accept_declaration=True, access_posture="PRIVATE_DECLARING_ACTOR")
         fresh = client.get(review_url)
         published = client.post(review_url, {"action": "publish", "review_state": fresh.context["review_state"]})
-        self.assertContains(published, "Anyone can now read it.")
+        self.assertContains(published, "Members of INTEVIA can now read it.")
         success = Markup(published.content.decode())
         open_link, = success.select("a", within=success.select("div", classes=("library-actions",))[0], classes=("primary",))
+        self.assertEqual(self.client.get(open_link["attrs"]["href"]).status_code, 404)
+        preview = reviewed.context["preview"]
+        share = reverse("library_public_request", args=[root.organism_id, preview.document_key, 1])
+        self.assertContains(client.get(share), "Make this version public")
+        self.assertEqual(client.post(share, {"action": "make_public", "digest": preview.digest,
+                                            "declare1": "yes", "declare2": "yes", "declare3": "yes"}).status_code, 302)
         self.assertContains(self.client.get(open_link["attrs"]["href"]), "Jo Henley", msg_prefix="A visitor can read the published root version.")
 
 

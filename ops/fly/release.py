@@ -26,7 +26,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from intevia import fly_database as db
 from intevia.fly_migrate import ERRORS, MIGRATE_SECONDS, OWN, migration_name
 from intevia.fly_notice import HOSTS
-from ops.fly import warning, windows
+from ops.fly import repair, warning, windows
+
+runner = sys.modules[__name__]
 from ops.fly.evidence import return_words
 
 ENV = os.environ
@@ -764,6 +766,12 @@ def named_backup(record, save, close_site, timing, *, early=False):
         check_wait()
 
     pause(seen_at + 2 + FLY_DATE_BEHIND_SECONDS + RUNNER_LAG_SECONDS - time.monotonic())
+    if "repair" in record:
+        repair.guard(runner, record, deadline=timing.limit(deadline))
+        current, listed = listing()
+        need(unchanged(current, listed) and not any(
+            current[k]["type"] == "full" or current[k]["status"] == "pending"
+            for k in current.keys() - before.keys()), "Backup changed before repair request.")
     # Sent once, never again. Its reply's Date is not read: nothing rests on it.
     named = backup_name(within(timing.limit(deadline),
                                lambda: api(url, "MPG_BACKUP_TOKEN", "POST", {"type": "full"}, (202,))))
@@ -776,6 +784,8 @@ def named_backup(record, save, close_site, timing, *, early=False):
         nonlocal seen
         rows, instant = listing()
         need(unchanged(rows, instant), "The earlier backup inventory changed.")
+        if "repair" in record:
+            repair.no_competing_backup(rows)
         # DT1. Only a full backup can be mistaken for the requested full.
         new = {key for key in rows.keys() - before.keys() if rows[key]["type"] == "full"}
         if not new and seen is None:
@@ -1035,10 +1045,13 @@ def ordered_digest(names):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def read_site(app, machine, selected, row="", *, last=False, named=False, deadline=None):
+def read_site(app, machine, selected, row="", *, last=False, named=False, deadline=None, exclusive=False, repair_login=None):
     try:
         data = Path(__file__).with_name("way_back_read.py").read_bytes()
-        query = "after-release" if named and last else "last-migration" if last else row
+        query = "repair" if exclusive else "after-release" if named and last else "last-migration" if last else row
+        if repair_login is not None:
+            need(exclusive and re.fullmatch(r"migrate_[0-9]+", repair_login), "Invalid repair login.")
+            query += " " + repair_login
         command = f"/usr/local/bin/python - {app} {selected.host} {query}".rstrip()
         args = ["ssh", "console", "--app", app, "--machine", machine, "--pty=false", "-C", command]
         if deadline is None:
@@ -1060,6 +1073,8 @@ def read_site(app, machine, selected, row="", *, last=False, named=False, deadli
     except (ValueError, TypeError):
         answer = None
     need(isinstance(answer, dict), "Database read returned invalid JSON.")
+    if exclusive:
+        need(answer.get("exclusive") is True, "Repair requires an idle database with no other writer.")
     if named and last and answer.get("writers") is True:
         raise WriterPresent
     need(answer.get("host") == selected.host, "Database read returned the wrong website or direct connection.")
@@ -1085,6 +1100,9 @@ def read_site(app, machine, selected, row="", *, last=False, named=False, deadli
             need(last, "Database structure could not be read. Site remains open.")
             schema = None
         found.update(names=names, ordered_sha256=digest, schema_sha256=schema)
+        extra = answer.get("repair_sha256")
+        if isinstance(extra, str) and re.fullmatch("[a-f0-9]{64}", extra):
+            found["repair_sha256"] = extra
         if last:
             found["last"] = migration_name(names[-1]) if names else None
     return found
@@ -1942,6 +1960,8 @@ def status_message(record):
         cause += " Cleanup is not confirmed. Inspect the release Machine and login before another release."
     if cause.startswith("release: "):
         cause = cause[len("release: "):]
+    if record.get("repair_requested") and state in ("before", "unconfirmed"):
+        return cause.replace(windows.SAFE, ""), "Repair not proved. Check both addresses before any further action."
     if record.get("return_reason"):
         return cause.replace(windows.SAFE, "").replace(" Site closure not attempted.", ""), return_words(record)
     if state == "before":
@@ -2383,7 +2403,8 @@ TRIAL_SECONDS = 2 * START_SECONDS
 # It has the same size, place and image, and no login, no secret, no setting and no work.
 def try_machine(record, save):
     name = "trial-" + record["run"]
-    untouched = "The site was not closed, and nothing was changed."
+    untouched = ("The repair has not started. Keep the site closed." if "repair" in record else
+                 "The site was not closed, and nothing was changed.")
     trial = record["trial_machine"] = dict(machine_name=name, creation_unconfirmed=name, release_machine=dict(
         requested=dict(OWN_CPU), asked=now().isoformat(), **dict.fromkeys(OWN_CPU, "not known")))
 
@@ -2454,6 +2475,10 @@ def migrate(record, save, recheck, timing):
         kind = record["slot"]["kind"] if stage == "production" else "migration"
         if record.get("begin_database"):
             kind = "begin"
+        if "repair" in record:
+            repair.guard(runner, record, deadline=timing.limit(float("inf")) if timing else None)
+            if stage == "test":
+                repair.test_copy(runner, record)
         password = issue(record, save, timing)
         if timing:
             timing.guard()
@@ -2511,6 +2536,13 @@ def migrate(record, save, recheck, timing):
                  f"Database migration setting {key} is missing or changed. Login withheld.")
         for key in db.OVERRIDES:
             need(key not in reported, f"Database override {key} on migration Machine. Login withheld.")
+        if "repair" in record:
+            repair.unchanged(runner, record, login=True,
+                             deadline=timing.limit(float("inf")) if timing else None)
+            if stage == "test":
+                repair.test_copy(runner, record)
+            repair.sole_receiver(runner, record)
+            record["repair"]["sole_receiver_at"] = now().isoformat()
         if stage == "production":
             recheck("before_send")
             timing.enter("forward")
@@ -2521,6 +2553,8 @@ def migrate(record, save, recheck, timing):
         need(deadline > time.monotonic(), action + " timed out.")  # Nothing is marked sent with no time to send.
         record["sent"] = now().isoformat()
         save("sending check input" if kind == "code" else "sending migration input")
+        if "repair" in record:
+            need(not _interrupted and not record.get("record_failed"), "Repair handoff not recorded.")
         left = deadline - time.monotonic()
         need(left > 0, action + " timed out.")
         cli(["ssh", "console", "--app", RELEASE, "--machine", ident, "--pty=false",
@@ -2602,11 +2636,21 @@ def deploy(record, save, config, digest, mode, operator):
     elif timing:
         timing.enter(mode)
     selected = bound(record)
+    if "repair" in record:
+        check_blockers(record, check_branch=True)
+        deadline = timing.limit(float("inf")) if timing else None
+        repair.guard(runner, record, deadline=deadline)
+        repair.read_quiet(runner, record, deadline=deadline)
+        repair.guard(runner, record, deadline=deadline)
+        if timing:
+            timing.guard()
     prior = record["site"]
     record["site"] = {"closed": "closing", "live": "opening", "check": "checking"}[mode]
     record[mode + "_requested"] = now().isoformat()
     try:
         save("deploying " + mode)
+        if "repair" in record:
+            need(not _interrupted and not record.get("record_failed"), "Repair record or run interrupted.")
         if record.get("returning"):
             need(not _interrupted, "Release interrupted.")
             need(not record.get("record_failed"), "The return could not be recorded.")
@@ -2655,6 +2699,10 @@ def deploy(record, save, config, digest, mode, operator):
     record["site"] = "reopened" if mode == "live" else "closed"
     if mode in ("closed", "live"):
         record["closed" if mode == "closed" else "reopened"] = now().isoformat()
+    if mode == "closed":
+        record["closure"] = repair.stamp(live[0])
+    if mode == "check" and "repair" in record:
+        record["repair"]["current"] = repair.stamp(live[0])
     save("verified " + mode)
     record[mode + "_verification_ms"] = int((time.monotonic() - started) * 1000)
     return head
@@ -2693,7 +2741,13 @@ def plan(record, production, test):
     if first:
         need(not current, "Beginning a database requires no serving Machine. Nothing was changed.")
         record["begin_database"] = True
-    if current and current[0]["config"]["env"]["INTEVIA_MODE"] != "live":
+    if ENV.get("REPAIR_RUN"):
+        need(current and not first, "Repair requires the failed closed site.")
+        repair.begin(runner, record, current[0])
+        if production:
+            need(record["repair"]["receipt"] == record["slot"]["receipt"]
+                 and record["predecessor"]["digest"] == previous, "Wrong approved repair predecessor.")
+    elif current and current[0]["config"]["env"]["INTEVIA_MODE"] != "live":
         record["site"] = "closing"
         mode = current[0]["config"]["env"]["INTEVIA_MODE"]
         need(mode in ("closed", "check"), "Inspect the prior release.")
@@ -2732,6 +2786,7 @@ def healthy(app, digest, mode, deadline=None):
 
 
 def release(production, *, rehearsal=False):
+    step_started = time.time()
     warned = production or rehearsal
     if warned:
         need(not (production and rehearsal), "Conflicting release operations.")
@@ -2822,9 +2877,14 @@ def release(production, *, rehearsal=False):
             record.update(digest=test["digest"], test_run=test["run"], tested_schema=test["schema_head"])
             check_head()
         if production:
-            record["slot"] = windows.admission(ENV, time.time())
-            admitted = Path(ENV["RUNNER_TEMP"]) / "admission.json"
-            need(json.loads(admitted.read_bytes()) == record["slot"], "The admitted window changed.")
+            admitted = json.loads((Path(ENV["RUNNER_TEMP"]) / "admission.json").read_bytes())
+            if ENV.get("REPAIR_RUN") or ENV.get("REPAIR_PLAN"):
+                record["step_started"] = step_started
+                record["slot"] = windows.repair_slot(ENV, time.time(), frozen=admitted)
+                record["repair_requested"] = record["slot"]["source"]
+            else:
+                record["slot"] = windows.admission(ENV, time.time())
+            need(admitted == record["slot"], "The admitted window changed.")
         save("checking addresses")
         check_addresses(stage)
         save("addresses verified")
@@ -2834,6 +2894,8 @@ def release(production, *, rehearsal=False):
             record.update(digest=test["digest"], test_run=test["run"], tested_schema=test["schema_head"])
         elif not rehearsal:
             need(not any(k.startswith("MPG_") for k in ENV), "Unexpected production grant in test.")
+            if re.fullmatch("[1-9][0-9]{0,19}", ENV.get("REPAIR_RUN", "")):
+                record["repair_requested"] = ENV["REPAIR_RUN"]
             record.update(notice=TEST_NOTICE, notice_target=None, armed_at=None,
                           notice_capability_verified=False)
             volume = test_volume()
@@ -2871,13 +2933,24 @@ def release(production, *, rehearsal=False):
         save("release logins checked")
         if not rehearsal:
             save("recording predecessor")
-        if predecessor:
+        if "repair" in record:
+            repair.unchanged(runner, record)
+            prior_digest = record["predecessor"]["digest"]
+            prior_head = record["predecessor"]["schema_head"]
+        elif predecessor:
             prior_digest = predecessor["image_ref"]["digest"]
             prior_head, prior_generation = healthy(app, prior_digest, "live")
             if rehearsal:
                 need(prior_head == test["schema_head"], "Test schema changed.")
         if not rehearsal:
-            if not predecessor:
+            if "repair" in record:
+                names = record["predecessor"]["names"]
+                record["atomic_plan"] = atomic_plan(record.get("atomicity"), record["digest"], names)
+                if production:
+                    code_only_holds_no_migration(record, prior_head)
+                if not production or record["slot"]["kind"] != "code":
+                    check_room(record, names)
+            elif not predecessor:
                 record["predecessor"] = "initial"
                 check_room(record, [] if record.get("begin_database") else None)
             else:
@@ -2900,7 +2973,12 @@ def release(production, *, rehearsal=False):
                  f"Release record too large ({RECORD_BYTES} bytes or more). Site remains open.")
             if not (production and (record.get("slot") or {}).get("kind") == "code"):
                 try_machine(record, save)
-        if warned:
+        if production and "repair" in record:
+            operator = repair.prepare(runner, record, timing, warning_key, save)
+
+            def authorise():
+                repair.authorise(runner, record, timing)
+        elif warned:
             if production:
                 need(windows.admission(ENV, timing.now()) == timing.slot, "The admitted window changed.")
             else:
@@ -2945,6 +3023,17 @@ def release(production, *, rehearsal=False):
             if warned:
                 authorise()
             check_blockers(record)
+            if "repair" in record:
+                check_head()
+                if production:
+                    deadline = min(deadline, time.monotonic() + timing.slot["cutoff"] - timing.now(latest=True))
+                repair.unchanged(runner, record, deadline=deadline if production else None)
+                if production:
+                    fresh()
+                    authorise()
+                    timing.dispatch()
+                save("verified continued closure")
+                return
             if rehearsal:
                 check_head()
             if warned:
@@ -2991,6 +3080,9 @@ def release(production, *, rehearsal=False):
                  and record["backup"]["status"] == ("completed" if production else "created"),
                  "No confirmed Fly snapshot. Migration refused.")
             print(f"Confirmed Fly snapshot ({stage}) {record['backup']['id']}", flush=True)
+            if "repair" in record:
+                repair.unchanged(runner, record, deadline=timing.limit(float("inf")) if timing else None)
+                check_blockers(record, check_branch=True)
             migrate(record, save, recheck, timing)
             need(record.get("cleanup_verified") and record.get("absent") and record.get("machine_removed")
                  and record.get("migration_exit") == 0, "Incomplete migration evidence.")
@@ -3010,11 +3102,14 @@ def release(production, *, rehearsal=False):
         need(deploy(record, save, config, record["digest"], "live", operator) == record["schema_head"],
              "Reopened schema differs.")
         if warned:
-            warning.save(operator.owner, operator.boot, "done")
+            if "repair" not in record:
+                warning.save(operator.owner, operator.boot, "done")
             record["notice_capability_verified"] = True
             if production:
                 timing.enter(None)
         record["health"] = "passed"
+        if "repair" in record:
+            record["repair"]["verified_live"] = record["reopened"]
         record["result"] = "complete"
         save("complete")
     except BaseException as error:
@@ -3037,12 +3132,18 @@ def release(production, *, rehearsal=False):
             raise SystemExit(rehearsal_error(record)) from None
         if not isinstance(error, ReportedError):
             remember(record, save, "release", error)
+        if record.get("repair_requested") and record["site"] in ("before", "unconfirmed"):
+            record["return_reason"] = "closure"
+        if "repair" in record:
+            record["repair"]["stopped_at"] = now().isoformat()
+            record["repair"]["refusal"] = record["errors"][0][:256] if record["errors"] else "Interrupted"
         if production:
             clear_before(record, warning_key)
             confirm_wait(record, timing)
         incident(record, save)
         database_after(record, save)
-        if isinstance(record.get("predecessor"), dict) and record.get("site") != "before":
+        if ("repair" not in record and isinstance(record.get("predecessor"), dict)
+                and record.get("site") != "before"):
             return_older(record, save, config, operator, error)
         record["reported"] = len(record["errors"])
         report(record)

@@ -6,6 +6,7 @@
 {% record_breadcrumb "How your organisation votes" organisation.short_label home "Organisation settings" settings_url %}
 <h1 class="record-heading page-title">How your organisation votes</h1>
 {% include "core/components/outside_link.html" %}
+{% if needs_board %}{% include "core/components/notice.html" with kind="info" lines=needs_board only %}{% else %}
 <p>{% if on %}Every vote in {{ organisation.short_label }} follows these rules.{% else %}Voting is not switched on yet. This preview includes the rules checked so far. They can still change.{% endif %}</p>
 <aside class="notice info" role="status">
   <h2>Who decides changes here</h2>
@@ -20,6 +21,7 @@
   {% else %}<p>The Organisation Coordinator switches voting on. After that, these rules are decided by vote.</p>{% endif %}
 </aside>
 {% if unread %}{% include "core/components/notice.html" with kind="warning" lines=unread next_url=by_hand_url next_label="Record the rules by hand" only %}{% endif %}
+{% endif %}
 {% if differs %}
 <aside class="notice warning" role="status">
   <h2>Votes are counted by another rule than the one checked</h2>
@@ -30,7 +32,7 @@
   {% if board_url %}<p class="next-action link-row">{% include 'core/components/button.html' with href=board_url label="Go to your Board" variant='secondary' only %}</p>{% endif %}
 </aside>
 {% endif %}
-{% if ask_rounding %}
+{% if needs_board %}{% elif ask_rounding %}
 <section id="rounding" aria-labelledby="rounding-heading">
 {% if may_round %}<form method="post" action="{{ rounding_url }}" class="card field-stack">{% csrf_token %}
   <h2 id="rounding-heading">Your constitution does not say how to round a share</h2>
@@ -40,7 +42,7 @@
 </section>
 {% elif rounding_unread %}{% include 'core/components/notice.html' with kind='warning' title=rounding_unread lines=rounding_unread_lines only %}
 {% endif %}
-{% for body in bodies %}
+{% if not needs_board %}{% for body in bodies %}
 <section class="card field-stack">
   <h2>{{ body.heading }}</h2>
   <dl class="record-facts founding-check">
@@ -50,7 +52,7 @@
       {% if on %}<span class="meta">{{ line.locked }}</span>{% endif %}{% if on and line.corrected and line.corrected.counted %}{% include 'core/components/notice.html' with kind='warning' message=line.corrected.counted next_url=line.corrected.url next_label='See the right words' only %}{% elif line.corrected %} <span class="meta">{{ line.corrected.line }}{% if on %}, and votes are counted by the right words{% endif %}. <a href="{{ line.corrected.url }}">See the right words</a></span>{% endif %}{% else %}<span class="meta">{{ line.source }}</span>{% endif %}</dd>{% endfor %}
   </dl>
 </section>
-{% endfor %}
+{% endfor %}{% endif %}
 {% for card in meetings %}<section class="card field-stack">
 {% include 'core/voting_rules_meeting.html' with heading=card.heading lines=card.lines no_meeting_vote=no_meeting_vote only %}
 </section>{% endfor %}
@@ -61,8 +63,8 @@
 {% for line in chose %}<p>{{ line }}</p>{% endfor %}</section>{% endif %}
 {% if earlier %}<section aria-labelledby="earlier-answers"><h2 class="record-heading" id="earlier-answers">Earlier answers</h2>
 {% for line in earlier %}<p>{{ line }}</p>{% endfor %}</section>{% endif %}
-{% if check_url %}{% include 'core/components/notice.html' with kind='warning' message="Voting is not switched on. INTEVIA follows a rule only after you say it is right." next_url=check_url next_label="Check how your organisation votes" only %}{% endif %}
-{% if by_hand_url and not unread %}<p class="next-action link-row">{% include 'core/components/button.html' with href=by_hand_url label="Record the rules by hand" variant='secondary' only %}</p>
+{% if check_url and not needs_board %}{% include 'core/components/notice.html' with kind='warning' message="Voting is not switched on. INTEVIA follows a rule only after you say it is right." next_url=check_url next_label="Check how your organisation votes" only %}{% endif %}
+{% if by_hand_url and not unread and not needs_board %}<p class="next-action link-row">{% include 'core/components/button.html' with href=by_hand_url label="Record the rules by hand" variant='secondary' only %}</p>
 <p class="help">{% if read %}Use this if INTEVIA could not record a rule from your constitution.{% else %}Use this if your organisation votes by other rules than these.{% endif %} Voting stays off until it is switched on.</p>{% endif %}
 {% if board_url and on %}<p class="next-action link-row">{% include 'core/components/button.html' with href=board_url label="Suggest a change" only %}</p>
 <p class="help">The members decide these settings by vote. Put the change forward as a Suggestion.</p>{% endif %}

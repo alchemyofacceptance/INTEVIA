@@ -76,6 +76,7 @@ These terms name what the ALPHA-PREP series added, on one computer. The Alpha se
 - **Waiting for you** — the part of Home that shows what a person has been asked to answer. [Source](../holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md)
 - **INTEVIA Support** — where a signed-in person asks for help. It can look at an organisation's pages only when an Organisation Coordinator allows it, and then only at a named set. [Source](../holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md)
 - **Privacy Coordinator** — the office that answers a former member who asks for personal data to be removed. [Source](../holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md)
+- **Fingerprint** — A fingerprint is a value calculated from a record that helps INTEVIA check whether the record has changed. Where there is a public list holding that fingerprint, INTEVIA can also compare with the earlier list. A match does not tell you whether the words were true when they were recorded. [Source](../library/WHEN_A_RECORD_DOES_NOT_MATCH_v1_0.md)
 - **Landing** — a commit joining `main`, after its checks pass and the Human Governor accepts it. [Source](../holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md#glossary)
 - **Full run** — one run of every kept test on one exact commit, made before a release to Production. [Source](../verification/README.md#current-suite-and-evidence)
 

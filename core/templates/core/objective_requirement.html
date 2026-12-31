@@ -1,0 +1,25 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}New Service Projects | Organisation settings{% endblock %}
+{% block content %}
+{% url 'organisation_settings' library_org as back %}
+{% record_breadcrumb "New Service Projects" "Organisation settings" back %}
+<h1 class="record-heading page-title">New Service Projects</h1>
+<p>Must each new Service Project name a Guiding Intention?</p>
+<p class="notice info">The answer now is <strong>{{ required|yesno:"Yes,No" }}</strong>.</p>
+<p>The Organisation Coordinator decides for projects people start after the change.</p>
+<p>Existing projects, single activities and work started automatically are unaffected.</p>
+{% if error %}<p class="notice warning" role="alert">{{ error }}</p>{% endif %}
+{% if allowed %}<h2 class="record-heading">Change the requirement</h2>
+<p>Choose what applies to future projects.</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+<input type="hidden" name="previous" value="{{ previous }}">
+<label><input type="radio" name="required" value="yes"{% if required %} checked{% endif %}> Yes, require a Guiding Intention</label>
+<label><input type="radio" name="required" value="no"{% if not required %} checked{% endif %}> No, leave the choice open</label>
+<button class="button">Save this choice</button></form>{% endif %}
+<section id="changes" class="record-section"><h2 class="record-heading">The path here</h2>
+{% if path.total %}{% include "core/components/list_paging.html" with paging=path part="size" only %}
+{% include "core/components/path.html" with rows=path.rows only %}
+{% include "core/components/list_paging.html" with paging=path part="links" only %}
+{% else %}<p>The initial answer is No.</p>{% endif %}</section>
+{% endblock %}

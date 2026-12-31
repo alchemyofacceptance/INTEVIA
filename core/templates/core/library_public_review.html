@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% block title %}Public Library review | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">{% if report %}Read a public document report{% else %}Review a public document{% endif %}</h1>
+{% if refusal %}<aside class="notice warning"><p>This could not be done. Nothing was changed.</p></aside>{% endif %}
+{% if report %}
+<p>{{ record.reason }}</p>
+{% else %}
+<p>Read the exact version the organisation has sent.</p>
+<h2 class="record-heading">The declaration</h2>
+<p>{{ record.declaration|linebreaksbr }}</p>
+{% endif %}
+{% if edition %}
+<h2 class="record-heading">{{ edition.title }}</h2>
+<dl class="record-facts"><dt>By</dt><dd>{{ edition.author_credit }}</dd><dt>Source</dt><dd>{{ edition.source }}</dd><dt>Version</dt><dd>{{ edition.version_number }}</dd></dl>
+<div class="card field">{{ body }}</div>
+{% else %}<p>This edition is no longer available to read.</p>{% endif %}
+{% if can_take %}
+<h2 class="record-heading">Take this activity</h2>
+<p>You must be able to read this work independently.</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+{% if not report %}<label><input type="checkbox" name="independent" value="yes" required> I am not the author, publisher or requester.</label>{% endif %}
+<div class="button-row"><button class="button primary" name="do" value="take">Take activity</button></div>
+</form>
+{% elif held %}
+<h2 class="record-heading">Your answer</h2>
+<p>{% if report %}Record how the report was dealt with.{% else %}Sign off only this exact version, or tell the organisation why it is being sent back.{% endif %}</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+<input type="hidden" name="shown" value="{{ shown }}"><input type="hidden" name="digest" value="{{ edition.digest }}">
+{% if report %}
+<label><input type="radio" name="decision" value="report_read" required> Record the report as read</label>
+{% else %}
+{% if edition %}<label><input type="radio" name="decision" value="sign_off" required> Sign off this version</label>{% endif %}
+<label><input type="radio" name="decision" value="send_back" required> Send this version back</label>
+<label><input type="checkbox" name="independent" value="yes" required> I am not the author, publisher or requester.</label>
+{% endif %}
+<label for="reason">Reason{% if not report %} (required when sending back){% endif %}</label>
+<textarea id="reason" name="reason" maxlength="4000"></textarea>
+<div class="button-row"><button class="button primary" name="do" value="answer">Record answer</button><button class="button secondary" name="do" value="back" formnovalidate>Put back activity</button></div>
+</form>
+{% elif active %}<p>Another Librarian holds this activity.</p>{% else %}<p>This activity is no longer open.</p>{% endif %}
+{% endblock %}

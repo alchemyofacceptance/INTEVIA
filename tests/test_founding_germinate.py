@@ -59,7 +59,7 @@ class GerminateWithoutBoardTests(TransactionTestCase):
         self.assertEqual(progress.read(self.lo)["next"], progress.GERMINATE)
         started = self.press(command, constitution="not_sure", act="start")
         self.assertContains(started, "Without a constitution there is no Board here.")
-        self.assertContains(started, page.VOTING_LATER)
+        self.assertContains(started, page.VOTING_NEEDS_A_BOARD)
         unanswered = self.press(command, constitution="no", act="germinate")
         self.assertContains(unanswered, page.UNANSWERED, status_code=400)
         self.assertFalse(self.settings.exists())

@@ -91,7 +91,8 @@ class RenderedScreenTests(SimpleTestCase):
         self.assertEqual([node["text"] for node in page.select("h2")], ["Help from INTEVIA", "Appearance"])
         self.assertEqual(len(cards), 2)
         events, = page.select("a", href=reverse("event-list"), within=page.select("main")[0])
-        self.assertEqual(page.select("strong", within=events)[0]["text"], "Events in your view")
+        # The link carries the title of the page it opens, which is now "Your calendar".
+        self.assertEqual(page.select("strong", within=events)[0]["text"], "Your calendar")
         self.assertTrue(any(node["tag"] == "ul" and "circle-list" in node["attrs"].get("class", "").split()
                             for node in events["parents"]))
         for card in cards:

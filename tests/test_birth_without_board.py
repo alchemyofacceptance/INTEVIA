@@ -142,3 +142,54 @@ class BirthWithoutBoardTests(TransactionTestCase):
         self.advance("GERMINATING", "BIRTHING")
         self.choices()
         self.birth()
+
+    def test_voting_stays_off_without_a_board(self):
+        """Without a Board the service refuses to switch voting on, alone or with other rules, and both voting pages say why and offer nothing."""
+        from django.test import override_settings
+        from django.urls import reverse
+        from tests.test_uc1_office_page import signed_in
+
+        self.choices()
+        self.advance("GERMINATING", "BIRTHING")
+        self.birth()
+        client, org = signed_in(self.founder), [self.lo.organism_id]
+        by_hand, pages = reverse("voting_rules_by_hand", args=org), {}
+        with override_settings(INTEVIA_VOTING_NEEDS_A_BOARD=True, ALLOWED_HOSTS=["testserver"]):
+            for changes in ({"enabled": True}, {"enabled": True, "vote_days": 5}):
+                with self.subTest(changes=changes), self.assertRaisesRegex(cq.CQRefused, "Voting needs a Board"):
+                    cq.change_settings(**self.scope, predecessor=None, request_uuid=uuid4(), changes=changes)
+            pages["rules"] = client.get(reverse("voting_rules", args=org))
+            pages["by hand"] = client.get(by_hand)
+            pages["pressed"] = client.post(by_hand, {"key": uuid4(), "seen": "choices:None", "switch_on": "on", "take_part": "DEFAULT",
+                                                     "carried": "DEFAULT", "base": "DEFAULT", "abstain": "DEFAULT"})
+        self.assertEqual({name: page.status_code for name, page in pages.items()}, {"rules": 200, "by hand": 200, "pressed": 409})
+        for name, page in pages.items():
+            with self.subTest(page=name):
+                self.assertContains(page, "Voting needs a Board, and your organisation has no Board.", status_code=page.status_code)
+                self.assertNotContains(page, 'name="switch_on"', status_code=page.status_code)
+                self.assertNotContains(page, by_hand, status_code=page.status_code)
+        current = cq.settings(**self.scope)
+        self.assertEqual((current["settings"]["enabled"], current["version"]), (False, None))
+
+
+class VotingWithABoardTests(TransactionTestCase):
+    def test_a_board_and_intevias_own_organisation_switch_as_before(self):
+        """With the lock on, an organisation with a Board that is not open yet switches voting on, and INTEVIA's own organisation is not held to it."""
+        from django.test import override_settings
+        from src.intevia.services import root_genesis
+        from tests import root_genesis_support, test_law_acts as laws
+        from tests.cq_settings_support import record_outside_answer
+
+        owner, founder = laws.ordinary_birth(board_seats=3, board_minimum=3)
+        scope = dict(credential=founder.credential, organism_uuid=owner.organism_id)
+        self.assertNotEqual(models.Circle.objects.get(parent_organism=owner, kind="GOVERNANCE").state, "ACTIVE")
+        record_outside_answer(owner.organism_id)
+        with override_settings(INTEVIA_VOTING_NEEDS_A_BOARD=True):
+            cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(), changes={"enabled": True})
+            self.assertTrue(cq.settings(**scope)["settings"]["enabled"])
+            root = root_genesis.execute(root_genesis_support.command())
+            self.assertFalse(models.Circle.objects.filter(parent_organism=root, kind="GOVERNANCE").exists())
+            scope = dict(credential=models.RootGenesis.objects.get(organism_uuid=root.organism_id).founder.credential,
+                         organism_uuid=root.organism_id)
+            cq.change_settings(**scope, predecessor=None, request_uuid=uuid4(), changes={"enabled": True})
+            self.assertTrue(cq.settings(**scope)["settings"]["enabled"])

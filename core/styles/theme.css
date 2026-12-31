@@ -950,6 +950,10 @@ main:has(> .founding-title) > .notice { max-width:48rem }
 main:has(> .founding-title) legend { font-weight:var(--weight) }
 /* A choice that cannot be made yet is greyed, and still readable. */
 main:has(> .founding-title) label:has(> input:disabled) { color:var(--color-muted); cursor:not-allowed }
+/* The four paths, before step 1: the steps are numbered, and what to have ready is a list. */
+main:has(> .four-paths) > .card :is(ol,ul) { margin:0; padding-inline-start:1.4rem }
+main:has(> .four-paths) > .card ol { list-style:decimal }
+main:has(> .four-paths) > .card ul { list-style:disc }
 /* "Check before you birth it": the label bold, the content not, 12px between entries; stacked on a phone. */
 .record-facts.founding-check { gap:12px var(--space-md); margin:0 }
 .record-facts.founding-check dt { color:inherit; font-weight:var(--weight) }

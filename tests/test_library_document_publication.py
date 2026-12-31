@@ -260,12 +260,18 @@ class DocumentPublicationTests(TransactionTestCase):
             accept_declaration=True, access_posture="PRIVATE_DECLARING_ACTOR",
         )
         preview = docs.document(**args, action="preview", document_key=saved.document_key, version_id=saved.version_id)
-        self.assertEqual(preview.audience, "Public", "Only the root exception offers public publication.")
+        self.assertEqual(preview.audience, "Members only", "Public sharing is a separate Founder choice.")
         with self._reject("LIBRARY_DOCUMENT_ROOT_DECLARATION_REQUIRED"):
             _fact(root, actor, preview, _now(), uuid4(), declaration=declaration.pk + 1)
         self._committed(root, actor, preview, declaration.pk)
         public = docs.document(**args, action="preview", document_key=shared.document_key, version_id=shared.version_id)
         self._committed(root, actor, public, declaration.pk)
+        self.assertIsNone(reads.read_document(document_key=public.document_key),
+                          "A standing declaration alone does not release a new document.")
+        from types import SimpleNamespace
+        from src.intevia.services import library_public
+        library_public.root_signoff(SimpleNamespace(user=actor.credential), root.organism_id,
+            public.document_key, public.version_number, public.digest, ["yes"] * 3)
         visitor = reads.read_document(document_key=public.document_key, for_page=True)
         self.assertEqual((visitor["audience"], visitor["shared_work"], visitor["added_by"]),
                          ("Public", True, actor.display_name),

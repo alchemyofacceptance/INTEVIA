@@ -109,6 +109,15 @@ def _email(person):
                                      person.credential.email) if address}
     # The local capture of sent email, used where no provider is set, is keyed by the address itself.
     mail.LocalCapture.objects.filter(recipient__in=known).delete()
+    if record and record.verified_address:
+        from core import guest_delivery
+        # As in email_foundation.contracts.address, only the domain ignores case.
+        local = record.verified_address.rsplit("@", 1)[0]
+        invitations = models.EventGuest.objects.filter(
+            email__iexact=record.verified_address, email__startswith=local + "@")
+        guest_delivery.forget(invitations.filter(holder__isnull=True))
+        # Another account can hold the link. Keep its answer and Home notices, but stop mail to this address.
+        invitations.filter(holder__isnull=False).exclude(holder=person).update(email="")
     mail.AddressRecord.objects.filter(identity=person).update(
         verified_address="", verified_at=None, pending_address="", challenge_digest="", challenge_id=None,
         expires_at=None)
@@ -442,6 +451,11 @@ def second_half(officer, done, *, texts=(), reasons=()):
     user.set_unusable_password()
     replaced = "removed-" + uuid4().hex
     with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM public.core_eventguest WHERE holder_id=%s", [person.pk])
+        cursor.execute("DELETE FROM public.core_circleeventchoice WHERE person_id=%s", [person.pk])
+        cursor.execute("DELETE FROM public.core_personhours WHERE identity_id=%s", [person.pk])
+        cursor.execute("DELETE FROM public.core_circleeventreply WHERE person_id=%s", [person.pk])
+        cursor.execute("DELETE FROM public.core_announcementopen WHERE recipient_id=%s", [person.pk])
         cursor.execute("DELETE FROM public.core_homenotice WHERE recipient_id=%s", [person.pk])
         cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [person.pk])
     get_user_model().objects.filter(pk=user.pk).update(

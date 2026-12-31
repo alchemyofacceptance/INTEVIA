@@ -225,6 +225,7 @@ def page(request, org):
         log.error("How your organisation votes could not be read. %s", type(exc).__name__)
         return render(request, "core/organisation_unavailable.html", status=503)
     settings = current["settings"]
+    needs_board = NEEDS_BOARD if not settings.get("enabled") and cq.voting_needs_a_board(org) else None
     corrected = corrected_clauses.read(org)
     board = next((circle for circle in directory["circles"] if circle["kind"] == "GOVERNANCE"), None)
     board_uuid = board and board["circle_uuid"]
@@ -291,7 +292,7 @@ def page(request, org):
         "unanswered_effect": "INTEVIA does not count votes by it." if settings.get("enabled") else
                              "INTEVIA does not use it until your Organisation Coordinator says.",
         "meetings": meetings, "no_meeting_vote": voting_rules.NO_MEETING_VOTE,
-        "by_hand_url": by_hand_url,
+        "by_hand_url": by_hand_url, "needs_board": needs_board,
         "unread": voting_rules.unread_lines(organisation, settings, may_record), "read": state == voting_rules.READ,
         "check_url": reverse("voting_rules_check", args=[org]) if unchecked and may_record else None,
         "board_url": reverse("circle_page", args=[org, board["circle_uuid"]]) if board else None,
@@ -370,6 +371,8 @@ def for_election(credential, org, board_uuid):
         return None, None
 
 
+NEEDS_BOARD = ["Voting needs a Board, and your organisation has no Board.",
+               "Your Organisation Coordinator decides, and each decision is recorded."]
 BY_HAND_ONLY_OFF = "Voting is on. A change to these rules is now decided by vote."
 BY_HAND_REFUSED = "INTEVIA could not record these rules. Nothing has changed."
 SHARES = {"2/3": (2, 3, "At least two thirds"), "3/4": (3, 4, "At least three quarters"), "3/5": (3, 5, "At least three fifths"),
@@ -810,6 +813,8 @@ def _by_hand(request, org, taken=False):
             return render(request, "core/voting_rules_by_hand.html", context)
     if current["settings"].get("enabled"):
         return render(request, "core/voting_rules_by_hand.html", context | {"closed": BY_HAND_ONLY_OFF}, status=409 if posting else 200)
+    if cq.voting_needs_a_board(org):
+        return render(request, "core/voting_rules_by_hand.html", context | {"needs_board": NEEDS_BOARD}, status=409 if posting else 200)
     settings = current["settings"]
     named = _named_rules(organisation, current["version"])
     expected = context["seen"]

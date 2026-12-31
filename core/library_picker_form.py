@@ -1,6 +1,7 @@
 """Bind the Library authoring form and dispatch enhanced picker requests separately."""
 
 import copy
+import json
 from dataclasses import replace
 
 from django import forms
@@ -48,9 +49,10 @@ class DocumentTextForm(forms.Form):
         super().__init__(data, auto_id="document-%s", label_suffix="", **kwargs)
         self.publisher = act.actor.display_name
         self.root = act.home.platform_root
+        self.founder_route = json.loads(act.source).get("route") == "ROOT_EXCEPTION"
         self.public = public
         self.organisation, self.organisation_short_label = _record_names.full_name_and_short_label(owner_id=act.home.pk, cut=act.received)
-        self.fields["may_share"].label = ("I may share this document publicly. Anyone can read it." if self.root else
+        self.fields["may_share"].label = ("I may share this document publicly." if self.founder_route else
                                           f"I may share this document with members of {self.organisation}.")
         widget = copy.copy(widget)
         widget.attrs = widget.attrs.copy()
@@ -90,7 +92,7 @@ class DocumentTextForm(forms.Form):
         own = data["own_work"]
         return documents.Draft(title=data["title"], content=data["content"], author_credit=data["author_credit"],
                                source=data["source"], declaration_kind="OWN" if own else "SHARED",
-                               declaration=documents.AUTHOR_DECLARATION if own else documents.sharing_declaration(self.root))
+                               declaration=documents.AUTHOR_DECLARATION if own else documents.sharing_declaration(self.founder_route))
 
 
 def _widget(supplied, document_key, version_id):

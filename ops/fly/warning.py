@@ -131,9 +131,14 @@ def inventory(app, deadline):
     return [row for row in rows if row["state"] != "destroyed"]
 
 
-def machine(app, digest, mode, deadline):
+def machine(app, digest, mode, deadline, *, expected_generation=None):
     rows = inventory(app, deadline)
     check(len(rows) <= 1, "Competing website Machines.")
+    if expected_generation is not None and rows:
+        row = rows[0]
+        check((row.get("id"), row.get("instance_id")) == expected_generation
+              and row["image_ref"]["digest"] == digest and row["config"]["env"]["INTEVIA_MODE"] == mode,
+              "Closure generation, image or mode changed.")
     if not rows or rows[0]["state"] != "started":
         raise Temporary("website Machine")
     m = rows[0]
@@ -164,7 +169,8 @@ def ready(stage, mode, pattern, deadline):
 def pages(stage, deadline):
     def probe(host):
         body, headers = exchange("https://" + host + "/", page=True)
-        check(b"back shortly" in body and "no-store" in headers.get("Cache-Control", "")
+        known = b"back shortly" in body or b"The site is closed for an update or repair.<br>Please try again later." in body
+        check(known and "no-store" in headers.get("Cache-Control", "")
               and headers.get("Retry-After") == "60", "Maintenance page unconfirmed at " + host)
     bounded(HOSTS[stage], probe, deadline)
 

@@ -1,6 +1,7 @@
 import re
 import sys
 from hashlib import sha256
+from html import escape
 from uuid import UUID
 
 from django.conf import settings
@@ -8,6 +9,7 @@ from django.core.exceptions import RequestAborted
 from django.http import HttpResponse, UnreadablePostError
 
 from core import models, support
+from email_foundation.contracts import privacy_notice_url
 
 
 def report(request, error):
@@ -58,7 +60,9 @@ def page_html(told, sending):
               '<a href="mailto:support@openintevia.org">support@openintevia.org</a>.')
     warning = ("<p class=check>We don’t know whether what you sent was saved. "
                "Please check before sending it again.</p>" if sending else "")
-    return _PAGE.replace("NOTICE", notice).replace("WARNING", warning)
+    address = privacy_notice_url()
+    privacy = f'<p><a href="{escape(address)}" rel="noopener">Privacy notice</a></p>' if address else ""
+    return _PAGE.replace("NOTICE", notice).replace("WARNING", warning).replace("PRIVACY", privacy)
 
 
 _PAGE = """<!doctype html>
@@ -87,4 +91,4 @@ a:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
 <header><strong><picture><source media="(prefers-color-scheme:dark)" srcset="/static/core/brand/tree-dark-title.png">
 <img alt="" src="/static/core/brand/tree.png"></picture>INTEVIA</strong><span>Decide together. Remember why.</span></header>
 <main><h1>We couldn’t show this page</h1>WARNING<p>NOTICE</p>
-<a class="back" href="/">Back to Home</a></main></body></html>"""
+<a class="back" href="/">Back to Home</a>PRIVACY</main></body></html>"""

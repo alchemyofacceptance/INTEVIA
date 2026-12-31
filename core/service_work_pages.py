@@ -240,7 +240,7 @@ class Entered:
         if self.errors:
             return None
         project = service_work.start(board, thread, result, me, name=name, about=about, leader=leader, due_at=due,
-                                     activities=activities, laws=laws.bindings, circle=whose.circle)
+                                     activities=activities, laws=laws.bindings, circle=whose.circle, objective=self.data.get("objective"))
         stored, work = list(project.activities.values_list("title", "description")), service_work.on(project)
         # Work that a Circle was asked to do is the same work after its yes, when somebody there leads it.
         same = (whose.circle.pk in (project.circle_id, work.asked_id) if whose.circle
@@ -320,6 +320,8 @@ def start(request, org, circle, thread, result):
             entered = Entered(request, vote["title"] if service_work.everybody_reads(thread) else "")
             laws = service_work_law.Chosen(request, org, result, entered.do)
             whose = Whose(request, org, board)
+            from core.objective_work import choices
+            intentions = choices(request, org, whose.circle or board) if entered.several else None
             if entered.sent and entered.do == "start":
                 try:
                     made = entered.begin(board, thread, result, me, laws, whose)
@@ -329,7 +331,7 @@ def start(request, org, circle, thread, result):
                 except Refused as said:
                     refusal = str(said)
             context = {
-                "laws": laws, "whose": whose,
+                "laws": laws, "whose": whose, "intentions": intentions,
                 "about": _box("about", entered.about, "What it is for" if entered.several else "What to do"),
                 "rows": [{"number": n, "name": one["name"], "error": entered.errors.get(f"a{n}"),
                           "words": recovery_words(one["words"]),

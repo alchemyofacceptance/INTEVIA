@@ -9,6 +9,7 @@ import re
 from datetime import datetime
 from uuid import UUID, uuid4, uuid5
 
+from django.conf import settings as this_home
 from django.db import IntegrityError, connections, transaction
 
 from src.intevia.services import care_discussion, committee_refresh, cq_reads
@@ -100,6 +101,7 @@ MESSAGES = {
         "Nothing changed. Put Board stand-down to the members or the body named in the "
         "constitution. An Organisation Coordinator can help."
     ),
+    "CQ_NO_BOARD": "Voting needs a Board, and this organisation has no Board. Voting stays off. Nothing changed.",
     "CQ_SETTINGS_TIME": (
         "Voting authority could not be checked because the effective or knowledge time was missing. "
         "Nothing changed. Retry with both times. If the service supplied them, ask the service "
@@ -416,6 +418,19 @@ def _admit_settings(key, actor, fields, owner):
             # public reason. It can commit a receipt if the Board rule applies.
     else:
         admit()
+    if (isinstance(fields.get("changes"), dict) and fields["changes"].get("enabled") not in (None, False)
+            and voting_needs_a_board(owner) and not disc._rows("SELECT 1 FROM public.core_cqact WHERE act_uuid=%s", [key])):
+        raise CQRefused("CQ_NO_BOARD")
+
+
+def voting_needs_a_board(organism_uuid):
+    # Votes are held in a Board's discussion alone. Without a Board, voting once on leaves members nowhere to vote and
+    # no vote to switch it off again (direction 717). INTEVIA's own organisation is not asked. Only the test settings say False.
+    if getattr(this_home, "INTEVIA_VOTING_NEEDS_A_BOARD", True) is False:
+        return False
+    return bool(disc._rows("""SELECT 1 FROM public.core_livingorganism lo WHERE lo.organism_id=%s AND NOT lo.platform_root
+        AND NOT EXISTS(SELECT FROM public.core_circle c WHERE c.parent_organism_id=lo.id AND c.kind='GOVERNANCE')""",
+                           [organism_uuid]))
 
 
 def _command(

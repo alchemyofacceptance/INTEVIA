@@ -135,3 +135,57 @@ class ReadinessTests(TestCase):
                     self.assertEqual(reader["public_schema"](cursor), before)
                     cursor.execute(f"REVOKE {right} ON {thing} FROM PUBLIC, CURRENT_USER")
                     self.assertNotEqual(reader["public_schema"](cursor), before)
+
+
+class RepairReaderTests(TestCase):
+    # A class of its own: a test before it in the same class would leave this session writing.
+    def test_who_keeps_a_repair_waiting(self):
+        """A repair is not stopped by an administrator's session at rest, and is by one that writes. A release's own login changes the fingerprint of the structure."""
+        import ast
+        import contextlib
+        import hashlib
+        import io
+        import json
+        import sys
+        from types import SimpleNamespace
+
+        tree = ast.parse((Path(__file__).resolve().parents[1] / "ops/fly/way_back_read.py").read_text())
+        asking, visitor = connection.copy(), connection.copy()  # This test's own session is the one at rest.
+        self.addCleanup(asking.close)
+        self.addCleanup(visitor.close)
+        reader = dict(hashlib=hashlib, json=json, sys=sys, connection=asking, time=SimpleNamespace(sleep=lambda n: None))
+        exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef)], []), "reader", "exec"), reader)
+        reader["require_quiet"]()
+        with visitor.cursor() as cursor:
+            cursor.execute("BEGIN")
+            cursor.execute("SELECT pg_current_xact_id()")
+            with contextlib.redirect_stdout(io.StringIO()) as said, self.assertRaises(SystemExit):
+                reader["require_quiet"]()
+            self.assertEqual(json.loads(said.getvalue()), {"writers": True})
+            cursor.execute("ROLLBACK")
+        reader["require_quiet"]()
+        with connection.cursor() as cursor:
+            before = reader["public_schema"](cursor)
+            cursor.execute("CREATE ROLE migrate_687 LOGIN IN ROLE pg_write_all_data")
+            self.assertNotEqual(reader["public_schema"](cursor), before)
+
+            cursor.execute("SELECT 1 FROM pg_roles WHERE rolname='schema_admin'")
+            if cursor.fetchone() is None:
+                cursor.execute("CREATE ROLE schema_admin NOLOGIN")
+            cursor.execute("CREATE TABLE public.repair_fingerprint (id integer)")
+            cursor.execute("GRANT SELECT ON public.repair_fingerprint TO schema_admin")
+            before = reader["public_schema"](cursor)
+            cursor.execute("CREATE ROLE migrate_689 LOGIN IN ROLE schema_admin")
+            self.assertEqual(reader["public_schema"](cursor, "migrate_689"), before)
+            ordinary, full = reader["public_schema"](cursor, "migrate_689", both=True)
+            cursor.execute("CREATE ROLE repair_extra_692 LOGIN")
+            changed, extra = reader["public_schema"](cursor, "migrate_689", both=True)
+            self.assertEqual(changed, ordinary)
+            self.assertNotEqual(extra, full)
+            cursor.execute("CREATE ROLE repair_group_692 NOLOGIN IN ROLE pg_read_all_data")
+            before = reader["public_schema"](cursor, "migrate_689")
+            cursor.execute("ALTER ROLE repair_group_692 LOGIN")
+            self.assertNotEqual(reader["public_schema"](cursor, "migrate_689"), before)
+            before = reader["public_schema"](cursor, "migrate_689")
+            cursor.execute("ALTER TABLE public.repair_fingerprint ADD COLUMN name text")
+            self.assertNotEqual(reader["public_schema"](cursor, "migrate_689"), before)

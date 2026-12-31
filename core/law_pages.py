@@ -260,7 +260,9 @@ def law_version(request, org, binding, version_number):
     from core.founding import constitution_words
     from core import service_project_review
     review = service_project_review.law_page(org, binding, request.intevia_identity)
+    from core.objective_pages import from_law
     return render(request, "core/organisation_law_version.html", {
+        "objectives": from_law(request, org, binding, row.get("version")),
         # The Organisation Coordinator is offered the clause on officers as the start of the election rule.
         "lineage": constitution_words.lineage(org, binding, rule_start=(
             constitution_words.election_rule_start(org) if _add_policy(request.user, org) else None)),

@@ -52,7 +52,7 @@ FOR_THE_PERSON = {
     GRANTED: ["Your request is granted.", "INTEVIA aims to remove your personal data by {carry_by}.",
               "You can take it back on this page at any time until your data has been removed."],
     REFUSED: ["INTEVIA cannot remove your data now.", "{kept}", "{reason}", "Nothing was removed.", "You can ask again.",
-              "You can answer this decision on this page.", "{complain}", "You can complain to the Information Commissioner's Office.", "You can also go to a court."],
+              "You can answer this decision on this page.", "{complain}", "You can complain to the Information Commission.", "You can also go to a court."],
     CARRIED_OUT: ["Your personal data was removed on {done}."],
 }
 NAMES = {THINKING: "Thinking again", WITH_COORDINATOR: "With the Privacy Coordinator",
@@ -608,6 +608,9 @@ PLACES = (
     ("votes", "Votes and answers they gave", "public.core_cqact a WHERE a.actor_id=%s", STAYS_UNNAMED,
      "A result holds their reference and shows Former member. On a Board they sat on, their votes stay on that "
      "Board's record, by rule.", False),
+    ("announcements", "Announcements they published for INTEVIA",
+     "public.core_announcementversion v WHERE v.publisher_id=%s", STAYS_UNNAMED,
+     "The Circle keeps the published words without your name.", False),
     ("documents", "Library documents they published", """public.core_librarydocument d
         JOIN public.core_libraryresource r ON r.id=d.resource_id WHERE r.created_by_id=%s""", STAYS,
      "Your name as the author of a document you published stays on it until our lawyer says otherwise.", False),
@@ -641,6 +644,8 @@ PLACES = (
      ON_A_BOARDS_RECORD, True),
     ("constitution", "Constitution files they added", "public.core_constitutionfile f WHERE f.added_by_id=%s", STAYS_UNNAMED,
      "The file is the organisation's. Its name was typed by them and stays.", True),
+    ("objective_settings", "Changes to the requirement for new projects", """public.core_objectiverequirement r WHERE r.actor_id=%s""", STAYS_UNNAMED,
+     "The decision stays without their name.", True),
     ("rules", "Voting rules they checked or said", """(SELECT checked_by_id AS person FROM public.core_votingrulecheck
         UNION ALL SELECT said.person FROM public.core_votingrulechoice c
         CROSS JOIN LATERAL (SELECT c.whose_by_id UNION SELECT c.rounding_by_id) said(person)
@@ -715,6 +720,10 @@ PAGE_PLACES = (
         EXISTS (SELECT 1 FROM public.core_heldpolicyproposal h WHERE h.author_id=i.id)
         OR EXISTS (SELECT 1 FROM public.core_c500alternative a WHERE a.proposer=i.id AND a.changed_words IS NOT NULL))"""),
     # A meeting's record stays. The direct identity links are counted even after the person's name goes.
+    ("circle_events", """public.core_identity i WHERE i.id=%s AND (
+        EXISTS (SELECT FROM public.core_circleevent WHERE made_by_id=i.id OR host_id=i.id)
+        OR EXISTS (SELECT FROM public.core_eventguest WHERE inviter_id=i.id)
+        OR EXISTS (SELECT FROM public.core_circleeventchange WHERE by_id=i.id))"""),
     ("meetings", """public.core_identity i WHERE i.id=%s AND (
         EXISTS (SELECT 1 FROM public.core_boardmeeting b WHERE b.called_by_id=i.id)
         OR EXISTS (SELECT 1 FROM public.core_boardmeetinghere h WHERE i.id IN (h.identity_id, h.confirmed_by_id, h.left_by_id))

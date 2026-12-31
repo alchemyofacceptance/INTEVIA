@@ -1,0 +1,24 @@
+{% extends "core/base.html" %}
+{% load tz %}
+{% block title %}Announcements from INTEVIA | INTEVIA{% endblock %}
+{% block content %}
+<p class="link-row"><a href="{% url 'circle_page' org circle %}">INTEVIA Marketing and Communications</a></p>
+<h1 class="page-title record-heading">Announcements from INTEVIA</h1>
+<p>Everyone in this Circle can prepare an announcement.</p>
+<p>Only the Circle Coordinator can publish it.</p>
+<div class="button-row"><a class="button primary" href="{% url 'news_write' org circle %}">Write an announcement</a></div>
+<h2 class="record-heading">Shared drafts</h2>
+{% for draft in drafts %}
+<p><a href="{% url 'news_edit' org circle draft.key %}">{{ draft.title|default:"Untitled announcement" }}</a> · Saved {{ draft.saved_at|utc|date:"j F Y, H:i" }} UTC</p>
+{% empty %}<p>There are no drafts.</p>{% endfor %}
+<h2 class="record-heading">Published announcements</h2>
+{% for item in published %}
+<article class="card"><h3 class="record-heading"><a href="{% url 'news_detail' item.reference %}">{{ item.title }}</a></h3>
+<p class="meta">{{ item.published_at|utc|date:"j F Y" }} · {% if item.show_until < today %}Earlier{% else %}Show until {{ item.show_until|date:"j F Y" }} (UTC){% endif %}</p>
+{% if item.latest > 1 %}<p>Corrected</p>{% endif %}
+{% if seat.coordinator %}<p class="link-row"><a href="{% url 'news_correct' org circle item.reference %}">Correct this announcement</a></p>{% endif %}
+</article>
+{% empty %}<p>Nothing has been published yet.</p>{% endfor %}
+{% if published.has_previous %}<a href="?page={{ published.previous_page_number }}">Newer announcements</a>{% endif %}
+{% if published.has_next %}<a href="?page={{ published.next_page_number }}">Older announcements</a>{% endif %}
+{% endblock %}

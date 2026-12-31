@@ -9,7 +9,7 @@ from django.db import DatabaseError, transaction
 from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_variables
 
-from core import application_entry, reserved_names
+from core import application_entry, reserved_names, guest_account
 from core.identity import canonical_username_v1
 from core.models import Identity
 from core.session import bind_identity_session
@@ -67,7 +67,7 @@ def _show(request, form, version, message="", status=200):
     pages = request.session.get("account_join_pages", {})
     handle = request.GET.get("application") if application_entry.has_return(request) else None
     pages = dict(list(pages.items())[-7:])
-    pages[key] = [str(version.terms_version_uuid), handle]
+    pages[key] = [str(version.terms_version_uuid), handle, guest_account.selected(request)]
     request.session["account_join_pages"] = pages
     return render(request, "core/accounts/join.html", {
         "form": form, "terms": version, "request_id": key, "problem": message if isinstance(message, str) else "",
@@ -76,7 +76,7 @@ def _show(request, form, version, message="", status=200):
 
 
 @sensitive_variables()
-def _register(data, version, key):
+def _register(data, version, key, guest=None):
     with transaction.atomic(durable=True):
         registration = LearnerRegistrationService.register(
             username=data["username"], display_name=data["name"], password=data["password"],
@@ -84,6 +84,7 @@ def _register(data, version, key):
             correlation_id=UUID(key), address=data["email"],
         )
         person = registration.identity
+        guest_account.attach(person, guest)
         request_verification(
             credential=person.credential, proposed_address=data["email"], request_id=UUID(key), web=True,
         )
@@ -141,7 +142,11 @@ def join(request):
         response["Retry-After"] = str(wait[2])
         return response
     try:
-        person = _register(data, version, key)
+        if len(prior) > 2 and prior[2]:
+            person = _register(data, version, key, prior[2])
+            request.session.pop("guest_joins", None)
+        else:
+            person = _register(data, version, key)
     except RegistrationServiceRefused as error:
         refused(error.code)
         if error.code.startswith("REG_TERMS"):

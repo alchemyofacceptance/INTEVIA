@@ -29,12 +29,14 @@ from django.utils.safestring import mark_safe
 _ASK = re.compile(r"ask INTEVIA Support", re.IGNORECASE)
 
 
-def ask_url(came_from="", about=""):
+def ask_url(came_from="", about="", organisation=None):
     """The form's address, knowing the page the person came from and, for an announcement, which one."""
     from urllib.parse import urlencode
     known = {"from": came_from} if came_from in support.PLACES else {}
     if known and about:
         known["about"] = str(about)[:64]
+    if came_from == "announcement" and organisation:
+        known["org"] = str(organisation)
     return reverse("support_ask") + ("?" + urlencode(known) if known else "")
 
 

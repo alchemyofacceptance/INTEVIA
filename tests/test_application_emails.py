@@ -119,7 +119,7 @@ class ApplicationEmailDeliveryTests(TransactionTestCase):
         for message in django_mail.outbox:
             path = (reverse("my_application", args=[key]) if message.to == ["applicant@example.invalid"]
                     else reverse("office_application", args=[self.owner.organism_id, key]))
-            self.assertTrue(message.body.endswith("https://example.invalid" + path))
+            self.assertTrue(message.body.endswith(mail.banner.plain_body("https://example.invalid" + path)))
 
     def test_acceptance(self):
         """An acceptance sends only one outcome email to the applicant, not a second welcome."""

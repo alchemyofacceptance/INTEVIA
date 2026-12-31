@@ -9095,3 +9095,306 @@ class MeetingAgendaRequest(models.Model):
 
     class Meta:
         default_permissions = ()
+
+
+class LibraryPublicSwitch(models.Model):
+    """Append-only record of the Founder Steward's platform display choice."""
+    position = models.CharField(max_length=12, choices=[("CLOSED", "Closed"), ("OPEN", "Open"), ("PAUSED", "No new requests for now")])
+    actor = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    recorded_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.CheckConstraint(condition=Q(position__in=["CLOSED", "OPEN", "PAUSED"]), name="library_public_switch_position")]
+
+
+class LibraryPublicRequest(models.Model):
+    """One declaration and answer about an immutable published edition."""
+    document = models.ForeignKey(LibraryDocument, on_delete=models.PROTECT, related_name="+")
+    version = models.ForeignKey(LibraryResourceVersion, on_delete=models.PROTECT, related_name="+")
+    requester = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    digest = models.CharField(max_length=64)
+    declaration = models.TextField()
+    requested_at = models.DateTimeField()
+    status = models.CharField(max_length=16, default="PENDING")
+    activity = models.OneToOneField(ServiceProjectActivity, null=True, on_delete=models.PROTECT, related_name="+")
+    answered_by = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT, related_name="+")
+    answered_at = models.DateTimeField(null=True)
+    reason = models.TextField(default="", blank=True)
+    withdrawn_at = models.DateTimeField(null=True)
+    withdrawn_by = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT, related_name="+")
+    acknowledged_at = models.DateTimeField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("document",), condition=Q(status="PENDING"), name="library_public_one_pending"),
+            models.CheckConstraint(condition=Q(status__in=["PENDING", "APPROVED", "RETURNED", "WITHDRAWN"]), name="library_public_request_state"),
+        ]
+
+
+class LibraryPublicRelease(models.Model):
+    """A recorded sign-off; ended display does not erase the sign-off."""
+    document = models.ForeignKey(LibraryDocument, on_delete=models.PROTECT, related_name="+")
+    version = models.ForeignKey(LibraryResourceVersion, on_delete=models.PROTECT, related_name="+")
+    request = models.OneToOneField(LibraryPublicRequest, null=True, on_delete=models.PROTECT, related_name="+")
+    approved_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    approved_at = models.DateTimeField()
+    digest = models.CharField(max_length=64)
+    ended_at = models.DateTimeField(null=True)
+    ended_by = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT, related_name="+")
+    end_reason = models.CharField(max_length=40, default="", blank=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("version",), condition=Q(ended_at__isnull=True), name="library_public_one_live_version"),
+        ]
+
+
+class LibraryPublicReport(models.Model):
+    """A report of a displayed edition, without an account or source address."""
+    release = models.ForeignKey(LibraryPublicRelease, on_delete=models.PROTECT, related_name="+")
+    reason = models.TextField()
+    reply = models.EmailField(blank=True, default="")
+    received_at = models.DateTimeField()
+    activity = models.OneToOneField(ServiceProjectActivity, null=True, on_delete=models.PROTECT, related_name="+")
+    answered_by = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT, related_name="+")
+    answered_at = models.DateTimeField(null=True)
+    answer = models.CharField(max_length=20, blank=True, default="")
+    answer_reason = models.TextField(blank=True, default="")
+    held_at = models.DateTimeField(null=True)
+    held_by = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        default_permissions = ()
+
+
+CIRCLE_LENGTHS = (45, 60, 75, 90, 120, 180, 240, 480)
+
+
+class CircleEventSeries(models.Model):
+    series_uuid = models.UUIDField(default=uuid.uuid4, unique=True)
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT)
+    circle = models.ForeignKey(Circle, null=True, on_delete=models.PROTECT)
+    made_by = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    every = models.CharField(max_length=12)
+    local_time = models.TimeField()
+    zone = models.CharField(max_length=80)
+    first_on = models.DateField()
+    last_on = models.DateField(null=True)
+    times = models.PositiveSmallIntegerField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(every__in=("week", "fortnight", "four", "month")), name="ce_cycle"),
+            models.CheckConstraint(condition=Q(times__isnull=False, times__range=(2, 26), last_on=None) |
+                                   Q(times__isnull=True, last_on__isnull=False, last_on__gt=models.F("first_on")),
+                                   name="ce_ending"),
+        ]
+
+
+class CircleEvent(models.Model):
+    series = models.ForeignKey(CircleEventSeries, null=True, on_delete=models.PROTECT)
+    number = models.PositiveSmallIntegerField(null=True)
+    event = models.OneToOneField(Event, on_delete=models.PROTECT)
+    event_uuid = models.UUIDField(unique=True)
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT)
+    circle = models.ForeignKey(Circle, null=True, on_delete=models.PROTECT)
+    made_by = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    title = models.CharField(max_length=90)
+    words = models.TextField(blank=True)
+    starts_at = models.DateTimeField(db_index=True, null=True)
+    answer_by = models.DateField(null=True)
+    host = models.ForeignKey(Identity, null=True, on_delete=models.PROTECT, related_name="+")
+    held_with = models.OneToOneField("self", null=True, on_delete=models.PROTECT, related_name="+")
+    minutes = models.PositiveSmallIntegerField()
+    zone = models.CharField(max_length=80)
+    online = models.BooleanField()
+    call_link = models.URLField(max_length=1000, blank=True)
+    place = models.CharField(max_length=500, blank=True)
+    thread_uuid = models.UUIDField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(starts_at__isnull=False) | Q(answer_by__isnull=False), name="ce_time_or_poll"),
+            models.UniqueConstraint(fields=("series", "number"), name="ce_number"),
+            models.CheckConstraint(condition=Q(series=None, number=None) |
+                                   Q(series__isnull=False, number__isnull=False, number__range=(1, 26)), name="ce_pair"),
+            models.CheckConstraint(condition=Q(minutes__in=CIRCLE_LENGTHS), name="ce_length"),
+            models.CheckConstraint(condition=Q(zone__regex=r"^[A-Za-z0-9_+/-]+$"), name="ce_zone"),
+            models.CheckConstraint(condition=Q(online=True, place="", call_link__startswith="https://") |
+                                   Q(online=False, call_link="", place__regex=r"\S"), name="ce_location"),
+        ]
+
+
+class CircleEventReply(models.Model):
+    event = models.ForeignKey(CircleEvent, on_delete=models.PROTECT, related_name="replies")
+    person = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    coming = models.BooleanField()
+    from_choice = models.BooleanField(default=False)
+    at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=("event", "person"), name="ce_answer")]
+
+
+class CircleEventChange(models.Model):
+    event = models.ForeignKey(CircleEvent, on_delete=models.PROTECT, related_name="changes")
+    by = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    at = models.DateTimeField()
+    kind = models.CharField(max_length=12)
+    reason = models.TextField(blank=True)
+    before = models.JSONField(default=dict)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(kind__in=("made", "settled")) |
+                                   Q(kind__in=("changed", "cancelled"), reason__regex=r"\S"), name="ce_step"),
+            models.UniqueConstraint(fields=("event",), condition=Q(kind="cancelled"), name="ce_cancel_once"),
+        ]
+
+
+class PersonHours(models.Model):
+    identity = models.OneToOneField(Identity, on_delete=models.CASCADE)
+    zone = models.CharField(max_length=80, blank=True)
+    browser_zone = models.CharField(max_length=80, blank=True)
+    every_day = models.BooleanField(default=True)
+    from_time = models.TimeField(default="08:00")
+    to_time = models.TimeField(default="21:00")
+    days = models.JSONField(default=dict)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(zone__regex=r"^[A-Za-z0-9_+/-]*$",
+                                               browser_zone__regex=r"^[A-Za-z0-9_+/-]*$"), name="hours_zones"),
+            models.CheckConstraint(condition=Q(from_time__lt=models.F("to_time")), name="hours_order"),
+        ]
+
+
+class OrganisationClock(models.Model):
+    living_organism = models.OneToOneField(LivingOrganism, on_delete=models.CASCADE)
+    zone = models.CharField(max_length=80)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.CheckConstraint(condition=Q(zone__regex=r"^[A-Za-z0-9_+/-]+$"), name="org_clock_zone")]
+
+
+class PlatformAnnouncement(models.Model):
+    reference = models.UUIDField(default=uuid.uuid4, unique=True)
+    circle = models.ForeignKey(Circle, on_delete=models.PROTECT)
+    published_at = models.DateTimeField(db_index=True)
+    show_until = models.DateField(db_index=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class AnnouncementVersion(models.Model):
+    original = models.ForeignKey(PlatformAnnouncement, on_delete=models.PROTECT, related_name="versions")
+    revision = models.PositiveIntegerField()
+    title = models.CharField(max_length=90)
+    body = models.TextField()
+    reason = models.CharField(max_length=500, blank=True)
+    publisher = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    published_at = models.DateTimeField()
+    draft_key = models.UUIDField(unique=True)
+    generation = models.PositiveIntegerField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=['original', 'revision'], name='announcement_revision')]
+
+
+class AnnouncementDraft(models.Model):
+    key = models.UUIDField(default=uuid.uuid4, unique=True)
+    original = models.OneToOneField(PlatformAnnouncement, null=True, on_delete=models.PROTECT)
+    base = models.PositiveIntegerField(default=0)
+    generation = models.PositiveIntegerField(default=1)
+    title = models.CharField(max_length=90, blank=True)
+    body = models.TextField(blank=True)
+    show_until = models.DateField(null=True)
+    reason = models.CharField(max_length=500, blank=True)
+    saved_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+
+
+class AnnouncementOpen(models.Model):
+    original = models.ForeignKey(PlatformAnnouncement, on_delete=models.PROTECT)
+    recipient = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    opened_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=['recipient', 'original'], name='announcement_read_once')]
+
+
+class CircleEventTime(models.Model):
+    event = models.ForeignKey(CircleEvent, related_name="options", on_delete=models.PROTECT)
+    position = models.PositiveSmallIntegerField()
+    starts_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(position__range=(1, 3)), name="ce_position"),
+            models.UniqueConstraint(fields=("event", "position"), name="ce_position_once"),
+            models.UniqueConstraint(fields=("event", "starts_at"), name="ce_option_once"),
+        ]
+
+
+class CircleEventChoice(models.Model):
+    event = models.ForeignKey(CircleEvent, related_name="choices", on_delete=models.PROTECT)
+    person = models.ForeignKey(Identity, on_delete=models.PROTECT)
+    suits = models.CharField(max_length=3, blank=True)
+    words = models.CharField(max_length=500, blank=True)
+    at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(suits__in=("", "1", "2", "3", "12", "13", "23", "123")),
+                                   name="ce_marks"),
+            models.UniqueConstraint(fields=("event", "person"), name="ce_marks_once"),
+        ]
+
+
+class EventGuest(models.Model):
+    event = models.ForeignKey(CircleEvent, on_delete=models.CASCADE, related_name="guests")
+    inviter = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    holder = models.ForeignKey(Identity, null=True, on_delete=models.SET_NULL, related_name="+")
+    seed = models.CharField(max_length=64, unique=True)
+    digest = models.CharField(max_length=64, unique=True)
+    name = models.CharField(max_length=90)
+    email = models.EmailField(blank=True)
+    words = models.CharField(max_length=600, blank=True)
+    invited = models.DateTimeField()
+    coming = models.BooleanField(null=True)
+    answered = models.DateTimeField(null=True)
+    unread = models.BooleanField(default=False)
+
+    class Meta:
+        default_permissions = ()
+
+
+class GuestRefusal(models.Model):
+    code = models.CharField(primary_key=True, max_length=64)
+
+    class Meta:
+        default_permissions = ()
+
+
+class GuestCount(models.Model):
+    event = models.OneToOneField(CircleEvent, on_delete=models.CASCADE, primary_key=True)
+    invited = models.PositiveIntegerField()
+
+    class Meta:
+        default_permissions = ()

@@ -10,7 +10,8 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from core import home_discussions
+from core import event_calendar
+from core import home_discussions, home_memberships
 from core.accounts.common import TOO_MANY_WRONG_PASSWORDS, count_wrong_password, wrong_passwords_held
 from core.cache import personal_response
 from core.forms import ProductAuthenticationForm
@@ -123,6 +124,8 @@ def product_login(request: HttpRequest) -> HttpResponse:
 				if held is None:
 					login(request, credential)
 					bind_identity_session(request, identity)
+					from core.event_hours import remember_browser
+					remember_browser(request, identity)
 					if identity.access_state == Identity.AccessState.RESTRICTED:
 						return redirect(reverse("restricted"))
 					if sign_in.must_set_up(identity):
@@ -161,7 +164,13 @@ def shell(request: HttpRequest) -> HttpResponse:
 	home = EventReadService.home(request.intevia_identity)
 	from core.founding import progress
 
-	return render(request, "core/shell.html", {"home": home, "discussions": home_discussions.home_cards(request),
+	try:
+		belongs = bool(home_memberships.candidate_organisations(request, request.intevia_identity))
+	except Exception as exc:
+		# Home stands without this read, and the door stays quiet.
+		logging.getLogger(__name__).error("Home could not read the person's organisations. %s", type(exc).__name__)
+		belongs = True
+	return render(request, "core/shell.html", {"home": home, "belongs": belongs, "calendar": event_calendar.calendar(request.intevia_identity, 3), "discussions": home_discussions.home_cards(request),
 		"birthing": progress.home_links(request.intevia_identity)})
 
 
@@ -180,7 +189,7 @@ def restricted(request: HttpRequest) -> HttpResponse:
 @require_GET
 def event_list(request: HttpRequest) -> HttpResponse:
 	home = EventReadService.home(request.intevia_identity)
-	return render(request, "core/event_list.html", {"events": home.events})
+	return render(request, "core/event_list.html", {"events": home.events, "calendar": event_calendar.calendar(request.intevia_identity)})
 
 
 @personal_response

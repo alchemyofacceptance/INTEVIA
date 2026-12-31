@@ -50,11 +50,14 @@ class TheFormKnowsWhereYouCameFromTests(TransactionTestCase):
         me, form = signed_in(founder), reverse("support_ask")
         self.assertContains(me.get(form + "?from=reading"), "You came here from: your Reading List")
         self.assertNotContains(me.get(form + "?from=<script>"), "You came here from")
-        announcement = str(uuid4())
+        from tests.test_platform_announcements import team, announce
+        announcement = str(announce(*team()).reference)
+        self.assertEqual(me.get(form + "?from=announcement&about=" + str(uuid4())).status_code, 404)
         opened = me.get(form + "?from=announcement&about=" + announcement)
         self.assertContains(opened, "You came here from: an announcement from INTEVIA")
         self.assertContains(opened, announcement)
-        sent = me.post(form, {"key": str(uuid4()), "kind": "QUESTION", "about": "What changes for us?",
+        sent = me.post(form, {"key": str(opened.context["form"].initial["key"]), "origin": opened.context["origin"],
+                              "kind": "QUESTION", "about": "What changes for us?",
                               "words": "Does this change our terms?", "came_from": "announcement",
                               "about_record": announcement})
         self.assertEqual(sent.status_code, 302)

@@ -72,6 +72,13 @@
   <p class="link-row"><a href="{{ flag_url }}">Flag this law to INTEVIA</a></p>
 </section>
 {% endif %}
+{% if objectives is None %}<p class="notice warning" role="status">INTEVIA could not check which Guiding Intentions cite this law. Try again.</p>{% endif %}
+{% for group in objectives %}
+<section class="record-section" id="{{ group.anchor }}"><h2 class="record-heading">{% if group.anchor == 'current' %}Current Guiding Intentions{% else %}Earlier Guiding Intentions{% endif %}</h2>
+{% include "core/components/list_paging.html" with paging=group part="size" only %}
+<ul class="circle-list">{% for i in group.rows %}<li><a href="{{ i.url }}"><span><strong>{{ i.title }}</strong><small>{{ i.label }} · Version {{ i.number }}</small></span></a></li>{% endfor %}</ul>
+{% include "core/components/list_paging.html" with paging=group part="links" only %}</section>
+{% endfor %}
 {% law_path_rows adoption earlier version as_of=as_of publication=publication ending_result=ending_result as path_rows %}
 <section class="record-section" aria-labelledby="law-path-heading">
   <h2 class="record-heading" id="law-path-heading">The path here</h2>

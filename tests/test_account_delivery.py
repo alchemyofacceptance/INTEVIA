@@ -79,7 +79,8 @@ class PlainMailTests(TransactionTestCase):
         self.assertEqual((real.status_code, real.content), (unreal.status_code, unreal.content))
         message = self.sent(1)
         self.assertEqual((message.to, message.subject), (["reader@example.invalid"], recovery.SUBJECT))
-        proof = message.body.split(reverse("account-reset") + "#" + str(person.identity_id) + ".")[1]
+        link = next(line for line in message.body.splitlines() if line.startswith("https://"))
+        proof = link.split(reverse("account-reset") + "#" + str(person.identity_id) + ".")[1]
         chosen = Client().post(reverse("account-reset"), {
             "holder": str(person.identity_id), "proof": proof, "new_password": "a-New-pass-phrase-71",
             "repeat": "a-New-pass-phrase-71"})
@@ -165,16 +166,19 @@ class PlainMailTests(TransactionTestCase):
             self.address = "second@example.invalid"
             challenge, proof = link()
         asked = django_mail.outbox[-2]
+        subject, body = address_change.NOTICES[address_change.ASKED]
         self.assertEqual((asked.to, asked.subject, asked.body),
-                         (["first@example.invalid"], *address_change.NOTICES[address_change.ASKED]))
+                         (["first@example.invalid"], subject, body + "\n\n" + mail.banner.COMPANY_FOOT))
         verify_address(credential=person.credential, challenge_id=challenge, token=proof)
         done = django_mail.outbox[-1]
+        subject, body = address_change.NOTICES[address_change.DONE]
         self.assertEqual((done.to, done.subject, done.body),
-                         (["first@example.invalid"], *address_change.NOTICES[address_change.DONE]))
+                         (["first@example.invalid"], subject, body + "\n\n" + mail.banner.COMPANY_FOOT))
         self.assertEqual(AddressRecord.objects.get(identity=person).verified_address, "second@example.invalid")
         with transaction.atomic():
             notices.turned_on(person, database_now())
         told = django_mail.outbox[-1]
+        subject, body = address_change.NOTICES[address_change.TWO_FACTOR_ON]
         self.assertEqual((told.to, told.subject, told.body),
-                         (["second@example.invalid"], *address_change.NOTICES[address_change.TWO_FACTOR_ON]))
+                         (["second@example.invalid"], subject, body + "\n\n" + mail.banner.COMPANY_FOOT))
         self.assertEqual(len(django_mail.outbox), 5)

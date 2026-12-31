@@ -1,0 +1,61 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}Public sharing | INTEVIA{% endblock %}
+{% block content %}
+{% url 'library_document_version' document.document_key document.version_number as back %}
+<h1 class="record-heading page-title">Public sharing</h1>
+<p class="lede">{{ document.title }}</p>
+<dl class="record-facts">
+  <dt>Organisation</dt><dd>{{ document.organisation_name }}</dd>
+  <dt>By</dt><dd>{{ document.author_credit }}</dd>
+  <dt>Source</dt><dd>{{ document.source }}</dd>
+  <dt>Version</dt><dd>{{ document.version_number }}</dd>
+</dl>
+{% if mode == "PAUSED" %}{% include "core/components/library_public_slowdown.html" with slowdown=slowdown only %}{% endif %}
+{% if mode == "CLOSED" %}<p>Public sharing is closed.</p>{% endif %}
+{% if pending %}
+<p>A request is waiting for the Library Circle.</p>
+<h2 class="record-heading">Withdraw the request</h2>
+<p>This stops the review, without changing your member Library.</p>
+<form method="post" class="card field-stack">{% csrf_token %}<input type="hidden" name="record" value="{{ pending.pk }}">
+  <div class="button-row"><button class="button danger" name="action" value="withdraw">Withdraw request</button></div>
+</form>
+{% endif %}
+{% if held_version %}<aside class="notice warning"><p>This version is under a privacy hold and is not public.</p></aside>{% endif %}
+{% if past.status == "RETURNED" %}
+<aside class="notice warning"><p>The Librarian sent this version back.</p></aside>
+<p>{{ past.reason }}</p>
+{% elif past.status == "APPROVED" %}
+<p>Version {{ document.version_number }} was signed off.</p>
+{% elif past.status == "WITHDRAWN" %}
+<p>The request was withdrawn.</p>
+{% endif %}
+{% if past and past.status != "PENDING" and not past.acknowledged_at %}
+<h2 class="record-heading">Acknowledge the answer</h2>
+<p>This records that you have read the answer.</p>
+<form method="post" class="card field-stack">{% csrf_token %}<input type="hidden" name="record" value="{{ past.pk }}">
+ <div class="button-row"><button class="button secondary" name="action" value="acknowledge">Acknowledge answer</button></div>
+</form>{% endif %}
+{% if release %}
+{% if live %}<aside class="notice success"><p>Version {{ release_number }} is public.</p></aside>{% else %}<p>The signed-off version is not public now.</p>{% endif %}
+<h2 class="record-heading">Take back public access</h2>
+<p>This stops public display of version {{ release_number }}, without removing copies already made by others.{% if take_back_all %} All public versions of the document will be taken back.{% endif %}</p>
+<form method="post" class="card field-stack">{% csrf_token %}<input type="hidden" name="record" value="{{ release.pk }}">
+  <div class="button-row"><button class="button danger" name="action" value="take_back">Take back public access</button></div>
+</form>
+{% endif %}
+{% if can_send %}
+<h2 class="record-heading">What will be shared</h2>
+<p>{% if direct %}Your choice will make this exact version public.{% else %}A Librarian must read this exact version before everybody can read it.{% endif %}</p>
+<div class="card field">{{ body }}</div>
+<h2 class="record-heading">Your declaration</h2>
+<p>Only send words you have the right to share publicly.</p>
+<form method="post" class="card field-stack">{% csrf_token %}<input type="hidden" name="digest" value="{{ document.digest }}">
+  {% for words in declarations %}<label><input type="checkbox" name="declare{{ forloop.counter }}" value="yes" required> {{ words }}</label>{% endfor %}
+  <p class="help">INTEVIA may refuse the request or later stop public display.</p>
+  <div class="button-row">{% if direct %}<button class="button primary" name="action" value="make_public">Make this version public</button>{% else %}<button class="button primary" name="action" value="send">Send to the Library Circle</button>{% endif %}</div>
+</form>
+{% elif mode == "OPEN" and not subscriber %}<p>Public sharing is a subscriber feature.</p>
+{% elif mode == "OPEN" and not eligible %}<p>This Circle's document cannot be made public.</p>{% endif %}
+<p class="link-row"><a href="{{ back }}">Back to document</a></p>
+{% endblock %}

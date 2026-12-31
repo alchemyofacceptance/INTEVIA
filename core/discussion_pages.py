@@ -11,6 +11,7 @@ from django.utils.crypto import salted_hmac
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_safe
 
+from core import announcements
 from core.cache import personal_response
 from core.paging import page_list
 from src.intevia.services.decision_words import board_result_lines, empty_vote, trustee_lines
@@ -378,6 +379,8 @@ def _page(request, org, circle, thread=None):
         vote_words.put_on_topic(context, found, request.user, org)
     else:
         group_forum(context["categories"], request.GET)
+        if context.get("governance_board"):
+            context["news"] = announcements.section(request, org)
         context["forum_reader"] = salted_hmac("forum-display-preferences", str(request.user.pk)).hexdigest()
     return render(request, template, dict(context, library_org=org))
 
@@ -405,7 +408,7 @@ def discussion_index(request, org):
     try:
         with transaction.atomic():
             organisation, rows = discussion_posts.organisation_discussions(credential=request.user, organism_uuid=org)
-            if len(rows) == 1:
+            if len(rows) == 1 and rows[0]["circle_kind"] == "GOVERNANCE" and not request.GET:
                 return redirect("board_discussion", org=org, circle=rows[0]["circle_uuid"])
             from core import vote_words
             vote_words.retitle(rows)
@@ -414,7 +417,7 @@ def discussion_index(request, org):
     for row in rows:
         row["url"] = reverse("board_discussion", args=(org, row["circle_uuid"]))
     return render(request, "core/discussion_index.html", dict(organisation=organisation, library_org=org,
-                                                               groups=_discussion_groups(rows)))
+                                                               news=announcements.section(request, org), groups=_discussion_groups(rows)))
 
 
 @personal_response

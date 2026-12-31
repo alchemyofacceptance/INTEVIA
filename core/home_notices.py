@@ -1,7 +1,8 @@
+from contextlib import nullcontext
 import logging
 
 from django.contrib.auth.decorators import login_required
-from django.db import connection, transaction
+from django.db import DatabaseError, connection, transaction
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -91,12 +92,24 @@ def _visible_circle(column):
     """
 
 
-def read(person, *, offset=0, limit=SIZE, notice=None):
+def read(person, *, offset=0, limit=SIZE, notice=None, include_news=True):
     from src.intevia.services import cq_reads
 
+    news = """
+        UNION ALL
+        SELECT NULL, a.published_at, 'announcement', NULL, NULL, NULL, NULL, NULL,
+               (SELECT v.title FROM public.core_announcementversion v
+                WHERE v.original_id=a.id ORDER BY v.revision DESC LIMIT 1), a.reference
+        FROM public.core_platformannouncement a
+        CROSS JOIN (SELECT public.intevia_clock_statement() AS cut) clock
+        WHERE a.published_at<=clock.cut
+          AND a.show_until>=(clock.cut AT TIME ZONE 'UTC')::date
+          AND NOT EXISTS (SELECT FROM public.core_announcementopen o
+                          WHERE o.recipient_id=%s AND o.original_id=a.id)
+    """ if include_news and notice is None else ""
     scope, args = cq_reads.result_scope_query(person, None, None, None, work_notice=True)
     rows = discussion._rows(f"""
-        SELECT n.id AS notice, n.happened_at AS at, n.kind, visible.*
+        SELECT n.id AS notice, n.happened_at AS at, n.kind, visible.*, NULL::uuid AS announcement
         FROM public.core_homenotice n
         CROSS JOIN (SELECT public.intevia_clock_statement() AS cut) clock
         CROSS JOIN LATERAL (
@@ -133,9 +146,12 @@ def read(person, *, offset=0, limit=SIZE, notice=None):
             LIMIT 1
         ) visible
         WHERE n.recipient_id=%s AND n.opened_at IS NULL AND (%s::bigint IS NULL OR n.id=%s)
-        ORDER BY n.happened_at DESC, n.id DESC LIMIT %s OFFSET %s
-    """, [*args, person.pk, notice, notice, limit, offset])
+        {news}
+        ORDER BY at DESC, notice DESC, announcement DESC LIMIT %s OFFSET %s
+    """, [*args, person.pk, notice, notice, *([person.pk] if news else []), limit, offset])
     for row in rows:
+        if row["kind"] == "announcement":
+            continue
         if row["kind"] == "privacy":
             row["title"] = row["who"] + " declined the office of Privacy Coordinator"
             row["url"] = reverse("privacy_office")
@@ -158,7 +174,14 @@ def page(request, person, items, failed):
     # At most len(items) live answers can displace notices before this page.
     skip = max(0, start - len(items))
     try:
-        items.extend(read(person, offset=skip, limit=start - skip + SIZE + 1))
+        bounds = dict(offset=skip, limit=start - skip + SIZE + 1)
+        try:
+            with transaction.atomic() if connection.in_atomic_block else nullcontext():
+                notices = read(person, **bounds)
+        except DatabaseError:
+            failed = True
+            notices = read(person, include_news=False, **bounds)
+        items.extend(notices)
     except Exception as exc:
         log.warning("Home could not read notices (%s).", type(exc).__name__)
         failed = True

@@ -179,3 +179,14 @@
     update();
   }
 })();
+
+(() => {
+  const input = document.querySelector("input[data-browser-zone]");
+  if (input) {
+    try {
+      input.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch {
+      input.value = "";
+    }
+  }
+})();

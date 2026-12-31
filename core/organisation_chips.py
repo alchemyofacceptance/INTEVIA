@@ -34,6 +34,8 @@ def domain(route, *, events=False, discussion=False):
     """The domain that a page is in, by its route. None for the organisation's own pages, a Circle, the Board and the settings."""
     if events or discussion:
         return "events" if events else "discussion"
+    if route.startswith("circle_event"):
+        return "events"
     if route in _LAWS | _LIBRARY:
         return "library"
     return next((name for name in ("education", "service") if route.startswith(name + "_")), None)

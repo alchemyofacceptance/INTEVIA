@@ -1,0 +1,51 @@
+{% extends "core/base.html" %}{% load static %}
+{% block title %}Choose the time | INTEVIA{% endblock %}
+{% block preview %}<link rel="stylesheet" href="{% static 'core/event_planner.css' %}">{% endblock %}
+{% block content %}
+<p class="link-row"><a href="{{ back }}">{{ group_name }}</a></p>
+<h1 class="record-heading page-title">Choose the time</h1>
+<p>{{ total }} people in {{ group_name }} are invited to {{ title }}.</p>
+<p>The numbers show how many can come in their usual hours.</p>
+<p>You see how many, and in which part of the world.</p>
+<p>You do not see who, or anybody’s hours.</p>
+{% if assumed %}<p>For {{ assumed }} without saved hours we count 08:00 to 21:00 in their own time.</p>{% endif %}
+{% if ask %}<p>Fewer than half have given their hours.</p>{% endif %}
+<h2 class="record-heading">{{ day|date:"l j F Y" }}, hour by hour</h2>
+<p>Choose an hour in the time zone you selected to see the counts for it.</p>
+<form class="card field-stack" method="post" id="hours">{% csrf_token %}
+{% for k,v in carry %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+<div class="day-strip">
+{% for row in strip %}
+<button class="{{ row.shade }}" name="pick" value="{{ row.value }}" {% if not row.available %}disabled{% endif %} aria-pressed="{% if focus == row %}true{% else %}false{% endif %}" aria-label="{{ row.value }}, {{ row.inside|default_if_none:'unavailable' }} in their usual hours"><small>{{ row.hour }}</small><strong>{{ row.inside|default:'0' }}</strong></button>
+{% endfor %}</div>
+<p class="meta">The small number is the hour, the large number is the count.</p>
+<p class="meta">Green means at least half, dark green at least three quarters.</p>
+{% if focus %}
+<h2 class="record-heading">The three best times</h2>
+{% for row in best %}
+<button class="slot-pick" name="pick" value="{{ row.value }}" aria-pressed="{% if row == focus %}true{% else %}false{% endif %}">
+<strong>{{ row.value }}</strong>
+<span class="hour-bar">{% for band in row.segments %}<i class="{{ band }}"></i>{% endfor %}</span>
+<span>{{ row.inside }} of {{ total }} in their usual hours · {{ row.night }} in the night</span>
+{% if row.clashes %}<span>{{ row.clashes }} with a clash</span>{% endif %}
+</button>
+{% endfor %}
+<h2 class="record-heading">At {{ focus.value }}, by part of the world</h2>
+{% for part in focus.parts %}
+<div class="area-row"><strong>{{ part.name }}</strong><span>{{ part.total }} invited · {{ part.inside|default:0 }} in their usual hours · {{ part.night|default:0 }} in the night</span></div>
+{% endfor %}
+<p>{{ focus.clashes }} with a clash with another event or class.</p>
+{% else %}<p>No more times are available on this day.</p>{% endif %}
+</form>
+{% if imperfect %}<aside class="notice warning"><h2>No time on this day suits everyone</h2>
+<p>At {{ focus.value }} it is the night for {{ focus.night }}.</p>
+{% if twin and single %}
+<p>Hold it twice, at {{ twin.first }} and at {{ twin.second }}, and {% if twin.total == total %}all {{ total }}{% else %}{{ twin.total }} of {{ total }}{% endif %} can come in their usual hours.</p>
+<p>Each person says yes to one of the two.</p>
+<button class="button secondary" form="hours" name="pair" value="{{ twin.first }},{{ twin.second }}">Hold it twice</button>
+{% endif %}
+</aside>{% endif %}
+<div class="button-row">{% if focus %}<button class="button primary" form="hours" name="use" value="{{ focus.value }}">Use {{ focus.value }}</button>{% endif %}
+<button class="button secondary" form="hours" name="ask" value="yes">Ask people to choose from three times</button>
+<button class="button secondary" form="hours" name="revise" value="yes">Back</button></div>
+{% endblock %}

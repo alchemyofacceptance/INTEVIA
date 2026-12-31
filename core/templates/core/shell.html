@@ -3,7 +3,21 @@
 {% block content %}
   <h1 class="home-title">Your INTEVIA home</h1>
   <p class="lede">Signed in as {{ home.display_name }}</p>
+  {% if not belongs %}
+  <section class="record-section" aria-labelledby="start-heading">
+    <h2 id="start-heading" class="record-heading">Start an organisation</h2>
+    <div class="card">
+      <p>Anyone can start one, and it is free.</p>
+      <p>See the four ways to begin, and choose the one that fits you.</p>
+      <div class="button-row"><a class="button {% if birthing %}secondary{% else %}primary{% endif %}" href="{% url 'founding-four-paths' %}">See how to start</a></div>
+    </div>
+  </section>
+  {% endif %}
   {% include "core/components/home_discussions.html" with discussions=discussions birthing=birthing csrf_token=csrf_token only %}
+  <h2 class="record-heading">Your calendar</h2>
+  {% include "core/components/calendar.html" with calendar=calendar only %}
+  <p class="link-row"><a href="{% url 'event-list' %}">Everything in your calendar</a></p>
+  {% if home.events %}
   <section class="record-section" aria-labelledby="events-heading">
     <h2 id="events-heading" class="record-heading">Events in your view</h2>
     <div class="event-list">
@@ -20,7 +34,6 @@
       {% endfor %}
     </div>
   </section>
-  <div class="panel">
-    <a href="{% url 'event-list' %}">View all Events in your view</a>
-  </div>
+  {% endif %}
+  {% if belongs %}<p class="link-row meta"><a href="{% url 'founding-four-paths' %}">Start another organisation</a></p>{% endif %}
 {% endblock %}

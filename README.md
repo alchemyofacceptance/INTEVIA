@@ -26,7 +26,7 @@ CARE spotted the gap and suggested what to do. CARE is INTEVIA's built-in assist
 
 | If you are… | Go to |
 |---|---|
-| **a Chair, a trustee or someone who works for a charity** | [How INTEVIA works](docs/library/HOW_INTEVIA_WORKS_v1_0.md), in plain English. Then read [what you should know first](#what-you-should-know-first), below |
+| **a Chair, a trustee or someone who works for a charity** | [How INTEVIA works](docs/library/HOW_INTEVIA_WORKS_v1_1.md), in plain English. Then read [what you should know first](#what-you-should-know-first), below |
 | **a funder or an assessor** | [The guide for funders and assessors](docs/ASSESSOR_GUIDE.md): what exists today, what is still a plan, and how to check |
 | **curious how it was built** | [The story of December](docs/holocron/datacrons/D-S015-ALPHA-SERIES-FROM-ONE-COMPUTER-TO-INTEVIAS-OWN-BIRTH.md): one computer, some failed releases, and a birth |
 | **a developer or a technical reviewer** | [For technical reviewers](#for-technical-reviewers), further down |
@@ -65,7 +65,7 @@ INTEVIA is being built for charities, community groups, other non-profits and bu
 
 ## Who has looked at this so far
 
-Interest is early and small. At least three people outside the team have responded publicly to the film or article: a governance professional, a software engineer and someone who works on AI in the charity sector. The governance professional's comments shaped how INTEVIA records a Board's reasons. After we wrote to it, an organisation that advises charities on AI asked for a demonstration. The engineer has agreed to test the Beta. Nobody has endorsed INTEVIA.
+Interest is small so far. A few people outside the team have responded publicly to the film or article. A governance professional's comments shaped how INTEVIA records a Board's reasons. Raul Rodriguez Mesia, a software engineer, has read this page and agreed to test the Beta. He says "the main things still left to prove are the classic final-mile gates". An organisation we approached, which advises charities on AI, asked for a demonstration. None of this is an endorsement.
 
 ---
 

@@ -6,6 +6,7 @@
 {% record_breadcrumb "Discussion" organisation.short_label home %}
 <h1 class="page-title record-heading">Discussion</h1>
 <p>Every discussion that you can read in {{ organisation.full_name }}.</p>
+{% include "core/news/section.html" %}
 {% for group in groups %}
 <section class="record-section">
   <h2 class="record-heading">{{ group.heading }}</h2>

@@ -17,6 +17,8 @@ class Command(BaseCommand):
         while True:
             count = wake_meetings()
             sweep_thoughts()
+            from core.guest_delivery import sweep
+            sweep()
             if count or not options["watch"]:
                 self.stdout.write(f"Meeting events recorded: {count}")
             if not options["watch"]:

@@ -40,8 +40,7 @@ _AUDIENCE = """
             SELECT e.version_id FROM public.core_librarydocument d
               CROSS JOIN LATERAL public.lib_document_editions(d.resource_id) e
              WHERE d.document_key=s.wanted AND e.number=s.number
-        ) END AS wanted_version, CASE WHEN NOT s.root THEN
-            public.disc_member_state(s.owner, s.reader, s.moment) END AS standing
+        ) END AS wanted_version, public.disc_member_state(s.owner, s.reader, s.moment) AS standing
           FROM scope s
     )
 """
@@ -61,7 +60,15 @@ _PUBLICATIONS = """
        AND f.received_at<=a.moment AND f.effective_at<=a.moment AND f.recorded_at<=a.moment
        AND public.lib_document_publication_complete(t)
        AND (
-           (a.root AND f.authority_source->>'route'='ROOT_EXCEPTION' AND f.root_declaration_id IS NOT NULL)
+           (a.root AND (a.standing IN ('ACTIVE','SUSPENDED','RESTRICTED','PROBATIONARY')
+              OR EXISTS (SELECT FROM public.core_librarypublicrelease release
+                   JOIN public.core_librarydocumentversion detail ON detail.version_id=release.version_id
+                  WHERE release.document_id=h.resource_id AND release.version_id=v.id
+                    AND release.approved_at<=a.moment AND release.ended_at IS NULL
+                    AND release.digest=detail.digest
+                    AND NOT EXISTS (SELECT FROM public.core_librarypublicreport report
+                         JOIN public.core_librarypublicrelease reported ON reported.id=report.release_id
+                        WHERE reported.version_id=v.id AND report.held_at IS NOT NULL))))
            OR
            (NOT a.root AND a.standing IN ('ACTIVE','SUSPENDED','RESTRICTED','PROBATIONARY')
             AND (h.owning_circle_id IS NULL OR EXISTS (
@@ -224,7 +231,7 @@ def _read(credential, organism_uuid, key, number, query, page):
 
     admitted = _admitted(owner, root, reader, cut, key, number)
     fields = ("document_key", "title", "author_credit", "source", "published_at", "version_number")
-    audience = "Public" if root else "Members only"
+    audience = "Public" if root and reader is None else "Members only"
     if key is None and query is not None:
         name, short = _record_names.full_name_and_short_label(owner_id=owner, cut=cut)
         return {"organisation": {"organism_uuid": organism_uuid, "full_name": name, "short_label": short},

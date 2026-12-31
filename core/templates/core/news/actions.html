@@ -1,0 +1,23 @@
+{% if actions_failed %}<p class="notice warning">The ways on could not be checked just now.</p>
+{% elif choices %}
+<h2 class="record-heading">Which organisation is this about?</h2>
+<p>Choose an organisation to see what you can do next.</p>
+<ul class="circle-list card">
+{% for place in choices %}<li><a href="?org={{ place.organism_uuid }}">{{ place.full_name }}</a></li>{% endfor %}
+<li><a href="?about=intevia">INTEVIA itself</a></li>
+</ul>
+{% else %}
+{% if owner %}
+<h2 class="record-heading">{{ owner.full_name }}</h2>
+{% if start_url %}<p class="link-row"><a href="{{ start_url }}">Discuss this with your Board</a></p>
+{% else %}
+<h3 class="record-heading">Discuss this with your Board</h3>
+{% if no_board %}<p>Your organisation does not have a Board yet.</p>
+<p>You can submit a question to INTEVIA Support.</p>
+{% elif board_url %}<p>You can read your Board's discussion, but you cannot start a Topic there.</p>
+<p class="link-row"><a href="{{ board_url }}">Open Board discussion</a></p>
+{% else %}<p>You cannot open your Board's discussion just now.</p>{% endif %}
+{% endif %}
+{% endif %}
+<p class="link-row"><a href="{{ support_url }}">Submit a question to INTEVIA Support</a></p>
+{% endif %}

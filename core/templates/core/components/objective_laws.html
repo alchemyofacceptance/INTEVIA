@@ -1,0 +1,6 @@
+<section class="record-section" id="laws"><h2 class="record-heading">The law behind it</h2>
+{% include "core/components/list_paging.html" with paging=laws part="size" only %}
+<ul class="circle-list">{% for law in laws.rows %}
+<li><a href="{{ law.url }}"><span><strong>{{ law.title }}</strong><small>{{ law.display_class|default:law.class_name }} · Version {{ law.version_number }}{% if law.ended %} · No longer in force{% endif %}</small></span><span aria-hidden="true">›</span></a></li>
+{% endfor %}</ul>
+{% include "core/components/list_paging.html" with paging=laws part="links" only %}</section>

@@ -243,7 +243,7 @@ def ui_frame(context):
     you_url = reverse("restricted") + "#you" if restricted else reverse("f0-you")
     current = request.resolver_match.url_name if request.resolver_match else ""
     active = {
-        "shell": "home", "f0-explore": "explore", "f0-history": "history",
+        "shell": "home", "founding-four-paths": "home", "f0-explore": "explore", "f0-history": "history",
         "f0-you": "you", "glossary": "you", "login": "you", "restricted": "you",
         "f0-organisation": "organisation", "office_page": "organisation", "board_meeting_rules": "organisation",
         "organisation_directory": "organisation", "my_applications": "organisation",
@@ -485,9 +485,10 @@ def short_label_in_notice(text):
 
 @register.simple_tag
 def site_release():
-    # The release number and the source code's address, for the footer of every page (rulings IL2 and HN1).
+    # The release number, the source code's address and the privacy notice's, for the footer of every page (rulings IL2, HN1; C1-2679).
     from django.conf import settings
-    return {"number": settings.INTEVIA_RELEASE, "source": settings.INTEVIA_SOURCE_URL}
+    from email_foundation.contracts import privacy_notice_url
+    return {"number": settings.INTEVIA_RELEASE, "source": settings.INTEVIA_SOURCE_URL, "privacy": privacy_notice_url()}
 
 
 @register.simple_tag

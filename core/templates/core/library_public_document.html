@@ -1,0 +1,18 @@
+{% extends "core/base.html" %}
+{% load tz %}
+{% block title %}{{ document.title }} | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">{{ document.title }}</h1>
+<details class="field-guidance">
+<summary><span class="read-more">Show details</span><span class="read-less">Hide details</span></summary>
+<dl class="record-facts">
+<dt>Organisation</dt><dd>{{ document.organisation_name }}</dd><dt>By</dt><dd>{{ document.author_credit }}</dd><dt>Source</dt><dd>{{ document.source }}</dd><dt>Version</dt><dd>{{ document.version_number }}</dd>
+{% if document.shared_work %}<dt>Added by</dt><dd>{{ document.added_by }}</dd>{% endif %}
+<dt>Published</dt><dd>{{ document.published_at|utc|date:"j M Y" }}</dd>
+{% if document.circle_label %}<dt>Circle</dt><dd>{{ document.circle_label }}</dd>{% endif %}
+<dt>Who can read</dt><dd><span class="audience-label">Public</span></dd>
+</dl>
+</details>
+<div class="card field">{{ body }}</div>
+<p class="link-row"><a href="{% url 'library_public_report' document.document_key document.version_number %}">Report a concern about this document</a></p>
+{% endblock %}

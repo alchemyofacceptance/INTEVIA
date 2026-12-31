@@ -1,0 +1,6 @@
+{% load tz %}
+<h3 class="record-heading">{{ item.title }}</h3>
+<p>Published {{ item.published_at|utc|date:"j F Y" }} UTC{% if item.latest > 1 %} · Corrected{% endif %}</p>
+<form class="card" method="post" action="{% url 'news_detail' item.reference %}{% if org %}?org={{ org }}{% endif %}">{% csrf_token %}
+<button class="button {% if main %}primary{% else %}secondary{% endif %}">Open announcement</button>
+</form>

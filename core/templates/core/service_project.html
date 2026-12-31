@@ -12,6 +12,14 @@
   <p>It is kept because work was done under it. Nothing more can be taken or completed.</p>
 </aside>
 {% endif %}
+{% if reason %}<section class="record-section"><h2 class="record-heading">The Guiding Intention behind this project</h2>
+<p class="link-row"><a href="{{ reason.item.url }}?version={{ reason.act.version_number }}">{{ reason.act.title }} · Version {{ reason.act.version_number }}</a></p>
+<p class="meta">{{ reason.item.label }} · When this project started</p>
+{{ reason.act.content|linebreaks }}
+{% if reason.item.retired %}<p class="notice warning">Retired · The project can continue.</p>
+{% elif reason.item.needs_review %}<p class="notice warning">Needs review · The project can continue.</p>{% endif %}
+{% if reason.item.number != reason.act.version_number %}<p class="link-row"><a href="{{ reason.item.url }}">Read the later wording · Version {{ reason.item.number }}</a></p>{% endif %}
+</section>{% include "core/components/objective_laws.html" with laws=reason.laws only %}{% endif %}
 {% if work %}{% include "core/components/work_top.html" %}{% else %}{% if instructions %}
 <section class="card" aria-labelledby="what-this-is">
   <h2 id="what-this-is">What this is</h2>

@@ -377,7 +377,7 @@ def template():
     return service_projects._templates[DECISION]
 
 
-def start(board, thread, result, identity, *, name, about, leader, due_at, activities=None, laws=(), circle=None):
+def start(board, thread, result, identity, *, name, about, leader, due_at, activities=None, laws=(), circle=None, objective=None):
     """Start the work, resting on `laws`, each by its binding. `activities` is None for one activity, else (name, what to do)
     for each. Two presses make one.
     With `circle`, that committee or Circle is asked, and the work begins with its Chair or Coordinator."""
@@ -405,6 +405,9 @@ def start(board, thread, result, identity, *, name, about, leader, due_at, activ
                 circle=board, living_organism_id=board.parent_organism_id, template_key=DECISION,
                 template_version=FromDecision.version, subject=f"{result}:{turn}", name=name[:200],
                 description="" if alone else about, grammar=SIMPLE_MARKDOWN_1, due_at=due_at, created_by=identity)
+            if not alone:
+                from core.objective_work import pin
+                pin(project, circle or board, identity, objective)
             models.ServiceWork.objects.create(project=project, result_uuid=result, thread_uuid=thread, board=board,
                                               alone=alone, given_by=identity, given_at=service_projects._now())
             models.ServiceProjectActivity.objects.bulk_create([

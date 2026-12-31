@@ -1,0 +1,24 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ act.title }} | Our objectives{% endblock %}
+{% block content %}
+{% record_breadcrumb "Guiding Intention" "Our objectives" back %}
+<h1 class="record-heading page-title">{{ act.title }}</h1>
+<p class="meta">{{ item.label }} · Version {{ act.version_number }}{% if item.retired %} · Retired{% endif %}</p>
+{% if act.version_number != item.number %}<p>This is an earlier version.</p><a href="{{ item.url }}">Read version {{ item.number }}</a>{% endif %}
+{% if item.retired %}<p>This intention has been retired.</p>{% elif item.needs_review %}<aside class="notice warning"><h2>Needs review</h2><p>A law behind the current intention has ended.</p></aside>{% endif %}
+<section class="record-section"><h2 class="record-heading">What we want to achieve</h2>
+<div class="card">{{ act.content|linebreaks }}<p class="meta">{{ authority }}</p></div></section>
+{% include "core/components/objective_laws.html" %}
+{% if projects or start %}<section class="record-section" id="projects"><h2 class="record-heading">Service Projects</h2>
+{% if start %}<p class="link-row"><a class="button" href="{{ start }}">Start a Service Project</a></p>{% endif %}
+{% include "core/components/list_paging.html" with paging=projects part="size" only %}
+{% if projects.total %}<ul class="circle-list">{% for p in projects.rows %}<li><a href="{{ p.url }}"><span><strong>{{ p.title }}</strong><small>{{ p.label }} · Started under version {{ p.version }}</small></span><span aria-hidden="true">›</span></a></li>
+{% endfor %}</ul>{% else %}<p>No projects to show here.</p>{% endif %}
+{% include "core/components/list_paging.html" with paging=projects part="links" only %}</section>{% endif %}
+{% for action in offers %}<a class="button secondary" href="{{ action.url }}">{{ action.words }}</a> {% endfor %}
+<section class="record-section" id="history"><h2 class="record-heading">The path here</h2>
+{% include "core/components/list_paging.html" with paging=path part="size" only %}
+{% include "core/components/path.html" with rows=path.rows entry="core/components/objective_act.html" %}
+{% include "core/components/list_paging.html" with paging=path part="links" only %}</section>
+{% endblock %}

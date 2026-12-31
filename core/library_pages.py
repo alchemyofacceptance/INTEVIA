@@ -33,6 +33,11 @@ def home(request, org):
     if context is None:
         return reads.unavailable_response(request)
     context["library_org"] = org
+    from src.intevia.services import library_public
+    try:
+        context["public_library_open"] = library_public.enabled()
+    except Error:
+        context["public_library_open"] = False
     if context["may_add"]:
         context["add_url"] = reverse("library_document_add", args=[org])
     for row in context["paging"]["rows"]:
@@ -106,7 +111,7 @@ def _saved_review(request, org, document_key, version_id=None):
         resource, doc, version, detail, draft = documents._load(act, document_key, version_id)
         preview = documents._preview(act, doc, version, detail, draft)
         organisation_names = _record_names.full_name_and_short_label(owner_id=act.home.pk, cut=act.received)
-        return preview, resource.state, act.actor.display_name, organisation_names
+        return preview, resource.state, act.actor.display_name, organisation_names, root
 
 
 @personal_response
@@ -124,22 +129,21 @@ def review(request, org, document_key):
             home, key, version_id, fingerprint, operation = signer.unsign_object(fields.get("review_state", ""))
             if (home, key) != (str(org), str(document_key)):
                 return reads.unavailable_response(request)
-            preview, _, _, organisation_names = _saved_review(request, org, document_key, version_id)
+            preview, _, _, organisation_names, root = _saved_review(request, org, document_key, version_id)
             if not constant_time_compare(fingerprint, _fingerprint(preview)):
                 raise documents.DocumentRefused("STALE", "The reviewed version or its publishing details changed.")
             documents.document(action="publish", credential=request.user, organism_uuid=org,
-                               root=preview.audience == "Public", preview=preview, accept=True,
+                               root=root, preview=preview, accept=True,
                                operation_uuid=UUID(operation))
             return _result(request, org, document_key, preview=preview, organisation_names=organisation_names)
 
-        preview, state, publisher, organisation_names = _saved_review(request, org, document_key)
+        preview, state, publisher, organisation_names, root = _saved_review(request, org, document_key)
         if state == "published":
             return redirect("library_document_version", document_key=document_key, version_number=reads.publication_number(preview.version_id))
         if state != "draft":
             return reads.unavailable_response(request)
         if request.GET.get("version", str(preview.version_number)) != str(preview.version_number):
             raise documents.DocumentRefused("STALE", "The reviewed version changed.")
-        root = preview.audience == "Public"
         body = render_document({"document_key": preview.document_key, "content": preview.draft.content,
                                 "grammar": preview.grammar, "audience": preview.audience},
                                credential=request.user, glossary_available=not root)
@@ -164,7 +168,7 @@ def review(request, org, document_key):
 @require_http_methods(["GET", "HEAD", "POST"])
 def edit(request, org, document_key, version_number):
     try:
-        preview, state, _, organisation_names = _saved_review(request, org, document_key)
+        preview, state, _, organisation_names, root = _saved_review(request, org, document_key)
     except library_picker_form.PICKER_REFUSALS:
         return reads.unavailable_response(request)
     if state != "draft" or preview.version_number != version_number:
@@ -232,6 +236,11 @@ def document(request, document_key=None, version_number=None):
         return _finish(request, render(request, "core/library_unavailable.html",
                                        {"hide_membership_navigation": True}, status=404))
 
+    # Somebody who is signed in keeps the page with their Reading List and Study Notes.
+    if not request.user.is_authenticated and row["audience"] == "Public":
+        from core.library_public_pages import public_document_response
+        return _finish(request, public_document_response(request, row))
+
     source = (row["source_key"], row["source_number"])
     if row["shared_work"] and all(source):
         credential = request.user if row["audience"] == "Members only" else None
@@ -240,9 +249,17 @@ def document(request, document_key=None, version_number=None):
     body = render_document(row, credential=request.user,
                            glossary_available=row["audience"] == "Members only" and row["member"])
     reading = reading_list_pages.document_actions(request, document_key, version_number)
+    from src.intevia.services import library_public
+    try:
+        sharing = library_public.member_sharing(request, row)
+        # A member reads the same true answer as the visitor: is this exact version public now?
+        everybody = (getattr(request, "intevia_identity", None) is not None
+                     and library_public.public_now(document_key, row["version_number"]))
+    except Error:
+        sharing, everybody = None, None
     response = render(request, "core/library_document.html", {
         "document": row, "body": body, "library_org": row["organisation_uuid"],
-        "reading": reading,
+        "reading": reading, "sharing": sharing, "everybody": everybody, "sharing_unknown": everybody is None,
     })
     if request.method == "GET" and not is_prefetch(request):
         reading_list_pages.clear_result(request, response)

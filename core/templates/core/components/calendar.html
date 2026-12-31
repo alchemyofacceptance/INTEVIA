@@ -1,0 +1,10 @@
+{% if calendar.failed %}<p role="status">We could not check every part of your calendar just now.</p>{% endif %}
+{% for row in calendar.rows %}
+  <article class="card">
+    <p class="eyebrow">{{ row.kind }}</p>
+    <h3 class="record-heading"><a href="{{ row.url }}">{{ row.title }}</a></h3>
+    <p>{{ row.stamp }}</p>
+    {% if row.shift %}<p class="notice warning">{{ row.shift }}</p>{% endif %}
+    <p class="meta">{{ row.organisation }} · {{ row.line }}</p>
+  </article>
+{% empty %}{% if not calendar.failed %}<p>Nothing is planned yet.</p>{% endif %}{% endfor %}

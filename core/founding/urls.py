@@ -1,10 +1,11 @@
-"""Birthing pages. Linked from nowhere until the whole journey lands."""
+"""Birthing pages. Home links to the page before step 1, and that page links to step 1."""
 
 from django.urls import path
 
-from . import birth, conceive, constitution_import, constitution_words, continue_birthing, germinate, governing_document
+from . import birth, conceive, constitution_import, constitution_words, continue_birthing, four_paths, germinate, governing_document
 
 urlpatterns = [
+    path("birth/before-you-start/", four_paths.four_paths, name="founding-four-paths"),
     path("birth/", conceive.conceive, name="founding-conceive"),
     path("birth/<uuid:org>/", continue_birthing.continue_birthing, name="founding-continue"),
     path("birth/<uuid:org>/birth/", birth.birth, name="founding-birth"),

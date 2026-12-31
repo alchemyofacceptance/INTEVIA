@@ -1,0 +1,102 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Before you start an organisation | INTEVIA{% endblock %}
+{% block content %}
+{% url "shell" as home_url %}
+{% record_breadcrumb "Before you start an organisation" "Home" home_url %}
+<h1 class="record-heading page-title four-paths">Before you start an organisation</h1>
+<p>Starting takes three steps, and the second asks one short question.</p>
+<p>The question looks small. What it opens is not.</p>
+<aside class="notice info">
+  <p><strong>Do you have a constitution?</strong></p>
+  <p>That is the document that says what your organisation is for, who decides, and how that can change.</p>
+  <p>Yours may be called a trust deed, articles or rules.</p>
+</aside>
+<p>There are four answers, and each one is a path of its own.</p>
+
+<h2 class="record-heading">1. “Yes”</h2>
+<p><strong>Your constitution decides how INTEVIA works for you.</strong></p>
+<p>This is the path for a charity, or for any organisation with a constitution.</p>
+<p>You can have a constitution with or without a Board.</p>
+<section class="card">
+  <p class="meta">What happens</p>
+  <ol>
+    <li>{% if import_open %}You can ask INTEVIA to read the file. You check what it finds. Or enter the details yourself.{% else %}Enter the title of your constitution, when it was agreed and who agreed it.{% endif %}</li>
+    <li>Say whether a Board governs your organisation. If it does, give its minimum size and the number of seats.</li>
+    <li>If you have a constitution but no Board, voting stays off. You decide as Organisation Coordinator.</li>
+    <li>At step 3, check your choices and press “Birth this organisation”.</li>
+    <li>If you have a Board, switch voting on and seat enough trustees before you open it.</li>
+  </ol>
+  <p class="meta">Have ready</p>
+  <ul>
+    <li>Your constitution and the record of who agreed it and when.</li>
+    <li>If you have a Board, the smallest Board your constitution allows and the number of seats.</li>
+  </ul>
+</section>
+{% if not import_open %}<aside class="notice warning">
+  <p>INTEVIA cannot read a file yet. <a href="{{ site }}/apply" rel="noopener">Apply for the Beta</a>, and we help you set up.</p>
+</aside>{% endif %}
+<aside class="notice info"><p>A Board in INTEVIA needs at least three members.</p></aside>
+
+<h2 class="record-heading">2. “Not yet, and we would like one”</h2>
+<p><strong>You wait here, and nothing is lost.</strong></p>
+<p>This is the path for a group that is still writing its rules.</p>
+<section class="card">
+  <p class="meta">What happens</p>
+  <ol>
+    <li>INTEVIA keeps what you have written so far.</li>
+    <li>Write and agree your constitution together.</li>
+    <li>Come back from Home, answer “Yes”, and go on.</li>
+  </ol>
+  <p class="meta">Have ready</p>
+  <ul><li>The people who will agree it.</li></ul>
+</section>
+<aside class="notice warning">
+  <p>You can also start without one. Then there is no Board, and for now you cannot add one later.</p>
+  <p>If you want a Board, wait.</p>
+</aside>
+
+<h2 class="record-heading">3. “We are not sure”</h2>
+<p><strong>Find out first. It is worth a day.</strong></p>
+<p>A registered charity has one, even if nobody has looked at it for years.</p>
+<section class="card">
+  <p class="meta">What happens</p>
+  <ol>
+    <li>Ask whoever set the organisation up, or whoever keeps its papers.</li>
+    <li>If you find it, answer “Yes”.</li>
+    <li>If there is none, choose between path 2 and path 4.</li>
+  </ol>
+  <p class="meta">Have ready</p>
+  <ul><li>Your registration papers, if you have them.</li></ul>
+</section>
+<aside class="notice info"><p>After step 1, INTEVIA keeps your place on Home while you look.</p></aside>
+
+<h2 class="record-heading">4. “No, and we do not want one”</h2>
+<p><strong>You start at once, without a Board.</strong></p>
+<p>This is the path for one person, a teaching practice or an informal group.</p>
+<section class="card">
+  <p class="meta">What happens</p>
+  <ol>
+    <li>At step 3, choose how people join and what help you want. Check your choices and press “Birth this organisation”.</li>
+    <li>You decide as Organisation Coordinator, and each decision is recorded.</li>
+    <li>Invite members, write in the Library, plan events and teach Courses.</li>
+  </ol>
+  <p class="meta">Have ready</p>
+  <ul><li>A name, a purpose and one sentence of vision.</li></ul>
+</section>
+<aside class="notice warning"><p>For now, members cannot vote on this path, and you cannot add a Board later.</p></aside>
+
+<h2 class="record-heading">Look around first</h2>
+<div class="card">
+  <p class="link-row"><a href="{{ site }}/how-it-works" rel="noopener">How INTEVIA works</a></p>
+  <p class="link-row"><a href="{% url 'glossary' %}">Glossary</a></p>
+  <p class="link-row"><a href="{{ site }}/#film" rel="noopener">Watch the film: Six months later</a></p>
+  <p class="link-row"><a href="{{ site }}/apply" rel="noopener">Apply to test the Beta, and we help you set up</a></p>
+</div>
+<p>To start, you need a confirmed email address and two-factor authentication.</p>
+<div class="button-row">
+  {% url 'founding-conceive' as start_url %}
+  {% include 'core/components/button.html' with href=start_url label='Start an organisation' only %}
+  {% include 'core/components/button.html' with href=home_url variant='secondary' label='Go back' only %}
+</div>
+{% endblock %}

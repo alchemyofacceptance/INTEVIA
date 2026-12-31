@@ -35,7 +35,7 @@ WHAT_IT_IS = ("A Service Activity is one task for one person.",
 NONE_YET = "No activity or project has started here yet."
 
 #: The modules that hold templates, each loaded once before the first look. A new template adds its module here.
-TEMPLATE_MODULES = ("core.service_project_review", "core.service_work")
+TEMPLATE_MODULES = ("core.service_project_review", "core.service_work", "core.library_public_service")
 #: Templates started by hand without a decision.
 PLAIN = "plain"
 SINGLE = "single-activity"
@@ -876,7 +876,7 @@ def start_activity(circle, identity, *, key, name, description, holder, due_at):
     return project
 
 
-def start_plain(circle, identity, *, key, name, description, leader, due_at, activities=()):
+def start_plain(circle, identity, *, key, name, description, leader, due_at, activities=(), objective=None):
     """Start a project by hand. `key` is the form's own, so a form sent twice makes one project."""
     if not may_start(circle, identity):
         raise Refused("You cannot start a Service Project here. Nothing was recorded.")
@@ -888,6 +888,8 @@ def start_plain(circle, identity, *, key, name, description, leader, due_at, act
             project = models.ServiceProject.objects.create(
                 **named, living_organism_id=circle.parent_organism_id, template_version=Plain.version, name=name[:200],
                 description=description, leader=leader, due_at=due_at, created_by=identity)
+            from core.objective_work import pin
+            pin(project, circle, identity, objective)
             models.ServiceProjectActivity.objects.bulk_create([
                 models.ServiceProjectActivity(project=project, position=position, title=title[:300])
                 for position, title in enumerate(activities, start=1)])

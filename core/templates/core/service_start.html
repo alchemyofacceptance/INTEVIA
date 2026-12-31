@@ -53,6 +53,7 @@
   {% if errors.rows %}<ul class="errorlist"><li>{{ errors.rows }}</li></ul>{% endif %}
   {% if rows|length < 60 %}<div class="button-row" id="add-activity"><button class="button secondary" name="do" value="add" formaction="#add-activity">Add another activity</button></div>{% endif %}
   {% else %}{% for one in rows %}{% if one.name or one.box %}<div hidden><input name="a{{ one.number }}_name" value="{{ one.name }}"><textarea name="a{{ one.number }}_text">{{ one.words }}</textarea>{% if one.encoding %}<input name="a{{ one.number }}_text__encoding" value="{{ one.encoding }}">{% endif %}</div>{% endif %}{% endfor %}{% endif %}
+  {% include "core/components/objective_choice.html" %}
   {% include "core/components/work_laws.html" %}
   <div class="button-row"><button class="button primary command" name="do" value="start">Start the work</button>
     {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the vote' only %}</div>

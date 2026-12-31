@@ -1,5 +1,5 @@
 """Read the serving image's own connection, including images predating database binding."""
-import hashlib, json, os, sys
+import hashlib, json, os, re, sys, time
 
 sys.path.insert(0, "/app")
 os.environ["DJANGO_SETTINGS_MODULE"] = "intevia.fly_settings"
@@ -18,7 +18,7 @@ def held(rights, kind, owner):
             f"FROM aclexplode(coalesce({rights}, acldefault({kind}, {owner}))) x)")
 
 
-def public_schema(cursor):
+def public_schema(cursor, release_login=None, *, both=False):
     schema, kind, routine = (held(*one) for one in (
         ("nspacl", "'n'", "nspowner"), ("typacl", "'T'", "typowner"), ("proacl", "'f'", "proowner")))
     relation = held("relacl", """CASE relkind WHEN 'S' THEN 's' ELSE 'r' END::"char" """, "relowner")
@@ -52,6 +52,8 @@ def public_schema(cursor):
               FROM pg_namespace n WHERE oid IN (SELECT oid FROM ns)
           UNION ALL SELECT 'grantee', jsonb_build_array(oid, rolname, rolinherit, rolsuper, rolbypassrls)
               FROM pg_roles WHERE oid IN (SELECT id FROM members)
+          UNION ALL SELECT 'login', jsonb_build_array(oid, rolname) FROM pg_roles
+              WHERE rolcanlogin
           UNION ALL SELECT 'membership', jsonb_build_array(roleid, member, grantor, admin_option, inherit_option, set_option)
               FROM pg_auth_members WHERE roleid IN (SELECT id FROM members)
           UNION ALL SELECT 'relation', jsonb_build_array(oid, relname, relkind, relowner, relam,
@@ -84,16 +86,87 @@ def public_schema(cursor):
     """)
     digest = hashlib.sha256()
     rows = sorted(cursor.fetchall())
+    if release_login is not None:
+        rows = without_release_login(rows, release_login)
+        if rows is None:
+            return None
     if not any(kind == "schema" for kind, _ in rows):
         return None
+    # Keep the original stream byte for byte for ordinary releases and their automatic return.
     for row in rows:
-        digest.update(json.dumps(row, separators=(",", ":")).encode() + b"\n")
-    return digest.hexdigest()
+        if row[0] != "login":
+            digest.update(json.dumps(row, separators=(",", ":")).encode() + b"\n")
+    ordinary = digest.hexdigest()
+    for row in rows:
+        if row[0] == "login":
+            digest.update(json.dumps(row, separators=(",", ":")).encode() + b"\n")
+    return (ordinary, digest.hexdigest()) if both else digest.hexdigest()
+
+
+
+def without_release_login(rows, login):
+    """Exclude only the disposable role and its expected membership from both streams."""
+    roles = [(row, json.loads(row[1])) for row in rows if row[0] == "grantee"]
+    mine = [(row, data) for row, data in roles if data[1] == login]
+    owners = [data[0] for _, data in roles if data[1] == "schema_admin"]
+    if len(mine) != 1 or len(owners) != 1:
+        return None
+    row, data = mine[0]
+    if data[2:] != [True, False, False]:  # Expected inherited, ordinary login.
+        return None
+    oid = data[0]
+    logins = [entry for entry in rows if entry[0] == "login" and json.loads(entry[1]) == [oid, login]]
+    if len(logins) != 1:
+        return None
+    memberships = [(entry, json.loads(entry[1])) for entry in rows if entry[0] == "membership"]
+    related = [(entry, values) for entry, values in memberships if oid in values[:3]]
+    if len(related) != 1:
+        return None
+    membership, values = related[0]
+    if values[:2] != [owners[0], oid] or values[3:] != [False, True, True]:
+        return None
+    return [entry for entry in rows if entry not in (row, membership, logins[0])]
 
 
 app, host, *row = sys.argv[1:]
+release_login = None
+if len(row) == 2 and row[0] == "repair":
+    release_login = row.pop()
+    if not re.fullmatch(r"migrate_[0-9]+", release_login):
+        sys.exit("Invalid disposable login.")
 # Probe before opening the snapshot. A disconnected receiver may still have a backend
 # finishing its last statement. Never use a snapshot older than the end of that work.
+# Counted: a release's login, a login that was dropped while it works, every login that may change INTEVIA's tables,
+# and anybody who is writing now. Not counted: PostgreSQL's own workers, and the provider's pooler and monitor, which
+# only read or are administrators at rest. Those can be there always, and a repair would then never start.
+def require_quiet():
+    for turn in range(5):  # A health check or a login that is leaving is gone within seconds.
+        if turn:
+            time.sleep(1)
+        with connection.cursor() as cursor:
+            cursor.execute("""SELECT EXISTS (
+                SELECT FROM pg_catalog.pg_stat_activity a LEFT JOIN pg_catalog.pg_roles r ON r.oid = a.usesysid
+                WHERE a.datname = current_database() AND a.pid <> pg_backend_pid() AND a.usesysid IS NOT NULL
+                  AND (r.oid IS NULL OR r.rolname ~ '^migrate_[0-9]+$'
+                       OR NOT r.rolsuper AND EXISTS (
+                           SELECT FROM pg_catalog.pg_class c CROSS JOIN pg_catalog.pg_roles capable
+                           WHERE (capable.oid = r.oid OR pg_has_role(r.oid, capable.oid, 'MEMBER'))
+                             AND c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+                             AND (has_table_privilege(capable.oid, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
+                                  OR has_any_column_privilege(capable.oid, c.oid, 'INSERT, UPDATE')
+                                  OR capable.oid = c.relowner))
+                       OR EXISTS (
+                           SELECT FROM pg_catalog.pg_locks l
+                           WHERE l.pid = a.pid AND l.locktype = 'transactionid' AND l.mode = 'ExclusiveLock'))
+                UNION ALL SELECT FROM pg_catalog.pg_prepared_xacts WHERE database = current_database())""")
+            if cursor.fetchone() == (False,):
+                return
+    print(json.dumps(dict(writers=True)))
+    sys.exit()
+
+
+if row == ["repair"]:
+    require_quiet()
 if row == ["after-release"]:
     with connection.cursor() as cursor:
         cursor.execute("""SELECT EXISTS (
@@ -119,12 +192,14 @@ with transaction.atomic(), connection.cursor() as cursor:
         rows = cursor.fetchall()
         history = [(app_name, name) for app_name, name, _ in rows]
         answer.update(count=len(history), sha256=hashlib.sha256(json.dumps(history, separators=(",", ":")).encode()).hexdigest())
-        if not row or row == ["after-release"]:
+        if row == ["repair"]:
+            answer["exclusive"] = True
+        if not row or row in (["after-release"], ["repair"]):
             # Keep the way-back fingerprint above in its established order.
             names = [f"{a}.{n}" for a, n, _ in sorted(rows, key=lambda entry: entry[2])]
             try:
                 with transaction.atomic():
-                    answer["schema_sha256"] = public_schema(cursor)
+                    answer["schema_sha256"], answer["repair_sha256"] = public_schema(cursor, release_login, both=True)
             except Exception:
                 answer["schema_sha256"] = None
             answer.update(names=names, ordered_sha256=hashlib.sha256(
@@ -136,4 +211,7 @@ with transaction.atomic(), connection.cursor() as cursor:
             table, key, number, field, expected = row
             cursor.execute(f'SELECT count(*) FROM public."{table}" WHERE "{key}"=%s AND "{field}"=%s', [int(number), int(expected)])
             answer["matches"], = cursor.fetchone()
+if row == ["repair"]:
+    # A separate transaction sees sessions that arrived while the snapshot was being read.
+    require_quiet()
 print(json.dumps(answer))

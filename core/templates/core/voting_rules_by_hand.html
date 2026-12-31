@@ -20,6 +20,8 @@
     </dl>
   </section>
   {% include "core/components/button.html" with href=back label="How your organisation votes" only %}
+{% elif needs_board %}
+  {% include "core/components/notice.html" with kind="info" lines=needs_board next_url=back next_label="How your organisation votes" only %}
 {% elif closed %}
   {% include "core/components/notice.html" with kind="info" message=closed next_url=back next_label="How your organisation votes" only %}
 {% else %}
