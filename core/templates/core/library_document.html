@@ -16,6 +16,7 @@
         <dt>Source</dt><dd>{% if document.source_address %}<a href="{{ document.source_address }}">{{ document.source }}</a>{% else %}{{ document.source }}{% endif %}</dd>
         <dt>Added by</dt><dd>{{ document.added_by }}</dd>
       {% endif %}
+      {% if keeping %}<dt>Who looks after it</dt><dd>{% if keeping.keeper == "ORGANISATION" %}{{ document.organisation_name }}. {% if keeping.office_holders %}Its Organisation Coordinator{{ keeping.office_holders|pluralize }}, {{ keeping.office_holders|join:" and " }}, can write later versions.{% else %}Its Organisation Coordinator can write later versions. Nobody holds that office now.{% endif %}{% elif document.shared_work %}Only {{ keeping.author_name }}, who added it{% else %}Only {{ keeping.author_name }}{% endif %}</dd>{% endif %}
       <dt>Published</dt><dd>{{ document.published_at|utc|date:"j M Y" }}</dd>
       <dt>Version</dt><dd>{{ document.version_number }}</dd>
       <dt>Who can read</dt><dd><span class="audience-label">{% if sharing_unknown %}Public access could not be checked{% elif everybody %}Public{% else %}{{ document.audience }}{% endif %}</span></dd>
@@ -23,9 +24,60 @@
         <dt>Circle</dt><dd>{% if document.circle_uuid %}<a href="{% url 'circle_page' library_org document.circle_uuid %}">{{ document.circle_label }}</a>{% else %}{{ document.circle_label }}{% endif %}</dd>
       {% endif %}
     </dl>
+    {% if keeping.chooses and keeping.asked %}<h2 class="record-heading">Change who looks after it</h2>
+    <form method="post" action="{% url 'library_document_keeper' document.document_key %}" class="card field-stack">{% csrf_token %}
+      {% include "core/components/library_keeper_choice.html" with organisation=document.organisation_name short=document.organisation_short_label chosen=keeping.keeper only %}
+      <div class="button-row">{% include "core/components/button.html" with type="submit" label="Save" variant="secondary" only %}</div>
+    </form>{% endif %}
+    {% if path %}<h2 class="record-heading">The path here</h2>
+    {% include "core/components/path.html" with rows=path only %}{% endif %}
   </details>
+  {% if keeping.chooses and not keeping.asked %}
+  <form method="post" action="{% url 'library_document_keeper' document.document_key %}" class="card field-stack">{% csrf_token %}
+    <p>You wrote this document before INTEVIA asked this. Until you choose, only you can write a later version.</p>
+    {% include "core/components/library_keeper_choice.html" with organisation=document.organisation_name short=document.organisation_short_label chosen="" only %}
+    <div class="button-row">{% include "core/components/button.html" with type="submit" label="Save" only %}</div>
+  </form>
+  {% endif %}
+  {% with asking=keeping.asking %}{% if asking %}
+    {% if asking.state == "ask" %}<div class="button-row">{% url 'library_document_hand_over' document.document_key as ask %}{% include "core/components/button.html" with href=ask label="Ask "|add:asking.author|add:" to hand it over" variant="secondary" only %}</div>
+    {% elif asking.state == "open" %}<p>{{ asking.asker }} asked {{ asking.author }} on {{ asking.at|utc|date:"j M Y" }} to hand this document over. It waits for an answer.</p>
+    {% elif asking.state == "kept" %}<p>{{ asking.author }} keeps this document. You can ask again after {{ asking.again|utc|date:"j M Y" }}.</p>
+    {% else %}<p>{{ asking.author }}, who looks after this document, is no longer a member here. {{ document.organisation_name }} can write a new document of its own.</p>{% endif %}
+  {% endif %}{% endwith %}
+  {% if next_version %}
+  <section class="record-section" aria-labelledby="next-version">
+    <h2 id="next-version" class="record-heading">{% if next_version.draft %}Your draft of Version {{ next_version.number }}{% else %}The next version{% endif %}</h2>
+    {% if next_version.draft %}
+      <p>Last saved on {{ next_version.saved_at|utc|date:"j M Y" }}. Only you can see it. Readers have Version {{ next_version.in_force }} until you publish.</p>
+      <div class="button-row">{% url 'library_document_review' library_org document.document_key as review %}{% include "core/components/button.html" with href=review label="Review and publish" only %}
+        {% url 'library_document_edit' library_org document.document_key next_version.draft as edit %}{% include "core/components/button.html" with href=edit label="Go on writing" variant="secondary" only %}</div>
+    {% else %}
+      {% if next_version.begun_by %}<p>{{ next_version.begun_by }} has begun Version {{ next_version.number }} and has not published it.</p>{% endif %}
+      <p>Readers keep Version {{ next_version.in_force }} until you publish the new one.</p>
+      <div class="button-row">{% url 'library_document_new_version' library_org document.document_key next_version.in_force as write %}{% include "core/components/button.html" with href=write label="Write a new version" variant="secondary" only %}</div>
+    {% endif %}
+  </section>
+  {% endif %}
   {% include "core/components/library_public_member.html" %}
   {% if everybody %}<p class="link-row"><a href="{% url 'library_public_report' document.document_key document.version_number %}">Report a concern about this document</a></p>{% endif %}
+  {% if talk %}
+  <section class="record-section" aria-labelledby="discussion">
+    <h2 id="discussion" class="record-heading">Discussion</h2>
+    {% if talk.failed %}<p role="status">The discussion about this document could not be read just now.</p>
+    {% else %}
+      {% if talk.paging.total %}
+      {% include "core/components/list_paging.html" with paging=talk.paging part="size" only %}
+      <ul class="circle-list">
+        {% for topic in talk.paging.rows %}<li><a href="{{ topic.url }}"><span><strong>{{ topic.title }}</strong><small>{{ topic.topic_type|topic_type_label }} · {% if topic.replies %}{{ topic.replies }} repl{{ topic.replies|pluralize:"y,ies" }}{% else %}No replies yet{% endif %} · {% if topic.last_by %}{{ topic.last_by }}, {% endif %}{{ topic.last_at|utc|date:"j M Y" }}{% if topic.version != document.version_number %} · On Version {{ topic.version }}{% endif %}</small></span><span aria-hidden="true">›</span></a></li>{% endfor %}
+      </ul>
+      {% include "core/components/list_paging.html" with paging=talk.paging part="links" only %}
+      {% else %}<p>Nobody has started a Topic about this document yet.</p>{% endif %}
+      {% if talk.start %}<div class="button-row">{% include "core/components/button.html" with href=talk.start label="Start a Topic about this document" only %}</div>
+      {% elif talk.without_place %}<p class="meta">Topics about this document stand in the Board’s discussion. You can read them, and the Board’s members write there.</p>{% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
   {% if document.views != None %}<p class="meta">Views · {{ document.views }}</p>{% endif %}
   {% if reading %}
   <section class="record-section office-source-pair" aria-label="My reading">
@@ -35,8 +87,8 @@
         <aside class="notice refusal" role="alert"><p>Your Reading List could not be opened. The personal check failed. Nothing was changed. Return to You and try again. If you still need help, <a href="{% url 'support_ask' %}?from=reading">ask INTEVIA Support</a>.</p></aside>
       {% elif reading.present %}
         {% if reading.added %}<aside class="notice success" role="status" id="reading-result" tabindex="-1"><p>Added to your Reading List.</p></aside>{% endif %}
-        <p>This document is on your Reading List.</p>
-        <div class="button-row">{% url 'my_reading_list' as my_list %}{% include "core/components/button.html" with href=my_list label="Open My Reading List" variant="secondary" only %}</div>
+        <p><span class="tag {% if reading.begun %}ok{% else %}neutral{% endif %}">{{ reading.status_words }}</span> Added {{ reading.added_at|utc|date:"j M Y" }}</p>
+        <div class="button-row">{% include "core/components/button.html" with href=reading.status_address label="Change the status" variant="secondary" only %}</div>
       {% else %}
         <p>Keep this document on your list and set your reading status.</p>
         <form method="post" action="{% url 'reading_list_add' %}" class="button-row">
@@ -50,10 +102,22 @@
     </div>
     <div class="card content-insets">
       <h2 id="my-notes">My Study Notes</h2>
-      <p>Only you can read your notes.</p>
+      {% url 'document_study_notes' document.document_key as notes_url %}
+      {% url 'study_note_write' document.document_key document.version_number as write_url %}
+      {% if reading.failed %}
+        <p>Your notes on this document could not be counted just now. None of them was changed.</p>
+      {% elif reading.notes %}
+        <p><span class="tag neutral">{{ reading.notes }} note{{ reading.notes|pluralize }}</span>
+        {% if reading.newest.version and reading.newest.version != document.version_number %}{% if reading.notes == 1 %}On{% else %}The newest is on{% endif %} Version {{ reading.newest.version }}. You are reading Version {{ document.version_number }}.{% else %}{% if reading.notes == 1 %}Written{% else %}The newest,{% endif %} {{ reading.newest.at|utc|date:"j M Y" }}:{% endif %}</p>
+        <p class="link-row"><a href="{% url 'study_note' reading.newest.key %}">{{ reading.newest.opening|default:"Open Study Note" }}</a></p>
+      {% else %}
+        <p>You have no notes on this document.</p>
+      {% endif %}
+      <p class="meta">Only you can read your notes.</p>
       <div class="button-row">
-        <a id="write-note" class="button primary" href="{% url 'study_note_write' document.document_key document.version_number %}">Write a Study Note</a>
-        {% url 'document_study_notes' document.document_key as notes_url %}{% include "core/components/button.html" with href=notes_url label="My notes on this document" variant="secondary" only %}
+        {% if reading.failed or reading.notes %}<a class="button primary" href="{{ notes_url }}">{% if reading.failed %}Open my notes{% elif reading.notes == 1 %}Read my note{% else %}Read my {{ reading.notes }} notes{% endif %}</a>
+        <a id="write-note" class="button secondary" href="{{ write_url }}">{% if reading.failed %}Write a Study Note{% else %}Write another{% endif %}</a>
+        {% else %}<a id="write-note" class="button primary" href="{{ write_url }}">Write a Study Note</a>{% endif %}
       </div>
     </div>
   </section>

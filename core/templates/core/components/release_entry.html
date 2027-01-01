@@ -1,0 +1,9 @@
+{% load tz %}{% if entry.since %}<p class="meta">On {% if entry.trial %}this test site{% else %}INTEVIA{% endif %} since <time datetime="{{ entry.since|utc|date:'c' }}">{{ entry.since|utc|date:"j F Y, H:i" }} UTC</time></p>{% endif %}
+<article class="card">
+  {% for line in entry.release.words %}<p>{{ line }}</p>{% endfor %}
+  {% for part, items in entry.release.parts %}
+  <h3 class="record-heading">{{ part }}</h3>
+  {% for name, words in items %}<p><strong>{{ name }}</strong> {{ words }}</p>{% endfor %}
+  {% endfor %}
+</article>
+{% if entry.code %}<p class="link-row"><a href="{{ entry.code }}" rel="noopener">See the code of {{ entry.release.name }}</a></p>{% endif %}

@@ -545,3 +545,9 @@ def waiting(person, at):
             items.append({"kind": "library-public", "at": report.received_at, "by": "INTEVIA Library",
                 "title": "A public document has been reported", "url": reverse("library_public_hold", args=[report.pk])})
     return items
+
+
+@transaction.atomic
+def public_number(key):
+    # The version that a visitor reads now, or None.
+    return max((row["version_number"] for row in visitor_rows(key=key)), default=None)

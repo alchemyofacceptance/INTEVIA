@@ -1,0 +1,13 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Plan an event | INTEVIA{% endblock %}
+{% block content %}
+{% url 'event-list' as back %}
+{% record_breadcrumb "Plan an event" "Your calendar" back %}
+<h1 class="record-heading page-title">Plan an event</h1>
+{% if failed %}<p role="status">We could not read where you can plan an event just now. Try again in a moment.</p>
+{% else %}<p>For whom is the event?</p>
+<ul class="circle-list">
+  {% for place in places %}<li><a href="{{ place.url }}"><span><strong>{{ place.name }}</strong><small>{{ place.under }}</small></span><span aria-hidden="true">›</span></a></li>{% endfor %}
+</ul>{% endif %}
+{% endblock %}

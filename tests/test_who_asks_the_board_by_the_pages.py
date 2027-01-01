@@ -215,7 +215,7 @@ class WhoAsksTheBoardByThePagesTests(TransactionTestCase):
         seat(clerk.lo, clerk.client, clerk.person)
         clerk.press()
         clerk.org = clerk.lo.organism_id
-        self.assertIn(END, text(clerk.client.get(reverse("circle_page", args=[clerk.org, clerk.board.circle_uuid]))))
+        self.assertIn(board_seats.HOW_IT_ENDS, text(clerk.client.get(reverse("circle_page", args=[clerk.org, clerk.board.circle_uuid]))))
         self.assertIn(END, text(clerk.client.get(ending_page(clerk, clerk.trustees[0]))))
         press(clerk.client, clerk, clerk.trustees[0])
         self.assertEqual(endings(clerk).get().started_by_id, clerk.person.pk)

@@ -1,0 +1,27 @@
+{% extends "core/base.html" %}
+{% load tz %}
+{% block title %}What has changed | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">What has changed in INTEVIA</h1>
+<p>Each release says what is new, what is better and what was mended.</p>
+{% if test_site %}<aside class="notice info" role="status"><h2>This is INTEVIA’s test site</h2><p>The newest release is tried here before it comes to INTEVIA.</p></aside>{% endif %}
+<section class="record-section" aria-labelledby="newest">
+  <h2 class="record-heading" id="newest">{{ newest.title }}{% if newest.release.note %} · {{ newest.release.note }}{% endif %}</h2>
+  {% include "core/components/release_entry.html" with entry=newest only %}
+  <p class="link-row"><a href="{% url 'what_has_changed_release' newest.release.slug %}">{% if newest.trial %}This release{% else %}{{ newest.title }}{% endif %} on its own page</a></p>
+</section>
+{% if folded %}
+<section class="record-section" aria-labelledby="earlier">
+  <h2 class="record-heading" id="earlier">Earlier releases</h2>
+  {% for entry in folded %}
+  <details class="field-guidance"><summary>{{ entry.title }}{% if entry.since %} · {{ entry.since|utc|date:"j F Y" }}{% endif %}{% if entry.release.note %} · {{ entry.release.note }}{% endif %}</summary>
+    {% include "core/components/release_entry.html" with entry=entry only %}
+    <p class="link-row"><a href="{% url 'what_has_changed_release' entry.release.slug %}">{{ entry.release.name }} on its own page</a></p>
+  </details>
+  {% endfor %}
+  {% if older %}
+  <ul class="circle-list">{% for entry in older %}<li><a href="{% url 'what_has_changed_release' entry.release.slug %}"><span><strong>{{ entry.title }}</strong>{% if entry.since %}<small>{{ entry.since|utc|date:"j F Y" }}</small>{% endif %}{% if entry.release.note %}<small>{{ entry.release.note }}</small>{% endif %}</span><span aria-hidden="true">›</span></a></li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -23,7 +23,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory, SimpleTestCase, TransactionTestCase, override_settings
 from django.urls import resolve, reverse
 
-from core import discussion_pages
+from core import discussion_pages, minutes
 from core.ui import danger_card
 from core.vote_tests import outcome_word, result_tests
 from src.intevia.services import cq_reads
@@ -63,7 +63,7 @@ def result_page(stored, rule=DEFAULT_RULE, topic=None, **changes):
               "markdown": "The stored outcome sentence.", "effective_at": WHEN, "recorded_at": WHEN,
               "closed_at": "2026-11-24T19:01:00+00:00", "deciding_body": {"full_name": "Board of Trustees", "short_label": "Board"},
               "wording": "Approve one payment.", "wording_version_number": 1, "carried_no_attached_act": False} | changes
-    context = {"result": record, **discussion_pages._result_context(record)}
+    context = {"result": record, **discussion_pages._result_context(record), "decided_words": minutes.first_words(record)}
     if topic:
         context.update(topic_url="/the-topic/", topic_title=topic)
     return Markup(render_to_string("core/discussion_result.html", context, request=request))
@@ -160,8 +160,8 @@ class FailedFractionSentenceTests(SimpleTestCase):
         """PB9-02. On the page: Outcome "Not carried", the red Not met chip, and the same true sentence."""
         page = result_page(count("NOT_QUALIFIED_VOTE", 5, 3, 2, base=5), TWO_THIRDS_OF_ELIGIBLE,
                            decision_sentence="Approve one payment.")
-        self.assertEqual([node["text"] for node in page.select("h2", classes=("card-heading",))],
-                         ["What the proposal would have done"])
+        first, = page.select("div", classes=("decision-words",))
+        self.assertEqual(first["text"].strip(), "Approve one payment.")
         self.assertEqual(outcome(page), "Not carried", "The Outcome row must read the stored outcome.")
         chip, words, sentence = shown_tests(page)[1]
         self.assertEqual((words.split()[-2:], "declined" in chip, sentence.strip()), (["Not", "met"], True, self.FAILED),
@@ -196,15 +196,15 @@ class ResultPageSummaryTests(SimpleTestCase):
     """PB6C-05 to PB6C-08: the page, the red card, the read of the rule and the style rules."""
 
     def test_pb6c_05_the_summary_sits_in_the_decision_card_with_shared_chips_and_the_outcome_word(self):
-        """Under the dates, before the ring, a heading and a chip beside each sentence; Outcome is one word."""
+        """The words voted on, then the ring beside the dates, then a heading and a chip beside each sentence; Outcome is one word."""
         page = result_page(count("QUALIFIED", 5, 2, 1, 1), tally={"eligible": 5, "for": 2, "against": 1, "abstain": 1, "no_answer": 1,
                                                                     "abstain_allowed": True, "names": None})
         decision = next(card for card in page.select("article", classes=("card",)) if page.select("h2", within=card)[0]["text"] == "Decision")
         order = [node for node in page.nodes if node["parents"] and node["parents"][-1] is decision]
         self.assertEqual([node["tag"] + "." + ".".join(classes(node)) for node in order],
-                         ["h2.record-heading", "dl.record-facts", "h3.record-heading", "ul.result-tests", "div.participation-summary"],
-                         "The summary follows the outcome and dates and comes before the ring.")
-        self.assertEqual(order[2]["text"], "How this result was reached")
+                         ["h2.record-heading", "div.motion-wording.decision-words", "div.participation-summary.decision-vote", "h3.record-heading", "ul.result-tests"],
+                         "The words voted on come first, and the summary follows the ring, the outcome and the dates.")
+        self.assertEqual(order[3]["text"], "How this result was reached")
         self.assertEqual([(chip, words) for chip, words, _ in shown_tests(page)],
                          [(["answer", "consented"], "✓ Met"), (["answer", "consented"], "✓ Met")])
         self.assertEqual(outcome(page), "Carried", "The Outcome row reads the outcome word only.")

@@ -1,0 +1,49 @@
+{% extends "core/base.html" %}
+{% load static tz %}
+{% block title %}Board decision | INTEVIA{% endblock %}
+{% block preview %}
+<link rel="stylesheet" href="{% static 'core/sealed.css' %}">
+<script src="{% static 'core/sealed.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<p class="link-row"><a href="{% url 'sealed_words' library_org record.key %}">‹ Sealed {{ kind }} {{ record.number }}</a></p>
+<h1 class="record-heading page-title">{% if motion %}The words put to the Board{% else %}Check the words for a Board vote{% endif %}</h1>
+<p class="meta">{{ organisation.full_name }} · Board</p>
+{% if motion %}
+<p>{{ motion.question }}</p>
+<p>Later changes do not alter these words.</p>
+<p class="link-row"><a href="{% url 'sealed_notes' library_org record.key %}">Read or add notes in the sealed record</a></p>
+{% else %}
+<p>The Board will vote on exactly the words below.</p>
+<p>Members will see the question and the vote.</p>
+<p>Only current trustees can read the words here.</p>
+{% endif %}
+<div id="sealed-words" translate="no" data-check="{% url 'sealed_check' library_org record.key %}" data-reader="{{ reader }}">
+  {% for row in rows %}
+    <h2 class="record-heading">{{ row.entry.title|default:"Reply" }}</h2>
+    <article class="card">
+      <p class="meta">{% if kind == 'document' %}Edition {{ row.entry.ordinal }} · {% endif %}{{ row.author }} · {{ row.entry.recorded_at|utc|date:"j F Y, H:i" }} UTC</p>
+      <div class="sealed-text">{{ row.entry.body }}</div>
+    </article>
+  {% endfor %}
+  {% if freeze %}
+    <h2 class="record-heading">Put these words to the Board</h2>
+    <p>You cannot change what this vote covers once you send it.</p>
+    <form method="post" class="card field-stack">
+      {% csrf_token %}<input type="hidden" name="freeze" value="{{ freeze }}">
+      <div class="button-row"><button class="button command primary" type="submit">Put to the Board</button>
+      <a class="button secondary" href="{% url 'sealed_words' library_org record.key %}">Cancel</a></div>
+    </form>
+  {% elif opening %}
+    <h2 class="record-heading">Your vote</h2>
+    <p>Return to Discussion to give your answer.</p>
+    <form method="post" class="card field-stack">
+      {% csrf_token %}<input type="hidden" name="opening" value="{{ opening }}">
+      <button class="button command primary" type="submit">Continue to the vote</button>
+    </form>
+  {% else %}<p class="link-row"><a href="{{ topic }}">Go to the Board’s discussion</a></p>{% endif %}
+</div>
+<p id="sealed-waiting" hidden>INTEVIA cannot confirm your access just now.</p>
+<p id="sealed-refused" hidden></p>
+<p id="sealed-closed" role="status" hidden>This record has closed.</p>
+{% endblock %}

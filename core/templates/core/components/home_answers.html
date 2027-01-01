@@ -6,6 +6,8 @@
 <form class="card" method="post" action="{% url 'news_detail' item.announcement %}">{% csrf_token %}
   <button class="button secondary">Open announcement</button>
 </form>
+{% elif item.handover %}
+{% include "core/components/document_handover.html" with item=item from="home" csrf_token=csrf_token only %}
 {% elif item.gift %}
 <article class="card">
   <p id="given-{{ item.gift }}">{{ item.title }}</p>
@@ -26,7 +28,7 @@
 <article class="card">
   <p class="link-row"><a href="{{ item.url }}">{{ item.title }}</a></p>
   <p>{% if item.line %}{{ item.line }}</p>
-  <p class="meta">{{ item.organisation }} · {% else %}{{ item.by }} asked you on {% endif %}<time datetime="{{ item.at|utc|date:'c' }}">{{ item.at|utc|date:"j F Y, H:i" }} UTC</time>{% if not item.line %}.{% endif %}</p>
+  <p class="meta">{{ item.organisation }} · {% else %}{{ item.by }} asked you on {% endif %}{% if item.date_only %}<time datetime="{{ item.at|utc|date:'Y-m-d' }}">{{ item.at|utc|date:"j F Y" }}</time>{% else %}<time datetime="{{ item.at|utc|date:'c' }}">{{ item.at|utc|date:"j F Y, H:i" }} UTC</time>{% endif %}{% if not item.line %}.{% endif %}</p>
 </article>
 {% endif %}{% endfor %}{% if answers.failed %}<p class="meta">We could not check questions waiting for your answer just now.</p>{% endif %}
 {% if answers.newer or answers.older %}

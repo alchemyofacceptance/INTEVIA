@@ -10,7 +10,7 @@ from django.test import Client, RequestFactory, SimpleTestCase, TransactionTestC
 from django.urls import reverse
 from django.utils.html import escape
 
-from core import models, removal, removal_pages, removal_press, support
+from core import home_notices, models, removal, removal_pages, removal_press, support
 from tests import test_removal_press as press, test_removal_states as states
 from tests.test_uc1_office_page import signed_in
 
@@ -253,6 +253,8 @@ class DecisionPageTests(TransactionTestCase):
             with self.subTest(why), transaction.atomic():
                 removal.decide(self.privacy, self.request, removal.REFUSED, [(why, None, REASON)], kept=KEPT)
                 mine, private = signed_in(self.asker).get(own), self.read(removal_decision.path(self.request).partition("#")[2])
+                told, = home_notices.read(self.asker, include_news=False)
+                self.assertEqual((told["kind"], told["url"]), ("removal", own))
                 for page in (mine, private):
                     for words in ("INTEVIA cannot remove your data now.", f"It must keep this: {KEPT}", said, "Nothing was removed.",
                                   "You can ask again.", "answer", "complain to INTEVIA itself", "privacy@openintevia.org",
@@ -299,7 +301,7 @@ class DecisionPageTests(TransactionTestCase):
         return found
 
     def test_nothing_is_erased_after_a_refusal_by_any_road(self):
-        """Point 4. The refusal writes itself and nothing else. After it every act of a removal is refused, and no row changes."""
+        """Point 4. The refusal writes itself and its notice to the asker, and nothing else. After it every act of a removal is refused, and no row changes."""
         from tests import test_discussion_posts as posts
         self.with_address()
         writer, post = posts.DiscussionPostTests(), uuid4()
@@ -311,7 +313,7 @@ class DecisionPageTests(TransactionTestCase):
         removal.decide(self.privacy, self.request, removal.REFUSED, [(removal.Ground.LEGAL_CLAIM, None, "")], kept=KEPT)
         refused = self.rows()
         self.assertEqual({table for table in before if before[table] != refused[table]} - {"email_foundation_outbox", "email_foundation_localcapture"},
-                         {"core_removalground", "core_removalstep", "core_removaldecisionlink", "core_supportrequest"})
+                         {"core_removalground", "core_removalstep", "core_removaldecisionlink", "core_supportrequest", "core_homenotice"})
         for road in (lambda: removal_press.carry_out(self.privacy, self.request, **checks, texts=[post]),
                      lambda: removal_press.first_half(self.privacy, self.request, **checks),
                      lambda: removal.decide(self.privacy, self.request, removal.GRANTED),

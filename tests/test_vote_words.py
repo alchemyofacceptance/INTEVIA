@@ -376,7 +376,7 @@ class CommitteeEffectTests(TransactionTestCase):
         result = committee_support.decide_instrument(case, case.board, proposal, case.voters)
         thread, _, org, board = recorded("COMMITTEE")
         client = signed_in(case.founder)
-        for route, tail, heading in (("discussion_result", [result["result"]], "What was decided"),
+        for route, tail, heading in (("discussion_result", [result["result"]], "Decision"),
                                      ("discussion_topic", [], "What this vote decides")):
             with self.subTest(route=route):
                 page = client.get(reverse(route, args=(org, board, thread, *tail)))

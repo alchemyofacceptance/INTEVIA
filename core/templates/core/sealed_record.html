@@ -1,0 +1,33 @@
+{% extends "core/base.html" %}
+{% load tz %}
+{% block title %}Board record | INTEVIA{% endblock %}
+{% block content %}
+<p class="link-row"><a href="{% url 'sealed_records' library_org %}">‹ Sealed Board records</a></p>
+<h1 class="record-heading page-title">Sealed {{ record.kind }} {{ record.number }}</h1>
+<p class="meta">{{ organisation.full_name }} · Board</p>
+<p>{{ record.sealer }}, {{ record.office }}, sealed this {{ record.kind }} on {{ record.at|utc|date:"j F Y" }} at {{ record.at|utc|date:"H:i" }} UTC.</p>
+{% if can_open %}<p class="link-row"><a class="button primary" href="{% url 'sealed_words' library_org record.key %}">Open {{ record.kind }}</a></p>{% endif %}
+<h2 class="record-heading">The Board’s decision</h2>
+{% if decision %}
+<article class="card">
+  <p>{{ decision.question }}</p>
+  {% if decision.result %}
+    {{ decision.result|linebreaks }}
+    <p class="meta">Recorded {{ decision.at|utc|date:"j F Y, H:i" }} UTC</p>
+  {% elif decision.unavailable %}
+    <p>There is no vote or result to show here yet.</p>
+  {% elif decision.open %}
+    <p>{{ decision.status }}</p>
+    <p class="meta">Voting closes {{ decision.deadline|utc|date:"j F Y, H:i" }} UTC</p>
+  {% else %}
+    <p>Voting has closed. The result is not yet on record.</p>
+  {% endif %}
+  {% if decision.ring %}{% include "core/components/vote_ring.html" with ring=decision.ring only %}{% endif %}
+  {% if can_open %}<p class="link-row"><a href="{% url 'sealed_referral' library_org record.key %}">Read the words put to the Board</a></p>{% endif %}
+</article>
+{% else %}<p class="card">The Board has not voted yet.</p>{% endif %}
+<h2 class="record-heading">Who can read this {{ record.kind }}?</h2>
+<p>Only current trustees of this Board can read the {% if record.kind == 'discussion' %}posts{% else %}editions{% endif %} here.</p>
+<p>Only a court order can authorise disclosure to anyone else.</p>
+{% include "core/components/sealed_warning.html" %}
+{% endblock %}

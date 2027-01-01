@@ -362,14 +362,14 @@ class TheCoordinatorAsksTheBoardTests(TransactionTestCase):
                 self.nothing(clerk, lambda: asking.topic().subject().forward())
 
     def test_a_coordinator_with_a_seat_asks_as_before(self):
-        """Their record reads as every trustee's does, their button for an ending is there, and the Topic adds no line."""
+        """Their record reads as every trustee's does, the way to an ending is there, and the Topic adds no line."""
         seated = Clerk()
         newcomer(seated)
         seat(seated.lo, seated.client, seated.person)
         seated.press()
         seated.org = seated.lo.organism_id
         page = text(seated.client.get(reverse("circle_page", args=[seated.org, seated.board.circle_uuid])))
-        for words in ASK.values():
+        for words in (ASK["fill"], ASK["renew"], ASK["change"], board_seats.HOW_IT_ENDS):
             self.assertIn(words, page)
         thread = ask(seated, "end", place(seated, seated.trustees[0]), last_day=ENDS)
         source, = discussion._rows("SELECT authority_source AS said FROM public.core_discpostact WHERE payload->>'thread'=%s", [str(thread)])

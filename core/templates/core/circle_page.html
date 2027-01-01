@@ -3,8 +3,10 @@
 {% block title %}{{ circle.full_name }} | INTEVIA{% endblock %}
 {% block content %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
-{% record_breadcrumb circle.short_label organisation.short_label organisation_url short_current=True %}
+{% record_breadcrumb circle.short_label organisation.short_label organisation_url %}
 <h1 class="record-heading page-title">{{ circle.full_name }}</h1>
+{% if circle_settings %}<p class="link-row"><a href="{% url 'circle_settings' organisation.organism_uuid circle.circle_uuid %}">Circle settings</a></p>{% endif %}
+{% load sealed_links %}{% sealed_link organisation.organism_uuid circle=circle.circle_uuid as seals %}{% if seals %}<p class="link-row"><a href="{{ seals }}">Sealed Board records</a></p>{% endif %}
 {% if has_objectives is None %}<p class="notice warning" role="status">INTEVIA could not check whether to show Our objectives. Try again.</p>{% endif %}
 {% if news_team %}<section class="card"><h2 class="record-heading">Announcements from INTEVIA</h2><p>Prepare news for everyone using INTEVIA.</p><a href="{% url "news_manage" organisation.organism_uuid circle.circle_uuid %}">Manage announcements</a></section>{% endif %}
 {% include "core/components/circle_events.html" %}
@@ -72,7 +74,8 @@
   </div>
 </section>
 {% endif %}
-{% if activity %}{% include "core/components/circle_activity.html" with activity=activity only %}{% endif %}
+{% if minutes_url %}<p class="link-row"><a href="{{ minutes_url }}">Minutes and decisions</a></p>{% endif %}
+{% if activity %}{% include "core/components/circle_activity.html" with activity=activity circle=circle events=events only %}{% endif %}
 {% if status %}<section class="notice" aria-labelledby="status-heading">
   <h2 id="status-heading">Operating status</h2>
   <p>{{ status.state }}</p>

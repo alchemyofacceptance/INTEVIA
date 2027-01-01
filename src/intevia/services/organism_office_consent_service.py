@@ -516,6 +516,9 @@ class OfficeAppointmentConsentService(_OrganismCommandService):
             received_at=received_at,
         )
         consent.refresh_from_db(using=self._alias)
+        if command.action == "DECLINE":
+            from core.home_notices import tell
+            tell("office", consent.pk)
         lineage_reference = "s015l1:" + hashlib.sha256(
             _LINEAGE_DOMAIN + canonical_json_bytes({
                 "action": consent.action,

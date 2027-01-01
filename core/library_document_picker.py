@@ -27,7 +27,7 @@ def _writer(user, org, document_key, version_id):
     root = models.LivingOrganism.objects.values_list("platform_root", flat=True).get(organism_id=org)
     act = docs._begin(user, org, root)
     if document_key is not None or version_id is not None:
-        resource, _, version, _, _ = docs._load(act, document_key, version_id)
+        resource, _, version, _, _ = docs._load(act, document_key, version_id, following=True)
         if resource.current_version_id != version.pk or resource.state not in ("draft", "published"):
             raise ValueError
     return act

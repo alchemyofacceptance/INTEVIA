@@ -114,5 +114,6 @@ class Command(BaseCommand):
                 status = "OPENED. The ten Circles are on the record." if done is not None else "NOT CONFIRMED."
                 raise CommandError(f"{status} The receipt was interrupted. Run --check to see the record.") from None
             cause = (str(error).strip() if isinstance(error, site.Refusal)
+                     else "You stopped the command." if isinstance(error, KeyboardInterrupt)
                      else f"The command failed while working. {founding._review(stage)}")
             raise CommandError(f"REFUSED. {cause} {nothing}") from None

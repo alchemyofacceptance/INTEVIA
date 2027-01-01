@@ -190,3 +190,26 @@
     }
   }
 })();
+
+(() => {
+  // A field that belongs to a choice before it: data-shown-when="every ends=times" shows it while "every" has an answer
+  // and "ends" is "times". A hidden field is not sent. The form works without this script, with every field in sight.
+  for (const form of document.querySelectorAll("form")) {
+    const fields = form.querySelectorAll("[data-shown-when]");
+    if (!fields.length) continue;
+    const update = () => {
+      for (const field of fields) {
+        const shown = field.dataset.shownWhen.split(" ").every(part => {
+          const [name, wanted] = part.split("=");
+          const value = form.elements[name] ? form.elements[name].value : "";
+          return wanted === undefined ? value !== "" : value === wanted;
+        });
+        field.disabled = !shown;
+        field.closest(".field").hidden = !shown;
+      }
+    };
+    form.addEventListener("change", update);
+    window.addEventListener("pageshow", update);
+    update();
+  }
+})();

@@ -26,10 +26,7 @@
     <label for="note-text">Study Note</label>
     {{ widget }}
     {% if field_error %}<div class="errors" id="note-errors"><ul class="errorlist"><li>{{ field_error }}</li></ul></div>{% endif %}
-    <details class="field-guidance">
-      <summary><span class="read-more">Read more</span><span class="read-less">Read less</span></summary>
-      <p>Use the toolbar or type simple Markdown 1. For bold, type <code>**word**</code>. For italic, type <code>*word*</code>. Start a heading with <code>#</code> and a space.</p>
-    </details>
+    <noscript><p class="help">To make a heading, start a line with # and a space.</p></noscript>
   </div>
   <p>You can write up to 25,000 words.</p>
   {% if not locked %}<p class="help">Choose Preview to check your note before saving.</p>{% endif %}

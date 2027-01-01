@@ -3,11 +3,12 @@
 {% block title %}New Service Projects | Organisation settings{% endblock %}
 {% block content %}
 {% url 'organisation_settings' library_org as back %}
-{% record_breadcrumb "New Service Projects" "Organisation settings" back %}
+{% with tab=back|add:"?tab=service" %}{% record_breadcrumb "New Service Projects" "Organisation settings" tab %}{% endwith %}
 <h1 class="record-heading page-title">New Service Projects</h1>
 <p>Must each new Service Project name a Guiding Intention?</p>
 <p class="notice info">The answer now is <strong>{{ required|yesno:"Yes,No" }}</strong>.</p>
 <p>The Organisation Coordinator decides for projects people start after the change.</p>
+<p>Where no Guiding Intention is in force, a project can still start without one.</p>
 <p>Existing projects, single activities and work started automatically are unaffected.</p>
 {% if error %}<p class="notice warning" role="alert">{{ error }}</p>{% endif %}
 {% if allowed %}<h2 class="record-heading">Change the requirement</h2>

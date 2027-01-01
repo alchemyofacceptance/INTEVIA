@@ -23,9 +23,16 @@ RIGHT = "2.2 The trustees may raise and spend funds for those objects."
 class VoteFixture(ReviewFixture):
     #: Which trustee is the Chair. The founder is the Organisation Coordinator; trustee 1 is the Board's Coordinator.
     chair_at = 1
+    #: The copy speaks of trustees alone, so the founder answers that no other member votes.
+    members_vote = "NO"
 
     def seat_a_chair(self):
         board_support.appoint_board_chairs(self.lo, self.founder, self.people[self.chair_at])
+
+    def configure(self, scope, changes):
+        """The founder answers what the switch needs, and voting is then switched on."""
+        motions.record_essential_answers(self.lo.organism_id, members=self.members_vote)
+        return motions.configure(self, scope, changes)
 
     def setUp(self):
         """An open Board that votes, its Chair seated, and a review in which one trustee holds every article."""

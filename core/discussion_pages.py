@@ -1,4 +1,5 @@
 """Read a Circle's discussion, the Board's included, with the grants of the signed-in reader."""
+import logging
 from datetime import timedelta, timezone
 from urllib.parse import urlencode
 
@@ -17,7 +18,9 @@ from core.paging import page_list
 from src.intevia.services.decision_words import board_result_lines, empty_vote, trustee_lines
 from core.vote_tests import outcome_word, result_tests
 from core.ui import INSUFFICIENT_PARTICIPATION, TOPIC_TYPES, danger_card, own_answer_card, result_ring, vote_status_line
-from src.intevia.services import cq, cq_reads, discussion, discussion_posts, first_laws, library_laws, member_navigation
+from src.intevia.services import cq, cq_reads, discussion, discussion_posts, first_laws, library_laws, member_navigation, topic_subjects
+
+log = logging.getLogger(__name__)
 
 
 def _current_policy_link(credential, org, resource):
@@ -369,6 +372,12 @@ def _page(request, org, circle, thread=None):
             from core import board_confirmation
             context["confirms"] = board_confirmation.panel(org, thread)
             context["confirms_nothing"] = context["confirms"] and board_confirmation.confirms_nothing(thread)
+        try:
+            with transaction.atomic():
+                context["about"] = topic_subjects.read(request.user, thread)
+        except DatabaseError as exc:
+            # The Topic stands without the line.
+            log.warning("What the Topic is about could not be read (%s)", type(exc).__name__)
         if reply_gate(context) is None:
             context["reply_command"] = issue_form(request, "reply", org, circle, thread=thread)
         from core import discussion_edit
@@ -376,6 +385,8 @@ def _page(request, org, circle, thread=None):
         from core import vote_words
         found = vote_words.attached(thread)
         _vote_display_constraints(context, found, thread)
+        if (found or {}).get("kind") == "GI":
+            context["intention_url"] = reverse("circle_objective_vote", args=[org, circle, thread])
         vote_words.put_on_topic(context, found, request.user, org)
     else:
         group_forum(context["categories"], request.GET)
@@ -537,6 +548,8 @@ def discussion_result(request, org, circle, thread, result):
     seat_late = board_seats.overtaken_result(org, thread)
     context = {"result": record, "office_return": office_return(request, org),
                "seat_late": seat_late, **_result_context(record, seat_late)}
+    from core import vote_tests
+    context["rule_clause"] = vote_tests.clause_words(record, org)
     if record.get("event_kind") == "ELECTION":
         # An election is never "Carried": its own words say who was elected, or that nobody was.
         from core import election_pages
@@ -606,6 +619,8 @@ def discussion_result(request, org, circle, thread, result):
         context["suggest_url"] = entry_url(request.user, org, circle=circle, thread=thread, result=result)
     from core import service_work_pages
     context["work"] = service_work_pages.on_decision(request, org, circle, thread, result, seat_late=seat_late)
+    from core import minutes
+    context["decided_words"] = minutes.first_words(record)
     from core import collective_voice_pages
     collective_voice_pages.on_result(request, org, circle, thread, result, context)
     return render(request, "core/discussion_result.html", dict(context, library_org=org))

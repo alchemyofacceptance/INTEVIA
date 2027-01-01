@@ -245,7 +245,16 @@ def page(request, org):
                                            "trustees", _seats(organisation), named=named if named is not None else {}, held=held, **said_of("BOARD"))})
     bodies.append({"heading": voting_rules.HEADINGS["MEMBERS"][0], "lines": body_lines(preview, ("ALL_BOARDS", "LO"), links, corrected, "members", named=named,
                                                                                              **said_of("MEMBERS"))})
+    from core import essential_answers
+    if organisation and not settings.get("enabled") and essential_answers.settings(organisation):
+        for entry in bodies:
+            for line in entry["lines"]:
+                if line["label"] == dict(voting_rules.LABELS)["abstain"] and not line["clause"]:
+                    line["source"] = "From the answers checked before voting opens."
+    if organisation and essential_answers.answers(organisation).get("members") == "NO" and board:
+        bodies = bodies[:1]
     unchecked = voting_rules.to_check(organisation) if organisation and not settings.get("enabled") else []
+    missing = essential_answers.problem(organisation) if organisation and not settings.get("enabled") else ""
     if unchecked:
         # Until its rules are checked, INTEVIA does not say that a constitution is silent (direction 196).
         for line in (line for body in bodies for line in body["lines"]):
@@ -258,6 +267,8 @@ def page(request, org):
         return render(request, "core/organisation_unavailable.html", status=503)
     try:
         no_board, nobodys, meetings = _constitution_lines(organisation)
+        approved = constitution_import.approved(organisation) if organisation and board else None
+        ties = essential_answers.casting(approved.clauses.filter(left_out_note="").order_by("position"), essential_answers.answers(organisation, approved)) if approved else []
     except Exception as exc:
         log.error("The constitution's voting rules could not be read. %s", type(exc).__name__)
         return render(request, "core/organisation_unavailable.html", status=503)
@@ -291,10 +302,10 @@ def page(request, org):
         "no_board": no_board, "no_board_why": voting_rules.NO_BOARD, "unanswered": nobodys,
         "unanswered_effect": "INTEVIA does not count votes by it." if settings.get("enabled") else
                              "INTEVIA does not use it until your Organisation Coordinator says.",
-        "meetings": meetings, "no_meeting_vote": voting_rules.NO_MEETING_VOTE,
+        "ties": ties, "meetings": meetings, "no_meeting_vote": voting_rules.NO_MEETING_VOTE,
         "by_hand_url": by_hand_url, "needs_board": needs_board,
         "unread": voting_rules.unread_lines(organisation, settings, may_record), "read": state == voting_rules.READ,
-        "check_url": reverse("voting_rules_check", args=[org]) if unchecked and may_record else None,
+        "check_url": reverse("voting_rules_check", args=[org]) if (unchecked or missing) and may_record else None,
         "board_url": reverse("circle_page", args=[org, board["circle_uuid"]]) if board else None,
         "settings_url": reverse("organisation_settings", args=[org]),
     })
@@ -846,6 +857,12 @@ def _by_hand(request, org, taken=False):
             # Voting is switched on once every rule read from the constitution is checked (direction 196).
             context["problem"] = voting_rules.not_checked_words(left) + " Nothing has changed."
             return render(request, "core/voting_rules_by_hand.html", context, status=409)
+        if changes.get("enabled"):
+            from core import essential_answers
+            missing = essential_answers.problem(organisation)
+            if missing:
+                context["problem"] = missing
+                return render(request, "core/voting_rules_by_hand.html", context, status=409)
         if changes.get("enabled") and context.get("outside_url") and not context["outside"]:
             context["problem"] = outside_meeting.NEEDED
             return render(request, "core/voting_rules_by_hand.html", context, status=409)
@@ -867,6 +884,12 @@ def _by_hand(request, org, taken=False):
             context["left_out"] = left_out
             context["board_url"] = reverse("circle_page", args=[org, board.circle_uuid]) if board else None
             return render(request, "core/voting_rules_by_hand.html", context, status=409)
+        if changes.get("enabled"):
+            essential = essential_answers.settings(organisation)
+            if essential and changes.get("abstention", essential["abstention"]) != essential["abstention"]:
+                context["problem"] = "This differs from the answer about abstaining. Check how your organisation votes before switching on."
+                return render(request, "core/voting_rules_by_hand.html", context, status=409)
+            changes.update(essential)
         if differ and request.POST.get("shown") != shown_mark(differ):
             # Not recorded: the Coordinator is shown the clause and the entry side by side first.
             context.update(differ=differ, shown=shown_mark(differ), differs=BY_HAND_DIFFERS)

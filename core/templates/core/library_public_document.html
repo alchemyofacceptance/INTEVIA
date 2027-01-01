@@ -12,6 +12,8 @@
 {% if document.circle_label %}<dt>Circle</dt><dd>{{ document.circle_label }}</dd>{% endif %}
 <dt>Who can read</dt><dd><span class="audience-label">Public</span></dd>
 </dl>
+{% if path %}<h2 class="record-heading">The path here</h2>
+    {% include "core/components/path.html" with rows=path only %}{% endif %}
 </details>
 <div class="card field">{{ body }}</div>
 <p class="link-row"><a href="{% url 'library_public_report' document.document_key document.version_number %}">Report a concern about this document</a></p>

@@ -357,6 +357,8 @@ def decide(identity, request, outcome, grounds=(), *, kept=""):
         _add(held, Step(outcome), identity, at)
         if outcome == REFUSED:
             _close(held, at)
+            from core.home_notices import tell
+            tell("removal", held.pk)
         # The email says that INTEVIA has decided, and neither what nor why. Its link opens after the account is closed too.
         from core import removal_decision
         link = removal_decision.give(held, at)

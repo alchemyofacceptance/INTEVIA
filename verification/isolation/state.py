@@ -516,6 +516,79 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0400_platform_announcements"] = dict(
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0401_event_guests"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0400_platform_announcements"])
 
+# The seventh landing, joined into one line (direction 771).
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0402_board_seal"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0401_event_guests"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0403_sealed_versions"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0402_board_seal"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0404_document_office"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0403_sealed_versions"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0405_sealed_motion"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0404_document_office"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0406_sealed_record"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0405_sealed_motion"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0410_waiting_email"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0406_sealed_record"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0411_waiting_email_sending"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0410_waiting_email"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0420_confirm_the_imported_constitution"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0411_waiting_email_sending"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0421_essential_answers"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0420_confirm_the_imported_constitution"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0422_casting_scope"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0421_essential_answers"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0423_rules_named_in_the_motion"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0422_casting_scope"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0430_circle_requests"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0423_rules_named_in_the_motion"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0431_circle_requests_policy"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0430_circle_requests"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0440_release_day"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0431_circle_requests_policy"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0450_the_switch_trims_as_the_page_does"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0440_release_day"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0451_the_coordinator_asks_about_the_rules_too"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0450_the_switch_trims_as_the_page_does"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0452_the_switch_follows_where_the_casting_vote_holds"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0451_the_coordinator_asks_about_the_rules_too"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0453_require_every_casting_answer"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0452_the_switch_follows_where_the_casting_vote_holds"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0460_a_seat_that_has_ended"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0453_require_every_casting_answer"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0480_who_decides_guiding_intentions"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0460_a_seat_that_has_ended"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0490_what_changed_in_a_document"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0480_who_decides_guiding_intentions"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0500_who_looks_after_a_document"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0490_what_changed_in_a_document"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0501_a_request_to_hand_a_document_over"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0500_who_looks_after_a_document"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0520_what_a_topic_is_about"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0501_a_request_to_hand_a_document_over"])
+
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
                           "0026_s015_application_admission_time": 354,
@@ -688,6 +761,30 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0399_event_choices": 986,
                           "0400_platform_announcements": 991,
                           "0401_event_guests": 991,
+                          "0402_board_seal": 993,  # core_boardseal: its rows stay, and no truncate.
+                          "0403_sealed_versions": 995,  # core_sealedversion: its rows stay, and no truncate.
+                          "0404_document_office": 995,  # Two function bodies and one column, no trigger.
+                          "0405_sealed_motion": 998,  # core_sealedmotion, and the guard of an answer on core_cqact.
+                          "0406_sealed_record": 1007,  # core_sealednote, and the fixed words on seven tables.
+                          "0410_waiting_email": 1007,  # One table of plain data, no trigger.
+                          "0411_waiting_email_sending": 1007,  # Two tables and four columns of plain data, no trigger.
+                          "0420_confirm_the_imported_constitution": 1007,  # One rule edit, no trigger.
+                          "0421_essential_answers": 1007,  # One constraint and one function body, no trigger.
+                          "0422_casting_scope": 1007,  # One function body.
+                          "0423_rules_named_in_the_motion": 1009,  # core_rulecheckitem: its rows stay, and no truncate.
+                          "0430_circle_requests": 1009,  # Two readers, and the rules that learn one act. No trigger.
+                          "0431_circle_requests_policy": 1009,  # Functions, and one operation more on the vote chain. No trigger.
+                          "0440_release_day": 1009,  # One table of plain data, no trigger.
+                          "0450_the_switch_trims_as_the_page_does": 1009,  # One function body.
+                          "0451_the_coordinator_asks_about_the_rules_too": 1009,  # One function body.
+                          "0452_the_switch_follows_where_the_casting_vote_holds": 1009,  # One function body.
+                          "0453_require_every_casting_answer": 1009,  # One function body.
+                          "0460_a_seat_that_has_ended": 1009,  # One function body.
+                          "0480_who_decides_guiding_intentions": 1009,  # One new function and two function bodies. No trigger.
+                          "0490_what_changed_in_a_document": 1009,  # One table of plain data, no trigger.
+                          "0500_who_looks_after_a_document": 1011,  # The choice is checked as it is written, and never changed.
+                          "0501_a_request_to_hand_a_document_over": 1013,  # A request is checked, and ends with a membership.
+                          "0520_what_a_topic_is_about": 1013,  # One table of plain data beside the Topic, no trigger.
                           "0393_home_office_proofs": 981,  # Office function bodies only.
                           "0394_objective_work": 983,  # Two records that stay.
                           "0347_board_meeting_only": 953,  # One function and two rule edits, no trigger DDL.

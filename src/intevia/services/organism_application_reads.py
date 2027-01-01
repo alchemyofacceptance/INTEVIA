@@ -14,6 +14,7 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import connections
+from django.db.models import Exists, OuterRef
 
 from core.models import (
     Application,
@@ -1032,7 +1033,7 @@ class OrganismApplicationReader:
         logging.getLogger(__name__).warning("Application processing refused. Processing access is required.")
         raise S015ApplicationRefused("Access to this organisation's application processing is required.")
 
-    def read_candidate_offices(self, reader: Identity) -> tuple[UUID, ...]:
+    def read_candidate_offices(self, reader: Identity, *, with_open_work: bool = False) -> tuple[UUID, ...]:
         """Return candidate organisation UUIDs for the reader's queues.
 
         Check transaction isolation, the account and current
@@ -1046,10 +1047,20 @@ class OrganismApplicationReader:
         in no guaranteed order. An empty tuple means none qualified.
         This read writes nothing and grants no access. The queue
         checks processing access again before and after its read.
+
+        with_open_work leaves out each organisation where nobody
+        else's manual application is open, before any office is
+        checked. Its queue would be empty.
         """
         self._discovery_account(reader)
         at = self._database_time()
+        work = [Exists(Application.objects.using(self._alias).filter(
+            living_organism_id=OuterRef("membership__living_organism_id"),
+            settings_version__processing_responsibility="LO", settings_version__automatic_acceptance=False,
+            decision__isnull=True, withdrawal__isnull=True,
+        ).exclude(applicant__identity_id=reader.identity_id))] if with_open_work else []
         candidates = ContextualRoleAssignment.objects.using(self._alias).filter(
+            *work,
             membership__identity__identity_id=reader.identity_id,
             membership__state="ACTIVE",
             role_definition__code="COORDINATOR",

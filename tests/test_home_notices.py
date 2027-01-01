@@ -6,7 +6,7 @@ from django.db import transaction
 from django.test import TransactionTestCase
 from django.urls import reverse
 
-from core import home_notices, models, privacy_office
+from core import board_seats, home_notices, models, privacy_office
 from src.intevia.services import root_genesis
 from tests import root_genesis_support
 from tests.test_law_acts import add_member
@@ -48,6 +48,33 @@ class NoticeTests(TransactionTestCase):
         first.handler.enforce_csrf_checks = False
         self.assertRedirects(first.post(url), reverse("privacy_office"))
         self.assertNotContains(signed_in(self.founder).get(reverse("shell")), url)
+
+    def test_whoever_asked_is_told_of_every_decline(self):
+        """A declined request to join, Board seat and Circle office each wait on the asker's Home until opened."""
+        from src.intevia.services import circle_commands as circles
+        from tests import test_law_acts as laws, test_special_circle_join as special
+        lo, officer, circle, person, asked = special.journey("OPERATIONS")
+        circles.request_place(**asked)
+        special.answer(asked, officer, "DECLINE")
+        case = special.AppointmentTests()
+        case.setUp()
+        office, _, _ = case.nominate(lo, officer, circle)
+        case.respond(office, "DECLINE")
+        owner, founder = laws.ordinary_birth(board_seats=3)
+        offered = laws.add_member(owner)
+        member = models.OrganismMembership.objects.get(living_organism=owner, identity=offered)
+        offer = board_seats.offer_seat(founder, owner, member.pk, no_term=True)
+        signed_in(offered).post(reverse("board_seat_offer", args=[owner.organism_id, offer.offer_uuid]), {"answer": "decline"})
+        for asker, words in ((person, "Your request to join Operations was declined"),
+                             (officer, "declined the office of Circle Coordinator, Operations"),
+                             (founder, "declined a seat on the Board of LAW ")):
+            with self.subTest(words):
+                browser = signed_in(asker)
+                notice, = home_notices.read(asker)
+                self.assertIn(words, notice["title"])
+                self.assertContains(browser.get(reverse("shell")), words)
+                self.assertRedirects(browser.post(reverse("open_notice", args=[notice["notice"]])), notice["url"])
+                self.assertFalse(home_notices.read(asker))
 
     def test_outer_rollback(self):
         """A rolled-back refusal leaves no notice."""

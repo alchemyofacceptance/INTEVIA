@@ -1,0 +1,37 @@
+{% if month.failed %}<p role="status">We could not check every part of your calendar just now.</p>{% endif %}
+{% if month.first %}
+<div class="month-bar">
+  <a class="button secondary" href="{{ month.before }}" aria-label="{{ month.before_name|date:"F Y" }}">‹</a>
+  <a class="button secondary" href="{% url 'event-list' %}{{ keep }}">Today</a>
+  <a class="button secondary" href="{{ month.after }}" aria-label="{{ month.after_name|date:"F Y" }}">›</a>
+  <h2 class="record-heading" id="month">{{ month.first|date:"F Y" }}</h2>
+  <p class="meta">Times in {{ month.zone }}</p>
+</div>
+<table class="month{% if month.opened %} opened{% endif %}" aria-labelledby="month">
+  <thead><tr>{% for name in month.week %}<th scope="col"><span class="sr-only">{{ name }}</span><span aria-hidden="true" class="wide">{{ name|slice:":3" }}</span><span aria-hidden="true" class="narrow">{{ name|slice:":1" }}</span></th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for week in month.weeks %}<tr>
+    {% for cell in week %}<td class="{% if cell.outside %}outside {% endif %}{% if cell.chosen %}chosen{% endif %}">
+      <a class="day-link" href="{{ cell.url }}" aria-label="{{ cell.words }}"{% if cell.today %} aria-current="date"{% endif %}><span class="day-number">{{ cell.day.day }}</span>
+      {% if cell.dots %}<span class="dots" aria-hidden="true">{% for row in cell.dots %}<i class="{% if row.cancelled %}cancelled{% else %}{{ row.kind }}{% endif %}"></i>{% endfor %}</span>{% endif %}</a>
+      {% if cell.rows %}<ul class="link-row">
+        {% for row in cell.rows %}<li><a class="entry {{ row.kind }}{% if row.cancelled %} cancelled{% endif %}" href="{{ row.url }}"><span class="sr-only">{% if row.cancelled %}Cancelled. {% endif %}{{ row.word }}: </span>{% if row.cancelled %}<s>{{ row.clock }} {{ row.title }}</s>{% else %}{{ row.clock }} {{ row.title }}{% endif %}</a></li>{% endfor %}
+        {% if cell.more %}<li><a class="more" href="{{ cell.url }}">{{ cell.more }} more<span class="sr-only"> on {{ cell.day|date:"l j F" }}</span></a></li>{% endif %}
+      </ul>{% endif %}
+    </td>{% endfor %}
+  </tr>{% endfor %}
+  </tbody>
+</table>
+<ul class="month-key">
+  <li><i class="event" aria-hidden="true"></i>Event</li><li><i class="class" aria-hidden="true"></i>Class</li><li><i class="board" aria-hidden="true"></i>Board meeting</li><li>Crossed out: cancelled</li>
+</ul>
+{% if month.empty and not month.failed and not month.opened %}<p>Nothing is planned in {{ month.first|date:"F Y" }}.</p>{% endif %}
+{% if month.day and month.opened or month.day and not month.empty %}
+<section class="month-day{% if not month.opened %} narrow{% endif %}" id="day" aria-labelledby="day-name" tabindex="-1">
+  <h2 class="record-heading" id="day-name">{{ month.day|date:"l j F" }}</h2>
+  {% if month.rows %}<ul class="circle-list">
+    {% for row in month.rows %}<li><a href="{{ row.url }}"><span><strong>{% if row.cancelled %}<s>{{ row.title }}</s>{% else %}{{ row.title }}{% endif %}</strong><small>{{ row.clock }} · {% if row.cancelled %}Cancelled · {% endif %}{{ row.word }}{% for fact in row.facts %} · {{ fact }}{% endfor %}</small></span><span aria-hidden="true">›</span></a></li>{% endfor %}
+  </ul>{% elif not month.failed %}<p>Nothing is planned on this day.</p>{% endif %}
+</section>
+{% endif %}
+{% endif %}

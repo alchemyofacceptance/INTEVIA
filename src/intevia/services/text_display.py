@@ -322,7 +322,9 @@ def _blocks(body, links):
         elif not item:
             yield "&#10;"
         if item:
-            yield "<li>"
+            # The mark has a width of its own, so that the second line of the item stands under the first word (C1-2885).
+            mark, words = words[:words.index(" ") + 1], words[words.index(" ") + 1:]
+            yield ('<li class="numbered">' if kind == "number" else "<li>") + f'<span class="list-mark">{mark}</span>'
         if literal:
             yield _text(words)
         else:
@@ -371,9 +373,21 @@ def render_text(text, *, grammar, public=True, credential=None, site_origins=Non
     return mark_safe(_OPEN + html + "</div>")
 
 
-def render_document(document, *, credential=None, glossary_available=False):
+def _title_once(source, title, grammar):
+    # The page's own heading gives the title, so a first line that is a heading with the same words is left out of what is
+    # shown (capture AQC). The document keeps it: only this copy of the text is shorter.
+    if grammar != SIMPLE_MARKDOWN_1 or not title:
+        return source
+    text = source.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff").lstrip("\n")
+    first, _, rest = text.partition("\n")
+    kind, words, _ = _line(first)
+    same = isinstance(kind, int) and " ".join(_ESCAPE.sub(r"\1", words).split()).casefold() == " ".join(title.split()).casefold()
+    return rest.lstrip("\n") if same and rest.strip() else source
+
+
+def render_document(document, *, credential=None, glossary_available=False, title=None):
     """Render an admitted document version using its stored grammar and publication audience."""
-    source = index_links(document.get("document_key"), document["content"])
+    source = _title_once(index_links(document.get("document_key"), document["content"]), title, document["grammar"])
     return render_text(source, grammar=document["grammar"], credential=credential,
                        public=document["audience"] != "Members only",
                        glossary_available=glossary_available)

@@ -12,6 +12,14 @@
 {% else %}
 <section class="card">{% if message_lines %}{% for line in message_lines %}<p>{{ line }}</p> {% endfor %}{% else %}<p>{{ message }}</p>{% endif %}{% if request.user.is_authenticated %}{% if action_url %}{% include 'core/components/button.html' with href=action_url label=action_label only %}{% else %}{% url 'event-list' as events_url %}{% include 'core/components/button.html' with href=events_url label='Open Events in your view' only %}{% endif %}{% else %}{% url 'login' as action_url %}{% include 'core/components/button.html' with href=action_url label='Sign in' only %}{% endif %}</section>
 {% endif %}
+{% if emails %}
+<section class="record-section" aria-labelledby="emails-heading">
+  <h2 class="record-heading" id="emails-heading">Your emails</h2>
+  <p>When work waits, INTEVIA writes: {{ emails.often }}.</p>
+  <p>Last changed on {{ emails.chosen|date:"j F Y" }}.</p>
+  <p class="link-row"><a href="{% url 'waiting_email' %}">Change how often</a></p>
+</section>
+{% endif %}
 {% if discovery and request.user.is_authenticated %}
 {% include "core/components/application_entry.html" with application_entry_status=application_entry_status only %}
 {% endif %}

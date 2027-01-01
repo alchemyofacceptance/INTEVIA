@@ -82,6 +82,32 @@ def _rows(sql, params=()):
         return _records(cursor) if cursor.description else []
 
 
+class Each(str):
+    # Stands where one value stood in a statement's values: the name of the key that takes its place.
+    pass
+
+
+def _rows_each(sql, params, keys):
+    # One statement asked once for many keys, with its words unchanged. ``keys`` gives each key's type and values;
+    # every row comes back with its keys as ``each_<name>``. A key for which the statement finds nothing has no row.
+    parts = sql.split("%s")
+    if len(parts) - 1 != len(params):
+        raise ValueError("The statement and its values do not match.")
+    said, values = [parts[0]], []
+    for value, rest in zip(params, parts[1:]):
+        if isinstance(value, Each):
+            said.append("k." + value)
+        else:
+            said.append("%s")
+            values.append(value)
+        said.append(rest)
+    names = list(keys)
+    held = ", ".join(f"%s::{kind}[]" for kind, _ in keys.values())
+    shown = ", ".join(f"k.{name} AS each_{name}" for name in names)
+    return _rows(f"SELECT {shown}, x.* FROM unnest({held}) AS k({', '.join(names)}) CROSS JOIN LATERAL ({''.join(said)}) x",
+                 [[item if isinstance(item, bool) else str(item) for item in items] for _, items in keys.values()] + values)
+
+
 def _uuid(value):
     if type(value) is not UUID:
         raise DiscussionRefused(code="DISC_INPUT")

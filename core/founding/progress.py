@@ -18,7 +18,7 @@ FINISH_CONCEIVE, GERMINATE, BIRTH, BORN = "FINISH_CONCEIVE", "GERMINATE", "BIRTH
 # What the coming-back page says of a step that was started and not finished.
 ON_STEP = {FINISH_CONCEIVE: "step 1: Conceive", GERMINATE: "step 2: Germinate", BIRTH: "step 3: Birth"}
 # The same step, as Home names what waits for the founder.
-NEXT_STEP = {FINISH_CONCEIVE: "Step 1 of 3, Conceive, is not finished.", GERMINATE: "Step 2 of 3, Germinate, is next.",
+NEXT_STEP = {FINISH_CONCEIVE: "It is founded. Choose Continue to go on to step 2 of 3, Germinate.", GERMINATE: "Step 2 of 3, Germinate, is next.",
              BIRTH: "Step 3 of 3, Birth, is next."}
 # The founder's own seat, where they are on the Board, is the first seat of the arrangement Germinate records.
 FOUNDER_SEAT = "trustee-0"

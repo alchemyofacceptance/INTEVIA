@@ -5,6 +5,7 @@
 {% record_breadcrumb heading "Our objectives" back %}
 <h1 class="record-heading page-title">{{ heading }}</h1>
 <p class="meta">{{ label }}{% if item %} · Version {{ item.number }}{% endif %}</p>
+{% if by_board %}<p>The Board decides this by its vote.</p>{% endif %}
 {% if error %}<aside role="alert" class="notice warning">{{ error }}</aside>{% endif %}
 {% if op == 'retire' %}
 <h2 class="record-heading">{{ item.title }}</h2>{{ item.text|linebreaks }}
@@ -14,8 +15,10 @@
 {% if not blocked %}<button class="button danger" name="do" value="save">{% if voting %}Review the proposal{% else %}Retire this intention{% endif %}</button>{% endif %}
 <a href="{{ back }}">Cancel</a></form>
 {% else %}
+{% include "core/components/objective_first_law.html" %}
+{% if first_law and not sent %}<p class="link-row"><a href="{{ back }}">Back to Our objectives</a></p>
+{% else %}
 <p>Say what we want to achieve and choose at least one law of our own.</p>
-{% if not local %}<p>We need a law of our own in force before we can record this intention.</p><p class="link-row"><a href="{% url 'organisation_laws' library_org %}">Organisation laws</a></p>{% endif %}
 <form method="post" class="card field-stack">{% csrf_token %}<input type="hidden" name="stamp" value="{{ stamp }}">
 <div class="field"><label for="title">Title</label><input id="title" name="title" value="{{ title }}"></div>
 <div class="field"><label for="text">What we want to achieve</label><textarea id="text" name="text" rows="5">{{ text }}</textarea></div>
@@ -33,6 +36,6 @@
 {% if listing.pages > 1 %}<div>Page {{ listing.page }} of {{ listing.pages }}
 {% if listing.newer %}<button class="button secondary" name="turn" value="{{ listing.page|add:'-1' }}">Previous</button>{% endif %}
 {% if listing.older %}<button class="button secondary" name="turn" value="{{ listing.page|add:'1' }}">Next</button>{% endif %}</div>{% endif %}
-<div class="button-row">{% if local and not blocked %}<button class="button" name="do" value="save">{% if voting %}Review the proposal{% else %}Save this intention{% endif %}</button>{% endif %}<a href="{{ back }}">Cancel</a></div>
-</form>{% endif %}
+<div class="button-row">{% if not first_law and not blocked %}<button class="button" name="do" value="save">{% if voting %}Review the proposal{% else %}Save this intention{% endif %}</button>{% endif %}<a href="{{ back }}">Cancel</a></div>
+</form>{% endif %}{% endif %}
 {% endblock %}

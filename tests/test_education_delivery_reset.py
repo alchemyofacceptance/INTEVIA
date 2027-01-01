@@ -484,7 +484,37 @@ class DeliveryResetTests(TransactionTestCase):
         guest_head = "0401_event_guests"
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[guest_head], state.REQUIRED_TRIGGER_COUNT[announcements])
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[guest_head], state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[announcements])
-        inherited = hours if live_head in (series_head, options_head, announcements, guest_head) else live_head
+        # The seventh landing, one line after the guests (direction 771): each migration, and the triggers that it adds.
+        seventh = (("0402_board_seal", 2),
+                   ("0403_sealed_versions", 2),
+                   ("0404_document_office", 0),
+                   ("0405_sealed_motion", 3),
+                   ("0406_sealed_record", 9),
+                   ("0410_waiting_email", 0),
+                   ("0411_waiting_email_sending", 0),
+                   ("0420_confirm_the_imported_constitution", 0),
+                   ("0421_essential_answers", 0),
+                   ("0422_casting_scope", 0),
+                   ("0423_rules_named_in_the_motion", 2),
+                   ("0430_circle_requests", 0),
+                   ("0431_circle_requests_policy", 0),
+                   ("0440_release_day", 0),
+                   ("0450_the_switch_trims_as_the_page_does", 0),
+                   ("0451_the_coordinator_asks_about_the_rules_too", 0),
+                   ("0452_the_switch_follows_where_the_casting_vote_holds", 0),
+                   ("0453_require_every_casting_answer", 0),
+                   ("0460_a_seat_that_has_ended", 0),
+                   ("0480_who_decides_guiding_intentions", 0),
+                   ("0490_what_changed_in_a_document", 0),
+                   ("0500_who_looks_after_a_document", 2),
+                   ("0501_a_request_to_hand_a_document_over", 2),
+                   ("0520_what_a_topic_is_about", 0))
+        for (later, added), earlier in zip(seventh, (guest_head, *(name for name, _ in seventh))):
+            self.assertEqual(state.REQUIRED_TRIGGER_COUNT[later], state.REQUIRED_TRIGGER_COUNT[earlier] + added)
+            self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[later], state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[earlier])
+        seventh = tuple(name for name, _ in seventh)
+        reached = seventh.index(live_head) if live_head in seventh else -1
+        inherited = hours if live_head in (series_head, options_head, announcements, guest_head, *seventh) else live_head
         if inherited in (archive, delivery, offers, places, reading, floor, recovery, second, answers, votes, names,
                          post_keys, document_keys, link_replacements, root_road, no_successor,
                          election_terms, places_read, imports, origin, seat_offers, first_law, seconded, smallest,
@@ -606,12 +636,32 @@ class DeliveryResetTests(TransactionTestCase):
                     ((agenda, agenda_source, linked, home_proofs, objectives, library_public, event_head, hours), {("core_meetingagendaitem", "meeting_agenda_item_stays")})):
                 if inherited in since:
                     additions.update(names)
-            if live_head in (announcements, guest_head):
+            if live_head in (announcements, guest_head, *seventh):
                 additions.update({("core_platformannouncement", "news_original"),
                                   ("core_platformannouncement", "news_complete"),
                                   ("core_platformannouncement", "news_keep_original"),
                                   ("core_announcementversion", "news_wording"),
                                   ("core_announcementversion", "news_keep_wording")})
+            if reached >= seventh.index("0402_board_seal"):
+                additions.update({("core_boardseal", "keep_seal"), ("core_boardseal", "keep_seals")})
+            if reached >= seventh.index("0403_sealed_versions"):
+                additions.update({("core_sealedversion", "keep_sealed_version"), ("core_sealedversion", "keep_sealed_versions")})
+            if reached >= seventh.index("0405_sealed_motion"):
+                additions.update({("core_sealedmotion", "keep_sealed_motion"), ("core_sealedmotion", "keep_sealed_motions"),
+                                  ("core_cqact", "sealed_answer")})
+            if reached >= seventh.index("0406_sealed_record"):
+                additions.update({("core_sealednote", "sealed_note"), ("core_sealednote", "sealed_notes_stay")})
+                additions.update(("core_" + table, "sealed_fixed") for table in (
+                    "discpostact", "discbody", "cqact", "ballotthought", "decisionreasonsline", "decisionlookagain", "meetingmotion"))
+            if reached >= seventh.index("0423_rules_named_in_the_motion"):
+                additions.update({("core_rulecheckitem", "rules_as_named_keep"),
+                                  ("core_rulecheckitem", "s015_rules_as_named_no_truncate")})
+            if reached >= seventh.index("0500_who_looks_after_a_document"):
+                additions.update({("core_librarydocumentkeeper", "lib_document_keeper_input"),
+                                  ("core_librarydocumentkeeper", "lib_document_keeper_immutable")})
+            if reached >= seventh.index("0501_a_request_to_hand_a_document_over"):
+                additions.update({("core_informationrequest", "information_request_input"),
+                                  ("core_organismmembershiptransition", "information_request_departed")})
             self.assertTrue(
                 additions <= {(t, n) for t, n, enabled, *_ in actual if enabled == "O"},
                 "The archive, use and decision triggers must all be enabled.",

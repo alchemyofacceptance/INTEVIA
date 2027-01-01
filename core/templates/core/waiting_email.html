@@ -1,0 +1,31 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Your emails | INTEVIA{% endblock %}
+{% block content %}
+{% url 'f0-you' as back %}
+{% record_breadcrumb "Your emails" "You" back %}
+<h1 class="record-heading page-title">When work waits</h1>
+<p>Choose how often INTEVIA writes when a vote or a piece of work needs your answer.</p>
+<p>One email covers all your organisations.</p>
+<p>Only the kinds of work and the numbers appear in the email.</p>
+{% if not address %}
+{% url 'account-check' as check %}
+{% include 'core/components/notice.html' with kind='info' message="Confirm your email address first." next_url=check next_label="Check your email" only %}
+{% else %}
+<h2 class="record-heading" id="often-heading">How often shall we write?</h2>
+<p>Times are shown in {{ zone }}.</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+  <fieldset aria-labelledby="often-heading"{% if form.often.errors %} aria-describedby="often-error"{% endif %}>
+    {% if form.often.errors %}<p class="errors" id="often-error" role="alert">{{ form.often.errors.0 }}</p>{% endif %}
+    {% for value, label, help, chosen in choices %}
+    <div class="waiting-choice"><input type="radio" id="often-{{ value }}" name="often" value="{{ value }}" aria-describedby="often-{{ value }}-help"{% if chosen %} checked{% endif %}>
+      <div><label for="often-{{ value }}">{{ label }}</label><p class="help" id="often-{{ value }}-help">{{ help }}</p></div></div>
+    {% endfor %}
+  </fieldset>
+  <div class="button-row"><button class="button primary">Save my choice</button><a href="{{ back }}">Cancel</a></div>
+</form>
+<p>Some votes can close before your next email.</p>
+<p>Changing this choice leaves your other emails alone.</p>
+{% endif %}
+{% if notice %}<p class="link-row"><a href="{{ notice }}" rel="noreferrer">Read the privacy notice</a></p>{% endif %}
+{% endblock %}

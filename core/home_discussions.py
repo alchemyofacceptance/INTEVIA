@@ -85,6 +85,7 @@ def _vote_state(panel):
         state.update(status=vote_status_line(ballot["answered"], ballot["eligible"]), deadline=deadline)
         if ballot.get("may_answer") and ballot.get("own_answer") is None:
             state["waiting"] = vote_count_line(ballot["answered"], ballot["eligible"]) + " · " + ANSWER_NEEDED
+            state["ballot"] = ballot.get("ballot_uuid")
     return state
 
 
@@ -250,6 +251,14 @@ def home_cards(request):
     offers, recovery_failed = home_offers(request)
     personal_applications, personal_failure = application_personal.home_rows(request)
     offices, offices_failed = home_offices(request)
+    try:
+        # Home stands without this row if its read fails.
+        with transaction.atomic():
+            from core import first_business
+            first = first_business.home(request)
+    except Exception:
+        logger.exception("The Board's first business could not be read for the home page.")
+        first = []
     circle_work, circle_work_failed = home_work(request)
     answered, answered_failed = not_this_time(request)
     ended, ended_failed = offers_ended(request)
@@ -289,6 +298,7 @@ def home_cards(request):
     return {**(discussions or {}), "waiting": waiting, "events_failed": events_failed, "waiting_empty": WAITING_EMPTY,
             "recoveries": offers, "recovery_failed": recovery_failed,
             "circle_offices": offices, "circle_offices_failed": offices_failed,
+            "first_business": first,
             "offers_answered": answered, "offers_ended": ended, "classes_changed": changed,
             "teaching_failure": TEACHING_FAILURE if answered_failed or ended_failed or changed_failed else None,
             "circle_work_failure": FAILURE if circle_work_failed else None,

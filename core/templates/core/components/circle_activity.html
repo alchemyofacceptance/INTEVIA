@@ -9,6 +9,7 @@
     </div>
   {% else %}
     <p class="help">How the Circle as a whole is taking part. These are shares of the Circle’s members. No one’s individual activity is shown.</p>
+    {% if events %}<p class="help">For events, INTEVIA counts who answered yes, and not who came.</p>{% endif %}
     {% for year in activity.years %}
       {% if not forloop.first %}<details class="field-guidance"><summary>{{ year.year }}</summary>{% endif %}
       {% for row in year.months %}
@@ -20,8 +21,8 @@
               {% elif not row.has_votes %}No Circle votes closed this month.
               {% elif row.answered == None %}We can’t yet show this. A vote result is still due.
               {% else %}{{ row.answered }} of {{ row.size }} member{{ row.size|pluralize }}{% endif %}</dd>
-            <dt>Attended a Circle event</dt>
-            <dd>We can't yet show this. Events are not yet linked to Circles.</dd>
+            {% if circle.kind != "GOVERNANCE" %}<dt>Answered yes to a Circle event</dt>
+            <dd>{% if not events %}Only the Circle’s members can see this.{% elif not row.has_events %}No Circle events this month.{% else %}{{ row.coming }} of {{ row.size }} member{{ row.size|pluralize }}{% endif %}</dd>{% endif %}
             <dt>Completed Circle work they claimed</dt>
             <dd>We can't yet show this. Completed work is not yet recorded.</dd>
           </dl>

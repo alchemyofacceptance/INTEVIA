@@ -139,6 +139,11 @@ When directed here before A or B, use step 3 first. Do not assume cleanup or clo
 
    Verify the app is empty before B. Otherwise leave the Machine alone and tell the Vision Chamber.
 4. Keep the old database until the return and its backups are verified and the Human Governor decides.
+5. **To read the record again**, where the page says that it could not be read. It changes nothing, and it is no new release. **NOT TRIED** on Fly. Keep the site closed. In PowerShell 7, with the website's app for `<App>`:
+
+   `"import sys; sys.path.insert(0, '/app'); from intevia import record_picture; record_picture.judge()" | fly ssh console --app '<App>' --pty=false -C '/usr/local/bin/python -'`
+
+   It prints one line. Its form, fingerprint, chains, entries and words must be those of `judge_before` in `release.json`, or of `record_before` where that one is missing, and its faults must be 0. Send the line to the Vision Chamber either way. A line that agrees does not open the site by itself.
 
 An observed exit is diagnostic only. It does not prove an on-time success.
 
@@ -161,6 +166,11 @@ An observed exit is diagnostic only. It does not prove an on-time success.
 | 54 | The database contains an unexpected extension or object. Nothing was changed in the database |
 | 55 | No recorded migration was found. This release needs an existing database. Nothing was changed in the database |
 | 56 | The database contents could not be verified. Nothing was changed in the database |
+| 57 | The record did not read whole before the release. Nothing was changed |
+| 58 | The record could not be read before the release. Nothing was changed |
+| 59 | The record differs after the migrations. All of them were undone |
+| 60 | The record could not be read after the migrations. All of them were undone |
+| 61 | A migration of this release cannot be undone with the others. Nothing was changed |
 | 1 | The exit alone does not show how far it got |
 | Any other | Not one of ours. Send it to the Vision Chamber |
 

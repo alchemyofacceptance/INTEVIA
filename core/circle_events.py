@@ -33,10 +33,17 @@ class Plan(forms.Form):
     minutes = forms.TypedChoiceField(label="Length", coerce=int, choices=[
         (n, f"{n} minutes" if n < 120 else f"{n//60} hours") for n in m.CIRCLE_LENGTHS])
     where = forms.ChoiceField(label="Where", choices=[("online", "Online"), ("place", "In person")])
-    call_link = forms.URLField(label="Call link for an online event",
+    call_link = forms.URLField(label="Link to the call",
                                help_text="Use the link your organisation provides.", max_length=1000, required=False,
-                               assume_scheme="https")
-    place = forms.CharField(label="Place for an in-person event", max_length=500, required=False)
+                               assume_scheme="https", widget=forms.URLInput(attrs={"data-shown-when": "where=online"}))
+    place = forms.CharField(label="Place", max_length=500, required=False,
+                            widget=forms.TextInput(attrs={"data-shown-when": "where=place"}))
+
+    def leave_out(self, d, *names):
+        # The choice before it decides: what stands in a field that the choice hides is not read, and refuses nothing.
+        for name in names:
+            self._errors.pop(name, None)
+            d[name] = self.fields[name].empty_value if hasattr(self.fields[name], "empty_value") else None
 
     def clean(self):
         d = super().clean()
@@ -48,27 +55,37 @@ class Plan(forms.Form):
             except CourseRefused:
                 self.add_error("time", "Choose a time that occurs once in this time zone.")
         d["online"] = d.get("where") == "online"
+        if "where" in d:
+            self.leave_out(d, "place" if d["online"] else "call_link")
         if d["online"]:
-            if d.get("place") or not d.get("call_link", "").startswith("https://"):
-                self.add_error("call_link", "Give an https:// link and leave the place empty.")
-        elif d.get("call_link") or not d.get("place"):
-            self.add_error("place", "Give a place and leave the call link empty.")
+            if "call_link" not in self._errors and not d["call_link"].startswith("https://"):
+                self.add_error("call_link", "Give an https:// link.")
+        elif "where" in d and "place" not in self._errors and not d["place"]:
+            self.add_error("place", "Give a place.")
         return d
 
 
 class Schedule(Plan):
-    every = forms.ChoiceField(label="Repeat", required=False,
-                              choices=[("", "Once"), *event_series.NAMES.items()])
+    every = forms.ChoiceField(label="Repeats", required=False,
+                              choices=[("", "Does not repeat"), *event_series.NAMES.items()])
+    ends = forms.ChoiceField(label="Ends", required=False,
+                             choices=[("times", "After a number of events"), ("last_on", "On a date")],
+                             widget=forms.Select(attrs={"data-shown-when": "every"}))
     times = forms.IntegerField(label="Number of events", required=False, min_value=2, max_value=26,
-                               help_text="For a repeat give a number from 2 to 26, or a last day.")
-    last_on = forms.DateField(label="Last day", required=False, widget=forms.DateInput(attrs={"type": "date"}))
+                               help_text="From 2 to 26.", widget=forms.NumberInput(attrs={"data-shown-when": "every ends=times"}))
+    last_on = forms.DateField(label="Last day", required=False, widget=forms.DateInput(
+        format="%Y-%m-%d", attrs={"type": "date", "data-shown-when": "every ends=last_on"}))
 
     def clean(self):
         d = super().clean()
+        if "every" in d and not d["every"]:
+            self.leave_out(d, "times", "last_on")
+        elif d.get("ends"):
+            self.leave_out(d, "last_on" if d["ends"] == "times" else "times")
+            if d["ends"] not in self._errors and not d.get(d["ends"]):
+                self.add_error(d["ends"], "Give the number of events." if d["ends"] == "times" else "Give the last day.")
         if d.get("every") and "starts_at" in d and not self.errors:
             d["dates"] = event_series.schedule(d["day"], d["time"], d["zone"], d["every"], d["times"], d["last_on"])
-        elif not d.get("every") and (d.get("times") or d.get("last_on")):
-            self.add_error("every", "Choose how often the event repeats.")
         return d
 
 
@@ -468,6 +485,8 @@ def waiting(person, at):
                 coming = item.replies.filter(person=person, coming=True).exists()
                 note = "You are down as coming" if coming else "The time is settled"
                 rows.append(line(item, f"{item.title} · {note}", alert["id"]))
+                continue
+            if alert["kind"] == "changed" and item.cancelled:
                 continue
             verb = "was cancelled" if alert["kind"] == "cancelled" else "has changed"
             rows.append(line(item, f"{item.title} {verb}", alert["id"], alert["reason"]))

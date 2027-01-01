@@ -7,10 +7,11 @@ from unittest.mock import patch
 from django.conf import settings
 from django.core import mail
 from django.core.management import call_command
+from django.db import transaction
 from django.test import Client, TransactionTestCase, override_settings
 from django.urls import reverse
 
-from core import event_guests as guests, models as m
+from core import waiting_email, event_guests as guests, models as m
 from src.intevia.services.clock import database_now
 from tests import test_circle_events as circles
 
@@ -379,8 +380,11 @@ class RemovedInviter(TransactionTestCase):
         item.replies.create(person=self.asker, coming=True, at=at)
         item.choices.create(person=self.asker, suits="1", at=at)
         m.PersonHours.objects.create(identity=self.asker, zone="Europe/London")
+        with transaction.atomic():
+            waiting_email.choose(self.asker, "day", at)
         checks = self.granted()
         self.leave()
         removal_press.carry_out(self.privacy, self.request, **checks)
         self.assertEqual([item.guests.count(), item.replies.count(), item.choices.count(),
-                          m.PersonHours.objects.filter(identity=self.asker).count()], [0, 0, 0, 0])
+                          m.PersonHours.objects.filter(identity=self.asker).count(),
+                          m.WaitingEmail.objects.count()], [0, 0, 0, 0, 0])

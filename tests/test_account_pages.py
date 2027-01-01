@@ -18,6 +18,7 @@ from django.utils.html import escape
 from core import application_entry, reserved_names as names
 from core.accounts.address import is_address_confirmed
 from core.accounts.common import PENDING_APPLICATION, limited
+from core.event_hours import own_zone
 from core.models import Identity, IdentityTransition, LearnerRegistration, PlatformTermsVersion, RegistrationReceipt
 from core.session import SESSION_ACCESS_EPOCH_KEY, SESSION_IDENTITY_KEY, SESSION_STARTED_AT_KEY
 from django.core import mail as django_mail
@@ -92,7 +93,7 @@ class AccountPagesTests(TransactionTestCase):
         session = self.client.session
         session[application_entry._RETURNS] = {handle: "invitation"}
         session.save()
-        data = self.join_form(suffix="?application=" + handle)
+        data = self.join_form(suffix="?application=" + handle) | {"browser_zone": "Europe/Paris"}
         replay = Client()
         replay.cookies.update(self.client.cookies)
         response = self.client.post("/join/?application=" + handle, data)
@@ -100,6 +101,7 @@ class AccountPagesTests(TransactionTestCase):
         self.assertEqual(response.url, "/join/check/")
         person = Identity.objects.get(credential__username=self.fields["username"])
         self.assertEqual(person.learner_registration.entry_mode, LearnerRegistration.EntryMode.SELF)
+        self.assertEqual(own_zone(person), "Europe/Paris")
         self.assertEqual(self.client.session[SESSION_IDENTITY_KEY], str(person.identity_id))
         self.assertEqual(self.client.session[SESSION_ACCESS_EPOCH_KEY], person.access_epoch)
         self.assertEqual(self.client.session[PENDING_APPLICATION], handle)
@@ -511,3 +513,18 @@ class AccountPagesTests(TransactionTestCase):
         self.assertNotIn(SESSION_IDENTITY_KEY, self.client.session)
         person.refresh_from_db()
         self.assertTrue(person.credential.check_password(change["new_password"]))
+
+    def test_a_failed_zone_question_leaves_the_page_its_transaction(self):
+        """The closing banner asks for the reader's zone in its own savepoint: when that fails it says UTC and the page can still read."""
+        from django.db import connection, transaction
+        from django.template.loader import render_to_string
+        from types import SimpleNamespace
+
+        def broken(person):
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1/0")
+        with transaction.atomic(), patch("core.event_hours.own_zone", side_effect=broken):
+            banner = render_to_string("core/components/release_warning.html", {
+                "request": SimpleNamespace(intevia_identity=SimpleNamespace(pk=1)), "fly_member": "m"})
+            self.assertIn('data-zone="UTC"', banner)
+            self.assertEqual(Identity.objects.filter(pk=0).count(), 0)

@@ -20,17 +20,30 @@ WORDS_KINDS = ("LAW", "PUBLISH_POLICY", "RELEASE_POLICY", "PUBLISH_AND_ADOPT_POL
 log = logging.getLogger(__name__)
 
 
-def attached(thread):
-    """The record attached to the latest vote started on this Topic, or None."""
-    rows = discussion._rows(
-        """SELECT a.request->'attachment' AS attachment,
+_ATTACHED = """SELECT a.request->'attachment' AS attachment,
                   CASE WHEN c.kind='GOVERNANCE' THEN a.organism_id END AS own_board,
                   EXISTS (SELECT 1 FROM public.core_reviewrulevote r WHERE r.thread_uuid=a.thread_uuid) AS review
            FROM public.core_cqact a
            LEFT JOIN public.core_discboard b ON b.board_uuid=a.board_uuid AND b.organism_id=a.organism_id
            LEFT JOIN public.core_circle c ON c.id=b.circle_id
            WHERE a.thread_uuid=%s AND a.operation='INITIATE' AND a.request ? 'attachment'
-           ORDER BY a.ordinal DESC LIMIT 1""", [thread])
+           ORDER BY a.ordinal DESC LIMIT 1"""
+
+
+def attached(thread):
+    """The record attached to the latest vote started on this Topic, or None."""
+    return _attached_from(discussion._rows(_ATTACHED, [thread]))
+
+
+def attached_many(threads):
+    # attached, for many Topics in one read.
+    if not threads:
+        return {}
+    rows = discussion._rows_each(_ATTACHED, [discussion.Each("thread")], {"thread": ("uuid", list(threads))})
+    return {str(row["each_thread"]): _attached_from([row]) for row in rows}
+
+
+def _attached_from(rows):
     found = rows[0]["attachment"] if rows else None
     found = json.loads(found) if isinstance(found, str) else found
     if found and found.get("kind") == "COMMITTEE":
@@ -224,6 +237,17 @@ def _courses(spec, org, circle, **_):
             "OFF": f"Stop showing the released Courses of {circle} to all members of {org}."}[spec["choice"]]
 
 
+def _requests(spec, org, circle, **_):
+    # Requests to join one Circle, or who opens and closes them for every Circle.
+    if circle:
+        return {"ON": f"Turn requests to join {circle} on.\n\nMembers of {org} can then ask to join it.",
+                "OFF": f"Turn requests to join {circle} off.\n\nRequests that already wait are still answered."}[spec["choice"]]
+    who = {"CIRCLE": "Each Circle decides for itself.", "BOARD": "The Board decides, for every Circle.",
+           "COORDINATOR": "The Organisation Coordinator decides, for every Circle.",
+           "BOTH": "The Board or the Organisation Coordinator decides, for every Circle."}[spec["choice"]]
+    return f"Change who opens and closes requests to join a Circle in {org}.\n\n{who}"
+
+
 def _stand_down(spec, org, **_):
     """That the Board is to be stood down, and when."""
     when = spec["effective_at"]
@@ -288,6 +312,7 @@ def _election(spec, **_):
 
 
 READERS = {"SETTINGS": _settings, "CIRCLE_REPORTING": _reporting, "CIRCLE_COURSE_VISIBILITY": _courses,
+           "CIRCLE_REQUESTS": _requests,
            "BOARD_STAND_DOWN": _stand_down, "BOARD_RESTORE": _restore, "COMMITTEE": _committee,
            "ELECTION": _election}
 

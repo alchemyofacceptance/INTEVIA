@@ -14,7 +14,8 @@ PUBLIC = {
     "login", "account-join", "account-forgotten", "account-reset",
     "f0-explore", "f0-organisation", "f0-history", "organisation_directory", "my_applications", "education_home",
     "library_public_list", "library_public_document", "library_public_report",
-    "guest_page", "removal_decision",
+    "guest_page", "removal_decision", "waiting_email_stop", "waiting_email_unsubscribe",
+    "what_has_changed", "what_has_changed_release", "terms",
 }
 
 MADE_UP = UUID("0f0f0f0f-715a-4715-8715-0f0f0f0f0f0f")

@@ -1,0 +1,48 @@
+<section id="essential-answers" class="record-section">
+  <h2 class="record-heading">Who votes and who can abstain</h2>
+  <p>Check the wording for votes in Discussion.</p>
+  <p>A clause about meetings alone does not set the rule for Discussion.</p>
+  {% if essential.saved and not edit_answers %}
+    <div class="card">
+      {% for item in essential.questions %}
+        <h3>{{ item.title }}</h3>
+        <p>{{ item.answer }}</p>
+        {% for clause in item.found %}<p>Related words in clause {{ clause.number }}</p>
+        <blockquote class="office-clause">{{ clause.words }}</blockquote>
+        {% empty %}<p>INTEVIA found no wording for this question.</p>{% endfor %}
+      {% endfor %}
+      {% for tie in essential.asked %}
+        <h3>{{ tie.question }}</h3>
+        <p>{{ tie.said }}</p>
+        <p>Clause {{ tie.number }}</p>
+        <blockquote class="office-clause">{{ tie.words }}</blockquote>
+        {% if tie.where != "OUTSIDE" %}<p>{{ essential.follows }}</p>{% endif %}
+      {% endfor %}
+      <a class="button secondary" href="?answers=change#essential-answers">Change these answers</a>
+    </div>
+    {% if essential.problem %}<p class="notice warning">{{ essential.problem }}</p>{% endif %}
+  {% else %}
+    <p>Give all {% if essential.asked %}the{% else %}three{% endif %} answers together.</p>
+    <p>If abstaining is not allowed, you can choose “It does not say” for whether an abstention counts as taking part.</p>
+    <form method="post" class="card">{% csrf_token %}
+      <input type="hidden" name="mark" value="{{ essential.mark }}">
+      {% for item in essential.questions %}
+        <fieldset class="field"><legend><strong>{{ item.title }}</strong></legend>
+        {% for clause in item.found %}<p>Related words in clause {{ clause.number }}</p>
+        <blockquote class="office-clause">{{ clause.words }}</blockquote>
+        {% empty %}<p>INTEVIA found no wording for this question.</p>{% endfor %}
+        {% for value, label in item.options %}<label><input type="radio" required name="{{ item.key }}" value="{{ value }}"><span>{{ label }}</span></label>{% endfor %}
+        </fieldset>
+      {% endfor %}
+      {% for tie in essential.asked %}
+        <fieldset class="field"><legend><strong>{{ tie.question }}</strong></legend>
+        <p>Clause {{ tie.number }}</p>
+        <blockquote class="office-clause">{{ tie.words }}</blockquote>
+        {% for value, label in tie.options %}<label><input type="radio" required name="{{ tie.key }}" value="{{ value }}"><span>{{ label }}</span></label>{% endfor %}
+        <p class="help">At meetings only, or It does not say: {{ essential.follows }} Outside meetings too: voting stays off, because INTEVIA cannot count a casting vote in Discussion yet.</p>
+        </fieldset>
+      {% endfor %}
+      <button type="submit" class="button command primary" name="essentials" value="save">Save these answers</button>
+    </form>
+  {% endif %}
+</section>

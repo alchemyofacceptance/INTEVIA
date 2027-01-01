@@ -52,7 +52,7 @@ class PlacementTests(TransactionTestCase):
 
 class EndingButtonsTests(SimpleTestCase):
     def test_ending_a_seat_at_its_terms_end_is_a_red_button_after_renew(self):
-        """TAR-1: direction 136. "End this seat: the term has ended" is main's red button, last in its row."""
+        """TAR-1: direction 136. "Record that the seat has ended" is main's red button, last in its row."""
         address = reverse("board_seat_end", args=[uuid4(), 7])
         request = RequestFactory().get(address)
         request.user = AnonymousUser()
@@ -63,4 +63,4 @@ class EndingButtonsTests(SimpleTestCase):
             "renew_url": "/renew/", "term": {"text": "Term ended on 20 December 2026"}}, request=request)
         red = page.index('class="button danger"')
         self.assertLess(page.index("Renew the term"), red)
-        self.assertIn("End this seat: the term has ended", page[red:red + 120])
+        self.assertIn("Record that the seat has ended", page[red:red + 120])

@@ -70,7 +70,11 @@ def second(*, nomination_uuid, **scope):
 
 def withdraw(*, nomination_uuid, **scope):
     """The nominee declines or withdraws their own nomination."""
-    return cq._command(operation="ELECT_WITHDRAW", nomination=nomination_uuid, **scope)
+    from core.home_notices import tell
+    result = cq._command(operation="ELECT_WITHDRAW", nomination=nomination_uuid, **scope)
+    with transaction.atomic():
+        tell("stand", nomination_uuid)
+    return result
 
 
 @transaction.atomic

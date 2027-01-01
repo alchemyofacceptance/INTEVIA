@@ -88,7 +88,7 @@ class RenderedScreenTests(SimpleTestCase):
         page = Markup(render_to_string("core/you.html", {"colour_choices": Identity.ColourMode.choices}, request))
         cards = [node for node in page.nodes if "content-insets" in node["attrs"].get("class", "").split()]
         self.assertEqual([node["text"] for node in page.select("h1")], ["Your activity"])
-        self.assertEqual([node["text"] for node in page.select("h2")], ["Help from INTEVIA", "Appearance"])
+        self.assertEqual([node["text"] for node in page.select("h2")], ["Help from INTEVIA", "About INTEVIA", "Appearance"])
         self.assertEqual(len(cards), 2)
         events, = page.select("a", href=reverse("event-list"), within=page.select("main")[0])
         # The link carries the title of the page it opens, which is now "Your calendar".
@@ -309,7 +309,7 @@ class RenderedScreenTests(SimpleTestCase):
                                       "The page heading must start at the main content edge.")
                         inside = page.select("nav", within=column)
                         self.assertEqual([nav["attrs"].get("aria-label") for nav in inside],
-                                         ["Breadcrumb", "Your account"] if route == "f0-you" else [],
+                                         {"f0-you": ["Breadcrumb", "Your account"], "event-list": ["Your calendar"]}.get(route, []),
                                          "Only the local trail and tabs may appear inside this column.")
 
         css = Path(finders.find("core/f0.css")).read_text(encoding="utf-8")

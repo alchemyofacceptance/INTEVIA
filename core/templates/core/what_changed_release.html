@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}{{ entry.title }} | What has changed in INTEVIA{% endblock %}
+{% block content %}
+{% url "what_has_changed" as all %}
+{% record_breadcrumb entry.title "What has changed" all %}
+<h1 class="record-heading page-title">{{ entry.title }}{% if entry.release.note %} · {{ entry.release.note }}{% endif %}</h1>
+{% if entry.trial %}<aside class="notice info" role="status"><h2>This is INTEVIA’s test site</h2><p>This release is tried here before it comes to INTEVIA.</p></aside>{% endif %}
+{% include "core/components/release_entry.html" with entry=entry only %}
+<section class="record-section" aria-label="Other releases">
+  {% if later %}<p class="link-row"><a href="{% url 'what_has_changed_release' later.release.slug %}">The release after this one: {{ later.title }}</a></p>{% endif %}
+  {% if earlier %}<p class="link-row"><a href="{% url 'what_has_changed_release' earlier.release.slug %}">The release before this one: {{ earlier.title }}</a></p>{% endif %}
+  <p class="link-row"><a href="{{ all }}">All releases</a></p>
+</section>
+{% endblock %}

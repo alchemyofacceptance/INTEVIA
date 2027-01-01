@@ -76,7 +76,80 @@ SOURCES = {
         FROM public.core_privacyofficeact a JOIN public.core_privacyofficeact p ON p.act_uuid=a.proposal_id
         WHERE a.act_uuid=%s AND a.operation='DECLINE' AND p.operation='PROPOSE'
     """,
+    "join": """
+        SELECT m.identity_id recipient, d.id source, d.recorded_at at, d.deciding_identity_id actor
+        FROM public.core_circleadmissiondecision d JOIN public.core_circlejoinrequest q ON q.id=d.request_id
+        JOIN public.core_organismmembership m ON m.id=q.membership_id
+        WHERE d.id=%s AND d.outcome='DECLINE' AND q.initiated_by='CIRCLE_MEMBER'
+    """,
+    "seat": """
+        SELECT o.offered_by_id recipient, o.id source, o.declined_at at, m.identity_id actor
+        FROM public.core_boardseatoffer o JOIN public.core_organismmembership m ON m.id=o.membership_id
+        WHERE o.id=%s AND o.declined_at IS NOT NULL AND o.withdrawn_by_id IS NULL
+    """,
+    "office": """
+        SELECT e.actor_id recipient, c.id source, c.recorded_at at, c.actor_id actor
+        FROM public.core_officeappointmentconsent c
+        JOIN public.core_contextualroleassignmentstateevent e ON e.id=c.proposal_event_id
+        WHERE c.id=%s AND c.action='DECLINE'
+    """,
+    # A nomination that carries no office record. Where it carries one, "office" tells of it.
+    "stand": """
+        SELECT n.actor_id recipient, e.id source, w.recorded_at at, w.actor_id actor
+        FROM public.core_cqact w JOIN public.core_livingorganismevent e ON e.event_uuid=w.act_uuid
+        JOIN public.core_cqact n ON n.act_uuid::text=w.request->>'nomination' AND n.operation='ELECT_NOMINATE'
+        WHERE w.request->>'nomination'=%s::text AND w.operation='ELECT_WITHDRAW' AND n.facts->>'assignment' IS NULL AND n.facts->>'person'=(
+            SELECT i.identity_id::text FROM public.core_identity i WHERE i.id=w.actor_id)
+          AND NOT EXISTS (SELECT FROM public.core_cqact c WHERE c.operation='ELECT_CONSENT'
+              AND c.request->>'nomination'=n.act_uuid::text)
+    """,
+    # The Circle's other Coordinators, when one of them turns requests to join off or on.
+    "requests": """
+        SELECT h.person recipient, e.id source, e.recorded_at at, e.actor_id actor
+        FROM public.core_circlestateevent e CROSS JOIN LATERAL public.circle_holders(e.circle_id,e.effective_at,e.recorded_at) h
+        WHERE e.id=%s AND e.action='SET_REQUESTS'
+    """,
+    "handover": """
+        SELECT asked_by_id recipient, id source, ended_at at, asked_id actor
+        FROM public.core_informationrequest WHERE id=%s AND ended_at IS NOT NULL
+    """,
+    "removal": """
+        SELECT sender_id recipient, id source, public.intevia_clock_statement() at, 0 actor
+        FROM public.core_supportrequest WHERE id=%s
+    """,
 }
+# The declines that name a person or a Circle of one organisation: what is read, and where its page is.
+_DECLINES = f"""
+    SELECT 'join' AS kind, d.id AS record, NULL AS who, p.parent_organism_id AS living_organism_id, p.id AS circle_id, p.circle_uuid AS circle,
+           NULL::uuid AS thread, NULL AS role
+      FROM public.core_circleadmissiondecision d JOIN public.core_circlejoinrequest q ON q.id=d.request_id
+      JOIN public.core_circle p ON p.id=q.circle_id
+     WHERE n.kind='join' AND d.id=n.record_id
+    UNION ALL
+    SELECT 'seat', o.id, {shown_name_sql('m.identity_id')}, o.living_organism_id, p.id, p.circle_uuid, NULL, NULL
+      FROM public.core_boardseatoffer o JOIN public.core_organismmembership m ON m.id=o.membership_id
+      JOIN public.core_circle p ON p.parent_organism_id=o.living_organism_id AND p.kind='GOVERNANCE'
+     WHERE n.kind='seat' AND o.id=n.record_id
+    UNION ALL
+    SELECT 'office', c.id, {shown_name_sql('c.actor_id')}, m.living_organism_id, p.id, p.circle_uuid,
+           (SELECT t.thread_uuid FROM public.core_cqact t WHERE t.operation='ELECT_NOMINATE' AND t.organism_id=m.living_organism_id
+             AND t.facts->>'assignment'=a.assignment_uuid::text ORDER BY t.ordinal LIMIT 1), r.code
+      FROM public.core_officeappointmentconsent c JOIN public.core_contextualroleassignment a ON a.id=c.assignment_id
+      JOIN public.core_organismmembership m ON m.id=a.membership_id
+      JOIN public.core_organismroledefinition r ON r.id=a.role_definition_id
+      LEFT JOIN public.core_circle p ON p.id=a.circle_id
+     WHERE n.kind='office' AND c.id=n.record_id
+    UNION ALL
+    SELECT 'stand', e.id, {shown_name_sql('w.actor_id')}, w.organism_id, p.id, p.circle_uuid, w.thread_uuid, NULL
+      FROM public.core_livingorganismevent e JOIN public.core_cqact w ON w.act_uuid=e.event_uuid
+      JOIN public.core_discboard b ON b.board_uuid=w.board_uuid JOIN public.core_circle p ON p.id=b.circle_id
+     WHERE n.kind='stand' AND e.id=n.record_id
+    UNION ALL
+    SELECT 'requests', e.id, CASE WHEN e.actor_id IS NOT NULL THEN {shown_name_sql('e.actor_id')} END, p.parent_organism_id, p.id, p.circle_uuid, NULL, e.evidence_reference
+      FROM public.core_circlestateevent e JOIN public.core_circle p ON p.id=e.circle_id
+     WHERE n.kind='requests' AND e.id=n.record_id
+       AND EXISTS (SELECT FROM public.circle_holders(p.id,clock.cut,clock.cut) h WHERE h.person=n.recipient_id)
+"""
 
 
 def _visible_circle(column):
@@ -143,6 +216,24 @@ def read(person, *, offset=0, limit=SIZE, notice=None, include_news=True):
               AND {_visible_circle('p.circle_id')}
               AND (n.kind<>'no' OR ({_visible_circle('s.circle_id')}))
               AND (public.circle_place_at(p.circle_id,m.id,clock.cut,clock.cut) OR EXISTS ({scope}))
+            UNION ALL
+            SELECT p.who, org.organism_id, p.circle, p.thread, NULL, p.role
+            FROM ({_DECLINES}) p JOIN public.core_livingorganism org ON org.id=p.living_organism_id
+            CROSS JOIN LATERAL (SELECT public.disc_member_state(org.id,n.recipient_id,clock.cut) AS standing) state
+            WHERE standing IN ('ACTIVE','SUSPENDED','RESTRICTED','PROBATIONARY')
+              AND (p.circle_id IS NULL OR ({_visible_circle('p.circle_id')}))
+            UNION ALL
+            SELECT NULL, NULL, asked.request_uuid, NULL, NULL, NULL
+            FROM public.core_supportrequest asked
+            WHERE n.kind='removal' AND asked.id=n.record_id AND asked.sender_id=n.recipient_id
+            UNION ALL
+            SELECT {shown_name_sql('ask.asked_id')}, org.organism_id, NULL, doc.document_key, NULL, ask.outcome || ' ' || (
+                   SELECT detail.title FROM public.lib_document_editions(doc.resource_id) e
+                     JOIN public.core_librarydocumentversion detail ON detail.version_id=e.version_id ORDER BY e.number DESC LIMIT 1)
+            FROM public.core_informationrequest ask JOIN public.core_librarydocument doc ON doc.resource_id=ask.document_id
+            JOIN public.core_livingorganism org ON org.id=ask.living_organism_id
+            WHERE n.kind='handover' AND ask.id=n.record_id
+              AND public.information_request_here(org.id,n.recipient_id,clock.cut)
             LIMIT 1
         ) visible
         WHERE n.recipient_id=%s AND n.opened_at IS NULL AND (%s::bigint IS NULL OR n.id=%s)
@@ -156,6 +247,19 @@ def read(person, *, offset=0, limit=SIZE, notice=None, include_news=True):
             row["title"] = row["who"] + " declined the office of Privacy Coordinator"
             row["url"] = reverse("privacy_office")
             continue
+        if row["kind"] == "removal":
+            row["title"] = "INTEVIA has answered your request to have your personal data removed"
+            row["url"] = reverse("support_request", args=[row["circle"]])
+            continue
+        if row["kind"] == "handover":
+            outcome, _, title = row["title"].partition(" ")
+            row["title"] = (f"{row['who']} keeps the document “{title}”" if outcome == "KEPT"
+                            else f"{row['who']} lets the organisation look after “{title}”")
+            row["url"] = reverse("library_document", args=[row["project"]])
+            continue
+        if row["kind"] in ("join", "seat", "office", "stand", "requests"):
+            _declined(row)
+            continue
         prefix = {"no": "A Circle declined the work", "back": "Work was put back",
                   "law": "The Chair answered your question about a law behind the work"}
         row["title"] = f'{prefix[row["kind"]]} “{row["title"]}”'
@@ -163,6 +267,36 @@ def read(person, *, offset=0, limit=SIZE, notice=None, include_news=True):
         row["url"] = (reverse("service_activity", args=[*places, row["activity"]]) if row["activity"]
                       else reverse("service_project", args=places))
     return rows
+
+
+def _declined(row):
+    from core import models
+    from core.organisation_leave import office_name
+    from src.intevia.services import _record_names
+    from src.intevia.services.clock import database_now
+
+    # The name of a Circle is read as its own pages read it.
+    with transaction.atomic():
+        circle = models.Circle.objects.select_related("parent_organism").filter(circle_uuid=row["circle"]).first() if row["circle"] else None
+        owner = models.LivingOrganism.objects.values_list("pk", flat=True).get(organism_id=row["org"])
+        cut = database_now()
+        whole = _record_names.full_name_and_short_label(owner_id=owner, cut=cut)[0]
+        place = _record_names.full_name_and_short_label(owner_id=owner, cut=cut, circle=circle)[0] if circle else whole
+    page = reverse("circle_page", args=[row["org"], row["circle"]]) if circle else reverse("organisation_home", args=[row["org"]])
+    if row["kind"] == "join":
+        row["title"], row["url"] = f"Your request to join {place} was declined", page + "#your-requests"
+    elif row["kind"] == "requests":
+        row["title"] = f"{row['who'] or 'The Board'} turned {'on' if row['title'] == 'requests:on' else 'off'} requests to join {place}"
+        row["url"] = reverse("circle_settings", args=[row["org"], row["circle"]])
+    elif row["kind"] == "seat":
+        row["title"], row["url"] = f"{row['who']} declined a seat on the Board of {whole}", page + "#trustees"
+    elif row["kind"] == "office":
+        row["title"], row["url"] = f"{row['who']} declined the office of {office_name(row['title'], circle is not None)}, {place}", page
+    else:
+        row["title"], row["url"] = f"{row['who']} declined your nomination in {place}", page
+    if row["project"]:
+        # An election has its own Topic. The query carries it in the place of a project.
+        row["url"] = reverse("discussion_topic", args=[row["org"], row["circle"], row["project"]]) + "#candidates"
 
 
 def page(request, person, items, failed):

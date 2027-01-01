@@ -1,0 +1,71 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Circle settings | {{ circle.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% record_breadcrumb "Circle settings" circle.full_name circle_url %}
+<h1 class="record-heading page-title">Circle settings</h1>
+<aside class="notice info" role="status">
+  <h2>Who decides changes here</h2>
+  {% if requests %}{% for line in decides %}<p>{{ line }}</p>{% endfor %}
+  <p>Each other setting opens on its own page.</p>
+  <p>That page says who decides it.</p>
+  {% else %}<p>Each setting opens on its own page.</p>
+  <p>That page says who decides it.</p>{% endif %}
+</aside>
+{% if requests %}
+<section class="record-section" aria-labelledby="requests-heading">
+  <h2 class="record-heading" id="requests-heading">Requests to join</h2>
+  {% if requests.on %}<p>Members of {{ organisation.full_name }} can ask to join {{ circle.full_name }}.</p>
+  {% if requests.waiting %}<p>{{ requests.words }} wait{{ requests.waiting|pluralize:"s," }} for an answer.</p>{% endif %}
+  <p>While this is off, requests that wait stay, and a Circle Coordinator can still answer them.</p>
+  {% else %}<p>Nobody new can ask to join {{ circle.full_name }}.</p>
+  {% if requests.waiting %}<p>{{ requests.words }} still wait{{ requests.waiting|pluralize:"s," }}, and you can answer {{ requests.waiting|pluralize:"it,them" }}.</p>
+  <p class="link-row"><a href="{{ circle_url }}#join-requests">Requests to join</a></p>{% endif %}
+  <p>The Circle’s page tells members whom to ask.</p>{% endif %}
+  {% if vote_url %}<p>The Board is deciding this now.</p><p class="link-row"><a href="{{ vote_url }}">View the vote</a></p>{% endif %}
+  {% if requests.active and turns %}
+  <form class="card field-stack" method="post">
+    {% csrf_token %}<input type="hidden" name="anchor" value="{{ anchor }}"><input type="hidden" name="requests" value="{% if requests.on %}off{% else %}on{% endif %}">
+    <p><span class="tag {% if requests.on %}ok{% else %}neutral{% endif %}">{% if requests.on %}On{% else %}Off{% endif %}</span></p>
+    <div class="button-row">{% if requests.on %}{% include "core/components/button.html" with type="submit" label="Turn requests off" variant="secondary" only %}{% else %}{% include "core/components/button.html" with type="submit" label="Turn requests on" only %}{% endif %}</div>
+  </form>
+  {% else %}<p><span class="tag {% if requests.on %}ok{% else %}neutral{% endif %}">{% if requests.on %}On{% else %}Off{% endif %}</span></p>{% endif %}
+  {% if requests.active and votes %}
+  {% if turns %}<h3>Or let the Board decide</h3>{% endif %}
+  <p>The Board decides by its usual vote.</p>
+  <p>When the vote is carried, INTEVIA turns requests {% if requests.on %}off{% else %}on{% endif %}.</p>
+  <form class="card field-stack" method="post">
+    {% csrf_token %}<input type="hidden" name="anchor" value="{{ anchor }}"><input type="hidden" name="vote" value="{{ newest }}"><input type="hidden" name="requests" value="{% if requests.on %}off{% else %}on{% endif %}">
+    <div class="button-row">{% if turns %}{% include "core/components/button.html" with type="submit" label="Put it to the Board" variant="secondary" only %}{% else %}{% include "core/components/button.html" with type="submit" label="Put it to the Board" only %}{% endif %}</div>
+  </form>
+  {% endif %}
+  {% if not requests.active %}<p>This Circle is not active, so this cannot be changed now.</p>{% endif %}
+  <p class="link-row"><a href="{{ policy_url }}">Who opens and closes requests to join</a></p>
+</section>
+{% endif %}
+<section class="record-section" aria-labelledby="holders-heading">
+  <h2 class="record-heading" id="holders-heading">Circle Coordinators</h2>
+  {% if coordinators %}<ul class="circle-list"><li><a href="{{ coordinators.url }}"><span><strong>{{ coordinators.label }}</strong>{% if holders %}<small>{{ holders }}</small>{% endif %}</span><span aria-hidden="true">›</span></a></li></ul>
+  {% elif holders %}<p>{{ holders }}.</p>{% endif %}
+</section>
+{% if courses %}
+<section class="record-section" aria-labelledby="courses-heading">
+  <h2 class="record-heading" id="courses-heading">Courses</h2>
+  <ul class="circle-list"><li><a href="{{ courses.url }}"><span><strong>Course visibility</strong><small>{{ courses.line }}</small></span><span aria-hidden="true">›</span></a></li></ul>
+</section>
+{% endif %}
+<section class="record-section" aria-labelledby="name-heading">
+  <h2 class="record-heading" id="name-heading">Name and purpose</h2>
+  <dl class="record-facts"><dt>Name</dt><dd>{{ circle.full_name }}</dd>{% if circle.short_label %}<dt>Short label</dt><dd>{{ circle.short_label }}</dd>{% endif %}{% if circle.description %}<dt>Purpose</dt><dd>{{ circle.description.text }}</dd>{% endif %}</dl>
+  <p>These were set when the Circle was created, and cannot be changed yet.</p>
+</section>
+<section class="record-section" aria-labelledby="path-heading">
+  <h2 class="record-heading" id="path-heading">The path here</h2>
+  <ol class="office-timeline">
+    {% for item in steps %}<li><div class="office-entry-number">{{ item.title }}</div>
+    {% include "core/components/office_time.html" with stamp=item.at only %}{% if item.line %}<p>{{ item.line }}</p>{% endif %}</li>
+    {% endfor %}
+  </ol>
+</section>
+<div class="button-row">{% include "core/components/button.html" with href=circle_url label="Back to Circle" variant="secondary" only %}</div>
+{% endblock %}

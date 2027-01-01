@@ -3,11 +3,15 @@
 import logging
 import os
 
-from django.db import connection
+from django.conf import settings
+from django.db import connection, transaction
 from django.http import HttpResponse
 
-from intevia.fly_database import APPROVAL, FIRST_HOME, HOME_HEADER, target
+from intevia.fly_database import APPROVAL, FIRST_HOME, HOME_HEADER, MODE_HEADER, target
 from intevia.fly_notice import CONTROL
+
+# The version of the running program, which the road to Production reads before it closes the site (direction 744).
+RELEASE_HEADER = "X-Intevia-Release"
 
 
 def cleared(cursor):
@@ -37,10 +41,26 @@ def shut():
         return True
 
 
+def note_the_day():
+    # When a release first opens here, for the page that says what changed. It never keeps the site shut.
+    try:
+        from core import release_days
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                # Fly waits eight seconds for this page. A lock, a slow disk or a silent second copy must not use them up.
+                cursor.execute("SET LOCAL statement_timeout='1s'; SET LOCAL synchronous_commit=off")
+            release_days.opened()
+        return True
+    except Exception:
+        logging.getLogger(__name__).error("Could not note the day of this release.")
+        return False
+
+
 class Readiness:
     def __init__(self, get_response):
         """Keep the next step of the site, and start shut."""
         self.next = get_response
+        self.noted = False
         self.open = False  # Until it is open each request asks. Then each look at the readiness page asks again.
 
     def __call__(self, request):
@@ -127,7 +147,11 @@ class Readiness:
                 core = [name for name in head.split(",") if not name.startswith("every_app_")]
                 if not core or not set(core).issubset({r[0] for r in cursor.fetchall()}):
                     raise RuntimeError
+            if os.environ.get("INTEVIA_MODE") == "live" and not self.noted:
+                self.noted = note_the_day()
             response = HttpResponse("ready", content_type="text/plain")
+            response[RELEASE_HEADER] = settings.INTEVIA_RELEASE
+            response[MODE_HEADER] = os.environ.get("INTEVIA_MODE", "")
             response["X-Intevia-Core-Applied"] = head
         except Exception:
             logging.getLogger(__name__).error("Readiness refused. %s.", cause)

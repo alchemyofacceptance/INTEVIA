@@ -5,6 +5,7 @@
 {% if member %}{% url 'organisation_home' library_org as home %}{% endif %}
 {% record_breadcrumb "Library" organisation.short_label home %}
 <h1 class="record-heading page-title">Library</h1>
+{% load sealed_links %}{% if member %}{% sealed_link library_org as seals %}{% if seals %}<p class="link-row"><a href="{{ seals }}">Sealed Board records</a></p>{% endif %}{% endif %}
 <p class="lede">{% if public_root %}{% if member %}Documents published by INTEVIA for its Library.{% else %}Documents INTEVIA has made public. Anyone can read them.{% endif %}{% else %}Documents published by {{ organisation.full_name }} for its members.{% endif %}</p>
 {% if public_library_open %}<p class="link-row"><a href="{% url 'library_public_list' %}">Public Library</a></p>{% endif %}
 {% if may_add or member %}<div class="button-row library-actions">
@@ -32,10 +33,11 @@
       <span>Showing documents {{ paging.start|add:1 }} to {{ paging.last }} of {{ paging.total }}, newest first</span>
       {% include "core/components/list_paging.html" with paging=paging part="size" only %}
     </div>
+    {% if marks_failed %}<p class="meta">Your own reading marks could not be read just now. The documents are all here.</p>{% endif %}
     <ul class="circle-list">
       {% for row in paging.rows %}
         <li><a href="{{ row.address }}">
-          <span><strong>{{ row.title }}</strong><small>By {{ row.author_credit }} · Published {{ row.published_at|utc|date:"j M Y" }}{% if row.circle_label %} · {{ row.circle_label }}{% endif %}</small></span>
+          <span><strong>{{ row.title }}</strong><small>By {{ row.author_credit }} · Published {{ row.published_at|utc|date:"j M Y" }}{% if row.circle_label %} · {{ row.circle_label }}{% endif %}</small>{% include "core/components/reading_marks.html" with mark=row.mark only %}</span>
           <span aria-hidden="true">›</span>
         </a></li>
       {% endfor %}

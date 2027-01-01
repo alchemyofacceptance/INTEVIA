@@ -108,7 +108,7 @@
   {% else %}{{ field.label_tag }}{{ field }}{% endif %}
   {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
   {% if field.field.widget.template_name == "core/components/text_editor.html" %}
-  <noscript><details><summary>Formatting guide</summary><p>Start a heading with # and a space. Use **important** for bold and *example* for italics.</p></details></noscript>
+  <noscript><p class="help">To make a heading, start a line with # and a space.</p></noscript>
   {% endif %}
   {{ field.errors }}
 </div>

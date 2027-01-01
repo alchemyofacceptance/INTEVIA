@@ -21,11 +21,14 @@
   const unavailable = "Local draft recovery is unavailable. Copy your words before you leave this page.";
   const uncertain = "We could not confirm your save. Check the saved version before trying again.";
   const login = "Sign in again in this tab to recover your work.";
-  const mismatch = "Draft recovery is unavailable because we could not match this form.";
-  const denied = "Draft recovery is unavailable because access was refused.";
-  const offline = "Draft recovery is unavailable because the access check could not connect.";
-  const late = "Draft recovery is unavailable because the access check timed out.";
-  const maintenance = "Draft recovery is unavailable while the site is being updated.";
+  const mismatch = "INTEVIA could not match this form to the words kept in this tab. What is on this page stays as it is.";
+  const denied = "Your access to this form was refused. Words kept for it cannot be put back here.";
+  const offline = "INTEVIA could not be reached.";
+  const late = "INTEVIA took too long to answer.";
+  const maintenance = "INTEVIA is being updated.";
+  // These three pass by themselves. Between the reason and what comes next stands where the words are now.
+  const passing = new Map([[maintenance, "You can go on in a few minutes."],
+    [offline, "INTEVIA tries again by itself."], [late, "INTEVIA tries again by itself."]]);
   let generation, enabled = true, checking = 0, interrupted = false;
   let timer, dead = false, pending = null;
 
@@ -33,7 +36,17 @@
   // Never hide, replace, disable or delay the server's original form.
   function withdraw(message = "") {
     for (const group of fields.values()) group.area.replaceChildren();
-    if (message) tell(message + (fields.size && !enabled ? " " + unavailable : ""));
+    if (message) tell(whole(message) + (fields.size && !enabled ? " " + unavailable : ""));
+  }
+  function whole(message) {
+    if (!passing.has(message)) return message;
+    const here = document.querySelector("[data-draft-preview]") ||
+      [...fields.values()].some(group => values(group).some(word => word.value.trim()));
+    let kept = false;
+    try { kept = rows().some(r => r.member === member && r.generation === generation && r.until > Date.now()); }
+    catch { /* Without storage no words are kept. */ }
+    return [message, here ? "Your words are still on this page." : kept ? "Your words are kept in this tab." : "",
+      passing.get(message)].filter(Boolean).join(" ");
   }
   try { window.opener = null; } catch { /* Browser enforces isolation. */ }
 
@@ -389,7 +402,8 @@
       if (epoch !== checking || dead || !enabled) return;
       if (problem) { failCheck(Error(problem)); return; }
       for (const group of fields.values()) offer(group, admitted);
-      if (fields.size) tell("");
+      // While INTEVIA is closed, or the session has lapsed, the notice stays. It goes when the site answers again.
+      if (!interrupted) tell("");
     } catch (error) {
       if (epoch === checking && !dead) failCheck(error);
     }
@@ -511,6 +525,7 @@
   function recheck() {
     if (dead || document.hidden) return;
     withdraw();
+    if (!enabled && !interrupted) tell(fields.size ? unavailable : "");
     refresh();
   }
   window.addEventListener("pagehide", leavePage);

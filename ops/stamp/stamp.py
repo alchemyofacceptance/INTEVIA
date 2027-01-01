@@ -12,6 +12,7 @@ import subprocess as sp
 import sys
 import tempfile
 import time
+import urllib.request
 
 HERE = Path(__file__).resolve().parent
 PSQL = "/usr/lib/postgresql/17/bin/psql"
@@ -48,6 +49,24 @@ def rows(sql, limit=900):
     done = sp.run([psql, "-XqAt", "-F", "\t", "-v", "ON_ERROR_STOP=1"], input=sql, capture_output=True, text=True, timeout=limit + 5)
     need(done.returncode == 0, "Database read failed" + cause(done.stderr))
     return [line.split("\t") for line in done.stdout.splitlines()]
+
+
+def pause():
+    # Why no list may be made now, or nothing. A list from between a release's first migration and its verdict could never be taken back.
+    # A site that gives no answer is no site that is closed for a release: the hour is stamped as always.
+    site = os.environ.get("STAMP_SITE", "")
+    need(re.fullmatch(r"[a-z0-9.-]+", site), "Missing or invalid STAMP_SITE")
+    for wait in (0, 5, 15):
+        time.sleep(wait)
+        try:
+            with urllib.request.urlopen(f"https://{site}/_ready", timeout=20) as answer:
+                if answer.read(16) == b"closed":
+                    return "the site is closed for a release"
+                return "a release is checking the site" if answer.headers.get("X-Intevia-Mode") == "check" else None
+        except OSError as error:
+            said = type(error).__name__
+    print(f"The site did not say whether it is open ({said}). The hour is stamped as always", file=sys.stderr, flush=True)
+    return None
 
 
 def kinds(limit=900):
@@ -534,7 +553,11 @@ def main():
         return need(not full(), "MISMATCH")
     key = bytes.fromhex(os.environ.get("STAMP_CODE_KEY", ""))
     need(len(key) == 32, "Missing or invalid STAMP_CODE_KEY")
-    record(key, *args[1:]) if args[0] == "record" else run(key)
+    if args[0] == "record":
+        return record(key, *args[1:])
+    if why := pause():
+        return print(f"No list for this hour: {why}. The next hour's run makes one", flush=True)
+    run(key)
 
 
 if __name__ == "__main__":

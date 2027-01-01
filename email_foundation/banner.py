@@ -16,7 +16,9 @@ SANS = "font-family:Inter,Arial,sans-serif;"
 SERIF = "font-family:'EB Garamond',Georgia,serif;"
 
 
-def plain_body(body):
+def plain_body(body, *, last=None):
+    if last:
+        body += f"\n\n{last[0]}:\n{last[1]}"
     foot = COMPANY_FOOT
     notice = privacy_notice_url()
     if notice:
@@ -66,13 +68,16 @@ def _body_html(body, button):
     return "".join(parts)
 
 
-def html_body(subject, body, *, title=None, button=None):
+def html_body(subject, body, *, title=None, button=None, last=None):
     privacy = ""
     notice = privacy_notice_url()
     if notice:
         privacy = (f'<p style="{SANS}font-size:13px;line-height:1.5;margin:8px 0 0">'
                    f'<a class="address" href="{escape(notice)}" style="color:#4b0082">Privacy notice</a></p>')
     words = _body_html(body, button)
+    if last:  # A quiet link of its own, never a second button.
+        words += (f'<p class="words" style="{SANS}font-size:16px;line-height:1.55;margin:0 0 14px">'
+                  f'<a class="address" href="{escape(last[1], quote=True)}" style="color:#4b0082">{escape(last[0])}</a></p>')
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">

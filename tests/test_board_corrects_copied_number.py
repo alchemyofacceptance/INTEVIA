@@ -22,6 +22,9 @@ RECORDS = "The Chair records each vote."
 class CopiedAsThree(sent_review.VoteFixture):
     """A Board of three whose copy says a quorum of three, confirmed by the founder, and counted by from the start."""
 
+    #: The founder says the members' rules too, below, so this constitution has voting members.
+    members_vote = "YES"
+
     def setUp(self):
         # The copy's first article is given the quorum's words for this walk, and put back afterwards.
         words = mock.patch.dict(begun.WORDS, {"1": "1.1 " + COPIED + "\n1.2 " + RECORDS})

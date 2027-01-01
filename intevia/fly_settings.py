@@ -70,7 +70,7 @@ from .settings import *  # noqa: E402,F403
 # T1 exact HTTPS origins, including this app's direct health hostname.
 DEBUG = False
 # A live site does not start with a release number the footer could not show as ruled (IL2), or a source link that is not https.
-_check("INTEVIA_RELEASE", re.fullmatch(r"v1\.0(\.[1-9][0-9]*)?", INTEVIA_RELEASE), "Name the release v1.0 or v1.0.n in intevia/settings.py.")  # noqa: F405
+_check("INTEVIA_RELEASE", valid_release(INTEVIA_RELEASE), "Name the release v1.x.y, as in v1.0.0, in core/WHAT_CHANGED.md.")  # noqa: F405
 _check("INTEVIA_SOURCE_URL", valid_source_address(INTEVIA_SOURCE_URL), "Give the source code's https address.")  # noqa: F405
 _check("INTEVIA_PRIVACY_NOTICE_URL", not INTEVIA_PRIVACY_NOTICE_URL or valid_source_address(INTEVIA_PRIVACY_NOTICE_URL), "Leave it empty, or give the privacy notice's https address.")  # noqa: F405
 ALLOWED_HOSTS = [x.strip() for x in _need("ALLOWED_HOSTS").split(",")]
@@ -122,8 +122,11 @@ EMAIL_HOST_USER = os.environ.get(_mail + "USERNAME", "")
 EMAIL_HOST_PASSWORD = os.environ.get(_mail + "PASSWORD", "")
 EMAIL_TIMEOUT = 5
 DEFAULT_FROM_EMAIL = os.environ.get(_mail + "FROM", "") or DEFAULT_FROM_EMAIL
+# The email when work waits has a switch of its own. It names the stage, as the one for account mail does, and is off without it.
+INTEVIA_WAITING_EMAIL = _mail_on and os.environ.get("INTEVIA_WAITING_EMAIL", "off") == _stage
 
 from .account_settings import switches as _account_switches
 
 INTEVIA_ACCOUNT_FLY = True
+INTEVIA_TEST_SITE = _stage == "test"
 INTEVIA_ACCOUNT_PAGES_ENABLED, INTEVIA_ACCOUNT_JOIN_ENABLED = _account_switches(sending=_mail_on)

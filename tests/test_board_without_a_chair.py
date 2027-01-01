@@ -79,7 +79,7 @@ class BoardWithoutAChairTests(TransactionTestCase):
         from django.test import RequestFactory
         request = RequestFactory().post("/")
         request.user, request.intevia_identity = person.credential, person
-        request.resolver_match = SimpleNamespace(url_name="discussion_prepare", kwargs={
+        request.resolver_match = SimpleNamespace(url_name="discussion_prepare", route="", kwargs={
             "org": self.lo.organism_id, "circle": self.board.circle_uuid, "thread": journey["thread_uuid"]})
         with self.assertRaises(cq.CQRefused) as said_no:
             cq.mark_prepared(**(journey | {"credential": person.credential}), request_uuid=uuid4())

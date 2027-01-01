@@ -10,7 +10,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from core import event_calendar
+from core import event_calendar, event_month
 from core import home_discussions, home_memberships
 from core.accounts.common import TOO_MANY_WRONG_PASSWORDS, count_wrong_password, wrong_passwords_held
 from core.cache import personal_response
@@ -187,9 +187,14 @@ def restricted(request: HttpRequest) -> HttpResponse:
 @personal_response
 @login_required(login_url="login")
 @require_GET
-def event_list(request: HttpRequest) -> HttpResponse:
-	home = EventReadService.home(request.intevia_identity)
-	return render(request, "core/event_list.html", {"events": home.events, "calendar": event_calendar.calendar(request.intevia_identity)})
+def event_list(request: HttpRequest, tab: str = "month") -> HttpResponse:
+	person = request.intevia_identity
+	keep = event_month.kept(request)
+	shown = ({"calendar": event_calendar.calendar(person)} if tab == "list" else
+		{"month": event_month.month(person, request.GET.get("month"), request.GET.get("day"), keep)})
+	return render(request, "core/event_list.html", dict(
+		shown, events=EventReadService.home(person).events, keep=f"?{keep}" if keep else "",
+		plan=event_month.plan_address(request, keep)))
 
 
 @personal_response

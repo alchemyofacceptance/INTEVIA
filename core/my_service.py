@@ -5,7 +5,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from core import application_entry, home_notices, paging
-from src.intevia.services import cq_reads, discussion
+from src.intevia.services import cq_reads, discussion, information_requests
 from src.intevia.services._record_names import _CIRCLE_NAMES, organisation_labels
 from src.intevia.services.clock import database_now
 from src.intevia.services.person_names import membership_label_sql, shown_name_sql
@@ -197,7 +197,7 @@ def listing(request):
         row["organisation"] = labels[row["owner"]][0]
         if row.get("giver"):
             row["status"] = "NOT_STARTED"
-    return pages(rows, request.GET)
+    return dict(pages(rows, request.GET), asked=information_requests.waiting(person, at))
 
 
 def pages(rows, query):

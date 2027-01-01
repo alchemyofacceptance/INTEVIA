@@ -40,6 +40,16 @@ DATABASE_STOPS = {
 }
 
 
+# How the one piece ends when the record stands in the way: the sentence, and the word for the note.
+RECORD_STOPS = {
+    57: ("The record did not read whole before the release. Nothing was changed.", "not whole"),
+    58: ("The record could not be read before the release. Nothing was changed.", "not read"),
+    59: ("The record differs after the migrations. All of them were undone.", "differs"),
+    60: ("The record could not be read after the migrations. All of them were undone.", "not read"),
+    61: ("A migration of this release cannot be undone with the others. Nothing was changed.", "not read"),
+}
+
+
 # What Fly puts into every database of its managed cluster. Its page docs.fly.io/postgres/extensions.md names
 # pg_stat_monitor and pgaudit as always on. The pooler's schema is inferred from the _pgbouncer login's search path.
 MANAGED = ("pg_stat_monitor", "pgaudit", "pg_stat_statements")
@@ -119,6 +129,7 @@ def preflight():
 
 REFUSALS = (
     *DATABASE_STOPS.values(),
+    *(words for words, _ in RECORD_STOPS.values()),
     "Wrong release app or stage.",
     "Release region must be London.",
     "Unexpected app secrets on receiver.",
@@ -164,7 +175,7 @@ def migration_name(value):
 
 # How the release Machine ended, as its exit code. Fly lists it with the Machine's events, so it can be read when
 # the log cannot. An unclassified exit does not locate the failure.
-EXITS = {**DATABASE_STOPS,
+EXITS = {**DATABASE_STOPS, **{code: words for code, (words, _) in RECORD_STOPS.items()},
          41: "The check before the migration failed.",
          42: "The check before the migration ran over its time.",
          43: "The migration command failed.",
@@ -239,6 +250,7 @@ def progress(stdout):
     in the remaining output. Return "none" for missing or unrecognised names. This is diagnostic output."""
     done, stopped = "none", "none"
     text = (stdout or b"").decode("utf-8", "replace")
+    whole = re.search(r"^ONE PIECE\r?$", text, re.MULTILINE)  # Then none is done before all are.
     found = list(re.finditer(r"^ *Applying (\w{1,60}\.\w{1,120})\.\.\.", text, re.MULTILINE))
     if found:
         *before, last = found
@@ -247,7 +259,7 @@ def progress(stdout):
             done = last[1]
         else:
             stopped = last[1]
-    return migration_name(done) or "none", migration_name(stopped) or "none"
+    return "none" if whole else migration_name(done) or "none", migration_name(stopped) or "none"
 
 
 # What the release Machine says of its migrations: one line at each tenth, and one at the end. Numbers alone, no names and no data.
@@ -315,10 +327,13 @@ class Pace:
         self.reader.start()
 
     def follow(self):
+        from intevia import record_picture
         pending = False
         with open(self.source, "rb") as lines:
             for line in lines:
                 self.text.extend(line)
+                if line.startswith(b"INTEVIA record ") and record_picture.SAID.fullmatch(line.decode("ascii", "replace").strip()):
+                    pace_log(line.decode("ascii").strip())
                 pending = pending or bool(re.match(rb" *Applying \w{1,60}\.\w{1,120}\.\.\.", line))
                 if pending and re.search(rb" OK\r?$", line.rstrip(b"\n")):
                     pending, self.ran = False, self.ran + 1
@@ -364,7 +379,102 @@ KIND = "INTEVIA_RELEASE_KIND"
 PLAN = ("import django; django.setup(); from django.db import connection; "
         "from django.db.migrations.executor import MigrationExecutor; e=MigrationExecutor(connection); "
         "import sys; e.migration_plan(e.loader.graph.leaf_nodes()) and "
-        "sys.exit('PlanError: This release holds a migration, and it was approved as a release without one.')")
+        "sys.exit('PlanError: This release holds a migration, and it was approved as a release without one.'); "
+        "from intevia.fly_migrate import picture_alone; picture_alone()")
+# A release without a migration writes the picture down, within its own limit. Nothing here stops that release.
+ALONE_SECONDS = 25
+
+
+def say_record(when, *seen, **word):
+    from intevia import record_picture
+    print("\n" + record_picture.line(when, *seen, **word), flush=True)
+
+
+def picture_alone():
+    from django.db import connection, transaction
+    from intevia import record_picture
+    try:
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            say_record("before", record_picture.picture(cursor, ALONE_SECONDS))
+    except Exception:
+        say_record("before")
+
+
+class RecordStop(Exception):
+    pass
+
+
+def unborn(cursor):
+    from intevia import record_picture
+    # A database whose building stopped halfway: something that the picture reads is not built, and no organisation is there.
+    tables = sorted({"core_livingorganism", *re.findall(r"public\.(core_\w+)", " ".join(record_picture.WORDS.values()))})
+    cursor.execute("SELECT count(to_regclass('public.'||t)), to_regprocedure('public.s015_anchor_map()') IS NOT NULL, "
+                   "to_regclass('public.core_livingorganism') IS NOT NULL FROM unnest(%s::text[]) t", [tables])
+    built, mapped, organisms = cursor.fetchone()
+    if built == len(tables) and mapped:
+        return False
+    if organisms:
+        cursor.execute("SELECT EXISTS (SELECT FROM public.core_livingorganism)")
+        return not cursor.fetchone()[0]
+    return True
+
+
+def settings_of(cursor):
+    cursor.execute("SELECT name,setting FROM pg_catalog.pg_settings WHERE context IN ('user','superuser')")
+    return dict(cursor.fetchall())
+
+
+def one_piece():
+    import django
+    django.setup()
+    from django.core.management import call_command
+    from django.core.management.commands.migrate import Command
+    from django.db import connection, transaction
+    from django.db.migrations.executor import MigrationExecutor
+    from intevia import record_picture
+
+    class EachInItsTurn(Command):
+        # What the end of a migration's own transaction did: its delayed checks run, and its local settings end.
+        def migration_progress_callback(self, action, migration=None, fake=False):
+            super().migration_progress_callback(action, migration, fake)
+            if action == "apply_success":
+                with connection.cursor() as cursor:
+                    cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+                    cursor.execute("SET CONSTRAINTS ALL DEFERRED")
+                    for name, value in (settings_of(cursor).items() ^ held.items()) & held.items():
+                        cursor.execute("SELECT set_config(%s, %s, true)", [name, value])
+
+    def seen(cursor, when, code):
+        try:
+            picture = record_picture.picture(cursor)
+        except Exception:
+            say_record(when)
+            raise RecordStop(code) from None
+        say_record(when, picture)
+        return picture
+
+    try:
+        with connection.cursor() as cursor:
+            half = unborn(cursor)
+        if half:
+            say_record("before", word="No record")
+            call_command("migrate", interactive=False, verbosity=1)
+            return
+        print("ONE PIECE", flush=True)
+        plan = MigrationExecutor(connection)
+        if any(not migration.atomic for migration, _ in plan.migration_plan(plan.loader.graph.leaf_nodes())):
+            raise RecordStop(61)
+        with transaction.atomic(), connection.cursor() as cursor:
+            held = settings_of(cursor)
+            before = seen(cursor, "before", 58)
+            if record_picture.unclean(before):
+                raise RecordStop(57)
+            call_command(EachInItsTurn(), interactive=False, verbosity=1)
+            if record_picture.compare(before, seen(cursor, "after", 60)):
+                raise RecordStop(59)
+    except RecordStop as stop:
+        sys.exit(stop.args[0])  # Everything was undone before this line.
 
 
 def left(end, most=10):
@@ -440,7 +550,7 @@ def receive():
 def main():
     if sys.argv[1:] == ["deliver"]:
         return deliver()
-    from intevia import fly_database
+    from intevia import fly_database, record_picture
     kind = os.environ.get(KIND, "migration")
     heading = failure_heading(kind)
     action = "Release check" if kind == "code" else "Migration"
@@ -485,15 +595,21 @@ def main():
             # Approved as a release without a migration: nothing is migrated. The plan is read, and must be empty.
             failed, late = 47, 48
             timeout_message = f"Reading the migration plan exceeded the {PLAN_SECONDS}-second limit."
-            subprocess.run([sys.executable, "-c", PLAN], env=env, timeout=PLAN_SECONDS, check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            read = subprocess.run([sys.executable, "-c", PLAN], env=env, timeout=PLAN_SECONDS, check=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            for line in (getattr(read, "stdout", None) or b"").splitlines():
+                if line.startswith(b"INTEVIA record ") and record_picture.SAID.fullmatch(line.decode("ascii", "replace").strip()):
+                    pace_log(line.decode("ascii").strip())
         else:
             failed, late = 43, 44
             timeout_message = f"Migration exceeded the {MIGRATE_SECONDS}-second limit."
             # Its output is kept here to read the names of the migrations (progress), and is never printed.
             pace = Pace(planned(looked))
+            # A new database has no record to protect, and its birth takes more locks than one transaction may hold.
+            command = ["manage.py", "migrate", "--noinput", "--verbosity", "1"] if kind == "begin" else [
+                "-c", "from intevia.fly_migrate import one_piece; one_piece()"]
             try:
-                subprocess.run([sys.executable, "manage.py", "migrate", "--noinput", "--verbosity", "1"],
+                subprocess.run([sys.executable, *command],
                                env={**env, "PYTHONUNBUFFERED": "1"}, timeout=MIGRATE_SECONDS, check=True, stdout=pace.sink,
                                stderr=subprocess.PIPE)
             finally:
@@ -501,8 +617,14 @@ def main():
     except subprocess.CalledProcessError as error:
         if failed == 41 and error.returncode in DATABASE_STOPS:
             raise Ended(heading + DATABASE_STOPS[error.returncode], error.returncode) from None
-        status = 45 if error.returncode < 0 else failed
-        log_failure(error.stderr, env, f"{action} process exited with status {error.returncode}.", kind, pace and pace.text or error.stdout)
+        if failed == 43 and error.returncode in RECORD_STOPS:
+            words, word = RECORD_STOPS[error.returncode]
+            print(NOTE.format(stopped="none", done="none", error="none") + f" Record: {word}.", file=sys.stderr, flush=True)
+            print(heading + words, file=sys.stderr, flush=True)
+            status = error.returncode
+        else:
+            status = 45 if error.returncode < 0 else failed
+            log_failure(error.stderr, env, f"{action} process exited with status {error.returncode}.", kind, pace and pace.text or error.stdout)
     except subprocess.TimeoutExpired as error:
         status = late
         log_failure(None, env, timeout_message, kind, pace and pace.text or error.stdout)

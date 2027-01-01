@@ -18,7 +18,7 @@ from core.cache import personal_response
 from core.discussion_pages import _back_organisation, _read_page, discussion_words
 from core.ui import TOPIC_TYPES
 from core.ui_views import is_prefetch
-from src.intevia.services import committee_refresh, discussion, discussion_posts, member_navigation
+from src.intevia.services import committee_refresh, discussion, discussion_posts, member_navigation, topic_subjects
 
 log = logging.getLogger(__name__)
 
@@ -165,6 +165,7 @@ VOTE_REASONS = {
     committee_refresh.CODE: committee_refresh.REASON,
     "DISC_CLOSED": "This Topic is closed.",
     "CQ_MEETING_ONLY": "The trustees can decide only at a meeting.",
+    "CQ_FIRST_BUSINESS": "Other motions wait until your Board's first vote, which confirms its constitution and its rules, has ended.",
     "CQ_DISABLED": "Voting is switched off for this organisation.",
     "CQ_RESTRICTED": "Your membership permits reading only.",
     "CQ_PROBATION": "A probationary member cannot take this vote action.",
@@ -224,7 +225,7 @@ def _binding(request, operation, org, circle, thread):
 
 
 def issue_form(request, operation, org, circle, *, thread=None, office=None, version=None, confirmation=None, window=None,
-               ballot=None, clarity_stamp=None, meeting=None):
+               ballot=None, clarity_stamp=None, meeting=None, about=None):
     return signing.dumps({
         "binding": _binding(request, operation, org, circle, thread),
         "request": str(uuid4()), "thread": str(thread or uuid4()), "post": str(uuid4()),
@@ -235,6 +236,7 @@ def issue_form(request, operation, org, circle, *, thread=None, office=None, ver
         **({"confirmation": confirmation} if confirmation is not None else {}),
         "office": str(office) if office is not None else None,
         **({"meeting": meeting} if meeting else {}),
+        **({"about": [about["key"], about["version"]]} if about else {}),
     }, salt=FORM_SALT)
 
 
@@ -455,6 +457,12 @@ def refusal(request, code, context=None, entered=None, swept=False):
         context["in_card_topic"] = label != "Review the current Policy"
     elif action and action != "Review the version" and context.get("topic"):
         instruction = action
+    if code == "CQ_FIRST_BUSINESS":
+        from core import first_business
+        title, instruction = "This motion waits for the Board's first vote", "You can still discuss it here."
+        found = context.get("board_org") and first_business.link(context["board_org"])
+        if found:
+            destination, label = found
     org, circle = context.get("board_org"), context.get("board_circle")
     context["in_card_board"] = bool(org and circle and not context.get("review_again")
                                     and destination == reverse("board_discussion", args=(org, circle)))
@@ -576,13 +584,18 @@ def start_form(request, org, circle):
         if "meeting" in request.GET:
             from core.board_meeting_pages import meeting_return
             meeting, context["meeting_return_url"] = meeting_return(request, org, circle, request.GET["meeting"])
+        if "document" in request.GET:
+            if context["office"] or meeting or "announcement" in request.GET:
+                raise Http404
+            context["about"] = topic_subjects.chosen(request.user, org, circle, request.GET["document"], request.GET.get("version"))
     except (Http404, discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
         return _unavailable(request, org)
     except discussion.DiscussionRefused as exc:
         return refusal(request, exc.code, context)
     office = context["office"]
     context["command"] = issue_form(request, "start", org, circle,
-                                    office=office["office_definition_uuid"] if office else None, meeting=meeting)
+                                    office=office["office_definition_uuid"] if office else None, meeting=meeting,
+                                    about=context.get("about"))
     if meeting and not office:
         context["entered"] = {"type": "SUGGESTION"}
     if request.GET.get("title") and not context.get("announcement_url"):
@@ -654,6 +667,10 @@ def _dispatch(request, org, circle, thread, data, context):
             _, context["meeting_return_url"] = meeting_return(request, org, circle, token["meeting"])
         except Http404:
             context["meeting_return_url"] = reverse("board_meeting", args=(org, UUID(token["meeting"]))) + "?tab=business"
+    if token.get("about"):
+        context["about"] = topic_subjects.chosen(request.user, org, circle, *token["about"])
+        # A correction belongs to this document's form, not the general Topic form.
+        request._draft_document = context["about"]
     topic_type = _one(data, "type")
     if office_id and topic_type != "TOPIC":
         raise discussion.DiscussionRefused(code="office_type")
@@ -671,10 +688,13 @@ def _dispatch(request, org, circle, thread, data, context):
         args["grammar"] = discussion_editor.PLAIN
     if not args["markdown"].strip():
         raise discussion.DiscussionRefused(code="DISC_POST_INPUT")
-    return discussion_posts.start_topic(
+    receipt = discussion_posts.start_topic(
         **args, category_uuid=context["category"]["category_uuid"], title=_one(data, "title"),
         topic_type=topic_type, office_definition_uuid=UUID(office_id) if office_id else None,
     )
+    if context.get("about"):
+        topic_subjects.keep(receipt["thread"], context["about"])
+    return receipt
 
 
 @personal_response

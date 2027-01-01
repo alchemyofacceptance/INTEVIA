@@ -1,0 +1,4 @@
+{# What the Board voted on, in the first place on the card. Words that were not carried are named as a proposal, and their outcome stands under them. #}
+{% load discussion_text %}{% if refused %}<p class="meta">The proposal was:</p>
+{% endif %}<div class="motion-wording decision-words">{% post_text words grammar %}</div>
+{% if refused %}<p><strong>{{ refused }}</strong></p>{% endif %}

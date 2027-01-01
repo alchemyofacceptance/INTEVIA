@@ -21,5 +21,5 @@
   {% elif post.quote_hidden %}<p>Quoted text unavailable.</p>{% endif %}
   {% if post.removed_at %}<div class="post-text"><p>This text was removed on {{ post.removed_at|date:"j F Y" }}.</p></div>
   {% else %}<div class="post-text">{% post_text post.markdown post.grammar %}</div>{% endif %}
-  {% if post.edit %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=post.edit.url variant="secondary" label=post.edit.label only %}</p>{% endif %}
+  {% if post.edit and not sealed %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=post.edit.url variant="secondary" label=post.edit.label only %}</p>{% endif %}
 {% endif %}

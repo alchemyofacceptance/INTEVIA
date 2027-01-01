@@ -159,6 +159,8 @@ def ask(request):
         if not posting:
             proof = signing.dumps([me.pk, about_record, str(form.initial["key"]), about_org],
                                   salt="support.announcement")
+    elif not posting and request.GET.get("kind") in dict(KINDS):
+        form.initial["kind"] = request.GET["kind"]
     if refusal:
         return render(request, "core/news/changed.html", dict(item=announcement), status=409)
     if posting and form.is_valid():

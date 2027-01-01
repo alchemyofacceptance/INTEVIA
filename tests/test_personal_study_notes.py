@@ -39,8 +39,9 @@ class StudyNotePageTests(TransactionTestCase):
         listing = reverse("my_study_notes")
         self.assertContains(client.get(listing), "You have no Study Notes yet.", msg_prefix="Start empty.")
         form = client.get(url)
-        for marker in ("data-text-editor", "data-toolbar", 'name="content"', "Read more"):
+        for marker in ("data-text-editor", "data-toolbar", 'name="content"', "You can write up to 25,000 words."):
             self.assertContains(form, marker, msg_prefix="The shared field must support visual and plain writing.")
+        self.assertNotContains(form, "Read more")
         self.assertNotContains(form, "autofocus", msg_prefix="A focused plain field holds back the toolbar (capture AD).")
         words = "  **Opening**\r\n<script>Private</script>  "
         preview = _preview(client, url, words)

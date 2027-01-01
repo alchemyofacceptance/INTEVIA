@@ -5,7 +5,7 @@ from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.paginator import Paginator
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, connection, transaction
 from django.db.models import OuterRef, Subquery
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -69,10 +69,13 @@ class Words(forms.Form):
     show_until = forms.DateField(label='Show until', required=False,
                                  widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
     generation = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    # Names a draft before it is first saved, so that a second press finds the first one's draft.
+    first = forms.UUIDField(required=False, widget=forms.HiddenInput)
 
 
 class Correction(Words):
     show_until = None
+    first = None
     reason = forms.CharField(label="Reason for correction", max_length=500)
     base = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
 
@@ -123,10 +126,25 @@ def edit(request, org, circle, key=None, reference=None):
             title=draft.title, body=draft.body, generation=draft.generation, base=draft.base, reason=draft.reason))
     else:
         form = Words(request.POST if request.method == 'POST' else None, initial=dict(
-            title=draft.title, body=draft.body, generation=draft.generation,
+            title=draft.title, body=draft.body, generation=draft.generation, first=None if key else draft.key,
             show_until=draft.show_until if key else day(ctx['at']) + timedelta(days=29)))
     if form.is_valid():
         data = form.cleaned_data
+        named = None if key or reference else data['first']
+        if named:
+            # One press at a time for this name. The second finds what the first one saved.
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", [f"announcement-draft:{named}"])
+            if Version.objects.filter(draft_key=named).exists():
+                return refused(request, ctx)
+            draft = Draft.objects.select_for_update().filter(key=named).first() or Draft(key=named, generation=0)
+            if draft.pk and draft.generation == 1 and data['generation'] == 0:
+                if (draft.title, draft.body, draft.show_until) == (data['title'], data['body'], data['show_until']):
+                    if request.POST.get('action') == 'save':
+                        return redirect('news_manage', org, circle)
+                    if request.POST.get('action') == 'preview' and reviewable(draft, ctx['at']):
+                        return redirect('news_preview', org, circle, draft.key)
+                data['generation'] = 1  # The same person went back and changed the words of the draft just saved.
         if data['generation'] != draft.generation or data.get('base', 0) != draft.base:
             return refused(request, ctx, draft if draft.pk else None)
         draft.title, draft.body = data['title'], data['body']

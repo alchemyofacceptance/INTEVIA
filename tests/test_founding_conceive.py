@@ -60,7 +60,7 @@ class ConceiveEntryTests(TransactionTestCase):
         page._record(SimpleNamespace(user=person.credential), dict(
             name="Fennimere Meadow Trust", purpose="Care.", vision="A meadow.", mission=None, values=None), terms, uuid4().hex)
         member = client.get(home)
-        self.assertContains(member, f'<a href="{paths}">Start another organisation</a>', html=True)
+        self.assertContains(member, f'<a class="button secondary" href="{paths}">Start another organisation</a>', html=True)
         for read in (alone, member):
             self.assertNotContains(read, f'href="{reverse("founding-conceive")}"')
 

@@ -10,6 +10,7 @@
 <p>{% if phase == "WAITING" %}Attendance opens thirty minutes before the meeting starts.{% elif phase == "GATHERING" %}Trustees are arriving.{% elif phase == "OPEN" %}The meeting is open.{% else %}Meeting ended.{% endif %}
 {% if leader_name %} {{ leader_name }} {% if phase == "CLOSED" %}led{% else %}leads{% endif %} it, and{% else %} {% endif %} {{ present|length }} trustee{{ present|length|pluralize }} {% if phase == "CLOSED" %}{{ present|length|pluralize:"was,were" }}{% else %}{{ present|length|pluralize:"is,are" }}{% endif %} present.</p>
 
+{% load sealed_links %}{% if phase == "OPEN" %}{% sealed_link library_org meeting=meeting.meeting_uuid as seals %}{% if seals %}<p class="link-row"><a href="{{ seals }}">Sealed Board records</a></p>{% endif %}{% endif %}
 {% if catch_up_warning %}{% include "core/components/notice.html" with kind="warning" message=catch_up_warning only %}{% endif %}
 {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
 {% if agenda_unsaved_account %}<p>Your unsaved words:</p><p>{{ agenda_unsaved_account|linebreaksbr }}</p>{% endif %}

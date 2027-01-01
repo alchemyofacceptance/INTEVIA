@@ -95,7 +95,15 @@ def history(row, target):
             and word(target, r"test:volume|production:[a-z0-9]{8,32}") and row.get("target") == target)
 
 
+# The last lines where the second judge of the record did not find it as it was. The site stays closed.
+JUDGE_WORDS = {
+    "differs": "The record differs from before the release. Keep the site closed. Part B, by the Human Governor's decision.",
+    "not read": "The record could not be read. Read it again. Do not restore for this alone. Keep the site closed.",
+}
+
+
 RETURN_REASONS = {
+    "judge": "The lineage record differs from before the release.",
     "history": "The recorded list of migrations changed.",
     "late": "The database reading came too late.",
     "unreadable": "The migration list or its database could not be verified.",
@@ -333,6 +341,9 @@ def release_facts(record):
     key, words = next_step(record, state, database, clean)
     if record.get("return_reason"):
         key, words = "report", return_words(record)
+    if (judged := record.get("second_judge")) in JUDGE_WORDS and state != "reopened" and not record.get("live_requested"):
+        key, words = "report", (JUDGE_WORDS[judged] + f" How to read it again stands in part C, step 5, of {SHEET}."
+                                if judged == "not read" else JUDGE_WORDS[judged]) + " Send this page to the Vision Chamber."
     return dict(kind="release", stage=word(record.get("stage")), run=word(record.get("run")),
                 commit=word(record.get("commit")), image=word(record.get("digest")),
                 failed=re.sub(r"^(release check|release|migration|recovery|cleanup): ", "", errors[0]) if errors else None,

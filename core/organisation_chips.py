@@ -14,7 +14,7 @@ UNREAD = "We could not show all your organisations just now. Try again in a mome
 _LAWS = {"organisation_laws", "organisation_law_version", "constitution_document", "election_rule", "election_rules", "policy_add",
          "board_confirmation_ask", "law_proposed", "law_propose_again", "policy_revise", "policy_draft_receipt"}
 _LIBRARY = {"organisation_library", "library_document", "library_document_version", "library_document_add", "library_document_edit",
-            "library_document_review"}
+            "library_document_new_version", "library_document_review", "library_document_hand_over"}
 # The two tabs beside an organisation's first page. Whoever has a chip may open both there, in every state of membership that
 # gives a chip (own_organisations and _admitted_scope name the same four).
 _TABS = {"organisation_people", "organisation_circles"}
@@ -34,7 +34,7 @@ def domain(route, *, events=False, discussion=False):
     """The domain that a page is in, by its route. None for the organisation's own pages, a Circle, the Board and the settings."""
     if events or discussion:
         return "events" if events else "discussion"
-    if route.startswith("circle_event"):
+    if route.startswith(("circle_event", "organisation_event")):
         return "events"
     if route in _LAWS | _LIBRARY:
         return "library"

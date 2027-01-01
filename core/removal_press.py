@@ -456,8 +456,10 @@ def second_half(officer, done, *, texts=(), reasons=()):
         cursor.execute("DELETE FROM public.core_personhours WHERE identity_id=%s", [person.pk])
         cursor.execute("DELETE FROM public.core_circleeventreply WHERE person_id=%s", [person.pk])
         cursor.execute("DELETE FROM public.core_announcementopen WHERE recipient_id=%s", [person.pk])
+        cursor.execute("DELETE FROM public.core_informationrequest WHERE %s IN (asked_by_id, asked_id)", [person.pk])
         cursor.execute("DELETE FROM public.core_homenotice WHERE recipient_id=%s", [person.pk])
         cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [person.pk])
+    models.WaitingEmail.objects.filter(person=person).delete()  # With what was told and when.
     get_user_model().objects.filter(pk=user.pk).update(
         username=replaced, first_name="", last_name="", email="", password=user.password, is_active=False)
     models.Identity.objects.filter(pk=person.pk).update(

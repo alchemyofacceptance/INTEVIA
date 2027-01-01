@@ -23,7 +23,7 @@
       {% include "core/components/list_paging.html" with paging=paging part="size" only %}
     </div>
     {% for row in paging.rows %}
-      <article class="card content-insets">
+      <article class="card content-insets" id="entry-{{ row.entry_key }}">
         <p>{% if row.available %}<a href="{{ row.address }}"><strong>{{ row.title }}</strong></a>{% else %}<strong>Document unavailable</strong>{% endif %}</p>
         <p class="meta">Added {{ row.added_at|utc|date:"j M Y" }} at {{ row.added_at|utc|date:"H:i" }} UTC</p>
         {% if row.notice %}<p>{{ row.notice }}</p>{% endif %}

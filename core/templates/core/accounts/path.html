@@ -1,4 +1,1 @@
-<nav class="record-crumb" aria-label="Breadcrumb">
-  <span class="wide-path"><a href="{{ back }}">{{ parent }}</a> <span aria-hidden="true">›</span> <span aria-current="page">{{ current }}</span></span>
-  <span class="phone-path"><a href="{{ back }}"><span aria-hidden="true">‹</span> {{ parent }}</a></span>
-</nav>
+<nav class="record-crumb" aria-label="Breadcrumb">{% include "core/components/way_back.html" with label=parent url=back only %}</nav>

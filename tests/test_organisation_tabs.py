@@ -80,7 +80,7 @@ class TabsTests(PeopleFixture, TransactionTestCase):
     def test_setting_up_is_one_line_and_its_page_has_every_press(self):
         """How many steps are done, and the next. The page holds the card. Nobody else opens it."""
         home = self.office.get(self.at("organisation_home"))
-        self.assertContains(home, "4 of 5 steps done · next: accept applications")
+        self.assertContains(home, "4 of 5 steps done · next: accept your first application")
         self.assertNotContains(home, "birthing-card-heading")
         page = self.office.get(self.at("organisation_setting_up"))
         for words in ("birthing-card-heading", "Copy Apply link", "Replace link", "csrfmiddlewaretoken", "core/application_link.js"):
@@ -102,7 +102,7 @@ class TabsTests(PeopleFixture, TransactionTestCase):
         """The last step is done: Organisation settings still leads to the page."""
         self.join(self.newcomer("Oren Vale"))
         self.assertNotContains(self.office.get(self.at("organisation_home")), "Setting up")
-        self.assertContains(self.office.get(self.at("organisation_settings")), f'href="{self.at("organisation_setting_up")}"')
+        self.assertContains(self.office.get(self.at("organisation_settings")), f'href="{self.at("organisation_setting_up")}?from=settings"')
         self.assertContains(self.office.get(self.at("organisation_setting_up")), "1 application accepted")
 
     def test_no_smallest_board_is_told_in_words(self):

@@ -1,5 +1,6 @@
 {% load f0_ui static discussion_editor %}
 {% if office %}<p>About this office · {{ office.label }}</p>{% endif %}
+{% if about %}<p>About: <a href="{% url 'library_document_version' about.key about.version %}">{{ about.title }}</a> · Version {{ about.version }}</p>{% endif %}
 {% if correctable %}<h2 class="record-heading">Start a Topic</h2>{% endif %}
 <p>Write your Topic in the box below.</p>
 {% if announcement_url %}<p>You can include this link to the announcement in your text.</p>
@@ -31,7 +32,7 @@
   {% else %}{% with grammar=entered.grammar|default:"simple Markdown 1" %}{% include "core/components/discussion_author_field.html" with rows=5 field_label="Text" %}{% endwith %}{% endif %}
   <div class="discussion-actions">
     {% include 'core/components/button.html' with type='submit' variant='primary' label='Start Topic' only %}
-    {% if office %}{% url 'office_page' board_org office.office_definition_uuid as cancel_url %}{% else %}{% url 'board_discussion' board_org board_circle as cancel_url %}{% endif %}
+    {% if office %}{% url 'office_page' board_org office.office_definition_uuid as cancel_url %}{% elif about %}{% url 'library_document_version' about.key about.version as cancel_url %}{% else %}{% url 'board_discussion' board_org board_circle as cancel_url %}{% endif %}
     {% if meeting_return_url %}{% include "core/components/button.html" with href=meeting_return_url variant="secondary" label="Back to the meeting" only %}{% elif office or not correctable %}{% include 'core/components/button.html' with href=cancel_url variant='secondary' label='Cancel' only %}{% endif %}
   </div>
 </form>

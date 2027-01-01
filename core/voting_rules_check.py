@@ -102,6 +102,7 @@ def cards(organisation, size=None, settings=None, board_uuid=None, version=None)
             "id": f"{body}.{line}", "anchor": f"{body.lower()}-{line.replace('_', '-')}", "line": line, "body": body,
             "heading": (f"Clause {clauses[0]['number']}" if len(clauses) == 1 else voting_rules.BODIES[body]) + f": {label}",
             "votes": VOTES[body], "clauses": clauses, "found": one["found"], "ask": one["ask"], "rule": one["rule"],
+            "meeting_numbers": [c.number for c in one.get("meetings", [])],
             "words": words, "example": suggestion or "",
             "larger": LARGER if line == "take_part" and one["rule"] and any(_LARGER.search(c["words"]) for c in clauses) else "",
             # What INTEVIA read where it still asks: said, and never chosen for the person (direction 212).
@@ -111,7 +112,7 @@ def cards(organisation, size=None, settings=None, board_uuid=None, version=None)
             # Where INTEVIA found nothing, the person may still name the clause that gives their rule.
             "name_clause": [] if clauses else [
                 {"pk": clause.pk, "number": clause.number, "heading": clause.heading} for clause in named
-                if body != "BOARD" or voting_rules.board_clause_applies(clause, line)],
+                if voting_rules.board_clause_applies(clause, line)],
             "ask_whose": one["ask_whose"], "waiting": (body, line) in wait,
             "whose_before": [WHOSE_BEFORE.format(which=f"clause {number}" if len(clauses) > 1 else "this",
                                                    owner=voting_rules.OWNED[whose])
@@ -289,7 +290,7 @@ def page(request, org):
 
 
 def _page(request, org, taken=False):
-    from core import board_seats
+    from core import board_seats, essential_answers
     from core.voting_rules_page import _seats
 
     scope = {"credential": request.user, "organism_uuid": org}
@@ -320,8 +321,13 @@ def _page(request, org, taken=False):
         return render(request, "core/voting_rules_check.html", context | {"closed": ON}, status=409 if posting else 200)
     board_uuid, size = board["circle_uuid"] if board else None, _seats(organisation)
     try:
+        essential = essential_answers.panel(organisation) if voting_rules.has_board(organisation) else None
+        context.update(essential=essential, edit_answers=request.GET.get("answers") == "change")
         context["bodies"] = [(key, voting_rules.BODIES[key]) for key in voting_rules.bodies_of(organisation)]
-        context["no_board"] = voting_rules.no_board_lines(voting_rules.reading_of(organisation))
+        reading = voting_rules.reading_of(organisation)
+        context["no_board"] = voting_rules.no_board_lines(reading)
+        context["meetings"] = voting_rules.meeting_cards(reading) if essential else []
+        context["no_meeting_vote"] = voting_rules.NO_MEETING_VOTE
         shown = cards(organisation, size, current["settings"], board_uuid, current["version"])
         rows = settling(organisation, board_uuid, current, size)
     except DatabaseError as exc:
@@ -330,6 +336,15 @@ def _page(request, org, taken=False):
     context["no_board_why"], status = voting_rules.NO_BOARD, 200
     if taken:
         status, context["problem"] = 409, voting_rules.TURN_TAKEN
+    elif posting and request.POST.get("essentials"):
+        try:
+            essential_answers.save(organisation, person, essential, request.POST)
+            return redirect(reverse("voting_rules_check", args=[org]) + "#essential-answers")
+        except ValueError as refused:
+            status, context["problem"] = 409, str(refused)
+            context["edit_answers"] = True
+        except DatabaseError:
+            status, context["problem"] = 503, NOT_SAVED
     elif posting and request.POST.get("settle"):
         try:
             messages.success(request, settle(scope, organisation, person, current, rows, request.POST))
@@ -361,5 +376,6 @@ def _page(request, org, taken=False):
             card["rule"] is None and not card["checked"])
         card["change_url"] = f"?change={card['id']}#{card['anchor']}"
     done = sum(1 for card in shown if card["checked"])
-    context.update(cards=shown, settle=rows, done=done, total=len(shown), all_checked=done == len(shown) and not rows)
+    context.update(cards=shown, settle=rows, done=done, total=len(shown), all_checked=done == len(shown) and not rows
+                   and not (essential and essential["problem"]))
     return render(request, "core/voting_rules_check.html", context, status=status)

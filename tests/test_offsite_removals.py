@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import textwrap
+import time
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,7 +34,9 @@ def exporter():
 
 class ExporterTests(SimpleTestCase):
     def run_copy(self, *, tables=b"6\n", text=LIST, list_code=0, monthly="0"):
-        """One run of copy(), with psql, age, pg_dump and the bucket stood in for. Returns what was uploaded and said."""
+        """One run of copy(), with psql, age, pg_dump, the bucket and the clock stood in for. Returns what was uploaded and said.
+
+        The exporter takes only the present month, so its own clock is held at MONTH: no later month stops these tests."""
         x, sent = exporter(), []
         self.plain = []
 
@@ -61,6 +64,7 @@ class ExporterTests(SimpleTestCase):
                 patch.object(x, "encrypt", lambda out, cmd, env: out.write(b"the locked copy")), \
                 patch.object(x, "request", request), patch.object(x.sp, "run", run), \
                 patch.object(x.tempfile, "TemporaryFile", lambda dir=None: temporary()), \
+                patch.object(x, "time", SimpleNamespace(strftime=time.strftime, gmtime=lambda: time.strptime(MONTH, "%Y-%m"))), \
                 patch.dict(sys.modules, fly_database=fly_database), patch.object(sys, "path", list(sys.path)), \
                 patch.dict(os.environ, INTEVIA_DATABASE_TARGET=HOME, BACKUP_RUN="7-1", BACKUP_MONTHLY=monthly, BACKUP_MONTH=MONTH, B2_BUCKET_ID="bucket"), \
                 redirect_stdout(said):
@@ -133,8 +137,14 @@ class ExporterTests(SimpleTestCase):
         for header, status, wanted in ((HOME, 200, HOME), (HOME, 503, HOME), (None, 200, ""), ("<b>", 200, "")):
             with self.subTest(header=header, status=status), patch.object(x.time, "sleep"), \
                     patch.object(x.http.client, "HTTPSConnection") as site:
-                site.return_value.getresponse.return_value = SimpleNamespace(status=status, getheader=lambda name: header)
+                said = {fly_database.HOME_HEADER: header}
+                site.return_value.getresponse.return_value = SimpleNamespace(status=status, getheader=said.get, read=lambda size: b"ready")
                 self.assertEqual(x.joined(fly_database), wanted)
+                for body, mode in ((b"closed", None), (b"ready", "check")):
+                    said[fly_database.MODE_HEADER] = mode
+                    site.return_value.getresponse.return_value.read = lambda size, body=body: body
+                    with self.assertRaisesRegex(SystemExit, "closed for a release. Nothing was copied"):
+                        x.joined(fly_database)
                 site.assert_called_with("intevia-alpha-production.fly.dev", timeout=20)
 
     def test_before_its_tables_exist_the_run_says_so_and_still_makes_the_copy(self):

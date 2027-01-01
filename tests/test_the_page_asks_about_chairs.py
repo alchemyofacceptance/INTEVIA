@@ -107,14 +107,15 @@ def law_that_says(law_class, required):
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class TheQuestionTests(TransactionTestCase):
-    def test_it_is_asked_with_yes_first_and_chosen_and_the_answer_is_kept_with_the_person(self):
-        for chosen, kept, words in (({}, "Y", "must be a trustee."), ({"chairs": "no"}, "N", "need not be a trustee.")):
+    def test_the_chair_question_starts_blank_and_keeps_the_persons_answer(self):
+        """No committee chair rule is chosen until the Coordinator gives an answer."""
+        for chosen, kept, words in (({"chairs": "yes"}, "Y", "must be a trustee."), ({"chairs": "no"}, "N", "need not be a trustee.")):
             with self.subTest(kept):
                 clerk = without_an_answer()
                 here = Reader(clerk.client, board_page(clerk.lo))
                 self.assertIn(QUESTION, here.said)
                 self.assertEqual([(box["attrs"]["value"], "checked" in box["attrs"]) for box in here.page.select("input", name="chairs")],
-                                 [("yes", True), ("no", False)])
+                                 [("yes", False), ("no", False)])
                 here.press("Open the Board", **chosen)
                 self.assertIn(f"{OPEN} The chair of each committee {words}", here.said)
                 self.assertNotIn(QUESTION, here.said)
@@ -197,8 +198,8 @@ class TheQuestionTests(TransactionTestCase):
         clerk = without_an_answer()
         first, second = (Reader(clerk.client, board_page(clerk.lo)) for _ in range(2))
         third = Reader(clerk.client, board_page(clerk.lo))
-        first.press("Open the Board")
-        self.assertIn(OPEN, second.press("Open the Board").said)
+        first.press("Open the Board", chairs="yes")
+        self.assertIn(OPEN, second.press("Open the Board", chairs="yes").said)
         self.assertIn("The Board was open already, so your answer was not used. The chair of each committee must be a trustee. "
                       "Nothing has changed.", third.press("Open the Board", chairs="no").said)
         self.assertEqual(record(clerk.lo), [(clerk.person.pk, "Y")])

@@ -16,7 +16,7 @@
   {% include "core/components/home_discussions.html" with discussions=discussions birthing=birthing csrf_token=csrf_token only %}
   <h2 class="record-heading">Your calendar</h2>
   {% include "core/components/calendar.html" with calendar=calendar only %}
-  <p class="link-row"><a href="{% url 'event-list' %}">Everything in your calendar</a></p>
+  <p class="link-row"><a href="{% url 'event-list' %}">Open your calendar</a></p>
   {% if home.events %}
   <section class="record-section" aria-labelledby="events-heading">
     <h2 id="events-heading" class="record-heading">Events in your view</h2>
@@ -35,5 +35,5 @@
     </div>
   </section>
   {% endif %}
-  {% if belongs %}<p class="link-row meta"><a href="{% url 'founding-four-paths' %}">Start another organisation</a></p>{% endif %}
+  {% if belongs %}<p class="link-row"><a class="button secondary" href="{% url 'founding-four-paths' %}">Start another organisation</a></p>{% endif %}
 {% endblock %}

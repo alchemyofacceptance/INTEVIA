@@ -5,48 +5,71 @@
 {% url 'organisation_home' organisation.organism_uuid as home %}
 {% record_breadcrumb "Organisation settings" organisation.short_label home %}
 <h1 class="record-heading page-title">Organisation settings</h1>
-{% if has_objectives is None %}<p class="notice warning" role="status">INTEVIA could not check which Guiding Intentions and public sharing settings to show. Try again.</p>{% endif %}
-<aside class="notice info" role="status">
-  <h2>Who decides changes here</h2>
-  <p>The Organisation Coordinator decides CARE assistance, on this page.</p>
-  <p>Each other setting opens on its own page. That page says who decides it.</p>
-</aside>
-{% if setting.can_change %}
-<section class="record-section">
-  <h2 class="record-heading">Organisation time</h2>
-  <p>Use each member’s time, or show the organisation’s local time beside it.</p>
-  <a href="{% url 'event_clock' organisation.organism_uuid %}">Choose the organisation’s time</a>
+{% if tabs|length > 1 %}<nav class="form-tabs you-tabs" aria-label="Organisation settings">
+  {% for one in tabs %}<a class="form-tab" href="{{ one.url }}"{% if one.key == tab %} aria-current="page"{% endif %}>{{ one.label }}</a>
+  {% endfor %}
+</nav>{% endif %}
+{% if tab == "library" %}
+{% url 'library_public_switch' organisation.organism_uuid as url %}
+<section class="record-section" aria-labelledby="sharing-heading">
+  <h2 class="record-heading" id="sharing-heading">Sharing</h2>
+  <ul class="circle-list">
+    <li><a href="{{ url }}"><span><strong>Public Library sharing</strong><small>Open or close public sharing for subscribing organisations</small></span><span aria-hidden="true">›</span></a></li>
+  </ul>
 </section>
-{% endif %}
-{% if public_library_switch %}
-<section class="record-section">
-  <h2 class="record-heading">Public Library sharing</h2>
-  <p class="link-row"><a href="{% url 'library_public_switch' organisation.organism_uuid %}">Change public sharing</a></p>
-</section>
-{% endif %}
-{% if setting_up %}
-<section class="record-section" aria-labelledby="setting-up-heading">
-  <h2 class="record-heading" id="setting-up-heading">Setting up</h2>
-  <ul class="circle-list"><li><a href="{% url 'organisation_setting_up' organisation.organism_uuid %}"><span><strong>Birthing {{ organisation.full_name }}</strong><small>The steps, and what each one needs</small></span><span aria-hidden="true">›</span></a></li></ul>
-</section>
-{% endif %}
-{% if has_objectives %}<section class="record-section"><h2 class="record-heading">Guiding Intentions</h2><p class="link-row"><a href="{% url "objective_requirement" library_org %}">Requirement for new Service Projects</a></p></section>{% endif %}
-<section class="record-section" aria-labelledby="voting-heading">
-  <h2 class="record-heading" id="voting-heading">Voting</h2>
-  <ul class="circle-list"><li><a href="{% url 'voting_rules' organisation.organism_uuid %}"><span><strong>How your organisation votes</strong><small>Voting rules and where they come from</small></span><span aria-hidden="true">›</span></a></li></ul>
-</section>
-{% if application_settings_offered %}
-<section class="record-section" aria-labelledby="applications-heading">
-  <h2 class="record-heading" id="applications-heading">Applications</h2>
-  <ul class="circle-list"><li><a href="{% url 'application_settings' organisation.organism_uuid %}"><span><strong>Applications to join</strong><small>Applications, directory and the Apply link</small></span><span aria-hidden="true">›</span></a></li></ul>
-</section>
-{% endif %}
-{% if ownership_offered %}
+{% elif tab == "education" %}
+{% url 'education_task' organisation.organism_uuid 'ownership' as url %}
 <section class="record-section" aria-labelledby="courses-heading">
   <h2 class="record-heading" id="courses-heading">Courses</h2>
-  <ul class="circle-list"><li><a href="{% url "education_task" organisation.organism_uuid "ownership" %}"><span><strong>Course ownership</strong><small>Choose a new owner if the owning Circle closes or has no members</small></span><span aria-hidden="true">›</span></a></li></ul>
+  <ul class="circle-list">
+    <li><a href="{{ url }}"><span><strong>Course ownership</strong><small>Choose a new owner if the owning Circle closes or has no members</small></span><span aria-hidden="true">›</span></a></li>
+  </ul>
+</section>
+{% elif tab == "events" %}
+{% url 'event_clock' organisation.organism_uuid as url %}
+<section class="record-section" aria-labelledby="time-heading">
+  <h2 class="record-heading" id="time-heading">Time</h2>
+  <ul class="circle-list">
+    <li><a href="{{ url }}"><span><strong>Organisation time</strong><small>Each member’s time, or the organisation’s beside it</small></span><span aria-hidden="true">›</span></a></li>
+  </ul>
+</section>
+{% elif tab == "service" %}
+{% if has_objectives is None %}<p class="notice warning" role="status">INTEVIA could not check whether to show the setting for Guiding Intentions. Try again.</p>{% else %}
+{% url 'objective_requirement' organisation.organism_uuid as url %}
+<section class="record-section" aria-labelledby="intentions-heading">
+  <h2 class="record-heading" id="intentions-heading">Guiding Intentions</h2>
+  <ul class="circle-list">
+    <li><a href="{{ url }}"><span><strong>New Service Projects</strong><small>Whether each one must serve a Guiding Intention</small></span><span aria-hidden="true">›</span></a></li>
+  </ul>
 </section>
 {% endif %}
+{% else %}
+<aside class="notice info" role="status">
+  <h2>Who decides changes here</h2>
+  {% for line in deciding %}<p>{{ line }}</p>
+  {% endfor %}<p>Each page says who decides that setting.</p>
+</aside>
+{% url 'voting_rules' organisation.organism_uuid as url %}
+<section class="record-section" aria-labelledby="voting-heading">
+  <h2 class="record-heading" id="voting-heading">Decisions</h2>
+  <ul class="circle-list">
+    <li><a href="{{ url }}"><span><strong>How your organisation votes</strong><small>Voting rules and where they come from</small></span><span aria-hidden="true">›</span></a></li>
+  </ul>
+</section>
+{% url 'application_settings' organisation.organism_uuid as applications_url %}{% url 'circle_requests_policy' organisation.organism_uuid as url %}
+<section class="record-section" aria-labelledby="joining-heading">
+  <h2 class="record-heading" id="joining-heading">Joining</h2>
+  <ul class="circle-list">
+    {% if application_settings_offered %}<li><a href="{{ applications_url }}"><span><strong>Applications to join</strong><small>Applications, directory and the Apply link</small></span><span aria-hidden="true">›</span></a></li>{% endif %}
+    <li><a href="{{ url }}"><span><strong>Requests to join a Circle</strong><small>Who opens and closes them</small></span><span aria-hidden="true">›</span></a></li>
+  </ul>
+</section>
+<section class="record-section" aria-labelledby="general-heading">
+  <h2 class="record-heading" id="general-heading">General</h2>
+{% if setting_up %}{% url 'organisation_setting_up' organisation.organism_uuid as setting_up_url %}
+  <ul class="circle-list"><li><a href="{{ setting_up_url }}?from=settings"><span><strong>Birthing {{ organisation.full_name }}</strong><small>The steps, and what each one needs</small></span><span aria-hidden="true">›</span></a></li></ul>
+{% endif %}
+</section>
 <section class="notice care" aria-labelledby="settings-assistance">
   <h2 id="settings-assistance">{% glossary_term "CARE" %} assistance</h2>
   <p class="meta">Circular Automated Response Engine</p>
@@ -75,5 +98,6 @@
     <p>Only the Organisation Coordinator can change this.</p>
   {% endif %}
 </section>
+{% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=home variant="secondary" label="Back to organisation" only %}</div>
 {% endblock %}

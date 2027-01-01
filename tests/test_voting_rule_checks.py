@@ -192,6 +192,8 @@ class TheCheckPage(TransactionTestCase):
         self.assertContains(opened, "At least 4 people.")
         self.assertContains(opened, "With your 5 trustees, 4 must take part.")
         self.assertContains(opened, "INTEVIA found nothing in your constitution about this.")
+        self.assertNotContains(opened, "INTEVIA read these rules from your constitution.")
+        self.assertContains(opened, "I choose this rule for Discussion")
         self.assertContains(opened, "0 of 4 rules checked")
         # "Change it" is a button beside "Yes" that opens the same choices on the same page, with no script.
         self.assertContains(opened, '<a class="button secondary" href="?change=BOARD.take_part#board-take-part">Change it</a>', html=True)

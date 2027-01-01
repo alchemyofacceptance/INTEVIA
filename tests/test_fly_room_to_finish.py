@@ -66,6 +66,26 @@ class RoomToFinishTests(SimpleTestCase):
             r.code_only_holds_no_migration(record, "core_0196")
         r.code_only_holds_no_migration(dict(record, slot=dict(slot, kind="migration")), "core_0196")
 
+    def test_a_release_without_words_of_its_own_stops_before_the_site_closes(self):
+        """Direction 744. Production closes for no release whose number it runs already. The same image, an older number and the time before v1.0.0 pass."""
+        from tests.test_what_changed import made_up
+        record = dict(stage="production", digest="new")
+        for count, running, stops in ((2, "v1.0.1", True), (2, "v1.0.0", False), (1, "v1.0.1", False), (2, "", False)):
+            with self.subTest(count=count, running=running), \
+                    patch.object(r.what_changed, "releases", return_value=made_up(count)), \
+                    patch.object(r.warning, "exchange", return_value=(b"ready", {"X-Intevia-Release": running})) as asked:
+                if stops:
+                    with self.assertRaisesRegex(SystemExit, "already runs release v1.0.1.*Site remains open"):
+                        r.has_words_of_its_own(record, "old")
+                    self.assertEqual(asked.call_count, 2)
+                    r.has_words_of_its_own(record, "new")
+                    self.assertEqual(asked.call_count, 2)
+                else:
+                    r.has_words_of_its_own(record, "old")
+        with patch.object(r.what_changed, "releases", return_value=made_up(1)[1:]), \
+                patch.object(r.warning, "exchange", side_effect=AssertionError("Before the Beta the site is not asked.")):
+            r.has_words_of_its_own(record, "old")
+
     def test_the_window_is_held_to_the_very_limit_the_release_keeps(self):
         """TAR-1: one figure. The limit the window is held to is the runner's own wait, and it holds the receiver's three limits and one look for the end."""
         self.assertEqual(r.FORWARD_SECONDS, w.FORWARD)

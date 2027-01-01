@@ -8,6 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from core import models as m
@@ -31,6 +32,15 @@ def checked(name):
 def own_zone(person):
     row = m.PersonHours.objects.filter(identity=person).values_list("zone", "browser_zone").first()
     return (checked(row[0]) or checked(row[1]) if row else "") or "UTC"
+
+
+def clock_words(moment, zone, now):
+    # "15:20 in Europe/Paris", with the day where it is not today for this reader or not the day in UTC.
+    # core/static/core/release.js says the same words.
+    local = moment.astimezone(ZoneInfo(zone))
+    another = local.date() != moment.astimezone(ZoneInfo("UTC")).date() or local.date() != now.astimezone(ZoneInfo(zone)).date()
+    day = f" on {local:%A} {local.day} {local:%B}" if another else ""
+    return f"{local:%H:%M}{day} " + ("UTC" if zone == "UTC" else "in " + zone.replace("_", " "))
 
 
 def clocks(person, owners):
@@ -172,6 +182,6 @@ def convention(request, org):
         else:
             rows.delete()
         messages.success(request, "The organisation’s time is saved.")
-        return redirect("organisation_settings", org=org)
+        return redirect(reverse("organisation_settings", args=[org]) + "?tab=events")
     name = _record_names.full_name_and_short_label(owner_id=owner, cut=at)[1]
     return render(request, "core/event_clock.html", dict(form=form, library_org=org, name=name), status=400 if post else 200)

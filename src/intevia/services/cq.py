@@ -131,6 +131,10 @@ MESSAGES = {
     "CQ_SETTINGS_STALE": "The voting settings have changed. Review the current version before making a change.",
     "CQ_SETTINGS_INPUT": "Supply positive whole-day durations, supported quorum and voting settings, and valid exact fractions.",
     "CQ_SETTINGS_UNCHANGED": "These voting settings are already in force.",
+    "CQ_REQUESTS_STALE": "This setting has changed. Check the current setting and try again.",
+    "CQ_REQUESTS_UNCHANGED": "This setting is already in force.",
+    "CQ_REQUESTS_OFFICE": "Only a current Organisation Coordinator can change this.",
+    "CQ_REQUESTS_VOTE": "Your Board decides this by vote.",
     "CQ_COURSE_STALE": "Course visibility has changed. Check the current setting and try again.",
     "CQ_COURSE_UNCHANGED": "This Circle already has that Course visibility setting.",
     "CQ_COURSE_REASON": "Give a reason of up to 999 characters.",
@@ -145,6 +149,8 @@ MESSAGES = {
     "CQ_RESTRICTED": "Suspended and restricted members can read the vote records available to them but cannot change them.",
     "CQ_PROBATION": "Members on probation can join the discussion but cannot take formal steps in a vote.",
     "CQ_INITIATOR": "Only the author can put this Suggestion to a vote unless the organisation also allows a Coordinator to do so.",
+    "CQ_FIRST_BUSINESS": "Other motions wait until your Board's first vote, which confirms its constitution and its rules, has ended.",
+    "CQ_ESSENTIALS": "Check all the voting rules and switch voting on from your Board.",
     "CQ_OUTSIDE_ANSWER": "Before you switch voting on, answer the question about decisions outside a meeting.",
     "CQ_MEETING_ONLY": "The trustees can decide only at a meeting. You can still discuss this here.",
     "CQ_DISABLED": "Voting is switched off for this organisation.",
@@ -602,6 +608,42 @@ def circle_course_visibility(*, credential, organism_uuid, circle_uuid):
         )[0]
 
 
+def circle_requests_attachment(*, organism_uuid, predecessor, choice, circle_uuid=None):
+    # With a Circle: requests to join it. Without one: who opens and closes them, for the whole organisation.
+    return _settings_proposal("CIRCLE_REQUESTS", {"organism": organism_uuid, "predecessor": predecessor, "choice": choice,
+                                                  **({"circle": circle_uuid} if circle_uuid else {})})
+
+
+def decide_circle_requests(*, credential, organism_uuid, request_uuid, predecessor, choice):
+    # The Organisation Coordinator's own act. Storage refuses it where a Board can vote.
+    try:
+        with command_atomic():
+            actor = disc._actor(credential)
+            owner, key = _id(organism_uuid), _id(request_uuid)
+            args = _encoded({"choice": choice, "predecessor": _id(predecessor, nullable=True)}, "CIRCLE_REQUESTS")
+            received = _lock(key, owner)
+            with connections["default"].cursor() as cursor:
+                # Requalify even for an exact retry.
+                cursor.execute("""SELECT lo.id, public.circle_requests_basis(lo.id,%s,%s::jsonb,public.intevia_clock_statement())
+                                  FROM public.core_livingorganism lo WHERE lo.organism_id=%s""", [actor.pk, args, owner])
+                row = cursor.fetchone()
+                if not row:
+                    raise disc.DiscussionUnavailable()
+                cursor.execute("""SELECT organism_id,actor_id,actor_epoch,operation,request=%s::jsonb
+                                  FROM public.core_cqact WHERE act_uuid=%s""", [args, key])
+                prior = cursor.fetchone()
+                if prior:
+                    if prior != (row[0], actor.pk, actor.access_epoch, "CIRCLE_REQUESTS", True):
+                        raise CQRefused("CQ_REQUEST")
+                    return UUID(key)
+                cursor.execute("""INSERT INTO public.core_cqact(act_uuid,organism_id,operation,actor_id,actor_epoch,received_at,request)
+                                  VALUES (%s,%s,'CIRCLE_REQUESTS',%s,%s,%s,%s::jsonb) RETURNING act_uuid""",
+                               [key, row[0], actor.pk, actor.access_epoch, received, args])
+                return cursor.fetchone()[0]
+    except IntegrityError as exc:
+        translate_refusal(exc)
+
+
 def _settings_proposal(kind, spec):
     try:
         wording = json.dumps(spec, sort_keys=True, ensure_ascii=False,
@@ -623,6 +665,9 @@ def put_forward(
     attachment=None,
     referral_result=None,
 ):
+    # A Board's other motion waits for its first vote, where the constitution was read from a file (direction 751).
+    from core import first_business
+    first_business.hold(organism_uuid, circle_uuid, thread_uuid, attachment)
     return _command(
         credential,
         organism_uuid,

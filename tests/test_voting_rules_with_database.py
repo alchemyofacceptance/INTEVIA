@@ -36,6 +36,7 @@ def yes_to_every_suggestion(lo, person):
     For fixtures whose clause INTEVIA reads right. A line INTEVIA asks about has no suggestion to say yes to:
     such a test says its own rule with voting_rules.say.
     """
+    outside_answer(lo, person)
     for (body, line), made in voting_rules.suggested(lo).items():
         assert made["rule"] is not None, (body, line, made["ask"])
         voting_rules.say(lo, person, body, line, made["rule"], made["clauses"][0] if made["clauses"] else None)
@@ -43,6 +44,10 @@ def yes_to_every_suggestion(lo, person):
 
 def outside_answer(lo, person):
     """Give the Board an explicit answer for fixtures testing the other rules."""
+    from core import essential_answers
+    panel = essential_answers.panel(lo)
+    if panel and not panel["saved"]:
+        essential_answers.save(lo, person, panel, dict(mark=panel["mark"], members="YES", abstain="NO", participates="SILENT"))
     models.VotingRuleCheck.objects.get_or_create(living_organism=lo, body="BOARD", line="outside",
                                                  defaults={"checked_by": person, "rule": {"answer": "SILENT"}})
 
@@ -332,6 +337,30 @@ class VotingRulesOnTheRecordTests(TransactionTestCase):
         models.VotingRuleChoice.objects.filter(pk=fact.pk).update(whose_at=row.whose_at.replace(year=2020, month=2, day=3))
         self.assertContains(signed_in(people[2]).get(reverse("voting_rules", args=[lo.organism_id])),
                             f"Said by {name[founder]} on 3 February 2020.")
+
+    def test_a_general_meeting_is_not_a_members_discussion_rule(self):
+        """A general meeting supplies neither the quorum nor the majority for members in Discussion."""
+        from core import voting_rules_check
+
+        lo, _, people, _ = board_with_a_confirmed_constitution()
+        copy = models.ConstitutionImport.objects.get(living_organism=lo)
+        quorum = "The quorum is five members"
+        majority = "A decision needs two thirds of the votes cast"
+        clause = models.ConstitutionClause.objects.create(
+            reading=copy, position=2, number="5", heading="General meetings of members", checked=True,
+            words=f"{quorum}. Each member has one vote. {majority}.")
+        for key, text in (("quorum", quorum), ("majority", majority)):
+            models.ConstitutionFact.objects.create(reading=copy, clause=clause, key=key, label=key,
+                                                   found=text, quote=text, confirmed=True)
+        cards = [c for c in voting_rules_check.cards(lo) if c["body"] == "MEMBERS"]
+        self.assertEqual(len(cards), 2)
+        for card in cards:
+            self.assertFalse(card["found"])
+            self.assertEqual(card["meeting_numbers"], ["5"])
+            self.assertNotIn(clause.pk, [row["pk"] for row in card["name_clause"]])
+            with self.assertRaisesMessage(ValueError, voting_rules.MEETING_ONLY):
+                voting_rules.say(lo, people[0], "MEMBERS", card["line"], card["rule"], clause)
+        self.assertFalse(voting_rules.checked(lo))
 
     def test_a_meetings_share_is_not_asked_about_where_discussion_follows_another_rule(self):
         """Direction 300: a quorum for meetings with no rounding, beside a quorum for decisions in writing. Discussion follows the second. No question promises a count INTEVIA does not make."""

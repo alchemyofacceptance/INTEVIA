@@ -2,7 +2,7 @@
 {% load f0_ui tz %}
 {% block title %}Public Library sharing | INTEVIA{% endblock %}
 {% block content %}
-{% url 'organisation_settings' library_org as settings %}
+{% url 'organisation_settings' library_org as address %}{% with settings=address|add:'?tab=library' %}
 {% record_breadcrumb "Public Library sharing" "INTEVIA" "" "Organisation settings" settings %}
 <h1 class="record-heading page-title">Public Library sharing</h1>
 <p>Only the Founder Steward can change public sharing for subscribing organisations.</p>
@@ -37,4 +37,5 @@
   <div class="button-row"><button type="submit" class="button primary">Record choice</button></div>
 </form>
 <p class="link-row"><a href="{{ settings }}">Back to organisation settings</a></p>
+{% endwith %}
 {% endblock %}

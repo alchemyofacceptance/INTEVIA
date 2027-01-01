@@ -4,9 +4,7 @@
 {% block content %}
 {% url 'shell' as home %}
 {% url 'f0-you' as you %}
-<nav class="record-crumb" aria-label="Breadcrumb">
-  <a href="{{ home }}">Home</a> <span aria-hidden="true">›</span> <span aria-current="page">You</span>
-</nav>
+{% record_breadcrumb "You" "Home" home %}
 <nav class="form-tabs you-tabs" aria-label="Your account">
   <a class="form-tab" href="{{ you }}"{% if not you_tab or you_tab == 'you' %} aria-current="page"{% endif %}>You</a>
   <a class="form-tab" href="{{ you }}?tab=organisation"{% if you_tab == 'organisation' %} aria-current="page"{% endif %}>{{ ui.organisation_word }}</a>
@@ -74,14 +72,28 @@
 {% endif %}
 <h1 class="record-heading page-title">Your activity</h1>
 <ul class="circle-list">
-  <li><a href="{% url 'event_hours' %}"><span><strong>Your hours</strong><small>Your time zone and when you are usually free.</small></span><span aria-hidden="true">›</span></a></li>
+  <li><a href="{% url 'event_hours' %}"><span><strong>Your time zone and hours</strong><small>When you are usually free for events.</small></span><span aria-hidden="true">›</span></a></li>
   <li><a href="{% url 'event-list' %}"><span><strong>Your calendar</strong></span><span aria-hidden="true">›</span></a></li>
+  {% if waiting_email %}<li><a href="{% url 'waiting_email' %}"><span><strong>Your emails</strong><small>How often INTEVIA writes when work waits.</small></span><span aria-hidden="true">›</span></a></li>{% endif %}
 </ul>
 <section class="record-section" aria-labelledby="support-heading">
   <h2 id="support-heading" class="record-heading">Help from INTEVIA</h2>
   <ul class="circle-list">
     <li><a id="support-requests-link" href="{% url 'support_requests' %}"><span><strong>Your requests to Support</strong><small>Ask INTEVIA Support, and read the replies.</small></span><span aria-hidden="true">›</span></a></li>
+    <li><a href="{% url 'support_ask' %}?kind=SUGGESTION"><span><strong>Give feedback</strong><small>Tell us what works and what does not.</small></span><span aria-hidden="true">›</span></a></li>
   </ul>
+</section>
+{% site_release as release %}{% terms_page as terms %}
+<section class="record-section" aria-labelledby="about-heading">
+  <h2 id="about-heading" class="record-heading">About INTEVIA</h2>
+  <ul class="circle-list">
+    <li><a href="{% url 'what_has_changed' %}"><span><strong>What has changed</strong><small>INTEVIA {{ release.number }}</small></span><span aria-hidden="true">›</span></a></li>
+    <li><a href="{{ release.about }}" rel="noopener"><span><strong>About us</strong><small>Open INTEVIA Ltd</small></span><span aria-hidden="true">›</span></a></li>
+    {% if terms %}<li><a href="{{ terms }}"><span><strong>Terms</strong></span><span aria-hidden="true">›</span></a></li>{% endif %}
+    {% if release.privacy %}<li><a href="{{ release.privacy }}" rel="noopener"><span><strong>Privacy</strong></span><span aria-hidden="true">›</span></a></li>{% endif %}
+    <li><a href="{{ release.source }}" rel="noopener"><span><strong>Source code</strong></span><span aria-hidden="true">›</span></a></li>
+  </ul>
+  <p class="meta">{{ release.copyright }}</p>
 </section>
 {% if accounts.pages %}
 <section class="record-section" aria-labelledby="password-heading">

@@ -12,7 +12,7 @@ stays, and not whether it still says who they were.
 GOES, REQUEST, BOARDS = "what goes", "their request", "the Boards that keep their name"
 SAID = {
     GOES: "core_identity core_identityresolution core_secondstep core_readinglistentry core_studynote core_studynoteact "
-          "email_foundation_addressrecord email_foundation_outbox core_ballotthought core_ballottick core_homenotice core_announcementopen core_circleeventchoice core_personhours core_circleeventreply",
+          "email_foundation_addressrecord email_foundation_outbox core_ballotthought core_ballottick core_homenotice core_informationrequest core_announcementopen core_circleeventchoice core_personhours core_circleeventreply core_waitingemail",
     "announcements": "core_announcementversion",
     "circle_events": "core_circleevent core_circleeventchange core_circleeventseries core_eventguest",
     REQUEST: "core_removalstep core_removalpostopened core_removalreasonsopened",
@@ -26,7 +26,7 @@ SAID = {
     "nominated": "",  # Acts of the same table. They name the person in their facts, and not by a link.
     "successor": "core_rootsuccessornomination",
     "teaching_offers": "core_courseteachinginterest core_courseteachingrequest",
-    "documents": "core_libraryresource core_libraryresourceversion core_libraryresourcetransition core_libdocumentauthorclaim "
+    "documents": "core_libraryresource core_libraryresourceversion core_libraryresourcetransition core_libdocumentauthorclaim core_librarydocumentkeeper "
                  "core_libdocumentpublicationfact core_librarypublicrequest core_librarypublicrelease core_librarypublicreport",
     "applications": "core_application core_applicationwithdrawal core_applicationlineageevent core_applicationnoticerecipient",
     "joins": "core_circlejoinrequest",
@@ -58,8 +58,9 @@ SAID = {
 
 #: Why somebody need not be told, and the tables of which it is true.
 NEED_NOT = {
+    "Sealing is shut. The private Board removal path must be in place before it opens.": "core_sealedversion core_sealedmotion core_sealednote",
     "It says what somebody did for an organisation, a Circle or INTEVIA by holding an office. The line about offices speaks of it.":
-        "core_applicationdecision core_applicationengagement core_applylinkreplacement core_authoritybasis core_authoritydecision "
+        "core_boardseal core_applicationdecision core_applicationengagement core_applylinkreplacement core_authoritybasis core_authoritydecision "
         "core_authorityinvalidationevent core_c500division core_c500edition core_careassistancesettingact core_circlebirthdescription "
         "core_circleofficesetaside core_circlestateevent core_decisionraise core_cmtcustody core_cmtmandateend core_constitutionimport "
         "core_coordinatorclaim core_coverageassessment core_csaassignment "

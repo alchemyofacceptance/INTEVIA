@@ -1,6 +1,7 @@
 """Founder & Steward and nominated/current Privacy Coordinator's own page."""
 from uuid import uuid4
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.shortcuts import render, redirect
@@ -11,7 +12,15 @@ from core import models, privacy_office as office, service_projects, support
 from core.cache import personal_response
 
 TITLE = "INTEVIA Privacy Coordinator"
-RECORDED = "Your change to the Privacy Coordinator's office is recorded."
+# What each press did, said once. The office's own page then shows how it stands.
+DONE = {
+    "PROPOSE": "You named the next INTEVIA Privacy Coordinator. They have been asked to accept.",
+    "ACCEPT": "You accepted. You are now the INTEVIA Privacy Coordinator.",
+    "DECLINE": "You declined the appointment. The current holder keeps the office.",
+    "TAKE_BACK": "You took back the office.",
+    "WITHDRAW": "You withdrew the nomination. You keep the office.",
+    "RESIGN": "You resigned from this office. It is with the Founder & Steward again.",
+}
 NO_HOLDER = "There is no qualified holder of the Privacy Coordinator's office now."
 NO_FOUNDER = "There is no qualified Founder & Steward to take the office back."
 SALT = "intevia.privacy-office-501.v1"
@@ -44,6 +53,8 @@ def envelope(me, seen, operation):
         "root": seen["root_id"], "holder": seen["holder"], "head": seen["head"],
         "revision": str(seen["revision"]) if seen["revision"] else None,
         "proposal": str(seen["proposal"]) if seen["proposal"] else None, "operation": operation,
+        # The founder who holds the office withdraws a nomination. Anyone else's holder gives the office back.
+        "withdraws": seen["holder_identity"] == me.pk,
     })
 
 
@@ -60,11 +71,11 @@ def decode(me, token):
         raise support.Refused(office.CHANGED)
 
 
-def page_context(me, seen, refusal="", recorded=False):
+def page_context(me, seen, refusal=""):
     """Render the current appointment and the actions that this person can take."""
     crumbs = [("You", reverse("f0-you")), ("Your requests to Support", reverse("support_requests"))]
     context = {"crumbs": crumbs, "up_url": reverse("support_requests"), "refusal": refusal,
-               "recorded": RECORDED if recorded else "", "heading": TITLE}
+               "heading": TITLE}
     if not visible(me, seen):
         return context
     names = service_projects.names((seen["holder_identity"], seen["founder_identity"], seen["nominee_identity"]))
@@ -119,10 +130,13 @@ def appointment(request):
         except support.Refused as exc:
             refusal = str(exc)
         else:
-            # A departing holder or declining nominee may no longer read the office.
-            # The confirmation is still shown to them, without new office information.
-            return render(request, "core/privacy_office.html",
-                          page_context(me, office.snapshot(), recorded=True))
+            # The page is opened afresh, so a reload repeats neither the press nor its words. A departing holder or
+            # declining nominee may no longer read the office, and reads the words on their requests to Support.
+            did = said["operation"]
+            if did == "TAKE_BACK" and said.get("withdraws"):
+                did = "WITHDRAW"
+            messages.success(request, DONE[did])
+            return redirect("privacy_office" if visible(me, office.snapshot()) else "support_requests")
         return render(request, "core/privacy_office.html",
                       page_context(me, office.snapshot(), refusal=refusal), status=409)
     if not visible(me, seen):

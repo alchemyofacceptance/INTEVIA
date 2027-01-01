@@ -54,6 +54,10 @@ class ASecondHome(SimpleTestCase):
             self.assertTrue(loaded["SECURE_SSL_REDIRECT"] and loaded["SESSION_COOKIE_SECURE"] and not loaded["DEBUG"])
             self.assertTrue(loaded["EMAIL_BACKEND"].endswith("dummy.EmailBackend"), "Mail is off until it is switched on.")
             self.assertIn("intevia.fly_health.Readiness", loaded["MIDDLEWARE"], "The site answers /_ready as the first home does.")
+            opened = binding.separate_settings()
+            opened.INTEVIA_RELEASE = "v1.0.0"
+            with patch.object(binding, "separate_settings", return_value=opened):
+                self.assertEqual(load(good)["INTEVIA_RELEASE"], "v1.0.0")
             wrong = binding.separate_settings()
             wrong.INTEVIA_RELEASE = "v2"
             with patch.object(binding, "separate_settings", return_value=wrong), \

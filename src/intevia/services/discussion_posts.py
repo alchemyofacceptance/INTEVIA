@@ -354,7 +354,7 @@ def category_topics(*, credential, organism_uuid, category_uuid, circle_uuid=Non
         return _topics(actor, board, [category])[category_uuid]
 
 
-def board_topics(*, credential, organism_uuid, circle_uuid=None, governance_only=False, own=False):
+def board_topics(*, credential, organism_uuid, circle_uuid=None, governance_only=False, own=False, only=None):
     """One board's categories with every category's Topics, read at once (direction 248).
 
     The same admission as board_categories, and in each category the same Topics in the same order as
@@ -365,7 +365,7 @@ def board_topics(*, credential, organism_uuid, circle_uuid=None, governance_only
         actor = disc._actor(credential)
         board = disc._admitted_board(actor, organism_uuid, circle_uuid, governance_only)
         listing = disc._listing(actor, board, organism_uuid)
-        topics = _topics(actor, board, listing["categories"])
+        topics = _topics(actor, board, listing["categories"], only)
         result = {**listing, "topics": topics}
         if own:
             titled = [row["thread_uuid"] for rows in topics.values() for row in rows if row["title"] is not None]
@@ -373,10 +373,10 @@ def board_topics(*, credential, organism_uuid, circle_uuid=None, governance_only
         return result
 
 
-def _topics(actor, board, categories):
+def _topics(actor, board, categories, only=None):
     """Every Topic of these categories, by category. The caller has admitted the reader to the board and to each category."""
     grouped = {category["category_uuid"]: [] for category in categories}
-    if not grouped:
+    if not grouped or only is not None and not only:
         return grouped
     coordinator = board["office"] is not None
     rows = disc._rows(f"""SELECT t.category_uuid,t.thread_uuid,t.topic_type,t.record_kind,t.created_at,t.actor_id,t.pinned,t.closed,
@@ -386,6 +386,7 @@ def _topics(actor, board, categories):
       CASE WHEN {_title_visible_sql("%(coordinator)s")} THEN {seat_vote_title_sql("t.thread_uuid", "t.title")} END AS title
       FROM unnest(%(categories)s::uuid[],%(levels)s::text[]) AS asked(category,access)
       JOIN public.discp_threads t ON t.category_uuid=asked.category
+        AND (%(only)s::uuid[] IS NULL OR t.thread_uuid=ANY(%(only)s::uuid[]))
       JOIN public.discp_posts opening ON opening.thread_uuid=t.thread_uuid AND opening.post_number=1
       LEFT JOIN LATERAL ({_VISIBLE_REPLIES}) replies ON true
       LEFT JOIN LATERAL (
@@ -414,7 +415,7 @@ def _topics(actor, board, categories):
       ORDER BY t.pinned DESC,greatest(t.created_at,posts.latest,vote.latest) DESC,t.created_sequence DESC,t.thread_uuid""",
       {"coordinator": coordinator, "owner": board["organism_id"], "circle": board["circle_id"],
        "reader": actor.pk, "cut": board["audience_at"], "categories": list(grouped),
-       "levels": [category["access_level"] for category in categories]})
+       "levels": [category["access_level"] for category in categories], "only": only})
     for row in rows:
         grouped[row.pop("category_uuid")].append(row)
     return grouped

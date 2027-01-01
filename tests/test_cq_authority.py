@@ -752,8 +752,8 @@ class CQAuthorityTests(TransactionTestCase):
         )
         self.assertEqual(self.binding_count(adoption), 1)
 
-    def gi_cycle(self, scope, people, citation, route):
-        """Witness three separate proposals on the same GI, each with a real result."""
+    def gi_cycle(self, scope, people, citation, route, owner=None):
+        """Witness three separate proposals on the same GI, each with a real result. The Board decides the organisation's own."""
         key = uuid4()
         reader = {
             "organism_uuid": scope["organism_uuid"],
@@ -771,9 +771,7 @@ class CQAuthorityTests(TransactionTestCase):
             spec = {
                 "organism": str(scope["organism_uuid"]),
                 "gi": str(key),
-                "circle": str(scope["circle_uuid"])
-                if scope.get("circle_uuid")
-                else None,
+                "circle": str(owner) if owner else None,
                 "operation": op,
                 "predecessor": str(version) if version else None,
                 "title": "Family welcome" if op != "RETIRE" else None,
@@ -844,8 +842,8 @@ class CQAuthorityTests(TransactionTestCase):
         return journey, key, category_id
 
     def test_lo_gi_lifecycle_and_interim_authority(self):
-        """DISC3-05. Members create, revise and retire. The prior office act retains its source."""
-        lo, scope, people, _ = self.ordinary(3)
+        """DISC3-05, ruling APT. The Coordinator decides while no Board can vote, and then the Board creates, revises and retires. The prior office act retains its source."""
+        lo, scope, people, circle = self.ordinary(3, board=True)
         citation, adopted = gi_fixture.local_law(lo, people[0])
         args = gi_fixture.arguments(lo, people[0], citations=[citation])
         prior = gi.create_intention(**args)
@@ -859,27 +857,32 @@ class CQAuthorityTests(TransactionTestCase):
             ],
             previous,
         )
+        gi.create_intention(**(args | {"gi_uuid": uuid4(), "request_uuid": uuid4()}))
+        scope = scope | {"circle_uuid": circle.circle_uuid}
+        circles.activate(**scope, request_uuid=uuid4())
+        board_support.appoint_board_coordinator(lo, circle, people[0], people[1])
+        scope["credential"] = people[1].credential
         with self.exact_refusal(
             gi.GIRefused,
-            "Voting is on. Put this Guiding Intention to the organisation’s members.",
+            "The Board decides this Guiding Intention. Put it to the Board’s vote.",
         ):
             gi.create_intention(
                 **(args | {"gi_uuid": uuid4(), "request_uuid": uuid4()})
             )
-        journey, key, category_id = self.gi_cycle(scope, people, citation, "CQ_MEMBERSHIP")
+        journey, key, category_id = self.gi_cycle(scope, people, citation, "CQ_GOVERNANCE_CIRCLE")
         (first,) = disc._rows(
             "SELECT category_uuid,post_uuid FROM public.discp_threads JOIN public.discp_posts USING(thread_uuid) WHERE thread_uuid=%s AND post_number=1",
             [journey["thread_uuid"]],
         )
         posts.set_post_hidden(
-            **journey, **first, request_uuid=uuid4(), as_coordinator=True, hidden=True
+            **(journey | {"credential": people[0].credential}), **first, request_uuid=uuid4(), as_coordinator=True, hidden=True
         )
         view = gi.intention_history(
-            **(scope | {"credential": people[2].credential}), gi_uuid=key
+            credential=people[2].credential, organism_uuid=lo.organism_id, gi_uuid=key
         )
         self.assertEqual(
             view["history"][-1]["authority_source"],
-            {"kind": "CQ_RESULT", "route": "CQ_MEMBERSHIP"},
+            {"kind": "CQ_RESULT", "route": "CQ_GOVERNANCE_CIRCLE"},
         )
         self.assertEqual(
             view["history"][0]["authority_source"]["counting_rule"]["threshold"],
@@ -887,6 +890,11 @@ class CQAuthorityTests(TransactionTestCase):
         )
 
         # The law can cease after opening. Keep the approving vote and explain the absent GI.
+        # The Coordinator still ends a Procedure while the Board is open.
+        document = law.Document(people[0])
+        adopted = law.adoption(lo, document, law_class="PROCEDURE")
+        self.assertEqual(law_acts.OrganismLawService().adopt_law(law.command(people[0], adopted)).status, "ADOPT")
+        citation = {"binding": adopted.proposal, "version": document.first.pk}
         stranded = uuid4()
         plan = {
             "kind": "GI",
@@ -952,7 +960,7 @@ class CQAuthorityTests(TransactionTestCase):
         args["route"] = "GOVERNANCE_INTERIM"
         with self.exact_refusal(
             gi.GIRefused,
-            "Voting is on. Put this Guiding Intention to the organisation’s members.",
+            "The Board decides this Guiding Intention. Put it to the Board’s vote.",
         ):
             gi.create_intention(
                 **(args | {"gi_uuid": uuid4(), "request_uuid": uuid4()})
@@ -963,7 +971,7 @@ class CQAuthorityTests(TransactionTestCase):
             gi.create_intention(
                 **gi_fixture.arguments(lo, officer, circle=circle, citations=[citation])
             )
-        self.gi_cycle(board, people, citation, "CQ_CIRCLE")
+        self.gi_cycle(board, people, citation, "CQ_CIRCLE", owner=circle.circle_uuid)
 
     def test_below_three_referral_and_office_limits(self):
         """A new body starts afresh, but recusals and the boundary on personal authority follow the referred matter."""

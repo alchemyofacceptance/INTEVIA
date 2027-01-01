@@ -528,7 +528,8 @@ def propose(p, circle, title, wording, attachment=None):
 
 def ownership(p):
     vote_required, _ = auth.settings_route(p.lo, p.actor, presenting=True)
-    p.cancel = reverse("organisation_settings", args=[p.org])
+    p.cancel = reverse("organisation_settings", args=[p.org]) + "?tab=education"
+    p.context.update(back="Back to Organisation settings")
     for item in m.Curriculum.objects.filter(organisation=p.lo):
         row = auth.head(item)
         if not row or not auth.unmanaged(p.lo, row.owner):

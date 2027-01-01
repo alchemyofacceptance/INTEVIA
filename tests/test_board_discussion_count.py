@@ -195,6 +195,25 @@ class BoardDiscussionCountTests(TransactionTestCase):
         self.assertNotEqual(cq.settings(**scope)["version"], previous)
         return previous
 
+    def test_the_imported_constitution_needs_every_trustee_in_office(self):
+        """Four of five cannot confirm an imported constitution, but five can on the next asking."""
+        from core import board_confirmation
+
+        lo, scope, people, board = board_with_clause([("majority", MAJORITY)], seats=5)
+        scope = scope | {"circle_uuid": board.circle_uuid}
+        discussion.ensure_board(**scope, request_uuid=uuid4())
+        category = next(c["category_uuid"] for c in discussion.board_categories(**scope)["categories"]
+                        if c["functional_code"] == "DISCUSSION")
+        for last, outcome in (("NOT_QUALIFIED", "NOT_QUALIFIED_VOTE"), ("QUALIFIED", "QUALIFIED")):
+            thread = board_confirmation.open_vote(scope["credential"], lo.organism_id, (board.circle_uuid, category))
+            journey = scope | {"thread_uuid": thread}
+            ballot = ballots.open_motion(journey, cq.phase(**journey)["version"], people)
+            self.answer(journey, ballot, people, ["QUALIFIED"] * 4 + [last])
+            result = self.close(journey, ballot)
+            self.assertEqual(result["count"]["kind"], outcome)
+            self.assertEqual(result["count"]["qualification_denominator"], 5)
+            self.assertEqual(bool(board_confirmation.waiting(lo.organism_id)), last != "QUALIFIED")
+
     def test_three_for_of_nine_trustees_is_not_a_majority_of_all_the_trustees(self):
         """The constitution's majority of all trustees still needs five when only five are clear."""
         lo, scope, people, board = board_with_clause([("majority", MAJORITY)])

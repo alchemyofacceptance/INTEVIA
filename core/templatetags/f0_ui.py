@@ -261,7 +261,7 @@ def ui_frame(context):
         "organisation_recovery": "organisation",
         "organisation_people": "organisation", "organisation_circles": "organisation", "organisation_setting_up": "organisation", "organisation_member": "organisation", "my_membership": "you",
         "organisation_settings": "organisation", "organisation_assistance_change": "organisation",
-        "library_document_edit": "organisation", "library_document_review": "organisation", "library_document_add": "organisation", "organisation_library": "organisation", "organisation_laws": "organisation", "organisation_law_version": "organisation",
+        "library_document_edit": "organisation", "library_document_new_version": "organisation", "library_document_review": "organisation", "library_document_add": "organisation", "organisation_library": "organisation", "organisation_laws": "organisation", "organisation_law_version": "organisation",
         "policy_revise": "organisation", "policy_draft_receipt": "organisation",
         "circle_page": "organisation", "circle_birth": "organisation", "library_entry": "organisation",
         "service_org": "organisation", "service_circle": "organisation", "service_project": "organisation", "service_activity": "organisation", "service_new": "organisation", "service_new_where": "organisation", "service_work_start": "organisation", "service_work_add": "organisation", "service_work_answer": "organisation", "service_project_correct": "organisation", "service_project_remove": "organisation",
@@ -272,7 +272,9 @@ def ui_frame(context):
                                    "reading_list_remove", "reading_list_unavailable",
                                    "my_study_notes", "document_study_notes", "study_note", "study_note_write",
                                    "study_note_edit", "study_note_remove", "notes_source_missing", "note_missing"}
-    if personal_library or current in SUPPORT_ROUTES:
+    # Every page whose address is under You stands under You, and has the bar at the foot.
+    under_you = bool(request.resolver_match and (request.resolver_match.route or "").lstrip("^").startswith("you/"))
+    if under_you:
         active = "you"
     document_route = current in {"library_document", "library_document_version", "library_unavailable"}
     if document_route:
@@ -287,7 +289,7 @@ def ui_frame(context):
         {"id":"history", "label":"History", "icon":"history", "url":reverse("f0-history")},
         {"id":"you", "label":"You" if signed_in else "Sign in", "icon":"you", "url":you_url if signed_in else reverse("login")},
     ]
-    scope = "you" if current in {"f0-you", "glossary", "my_membership", *SUPPORT_ROUTES} or personal_library else "organisation"
+    scope = "you" if current in {"f0-you", "glossary", "my_membership", *SUPPORT_ROUTES} or under_you else "organisation"
     in_discussion = current.startswith("discussion_") or current in {
         "board_discussion", "bundle_split", "bundle_edit", "bundle_policy", "independent_action",
         "restart_payment", "alternative_policy_suggestion", "withdraw_policy_suggestion",
@@ -299,7 +301,7 @@ def ui_frame(context):
         active = "history"
     elif in_events or in_discussion:
         active = "organisation"
-    show_domains = document_route or personal_library or current == "library_entry" or in_discussion or in_events or current in {
+    show_domains = document_route or under_you or current == "library_entry" or in_discussion or in_events or current in {
         "application_link",
         "application_settings",
         "decline_application",
@@ -312,7 +314,7 @@ def ui_frame(context):
         "f0-explore", "organisation_directory", "my_applications", "organisation_apply",
         "organisation_people", "organisation_circles", "organisation_setting_up", "organisation_member", "my_membership",
         "f0-organisation", "f0-you", "glossary", *SUPPORT_ROUTES, "office_page", "ilc_office_entry", "ilc_record_check", "law_record_check", "office_adoption_act", "organisation_home",
-        "library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
+        "library_document_edit", "library_document_new_version", "library_document_review", "library_document_add", "organisation_library", "organisation_settings", "organisation_assistance_change", "circle_page", "f0-domain",
         "service_org", "service_circle", "service_project", "service_activity", "service_new", "service_new_where", "service_work_start", "service_work_add", "service_work_answer", "service_project_correct", "service_project_remove", "support_team", "support_team_request",
     } or (current == "circle_birth" and context.get("library_org") is not None) or context.get("catalogue_domains", False)
     if current == "f0-domain":
@@ -343,7 +345,7 @@ def ui_frame(context):
         context.render_context.dicts[1][_CHIP] = (marked["url"], marked["short_label"])
     # An event does not record its organisation, so for somebody in several the address says which one they came from.
     events_org = domain_org or (chosen if len(memberships) > 1 else None)
-    in_library = document_route or current in {"library_document_edit", "library_document_review", "library_document_add", "organisation_library", "organisation_laws", "organisation_law_version"}
+    in_library = document_route or current in {"library_document_edit", "library_document_new_version", "library_document_review", "library_document_add", "organisation_library", "organisation_laws", "organisation_law_version"}
     domains=[]
     scoped_addresses = {}
     if domain_org:
@@ -488,7 +490,45 @@ def site_release():
     # The release number, the source code's address and the privacy notice's, for the footer of every page (rulings IL2, HN1; C1-2679).
     from django.conf import settings
     from email_foundation.contracts import privacy_notice_url
-    return {"number": settings.INTEVIA_RELEASE, "source": settings.INTEVIA_SOURCE_URL, "privacy": privacy_notice_url()}
+    return {"number": "test site" if settings.INTEVIA_TEST_SITE else settings.INTEVIA_RELEASE, "source": settings.INTEVIA_SOURCE_URL, "privacy": privacy_notice_url(),
+            "about": settings.INTEVIA_ABOUT_URL, "copyright": settings.INTEVIA_COPYRIGHT}
+
+
+@register.simple_tag(takes_context=True)
+def closing_time(context):
+    # The closing banner in the reader's own time (direction 778). Where their zone cannot be read, UTC: the banner is
+    # never lost for want of a clock.
+    from datetime import datetime, timezone
+    from django.conf import settings
+    from core import event_hours
+    from django.db import connection, transaction
+    person = getattr(context.get("request"), "intevia_identity", None)
+    zone = "UTC"
+    try:
+        if person and connection.in_atomic_block:
+            # Its own savepoint (direction 787): a zone question that fails cannot spoil the rest of the page.
+            with transaction.atomic():
+                zone = event_hours.own_zone(person)
+        elif person:
+            zone = event_hours.own_zone(person)
+    except Exception:
+        zone = "UTC"
+    words = ""
+    if context.get("warning_time"):
+        moment, now = (datetime.fromtimestamp(float(context[name]), timezone.utc) for name in ("warning_target", "warning_now"))
+        words = event_hours.clock_words(moment, zone, now)
+    return {"zone": zone, "words": words, "stage": settings.INTEVIA_STAGE_LABEL}
+
+
+@register.simple_tag
+def terms_page():
+    # The address of the terms in force, or nothing where there are none (direction 778). This one link never stops a
+    # page: where the terms cannot be read, for whatever reason, the page is shown without it.
+    from core.accounts.join import _terms
+    try:
+        return reverse("terms") if _terms() else ""
+    except Exception:
+        return ""
 
 
 @register.simple_tag
@@ -503,11 +543,11 @@ def path_rows(*said, as_of=None):
 
 
 @register.inclusion_tag("core/components/record_breadcrumb.html")
-def record_breadcrumb(current, organisation, organisation_url=None, circle=None, circle_url=None, short_current=False):
+def record_breadcrumb(current, organisation, organisation_url=None, circle=None, circle_url=None):
+    # ``current`` names the page for whoever reads the template. It is not shown: the page's heading says it (capture AQC).
     ancestors = [(label, url) for label, url in ((organisation, organisation_url), (circle, circle_url)) if label]
     parent, parent_url = ancestors[-1] if ancestors else (None, None)
-    return {"current": current, "ancestors": ancestors, "parent": parent, "parent_url": parent_url,
-            "short_current": short_current}
+    return {"ancestors": ancestors, "parent": parent, "parent_url": parent_url}
 
 
 def _page_versions(record):

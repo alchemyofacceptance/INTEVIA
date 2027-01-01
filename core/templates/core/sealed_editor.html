@@ -1,0 +1,75 @@
+{% extends "core/base.html" %}
+{% load static tz %}
+{% block title %}Board record | INTEVIA{% endblock %}
+{% block preview %}
+<link rel="stylesheet" href="{% static 'core/sealed.css' %}">
+<script src="{% static 'core/sealed.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<p class="link-row"><a href="{{ back }}">‹ {% if current %}Back to the {{ kind }}{% else %}Board record{% endif %}</a></p>
+<h1 class="record-heading page-title">Sealed {{ kind }} {{ record.number }}</h1>
+<p class="meta">{{ organisation.full_name }} · Board</p>
+<p>Every current trustee can read all versions, even if this is about them.</p>
+<p>New trustees can read them too.</p>
+<p>Access ends when the trustee’s seat ends.</p>
+{% include "core/components/sealed_warning.html" %}
+<div id="sealed-words" translate="no" data-check="{% url 'sealed_check' library_org record.key %}" data-reader="{{ reader }}" data-words="{% url 'sealed_words' library_org record.key %}">
+  {% if latest %}
+    {% include "core/components/sealed_edition.html" with row=latest only %}
+    {% if may_issue %}<p class="link-row"><a class="button primary" href="{% url 'sealed_revise' library_org record.key latest.entry.version %}">Write a new edition</a></p>{% endif %}
+    {% if older %}
+      <details><summary>Earlier editions</summary>
+        {% for row in older %}{% include "core/components/sealed_edition.html" with row=row only %}{% endfor %}
+      </details>
+    {% endif %}
+  {% endif %}
+  {% if frozen or can_refer %}<p class="link-row"><a href="{% url 'sealed_referral' library_org record.key %}">{% if frozen %}Read the words put to the Board{% else %}Check the words for a Board vote{% endif %}</a></p>{% endif %}
+  {% for post in posts %}
+    <h2 class="record-heading">{{ post.entry.title|default:"Reply" }}</h2>
+    <article class="card">
+      <p class="meta">{{ post.author }} · {{ post.entry.recorded_at|utc|date:"j F Y, H:i" }} UTC</p>
+      <div class="sealed-text">{{ post.entry.body }}</div>
+      {% if post.older %}
+        <details><summary>Earlier versions</summary>
+        {% for old in post.older reversed %}
+          <h3 class="record-heading">{{ old.title|default:"Reply" }}</h3>
+          <p class="meta">{{ post.author }} · {{ old.recorded_at|utc|date:"j F Y, H:i" }} UTC</p>
+          <div class="sealed-text">{{ old.body }}</div>
+        {% endfor %}
+        </details>
+      {% endif %}
+      {% if post.mine %}<p class="link-row"><a href="{% url 'sealed_revise' library_org record.key post.entry.version %}">Revise my words</a></p>{% endif %}
+    </article>
+  {% endfor %}
+  {% if writing %}
+    <h2 class="record-heading">{% if document %}Write edition {{ edition }}{% elif current %}Revise your words{% elif reply %}Reply to the discussion{% else %}Write the first post{% endif %}</h2>
+    {% if document %}
+      <p>You are writing as {{ capacity }}.</p>
+      <p>Use plain text only.</p>
+      <p>Saving this edition keeps it sealed on the Board’s record.</p>
+    {% else %}
+      <p>Earlier versions stay on the Board’s record.</p>
+    {% endif %}
+    <p>This page does not keep a draft.</p>
+    <form method="post" class="card field-stack" autocomplete="off" spellcheck="false">
+      {% csrf_token %}
+      <input type="hidden" name="edit" value="{{ edit }}">
+      {% if not reply %}
+        <div class="field"><label for="heading">Title</label>
+        <input type="text" id="heading" name="heading" autocomplete="off" required value="{{ current.title }}"></div>
+      {% endif %}
+      <div class="field"><label for="words">Your words</label>
+      <textarea id="words" name="words" rows="7" autocomplete="off" required>{{ current.body }}</textarea></div>
+      <div class="button-row">
+        <button type="submit" class="button command primary">{% if document %}Save edition {{ edition }}{% elif current %}Save revision{% elif reply %}Send reply{% else %}Post to the Board{% endif %}</button>
+        <a class="button secondary" href="{{ back }}">Cancel</a>
+      </div>
+    </form>
+  {% elif not latest %}
+    <p>The person who sealed this {{ kind }} has yet to write the first {% if document %}edition{% else %}post{% endif %}.</p>
+  {% endif %}
+</div>
+<p id="sealed-refused" class="notice refusal" role="alert" tabindex="-1" hidden>INTEVIA could not confirm that your words were saved. Copy them, then open the record and look before you try again.</p>
+<p id="sealed-waiting" class="notice info" role="status" hidden>INTEVIA cannot confirm your access just now. What was on this page is kept, and shows again when it can.</p>
+<p id="sealed-closed" role="status" hidden>This record has closed because INTEVIA could not confirm your access.</p>
+{% endblock %}

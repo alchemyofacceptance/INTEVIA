@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% load static tz %}
+{% block title %}Board record | INTEVIA{% endblock %}
+{% block preview %}
+<link rel="stylesheet" href="{% static 'core/sealed.css' %}">
+<script src="{% static 'core/sealed.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<p class="link-row"><a href="{{ topic }}">‹ Board vote</a></p>
+<h1 class="record-heading page-title">The sealed record</h1>
+<p class="meta">{{ organisation.full_name }} · Sealed {{ kind }} {{ record.number }}</p>
+<p class="link-row"><a href="{% url 'sealed_referral' library_org record.key %}">Read the words put to the Board</a></p>
+<p>These notes do not change the words put to the vote.</p>
+<p>Every present and future trustee can read them with your name, even if the notes are about them.</p>
+{% include "core/components/sealed_warning.html" %}
+<div id="sealed-words" translate="no" data-check="{% url 'sealed_check' library_org record.key %}" data-reader="{{ reader }}" data-words="{% url 'sealed_notes' library_org record.key %}">
+  {% for row in rows %}
+    <h2 class="record-heading">{{ row.label }}</h2>
+    <article class="card">
+      <p class="meta">{{ row.author }} · {{ row.at|utc|date:"j F Y, H:i" }} UTC</p>
+      <div class="sealed-text">{{ row.text }}</div>
+    </article>
+  {% endfor %}
+  <h2 class="record-heading">Add a note</h2>
+  <p>Once you save a note, it stays on this record.</p>
+  <p>Return to Discussion to submit a question, declare a conflict or vote.</p>
+  <form method="post" class="card field-stack" autocomplete="off" spellcheck="false">
+    {% csrf_token %}<input type="hidden" name="note" value="{{ note }}">
+    <div class="field"><label for="purpose">Kind of note</label>
+      <select name="purpose" id="purpose">{% for code, name in purposes %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select>
+    </div>
+    <div class="field"><label for="words">Your words</label>
+      <textarea id="words" name="words" rows="5" autocomplete="off" required maxlength="10000"></textarea>
+    </div>
+    <div class="button-row"><button class="button command primary" type="submit">Save sealed note</button>
+    <a class="button secondary" href="{{ topic }}">Cancel</a></div>
+  </form>
+</div>
+<p id="sealed-refused" class="notice refusal" role="alert" tabindex="-1" hidden>INTEVIA could not confirm that your note was saved.</p>
+<p id="sealed-waiting" class="notice info" role="status" hidden>INTEVIA cannot confirm your access just now.</p>
+<p id="sealed-closed" role="status" hidden>This record has closed.</p>
+{% endblock %}

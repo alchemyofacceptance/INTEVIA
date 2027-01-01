@@ -25,7 +25,8 @@
     {% include "core/components/field.html" with field=form.email only %}
     {% include "core/components/field.html" with field=form.password only %}
   {% elif address %}
-    <p>We have sent a link to {{ address }}. It works for 30 minutes.</p>
+    <p>We are sending a link to {{ address }}. It works for 30 minutes.</p>
+    <p>If no email comes within a few minutes, look in your spam folder, then choose “Send it again”.</p>
   {% else %}
     <p>There is no pending email address.</p>
   {% endif %}

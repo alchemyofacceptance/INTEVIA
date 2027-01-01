@@ -199,6 +199,9 @@ class DatabaseBindingTests(SimpleTestCase):
                     self.assertRegex(child["INTEVIA_SECOND_STEP_KEY"], r"^1:[0-9a-f]{64}$")
                     self.assertEqual(db.checked(child), selected)
                     self.assertEqual(child["INTEVIA_POSTGRES_USER"], "migrate_5")
+                self.assertEqual(run.call_args.args[0][1:], ["-c", "from intevia.fly_migrate import one_piece; one_piece()"])
+                with patch.dict(os.environ, INTEVIA_RELEASE_KIND="begin"):
+                    fly_migrate.main()
                 self.assertEqual(run.call_args.args[0][1:4], ["manage.py", "migrate", "--noinput"])
 
     def test_console_read_time(self):
@@ -447,7 +450,7 @@ class DatabaseBindingTests(SimpleTestCase):
                 return dict(id=ident, type="full", status="completed", size_bytes=18,
                             started_at=start.isoformat(), finished_at=(start+timedelta(seconds=1)).isoformat())
 
-            rows, reads = [backup("old", -60)] if prod else [], []
+            rows, reads, judged = [backup("old", -60)] if prod else [], [], []
 
             def api(url, token, method="GET", data=None, statuses=(), *, dated=False):
                 if prod and url == r.API+"/postgres/"+cluster+"/backups":
@@ -510,6 +513,10 @@ class DatabaseBindingTests(SimpleTestCase):
                     names.remove("migrate_90")
 
             def cli(args, token, payload=None, timeout=None):
+                if payload == r.JUDGE:
+                    judged.append(modes[-1] if modes else "live")
+                    return (r.record_picture.LINE.format(when="judge", form="a"*12, fingerprint="b"*64, chains=3, entries=9, words=4, faults=0,
+                                                         seconds=2.5) if prod else r.NO_JUDGE).encode()
                 if args[0] == "ssh" and token == "FLY_API_TOKEN" and b"second_step import demonstration" in (payload or b""):
                     # The demonstration check: production only, on the new image while it serves closed.
                     self.assertTrue(prod)
@@ -592,6 +599,9 @@ class DatabaseBindingTests(SimpleTestCase):
             else:
                 r.release(prod)
             proof = json.loads(r.RECORD.read_bytes())
+            if not initial and not key:
+                self.assertEqual((proof["second_judge"], judged), ("matches", ["live", "closed", "closed"]) if prod else (r.NO_SECOND, ["live", "check"]))
+                self.assertEqual(proof["migration_room"].get("picture"), 2.5 if prod else None)
             if not initial:
                 ordered = [f"core.{i:04}_fixture" for i in range(201)]
                 self.assertEqual(proof["predecessor"], dict(digest=IMAGE, schema_head="head", target=selected.binding,

@@ -602,13 +602,31 @@ for (const page of ['application', 'policy', 'study']) {
         """.replace("@why@", json.dumps(why)), failure=failure, baseline=False)
 
     def test_scope_refused_keeps_native_form(self):
-        self._failed_check("403", "access was refused")
+        self._failed_check("403", "access to this form was refused")
 
     def test_scope_timeout_keeps_native_form(self):
-        self._failed_check("timeout", "timed out")
+        self._failed_check("timeout", "took too long to answer. Your words are still on this page.")
+
+    def test_while_closed_the_notice_says_where_the_words_are_and_goes_when_open(self):
+        """While INTEVIA is closed the notice says whether the words are on the page or kept in the tab, and it goes when INTEVIA answers."""
+        self._walk(r"""
+            const said=()=>{const p=document.querySelector(".notice");return p.hidden ? "" : p.textContent;};
+            const closed=async()=>{document.dispatchEvent(new CustomEvent("intevia:unavailable",{detail:503}));await steps(20);};
+            const words=where=>"INTEVIA is being updated. "+where+"You can go on in a few minutes.";
+            await steps(30); await closed();
+            check(said()===words(""),"an empty form: "+said());
+            type("A new draft"); await closed();
+            check(said()===words("Your words are still on this page. "),"typed words: "+said());
+            window.dispatchEvent(new Event("focus")); await steps(40);
+            check(said()===words("Your words are still on this page. "),"gone too early: "+said());
+            window.dispatchEvent(new Event("pagehide")); await closed();
+            check(!word.value && said()===words("Your words are kept in this tab. "),"put away: "+said());
+            document.dispatchEvent(new Event("intevia:available")); await steps(60);
+            check(said()==="" && restore(),"open again: "+said());
+        """, seeded=False)
 
     def test_scope_offline_keeps_native_form(self):
-        self._failed_check("offline", "could not connect")
+        self._failed_check("offline", "could not be reached. Your words are kept in this tab. INTEVIA tries again by itself.")
 
     def _invalid_active_copy(self, offset_ms):
         self._walk(r"""

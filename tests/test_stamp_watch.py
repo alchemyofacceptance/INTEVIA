@@ -1,15 +1,18 @@
 """The website's hourly look at the public receipts: what INTEVIA Support is told, and when it is told nothing. No database, no network."""
 from datetime import datetime, timedelta, timezone
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import os
 from pathlib import Path
 import re
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.test import SimpleTestCase, override_settings
 
 from core import stamp_watch
 from core.management.commands import stamp_watch as command
+from ops.stamp import stamp
 
 NOW = datetime(2027, 1, 12, 16, 20, tzinfo=timezone.utc)
 BASE = "https://receipts.example/main"
@@ -32,6 +35,19 @@ class StampWatchTests(SimpleTestCase):
 
     def keys(self, *args, **more):
         return [key for key, *_ in self.judge(*args, **more)]
+
+    def test_no_list_is_made_while_a_release_has_the_site_closed(self):
+        """While the site is closed or a release checks it, the stamp says why, reads nothing and ends well. An open site, and one that gives no answer, is stamped."""
+        for body, mode, runs in ((b"closed", None, False), (b"ready", "check", False), (b"ready", "live", True), (b"ready", None, True), (None, None, True)):
+            answer = MagicMock(headers={"X-Intevia-Mode": mode})
+            answer.__enter__.return_value = answer
+            answer.read.return_value = body
+            said = StringIO()
+            with self.subTest(body=body, mode=mode), patch.dict(os.environ, STAMP_SITE="site.example", STAMP_CODE_KEY="ab" * 32, INTEVIA_FLY_STAGE="test"), \
+                    patch.object(stamp.sys, "argv", ["stamp.py", "run"]), patch.object(stamp.time, "sleep"), patch.object(stamp, "run") as run, \
+                    patch.object(stamp.urllib.request, "urlopen", side_effect=[answer] if body else OSError()), redirect_stdout(said), redirect_stderr(StringIO()):
+                stamp.main()
+            self.assertEqual((run.called, "No list for this hour" in said.getvalue()), (runs, not runs))
 
     def test_a_calm_look_and_one_service_missing_for_an_hour_or_two_tell_nobody(self):
         """Nothing is told of calm hours, nor of one service that did not answer and is not yet called silent."""

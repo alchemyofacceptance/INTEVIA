@@ -6,12 +6,13 @@
   {% elif sharing.mode != "CLOSED" and not sharing.subscriber %}
     <p>Public sharing is a subscriber feature.</p>
   {% elif sharing.mode != "CLOSED" and not sharing.eligible %}
-    <p>This Circle's document cannot be made public.</p>
+    {% if not sharing.live %}<p>This Circle's document cannot be made public.</p>
+    {% elif document.version_number > sharing.release_number %}<p>Version {{ document.version_number }} cannot be made public from this page.</p>{% endif %}
   {% elif sharing.can_send %}
     <div class="button-row"><a class="button primary" href="{% url 'library_public_request' document.organisation_uuid document.document_key document.version_number %}">{% if sharing.direct %}Choose public access{% else %}Ask to make public{% endif %}</a></div>
   {% endif %}
   {% if sharing.past or sharing.pending or sharing.release %}
-    {% if sharing.live %}<p>Version {{ sharing.release_number }} is public.</p>{% endif %}
+    {% if sharing.live %}<p>Version {{ sharing.release_number }} is public.{% if sharing.release_number < document.version_number %} The public page keeps it until Version {{ document.version_number }} is signed off.{% endif %}</p>{% endif %}
     <p class="link-row"><a href="{% url 'library_public_request' document.organisation_uuid document.document_key document.version_number %}">Public sharing record</a></p>
   {% endif %}
 </section>

@@ -93,6 +93,9 @@ _ADMITTED = _SINGLE + _AUDIENCE + """
      ORDER BY h.resource_id, v.version_number DESC, t.id DESC
 """
 
+# Every publication of one document that this reader may open, and not only the newest.
+_EDITIONS = _SINGLE + _AUDIENCE + "SELECT v.id" + _PUBLICATIONS
+
 _LINKS = """
     WITH scope AS (
         SELECT owner.id AS owner, owner.platform_root AS root, %s::bigint AS reader,
@@ -128,6 +131,35 @@ def publication_number(version_id):
     with connection.cursor() as cursor:
         cursor.execute("SELECT public.lib_document_publication_number(%s)", [version_id])
         return cursor.fetchone()[0]
+
+
+def edition_rows(versions):
+    # The published versions given, the newest first: when, by whom, and what the publisher said had changed.
+    if not versions:
+        return []
+    with connection.cursor() as cursor:
+        cursor.execute(f"""
+            SELECT public.lib_document_publication_number(p.version_id) AS number, t.occurred_at,
+                   {shown_name_sql("p.actor_id")}, coalesce(c.words, '')
+              FROM public.core_libdocumentpublicationfact p
+              JOIN public.core_libraryresourcetransition t ON t.id=p.transition_id
+              LEFT JOIN public.core_librarydocumentchange c ON c.version_id=p.version_id
+             WHERE p.kind='PUBLICATION' AND p.version_id=ANY(%s) ORDER BY number DESC
+        """, [list(versions)])
+        return [dict(zip(("number", "at", "by", "words"), row)) for row in cursor.fetchall()]
+
+
+def path_rows(editions, reading, address):
+    rows = []
+    for one in editions:
+        said = "First published." if one["number"] == 1 else one["words"]
+        if said and said[-1] not in ".!?":
+            said += "."
+        here = one["number"] == reading
+        rows.append({"at": one["at"], "strong": f"Version {one['number']} published",
+                     "sentences": [f"{said} By {one['by']}.".strip()] + (["You are reading this version."] if here else []),
+                     "link": None if here else {"url": address(one["number"]), "words": f"Read version {one['number']}"}})
+    return rows
 
 
 def _views(organism_uuid, owner, reader, circle, cut, key):
@@ -180,6 +212,7 @@ def _page_facts(row, credential, owner, organism_uuid, reader, cut, circle_id, r
     row["organisation_name"], row["organisation_short_label"] = _record_names.full_name_and_short_label(owner_id=owner, cut=cut)
     row["organisation_uuid"] = organism_uuid
     row["member"] = reader is not None
+    row["public_root"] = root
     with connection.cursor() as cursor:
         cursor.execute(_PUBLICATION_FACTS, [row.pop("version_id")])
         kind, added_by = cursor.fetchone()
@@ -255,6 +288,9 @@ def _read(credential, organism_uuid, key, number, query, page):
     circle = row.pop("circle")
     if page:
         _page_facts(row, credential, owner, organism_uuid, reader, cut, circle, root)
+        with connection.cursor() as cursor:
+            cursor.execute(_EDITIONS, (owner, root, reader, cut, key, None))
+            row["editions"] = edition_rows([pk for pk, in cursor.fetchall()])
     views = _views(organism_uuid, owner, reader, circle, cut, key)
     if views is not None:
         row["views"] = views

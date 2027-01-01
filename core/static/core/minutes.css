@@ -1,0 +1,23 @@
+/* Minutes and decisions (direction 736). Printing is new to INTEVIA: these are its only print rules. */
+.print-only{display:none}
+@media print{
+ @page{size:A4;margin:18mm}
+ html,body{background:#fff!important}
+ .identity-bar,.main-nav,.domain-nav,.org-strip,.record-crumb,.site-footer,.skip-link,.no-print{display:none!important}
+ main,.page-column,.page-frame{display:block!important;margin:0!important;padding:0!important;max-width:none!important;min-height:0!important}
+ main *{color:#111!important}
+ .card{border:0!important;border-top:1px solid #999!important;border-radius:0!important;padding:3mm 0!important;box-shadow:none!important;background:none!important}
+ .card,.record-facts{break-inside:avoid}
+ h2,h3,h4{break-after:avoid}
+ /* Printers and copiers are often black only, and red then reads as green. The counts stand in words beside it. */
+ .participation-ring{display:none!important}
+ .decision-vote{display:block;margin-block:2mm}
+ .decision-words{font-size:12pt}
+ .minutes-decision h4{font-size:11pt!important;margin-block:2mm 1mm}
+ .print-only{display:block}
+ .minutes-signature{margin-top:14mm}
+ main{font-size:10.5pt}
+ h1{font-size:18pt!important}
+ h2{font-size:14pt!important}
+ h3{font-size:12pt!important}
+}

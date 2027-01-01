@@ -475,7 +475,7 @@ class CollectiveVoiceCriticalTests(TransactionTestCase):
         self.assertEqual(collective_voice.tally(case.result)["how"], "RAISED")
         with self.assertRaises(IntegrityError), transaction.atomic():
             discussion._rows("DELETE FROM public.core_decisionraise")
-        self.assertIn("The Chair raised it.", client.get(case.reasons_url).content.decode())
+        self.assertIn("The person doing the Chair’s part raised it.", client.get(case.reasons_url).content.decode())
 
     def test_a_tick_from_somebody_who_did_not_vote_is_not_counted(self):
         """Only the ticks of those who answered are counted, so a tick alone can never make a decision critical."""

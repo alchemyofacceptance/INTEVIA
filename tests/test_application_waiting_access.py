@@ -120,7 +120,7 @@ class WaitingAccessTests(TestCase):
                 membership__living_organism_id=n,
             ))
 
-        def matching(**criteria):
+        def matching(*work, **criteria):
             found = [s for s in seats if all(getattr(s, k) == v for k, v in criteria.items())]
             if "membership__living_organism_id" in criteria:
                 return found
@@ -234,6 +234,9 @@ class WaitingDatabaseTests(queue_cases._ApplicationReaderCase):
         foreign = request_for_person(outsider)
         self.assertIn(other.organism_id, self.reader.read_candidate_offices(outsider),
                       "The other Coordinator must have a real office elsewhere.")
+        self.assertEqual((self.reader.read_candidate_offices(self.founder, with_open_work=True),
+                          self.reader.read_candidate_offices(outsider, with_open_work=True)), ((org,), ()),
+                         "Home reads the queue of an office only where somebody else's application is open.")
         self.assertEqual(office.waiting_for_you(plain), ([], None),
                          "Membership alone must not disclose application work.")
         self.assertEqual(office.waiting_for_you(foreign), ([], None),

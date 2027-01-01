@@ -58,7 +58,7 @@ class EndingButtonTests(SimpleTestCase):
         self.assertLess(decided.index("Cancel"), red)
         self.assertIn("End this seat: the Board decided", decided[red:red + 120])
         asking = render_to_string("core/board_seat_end.html", dict(shared, ask=board_seats.ASK["end"]), request=request)
-        self.assertNotIn("button danger", asking)
+        self.assertNotIn("button danger", asking[asking.index("The Board's decision"):])
 
 
 def database_day():

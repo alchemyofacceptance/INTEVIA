@@ -1,9 +1,10 @@
 {% load f0_ui static %}
-<form method="post" action="#document-refusal" class="field-stack library-add-form" data-library-add>
+<form method="post" action="{{ kept.action }}#document-refusal" class="field-stack library-add-form" data-library-add>
   {% csrf_token %}
   {% if authoring_state %}<input type="hidden" name="authoring_state" value="{{ authoring_state }}">{% endif %}
   <noscript><div class="notice warning"><p>
     Scripts are turned off in your browser, so the formatting toolbar isn't shown. You can still write and preview your document.
+    To make a heading, start a line with # and a space.
     <a href="{{ scripts_help_url }}" target="_blank" rel="noopener noreferrer">How to turn scripts on<span class="sr-only"> (opens in a new page)</span>{% pop_out_icon %}</a>
   </p></div></noscript>
   {% if notice or form.errors %}
@@ -11,6 +12,7 @@
   {% endif %}
   {% include "core/components/field.html" with field=form.title only %}
   {% include "core/components/library_tick.html" with field=form.own_work only %}
+  {% if form.asks_keeper %}<div data-own-work>{% include "core/components/library_keeper_choice.html" with organisation=form.organisation short=form.organisation_short_label chosen=form.keeper.value errors=form.keeper.errors only %}</div>{% endif %}
   <div class="field-stack library-shared-fields" data-shared-work>
     <div class="field">
       {{ form.author_credit.label_tag }}{% field_control form.author_credit %}
@@ -25,16 +27,6 @@
     {% field_control text_field %}
     {% if text_field.errors %}<div class="errors" id="{{ text_field.auto_id }}_errors">{{ text_field.errors }}</div>{% endif %}
   </div>
-  <details class="field-guidance"><summary>Read more</summary>
-    <p>Start:</p>
-    <ul>
-      <li>a heading with <code>#</code></li>
-      <li>a list item with <code>-</code></li>
-      <li>a quotation with <code>&gt;</code></li>
-    </ul>
-    <p>Write <code>**words**</code> for <strong>bold</strong>.</p>
-    <p>Write a link as <code>[link text](address)</code>.</p>
-  </details>
   <p class="help" id="{{ text_field.auto_id }}_help">{{ text_field.help_text }}</p>
   <div class="button-row">
     <button type="submit" name="action" value="add" class="button primary">Preview</button>

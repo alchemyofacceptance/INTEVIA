@@ -10,6 +10,8 @@ APPROVAL = "INTEVIA_DATABASE_TARGET"
 FIRST_HOME = "production:3x9jv028vzp06qp7"
 # The site says on its readiness page, open or shut, which database it is joined to. The off-site copy asks it there.
 HOME_HEADER = "X-Intevia-Home"
+# "check" while a release looks at the site behind the closed page. The hourly stamp and the off-site copy then wait.
+MODE_HEADER = "X-Intevia-Mode"
 OVERRIDES = ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS", "PGHOST",
              "PGSSLMODE", "PGSSLROOTCERT", "INTEVIA_POSTGRES_TEST_DB", "DATABASE_URL")
 

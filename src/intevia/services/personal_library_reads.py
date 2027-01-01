@@ -3,7 +3,7 @@
 import logging
 
 from django.db import connection
-from django.db.models import Count, Q
+from django.db.models import Count, F, Func, IntegerField, OuterRef, Q, Subquery
 from django.urls import reverse
 from django.db.models.functions import Substr
 
@@ -16,6 +16,7 @@ from src.intevia.services.personal_library import PersonalLibraryRefused, _Visib
 from src.intevia.services.text_display import render_text
 
 _log = logging.getLogger(__name__)
+PAGE = 10  # The usual length of a page of the Reading List.
 
 # Match Unit 5 link admission, including its membership locks. Rank complete
 # publications only. Both the pinned and the latest row must pass admission.
@@ -75,10 +76,43 @@ def _sources(owner, pairs):
     return visible
 
 
-def on_reading_list(request, *, document_key):
-    """Check this owner's entire list after the document page admits its publication."""
+STATUS = dict(models.ReadingListEntry.Status.choices, NOT_STARTED="To read")
+
+
+def marks(request, *, document_keys):
+    # What this person alone has on each document of one page: one question to the database for them all.
     with _scope(request) as owner:
-        return models.ReadingListEntry.objects.filter(owner=owner, document_id=_key(document_key)).exists()
+        entry = models.ReadingListEntry.objects.filter(owner=owner, document_id=OuterRef("document_key"))
+        notes = models.StudyNote.objects.filter(
+            owner=owner, body__isnull=False, source_version__document__document_key=OuterRef("document_key"),
+        ).order_by().values("owner").annotate(number=Count("pk")).values("number")
+        rows = models.LibraryDocument.objects.filter(document_key__in=document_keys).values_list(
+            "document_key", Subquery(entry.values("status")), Subquery(notes))
+        return {key: _mark(status, number or 0) for key, status, number in rows if status or number}
+
+
+def _mark(status, notes):
+    return dict(status=status, status_words=STATUS.get(status, ""), begun=status in ("READING", "FINISHED"), notes=notes)
+
+
+def on_document(request, *, document_key):
+    # The caller has admitted the document. Its card says what this person has on it.
+    with _scope(request) as owner:
+        entries = models.ReadingListEntry.objects.filter(owner=owner)
+        entry = entries.filter(document_id=_key(document_key)).first()
+        notes = models.StudyNote.objects.filter(
+            owner=owner, body__isnull=False, source_version__document__document_key=document_key).order_by("-created_at", "note_key")
+        total = notes.count()
+        found = _mark(entry.status if entry else None, total)
+        if entry:
+            before = entries.filter(Q(added_at__gt=entry.added_at) | Q(added_at=entry.added_at, entry_key__lt=entry.pk)).count()
+            found.update(entry_key=entry.pk, added_at=entry.added_at, page=before // PAGE + 1)
+        if total:
+            key, at, words, grammar, version = notes.values_list(
+                "note_key", "created_at", Substr("body__words", 1, _PREFIX + 1), "body__grammar",
+                Func(F("source_version_id"), function="public.lib_document_publication_number", output_field=IntegerField()))[0]
+            found["newest"] = dict(key=key, at=at, opening=_opening(words, grammar), version=version)
+        return found
 
 
 def _entry(entry, sources):

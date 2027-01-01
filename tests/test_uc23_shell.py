@@ -18,6 +18,18 @@ from tests.test_uc2_pages import command_form, path, seated_board
 from core import discussion_forms, discussion_pages
 
 
+# No Topic here is about a document (0520). That one read is supplied, because most of these pages are drawn with no database.
+_about = mock.patch.object(discussion_pages.topic_subjects, "read", return_value=None)
+
+
+def setUpModule():
+    _about.start()
+
+
+def tearDownModule():
+    _about.stop()
+
+
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class ScopeAndShellTests(TransactionTestCase):
     def test_entered_bodies_stay_text(self):
@@ -64,11 +76,11 @@ class ScopeAndShellTests(TransactionTestCase):
                       "A withheld body must render only its neutral post label.")
         self.assertFalse(page.select("form"), "A page without a released command must contain no submission form.")
         parent_url = reverse("circle_page", args=(org, circle))
-        phone = page.select("span", classes=("phone-path",))[0]
+        phone = (page.select("span", classes=("phone-path",)) or page.select("nav", **{"aria-label": "Breadcrumb"}))[0]
         self.assertEqual([a["attrs"]["href"] for a in page.select("a", within=phone)], [parent_url],
                          "The phone back link for a released Board must lead to the Board itself.")
         plain = Markup(render_to_string("core/discussion_topic.html", context | {"circle": None}, request=request))
-        phone = plain.select("span", classes=("phone-path",))[0]
+        phone = (plain.select("span", classes=("phone-path",)) or plain.select("nav", **{"aria-label": "Breadcrumb"}))[0]
         self.assertTrue("‹ Board" in phone["text"] and not plain.select("a", within=phone),
                         "When the parent is withheld the phone breadcrumb must keep Board as plain text.")
         category = {"category_uuid": uuid4(), "name": category_name,
@@ -80,7 +92,7 @@ class ScopeAndShellTests(TransactionTestCase):
         self.assertEqual([n["text"] for n in index.select("a", href=address)], [title], "The index must show the literal opening title.")
         self.assertFalse(index.select("title-sample") or index.select("category-sample"),
                          "The index must create no element from the category or Topic label.")
-        index_phone = index.select("span", classes=("phone-path",))[0]
+        index_phone = (index.select("span", classes=("phone-path",)) or index.select("nav", **{"aria-label": "Breadcrumb"}))[0]
         self.assertEqual([a["attrs"]["href"] for a in index.select("a", within=index_phone)], [parent_url],
                          "On a phone the Board discussion page must lead back to its parent, the Board (V1).")
 
@@ -257,7 +269,7 @@ def projected_forms(*, office_id=None):
     The Topic is no vote on a Board seat, so the page's seat outcome is None, as it is for any other Topic.
     It asks the Board to confirm no entered document either, so the page's list of them is None.
     It was not started to look at a decision again, so it links back to none, and its Board records no
-    Collective voice."""
+    Collective voice, and it is about no document."""
     org, circle, category, thread = (uuid4() for _ in range(4))
     row = dict(category_uuid=category, name="Discussion", can_start_topic=True, can_reply=True, retired=False,
                functional_code="DISCUSSION", access_level="MEMBERS", probation_open=False)
@@ -279,6 +291,8 @@ def projected_forms(*, office_id=None):
          mock.patch("core.vote_words.attached", return_value=None), \
          mock.patch("src.intevia.services.collective_voice.looks_again_at", return_value=None), \
          mock.patch("core.collective_voice_pages.on_topic"), \
+         mock.patch.object(discussion_pages, "transaction", SimpleNamespace(atomic=nullcontext)), \
+         mock.patch.object(discussion_pages.topic_subjects, "read", return_value=None), \
          mock.patch("django.contrib.auth.middleware.get_user", return_value=user), \
          mock.patch("core.session.IdentityAccessMiddleware._valid_identity", return_value=identity), \
          mock.patch.object(discussion_forms, "_board_listing", return_value={"categories": [row], "reads_without_board_place": False, "circle_kind": "GOVERNANCE"}), \

@@ -13,7 +13,7 @@
   {% csrf_token %}{{ form.key }}{{ form.non_field_errors }}
   {% if item.series_id %}<label>Apply to<select name="span"><option value="one">This one</option><option value="remaining">This one and every later one</option></select></label>{% endif %}
   {% for field in form.visible_fields %}
-    <div class="field">{{ field.label_tag }}{{ field }}{% if field.help_text %}<p class="meta">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>
+    <div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<p class="meta">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>
   {% endfor %}
   <div class="button-row"><button class="button {% if cancelling %}danger{% else %}primary{% endif %}">{{ heading|default:"Plan the event" }}</button>
   {% if not editing %}<button class="button secondary" name="find" value="1" formnovalidate>Choose the time</button>{% endif %}

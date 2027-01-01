@@ -2267,7 +2267,7 @@ _WHOLE_MATTERS = re.compile(r"(?:each|every)(?: charity)? (?:member|trustee|pers
 _TITLES = _ANY | set("quorum voting votes vote notice decisions decision chair chairing minutes procedure proceedings number appointment election officers records elections calling retirement casting majority signed signature signatures date dated name names witness".split())
 # What the words of a rule's own sentence may be, beside the part that INTEVIA offers.
 _OF_A_RULE = {"majority": _ANY | set("decision decisions decide decided decides matter matters question questions issue issues arising resolution resolutions motion motions vote votes voting voted cast pass passed carried "
-                                      "take taken made make every all simple majority present entitled eligible proxy put".split()),
+                                      "take taken made make need needs every all simple majority present entitled eligible proxy put".split()),
               "board": _ANY | set("number numbers minimum maximum least most fewer less more not no nor than smallest largest total at up between number consist consists comprise comprises number least but".split())}
 _A_PERIOD = re.compile(rf"\b(?:\d{{1,3}}|{{word}})(?:\s*\(\w+\))?\s+(?:(?:clear|calendar|working|consecutive)\s+)?(?:days?|weeks?|months?|years?|minutes?|hours?|terms?)\b(?:[’'](?=\s))?".replace("{word}", WORD_NUMBER), re.IGNORECASE)
 _HOW_OFTEN = re.compile(rf"\b(?:\d{{1,2}}|{{word}})\s+(?:times|meetings)\s+(?:a|in each|in every|in any|each|every|per)\s+(?:calendar\s+)?year\b".replace("{word}", WORD_NUMBER), re.IGNORECASE)

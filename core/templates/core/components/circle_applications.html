@@ -3,6 +3,7 @@
 {% if parts %}
 <section class="record-section" aria-label="Request">
   {% include 'core/components/circle_join_notice.html' with parts=parts retained=retained only %}
+  {% if receipt == 'off' %}{% for line in join_off %}<p>{{ line }}</p>{% endfor %}{% endif %}
   <div class="button-row">
     {% if receipt == 'lost' or receipt == 'closed' %}
       {% include 'core/components/button.html' with href=organisation_url label='Back to organisation' variant='secondary' only %}
@@ -29,11 +30,19 @@
   </form>
 </section>
 {% endif %}
+{% if applications.told_off %}
+<section class="record-section" aria-labelledby="join-heading">
+  <h2 class="record-heading" id="join-heading">Join this Circle</h2>
+  <p>{{ circle.full_name }} is not taking requests to join now.</p>
+  {% for line in join_off %}<p>{{ line }}</p>{% endfor %}
+</section>
+{% endif %}
 {% for row in applications.pending %}
 <section class="record-section" aria-label="Your request">
   <h2 class="record-heading">Your request</h2>
   <div class="notice" role="status">
     {% if row.standing %}<p>You asked to join before you left the organisation. Nobody can accept that request now. Take it back, and you can ask again.</p>{% elif applications.seated %}<p>You asked to join, and you have a place in this Circle now. Nobody needs to answer this request. You can withdraw it.</p>{% elif circle_office.vacant %}<p>You’ve asked to join. Your request waits until this Circle has a Circle Coordinator, who will then consider it.</p>{% elif not applications.active %}<p>You’ve asked to join. This Circle is not active, so nobody can answer your request. You can withdraw it.</p>{% else %}<p>You’ve asked to join. A Circle Coordinator will consider your request.</p>{% endif %}
+    {% if applications.off and not row.standing and not applications.seated %}<p>The Circle takes no new requests now, but yours still waits.</p><p>If you withdraw it, you cannot ask again until requests are on.</p>{% endif %}
     {% if row.join_message %}<p class="description-text">Your message: {{ row.join_message }}</p>{% endif %}
   </div>
   <form class="button-row" method="post" action="{{ submit_url }}">

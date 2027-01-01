@@ -833,7 +833,7 @@ class DocumentPublicationTests(TransactionTestCase):
         documents = models.LibraryDocument.objects.filter(organisation=lo)
         before = documents.count()
         first = client.post(add, {"action": "add", "title": "First title", "content": "First text",
-                                  "own_work": "on", "source": "Discarded source"}, follow=True)
+                                  "own_work": "on", "keeper": "AUTHOR", "source": "Discarded source"}, follow=True)
         page = Markup(first.content.decode())
         form, = page.select("form", classes=("button-row", "library-actions"))
         controls = [node for node in page.nodes if node["tag"] in ("a", "button")
@@ -930,15 +930,74 @@ class DocumentPublicationTests(TransactionTestCase):
         for screen in (client.get(add), opened, first, stale, success, reader):
             markup = Markup(screen.content.decode())
             trail, = markup.select("nav", **{"aria-label": "Breadcrumb"})
-            wide, = markup.select("span", within=trail, classes=("wide-path",))
-            self.assertEqual([(n["text"], n["attrs"]["href"]) for n in markup.select("a", within=wide)], [
-                ("Library", library)])
+            self.assertEqual([(n["text"].strip(), n["attrs"]["href"]) for n in markup.select("a", within=trail)], [
+                ("‹ Library", library)])
             # The organisation's button stands above the line and is the way back to the organisation.
             strip, = markup.select("nav", classes=("org-strip",), **{"aria-label": "Organisations"})
             chip, = markup.select("a", within=strip, classes=("org-chip",))
             self.assertEqual((chip["text"], chip["attrs"]["href"], chip["attrs"].get("aria-current")),
                              (stored_name, reverse("organisation_home", args=[lo.organism_id]), "true"))
             self.assertLess(markup.nodes.index(strip), markup.nodes.index(trail))
+
+    @override_settings(ROOT_URLCONF="intevia.urls", ALLOWED_HOSTS=["testserver"])
+    def test_a_second_version_says_what_changed_and_the_path_shows_it(self):
+        """From version 2 the publisher must say in one line what changed, and a reader finds it in the document's path, newest first."""
+        lo, author = laws.ordinary_birth()
+        args = _args(lo, author)
+        first = _add(args)
+        client, reader = signed_in(author), signed_in(laws.add_member(lo))
+        address = reverse("library_document_review", args=[lo.organism_id, first.document_key])
+        opened = client.get(address)
+        self.assertNotContains(opened, "What changed?")
+        self.assertEqual(client.post(address, {"action": "publish", "review_state": opened.context["review_state"], "what_changed": "x"}).status_code, 404)
+        self.assertEqual(client.post(address, {"action": "publish", "review_state": opened.context["review_state"]}).status_code, 200)
+        _add(args, first)
+        opened = client.get(address)
+        self.assertContains(opened, "What changed?")
+        press = {"action": "publish", "review_state": opened.context["review_state"]}
+        for words in ("", "  ", "y" * 201):
+            refused = client.post(address, press | {"what_changed": words})
+            self.assertEqual((refused.status_code, models.LibraryDocumentChange.objects.count()), (400, 0))
+        self.assertNotContains(reader.get(reverse("library_document", args=[first.document_key])), "Version 2 published")
+        for _ in range(2):
+            self.assertEqual(client.post(address, press | {"what_changed": " A second  line added "}).status_code, 200)
+        page = Markup(reader.get(reverse("library_document", args=[first.document_key])).content.decode())
+        details, = page.select("details", classes=("field-guidance",))
+        path, = page.select("ol", within=details, classes=("office-timeline",))
+        entries = [[node["text"].strip() for node in page.select("strong", within=li) + page.select("p", within=li) + page.select("a", within=li)]
+                   for li in page.select("li", within=path)]
+        self.assertEqual(entries, [
+            ["Version 2 published", f"A second line added. By {author.display_name}.", "You are reading this version."],
+            ["Version 1 published", f"First published. By {author.display_name}.", "Read version 1"]])
+
+    @override_settings(ROOT_URLCONF="intevia.urls", ALLOWED_HOSTS=["testserver"])
+    def test_a_public_version_is_never_called_one_that_cannot_be_public(self):
+        """Beside "Version 1 is public." the page says nothing against it, and of a later version it names that version."""
+        from django.template.loader import render_to_string
+        refused = "cannot be made public"
+        for live, number, said in ((False, 1, "This Circle's document " + refused), (True, 1, ""), (True, 2, "Version 2 " + refused)):
+            with self.subTest(live=live, number=number):
+                page = render_to_string("core/components/library_public_member.html", {
+                    "document": {"version_number": number, "organisation_uuid": uuid4(), "document_key": uuid4()},
+                    "sharing": {"mode": "OPEN", "subscriber": True, "eligible": False, "live": live, "release": live, "release_number": 1}})
+                self.assertEqual("Version 1 is public." in page, live)
+                self.assertEqual(page.count(refused), int(bool(said)))
+                self.assertIn(said, page)
+
+    def test_a_visitor_sees_only_public_versions_in_the_path(self):
+        """A visitor's path names no version that is not public, while a member of INTEVIA sees every published one."""
+        from tests.test_library_document_reads import _publish
+        root = root_genesis.execute(root_genesis_support.command())
+        founder = root.founder_identity
+        root_publication.declare(credential=founder.credential, organism_uuid=root.organism_id, request_uuid=uuid4(),
+                                 accept_declaration=True, access_posture="PRIVATE_DECLARING_ACTOR")
+        first = _publish(_args(root, founder))
+        _publish(_args(root, founder), first)
+        address = reverse("library_document", args=[first.document_key])
+        visitor, member = self.client.get(address), signed_in(founder).get(address)
+        self.assertContains(visitor, "Version 2 published")
+        self.assertNotContains(visitor, "Version 1 published")
+        self.assertContains(member, "Version 1 published")
 
     @override_settings(ROOT_URLCONF="intevia.urls", ALLOWED_HOSTS=["testserver"])
     def test_accept_and_publish_requires_csrf(self):
@@ -967,7 +1026,7 @@ class DocumentPublicationTests(TransactionTestCase):
         action = reverse("library_document_add", args=[lo.organism_id])
         for n in (1, 2, 3):
             response = client.post(action, {"action": "add", "title": "Reading notes", "content": f"Draft {n}.",
-                                            "own_work": "on"}, follow=True)
+                                            "own_work": "on", "keeper": "AUTHOR"}, follow=True)
             self.assertEqual(response.status_code, 200)
             preview = response.context["preview"]
             self.assertEqual(preview.version_number, n)

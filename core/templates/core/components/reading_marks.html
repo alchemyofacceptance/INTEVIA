@@ -1,0 +1,1 @@
+{% if mark %}<span class="reading-marks">{% if mark.status %}<span class="tag {% if mark.begun %}ok{% else %}neutral{% endif %}">{{ mark.status_words }}</span>{% endif %} {% if mark.notes %}<span class="tag neutral">{{ mark.notes }} note{{ mark.notes|pluralize }}</span>{% endif %}</span>{% endif %}

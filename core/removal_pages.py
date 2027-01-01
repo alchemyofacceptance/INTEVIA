@@ -21,7 +21,7 @@ _log = logging.getLogger(__name__)
 
 # What the person is told goes and stays, in their own words (the pictures he has seen: 183 box 4, 192 box 1).
 GOES = ["Your name, as INTEVIA shows it.", "Your username, your email address and your password.",
-        "Any authenticator and recovery codes.", "Any Study Notes and Reading List.",
+        "Any authenticator and recovery codes.", "Any Study Notes and Reading List.", "Any choice you made about emails when work waits.",
         "Any thought you wrote for a Chair while voting.",
         "What you wrote to INTEVIA Support."]
 #: A name that comes off a Board's record because showing it puts the person in danger. It names no Board and no danger:

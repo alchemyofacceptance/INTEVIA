@@ -9,6 +9,7 @@
 <p class="lede">Check the document as readers will see it, then publish it.</p>
 <div class="document-reading library-review">
 {% if public_root %}<aside class="notice warning">You are publishing to INTEVIA’s members. Public sharing is a separate choice.</aside>{% endif %}
+{% if asks_what_changed %}<aside class="notice"><p>This will be Version {{ next_number }}. The versions before it stay in the document’s path.{% if public_number %} Version {{ public_number }} is public. The public page keeps it until Version {{ next_number }} is signed off.{% endif %}</p></aside>{% endif %}
 {% if set_aside %}<aside class="notice warning">You ticked "I wrote this document.", so the author and source you typed were not kept. To credit someone else, choose Edit and untick the box.</aside>{% endif %}
 <details class="field-guidance" open>
   <summary><span class="read-more">Show details</span><span class="read-less">Hide details</span></summary>
@@ -19,12 +20,17 @@
       <dt>Source</dt><dd>{{ preview.draft.source }}</dd>
       <dt>Added by</dt><dd>{{ publisher }} (you), who may share it with members</dd>
     {% endif %}
+    {% if preview.draft.declaration == following %}<dt>You declare</dt><dd>{{ preview.draft.declaration }}</dd>{% endif %}
     <dt>Who will see it</dt><dd>Members of {{ organisation_name }} <span class="audience-label">{{ preview.audience }}</span></dd>
   </dl>
 </details>
 <div class="card field">{{ body }}</div>
 </div>
-<form method="post" action="{% url 'library_document_review' library_org preview.document_key %}" class="button-row library-actions">
+{% if asks_what_changed %}<div class="field form-width"><label for="what-changed">What changed?</label>
+  <input type="text" id="what-changed" name="what_changed" form="publish-document" maxlength="{{ longest }}" value="{{ what_changed }}" required{% if what_changed_problem %} aria-invalid="true" aria-describedby="what-changed-help what-changed-problem"{% else %} aria-describedby="what-changed-help"{% endif %}>
+  <p class="help" id="what-changed-help">One short line. Readers see it in the document’s path.</p>
+  {% if what_changed_problem %}<p class="errors" id="what-changed-problem">{{ what_changed_problem }}</p>{% endif %}</div>{% endif %}
+<form id="publish-document" method="post" action="{% url 'library_document_review' library_org preview.document_key %}" class="button-row library-actions">
   {% csrf_token %}
   <input type="hidden" name="review_state" value="{{ review_state }}">
   <button type="submit" class="button primary" name="action" value="publish">Accept and publish</button>

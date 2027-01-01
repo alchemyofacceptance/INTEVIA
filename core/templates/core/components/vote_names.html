@@ -1,0 +1,1 @@
+{% if ring.names %}<dl class="record-facts vote-names">{% for row in ring.names %}<dt>{{ row.label }}</dt><dd>{{ row.names|join:", " }}</dd>{% endfor %}</dl>{% endif %}

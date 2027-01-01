@@ -345,6 +345,80 @@ def _listed(rows, organisation, org):
     return lines
 
 
+RULE_HEADING = "Confirm our constitution and the rules INTEVIA counts by"
+
+
+def _summary(lines):
+    from core import voting_rules
+    text = ["This one vote also confirms the rules below for ordinary votes in Discussion.",
+            "The answers, the clauses and who gave each answer are part of this motion."]
+    body = None
+    for line in lines:
+        if line["body"] != body:
+            body = line["body"]
+            text.extend(["", voting_rules.BODIES[body]])
+        joiner = " " if line["label"].endswith("?") else " — "
+        text.append("- " + line["label"] + joiner + line["words"].rstrip(".") + ".")
+    return "\n".join(text)
+
+
+def _credit(line, names):
+    from core.rules_in_force import UNKNOWN
+    source = line["source"]
+    if source == "unknown":
+        return UNKNOWN + " who gave this answer."
+    if source == "default":
+        return "INTEVIA’s usual rule."
+    if source == "correction":
+        return "From the Board’s correction."
+    if source == "vote":
+        return "From a vote on " + _day(line["at"]) + "."
+    name = names.get(line["by"])
+    if not name or not line["at"]:
+        return UNKNOWN + " who gave this answer."
+    if source == "usual":
+        return f"Your constitution does not say. INTEVIA's usual rule, chosen by {name} on {_day(line['at'])}."
+    return f"Said by {name} on {_day(line['at'])}."
+
+
+def _choices(line, names):
+    from core import voting_rules
+    for choice in line["choices"]:
+        who = names.get(choice["by"])
+        credit = f"Said by {who} on {_day(choice['at'])}." if who and choice["at"] else "INTEVIA cannot say who chose this."
+        if choice["kind"] == "rounding":
+            yield "Rounding — " + voting_rules.ROUNDINGS[choice["value"]] + ". " + credit
+        else:
+            yield "Whose rule — " + voting_rules.BODIES[choice["value"]] + ". " + credit
+
+
+def _rule_panel(org, thread):
+    from core import essential_answers, models, rules_in_force, voting_rules
+    items = list(models.RuleCheckItem.objects.filter(
+        living_organism__organism_id=org, thread_uuid=thread).select_related("living_organism"))
+    if not items:
+        return None
+    rounds = rounds_of([thread])
+    if not rounds:
+        return None
+    asking = rounds[0]
+    lines = [item.as_named for item in items]
+    names = rules_in_force.speakers(lines)
+    current = {(r["body"], r["line"]): rules_in_force.named(r)
+               for r in rules_in_force.read(items[0].living_organism)}
+    shown = []
+    for item in items:
+        line = item.as_named
+        changed = current.pop((item.body, item.line), None) != line
+        shown.append(dict(line, heading=voting_rules.BODIES[item.body], changed=changed,
+                          credit=_credit(line, names), details=list(_choices(line, names)),
+                          given=essential_answers.CHOICES.get(line.get("answer"))))
+    result = asking["result"]
+    return dict(lines=shown, changed=bool(current) or any(s["changed"] for s in shown),
+                altered=asking["altered"], ended=bool(result),
+                carried=bool(result and result["carried"]), day=_day(result["at"]) if result else "")
+
+
 def panel(org, thread):
     """The documents one asking listed, each with a link to the exact version listed: what that vote confirms.
 
@@ -366,6 +440,10 @@ def panel(org, thread):
                       "first_url": address(versions[0]) if asked["number"] > 1 else ""})
     for one in shown:
         one["same_title"] = titles[one["title"]] > 1
+    if shown:
+        motion = _rule_panel(org, thread)
+        if motion:
+            shown[0]["motion"] = motion
     return shown or None
 
 
@@ -402,22 +480,39 @@ def open_vote(credential, org, board):
             return there and UUID(str(there["thread"]))
         thread = _thread(org, len(asked) + 1)
         name = member_navigation.member_organisation_name(credential=credential, organism_uuid=org)["full_name"]
+        from core.founding import constitution_words
+        reference = constitution_words.names(org)["reference"]
         markdown = "\n".join([
             "These documents were agreed before this organisation used INTEVIA, and were entered here as shown.",
             "", *_listed(rows, name, org), "",
             "A vote in favour confirms that each was entered correctly. It changes no law: they are in force already.",
             "", "It confirms the documents listed here, in the versions linked below, and no other.",
         ])
+        lines = []
+        if any(row["reference"] == reference for row in rows):
+            from core import rules_in_force, voting_rules
+            try:
+                with voting_rules.taking_turns(owner):
+                    lines = [rules_in_force.named(line) for line in rules_in_force.read(owner)]
+            except voting_rules.TurnTaken:
+                raise discussion.DiscussionRefused(code="DISC_POST_INPUT")
+            markdown += "\n\nEvery trustee in office when voting closes must vote in favour to confirm the constitution."
+            markdown += " The same vote confirms the rules named here. They stand or fall together.\n\n" + _summary(lines)
         scope = dict(credential=credential, organism_uuid=org, circle_uuid=board[0], thread_uuid=thread)
         topic = discussion_posts.start_topic(
             **scope, category_uuid=board[1], post_uuid=uuid5(thread, "post"), request_uuid=uuid5(thread, "topic"),
-            title=HEADING, markdown=markdown, topic_type="SUGGESTION")
+            title=RULE_HEADING if lines else HEADING, markdown=markdown, topic_type="SUGGESTION")
         cq.put_forward(**scope, version_uuid=topic["version"], request_uuid=uuid5(thread, "vote"))
         # What went into this asking, by exact version: the vote confirms these and no other.
         at = database_now()
         models.BoardConfirmationItem.objects.bulk_create([
             models.BoardConfirmationItem(thread_uuid=thread, living_organism=owner, resource_id=row["id"],
                                          version_id=_versions(row)[-1]["version"], at=at) for row in rows])
+        if lines:
+            models.RuleCheckItem.objects.bulk_create([
+                models.RuleCheckItem(thread_uuid=thread, living_organism=owner, at=at, body=line["body"],
+                                     line=line["line"], check_row_id=line["check"], as_named=line)
+                for line in lines])
     return thread
 
 

@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}Ask for a document | Library | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_library' library_org as library %}{% url 'organisation_home' library_org as home %}
+{% record_breadcrumb "Ask for a document" document.organisation_short_label home "Library" library %}
+<h1 class="record-heading page-title">Ask {{ asking.author }} to hand it over</h1>
+<p><strong>{{ document.title }}</strong></p>
+<p>Only {{ asking.author }} can write later versions of this document. If they agree, {{ document.organisation_name }} looks after it, and the Organisation Coordinator can write the next version.</p>
+<p>{{ asking.author }} sees your name and your note on Home. You see the answer on yours. If they keep it, nobody can ask again for 30 days.</p>
+<form method="post" class="card field-stack">{% csrf_token %}
+  <div class="field"><label for="request-note">A short note, if you want</label>
+    <textarea id="request-note" name="note" rows="3" maxlength="{{ longest }}" aria-describedby="request-note-help{% if refusal %} request-note-error{% endif %}">{{ note }}</textarea>
+    <p class="help" id="request-note-help">{{ longest }} characters or fewer.</p>
+    {% if refusal %}<div class="errors" id="request-note-error">{{ refusal }}</div>{% endif %}</div>
+  <div class="button-row">{% include "core/components/button.html" with type="submit" label="Send the request" only %}
+    {% url 'library_document' document.document_key as back %}{% include "core/components/button.html" with href=back label="Cancel" variant="secondary" only %}</div>
+</form>
+{% endblock %}

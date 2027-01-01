@@ -2,6 +2,7 @@
 for (const form of document.querySelectorAll("form[data-library-add]")) {
     const own = form.elements.namedItem("own_work");
     const group = form.querySelector("[data-shared-work]");
+    const mine = form.querySelector("[data-own-work]");
     const credit = form.elements.namedItem("author_credit");
     const nativeHelp = group.querySelector("[data-native-credit-help]");
     nativeHelp.hidden = true;
@@ -11,6 +12,7 @@ for (const form of document.querySelectorAll("form[data-library-add]")) {
     else credit.removeAttribute("aria-describedby");
     function update() {
         group.hidden = own.checked;
+        if (mine) mine.hidden = !own.checked;
         for (const input of group.querySelectorAll("input")) {
             input.setAttribute("aria-required", String(!own.checked));
         }

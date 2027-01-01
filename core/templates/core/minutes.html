@@ -1,0 +1,44 @@
+{% extends "core/base.html" %}
+{% load f0_ui static %}
+{% block title %}Minutes and decisions | {{ name }} | INTEVIA{% endblock %}
+{% block preview %}<link rel="stylesheet" href="{% static 'core/minutes.css' %}">{% endblock %}
+{% block content %}
+{% record_breadcrumb "Minutes and decisions" None None "The Board" board_url %}
+<h1 class="record-heading page-title">Minutes and decisions</h1>
+<div class="no-print">
+<p>Choose the dates, then print the page or save it as a PDF.</p>
+<p>Your auditor or independent examiner can read it without an account.</p>
+<form method="get" class="card field-stack">
+  {% for field in form %}<div class="field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+  <div class="button-row"><button class="button command primary" type="button" data-print hidden>Print</button><button class="button secondary" type="submit">Show these dates</button></div>
+</form>
+</div>
+{% if shown %}
+<section class="record-section">
+  <h2 class="record-heading">{{ heading }}</h2>
+  <p>{{ shown.summary }}</p>
+  <p>Taken from the record in INTEVIA on {{ taken }}.</p>
+</section>
+{% for meeting in shown.meetings %}
+<section class="record-section">
+  <h2 class="record-heading">{{ meeting.heading }}</h2>
+  <dl class="record-facts">
+    <dt>Meeting</dt><dd>{{ meeting.title }}</dd>
+    {% if meeting.place %}<dt>Place</dt><dd>{{ meeting.place }}</dd>{% endif %}
+    <dt>Began</dt><dd>{{ meeting.began }}</dd>
+    <dt>Present</dt><dd>{{ meeting.present|default:"Nobody was confirmed present" }}</dd>
+    {% if meeting.absent %}<dt>Not present</dt><dd>{{ meeting.absent }}</dd>{% endif %}
+  </dl>
+  {% for decision in meeting.decisions %}{% include "core/components/minutes_decision.html" with decision=decision request=request only %}{% empty %}<p>No decision was made at this meeting.</p>{% endfor %}
+</section>
+{% endfor %}
+{% if shown.between %}
+<section class="record-section">
+  <h2 class="record-heading">{% if shown.with_meetings %}Decisions between meetings{% else %}Decisions{% endif %}</h2>
+  {% for decision in shown.between %}{% include "core/components/minutes_decision.html" with decision=decision request=request only %}{% endfor %}
+</section>
+{% endif %}
+<div class="print-only"><p class="minutes-signature">Signed by the Chair: ______________________________ &nbsp; Date: ________________</p></div>
+{% endif %}
+<script src="{% static 'core/minutes.js' %}" defer></script>
+{% endblock %}

@@ -137,7 +137,7 @@ class CircleActivityTests(TransactionTestCase):
         for year in shared["years"]:
             self.assertEqual(set(year), {"year", "months"}, "A year may expose only its label and months.")
             for row in year["months"]:
-                self.assertEqual(set(row), {"month", "size", "answered", "has_votes", "unavailable"},
+                self.assertEqual(set(row), {"month", "size", "answered", "has_votes", "unavailable", "has_events", "coming"},
                                  "Expose counts and availability only for each month.")
         sibling = form_generic(self.lo, self.founder, "Other group", short_label="Other")
         other = self.activity(self.reader, sibling)
@@ -269,12 +269,12 @@ class CircleActivityTests(TransactionTestCase):
         clock.advance_to(next_month(database_now()) + timedelta(days=1))
         self.voters()
         outsider = add_member(self.lo)
-        empty = self.activity(self.reader)
+        empty, before = self.activity(self.reader), self.activity(outsider)
         journey, ballot = self.vote()
         for person in self.people:
             self.case.cast(journey, ballot, person)
         self.assertIn("3 of 3 members", self.activity(self.reader), "Establish the reader’s visible result first.")
-        self.assertEqual(self.activity(outsider), empty, "Organisation membership alone cannot disclose the vote.")
+        self.assertEqual(self.activity(outsider), before, "Organisation membership alone cannot disclose the vote.")
         opening = discussion_posts.read_thread(**journey)["posts"][0]
         discussion_posts.set_post_hidden(**journey, category_uuid=self.category, post_uuid=opening["post_uuid"],
                                          hidden=True, as_coordinator=True, request_uuid=uuid4())
@@ -316,4 +316,4 @@ class CircleActivityTests(TransactionTestCase):
                          "Withhold the inconsistent earlier share and keep the later one.")
         self.assertEqual(text.count("3 of 3 members"), 1, "Keep the unaffected result on the page.")
         self.assertEqual(text.count("The vote records do not agree."), 1, "Explain only the affected month.")
-        self.assertEqual(text.count("Attended a Circle event"), 2, "Preserve both monthly sections.")
+        self.assertEqual(text.count("Answered yes to a Circle event"), 2, "Preserve both monthly sections.")

@@ -307,11 +307,11 @@ def member_navigation(*, credential, organism_uuid, circle_uuid=None, include_di
                             owner_id, selected_id, cut, [row["thread_uuid"] for row in topics])
                 except (DatabaseError, InterfaceError):
                     page["activity"] = {"unavailable": True}
-            if include_applications and selected["kind"] == "GENERIC" and state == "ACTIVE":
-                from src.intevia.services import circle_applications
-
+            from src.intevia.services import circle_applications
+            asked = include_applications and selected["kind"] in circle_applications.ASKED
+            if asked and state == "ACTIVE":
                 page["applications"] = circle_applications._panel(actor, owner_id, cut, circle_uuid)
-            elif include_applications and selected["kind"] == "GENERIC" and state in ("SUSPENDED", "RESTRICTED"):
+            elif asked and state in ("SUSPENDED", "RESTRICTED"):
                 page["applications"] = {"blocked": True}
             if include_discussion:
                 categories = (listing or {}).get("categories", [])

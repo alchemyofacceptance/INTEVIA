@@ -847,7 +847,7 @@ class CircleActivityPresentationTests(SimpleTestCase):
             {"year": "2026", "months": [{"month": date(2026, 12, 1), "size": 1, "answered": 0, "has_votes": True}]},
         ]
         tree = Markup(render_to_string("core/components/circle_activity.html",
-                                      {"activity": {"years": years}}))
+                                      {"activity": {"years": years}, "events": {"rows": []}}))
         panels = tree.select("details")
         labels = [s["text"].strip() for s in tree.select("summary")]
         self.assertEqual(labels, ["February 2027 · 5 members", "January 2027 · 4 members",
@@ -858,7 +858,7 @@ class CircleActivityPresentationTests(SimpleTestCase):
         self.assertIs(panels[-1]["parents"][-1], panels[-2], "The previous year must own its months.")
         facts = [dd["text"].strip() for dd in tree.select("dd", within=panels[0])]
         self.assertEqual(facts, [
-            "3 of 5 members", "We can't yet show this. Events are not yet linked to Circles.",
+            "3 of 5 members", "No Circle events this month.",
             "We can't yet show this. Completed work is not yet recorded.",
         ], "Keep the two unavailable sources distinct from a measured share.")
 
