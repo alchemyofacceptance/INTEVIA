@@ -68,7 +68,7 @@ class Reader(TestCase):
         got = lines("Trustees may abstain. Seven days’ notice must be given.")
         self.assertIs(got["abstention"]["value"], True)
         self.assertIn("Seven", got["notice"]["value"])
-        self.assertEqual(got["lead"]["value"]["order"], "VICE_CHOICE")
+        self.assertEqual(got["lead"]["value"]["order"], "OFFICES")
         self.assertTrue(got["duration"]["usual"])
         self.assertTrue(lines("A motion requires a mysterious majority.")["majority"]["unclear"])
 

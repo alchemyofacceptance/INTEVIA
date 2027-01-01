@@ -150,6 +150,7 @@ class ConstitutionReview(service_projects.Template):
     key = "constitution-review"
     version = 1
     label = "Review of the constitution"
+    trustees_only = True
     count_title = "Articles checked"
     left_word = "to check"
     activity_word = "article"
@@ -179,9 +180,6 @@ class ConstitutionReview(service_projects.Template):
 
     def tells(self, circle, identity):
         return trustee(circle, identity)
-
-    def may_see(self, project, identity):
-        return trustee(project.circle, identity)
 
     def may_work(self, activity, identity):
         return trustee(activity.project.circle, identity)
@@ -291,7 +289,7 @@ class ConstitutionReview(service_projects.Template):
         if meeting_only:
             said["heading"] = "The Board's decision"
             # The articles can still be checked. The vote that would close the review cannot open (direction 513).
-            said["lines"].append(outside_meeting.MEETING_ONLY)
+            said["lines"].append(outside_meeting.only_words())
             return said
         if identity is not None and getattr(identity, "credential", None) is not None:
             # A corrected clause that sets one of the Board's own voting rules: what the vote would put right,

@@ -23,3 +23,21 @@
   {% else %}<div class="post-text">{% post_text post.markdown post.grammar %}</div>{% endif %}
   {% if post.edit and not sealed %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=post.edit.url variant="secondary" label=post.edit.label only %}</p>{% endif %}
 {% endif %}
+{% if post.hide_reason %}<p>Reason for hiding this post · {{ post.hide_reason }}</p>{% endif %}
+{% if post.hide_command %}
+<details>
+  <summary>{% if post.post_number == 1 %}Hide this Topic{% else %}Hide this reply{% endif %}</summary>
+  <div class="notice warning">
+  {% if post.post_number == 1 %}<p>This hides the title and all replies from members and closes the Topic.</p>{% endif %}
+  <form method="post" class="field-stack" action="{% url 'hide_member_post' board_org topic.thread_uuid post.post_uuid %}">
+    {% csrf_token %}<input type="hidden" name="command" value="{{ post.hide_command }}">
+    <div class="field">
+      <label for="hide-input-{{ post.post_uuid }}">Reason for the record · visible to Organisation Coordinators and the author</label>
+      <input id="hide-input-{{ post.post_uuid }}" name="reason" required maxlength="240" aria-describedby="hide-reason-{{ post.post_uuid }}">
+      <p id="hide-reason-{{ post.post_uuid }}" class="help">Do not repeat the personal detail here.</p>
+    </div>
+    <div class="button-row"><button class="button secondary" type="submit">Confirm hiding</button></div>
+  </form>
+  </div>
+</details>
+{% endif %}

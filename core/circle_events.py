@@ -210,6 +210,23 @@ def tell(step, recipients):
         """, ["event_"+step.kind, step.pk, step.at, list(recipients)])
 
 
+def cancellation_counts(item, people, at):
+    def count(items):
+        ids = list(items.values_list("pk", flat=True))
+        members = m.CircleEventReply.objects.filter(event_id__in=ids, coming=True, person_id__in=people)
+        return dict(members=members.values("person_id").distinct().count(),
+                    guests=m.EventGuest.objects.filter(event_id__in=ids).count())
+
+    items = m.CircleEvent.objects.filter(pk=item.pk)
+    result = {"one": count(items)}
+    if item.series_id:
+        rest = m.CircleEvent.objects.filter(
+            series_id=item.series_id, circle_id=item.circle_id, living_organism_id=item.living_organism_id,
+            number__gte=item.number, starts_at__gt=at).exclude(changes__kind="cancelled")
+        result["remaining"] = count(rest)
+    return result
+
+
 def revise(request, context, item, actor, people, key, cancel):
     initial = {k: getattr(item, k) for k in FIELDS}
     local = item.starts_at.astimezone(ZoneInfo(item.zone))
@@ -245,6 +262,8 @@ def revise(request, context, item, actor, people, key, cancel):
                 updates.append((target, new))
             else:
                 from core import guest_delivery
+                from core import cancelled_event_email
+                cancelled_steps = []
                 for target, new in updates:
                     before = {k: getattr(target, k) for k in FIELDS}
                     before["starts_at"] = target.starts_at.isoformat()
@@ -259,7 +278,15 @@ def revise(request, context, item, actor, people, key, cancel):
                                                  at=at, before=before)
                     tell(step, recipients)
                     guest_delivery.changed(step)
+                    if cancel:
+                        cancelled_steps.append((step, recipients))
+                if cancel:
+                    cancelled_event_email.enqueue(cancelled_steps, remaining=bool(item.series_id and request.POST.get("span") == "remaining"))
                 return redirect(url(item))
+    if cancel:
+        from core import cancelled_event_email
+        context = dict(context, cancellation_counts=cancellation_counts(item, people, database_now()),
+                       cancellation_email_on=cancelled_event_email.on())
     return render(request, "core/circle_event_form.html",
                   dict(context, form=form, back=url(item), editing=True, cancelling=cancel, item=item,
                        heading="Cancel the event" if cancel else "Change the event"), status=400 if post else 200)
@@ -374,6 +401,9 @@ def admitted(request, org, circle, event, action):
                     return redirect(url(event_series.create(actor, group, at, uid, form)))
                 return redirect(url(make(actor, group, at, uid, data)))
         return render(request, "core/circle_event_form.html", dict(context, form=form), status=400 if post else 200)
+    if circle is None and action == "view" and not post:
+        from core.object_discussion import section
+        context["talk"] = section(request, org, None, "event", item.event_uuid)
     if not item.starts_at:
         return event_choices.choose(request, item, key, actor, people, at, pair, context)
     if action != "view":
@@ -404,8 +434,11 @@ def admitted(request, org, circle, event, action):
         sibling = event_pair.other(item)
         if sibling:
             context.update(other_url=url(sibling), other_time=when(sibling, pair))
+    from core import cancelled_event_email
     return render(request, "core/circle_event.html", dict(
         context, item=item, key=key, stamp=when(item, pair), shift=event_series.shift(item, pair[0]),
+        cancellation_email_on=cancelled_event_email.on(),
+        cancellation_has_guests=bool(cancelled and m.EventGuest.objects.filter(event=item).exists()),
         repeat=event_series.label(item, moved) if item.series_id else None,
         weekday=None if moved else item.starts_at.astimezone(ZoneInfo(item.zone)).strftime("%A"), planner=names[item.made_by_id], open=changeable,
         path=path_rows(steps, names, owner, pair), cancelled=cancelled, circle=group.circle_uuid,

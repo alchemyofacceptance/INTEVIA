@@ -11,6 +11,7 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import Error, connection, transaction
 
 from core import models
+from core.root_publication_contract import DECLARATION_REQUIRED, DECLARATION_NEXT_STEP
 from src.intevia.services import _draft_snapshot
 from src.intevia.services import library_how_pages
 from src.intevia.services.contribution_authority import ContributionAuthority, NotAuthorised
@@ -60,7 +61,7 @@ _CAUSES = {
     "PUBLICATION_AUTHORITY": "The member who added this version needs authority to publish it.",
     "PUBLISHER_NAME_REQUIRED": "Set your display name before publishing this document.",
     "PUBLICATION_AUTHORITY_CHANGED": "Your authority changed while publishing.",
-    "ROOT_DECLARATION_REQUIRED": "Record your standing declaration before publishing at INTEVIA.",
+    "ROOT_DECLARATION_REQUIRED": DECLARATION_REQUIRED,
     "AUDIENCE_DECLARATION_REQUIRED": "Review a new version and confirm that you may share it publicly.",
     "ROOT_DECLARATION_SCOPE": "The standing declaration belongs to INTEVIA alone.",
     "PUBLICATION_PAIR_REQUIRED": "The acceptance and publication must agree.",
@@ -88,12 +89,18 @@ class DocumentRefused(ValueError):
         self.next_step = next_step
         outcome = ("Check whether your change was recorded before trying again." if uncertain
                    else "This attempt made no change.")
-        super().__init__(f"The Library could not complete your request. {cause} {outcome} "
-                         f"{next_step} If you still need help, ask INTEVIA Support.")
+        support = "" if next_step == DECLARATION_NEXT_STEP else " If you still need help, ask INTEVIA Support."
+        super().__init__(f"The Library could not complete your request. {cause} {outcome} {next_step}{support}")
+
+
+def _known_refusal(reason):
+    if reason == "ROOT_DECLARATION_REQUIRED":
+        return DocumentRefused("LIBRARY_DOCUMENT_" + reason, _CAUSES[reason], DECLARATION_NEXT_STEP)
+    return DocumentRefused("LIBRARY_DOCUMENT_" + reason, _CAUSES[reason])
 
 
 def _refuse(reason):
-    raise DocumentRefused("LIBRARY_DOCUMENT_" + reason, _CAUSES[reason])
+    raise _known_refusal(reason)
 
 
 def _failure(error):
@@ -103,7 +110,7 @@ def _failure(error):
     state = getattr(driver, "sqlstate", None) or getattr(driver, "pgcode", None)
     reason = primary.removeprefix("LIBRARY_DOCUMENT_")
     if reason in _CAUSES:
-        return DocumentRefused("LIBRARY_DOCUMENT_" + reason, _CAUSES[reason])
+        return _known_refusal(reason)
     if state in ("P0002", "23503"):
         return DocumentRefused("MISSING_RECORD", "A required version, home or declaration is missing.")
     if state == "23505":

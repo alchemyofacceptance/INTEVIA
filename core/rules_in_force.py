@@ -5,7 +5,7 @@ from django.db import transaction
 
 from core import essential_answers, models, outside_meeting, voting_rules as voting
 from core.founding import constitution_import, constitution_words
-from src.intevia.services import discussion, person_names
+from src.intevia.services import discussion, person_names, voting_policy
 
 
 UNKNOWN = "INTEVIA cannot say"
@@ -163,6 +163,13 @@ def _counted(body, line, rules, laws, named, checks, extras, choices, binding):
     return unknown
 
 
+def _entry_of_policy(line, rules, policy):
+    value = {key: rules.get(key) for key in FIELDS[line]}
+    if line == "take_part":
+        value["waive_minimum"] = bool(rules.get("waive_minimum"))
+    return dict(_entry("BOARD", line, value, _describe("BOARD", line, rules), source="policy"), at=policy["adopted_at"])
+
+
 def _extras(lo, copy):
     outside = outside_meeting.latest(lo.organism_id)
     row = essential_answers.latest(lo)
@@ -192,8 +199,15 @@ def _lines(lo, held, cut, version):
     extras, lines, sources = _extras(lo, copy) if circle else (None, [], {})
     for body in voting.bodies_of(lo):
         rules, laws = _effective(lo, held, cut, body, circle)
+        # The Board's voting Policy is laid over its rules by the database's own step, and a clause stays above it (0650).
+        policy = voting_policy.adopted(lo) if body == "BOARD" and rules and held.get("enabled") else None
+        ruled = policy["rules"] if policy and policy["state"] == "IN_FORCE" else {}
+        if ruled:
+            rules = voting_policy.over(rules, laws, policy)
+        by_policy = {line for line, fields in FIELDS.items() if fields[0] in ruled and not any(PARTS.get(law["setting"]) == line for law in laws)}
         for line in FIELDS:
-            entry = _counted(body, line, rules, laws, named, checks, extras, choices, binding)
+            entry = (_entry_of_policy(line, rules, policy) if line in by_policy else
+                     _counted(body, line, rules, laws, named, checks, extras, choices, binding))
             if line == "abstain":
                 if entry["check"]:
                     entry["clauses"] = sources.get("abstain", [])
@@ -206,6 +220,8 @@ def _lines(lo, held, cut, version):
                 participation = _entry(body, "participates", bool(permitted) if rules else None, text,
                                        check=matched, source="check" if matched else "unknown",
                                        clauses=sources.get("participates", []) if matched else [])
+                if line in by_policy:
+                    participation.update(source="policy", at=entry["at"])
                 participation["answer"] = answer
                 lines.append(participation)
             else:
@@ -221,8 +237,41 @@ def _lines(lo, held, cut, version):
     return lines
 
 
+def at_meetings(lo):
+    # The rules a Board meeting counts by, read beside the others where meetings are open (capture APC and row C1-2829).
+    if not voting.meetings_open():
+        return []
+    from core import meeting_rules, meeting_rules_pages
+    board = models.Circle.objects.filter(parent_organism=lo, kind="GOVERNANCE").first()
+    if board is None:
+        return []
+    lines = []
+    for key, rule in meeting_rules._current(board, meeting_rules.sources(lo)).items():
+        clauses = {one["id"]: one for one in rule["evidence"]["source"]["clauses"]}
+        checked = rule["confirmation"] if rule["agreement"] else None
+        lines.append(dict(_entry_of_meeting(key, rule, meeting_rules_pages), check=None,
+                          clauses=[dict(id=k, number=clauses[k]["number"], words=clauses[k]["words"])
+                                   for k in dict.fromkeys(one["clause"] for one in rule["citations"])],
+                          by=checked.coordinator_id if checked else None,
+                          agreed_by=rule["agreement"].trustee_id if checked else None,
+                          at=checked.recorded.isoformat() if checked else None))
+    return lines
+
+
+def _entry_of_meeting(key, rule, pages):
+    return dict(body="MEETING", line=key, label=pages.LABELS[key], value=rule["value"], words=pages._words(key, rule["value"]),
+                choices=[], source="meeting", confirmed=False, confirmed_at=None)
+
+
+def same(now, line):
+    # Who checked a meeting's rule may come after the asking. The rule itself, its words and its clauses may not change.
+    if now and line["body"] == "MEETING":
+        return all(now[key] == line[key] for key in ("value", "words", "clauses"))
+    return now == line
+
+
 def speakers(lines):
-    ids = [entry["by"] for entry in lines]
+    ids = [entry["by"] for entry in lines] + [entry["agreed_by"] for entry in lines if entry.get("agreed_by")]
     ids.extend(c["by"] for entry in lines for c in entry["choices"])
     return person_names.shown_names(ids)
 
@@ -249,6 +298,9 @@ def _confirmations(lo, lines):
         living_organism=lo, thread_uuid__in=copies.values("thread_uuid")))
     if not items:
         return
+    # A vote on an earlier copy does not speak for a later one, even where a usual rule names no clause of either.
+    copy = constitution_import.approved(lo)
+    items = [item for item in items if copy is None or item.at >= copy.approved_at]
     threads = {item.thread_uuid for item in items}
     carried = {r["thread"]: r["result"]["at"] for r in board_confirmation.rounds_of(list(threads))
                if r["result"] and r["result"]["carried"] and not r["altered"]}

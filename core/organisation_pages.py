@@ -238,6 +238,8 @@ def _member_page(request, org, circle=None, tab="organisation"):
             from core.founding import card
 
             context["birthing"] = card.read(request, org, owner["full_name"])
+            from core import voting_policy_pages
+            context["voting_policy"] = voting_policy_pages.offered(request, models.LivingOrganism.objects.filter(organism_id=org).first())
 
             # "Your work" is read in its transaction and the page is drawn after it has ended (C1-1590), but for a
             # notice shown once. Reading it takes its receipt, so that page is drawn before the receipt is kept: a
@@ -273,6 +275,8 @@ def _member_page(request, org, circle=None, tab="organisation"):
             with transaction.atomic():
                 from core import minutes_pages
                 context["minutes_url"] = minutes_pages.link(request.user, org)
+                from core import board_meeting_pages
+                context["meetings_url"] = board_meeting_pages.link(request, org)
         except Exception as exc:
             log.error("The link to the minutes could not be read. %s", type(exc).__name__)
         try:
@@ -419,6 +423,7 @@ def organisation_settings(request, org):
         with transaction.atomic():
             setting = care_assistance.read_organisation_assistance(**scope)
             owner = navigation.member_organisation_name(**scope)
+            deciding = care_assistance.deciding(**scope)
     except (care_assistance.SettingRefused, navigation.NavigationUnavailable):
         return render(request, "core/organisation_unavailable.html", status=404)
     except (DatabaseError, InterfaceError):
@@ -447,7 +452,9 @@ def organisation_settings(request, org):
             return render(request, "core/organisation_unavailable.html", status=404)
         if tab == "organisation":
             context["deciding"] = _who_decides(request, org, setting["can_change"])
-        if setting["can_change"]:
+            from core import outside_meeting
+            context["care"] = deciding | {"meeting_only": outside_meeting.only_words() if deciding["board"] and outside_meeting.meeting_only(org) else ""}
+        if setting["can_change"] or deciding["seated"]:
             context["request_uuid"] = uuid4()
         return render(request, "core/organisation_settings.html", dict(context, library_org=org))
     except (DatabaseError, InterfaceError):

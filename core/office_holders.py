@@ -279,7 +279,7 @@ def entry(request, org, office):
                                                      label=facts["label"]),
                            sentence=sentence(just))
         from core import outside_meeting
-        said = " " + outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else ""
+        said = " " + outside_meeting.only_words() if outside_meeting.meeting_only(org) else ""
         context.update(blocked=HELD if cited else NEEDS_RULE.format(label=facts["label"]) + said,
                        next=needs if cited is None else None)
         return render(request, "core/office_holder.html", context, status=409 if posting else 200)

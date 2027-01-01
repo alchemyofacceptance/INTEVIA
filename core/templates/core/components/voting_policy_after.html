@@ -1,0 +1,5 @@
+{% load f0_ui %}{% if policy.drafts and policy.start_url %}<section class="card field-stack" id="next"><h2 class="record-heading">What you can do next</h2>
+  <div class="copy"><p>You can put the same words to the Board again in a new Suggestion.</p><p>To change the words, change the draft first.</p></div>
+  <div class="button-row">{% if policy.check_url %}{% include "core/components/button.html" with href=policy.check_url label="Put it to the Board’s vote again" only %}{% endif %}{% include "core/components/button.html" with href=policy.start_url label="Change the draft" variant="secondary" only %}</div></section>{% endif %}
+{% if policy.advice %}<section class="card field-stack" id="advice-on-the-record"><h2 class="record-heading">INTEVIA’s advice on the record</h2><p>This stood beside the proposal.</p>
+  {% for row in policy.advice %}<div class="copy"><h3>{{ row.label }}</h3>{% for line in row.lines %}<p>{{ line }}</p>{% endfor %}</div>{% endfor %}</section>{% endif %}

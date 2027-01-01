@@ -271,7 +271,7 @@ class BoardClarityQuestionsTests(TransactionTestCase):
                                   for person, response in zip(people, expected, strict=True)})
 
     def test_nine_trustees_one_extension_then_five_for_carry(self):
-        """The Chair cannot skip an open question; after one extension exactly five clear trustees can carry."""
+        """The Chair cannot skip an open question; after one extension, and no second, exactly five clear trustees can carry."""
         _, scope, people, _ = self.seated(size=9, chair=True)
         journey, version, _, window = self.start(scope)
         chair = journey | {"credential": people[1].credential}
@@ -287,6 +287,9 @@ class BoardClarityQuestionsTests(TransactionTestCase):
             cq.finish_clarity(**chair, request_uuid=uuid4())
         self.assertEqual(denied.exception.code, "CQ_OPEN_QUESTION")
         with clarity.elapsed_clarity(extension, response_due=False):
+            with self.assertRaises(cq.CQRefused) as denied:
+                cq.extend_clarity(**chair, request_uuid=uuid4())
+            self.assertEqual(denied.exception.code, "CQ_EXTENDED_ONCE")
             ballot = cq.finish_clarity(**chair, request_uuid=uuid4())
         self.assertEqual(self.status(journey, "VOTING")["ballot"], ballot)
         facts = self.facts(ballot)
@@ -388,18 +391,20 @@ class BoardClarityQuestionsTests(TransactionTestCase):
         self.assertEqual(facts["open_questions"], [])
         self.check_responses(facts, people, ["AUTHOR_CLEAR", "CONFIRMED", "CONFIRMED", "EARLIER_WORDING"])
 
-    def test_second_extension_remains_available(self):
-        """A further extension is allowed; it does not make an open question disappear or open the vote."""
+    def test_a_second_extension_is_refused_and_the_chair_goes_on(self):
+        """A Board extends Clarity once; a second is refused, and the Chair then opens the vote with the question kept."""
         _, scope, people, _ = self.seated(chair=True)
         journey, version, _, window = self.start(scope)
         chair = journey | {"credential": people[1].credential}
         self.question(journey, version, people[3])
         self.confirm(journey, version, *people[1:3])
-        for _ in range(2):
-            with clarity.elapsed_clarity(window, response_due=False):
-                window = cq.extend_clarity(**chair, request_uuid=uuid4())
-            self.status(journey, "CLARITY")
         with clarity.elapsed_clarity(window, response_due=False):
+            window = cq.extend_clarity(**chair, request_uuid=uuid4())
+        self.status(journey, "CLARITY")
+        with clarity.elapsed_clarity(window, response_due=False):
+            with self.assertRaises(cq.CQRefused) as said_no:
+                cq.extend_clarity(**chair, request_uuid=uuid4())
+            self.assertEqual(said_no.exception.code, "CQ_EXTENDED_ONCE")
             ballot = cq.finish_clarity(**chair, request_uuid=uuid4())
         self.assertEqual(self.status(journey, "VOTING")["ballot"], ballot)
         self.assertEqual(len(self.facts(ballot)["roster"]), 3)

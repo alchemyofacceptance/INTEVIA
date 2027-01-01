@@ -21,6 +21,11 @@ ADVICE = ("Your organisation recorded that the constitution does not say whether
 NO_BALLOT = "No vote opened. The trustees could decide only at a meeting."
 
 
+def only_words():
+    return "The trustees can decide only at a meeting. " + voting_rules.meeting_vote_words()
+
+
+
 def question_notice(thread):
     """Distinguish a blocked question from an actual ballot, including after the Board changes its answer."""
     rows = discussion._rows("""
@@ -34,7 +39,7 @@ def question_notice(thread):
         if row["operation"] == "NO_BALLOT" and row["kind"] == "NO_DECISION_MEETING_ONLY":
             return NO_BALLOT
         if row["blocked"]:
-            return MEETING_ONLY
+            return only_words()
     return ""
 
 
@@ -52,7 +57,7 @@ def question_notices(threads):
         if row["operation"] == "NO_BALLOT" and row["kind"] == "NO_DECISION_MEETING_ONLY":
             notices[str(row["thread_uuid"])] = NO_BALLOT
         elif row["blocked"]:
-            notices[str(row["thread_uuid"])] = MEETING_ONLY
+            notices[str(row["thread_uuid"])] = only_words()
     return notices
 
 
@@ -81,7 +86,7 @@ def describe(answer, number, pk, words=""):
         lines = ADVICE
     elif answer == "NO":
         lines = (f"Your organisation recorded that clause {number} says trustees decide at a meeting.",
-                 "You can discuss this here.", voting_rules.NO_MEETING_VOTE)
+                 "You can discuss this here.", voting_rules.meeting_vote_words())
     else:
         lines = (f"Your organisation recorded that clause {number} lets the trustees decide outside a meeting.",
                  "INTEVIA follows the voting rules for Discussion.")

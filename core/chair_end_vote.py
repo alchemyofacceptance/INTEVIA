@@ -134,7 +134,7 @@ def page(request, org, office, appointment):
                     if existing:
                         context["running"] = _topic(org, board, existing)
                     elif outside_meeting.meeting_only(org):
-                        context["problem"] = outside_meeting.MEETING_ONLY
+                        context["problem"] = outside_meeting.only_words()
                 return render(request, "core/chair_end_vote.html", context)
         # The composite command owns its outer transaction; it re-admits and
         # re-reads the target and governing record under the organisation lock.
@@ -150,7 +150,7 @@ def page(request, org, office, appointment):
     except (member_navigation.NavigationUnavailable, discussion.DiscussionUnavailable):
         return HttpResponseNotFound("This appointment is unavailable.")
     except cq.CQRefused as exc:
-        problem = outside_meeting.MEETING_ONLY if exc.code == "CQ_MEETING_ONLY" else REFUSED
+        problem = outside_meeting.only_words() if exc.code == "CQ_MEETING_ONLY" else REFUSED
         return render(request, "core/chair_end_vote.html", context | {"problem": problem}, status=409)
     except (DatabaseError, discussion.DiscussionRefused):
         return render(request, "core/chair_end_vote.html", context | {"problem": REFUSED}, status=409)

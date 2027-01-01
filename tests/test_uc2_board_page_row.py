@@ -168,9 +168,9 @@ class BoardTopicCountTests(TransactionTestCase):
         support.start(args, title="Open question two")
         concealed = support.start(args, title="Withheld opening")
         support.hide(args, concealed, True, as_coordinator=True)
-        categories = discussion.board_categories(**support.read_args(args))["categories"]
-        private = next(cat for cat in categories if cat["functional_code"] == "COORDINATION")
-        support.start(args | {"category_uuid": private["category_uuid"]}, title="Private coordination")
+        from tests.discussion_support import private_category
+        private = private_category(support.read_args(args))
+        support.start(args | {"category_uuid": private}, title="Private coordination")
         with patch("src.intevia.services.timed_events.run") as wake:
             before = read_counts()
             response, shown = self.shown_count(reader, owner, board)

@@ -71,6 +71,8 @@ class TheBoardsFirstBusiness(TransactionTestCase):
         made.close(first, ballot)
         self.assertIsNone(first_business.standing(lo), "One trustee said no. The first vote has ended, and nothing waits.")
         other()
+        self.assertIn("Ask your Board again to confirm its constitution and its rules", home(founder))
+        self.assertNotIn("Ask your Board again", home(second))
         with override_settings(INTEVIA_FIRST_BUSINESS=False, INTEVIA_CONSTITUTION_IMPORT_OPEN=False):
             self.assertIsNone(first_business.standing(lo))
 

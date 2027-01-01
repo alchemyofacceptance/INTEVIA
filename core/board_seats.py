@@ -710,6 +710,7 @@ def panel(request, org):
         context["asked_of"] = voting_rules.asked_of(organisation, board["circle"].circle_uuid, held, seated, named)
         from core import board_offices
         context["not_added"] = board_offices.still_to_add(org)
+        context["no_chair"] = not board_offices.has_chair(org)
     if press == "open":
         rule = chairs_rule(organisation)
         context["ask_chairs"], context["chairs_said"] = rule is None, rule if rule and rule["law"] else None
@@ -1111,6 +1112,11 @@ def ready(organisation, board, person, act, membership_id, seat_id=None):
     return None
 
 
+def _meeting_only_words():
+    from core import outside_meeting
+    return outside_meeting.only_words()
+
+
 def _meeting_only(organisation):
     from core import outside_meeting
     return outside_meeting.meeting_only(organisation.organism_id)
@@ -1213,7 +1219,7 @@ def _said_now(org, line):
     """Advice to ask the Board again, or the reason why it cannot be asked: its own answer that it decides at a meeting."""
     from core import outside_meeting
     old = next((words for words in ASK_AGAIN if words in line), None)
-    return line.replace(old, outside_meeting.MEETING_ONLY) if old and outside_meeting.meeting_only(org) else line
+    return line.replace(old, outside_meeting.only_words()) if old and outside_meeting.meeting_only(org) else line
 
 
 def outcome(org, thread):
@@ -1586,8 +1592,8 @@ def offer(request, org):
     else:
         name = _told_apart(organisation, _names({made.membership_id})).get(made.membership_id, "The member")
         # Until Home shows the offer (owed row C1-2206), the Coordinator tells the person where it waits.
-        messages.success(request, f"{name} is offered a seat.\n\nThe offer waits on the organisation's page.\n\n"
-                                  f"Tell {name} to look there.\n\nThey are a trustee once they accept and you confirm.")
+        messages.success(request, f"{name} is offered a seat.\n\nThe offer waits on {name}'s Home.\n\n"
+                                  f"They are a trustee once they accept and you confirm.")
     return redirect(reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees")
 
 
@@ -1974,7 +1980,7 @@ def term(request, org, member):
         "organisation": navigation.member_organisation_name(credential=request.user, organism_uuid=org),
         "library_org": org, "back": back, "name": name, "now": term_words(rows, today), "problem": problem,
         "shown": term_mark(rows),
-        "meeting_only": meeting_only,
+        "meeting_only": _meeting_only_words() if meeting_only else "",
         "renewing": renewing, "by_vote": by_vote, "earliest": today.isoformat() if opened and not rows else None,
         "term_by_vote": TERM_BY_VOTE if by_vote and not renewing else None,
         "ready": ready(organisation, board, request.intevia_identity, act, member, seat_id) if by_vote else None,
@@ -2087,7 +2093,7 @@ def end(request, org, member):
     open_board = board["circle"].state == "ACTIVE"
     meeting_only = open_board and _meeting_only(organisation)
     return render(request, "core/board_seat_end.html", {
-        "meeting_only": meeting_only,
+        "meeting_only": _meeting_only_words() if meeting_only else "",
         "organisation": navigation.member_organisation_name(credential=request.user, organism_uuid=org),
         "library_org": org, "back": back, "holder": holder, "coordinator": coordinator, "name": name,
         "below": below_smallest(organisation, board), "offices": offices_ending(organisation, member),

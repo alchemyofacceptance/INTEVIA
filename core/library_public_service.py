@@ -98,7 +98,7 @@ def review_context(activity, identity):
     version = record.release.version_id if is_report else record.version_id
     edition = public.published(document, None, database_now(), version_id=version)
     digest = record.release.digest if is_report else record.digest
-    if edition and edition["digest"] != digest:
+    if edition and (edition["digest"] != digest or public.scalar("SELECT public.lib_document_off_list(%s)", [document.pk])):
         edition = None
     active = activity.project.status != flow.Status.STOPPED and activity.status != flow.ActivityStatus.COMPLETE
     # The words are open to a Librarian while the organisation asks, and then while the sign-off stands. Withdrawn,

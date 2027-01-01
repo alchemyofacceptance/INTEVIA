@@ -508,7 +508,21 @@ class DeliveryResetTests(TransactionTestCase):
                    ("0490_what_changed_in_a_document", 0),
                    ("0500_who_looks_after_a_document", 2),
                    ("0501_a_request_to_hand_a_document_over", 2),
-                   ("0520_what_a_topic_is_about", 0))
+                   ("0520_what_a_topic_is_about", 0),
+                   ("0530_a_restored_database_may_open", 3),
+                   ("0531_only_the_login_of_one_run_writes_an_opening", 1),
+                   ("0560_the_boards_voting_policy_text_and_draft", 4),
+                   ("0561_the_voting_policy_as_the_counts_own_rules", 0),
+                   ("0580_board_meetings_are_finished", 0),
+                   ("0600_members_discussion", 0),
+                   ("0620_an_office_by_the_boards_vote", 0),
+                   ("0621_the_board_decides_care", 0),
+                   ("0630_clarity_is_extended_once", 0),
+                   ("0650_the_boards_voting_policy_counts", 0),
+                   ("0651_the_boards_voting_policy_is_sent", 0),
+                   ("0670_document_listing", 3),
+                   ("0690_cancelled_event_email", 0),
+                   ("0710_service_activity_plan", 0))
         for (later, added), earlier in zip(seventh, (guest_head, *(name for name, _ in seventh))):
             self.assertEqual(state.REQUIRED_TRIGGER_COUNT[later], state.REQUIRED_TRIGGER_COUNT[earlier] + added)
             self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[later], state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[earlier])
@@ -662,6 +676,18 @@ class DeliveryResetTests(TransactionTestCase):
             if reached >= seventh.index("0501_a_request_to_hand_a_document_over"):
                 additions.update({("core_informationrequest", "information_request_input"),
                                   ("core_organismmembershiptransition", "information_request_departed")})
+            if reached >= seventh.index("0530_a_restored_database_may_open"):
+                additions.update(("core_siteopening", name) for name in (
+                    "site_opening_input", "site_opening_stays", "s015_site_opening_no_truncate"))
+            if reached >= seventh.index("0531_only_the_login_of_one_run_writes_an_opening"):
+                additions.add(("core_siteopening", "site_opening_login"))
+            if reached >= seventh.index("0560_the_boards_voting_policy_text_and_draft"):
+                additions.update({("core_votingpolicytext", "voting_policy_text_input"), ("core_votingpolicytext", "voting_policy_text_kept"),
+                                  ("core_votingpolicytext", "s015_voting_policy_text_no_truncate"),
+                                  ("core_votingpolicydraft", "voting_policy_draft_input")})
+            if reached >= seventh.index("0670_document_listing"):
+                additions.update(("core_librarydocumentlisting", name) for name in (
+                    "lib_document_listing_input", "lib_document_listing_immutable", "s015_lib_document_listing_no_truncate"))
             self.assertTrue(
                 additions <= {(t, n) for t, n, enabled, *_ in actual if enabled == "O"},
                 "The archive, use and decision triggers must all be enabled.",

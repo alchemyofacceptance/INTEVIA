@@ -35,7 +35,7 @@ _SOURCES = """
 """ + library._PUBLICATIONS + """
     )
     SELECT a.document_key, a.edition, public.lib_document_publication_number(a.edition),
-           detail.title, a.position=1
+           detail.title, a.position=1, public.lib_document_off_list(detail.document_id)
       FROM admitted a JOIN public.core_librarydocumentversion detail ON detail.version_id=a.edition
      WHERE a.position=1 OR a.edition=ANY(%s::bigint[])
 """
@@ -59,18 +59,18 @@ def _sources(owner, pairs):
             if not _draft_snapshot.active():
                 cursor.execute("SELECT public.s015_lock_organisms(%s::uuid[])", [list(addresses)])
         cursor.execute(_SOURCES, [owner.pk, database_now(), list(keys), organisations, list(editions)])
-        for key, edition, number, title, latest in cursor.fetchall():
+        for key, edition, number, title, latest, off_list in cursor.fetchall():
             if number is not None:
-                pinned[key, edition] = (number, title)
+                pinned[key, edition] = (number, title, off_list)
                 if latest:
                     current[key] = (number, title)
     visible = {}
     for pair in pairs:
         key, _ = pair
         if pair in pinned and key in current:
-            number, title = pinned[pair]
+            number, title, off_list = pinned[pair]
             latest, latest_title = current[key]
-            visible[pair] = (number, title, latest, latest_title)
+            visible[pair] = (number, title, latest, latest_title, off_list)
     if len(visible) != len(pairs):
         _log.warning("Personal Library source unavailable. No admitted publication for this reader.")
     return visible
@@ -120,11 +120,13 @@ def _entry(entry, sources):
                title="Document unavailable", available=False)
     source = sources.get((entry.document_id, entry.added_version_id))
     if source:
-        added, _, current, title = source
+        added, _, current, title, off_list = source
         row.update(available=True, title=title, added_version=added, current_version=current,
                    address=reverse("library_document", args=[entry.document_id]),
                    notice=(f"Added at Version {added}. Current version: {current}."
                            if current > added else ""))
+        if off_list:
+            row["notice"] = "This document was taken off the list."
     return row
 
 
@@ -163,17 +165,18 @@ def _notes(owner):
 def _source(key, source):
     if not source:
         return dict(available=False, title="Document unavailable")
-    number, title, current, _ = source
-    return dict(available=True, title=title, version=number, current_version=current, document_key=key,
+    number, title, current, _, off_list = source
+    return dict(available=True, title=title, off_list=off_list, version=number, current_version=current, document_key=key,
                 newer_address=(reverse("library_document_version", args=[key, current]) if current > number else ""),
                 address=reverse("library_document_version", args=[key, number]))
 
 
-def admitted_source(request, *, document_key, version_number=None):
-    """Read only admitted source metadata under this person's current sign-in."""
-    with _scope(request):
+def admitted_source(request, *, document_key, version_number=None, own_notes=False):
+    """Read only admitted source metadata under this person's current sign-in. Somebody's own notes keep the document's name off the list."""
+    with _scope(request) as owner:
         row = library.read_document(credential=request.user, document_key=_key(document_key),
-                                    version_number=version_number)
+                                    version_number=version_number,
+                                    for_topic=own_notes and _notes(owner).filter(source_version__document__document_key=document_key).exists())
         if row is None:
             raise PersonalLibraryRefused("SOURCE", "This document is unavailable.")
         return dict(available=True, document_key=document_key, title=row["title"], version=row["version_number"],

@@ -1,0 +1,35 @@
+{% load l10n %}{% if plan.show %}
+<section class="record-section service-plan" id="activities" aria-labelledby="service-plan-heading">
+<h2 class="record-heading" id="service-plan-heading">The plan</h2>
+{% include "core/components/list_paging.html" with part="size" paging=paging only %}
+<div class="card">
+<div class="plan-axis" aria-hidden="true"><div class="plan-axis-track">{% for tick in plan.ticks %}<span style="left:{{ tick.left|unlocalize }}%">{{ tick.label }}</span>{% endfor %}</div></div>
+{% for row in plan.rows %}
+<article class="plan-row">
+<div class="plan-summary">
+{% if row.url %}<a class="plan-link plan-title" href="{{ row.url }}">{{ row.title }}</a>{% else %}<strong class="plan-title">{{ row.title }}</strong>{% endif %}
+<p class="meta">{{ row.holder|default:"Nobody yet" }} · {{ row.words }}</p>
+{% if row.found %}<p class="meta">{{ row.found }}</p>{% endif %}
+</div>
+<div class="plan-track" aria-hidden="true">
+{% for tick in plan.ticks %}<span class="plan-gridline" style="left:{{ tick.left|unlocalize }}%"></span>{% endfor %}
+{% for bar in row.bars %}<span class="plan-bar {{ bar.colour }}{% if bar.dashed %} plan-dashed{% endif %}{% if bar.first %} first{% endif %}{% if bar.last %} last{% endif %}" style="left:{{ bar.left|unlocalize }}%;width:{{ bar.width|unlocalize }}%"></span>{% endfor %}
+<span class="plan-today" style="left:{{ plan.today|unlocalize }}%"></span>
+{% if plan.due_words %}<span class="plan-due" style="left:{{ plan.due|unlocalize }}%"></span>{% endif %}
+</div>
+</article>{% endfor %}
+<ul class="plan-legend" aria-label="How to read the plan">
+<li><span class="plan-sample green" aria-hidden="true"></span>Finished, on time</li>
+<li><span class="plan-sample purple" aria-hidden="true"></span>In progress</li>
+<li><span class="plan-sample amber" aria-hidden="true"></span>Late</li>
+{% if plan.due_words %}<li><span class="plan-sample red" aria-hidden="true"></span>After the project was due</li>{% endif %}
+<li><span class="plan-sample planned plan-dashed" aria-hidden="true"></span>Planned</li>
+{% if plan.due_words %}<li><span class="plan-sample amber plan-dashed" aria-hidden="true"></span>Planned past the project's due date</li>{% endif %}
+<li><span class="plan-sample line-today" aria-hidden="true"></span>Today, {{ plan.today_words }}</li>
+{% if plan.due_words %}<li><span class="plan-sample line-due" aria-hidden="true"></span>Project due, {{ plan.due_words }}</li>{% endif %}
+</ul>
+</div>
+{% include "core/components/list_paging.html" with part="links" paging=paging only %}
+{% include "core/components/service_project_add.html" %}
+</section>
+{% elif plan.can_plan %}<p class="help">Set the planned days when you add or correct an activity to see the plan here.</p>{% endif %}

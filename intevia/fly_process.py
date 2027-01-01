@@ -60,6 +60,12 @@ def web():
     except Exception as error:
         print(f"The email when work waits did not start ({type(error).__name__}). The website opens without it.",
               file=sys.stderr, flush=True)
+    try:
+        from core.cancelled_event_email import start
+        start()
+    except Exception as error:
+        print(f"The cancelled event email did not start ({type(error).__name__}). The website opens without it.",
+              file=sys.stderr, flush=True)
     serve(application, host="0.0.0.0", port=8080, threads=4, expose_tracebacks=False)
 
 

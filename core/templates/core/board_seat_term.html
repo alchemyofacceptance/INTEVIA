@@ -4,7 +4,7 @@
 {% block content %}
 {% with title=name|add:"'s term" %}{% record_breadcrumb title organisation.short_label|default:"Organisation" back %}
 <h1 class="record-heading page-title">{{ title }}</h1>{% endwith %}
-{% if meeting_only %}<p>The trustees can decide only at a meeting. INTEVIA cannot hold a vote at a meeting yet.</p>{% endif %}
+{% if meeting_only %}<p>{{ meeting_only }}</p>{% endif %}
 <p class="lede">{% if renewing %}Renew this trustee's term{% else %}When this trustee's term ends{% endif %}</p>
 <article class="card"><dl class="record-facts"><dt>On the record now</dt><dd>{{ now.text }}{% if now.changed %}<br><span class="meta">{{ now.changed }}</span>{% endif %}</dd></dl>
   <p class="meta">INTEVIA reminds you from 90 days before the term ends. It removes nobody: on the day it says the term has ended.</p></article>

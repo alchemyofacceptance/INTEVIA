@@ -249,7 +249,7 @@ class TheWholeRoadByThePagesTests(TransactionTestCase):
                 for member in members:
                     self.seat(founder, member)
                 founder.go(board_page(self.lo)).follow("Decisions outside a meeting").press("Record answer", answer="SILENT")
-                founder.go(board_page(self.lo)).press("Switch voting on")
+                founder.go(board_page(self.lo)).press("Switch voting on without a Chair")
                 self.assertIn("Voting is on.", founder.said)
                 founder.press("Open the Board", chairs=answer)
                 self.assertIn(f"{OPEN} {board_seats.chairs_words(answer == 'yes')}", founder.said)
@@ -267,8 +267,8 @@ class TheWholeRoadByThePagesTests(TransactionTestCase):
         applicant.press("Send application", reason="I have helped with the Saturday sessions for two years, and I would like to help look after the work as well. " * 2)
         founder.go(reverse("application_queue", args=[self.lo.organism_id]))
         waiting = next(a for a in founder.page.select("a") if "/applications/" in a["attrs"].get("href", "") and "Waiting" in a["text"])
-        founder.go(waiting["attrs"]["href"]).follow("Claim application").press("Claim application")
-        founder.follow("Accept").press("Accept application")
+        founder.go(waiting["attrs"]["href"]).press("Claim application")
+        founder.press("Accept")
         return applicant
 
     def seat(self, founder, member):

@@ -36,7 +36,7 @@ POSTS = READS | {"discussion_start", "discussion_reply", "discussion_edit",
 PARAMS = frozenset(("circle", "group", "course", "version", "session", "revision", "release",
                     "thread", "policy", "offer", "office", "category", "clarity", "target",
                     "question", "lesson", "reading", "item", "contact", "curriculum", "result",
-                    "declarer", "person", "edit", "topic", "record", "part", "reference", "source", "unit", "document"))
+                    "declarer", "person", "edit", "topic", "record", "part", "reference", "source", "unit", "document", "event", "project"))
 SALT = "fly.editor.location.v1"
 NONCE = "_intevia_draft_submission"
 
@@ -52,7 +52,10 @@ def scope(request, member):
         where = [reverse(name, kwargs={k: v for k, v in route.kwargs.items() if k != "operation"}), ""]
         about = getattr(request, "_draft_document", None)
         if name == "discussion_start_form" and about:
-            where[1] = urlencode({"document": about["key"], "version": about["version"]})
+            query = {about.get("kind", "DOCUMENT").lower(): about["key"]}
+            if about["version"] is not None:
+                query["version"] = about["version"]
+            where[1] = urlencode(query)
         return signing.Signer(salt=SALT).sign_object([member, request.get_host(), name, where])
     if route.url_name not in READS:
         return ""

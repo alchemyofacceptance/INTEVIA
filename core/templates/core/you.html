@@ -74,7 +74,7 @@
 <ul class="circle-list">
   <li><a href="{% url 'event_hours' %}"><span><strong>Your time zone and hours</strong><small>When you are usually free for events.</small></span><span aria-hidden="true">›</span></a></li>
   <li><a href="{% url 'event-list' %}"><span><strong>Your calendar</strong></span><span aria-hidden="true">›</span></a></li>
-  {% if waiting_email %}<li><a href="{% url 'waiting_email' %}"><span><strong>Your emails</strong><small>How often INTEVIA writes when work waits.</small></span><span aria-hidden="true">›</span></a></li>{% endif %}
+  {% if emails_on %}<li><a href="{% url 'waiting_email' %}"><span><strong>Your emails</strong><small>Choose which of these emails INTEVIA sends you.</small></span><span aria-hidden="true">›</span></a></li>{% endif %}
 </ul>
 <section class="record-section" aria-labelledby="support-heading">
   <h2 id="support-heading" class="record-heading">Help from INTEVIA</h2>

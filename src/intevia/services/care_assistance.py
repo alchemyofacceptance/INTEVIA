@@ -1,4 +1,4 @@
-"""The organisation's CARE setting and its interim Organisation Coordinator command."""
+"""The organisation's CARE setting: the Board's to decide where it can vote, and otherwise its Organisation Coordinator's."""
 from src.intevia.services.person_names import former_or_sql
 from uuid import UUID
 
@@ -15,6 +15,7 @@ _MESSAGES = {
     "CARE_SETTING_INPUT": "Supply exact references and choose on or off.",
     "CARE_SETTING_UNAVAILABLE": "This record is unavailable to you.",
     "CARE_SETTING_AUTHORITY": "Only the Organisation Coordinator can change CARE assistance.",
+    "CARE_SETTING_VOTE": "The Board decides by its vote whether CARE assistance is turned on.",
     "CARE_SETTING_PREDECESSOR": "The CARE setting has changed. Reload it before choosing again.",
     "CARE_SETTING_REPLAY": "This request reference was already used for a different action.",
 }
@@ -157,7 +158,7 @@ def set_assistance(*, credential, organism_uuid, enabled, predecessor, request_u
         cause = exc.__cause__
         diag = getattr(cause, "diag", None)
         code = getattr(diag, "message_primary", None)
-        if code in ("CARE_SETTING_AUTHORITY", "CARE_SETTING_PREDECESSOR"):
+        if code in ("CARE_SETTING_AUTHORITY", "CARE_SETTING_PREDECESSOR", "CARE_SETTING_VOTE"):
             raise SettingRefused(code) from None
         # A different owner can commit the same key between the global lookup and this INSERT.
         if (getattr(cause, "sqlstate", None) == "23505" and getattr(diag, "constraint_name", None) in
@@ -208,6 +209,35 @@ def read_organisation_assistance(*, credential, organism_uuid):
     return _setting_with_name(row, actor, organism_uuid)
 
 
+@transaction.atomic
+def deciding(*, credential, organism_uuid):
+    """Who decides now, for a member who may read the setting: whether the Board votes on it, whether this person may put it
+    to the Board, a vote that is open, and each change with its date and who made it, newest first."""
+    from src.intevia.services import circle_requests
+    from src.intevia.services.person_names import shown_name_sql
+
+    actor, owner_id, cut, state = member_navigation._admitted_scope(credential, organism_uuid)
+    board = circle_requests.standing(owner_id, cut)["board"]
+    thread = circle_requests.open_vote(owner_id, None, kind="CARE_ASSISTANCE") if board else None
+    path = disc._rows(f"""
+        SELECT a.enabled, a.effective_at AS at, a.authority_source->>'kind'<>'OFFICE' AS voted,
+               CASE WHEN a.authority_source->>'kind'='OFFICE' THEN {shown_name_sql('a.enterer_id')} END AS name
+          FROM public.core_careassistancesettingact a
+         WHERE a.organism_id=%s AND a.effective_at<=%s AND a.recorded_at<=%s ORDER BY a.version DESC""", [owner_id, cut, cut])
+    return {"board": board, "thread": thread, "path": path,
+            "board_circle": circle_requests.board(owner_id, cut) if board else None,
+            "seated": board and state == "ACTIVE" and circle_requests.on_the_board(owner_id, actor.pk, cut)}
+
+
+def ask_the_board(*, credential, organism_uuid, choice, predecessor, request_uuid):
+    """A trustee puts CARE to the Board as an ordinary Suggestion. Returns the Topic's address."""
+    from src.intevia.services import circle_requests, cq
+
+    return circle_requests.put_attachment(
+        credential=credential, org=organism_uuid, key=request_uuid, title=f"Turn CARE assistance {choice.lower()}",
+        attachment=cq.care_attachment(organism_uuid=organism_uuid, predecessor=predecessor, choice=choice))
+
+
 def _office_access_locked(credential, organism_uuid, office_definition_uuid, actor, owner_id):
     """Admit the requested Board definition under the actor and registered owner locks."""
     rows = disc._rows("""
@@ -247,7 +277,10 @@ def _setting_projection(row, actor, organism_uuid):
     choice = cq_reads._permitted_versions([row], actor, organism_uuid)[0]
     result = {"enabled": choice["enabled"], "choice_source": "chosen", "can_change": choice["can_change"],
               "switch_receipt": choice["act_uuid"]}
-    if choice.get("enterer_identity_uuid") is not None:
+    if row["authority_source"]["kind"] != "OFFICE":
+        # The Board chose. The person whose answer closed the vote is not the one who chose.
+        result["voted"] = True
+    elif choice.get("enterer_identity_uuid") is not None:
         result["switched_by"] = choice["enterer_identity_uuid"]
     return result
 

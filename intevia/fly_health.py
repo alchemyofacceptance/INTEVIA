@@ -17,10 +17,11 @@ RELEASE_HEADER = "X-Intevia-Release"
 def cleared(cursor):
     """May this database open here? Only where it was made: in the first cluster, or on the test site's own volume, and as
     the database that INTEVIA made there (public.site_is_the_original, migration 0279). A restored copy brings back
-    everybody whose data was removed after it was taken, so it stays shut, and nothing in INTEVIA opens it (direction 311)."""
-    if os.environ.get(APPROVAL, "") not in (FIRST_HOME, target("test").binding):
-        return False
-    cursor.execute("SELECT public.site_is_the_original()")
+    everybody whose data was removed after it was taken, so it stays shut unless the restore road proves the opening
+    from that release’s own backup and records it in the database (direction 311; capture AQX, migration 0530)."""
+    # Or the one that was restored from a release's own backup and opened by four proofs (capture AQX, migration 0530):
+    # the database asks its own record of that opening. A database that was left for another never opens.
+    cursor.execute("SELECT public.site_cleared(%s,%s,%s)", [os.environ.get(APPROVAL, ""), FIRST_HOME, target("test").binding])
     return cursor.fetchone()[0] is True
 
 
@@ -90,7 +91,13 @@ class Readiness:
         try:
             with connection.cursor() as cursor:
                 self.open = cleared(cursor)
-                if not self.open:
+                # B8 must verify the schema before asking for an opening. This is readiness
+                # for inspection only. Keep self.open false and every user page shut.
+                inspecting = (os.environ.get("INTEVIA_MODE") == "check"
+                              and os.environ.get("INTEVIA_FLY_STAGE") == "production"
+                              and os.environ.get("INTEVIA_RESTORE_CHECK") == os.environ.get(APPROVAL)
+                              and os.environ.get(APPROVAL, "").startswith("production:"))
+                if not self.open and not inspecting:
                     cause = ("this database is a copy, or is not where INTEVIA made it. It stays shut, and nothing in INTEVIA "
                              "opens it. Do not open it. Call a builder, and read ops/backup/IF_THE_SITE_IS_A_COPY.md. "
                              + numbers(cursor))

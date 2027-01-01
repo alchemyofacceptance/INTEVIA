@@ -1,0 +1,10 @@
+{% load static l10n %}<link rel="stylesheet" href="{% static 'core/service_plan.css' %}">
+<div class="participation-ring project-plan-ring">
+<svg aria-hidden="true" viewBox="0 0 120 120" class="ring-chart">
+<circle class="ring-track" cx="60" cy="60" r="50"/>
+{% for part in item.plan_segments %}
+<circle cx="60" cy="60" r="50" transform="rotate(-90 60 60)" class="ring-segment glass {{ part.colour }}" pathLength="100" stroke-dasharray="{{ part.arc|unlocalize }} {{ part.rest|unlocalize }}" stroke-dashoffset="{{ part.offset|unlocalize }}"/>
+<circle cx="60" cy="60" r="53.5" transform="rotate(-90 60 60)" class="ring-shine" pathLength="100" stroke-dasharray="{{ part.arc|unlocalize }} {{ part.rest|unlocalize }}" stroke-dashoffset="{{ part.offset|unlocalize }}"/>
+<circle cx="60" cy="60" r="44.5" transform="rotate(-90 60 60)" class="ring-shade" pathLength="100" stroke-dasharray="{{ part.arc|unlocalize }} {{ part.rest|unlocalize }}" stroke-dashoffset="{{ part.offset|unlocalize }}"/>
+{% endfor %}
+</svg><strong class="ring-centre">{{ item.percent }}</strong></div>

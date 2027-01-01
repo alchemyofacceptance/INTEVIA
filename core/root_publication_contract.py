@@ -9,3 +9,6 @@ CARE guidance is advisory and is never a prerequisite. Any actual Circle of Stew
 
 SOURCE_HASHES = {'HG_RULING_OQ46_FOUNDER_STEWARD_EXCEPTION_20261009.md': 'd3de399e38330e00c226d2ddf976a56df9288598d938222ceeba15c0f0078be8', 'HG_RULINGS_OQ47_OQ48_20261009.md': '20766b6a84c58e6eb2370cd8761dc6cf5b13ddaa889c42693e2e936f56fc6e1e', 'HG_RULING_OQ46_SUCCESSION_CORRECTION_20261009.md': '70d626c03d7cbcbbc62c9318ef40b392e16b4ede8f2661cab1b8e1b8b5fd5240', 'VC_B14_RS107_VERIFICATION_RECORD_v1_0.md': 'e9f7dfb81e9f6ae7e7e0cf4b0f1210269b1973b87ce13d3afcdd88e1f9b5836c'}
 VERIFICATION_REFERENCE = 'sha256:e9f7dfb81e9f6ae7e7e0cf4b0f1210269b1973b87ce13d3afcdd88e1f9b5836c'
+
+DECLARATION_REQUIRED = "Only INTEVIA’s Founder Steward can record the standing declaration required for this way of publishing."
+DECLARATION_NEXT_STEP = "There is no page to record it yet. Ask INTEVIA Support how the Founder Steward can record it."

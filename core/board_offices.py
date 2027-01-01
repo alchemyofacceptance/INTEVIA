@@ -25,7 +25,7 @@ from core import election_rule, models
 from core.cache import personal_response
 from core.founding import progress
 from src.intevia.services import constitution_reader as reader
-from src.intevia.services import discussion, first_laws, member_navigation
+from src.intevia.services import circle_requests, discussion, first_laws, member_navigation
 from src.intevia.services import election_pages as election_reads
 from src.intevia.services import organism_role_definition_service as definitions
 from src.intevia.services.organism_authority import S015AuthorityDenied
@@ -36,8 +36,10 @@ STANDARD = [("CHAIR", "Chair"), ("VICE_CHAIR", "Vice Chair"), ("TREASURER", "Tre
 OWN = "OWN"
 NO_DOCUMENT = ("Record your governing document first. An office is created by a clause of it, "
                "and INTEVIA has no governing document for this organisation yet.")
-VOTING_ON = ("Voting is on, so no office can be added here. From the moment voting is switched on, your organisation decides its "
-             "offices by vote, and INTEVIA has no page for that vote yet.")
+VOTING_ON = "Voting is on, so the Board decides by its vote whether an office is added."
+THEN_ADDED = "When the vote carries, an Organisation Coordinator adds the office here. The Board then elects the person."
+VOTED = "The Board voted to add the {label}, from clause {clause}."
+ASK_FAILED = "The Board was not asked. The office or your constitution may have changed. Read this page again."
 NOT_ADDED = "The office was not added. Nothing was changed."
 FAILURE = "We could not add this office. Nothing was changed. Please try again."
 FOUND_FAILURE = "We could not add these offices. Nothing was changed. Please try again."
@@ -160,7 +162,7 @@ def step(credential, org, row, proposed, link):
         return {"words": notice or AT_THE_VOTE.format(label=label),
                 "label": "See the question" if notice else "See the Board's vote", "url": reverse(
             "discussion_topic", args=(org, asked["vote"]["circle"], asked["vote"]["thread"])) + "#vote"}
-    return {"words": NEEDS_RULE_FIRST.format(label=label) + " " + outside_meeting.MEETING_ONLY
+    return {"words": NEEDS_RULE_FIRST.format(label=label) + " " + outside_meeting.only_words()
             if outside_meeting.meeting_only(org) else NEEDS_RULE.format(label=label), "label": STATE_RULE, "url": link}
 
 
@@ -224,10 +226,52 @@ def still_to_add(org):
         return []
 
 
+def has_chair(org):
+    """Whether the Chair is among the Board's offices. A list that cannot be read asks for nothing."""
+    try:
+        with transaction.atomic():
+            return any(row["code"] == "CHAIR" for row in election_rule.offices(org))
+    except DatabaseError as unread:
+        log.warning("The Board's offices could not be read. %s", type(unread).__name__)
+        return True
+
+
 def voting_on(org):
     # Main's own answer to "do the members decide such a change now?" for an office: voting is on.
     organisation = models.LivingOrganism.objects.filter(organism_id=org).first()
     return bool(organisation and progress.voting_switch(organisation))
+
+
+def by_vote(credential, org):
+    """What the Board's vote on its offices needs on this page: the votes that carried and wait to be added, those that are
+    open, by code, and whether this person may put an office to the Board."""
+    with transaction.atomic():
+        actor, owner, at, state = member_navigation._admitted_scope(credential, org)
+        voted = discussion._rows("SELECT act, thread, code, clause, version FROM public.board_offices_voted(%s,%s) ORDER BY at", [owner, at])
+        for row in voted:
+            row["words"] = VOTED.format(label=election_rule._record_names.office_label(row["code"]), clause=row["clause"])
+            row["label"] = election_rule._record_names.office_label(row["code"])
+        waiting = discussion._rows("""
+            SELECT DISTINCT ON (2) i.thread_uuid AS thread, i.request#>>'{attachment,spec,code}' AS code
+              FROM public.core_cqact i JOIN public.cq_phases h ON h.thread_uuid=i.thread_uuid
+             WHERE i.organism_id=%s AND i.operation='INITIATE' AND i.request#>>'{attachment,kind}'='BOARD_OFFICE'
+               AND h.phase IN ('PREPARATION','CLARITY','VOTING') ORDER BY 2, i.ordinal DESC""", [owner])
+        for row in waiting:
+            row["label"] = election_rule._record_names.office_label(row["code"])
+        from core import outside_meeting
+        may_ask = (state == "ACTIVE" and circle_requests.standing(owner, at)["board"]
+                   and circle_requests.on_the_board(owner, actor.pk, at) and not outside_meeting.meeting_only(org))
+        return {"voted": voted, "waiting": waiting, "may_ask": may_ask,
+                "busy": {row["code"] for row in (*voted, *waiting)}}
+
+
+def ask_the_board(credential, org, key, code, clause, version):
+    """Put one office to the Board as its ordinary Suggestion. Returns the Topic's address."""
+    from src.intevia.services import cq
+    return circle_requests.put_attachment(
+        credential=credential, org=org, key=key,
+        title=f"Add the office of {election_rule._record_names.office_label(code)}",
+        attachment=cq.board_office_attachment(organism_uuid=org, code=code, clause=clause, version=version))
 
 
 def may_add(credential, org):
@@ -291,6 +335,54 @@ def add_office(credential, org, key, code, clause, version):
                 "OFFICE_BASIS", "APPOINTING_AUTHORITY", "PARTICIPATION_REQUIRED")))))
 
 
+def _vote_press(request, org, context, version, clauses, taken, here):
+    """While voting is on: a trustee puts an office to the Board, or an Organisation Coordinator adds one that the Board voted."""
+    from django.contrib import messages
+    from src.intevia.services import cq
+    do, votes = request.POST["do"], context["votes"]
+    if do == "voted":
+        row = next((row for row in votes["voted"] if str(row["act"]) == request.POST.get("act")), None)
+        if row is None or not context["coordinator"]:
+            return forms._unavailable(request, org, refused_submission=True)
+        try:
+            add_office(request.user, org, row["act"], row["code"], row["clause"], row["version"])
+        except (definitions.S015RoleDefinitionRefused, definitions.S015RoleDefinitionMalformed, PermissionError,
+                S015AuthorityDenied, DatabaseError) as refused:
+            log.warning("An office the Board voted was not added. %s", type(refused).__name__)
+            return render(request, "core/board_offices.html", context | {"problem": FAILURE}, status=409)
+        messages.success(request, f"The {row['label']} is added to your Board's offices.")
+    else:
+        if not context["may_ask"]:
+            return forms._unavailable(request, org, refused_submission=True)
+        if do == "ask":
+            row = next((row for row in context["found"] if row["code"] == request.POST.get("code")
+                        and row["kind"] != "members" and row["code"] not in votes["busy"]), None)
+            try:
+                asked = row and (uuid5(UUID(request.POST.get("key", "")), row["code"]), row["code"], row["clause"])
+            except ValueError:
+                asked = None
+            if not asked:
+                return forms._unavailable(request, org, refused_submission=True)
+        else:
+            form = OfficeForm(request.POST, clauses=clauses, taken={*taken, *votes["busy"]})
+            if not form.is_valid():
+                return render(request, "core/board_offices.html", context | {"form": form}, status=400)
+            asked = form.cleaned_data["key"], form.cleaned_data["code"], form.cleaned_data["clause"]
+        try:
+            return HttpResponseRedirect(ask_the_board(request.user, org, *asked, version))
+        except (cq.CQRefused, discussion.DiscussionRefused, discussion.DiscussionUnavailable) as refused:
+            log.warning("An office was not put to the Board. %s", type(refused).__name__)
+            why, link = ASK_FAILED, None
+            if getattr(refused, "code", "") == "CQ_FIRST_BUSINESS":
+                from core import first_business
+                why, link = str(refused), first_business.link(org)
+            return render(request, "core/board_offices.html", context | {
+                "problem": why, "problem_link": link, "form": OfficeForm(initial={"key": uuid4()}, clauses=clauses, taken={*taken, *votes["busy"]})}, status=409)
+    response = HttpResponseRedirect(here + "#offices")
+    response.status_code = 303
+    return response
+
+
 @personal_response
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
@@ -309,8 +401,9 @@ def page(request, org):
     except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable):
         return forms._unavailable(request, org, refused_submission=posting)
     coordinator = may_add(request.user, org)
-    decided_by_vote = coordinator and voting_on(org)
+    decided_by_vote = voting_on(org)
     can_add = coordinator and not decided_by_vote
+    votes = by_vote(request.user, org) if decided_by_vote else None
     version, clauses = constitution(org)
     kept = carried(request.GET)
     here = reverse("board_offices", args=(org,)) + ("?" + urlencode(kept) if kept else "")
@@ -336,7 +429,7 @@ def page(request, org):
         row["corrected"] = corrected_clauses.note(corrected, row.get("cited"))
     context = {"organisation": directory["organisation"], "home": reverse("organisation_home", args=(org,)),
                "board_url": reverse("circle_page", args=(org, board["circle_uuid"])),
-               "board_name": board.get("full_name") or "Board", "offices": known, "can_add": can_add,
+               "board_uuid": board["circle_uuid"], "board_name": board.get("full_name") or "Board", "offices": known, "can_add": can_add,
                "rule_url": reverse("election_rule", args=(org,)) + ("?" + urlencode(kept) if kept else ""),
                "action": here, "found": found, "found_key": request.POST.get("found_key") or uuid4(),
                "can_tick": can_add and version is not None and any(row["kind"] != "members" for row in found),
@@ -345,14 +438,17 @@ def page(request, org):
                if sum(1 for row in known if (row.get("step") or {}).get("label") == STATE_RULE) > 1 else "",
                "mentioned": read.mentioned if read else [], "cannot": read.cannot if read and copy else [],
                "no_document": NO_DOCUMENT if can_add and version is None else "",
-               "decided_by_vote": VOTING_ON if decided_by_vote else ""}
+               "decided_by_vote": VOTING_ON if decided_by_vote else "", "then_added": THEN_ADDED, "votes": votes,
+               "may_ask": bool(votes and votes["may_ask"] and version is not None), "coordinator": coordinator}
     # Where nobody can act for the Board, this page says what the Board's own page says. It never links to itself (C1-2319).
     from core import election_pages, outside_meeting
-    context["meeting_only"] = outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else ""
+    context["meeting_only"] = outside_meeting.only_words() if outside_meeting.meeting_only(org) else ""
     part = election_pages.chairs_part(request.user, org, board["circle_uuid"])
     if part and not part["who"]:
         way = part["way"] if (part["way"] or {}).get("url") != reverse("board_offices", args=(org,)) else None
         context["nobody_acts"] = part | {"way": way}
+    if posting and decided_by_vote and request.POST.get("do") in ("ask", "ask-other", "voted"):
+        return _vote_press(request, org, context, version, clauses, taken, here)
     if posting and decided_by_vote:
         # The page shows no such button now. A press from an older page is answered here, and nothing is asked of main.
         return render(request, "core/board_offices.html", context | {"problem": NOT_ADDED}, status=409)
@@ -404,6 +500,8 @@ def page(request, org):
         response = HttpResponseRedirect(here + "#offices")
         response.status_code = 303
         return response
+    if context["may_ask"]:
+        context["form"] = OfficeForm(initial={"key": uuid4()}, clauses=clauses, taken={*taken, *votes["busy"]})
     if can_add and version is not None:
         form = OfficeForm(request.POST, clauses=clauses, taken=taken) if posting else OfficeForm(
             initial={"key": uuid4()}, clauses=clauses, taken=taken)

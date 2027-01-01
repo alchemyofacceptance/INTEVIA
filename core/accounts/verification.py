@@ -131,6 +131,8 @@ def confirm(request):
                 refused("second_step_reset_cancelled_by_address_change")
             if changing:
                 waiting_email.new_address(person)
+                from core import cancelled_event_email
+                cancelled_event_email.new_address(person)
     except HolderChanged:
         refused("confirmation_holder_changed")
         return redirect("login")

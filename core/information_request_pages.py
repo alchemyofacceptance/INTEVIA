@@ -21,7 +21,7 @@ def _person(request):
 def ask(request, document_key):
     person = _person(request)
     row = reads.read_document(credential=request.user, document_key=document_key, for_page=True) if person else None
-    asking = information_requests.asking(document_key, person.pk) if row and row["member"] else None
+    asking = information_requests.asking(document_key, person.pk) if row and not row.get("off_list") and row["member"] else None
     if asking is None:
         return reads.unavailable_response(request)
     page = redirect("library_document", document_key=document_key)

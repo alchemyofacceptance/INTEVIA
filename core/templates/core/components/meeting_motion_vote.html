@@ -1,4 +1,5 @@
 {% load discussion_text f0_ui %}
+{% if vote.own_rule %}<p>{{ vote.own_rule }}</p>{% endif %}
 {% if vote.phase == "PREPARATION" or vote.phase == "CLARITY" %}
 {% if vote.warning %}{% include "core/components/notice.html" with kind="warning" message=vote.warning only %}{% endif %}
 {% if vote.tokens.prepare_motion %}
@@ -42,7 +43,7 @@
 {% elif vote.late %}
 <p>You can vote on the next motion.</p>
 {% elif not vote.original %}
-<p>You were not in the original list of people who could vote on this motion.</p>
+<p>You were not here, or could not vote, when this vote opened. You cannot vote on this motion.</p>
 {% elif vote.checked %}
 <section class="record-section">
 <h4 class="record-heading">Check your vote</h4>

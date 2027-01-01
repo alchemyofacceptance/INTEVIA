@@ -6,7 +6,7 @@
     <blockquote class="office-clause">{{ tie.words }}</blockquote>
     {% if tie.answer %}<p>The clause says {{ tie.answer }}.</p>{% endif %}
     {% if tie.blocked %}<p class="notice warning">INTEVIA cannot apply this wording in Discussion. Check the clause with Support.</p>
-    {% elif tie.where == "OUTSIDE" %}<p class="notice warning">Your organisation said that this holds outside meetings too. INTEVIA cannot count a casting vote in Discussion yet, so voting stays off.</p>
+    {% elif tie.where == "OUTSIDE" %}<p class="notice warning">Your organisation said that this holds outside meetings. INTEVIA cannot count a casting vote in Discussion yet, so voting stays off.</p>
     {% elif tie.said %}<p>Your organisation said where this holds: {{ tie.said|lower }}.</p>
     {% elif tie.asked %}<p>INTEVIA asks where this holds before voting is switched on.</p>
     {% elif tie.meeting and not tie.answer %}<p>Check who can break a tie and on what terms before using this rule at a meeting.</p>{% endif %}

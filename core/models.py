@@ -1697,6 +1697,18 @@ class LibraryDocumentKeeper(models.Model):
         constraints = [models.CheckConstraint(condition=models.Q(keeper__in=("ORGANISATION", "AUTHOR")), name="library_keeper_known")]
 
 
+class LibraryDocumentListing(models.Model):
+    # The newest listing step counts; the published editions and their claims do not change.
+    document = models.ForeignKey(LibraryDocument, on_delete=models.PROTECT, related_name="listing_steps")
+    actor = models.ForeignKey("Identity", on_delete=models.PROTECT, related_name="+")
+    listed = models.BooleanField()
+    reason = models.CharField(max_length=200, blank=True)
+    changed_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+
+
 class InformationRequest(models.Model):
     # One question to one named person, and their answer. HAND_OVER asks an author to let the organisation look after a
     # document. Another kind of question can bring its own subject beside ``document``. The database holds who may ask (0501).
@@ -8290,6 +8302,8 @@ class ServiceProjectActivity(models.Model):
     # The answers to the template's form, and the earlier answers kept each time the activity is reopened.
     answers = models.JSONField(default=dict)
     earlier = models.JSONField(default=list)
+    planned_start = models.DateField(null=True, blank=True)
+    planned_finish = models.DateField(null=True, blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
     ended_at = models.DateTimeField(null=True, blank=True)
     completed_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
@@ -8300,6 +8314,7 @@ class ServiceProjectActivity(models.Model):
         default_permissions = ()
         ordering = ("position",)
         constraints = [
+            models.CheckConstraint(condition=Q(planned_start__isnull=True) | Q(planned_finish__isnull=True) | Q(planned_finish__gte=models.F("planned_start")), name="service_activity_plan_order"),
             models.UniqueConstraint(fields=["project", "position"], name="service_project_activity_position_once"),
             models.CheckConstraint(condition=Q(status__in=["NOT_STARTED", "IN_PROGRESS", "COMPLETE"]),
                                    name="service_project_activity_status"),
@@ -9561,3 +9576,84 @@ class ReleaseDay(models.Model):
 
     class Meta:
         default_permissions = ()
+
+
+class VotingPolicyText(models.Model):
+    # A text of a Board's voting Policy, as the database wrote it from its values (migration 0560). Never changed. The
+    # database gives the text, its digest, its version and the time; whoever asks gives the values, the advice shown, and
+    # what the values were compared with.
+    text_uuid = models.UUIDField(unique=True, default=uuid.uuid4, editable=False)
+    living_organism = models.ForeignKey(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    version = models.PositiveIntegerField()
+    policy_values = models.JSONField()
+    advice = models.JSONField(default=list)
+    compared_with = models.JSONField(default=dict)
+    text = models.TextField()
+    digest = models.CharField(max_length=64)
+    written_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=["living_organism", "version"], name="voting_policy_text_one_version")]
+
+
+class VotingPolicyDraft(models.Model):
+    # The one draft of a voting Policy that an organisation's Coordinators work on. Plain data: it is nobody's decision
+    # until it is sent. ``saves`` is counted by the database, so that an old page cannot overwrite a newer save.
+    living_organism = models.OneToOneField(LivingOrganism, on_delete=models.PROTECT, related_name="+")
+    policy_values = models.JSONField(default=dict)
+    steps = models.JSONField(default=list)
+    saved_by = models.ForeignKey("Identity", null=True, on_delete=models.PROTECT, related_name="+")
+    saves = models.PositiveIntegerField()
+    saved_at = models.DateTimeField()
+    send_key = models.UUIDField(unique=True, default=uuid.uuid4, editable=False)
+    began_with = models.JSONField(default=dict)  # The rule in force beside each choice, when its step was saved (0651).
+
+    class Meta:
+        default_permissions = ()
+
+
+class SiteOpening(models.Model):
+    # The opening of a restored database, or the leaving of the one before it (capture AQX, migration 0530). A row is never
+    # changed. The database writes ``database_number``, ``table_number`` and ``at`` itself. OPENED says which release, which
+    # backup, from where and to where, the reading of the record that was compared, the last removal, and whose approval.
+    # ``approved_by`` is the GitHub account's number, as the release's record holds it: no person of INTEVIA is linked here.
+    kind = models.CharField(max_length=8)
+    release_run = models.CharField(max_length=20)
+    backup = models.CharField(max_length=128, blank=True, default="")
+    from_home = models.CharField(max_length=48)
+    home = models.CharField(max_length=48)
+    reading = models.JSONField(default=dict)
+    removal_n = models.BigIntegerField(null=True)
+    removal_mark = models.CharField(max_length=64, blank=True, default="")
+    approved_by = models.BigIntegerField(null=True)
+    approval_run = models.CharField(max_length=20, blank=True, default="")
+    database_number = models.BigIntegerField()
+    table_number = models.BigIntegerField()
+    at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+
+
+class CancelledEventEmailChoice(models.Model):
+    person = models.OneToOneField(Identity, on_delete=models.CASCADE, primary_key=True, related_name="+")
+    enabled = models.BooleanField(default=True)
+    last_stopped = models.DateTimeField(null=True)
+    seed = models.CharField(max_length=64, unique=True)
+    digest = models.CharField(max_length=64, unique=True)
+
+    class Meta:
+        default_permissions = ()
+
+
+class CancelledEventEmail(models.Model):
+    person = models.ForeignKey(Identity, on_delete=models.CASCADE, related_name="+")
+    step = models.ForeignKey(CircleEventChange, on_delete=models.CASCADE)
+    remaining = models.BooleanField(default=False)
+    due = models.DateTimeField(db_index=True)
+    outcome = models.CharField(max_length=9, default="pending")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [models.UniqueConstraint(fields=("person", "step"), name="cancel_email_once")]

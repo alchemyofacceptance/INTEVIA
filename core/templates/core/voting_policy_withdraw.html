@@ -1,0 +1,16 @@
+{% extends "core/base.html" %}
+{% load f0_ui static %}
+{% block preview %}<link rel="stylesheet" href="{% static 'core/voting_policy.css' %}">{% endblock %}
+{% block title %}Withdraw this Suggestion? | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as home %}
+{% record_breadcrumb "Withdraw this Suggestion?" organisation.short_label home topic back %}
+<h1 class="record-heading page-title">Withdraw this Suggestion?</h1>
+<div class="policy-draft">
+  {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+  <section class="card field-stack"><p><strong>{{ topic }}</strong></p>
+  {% if may %}<div class="copy"><p>It is recorded as withdrawn, and the Board does not vote on it.</p><p>No rule changes. Your draft is kept, and you can send it again.</p></div>
+  <form class="button-row" method="post">{% csrf_token %}<input type="hidden" name="key" value="{{ key }}">{% include "core/components/button.html" with type="submit" label="Withdraw Suggestion" variant="danger" only %}{% include "core/components/button.html" with href=back label="Cancel" variant="secondary" only %}</form>
+  {% else %}<p>You cannot withdraw it here now. Open the Suggestion to see where it stands.</p><div class="button-row">{% include "core/components/button.html" with href=back label="Back to the Suggestion" only %}</div>{% endif %}</section>
+</div>
+{% endblock %}

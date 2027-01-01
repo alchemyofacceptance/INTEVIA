@@ -6,6 +6,10 @@
 {% record_breadcrumb "Board meetings" organisation.short_label home %}
 <h1 class="record-heading page-title">Board meetings</h1>
 {% if may_call %}<div class="button-row">{% include "core/components/button.html" with href=call_url label="Call a Board meeting" only %}</div>{% endif %}
+{% if unchecked %}<aside class="notice warning"><p>A meeting cannot vote until two people have checked your Board's meeting rules. {{ unchecked }} of 8 still {{ unchecked|pluralize:"waits,wait" }}.</p>
+<p>Check them before the meeting starts.</p>
+<p class="link-row"><a href="{{ rules_url }}">Check your Board's meeting rules</a></p></aside>
+{% else %}<p class="link-row"><a href="{{ rules_url }}">Your Board's meeting rules</a></p>{% endif %}
 {% if trustee %}
 <h2 class="record-heading">Next meetings</h2>
 {% for row in upcoming %}

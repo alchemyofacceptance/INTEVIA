@@ -62,7 +62,9 @@ class DiscussionBoardTests(TransactionTestCase):
         before = models.LivingOrganismEvent.objects.count()
         categories = disc.board_categories(**args)["categories"]
         self.assertEqual([(r["name"], r["access_level"]) for r in categories],
-                         [("Coordination", "COORDINATORS"), ("Discussion", "MEMBERS"), ("Announcements", "MEMBERS")])
+                         [("Discussion", "MEMBERS"), ("Announcements", "MEMBERS")])
+        self.assertEqual(disc._rows("SELECT count(*) AS n FROM public.disc_categories WHERE board_uuid=%s",
+                                    [result["board"]])[0]["n"], 3)
         member = fixtures.add_member(lo)
         member_read = disc.board_categories(**self.args(lo, member))["categories"]
         self.assertEqual([r["name"] for r in member_read], ["Discussion", "Announcements"])
@@ -71,14 +73,14 @@ class DiscussionBoardTests(TransactionTestCase):
         root = root_genesis.execute(root_genesis_support.command())
         root_args = self.args(root, root.founder_identity)
         disc.ensure_board(**root_args, request_uuid=uuid4())
-        self.assertEqual(len(disc.board_categories(**root_args)["categories"]), 3)
+        self.assertEqual(len(disc.board_categories(**root_args)["categories"]), 2)
         root_genesis_support.prepare_root_beta(root, root.founder_identity)
         root_circle = circle_commands.form(credential=root.founder_identity.credential,
             organism_uuid=root.organism_id, circle_uuid=uuid4(), kind="GENERIC",
             purpose="DISC1 root Circle board", request_uuid=uuid4())
         root_circle_args = self.args(root, root.founder_identity, root_circle)
         disc.ensure_board(**root_circle_args, request_uuid=uuid4())
-        self.assertEqual(len(disc.board_categories(**root_circle_args)["categories"]), 3)
+        self.assertEqual(len(disc.board_categories(**root_circle_args)["categories"]), 2)
         # The root Circle's discussion opened with its birth; the later request to open it added none.
         self.assertEqual(disc._rows("SELECT count(*) AS n FROM public.core_discboard WHERE circle_id=%s",
                                     [root_circle.pk])[0]["n"], 1)
@@ -151,7 +153,7 @@ class DiscussionBoardTests(TransactionTestCase):
         self.assertFalse(entitlement_effective(lo.organism_id, disc.CAPABILITY))
         # Recurring mutation must fail this assertion, not a setup operation.
         self.refused("DISC_CATEGORY_LIMIT", lambda: self.create(args, name="Tenth"))
-        self.assertEqual(len(disc.board_categories(**args)["categories"]), 12)
+        self.assertEqual(len(disc.board_categories(**args)["categories"]), 11)
         beta, owner = fixtures.ordinary_birth()
         beta_args = self.args(beta, owner)
         disc.ensure_board(**beta_args, request_uuid=uuid4())
@@ -167,7 +169,7 @@ class DiscussionBoardTests(TransactionTestCase):
             cur.execute(migration.SE_HEADER + limited + "$$;", params=None)
             try:
                 rows = disc.board_categories(**beta_args)["categories"]
-                self.assertEqual(len(rows), 15)
+                self.assertEqual(len(rows), 14)
                 self.assertTrue(all(r["can_reply"] for r in rows))
                 head = disc.category_history(**beta_args, category_uuid=keys[0])[-1]
                 disc.revise_category(**beta_args, category_uuid=keys[0], predecessor=head["version_uuid"],
@@ -382,7 +384,7 @@ class DiscussionBoardTests(TransactionTestCase):
         request = uuid4()
         opened = disc.open_circle_welcome(**args, request_uuid=request)
         self.assertEqual([c["functional_code"] for c in disc.board_categories(**args)["categories"]],
-                         ["COORDINATION", "DISCUSSION", "ANNOUNCEMENTS", "WELCOME"])
+                         ["DISCUSSION", "ANNOUNCEMENTS", "WELCOME"])
         before = {name: disc._rows("SELECT count(*) AS n FROM public."+name)[0]["n"] for name in
                   ("core_discboard", "core_discact", "core_disccategory", "core_disccategoryversion", "core_livingorganismevent")}
         self.assertEqual(disc.open_circle_welcome(**args, request_uuid=request), opened)

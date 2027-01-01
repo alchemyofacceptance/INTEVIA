@@ -1,4 +1,4 @@
-"""HTTP adapter for the Organisation Coordinator's existing CARE setting command."""
+"""CARE on or off, from the settings page: the Organisation Coordinator's command, and a trustee's request to the Board."""
 import logging
 from uuid import UUID
 
@@ -23,6 +23,11 @@ _REFUSALS = {
         403, "Your choice was refused.", "Only the Organisation Coordinator can change this setting.",
         "This request left the setting unchanged.", "Return to organisation settings to see the current choice.",
         "If you need a change, contact an Organisation Coordinator.",
+    ),
+    "CARE_SETTING_VOTE": (
+        409, "Your choice was refused.", "The Board decides by its vote whether CARE assistance is turned on.",
+        "This request left the setting unchanged.", "Return to organisation settings, where a trustee can ask the Board.",
+        "Any trustee can put it to the Board.",
     ),
     "CARE_SETTING_INPUT": (
         400, "Your choice could not be recorded.", "The form needs a valid choice and its original references.",
@@ -145,6 +150,8 @@ def change_assistance(request, org):
         return response
     if is_prefetch(request):
         return _refusal(request, "speculative", settings_url)
+    if "ask" in request.POST:
+        return _ask(request, org, care, settings_url)
     # The person's present authority is read before the hold, so someone who may not change this setting is
     # refused as on any other day and never holds the organisation. Everything is read again inside the hold.
     refused = _change(request, org, care, settings_url, held=False)
@@ -158,6 +165,31 @@ def change_assistance(request, org):
     except press.Taken:
         log.warning("CARE assistance change refused. Another change holds this organisation. Nothing was saved.")
         return _refusal(request, "busy", settings_url)
+
+
+def _ask(request, org, care, settings_url):
+    """A trustee puts the change to the Board. Nothing changes until the vote carries."""
+    from src.intevia.services import cq, discussion, member_navigation
+
+    try:
+        choice = {"on": "ON", "off": "OFF"}[request.POST.get("enabled")]
+        prior, key = request.POST.get("predecessor"), UUID(request.POST.get("request_uuid", ""))
+        predecessor = UUID(prior) if prior else None
+    except (KeyError, ValueError):
+        return _refusal(request, "CARE_SETTING_INPUT", settings_url)
+    try:
+        return redirect(care.ask_the_board(credential=request.user, organism_uuid=org, choice=choice,
+                                           predecessor=predecessor, request_uuid=key))
+    except cq.CQRefused as refused:
+        log.warning("CARE was not put to the Board. %s", refused.code)
+        # Each of these is one of main's own sentences, such as the wait for the Board's first vote.
+        messages.warning(request, f"{refused} Nothing was changed.")
+    except (discussion.DiscussionRefused, discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable) as refused:
+        log.warning("CARE was not put to the Board. %s", type(refused).__name__)
+        messages.warning(request, "You cannot put this to the Board now. Nothing was changed.")
+    except DatabaseError:
+        return _refusal(request, "unknown", settings_url)
+    return redirect(settings_url)
 
 
 def _change(request, org, care, settings_url, held):

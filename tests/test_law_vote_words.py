@@ -3,7 +3,9 @@ from uuid import UUID, uuid4
 
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils.html import strip_tags
 
+from core import vote_words
 from src.intevia.services import cq, discussion, discussion_posts, first_laws
 from tests import cq_settings_support as motions
 from tests import test_first_law as fixtures
@@ -42,6 +44,18 @@ class LawVoteWordsTests(TransactionTestCase):
         in_force = first_laws.proposed(lo.organism_id) == []
         self.assertEqual((in_force, words["markdown"], refused), (True, "The Board elects the Chair.", "LAW_VOTE_WORDS"))
 
+    def test_the_line_that_a_law_is_put_again_reads_in_order(self):
+        """Direction 843: each way a first vote can end, and nothing where the words are not INTEVIA's own line."""
+        again = " " + first_laws.AGAIN
+        law = {"kind": "LAW", "spec": {"law_class": "POLICY"}, "before": 1}
+        opens = "This Policy is put to the Board again, with the same words. The first Suggestion "
+        for kept, read in (("Withdrawn on 1 January 2027. Not in force.", "was withdrawn on 1 January 2027."),
+                           ("Not adopted on 1 January 2027.", "ended on 1 January 2027, and the Board did not adopt it."),
+                           ("Closed without a vote on 1 January 2027. Not in force.", "was closed without a vote on 1 January 2027.")):
+            self.assertEqual(vote_words.shown(law, kept + again + "\n\nOur words.", None, None), opens + read + "\n\nOur words.")
+        for found, words in ((law, "Our words."), (law, "We say: Withdrawn on 1 January 2027." + again), (None, "Withdrawn on 1 January 2027." + again)):
+            self.assertEqual(vote_words.shown(found, words, None, None), words)
+
     def test_a_lost_election_rule_goes_back_to_the_board_with_its_words(self):
         """A lost election rule is put to the Board again, twice. Each new Topic says the whole rule, so nobody
         brings a rule into force that the Topic does not show, and says once that it was put again."""
@@ -51,7 +65,7 @@ class LawVoteWordsTests(TransactionTestCase):
                                  content='{"title": "Election of the Chair"}', heading="Adopt: Election of the Chair",
                                  markdown=rule)
         client, seen = signed_in(people[0]), []
-        for _ in range(2):
+        for before in ("first Suggestion", "Suggestion before this one"):
             journey = board | {"thread_uuid": thread}
             ballot = motions.open_motion(journey | {"credential": officer.credential}, cq.phase(**journey)["version"], people)
             for person in people:
@@ -65,6 +79,11 @@ class LawVoteWordsTests(TransactionTestCase):
             said, = discussion._rows("SELECT b.markdown FROM public.discp_posts p JOIN public.core_discbody b USING(version_uuid)"
                                      " WHERE p.thread_uuid=%s AND p.post_number=1", [thread])
             seen.append((said["markdown"].count(first_laws.AGAIN), said["markdown"].endswith("\n\n" + rule)))
+            # Read in the order that says what was lost; the kept words, which the database holds to their form, stay (direction 843).
+            page = " ".join(strip_tags(client.get(reverse("discussion_topic", args=[lo.organism_id, board["circle_uuid"], thread])).content.decode()).split())
+            self.assertRegex(page, r"This Bylaw is put to the Board again, with the same words\. The " + before
+                             + r" ended on \d{1,2} \w+ \d{4}, and the Board did not adopt it\. The Board elects the Chair\.")
+            self.assertNotIn(first_laws.AGAIN, page)
         self.assertEqual(seen, [(1, True), (1, True)])
 
 

@@ -454,9 +454,9 @@ class BoardVotePageTests(TransactionTestCase):
             concealed = support.start(args, title="Withheld opening")
             support.moderate(args, first, "PIN")
             support.hide(args, concealed, True, as_coordinator=True)
-            categories = discussion.board_categories(**support.read_args(args))["categories"]
-            private = next(cat for cat in categories if cat["functional_code"] == "COORDINATION")
-            private_topic = support.start(args | {"category_uuid": private["category_uuid"]}, title="Private coordination")
+            from tests.discussion_support import private_category
+            private = private_category(support.read_args(args))
+            private_topic = support.start(args | {"category_uuid": private}, title="Private coordination")
             before = read_counts()
             response = reader.get(index)
             assert_private(self, response)
@@ -469,7 +469,7 @@ class BoardVotePageTests(TransactionTestCase):
                              [("Pinned public question", path(owner, board, first["thread"])),
                               ("Ordinary public question", path(owner, board, second["thread"]))],
                              "The pinned Topic must precede the newer opening, each at its own URL.")
-            for withheld in ("Coordination", "Withheld opening", "Private coordination", str(concealed["thread"]), str(private_topic["thread"])):
+            for withheld in ("Private work", "Coordination", "Withheld opening", "Private coordination", str(concealed["thread"]), str(private_topic["thread"])):
                 self.assertNotContains(response, withheld, msg_prefix="The trustee's page must omit every withheld Topic fragment.")
             permitted = steward.get(index)
             self.assertContains(permitted, "Withheld opening", msg_prefix="The moderating Coordinator must see the hidden opening.")

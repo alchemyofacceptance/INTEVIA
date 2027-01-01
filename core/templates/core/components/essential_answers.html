@@ -18,6 +18,7 @@
         <blockquote class="office-clause">{{ tie.words }}</blockquote>
         {% if tie.where != "OUTSIDE" %}<p>{{ essential.follows }}</p>{% endif %}
       {% endfor %}
+      {% if essential.by %}<p class="meta">Said by {{ essential.by }} on {{ essential.at|date:"j F Y" }}.</p>{% endif %}
       <a class="button secondary" href="?answers=change#essential-answers">Change these answers</a>
     </div>
     {% if essential.problem %}<p class="notice warning">{{ essential.problem }}</p>{% endif %}
@@ -39,7 +40,7 @@
         <p>Clause {{ tie.number }}</p>
         <blockquote class="office-clause">{{ tie.words }}</blockquote>
         {% for value, label in tie.options %}<label><input type="radio" required name="{{ tie.key }}" value="{{ value }}"><span>{{ label }}</span></label>{% endfor %}
-        <p class="help">At meetings only, or It does not say: {{ essential.follows }} Outside meetings too: voting stays off, because INTEVIA cannot count a casting vote in Discussion yet.</p>
+        <p class="help">{% if tie.outside_question %}It does not say: {{ essential.follows }} If it gives one outside meetings, voting stays off, because INTEVIA cannot count a casting vote in Discussion yet.{% else %}At meetings only, or It does not say: {{ essential.follows }} Outside meetings too: voting stays off, because INTEVIA cannot count a casting vote in Discussion yet.{% endif %}</p>
         </fieldset>
       {% endfor %}
       <button type="submit" class="button command primary" name="essentials" value="save">Save these answers</button>

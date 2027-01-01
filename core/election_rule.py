@@ -431,7 +431,7 @@ def rule(request, org):
     context = {"organisation": directory["organisation"], "home": reverse("organisation_home", args=(org,)),
                "laws": laws, "action": reverse("election_rule", args=(org,)), "offices": known,
                "key": request.POST.get("key") or uuid4()}
-    context["meeting_only"] = outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else ""
+    context["meeting_only"] = outside_meeting.only_words() if outside_meeting.meeting_only(org) else ""
     if not known:
         # The starting values go with the person to the offices page and come back with them (owed row C1-1753).
         from core import board_offices

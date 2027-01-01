@@ -184,6 +184,10 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
     laws = library_laws.our_laws(credential=request.user, organism_uuid=org)["laws"]
     candidates = [law for law in laws if law["class_name"] == "POLICY" and law["issuer"] == org
                   and not law["inherited"] and proposals.current_basis(board["organism_id"], law)]
+    # The Board's voting Policy is changed through its own draft, so it is not offered here (direction 830).
+    from core import voting_policy_pages
+    drafted = {law["binding"]: way for law in candidates if (way := voting_policy_pages.instead(request, org, law["library_reference"]))}
+    candidates = [law for law in candidates if law["binding"] not in drafted]
     marks = library_laws.law_display_rows(org, candidates)
     selected = request.GET.get("policy")
     payment = None
@@ -222,6 +226,12 @@ def _compose(request, org, circle, thread, result, back, bundle=False):
             raise discussion.DiscussionUnavailable()
         selected = str(source["binding_id"])
         back = reverse("discussion_topic", args=(org, circle, alternative))
+    way = next((way for binding, way in drafted.items() if str(binding) == selected), None)
+    if way:
+        if way["drafts"] and request.method != "POST":
+            return redirect(way["url"])
+        return render(request, "core/action_refusal.html", dict(title="This Policy is changed through its own draft.", why=" ".join(way["lines"]),
+            effect="This request recorded no Suggestion.", action=way["label"], next_url=way["url"], help_text=reader_help(request, "Policy")), status=409)
     paper = next((law for law in candidates if str(law["binding"]) == selected), None)
     ctx = dict(bundle=bundle, payment=payment, back=back, catalogue_domains=True, chooser=request.path)
     if result:

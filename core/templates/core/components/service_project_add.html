@@ -1,0 +1,7 @@
+  {% if add_url and work %}<div class="button-row">{% include "core/components/button.html" with href=add_url variant="secondary" label="Add another activity" only %}</div>
+  {% elif add_url %}{% if add_error %}{% include "core/components/notice.html" with kind="refusal" message=add_error only %}{% endif %}<form method="post" action="{{ add_url }}" class="card field-stack">{% csrf_token %}<input type="hidden" name="key" value="{{ add_key }}">
+    <div class="field"><label for="new-activity">Add an activity</label>
+      <input id="new-activity" name="title" maxlength="300" value="{{ add_title }}" required>
+      <p class="help">A few words that say what is to be done. Anyone in this Circle can then take it.</p></div>
+    {% include "core/components/service_plan_fields.html" with plan=plan_input only %}<div class="button-row"><button class="button secondary" name="do" value="add">Add this activity</button></div>
+  </form>{% endif %}

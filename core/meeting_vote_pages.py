@@ -26,6 +26,13 @@ def _words(organisation, motion, person, version):
     return dict(words=first["markdown"], grammar=first["grammar"])
 
 
+OWN_RULE = "INTEVIA has a rule of its own for this vote: every trustee in office must vote for it."
+
+
+def _own_rule(plan):
+    return OWN_RULE if plan["rules"].get("constitution_confirmation") else ""
+
+
 def _terms(motion, plan):
     proof = plan["proof"]
     records = {r.pk: r for r in models.MeetingRule.objects.filter(
@@ -36,6 +43,8 @@ def _terms(motion, plan):
         organisation=motion.meeting.board.parent_organism_id)
     rows = []
     for line, label in meeting_rules_pages.LABELS.items():
+        if _own_rule(plan) and line in ("quorum", "majority", "casting"):
+            continue
         p = proof[line]
         evidence = p["evidence"]
         record = records[p["rule"]]
@@ -66,6 +75,7 @@ def _opening_display(organisation, motion, person, ballot, page):
     page["wording"] = _words(organisation, motion, person, plan["version"])
     try:
         page["terms"] = _terms(motion, plan)
+        page["own_rule"] = _own_rule(plan)
     except meeting_rules.Refused:
         page["terms_warning"] = "The recorded rules are not available to read here."
 
@@ -117,6 +127,7 @@ def read(organisation, motion, person, view, names):
         if current:
             try:
                 page["terms"] = _terms(motion, held)
+                page["own_rule"] = _own_rule(held)
             except meeting_rules.Refused:
                 page["terms_warning"] = "The recorded rules are not available to read here."
             own = person.pk
@@ -136,6 +147,7 @@ def read(organisation, motion, person, view, names):
             if leader and view["phase"] == "OPEN":
                 try:
                     page["terms"] = _terms(motion, plan)
+                    page["own_rule"] = _own_rule(plan)
                 except meeting_rules.Refused as exc:
                     page["warning"] = str(exc)
                     return page
@@ -146,7 +158,9 @@ def read(organisation, motion, person, view, names):
                 if page["eligible"] >= page["needed"]:
                     page["commands"]["prepare_motion"] = [meeting_rules.digest(review)]
                 else:
-                    page["warning"] = "Too few trustees who may vote are present for this motion."
+                    page["warning"] = ("Every trustee in office must be here, and able to vote, before this vote can open. "
+                                       f"{page['eligible']} of {page['seated']} are." if page["own_rule"] else
+                                       "Too few trustees who may vote are present for this motion.")
         return page
     if phase == "VOTING":
         ballot = meeting_vote.ballot_status(motion, person)

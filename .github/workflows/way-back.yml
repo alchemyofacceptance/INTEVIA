@@ -4,9 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       stage: {type: choice, options: [choose, test, production], required: true}
-      action: {description: 'I authorise this interruption or opening', type: choice, options: [choose, hold-code, hold-data, open-code, open-data], required: true}
+      action: {description: 'I authorise this interruption or opening', type: choice, options: [choose, hold-code, hold-data, open-code, open-data, try-login], required: true}
       release_run: {type: string, required: true}
       hold_run: {type: string}
+      last_removal: {description: 'For open-data alone: the number and the mark of the last line of the newest list of removals in the off-site store, with one space between them (0 - where it has no line)', type: string}
 permissions: {contents: read, actions: read}
 jobs:
   recovery:
@@ -29,6 +30,7 @@ jobs:
         with: {persist-credentials: false}
       - run: python3 -I ops/fly/way_back.py validate
       - id: release
+        if: inputs.action != 'try-login'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with: {github-token: "${{ github.token }}", run-id: "${{ inputs.release_run }}", name: "fly-${{ inputs.stage }}-${{ inputs.release_run }}", path: "${{ runner.temp }}/release"}
       - id: hold
@@ -53,6 +55,7 @@ jobs:
           WARNING_SIGNING_KEY: ${{ secrets[inputs.stage == 'production' && 'WARNING_SIGNING_KEY' || 'TEST_WARNING_SIGNING_KEY'] }}
           FLY_API_TOKEN: ${{ secrets[inputs.stage == 'production' && 'PRODUCTION_FLY_API_TOKEN' || 'TEST_FLY_API_TOKEN'] }}
           RELEASE_TOKEN: ${{ secrets[inputs.stage == 'production' && 'PRODUCTION_RELEASE_TOKEN' || 'TEST_RELEASE_TOKEN'] }}
+          PROVE_WAY_BACK_COMMIT: ${{ vars.PROVE_WAY_BACK_COMMIT }}
         run: |
           export HOME="$RUNNER_TEMP/fly-home" DOCKER_CONFIG="$RUNNER_TEMP/fly-home/.docker"
           mkdir -p -m 700 "$DOCKER_CONFIG"
@@ -75,11 +78,70 @@ jobs:
           path: ${{ runner.temp }}/${{ job.status == 'success' && 'way-back' || 'failed' }}.json
           if-no-files-found: error
           retention-days: 90
+  # A restored database opens by four proofs (step B8a, capture AQX). The job above put the older version on it, closed,
+  # and wrote the three answers on this run's page. This job names the same environment, so GitHub asks the Human Governor
+  # a second time, with those answers before him. The script refuses where GitHub shows no second approval.
+  opening:
+    name: Open the restored database
+    needs: [recovery]
+    if: inputs.stage == 'production' && inputs.action == 'open-data'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    concurrency: {group: intevia-fly-release, cancel-in-progress: false}
+    environment: ${{ inputs.stage == 'production' && 'fly-production' || 'fly-test-warning' }}
+    env:
+      FLY_OPERATION: promote-production
+      HG_ID: ${{ vars.HG_ID }}
+      REQUEST: ${{ toJSON(inputs) }}
+      RELEASE_KIND: code
+      EVERY_ROW: 'no'
+      WINDOW_CONFIRMED: true
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          [[ "$GITHUB_REF" == refs/heads/fly-trial && "$GITHUB_RUN_ATTEMPT" == 1 && "$GITHUB_ACTOR_ID" == "$HG_ID" && "$GITHUB_ACTOR" == "$GITHUB_TRIGGERING_ACTOR" ]] || { echo "Use a fresh Governor dispatch on fly-trial."; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - run: python3 -I ops/fly/way_back.py validate
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with: {github-token: "${{ github.token }}", run-id: "${{ inputs.release_run }}", name: "fly-${{ inputs.stage }}-${{ inputs.release_run }}", path: "${{ runner.temp }}/release"}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with: {github-token: "${{ github.token }}", run-id: "${{ inputs.hold_run }}", name: "way-back-${{ inputs.hold_run }}", path: "${{ runner.temp }}/hold"}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with: {name: "way-back-${{ github.run_id }}", path: "${{ runner.temp }}/answered"}
+      - run: python3 -I ops/fly/release.py install
+        env: {FLYCTL_SHA256: "${{ vars.FLYCTL_SHA256 }}"}
+      - env:
+          FLY_NO_UPDATE_CHECK: '1'
+          T2_ISOLATION_PROVED: ${{ vars.T2_ISOLATION_PROVED }}
+          WARNING_PLAN: ${{ vars.WARNING_PLAN }}
+          WAY_BACK_ROW: ${{ vars.WAY_BACK_ROW }}
+          MPG_CLUSTER_ID: ${{ inputs.stage == 'production' && vars.MPG_CLUSTER_ID || '' }}
+          MPG_USERS_TOKEN: ${{ inputs.stage == 'production' && secrets.MPG_USERS_TOKEN || '' }}
+          WARNING_SIGNING_KEY: ${{ secrets[inputs.stage == 'production' && 'WARNING_SIGNING_KEY' || 'TEST_WARNING_SIGNING_KEY'] }}
+          FLY_API_TOKEN: ${{ secrets[inputs.stage == 'production' && 'PRODUCTION_FLY_API_TOKEN' || 'TEST_FLY_API_TOKEN'] }}
+          RELEASE_TOKEN: ${{ secrets[inputs.stage == 'production' && 'PRODUCTION_RELEASE_TOKEN' || 'TEST_RELEASE_TOKEN'] }}
+          PROVE_WAY_BACK_COMMIT: ${{ vars.PROVE_WAY_BACK_COMMIT }}
+        run: |
+          export HOME="$RUNNER_TEMP/fly-home" DOCKER_CONFIG="$RUNNER_TEMP/fly-home/.docker"
+          mkdir -p -m 700 "$DOCKER_CONFIG"
+          trap 'rm -f "$DOCKER_CONFIG/config.json"' EXIT
+          python3 -I ops/fly/way_back.py open
+      - if: failure()
+        run: |
+          test -s "$RUNNER_TEMP/failed.json" || printf '{"run":"%s","result":"failed","phase":"workflow"}\n' "$GITHUB_RUN_ID" > "$RUNNER_TEMP/failed.json"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ job.status == 'success' && 'way-back-opened' || 'way-back-failed' }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/${{ job.status == 'success' && 'way-back' || 'failed' }}.json
+          if-no-files-found: error
+          retention-days: 90
   # Only for a way back that did not end well. No environment, no secret, and nothing here can change how it ended.
   evidence:
     name: Write the evidence
-    needs: [recovery]
-    if: always() && (needs.recovery.result == 'failure' || needs.recovery.result == 'cancelled')
+    needs: [recovery, opening]
+    if: always() && (needs.recovery.result == 'failure' || needs.recovery.result == 'cancelled' || needs.opening.result == 'failure' || needs.opening.result == 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

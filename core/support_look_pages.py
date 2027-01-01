@@ -84,6 +84,7 @@ def voting(owner, cut):
     import json
 
     from core import voting_rules, voting_rules_page
+    from src.intevia.services import voting_policy
     row = _rows("""SELECT public.cq_settings_values_at(%s,%s,%s) AS settings,
         (SELECT a.act_uuid FROM public.core_cqact a WHERE a.organism_id=%s AND a.operation='SETTINGS'
          AND a.effective_at<=%s AND a.recorded_at<=%s ORDER BY a.ordinal DESC LIMIT 1) AS version""",
@@ -97,6 +98,9 @@ def voting(owner, cut):
         displayed = voting_rules.as_switched_on(owner, board, settings) if preview else settings
         named = voting_rules_page._named_rules(owner, row["version"]) if preview else None
         held = voting_rules_page._trustees(owner) if preview and board and named and "take_part" in named else 0
+        # Once the Board has adopted its voting Policy, its votes are counted by that (0650).
+        policy = voting_policy.adopted(owner) if board and not preview else None
+        policy = policy if policy and policy["state"] == "IN_FORCE" else None
         for body, whose, who in (("BOARD", "The Board", "trustees"), ("MEMBERS", "The members", "members")):
             if body == "BOARD" and board is None:
                 continue
@@ -107,10 +111,18 @@ def voting(owner, cut):
                     named=(named if named is not None else {}) if body == "BOARD" else named, held=held)
                 facts += [(f"{whose}: {line['label'][0].lower()}{line['label'][1:]}", line["words"]) for line in lines[:-1]]
             else:
-                said = voting_rules.words(voting_rules.main_counts_by(settings, body, board), who)
+                counted = voting_rules.main_counts_by(settings, body, board)
+                if body == "BOARD" and policy:
+                    clauses = [law for law in settings.get("provisions", []) if law.get("stage") == "VOTE" and law.get("decision") == "ALL_DECISIONS"
+                               and law.get("body") in ("ALL_BOARDS", str(board))]
+                    counted |= voting_policy.over(counted, clauses, policy)
+                said = voting_rules.words(counted, who)
                 facts += [(f"{whose}: {label[0].lower()}{label[1:]}", said[key]) for key, label in voting_rules.LABELS]
         facts += [("Days to prepare a vote", displayed.get("preparation_days")), ("Days a vote is open", displayed.get("vote_days")),
                   ("A Clarity stage before a vote", "Yes" if displayed.get("clarity_stage") else "No")]
+        if policy:
+            facts += [("The Board’s voting Policy", f"In force since {policy['adopted_at'][:10]}"), ("The Board: days a vote is open", policy["rules"]["vote_days"]),
+                      ("The Board: a Clarity stage before a vote", "Yes" if policy["rules"]["clarity_stage"] else "No")]
     return {"preview": preview, "facts": [(label, value) for label, value in facts if value is not None]}
 
 

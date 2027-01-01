@@ -101,9 +101,10 @@ def _scope(request):
                        algorithm="sha256").hexdigest()
 
 
-def _page(request, form, terms, error=None, status=200, command=None):
-    if form.is_bound:
-        # A page shown again recorded no agreement, so it never carries the tick over. The other answers stay.
+def _page(request, form, terms, error=None, status=200, command=None, ask_again=False):
+    if form.is_bound and ask_again:
+        # Other terms, or a form whose terms cannot be told: the tick was for something else, so it is asked again.
+        # Under the same terms the tick stays with the other answers. It records nothing until the form is accepted.
         # The answers are judged as they were sent, before the tick is cleared.
         form.is_valid()
         kept = form.data.copy()
@@ -119,9 +120,9 @@ def _page(request, form, terms, error=None, status=200, command=None):
     }, status=status)
 
 
-def _refused(request, form, terms, cause, error, status):
+def _refused(request, form, terms, cause, error, status, ask_again=False):
     log.warning("Conceive refused. %s", cause)
-    return _page(request, form, terms, error, status)
+    return _page(request, form, terms, error, status, ask_again=ask_again)
 
 
 def _record(request, details, terms, key):
@@ -182,7 +183,7 @@ def conceive(request):
         if binding != _scope(request) or type(key) is not str or type(shown) is not str:
             raise ValueError("another session")
     except (signing.BadSignature, ValueError, TypeError):
-        return _refused(request, form, terms, "Confirmation missing, old or from another session.", STALE, 400)
+        return _refused(request, form, terms, "Confirmation missing, old or from another session.", STALE, 400, ask_again=True)
     original = request.POST["command"]
     # This same command may already have founded the organisation, whatever the terms are now.
     try:
@@ -196,7 +197,7 @@ def conceive(request):
         # Keep the answers and ask for the version now in force to be read and accepted. The form goes as it was
         # sent: the page judges it before it clears the tick, so a founder who ticked is not told they never did.
         return _refused(request, form, terms,
-                        "The terms shown are no longer in force.", NEW_TERMS.format(version=terms.version_label), 409)
+                        "The terms shown are no longer in force.", NEW_TERMS.format(version=terms.version_label), 409, ask_again=True)
     if not form.is_valid():
         for field, errors in form.errors.items():
             log.warning("Conceive refused. %s: %s", field, "; ".join(errors))
@@ -216,7 +217,7 @@ def conceive(request):
                 current = None
             if current is not None:
                 return _refused(request, form, current, "The terms were replaced before the founding was recorded.",
-                                NEW_TERMS.format(version=current.version_label), 409)
+                                NEW_TERMS.format(version=current.version_label), 409, ask_again=True)
         if code in _NAME_CODES:
             form.add_error("name", NAME_UNUSABLE)
             return _refused(request, form, terms, code, None, 409)

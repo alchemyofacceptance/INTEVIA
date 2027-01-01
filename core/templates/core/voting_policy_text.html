@@ -1,0 +1,16 @@
+{% extends "core/base.html" %}
+{% load f0_ui static %}
+{% block preview %}<link rel="stylesheet" href="{% static 'core/voting_policy.css' %}">{% endblock %}
+{% block title %}{{ title }} · Version {{ number }} | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as home %}{% url 'organisation_laws' organisation.organism_uuid as laws %}
+{% record_breadcrumb title organisation.short_label home "Organisation laws" laws %}
+<h1 class="record-heading page-title">{{ title }}</h1>
+<div class="policy-draft">
+  <p class="meta">{{ organisation.full_name }} · Governance · Version {{ number }}</p>
+  <aside class="notice {% if in_force %}success{% else %}info{% endif %}" role="status"><p><strong>{{ state }}</strong></p>{% if live %}<p>It comes into force only if the Board adopts it.</p>{% endif %}</aside>
+  <article class="card policy-words">{% for line in about %}<p>{{ line }}</p>{% endfor %}
+    {% for block in blocks %}<h2>{{ block.heading }}</h2>{% for line in block.lines %}<p>{{ line }}</p>{% endfor %}{% endfor %}</article>
+  <div class="button-row">{% include "core/components/button.html" with href=vote_url label="Go to the Board’s discussion of it" only %}{% if law_url %}{% include "core/components/button.html" with href=law_url label="Open the law’s own page" variant="secondary" only %}{% endif %}{% include "core/components/button.html" with href=rules_url label="How your organisation votes" variant="secondary" only %}</div>
+</div>
+{% endblock %}

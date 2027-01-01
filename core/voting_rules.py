@@ -49,6 +49,18 @@ _GREATER = re.compile(r"whichever is (?:the )?(?:greater|larger|higher|more)", r
 GAP_THIRD_MEMBERS = ("INTEVIA does not count by this for your members. It holds one third as 33%, which is one third "
                      "only for fewer than 100 people, and a membership can pass 100.")
 NO_MEETING_VOTE = "INTEVIA cannot hold a vote at a meeting yet."
+MEETING_VOTE = ("At a Board meeting, INTEVIA can hold a vote on an ordinary Suggestion. "
+                "It cannot yet hold one on a Policy, a seat, an office or a payment.")
+
+
+def meetings_open():
+    from django.conf import settings
+    return bool(getattr(settings, "INTEVIA_BOARD_MEETINGS", False))
+
+
+def meeting_vote_words():
+    return MEETING_VOTE if meetings_open() else NO_MEETING_VOTE
+
 LASTS = "How long a vote lasts"
 USUAL_VOTE_DAYS = 7
 THIRD = "One third, counted up to a whole person. INTEVIA holds it as 33%, which gives the same number for fewer than 100 people."
@@ -454,6 +466,11 @@ _ALONE = re.compile(rf"{_HEAD}(?:{_COUNT}|{_PART}|(?P<most>{_MOST})){_TAIL}", re
 _BOTH = [re.compile(rf"{_HEAD}{body}{_rounding_pattern('b')}{_TAIL}", re.IGNORECASE) for body in (
     rf"{_COUNT} or {_PART}{_WHICH}", rf"{_PART} or {_COUNT}{_WHICH}",
     rf"the (?:greater|larger|higher) of {_COUNT} (?:and|or) {_PART}", rf"the (?:greater|larger|higher) of {_PART} (?:and|or) {_COUNT}")]
+# The same rule written the other way round: "No decision can be made by the charity trustees unless at least three trustees
+# take part in it". Only a decision of any kind is meant, and what follows "unless" is read by the same whole sentences.
+_TURNED = re.compile(rf"(?:\(\w{{1,4}}\) |\d+(?:\.\d+)+\.? |\d+\. )?no (?:decisions?|business) (?:can|may|shall|will|must) be (?:made|taken|transacted|done)"
+                        rf"(?: by (?:the )?(?:{_BODY}|board))?(?: at {_MEET})?,? unless (?P<rule>.+?) (?:takes? part|participates?)"
+                        r"(?: in (?:it|them|the (?:decision|meeting)|that decision|making it))?", re.IGNORECASE)
 _PART_OF = {"third": (1, 3), "half": (1, 2), "quarter": (1, 4), "fifth": (1, 5), "tenth": (1, 10)}
 
 
@@ -498,6 +515,8 @@ def _quorum(value, rounding=None):
     if re.search(r"\b(?:trustees?|directors?)\b", said, re.IGNORECASE) and re.search(
             r"(?<!board )\bmembers(?:hip)?\b(?! of the board)", said, re.IGNORECASE):
         return None, GAP_WHOLE  # The number is of one body and the share, or the meeting, of another.
+    turned = _TURNED.fullmatch(said)
+    said = turned["rule"] if turned else said
     both = next(filter(None, (form.fullmatch(said) for form in _BOTH)), None)
     if both:
         count, part = _number(both), _share_of(both)
@@ -1142,13 +1161,19 @@ def for_organisation(organisation):
     half = (f"With {seats} people on your Board, more than half is {seats // 2 + 1}." if seats and board else "")
     copy = constitution_import.approved(organisation) if board else None
     ties = essential_answers.casting(copy.clauses.filter(left_out_note="").order_by("position"), essential_answers.answers(organisation, copy)) if copy else []
+    # A clause that speaks of abstaining is not followed until a person has answered for it, and Birth says so beside the line.
+    speaks = [clause.number for clause in copy.clauses.filter(left_out_note="", words__icontains="abst").order_by("position")] if copy else []
+    for line in (line for body in shown[:1] for line in body["lines"]):
+        if speaks and line["key"] == "abstain" and line["source"] == USUAL:
+            line["note"] = (f"Clause {speaks[0]} speaks of abstaining." if len(speaks) == 1 else "Your constitution speaks of abstaining.") + \
+                " INTEVIA asks you about it before voting is switched on"
     return {"bodies": shown, "gaps": gaps, "half": half, "reading": reading, "ties": ties,
             "unsure": [dict(entry, choices=list(BODIES.items()) if board else [],
                             answer="" if entry["fact"] in waiting else entry["body"]) for entry in asking["unsure"]],
             "no_board": no_board_lines(asking), "no_board_why": NO_BOARD,
             "ask_rounding": [dict(entry, ways=[(way, ROUNDINGS[way].capitalize()) for way in entry["ask_rounding"]])
                              for entry in asking["ask_rounding"]],
-            "from_constitution": bool(reading["found"] or reading["meeting"]), "no_meeting_vote": NO_MEETING_VOTE}
+            "from_constitution": bool(reading["found"] or reading["meeting"]), "no_meeting_vote": "" if meetings_open() else NO_MEETING_VOTE}
 
 
 # The founder says the rule is right (direction 196, capture XF; ruling XF1: the reader's grammar is not repaired).

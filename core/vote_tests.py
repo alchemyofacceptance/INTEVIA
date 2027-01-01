@@ -275,7 +275,8 @@ def clause_words(record, org):
         return f"clause {numbers[0]}" if len(numbers) == 1 else "clauses " + ", ".join(numbers[:-1]) + " and " + numbers[-1]
 
     own = str(constitution_words.names(org)["binding"])
-    found = record.get("rule_clauses") or []
+    # The vote that confirms the constitution is counted by INTEVIA's own rule, and by no clause.
+    found = [] if (record.get("rule") or {}).get("constitution_confirmation") else record.get("rule_clauses") or []
     ours = listed(law["provision"] for law in found if law["binding"] == own)
     other = listed(law["provision"] for law in found if law["binding"] != own)
     return " ".join(([f"Constitution, {ours}."] if ours else []) + ([other[0].upper() + other[1:] + " of another law in force."] if other else []))

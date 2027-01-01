@@ -21,7 +21,18 @@
   <p class="link-row"><a class="button primary" href="{{ rules_url }}">State the election rules together</a></p>{% endif %}
   {% else %}<p>Your Board has no offices yet.</p>{% endif %}
 </section>
-{% if decided_by_vote %}{% include "core/components/notice.html" with kind="info" form_width=True message=decided_by_vote only %}{% endif %}
+{% if decided_by_vote %}
+<section class="record-section" aria-labelledby="by-vote">
+  <h2 class="record-heading" id="by-vote">Offices the Board adds by its vote</h2>
+  <aside class="notice info form-width"><p>{{ decided_by_vote }}</p><p>{{ then_added }}</p></aside>
+  {% for row in votes.voted %}<article class="card form-width"><p>{{ row.words }} <a href="{% url 'discussion_topic' organisation.organism_uuid board_uuid row.thread %}">See the vote</a></p>
+    {% if coordinator %}<form method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="act" value="{{ row.act }}">
+      <button class="button primary" name="do" value="voted">Add the {{ row.label }}</button></form>
+    {% else %}<p>An Organisation Coordinator adds it now.</p>{% endif %}</article>{% endfor %}
+  {% for row in votes.waiting %}<p>The Board is deciding whether to add the {{ row.label }}. <a href="{% url 'discussion_topic' organisation.organism_uuid board_uuid row.thread %}">See the vote</a></p>{% endfor %}
+  {% if not may_ask %}<p class="meta">{% if meeting_only %}{{ meeting_only }}{% else %}Any trustee can put an office to the Board, while the Board can vote.{% endif %}</p>{% endif %}
+</section>
+{% endif %}
 {% if found %}
 <section class="record-section" aria-labelledby="from-constitution">
   <h2 class="record-heading" id="from-constitution">What your constitution says</h2>
@@ -32,6 +43,8 @@
     <details><summary>Show the words of clause {{ row.part }}</summary><p>{{ row.quote }}</p></details>
     {% if can_tick and row.kind != "members" %}<div class="field policy-declaration"><label><input type="checkbox" form="found-offices" name="yes_{{ row.code }}" value="yes"{% if row.code in ticked %} checked{% endif %}> <span>Is this right? Yes, add the {{ row.label }}.</span></label></div>
     {% if row.only_if %}<p class="help">{{ row.only_if }}</p>{% endif %}{% endif %}
+    {% if may_ask and row.kind != "members" and row.code not in votes.busy %}<form method="post" action="{{ action }}">{% csrf_token %}<input type="hidden" name="code" value="{{ row.code }}"><input type="hidden" name="key" value="{{ found_key }}">
+      <button class="button primary" name="do" value="ask">Ask the Board to add the {{ row.label }}</button></form>{% endif %}
   </article>{% endfor %}
   <form class="field-stack edu-stack" id="found-offices" method="post" action="{{ action }}">{% csrf_token %}
   <input type="hidden" name="found_key" value="{{ found_key }}">
@@ -43,19 +56,19 @@
   {% for line in cannot %}<p class="meta">{{ line }}</p>{% endfor %}
 </section>
 {% endif %}
-{% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem only %}{% endif %}
+{% if problem %}{% include "core/components/notice.html" with kind="refusal" form_width=True message=problem next_url=problem_link.0 next_label=problem_link.1 only %}{% endif %}
 {% if no_document %}{% include "core/components/notice.html" with kind="info" form_width=True message=no_document only %}{% endif %}
 {% if form %}
 <section class="record-section" aria-labelledby="add-office">
-  <h2 class="record-heading" id="add-office">{% if found %}Add another office{% else %}Add an office{% endif %}</h2>
+  <h2 class="record-heading" id="add-office">{% if may_ask %}Ask the Board to add {% if found %}another{% else %}an{% endif %} office{% elif found %}Add another office{% else %}Add an office{% endif %}</h2>
   <form class="field-stack edu-stack" method="post" action="{{ action }}" novalidate>{% csrf_token %}
   {% for field in form %}{% if field.is_hidden %}{{ field }}{% else %}<div class="edu-field{% if field.errors %} edu-invalid{% endif %}">
     {% if field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}
     {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
     {{ field.errors }}
   </div>{% endif %}{% endfor %}
-  <p class="help">{% if meeting_only %}{{ meeting_only }}{% else %}After you add it, state its election rule. The Board then votes to record the rule.{% endif %}</p>
-  <div class="button-row"><button class="button primary">Add this office</button></div></form>
+  <p class="help">{% if meeting_only %}{{ meeting_only }}{% elif may_ask %}{{ then_added }}{% else %}After you add it, state its election rule. The Board then votes to record the rule.{% endif %}</p>
+  <div class="button-row">{% if may_ask %}<button class="button {% if found %}secondary{% else %}primary{% endif %}" name="do" value="ask-other">Ask the Board to add this office</button>{% else %}<button class="button primary">Add this office</button>{% endif %}</div></form>
 </section>
 {% elif not can_add and not found and not decided_by_vote %}<p class="meta">Only an Organisation Coordinator can add an office.</p>{% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=board_url variant="secondary" label="Back to the Board" only %}</div>

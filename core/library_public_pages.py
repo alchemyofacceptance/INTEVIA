@@ -57,7 +57,7 @@ def request_page(request, org, key, number):
 
 
 def review(request, activity):
-    from core import library_public_service, service_projects
+    from core import library_public_service, service_projects, service_plan
     from src.intevia.services.text_display import render_document
     refusal = False
     try:
@@ -72,6 +72,9 @@ def review(request, activity):
     except (public.Refused, Error):
         return unavailable(request)
     context["refusal"] = refusal
+    context["activity_days"] = service_plan.activity_days(activity, service_plan.zone_for(activity.project))
+    context["activity_found"] = (service_projects.template_for(activity.project).found(activity)
+                                 if activity.status == service_projects.ActivityStatus.COMPLETE else ())
     if context["edition"]:
         context["body"] = render_document(context["edition"] | {"audience": "Public"})
     return render(request, "core/library_public_review.html", context, status=409 if refusal else 200)
@@ -114,7 +117,8 @@ def visitor_document(request, key, number):
             public.lock_homes(public.root())
             row = next(public.visitor_rows(key=key, number=number, for_page=True), None)
             if row is None:
-                return unavailable(request)
+                return render(request, "core/library_document_off_list.html",
+                              {"hide_membership_navigation": True}, status=404)
             return public_document_response(request, row)
     except (public.Refused, Error):
         return unavailable(request)

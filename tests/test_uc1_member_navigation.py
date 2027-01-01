@@ -42,7 +42,7 @@ class MemberNavigationTests(TransactionTestCase):
         self.assertFalse(circle_participation.my_places(**scope(owner, reader)),
                          "The ordinary member must have no Circle place before using the directory.")
         with connection.cursor() as cursor:
-            cursor.execute("SELECT count(*) FROM public.core_discboard WHERE organism_id=%s", [owner.pk])
+            cursor.execute("SELECT count(*) FROM public.core_discboard WHERE organism_id=%s AND circle_id IS NOT NULL", [owner.pk])
             self.assertEqual(cursor.fetchone()[0], 0, "The fixture must allow navigation before discussion is provisioned.")
         with CaptureQueriesContext(connection) as queries:
             page = navigation.member_navigation(**scope(owner, reader))

@@ -62,7 +62,8 @@ def _vote_state(panel):
         if deadline and panel.get("read_at") and panel["read_at"] < deadline:
             state.update(status="Preparation · " + due_line(deadline), deadline=deadline)
         # It waits only on the author, and only while the product's own check admits "mark prepared" (its preview is present).
-        if panel.get("is_author") and panel.get("confirmation"):
+        # Where a Coordinator without a seat asked, no author can, and it waits on every trustee who may (direction 843).
+        if (panel.get("is_author") or panel.get("any_trustee_prepares")) and panel.get("confirmation"):
             line = PREPARE_LINES.get(panel["confirmation"].get("destination"), PREPARE_LINE)
             state.update(waiting=line + (" · " + due_line(deadline) if deadline else ""), deadline=deadline)
     elif phase == "CLARITY" and panel.get("count"):
@@ -119,7 +120,9 @@ def _board_items(credential, organism_uuid, circle_uuid, kept=None):
     if not rows:
         return []
     label = BOARD_LABEL
-    if not is_board:
+    if circle_uuid is None:
+        label = "Members’ discussion"
+    elif not is_board:
         if ("circles", organism_uuid) not in kept:
             kept["circles", organism_uuid] = _circle_names(credential, organism_uuid)
         label = kept["circles", organism_uuid].get(circle_uuid) or CIRCLE_LABEL
@@ -157,9 +160,6 @@ def cards(credential):
         boards = []
     items, kept = [], {}
     for board in boards:
-        # The organisation's own discussion has no Circle and no page yet.
-        if board["circle_uuid"] is None:
-            continue
         try:
             with transaction.atomic():
                 items.extend(_board_items(credential, board["organism_uuid"], board["circle_uuid"], kept))

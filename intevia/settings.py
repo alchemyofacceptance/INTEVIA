@@ -192,8 +192,10 @@ INTEVIA_DESIGN_CATALOGUE = False
 INTEVIA_TIMED_EVENTS_WAKE = False
 INTEVIA_ORBIT_MAX_MEMBERS = 9
 # Whether a constitution can be read from its file (direction 294). Shut unless this machine says "open", until the switches
-# are in. The Fly settings keep it shut whatever the environment says.
+# are in. A Fly site has a rule of its own: it opens only where the same variable names that very stage.
 INTEVIA_CONSTITUTION_IMPORT_OPEN = os.environ.get("INTEVIA_CONSTITUTION_IMPORT") == "open"
+# Whether a Board can meet and vote at a meeting. Shut unless this machine says "open". A Fly site has a rule of its own.
+INTEVIA_BOARD_MEETINGS = os.environ.get("INTEVIA_BOARD_MEETINGS") == "open"
 
 # Email is Django's own. Local work prints each message to the console; Django's test runner keeps
 # messages in memory. Only the Fly settings point Django's SMTP backend at a mail server.

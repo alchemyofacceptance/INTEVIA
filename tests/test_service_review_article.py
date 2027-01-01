@@ -50,8 +50,11 @@ class CheckAnArticleTests(ReviewFixture, TransactionTestCase):
         self.assertEqual((self.objects.status, kept["right"], kept["entered"]),
                          (Done, right, "2.2 The trustees may raise funds for those objects."))
         project = self.client.get(self.address())
-        self.assertContains(project, "1 clause copied wrongly")
         self.assertContains(project, "Clauses marked Copied wrongly")
+        self.assertContains(project, self.address(self.objects), count=1)
+        self.assertContains(project, "1 clause copied wrongly")
+        self.assertContains(project, "The trustees may raise and spend funds for those objects.")
+        self.assertContains(self.client.get(self.address(self.objects)), "1 clause copied wrongly")
 
     def test_a_page_sent_back_for_a_mistake_is_still_the_old_page(self):
         """Commission 214. The founder's note was found right on an old page with no tick, after another trustee's objection

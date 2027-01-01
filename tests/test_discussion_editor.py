@@ -244,6 +244,8 @@ class DiscussionEditorRoadTests(TransactionTestCase):
         from tests import discussion_support
         circle, coordinator = discussion_support.independent_circle(self.owner, self.author, name="River stewards",
                                                                     short_label="River")
+        discussion_support.private_category(dict(credential=coordinator.credential,
+            organism_uuid=self.owner.organism_id, circle_uuid=circle.circle_uuid))
         client = signed_in(coordinator)
         url = reverse("discussion_start_form", args=(self.owner.organism_id, circle.circle_uuid))
         page = client.get(url)
@@ -260,6 +262,9 @@ class DiscussionEditorRoadTests(TransactionTestCase):
         """The Board's private category names the Chair, who reads it, and not the Board's Coordinator, who does not."""
         owner, board, _, chair, coordinator = seated_board(chair_indices=(1,), coordinator_index=2)
         url = reverse("discussion_start_form", args=(owner.organism_id, board.circle_uuid))
+        from tests.discussion_support import private_category
+        private_category(dict(credential=chair.credential, organism_uuid=owner.organism_id, circle_uuid=board.circle_uuid))
+        self.assertNotContains(signed_in(chair).get(url), "Coordination")
         words = "Only the Board&#x27;s Chair can read this or, where there is no Chair, whoever stands in."
         self.assertContains(signed_in(chair).get(url), words)
         other = signed_in(coordinator).get(url)

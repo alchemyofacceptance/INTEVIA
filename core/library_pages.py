@@ -23,7 +23,7 @@ from core.ui_views import is_prefetch
 from src.intevia.services import _record_names, discussion, topic_subjects
 from src.intevia.services import library_document_reads as reads
 from src.intevia.services import library_documents as documents
-from src.intevia.services import information_requests, library_public
+from src.intevia.services import information_requests, library_public, library_document_listing
 from src.intevia.services.text_display import render_document
 
 log = logging.getLogger(__name__)
@@ -318,16 +318,39 @@ def _discussion(request, row, key):
             if home is None:
                 return None
             org, circle = home
-            talk = topic_subjects.topics(credential=request.user, organism_uuid=org, circle_uuid=circle,
-                                         kind=topic_subjects.DOCUMENT, key=key)
+            places = [circle]
+            if circle is None:
+                # Existing Board Topics stay where they were written, with their original audience.
+                places.extend(models.Circle.objects.filter(parent_organism__organism_id=org, kind="GOVERNANCE")
+                              .values_list("circle_uuid", flat=True))
+            talk = None
+            for place in places:
+                try:
+                    part = topic_subjects.topics(credential=request.user, organism_uuid=org, circle_uuid=place,
+                                                 kind=topic_subjects.DOCUMENT, key=key)
+                except discussion.DiscussionUnavailable:
+                    continue
+                legacy = place != circle
+                if legacy and not part["rows"]:
+                    continue
+                for topic in part["rows"]:
+                    topic["board_record"] = legacy
+                    topic["url"] = reverse("discussion_topic", args=[org, place, topic["thread_uuid"]])
+                if talk is None:
+                    talk = part
+                    if legacy:
+                        talk["may_start"] = False
+                else:
+                    talk["rows"].extend(part["rows"])
+            if talk is None:
+                return None
+            talk["rows"].sort(key=lambda t: (t["last_at"], t["created_sequence"]), reverse=True)
             vote_words.retitle(talk["rows"])
     except discussion.DiscussionUnavailable:
         return None
     except Error as exc:
         log.error("The Topics about a document could not be read. %s", type(exc).__name__)
         return dict(failed=True)
-    for topic in talk["rows"]:
-        topic["url"] = reverse("discussion_topic", args=[org, circle, topic["thread_uuid"]])
     talk["paging"] = page_list(talk["rows"], request.GET, page_key="topics", size_key="topics_size", anchor="discussion", label="Topics")
     if talk["may_start"]:
         talk["start"] = reverse("discussion_start_form", args=[org, circle]) + f"?document={key}&version={row['version_number']}"
@@ -340,7 +363,7 @@ def _discussion(request, row, key):
 def keeper(request, document_key):
     page = redirect("library_document", document_key=document_key)
     row = reads.read_document(credential=request.user, document_key=document_key, for_page=True)
-    if row is None or not row["member"]:
+    if row is None or row.get("off_list") or not row["member"]:
         return reads.unavailable_response(request)
     choice = request.POST.get("keeper", "")
     if choice not in (documents.ORGANISATION, documents.AUTHOR):
@@ -366,6 +389,10 @@ def document(request, document_key=None, version_number=None):
     if row is None:
         return _finish(request, render(request, "core/library_unavailable.html",
                                        {"hide_membership_navigation": True}, status=404))
+
+    if row.get("off_list"):
+        return _finish(request, render(request, "core/library_document_off_list.html",
+                                      {"member": row["member"], "hide_membership_navigation": not row["member"]}, status=404))
 
     # Somebody who is signed in keeps the page with their Reading List and Study Notes.
     if not request.user.is_authenticated and row["audience"] == "Public":
@@ -395,12 +422,15 @@ def document(request, document_key=None, version_number=None):
     latest = not row["editions"] or row["version_number"] == row["editions"][0]["number"]
     publisher = (documents.next_version(credential=request.user, organism_uuid=row["organisation_uuid"], root=row.get("public_root", False), document_key=document_key)
                  if latest and row["member"] else None)
+    path = reads.path_rows(row["editions"], row["version_number"],
+                           lambda number: reverse("library_document_version", args=[document_key, number]))
+    if row.get("listing", {}).get("holder"):
+        path = sorted(path + row["listing"]["history"], key=lambda step: step["at"], reverse=True)
     response = render(request, "core/library_document.html", {
         "next_version": publisher, "keeping": keeping,
         "talk": _discussion(request, row, document_key) if row["member"] else None,
         "document": row, "body": body, "library_org": row["organisation_uuid"],
-        "path": reads.path_rows(row["editions"], row["version_number"],
-                                lambda number: reverse("library_document_version", args=[document_key, number])),
+        "path": path,
         "reading": reading, "sharing": sharing, "everybody": everybody, "sharing_unknown": everybody is None,
     })
     if request.method == "GET" and not is_prefetch(request):
@@ -408,3 +438,29 @@ def document(request, document_key=None, version_number=None):
         if not (reading and reading.get("added")):
             reads.count_completed_view(document_key)
     return _finish(request, response)
+
+
+@personal_response
+@csrf_protect
+@require_http_methods(["GET", "HEAD", "POST"])
+def listing(request, document_key):
+    row = reads.read_document(credential=request.user, document_key=document_key, for_page=True)
+    if not row or not row.get("listing", {}).get("holder"):
+        return reads.unavailable_response(request)
+    current = row["listing"]
+    refusal = None
+    if request.method == "POST":
+        try:
+            action = request.POST.get("action")
+            if action not in ("unlist", "restore"):
+                raise ValueError()
+            library_document_listing.change(credential=request.user, document_key=document_key,
+                                            listed=action == "restore", predecessor=int(request.POST.get("predecessor", "")),
+                                            reason=request.POST.get("reason", ""))
+        except ValueError as error:
+            refusal = error.cause if isinstance(error, documents.DocumentRefused) else "Open the document and try again."
+        else:
+            return redirect("library_document", document_key=document_key)
+    return render(request, "core/library_document_listing.html",
+                  {"document": row, "listing": current, "refusal": refusal, "reason": request.POST.get("reason", "")},
+                  status=409 if refusal else 200)

@@ -7,6 +7,7 @@
 .blocked-document { color:var(--color-muted); border:1px dotted currentColor; border-radius:.35rem; padding:.05em .4em; }
 .education,.edu-stack,.edu-grid { display:grid; gap:24px; grid-template-columns:minmax(0,1fr); align-items:start; overflow-wrap:anywhere; }
 .education :is(h1,h2,h3,p,fieldset,article,aside,dl,form) { margin-block:0; }
+.education > .record-section > #discussion { margin-block-end:var(--space-sm); }
 .education :is(.card,.notice,.edu-field) { display:grid; gap:8px; min-inline-size:0; }
 .education .card { border-inline-start:4px solid var(--color-primary); }
 .education .button-row { display:flex; align-items:center; justify-content:flex-start; gap:32px; flex-wrap:wrap; }

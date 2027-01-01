@@ -12,5 +12,6 @@
 {% for paragraph in paragraphs %}<div class="office-clause">{{ paragraph|linebreaksbr }}</div>{% endfor %}</article>
 {% if particulars %}<p class="meta">{{ particulars }}</p>{% endif %}
 {% if can_again %}<form method="post" action="{% url 'law_propose_again' organisation.organism_uuid law.reference %}" class="discussion-actions">{% csrf_token %}<button class="button primary">Put it to the Board's vote again</button></form>{% endif %}
+{% if draft_url %}<div class="discussion-actions">{% include "core/components/button.html" with href=draft_url label="Open the draft of the voting Policy" only %}</div>{% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=laws variant="secondary" label="Back to the organisation's laws" only %}</div>
 {% endblock %}

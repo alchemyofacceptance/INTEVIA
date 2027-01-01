@@ -6,7 +6,7 @@
 {% url 'organisation_laws' organisation.organism_uuid as list_url %}
 {% record_breadcrumb title organisation.short_label home "Organisation laws" list_url %}
 <h1 class="record-heading page-title">{{ title }}</h1>
-<p class="meta">{% if not mark.words and not mark.recorded %}{{ mark.reference }}{% if mark.family %} · {% endif %}{% endif %}{% if mark.family %}{{ mark.family }}{% endif %}{% if mark.family or not mark.words and not mark.recorded %} · {% endif %}Version {{ version }} · {{ status }}</p>
+<p class="meta">{% if named_by %}{{ named_by }} · {% endif %}{% if mark.family %}{{ mark.family }} · {% endif %}Version {{ version }} · {{ status }}</p>
 {% if applies_from %}<p class="meta">Inherited from INTEVIA. {% if is_current %}Applies to this organisation from {{ applies_from|utc|date:"j F Y" }}.{% else %}Applied to this organisation from {{ applies_from|utc|date:"j F Y" }} to {{ applied_until|utc|date:"j F Y" }}.{% endif %}</p>{% endif %}
 {% if recorded_as_own %}<section aria-labelledby="how-agreed"><h2 class="record-heading" id="how-agreed">How it was agreed</h2>
 <dl class="record-facts">{% for label, value in recorded_as_own.how %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
@@ -19,10 +19,11 @@
 <p class="link-row"><a href="{{ review.url }}">{{ review.link }}</a></p>{% endif %}
 {% if confirmation %}{% if not recorded_as_own %}<p class="meta">{{ confirmation.line }}</p>
 {% if confirmation.url %}<p class="link-row"><a href="{{ confirmation.url }}">{{ confirmation.link }}</a></p>{% endif %}{% endif %}
-{% if confirmation.ask_url %}<form method="post" action="{{ confirmation.ask_url }}" class="discussion-actions">{% csrf_token %}
+{% if confirmation.ask_url %}<form method="post" action="{{ confirmation.ask_url }}" class="discussion-actions" id="ask-the-board">{% csrf_token %}
   {% include 'core/components/button.html' with type='submit' label=confirmation.button only %}
 </form>
-<p class="help">One vote covers every document entered from before INTEVIA. It changes no law.</p>{% endif %}{% endif %}
+<p class="help">One vote covers every document entered from before INTEVIA. It changes no law.</p>{% if confirmation.everybody %}
+<p class="help">It also confirms the rules INTEVIA counts by. Every trustee in office must vote for it.</p>{% endif %}{% endif %}{% endif %}
 {% if copy_needs %}{% include 'core/components/notice.html' with message=copy_needs.words next_url=copy_needs.url next_label=copy_needs.label only %}{% endif %}
 {% if lineage %}
 <aside class="notice" role="status">
@@ -62,6 +63,8 @@
 {% endif %}
 {% include "core/components/wrong_entry.html" with wrong_here=wrong_here only %}
 {% if suggest_url %}<div class="discussion-actions">{% include "core/components/button.html" with href=suggest_url label="Suggest a Policy revision" only %}</div>{% endif %}
+{% if drafted %}<section class="record-section" id="change-this-policy"><h2 class="record-heading">Change this Policy</h2>{% for line in drafted.lines %}<p>{{ line }}</p>{% endfor %}
+<div class="discussion-actions">{% if drafted.drafts %}{% include "core/components/button.html" with href=drafted.url label=drafted.label only %}{% else %}{% include "core/components/button.html" with href=drafted.url label=drafted.label variant="secondary" only %}{% endif %}</div></section>{% endif %}
 {% if revision_blocked %}<aside class="notice"><p>Revising this Policy here is not yet available.</p>
 {% if known_successor %}<p>Version {{ version }} still governs. Version {{ known_successor }} has not been adopted.</p>{% endif %}</aside>{% endif %}
 {% if flag_url %}

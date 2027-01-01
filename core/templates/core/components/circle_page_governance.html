@@ -1,0 +1,53 @@
+{% load f0_ui %}
+<p class="eyebrow">{{ circle.kind|circle_kind_label }}</p>
+<section class="card" aria-labelledby="description-heading">
+  <h2 id="description-heading">Purpose</h2>
+  {% if excerpt %}
+  <div class="circle-description">
+    <p class="description-excerpt">{{ excerpt }}</p>
+    <details><summary><span class="read-more">Read more</span><span class="read-less">Read less</span></summary>
+      <p class="description-text">{{ description }}</p>
+    </details>
+  </div>
+  {% elif description %}<p class="description-text">{{ description }}</p>
+  {% else %}<p>No description is available.</p>{% endif %}
+</section>
+{% if people %}{% include "core/components/circle_people.html" with people=people only %}{% endif %}
+{% if circle.kind == "GOVERNANCE" %}{% if board_seats %}{% include "core/components/board_seats.html" with board=board_seats csrf_token=csrf_token only %}{% endif %}
+{% if boards_coordinator.way %}{% include "core/components/notice.html" with kind="warning" title="Nobody can act for the Board now" message=boards_coordinator.line next_url=boards_coordinator.way.url next_label=boards_coordinator.way.label only %}{% elif boards_coordinator %}<p class="meta">{{ boards_coordinator.line }}</p>{% endif %}
+{% else %}{% if boards_coordinator.way %}{% include "core/components/notice.html" with kind="warning" title="Nobody can act for the Board now" message=boards_coordinator.line next_url=boards_coordinator.way.url next_label=boards_coordinator.way.label only %}{% elif boards_coordinator %}<p class="meta">{{ boards_coordinator.line }}</p>{% endif %}
+{% if board_seats %}{% include "core/components/board_seats.html" with board=board_seats csrf_token=csrf_token only %}{% endif %}
+{% endif %}
+{% if circle.kind == "GOVERNANCE" %}{% if circle_office.vacant or circle_office.asked or circle_office.accepted or circle_office.mine %}{% include "core/components/circle_coordinator_card.html" with office=circle_office organisation=organisation only %}{% endif %}
+{% endif %}
+{% if circle_office and not circle_office.vacant and not circle_office.asked and not circle_office.accepted and not circle_office.mine %}{% include "core/components/circle_coordinator_card.html" with office=circle_office organisation=organisation only %}{% endif %}
+{% for found in board_corrected %}<p class="meta">{{ found.words }} <a href="{{ found.url }}">See the right words</a></p>{% endfor %}
+{% if applications or parts %}{% include "core/components/circle_applications.html" %}{% endif %}
+{% if board_offices != None %}
+<section class="record-section" aria-labelledby="board-offices-heading">
+  <h2 class="record-heading" id="board-offices-heading">Board offices</h2>
+  <p class="link-row"><a href="{% url 'board_offices' organisation.organism_uuid %}">Your Board's offices</a></p>
+  {% if board_offices_named %}<p>{{ board_offices_named }} {% if board_offices_voting_on == False %}An Organisation Coordinator checks each one and adds it.{% elif board_offices_voting_on %}Voting is on, so the Board decides by its vote whether it is added.{% endif %}</p>
+  <p class="link-row"><a class="button secondary" href="{% url 'board_offices' organisation.organism_uuid %}">Check your Board's offices</a></p>{% endif %}
+  {% if board_offices %}<ul class="circle-list board-office-list">
+    {% for office in board_offices %}
+    <li><a href="{% url 'office_page' organisation.organism_uuid office.office_definition_uuid %}"
+           aria-labelledby="office-label-{{ forloop.counter }}"{% if office.vacant != None %} aria-describedby="office-state-{{ forloop.counter }}"{% endif %}>
+      <span>
+        <strong id="office-label-{{ forloop.counter }}">{{ office.label }}</strong>
+        {% if office.vacant != None %}<small><span id="office-state-{{ forloop.counter }}" class="board-office-state{% if office.vacant %} vacant{% endif %}">{% if office.vacant %}Vacant{% else %}Held{% endif %}</span></small>{% endif %}
+      </span>
+      <span aria-hidden="true">›</span>
+    </a>
+    {% if office.vacant and office.step %}<p class="board-office-step">{{ office.step.words }}</p>
+    {% if office.step.url %}<p class="link-row"><a class="button secondary" href="{{ office.step.url }}">{{ office.step.label }}</a></p>{% endif %}
+    {% elif office.vacant %}<p class="link-row"><a class="button secondary" href="{% url 'election_nominate' organisation.organism_uuid office.office_definition_uuid %}">Nominate for {{ office.label }}</a></p>{% endif %}
+    {% if office.holder_name %}
+      <p class="board-office-holder">Held by <span>{{ office.holder_name }}</span></p>
+      {% if office.appointed %}<p class="board-office-holder">{{ office.appointed }}</p>{% endif %}
+    {% endif %}
+    </li>
+    {% endfor %}
+  </ul>{% else %}<p>No offices to show here.</p>{% endif %}
+</section>
+{% endif %}

@@ -38,7 +38,7 @@
 {% if confirm_version %}<button class="button" name="action" value="confirm">The wording is clear</button>{% endif %}
 {% if question_version %}<button class="button secondary" name="action" value="question">I have a question</button>{% endif %}
 {% if 'PROCEED' in clarity_actions %}<button class="button secondary" name="action" value="PROCEED">Open the vote</button>{% endif %}
-{% if 'EXTEND' in clarity_actions %}<button class="button secondary" name="action" value="EXTEND">Allow more time</button>{% endif %}
+{% if 'EXTEND' in clarity_actions %}<button class="button secondary" name="action" value="EXTEND" aria-describedby="extend-once">Allow more time</button><span class="help" id="extend-once">More time can be allowed once.</span>{% endif %}
 {% if 'CLOSE' in clarity_actions %}<button class="button danger" name="action" value="CLOSE">Close without a vote</button>{% endif %}
 {% if 'WITHDRAW' in clarity_actions %}<button class="button danger" name="action" value="WITHDRAW">Withdraw</button>{% endif %}
 {% if 'CONFLICT' in clarity_actions %}<label>Reason for stepping out<input name="basis"></label><button class="button secondary" name="action" value="CONFLICT">Declare a conflict</button>{% endif %}

@@ -15,6 +15,7 @@ PUBLIC = {
     "f0-explore", "f0-organisation", "f0-history", "organisation_directory", "my_applications", "education_home",
     "library_public_list", "library_public_document", "library_public_report",
     "guest_page", "removal_decision", "waiting_email_stop", "waiting_email_unsubscribe",
+    "cancelled_event_email_stop", "cancelled_event_email_unsubscribe",
     "what_has_changed", "what_has_changed_release", "terms",
 }
 
@@ -26,7 +27,9 @@ SAMPLES = {"uuid": str(MADE_UP), "int": "715715715"}
 class Route:
     def __init__(self, text, pattern):
         self.text, self.name, self.regex = text, pattern.name or "", not hasattr(pattern.pattern, "_route")
-        self.parts = [name for _, name in PART.findall(text)] if not self.regex else []
+        # The members converter is a literal organisation discussion address,
+        # not a replaceable Circle key.
+        self.parts = [name for converter, name in PART.findall(text) if converter != "members"] if not self.regex else []
         self.label = f"{self.name or 'a route with no name'} ({text})"
 
     def address(self, keys=None):
@@ -36,7 +39,8 @@ class Route:
             text = re.sub(r"\(\?:([^)|]*)[^)]*\)\??", lambda m: m.group(1).replace(".*", "none/"), text)
             text = text.replace(".*", "none/").replace("^", "").replace("\\Z", "").replace("$", "")
         else:
-            text = PART.sub(lambda m: str(keys.get(m.group(2)) or SAMPLES.get(m.group(1), "none")), self.text)
+            text = PART.sub(lambda m: "members" if m.group(1) == "members" else
+                            str(keys.get(m.group(2)) or SAMPLES.get(m.group(1), "none")), self.text)
         address = "/" + text
         try:
             resolve(address)

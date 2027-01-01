@@ -1,0 +1,44 @@
+{% extends "core/base.html" %}
+{% load f0_ui static %}
+{% block preview %}<link rel="stylesheet" href="{% static 'core/voting_policy.css' %}">{% endblock %}
+{% block title %}Step {{ number }} of 3: {{ step_title }} | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as home %}
+{% record_breadcrumb title organisation.short_label home "How your organisation votes" rules_url %}
+<h1 class="record-heading page-title">{{ title }}</h1>
+<div class="policy-draft">
+  <div class="copy"><p><strong>Step {{ number }} of 3: {{ step_title }}.</strong></p><p>{{ says }}</p><p>No rule has changed yet.</p></div>
+  {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+  {% if wrong %}{% include "core/components/notice.html" with kind="refusal" message="Nothing was saved. Look at the choices marked below." only %}{% endif %}
+  <form class="policy-draft" id="policy-step" method="post" action="{% url 'voting_policy_step' organisation.organism_uuid step %}" data-look="{% url 'voting_policy_step' organisation.organism_uuid step %}" novalidate>
+    {% csrf_token %}<input type="hidden" name="seen" value="{{ seen }}">
+    {% for card in cards %}
+    <section class="card field-stack" id="{{ card.rule }}"{% if card.hidden %} hidden{% endif %}><h2 class="record-heading">{{ card.label }}</h2>
+      <dl class="compare"><div><dt>Today</dt><dd>{{ card.today }}</dd></div><div><dt>INTEVIA’s default</dt><dd>{{ card.default }}</dd></div></dl>
+      {% if card.clause %}<div class="rule-source"><p class="meta">Your constitution decides this.</p><p class="meta">{% if card.clause.url %}<a href="{{ card.clause.url }}">Constitution, clause {{ card.clause.number }}</a>{% else %}Constitution, clause {{ card.clause.number }}{% endif %}</p></div>
+      {% else %}
+      {% if card.no_clause or card.hand %}<div class="rule-source">{% if card.no_clause %}<p class="meta">INTEVIA found no clause that sets this.</p>{% endif %}{% if card.hand %}<p class="meta link-row"><a href="{{ rules_url }}">{{ card.hand }}</a></p>{% endif %}</div>{% endif %}
+      <div class="field">{% if card.rule == "days" %}<label for="choice-days">Days in this draft</label>
+        <input class="days" id="choice-days" name="days" type="number" inputmode="numeric" min="1" max="28" value="{{ card.chosen }}"{% if card.wrong %} aria-invalid="true" aria-describedby="wrong-days"{% endif %}>
+        {% else %}<label for="choice-{{ card.rule }}">In this draft<span class="sr-only"> · {{ card.label }}</span></label>
+        <select id="choice-{{ card.rule }}" name="{{ card.rule }}">{% for value, label in card.options %}<option value="{{ value }}"{% if value == card.chosen %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% endif %}
+        {% if card.wrong %}<p class="errorlist" id="wrong-{{ card.rule }}">{{ card.wrong }}</p>{% endif %}</div>
+      {% if card.rule == "clear" or card.rule == "carried" %}<div class="field" id="{{ card.rule }}-percent" data-percent{% if card.chosen != "percent" %} hidden{% endif %}>
+        <label for="choice-{{ card.rule }}-percent">{% if card.rule == "clear" %}Percentage of all trustees{% else %}Percentage{% endif %}</label>
+        <input class="days" id="choice-{{ card.rule }}-percent" name="{{ card.rule }}_percent" type="number" inputmode="numeric" min="51" max="99" value="{{ card.percent }}" aria-describedby="help-{{ card.rule }}-percent"{% if card.wrong_percent %} aria-invalid="true"{% endif %}>
+        <p class="help" id="help-{{ card.rule }}-percent">Choose from 51% to 99%.</p>
+        {% if card.wrong_percent %}<p class="errorlist">{{ card.wrong_percent }}</p>{% endif %}</div>{% endif %}
+      {% if card.rule == "days" %}<p class="help">If your constitution sets a number of days, enter that number here.</p>{% endif %}
+      {% endif %}
+      <div class="copy" id="beside-{{ card.rule }}" data-beside aria-live="polite">{% include "core/components/voting_policy_beside.html" %}</div>
+    </section>{% endfor %}
+    {% if step == "count" %}<div id="beside-part" data-beside{% if not part %} hidden{% endif %}>{% if part %}<section class="card field-stack"><h2 class="record-heading">{{ part.label }}</h2>
+      <dl class="compare"><div><dt>Today</dt><dd>{{ part.today }}</dd></div>{% if part.draft %}<div><dt>In this draft</dt><dd>{{ part.draft }}</dd></div>{% endif %}</dl>
+      {% if part.clause %}<div class="rule-source"><p class="meta">Your constitution decides this.</p><p class="meta">{% if part.clause.url %}<a href="{{ part.clause.url }}">Constitution, clause {{ part.clause.number }}</a>{% else %}Constitution, clause {{ part.clause.number }}{% endif %}</p></div>{% endif %}
+      <div class="copy">{% for line in part.lines %}<p>{{ line }}</p>{% endfor %}{% if part.draft and part.fact %}<p class="meta">Today:</p>{% endif %}{% for line in part.fact %}<p>{{ line }}</p>{% endfor %}</div></section>{% endif %}</div>
+    <p>Elections follow their own rule.</p>{% endif %}
+    <div class="button-row">{% include "core/components/button.html" with type="submit" label="Save and continue" only %}{% include "core/components/button.html" with href=back_url label="Go back" variant="secondary" only %}</div>
+  </form>
+</div>
+<script src="{% static 'core/voting_policy.js' %}" defer></script>
+{% endblock %}

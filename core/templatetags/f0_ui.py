@@ -155,6 +155,8 @@ def _discussion_url(request, memberships, rows, *, library_org=None):
     coords = request.resolver_match.kwargs if request.resolver_match else {}
     org, circle = library_org or coords.get("org"), coords.get("circle")
     member_orgs = {str(member_org) for member_org in memberships}
+    if not circle and org is None and len(memberships) == 1:
+        return reverse("discussion_index", args=[memberships[0]])
     destinations = [row for row in rows if str(row["organism_uuid"]) in member_orgs
                     and (org is None or str(row["organism_uuid"]) == str(org))
                     and (circle is None or str(row["circle_uuid"]) == str(circle))]

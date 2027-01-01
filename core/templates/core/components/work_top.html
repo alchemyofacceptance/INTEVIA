@@ -9,11 +9,12 @@
 <p>You can take it, because you have a place in {{ circle.full_name }}.</p>
 <form method="post" action="{{ work.lead_url }}">{% csrf_token %}<div class="button-row"><button class="button primary command" name="do" value="take">Lead this work</button></div></form></section>
 {% endif %}
-{% if work.decision or instructions %}<div class="edu-grid">
+{% if talk %}
+{% if work.decision %}{% include "core/components/work_decision.html" with decision=work.decision %}{% endif %}
+{% elif work.decision or instructions %}<div class="edu-grid">
 {% if work.decision %}{% include "core/components/work_decision.html" with decision=work.decision %}{% endif %}
 {% if project.project.description %}<section class="card" aria-labelledby="what-this-is"><h2 class="record-heading" id="what-this-is">What this is</h2>{% post_text project.project.description project.project.grammar %}</section>{% endif %}
 </div>{% endif %}
-<div class="edu-grid">
 <section class="record-section" aria-labelledby="progress">
   <h2 class="record-heading" id="progress">How far it has got</h2>
   {% include "core/components/work_count.html" with figures=figures only %}
@@ -25,7 +26,6 @@
     {% if work.secondary %}<dt>Secondary Learners</dt><dd>{{ work.secondary|join:", " }}</dd>{% endif %}
     <dt>Started by</dt><dd>{{ project.started_by }} on {{ project.created_at|date:"j F Y" }}</dd></dl></div>
 </section>
-</div>
 {% if work.lead_to %}
 <section class="record-section" aria-labelledby="lead-to"><h2 class="record-heading" id="lead-to">{% if work.lead_mine %}Give the lead to somebody else{% else %}Choose who leads it{% endif %}</h2>
 {% if work.asking %}<p>If you choose somebody now, the Circle is no longer asked.</p>

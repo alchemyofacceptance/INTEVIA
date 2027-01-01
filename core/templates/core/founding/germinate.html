@@ -30,7 +30,10 @@
       </div>
     </fieldset>
     {% if state.ask_board %}
-      {% if import_open %}<aside class="notice info" role="status">
+      {% if import_open and copy_approved %}<aside class="notice info" role="status">
+        <p>INTEVIA's copy of your constitution is approved. What it says is filled in below.</p>
+        <p class="next-action link-row"><a class="button secondary" href="{% url 'founding-constitution' journey.organism_uuid %}">Read another file instead</a></p>
+      </aside>{% elif import_open %}<aside class="notice info" role="status">
         <p>INTEVIA can read your constitution from its file and fill in what it finds.</p>
         <p>You check every clause before anything is used.</p>
         <p class="next-action link-row"><a class="button secondary" href="{% url 'founding-constitution' journey.organism_uuid %}">Read it from its file</a></p>

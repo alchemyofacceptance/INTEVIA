@@ -451,6 +451,9 @@ class DiscussionOfficeSearchTests(TransactionTestCase):
     def test_search_uses_exact_category(self):
         """Each visible match must satisfy its own category's current audience on the same board."""
         local = self.scope | {"circle_uuid": self.circle.circle_uuid}
+        self.assertFalse(any(c["functional_code"] == "COORDINATION"
+                             for c in discussion.board_categories(**local)["categories"]))
+        discussion_support.add_circle_coordinator(self.owner, self.coordinator, self.circle)
         rows = discussion.board_categories(**local)["categories"]
         coordination = next(row["category_uuid"] for row in rows if row["functional_code"] == "COORDINATION")
         _, restricted = self.open_topic("Coordination business", category=coordination)

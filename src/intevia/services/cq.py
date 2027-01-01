@@ -177,6 +177,7 @@ MESSAGES = {
     "CQ_VERSION": "Choose the current wording before recording your Clarity response.",
     "CQ_PREPARE_SUGGESTION": "Only the author can mark this Suggestion as prepared. In the Board, the Board Chair can also do this.",
     "CQ_PREPARE_OFFICE": "Only the officer or administrator authorised for this vote can mark it as prepared.",
+    "CQ_EXTENDED_ONCE": "Clarity has been extended once. A Board can extend it no more than once.",
     "CQ_CLARITY_OFFICE": "Only the officer authorised for this board can extend or close Clarity.",
     "CQ_FINISH_OFFICE": "Only the officer authorised for this board can open the vote from Clarity.",
     "CQ_OPEN_OFFICE": "Only this board's effective Coordinator may open this vote.",
@@ -614,6 +615,20 @@ def circle_requests_attachment(*, organism_uuid, predecessor, choice, circle_uui
                                                   **({"circle": circle_uuid} if circle_uuid else {})})
 
 
+# Changes whose own words stand in the Topic, so the Topic itself offers "Mark as prepared", as for a Suggestion with no change.
+PREPARED_ON_THE_PAGE = ("BOARD_OFFICE", "CARE_ASSISTANCE", "CIRCLE_REQUESTS")
+
+
+def care_attachment(*, organism_uuid, predecessor, choice):
+    # Turn CARE on or off for the whole organisation, from the setting that this choice was made against.
+    return _settings_proposal("CARE_ASSISTANCE", {"organism": organism_uuid, "predecessor": predecessor, "choice": choice})
+
+
+def board_office_attachment(*, organism_uuid, code, clause, version):
+    # One office of the Board, by the clause that creates it in the constitution now in force.
+    return _settings_proposal("BOARD_OFFICE", {"organism": organism_uuid, "code": code, "clause": clause, "version": version})
+
+
 def decide_circle_requests(*, credential, organism_uuid, request_uuid, predecessor, choice):
     # The Organisation Coordinator's own act. Storage refuses it where a Board can vote.
     try:
@@ -963,11 +978,12 @@ def _preparation_preview(board, thread, actor, owner):
     stays pinned at INITIATE, independently of the opening post version in facts.
     Keep roster identities, the applied provisions and the authority source in SQL.
     """
-    return disc._rows(
+    found, = disc._rows(
         """WITH prep AS MATERIALIZED (
                SELECT public.cq_phase_facts(b.organism_id,b.board_uuid,t.thread_uuid,'PREPARED',
                           '{}'::jsonb,%s,public.intevia_clock_statement()) AS facts,
                       (i.facts#>>'{settings,clarity_days}')::integer AS days,
+                      (i.facts#>>'{settings,cdpt_percent}')::integer AS percent,
                       b.organism_id,b.board_uuid,t.thread_uuid,cat.access_level
                FROM public.core_discboard b JOIN public.discp_threads t USING (board_uuid)
                JOIN public.disc_categories cat ON cat.category_uuid=t.category_uuid
@@ -975,7 +991,8 @@ def _preparation_preview(board, thread, actor, owner):
                     AND i.operation='INITIATE'
                WHERE b.board_uuid=%s AND t.thread_uuid=%s
            ), destination AS (
-               SELECT coalesce(facts->>'pair',facts->>'version') AS version,days,
+               SELECT coalesce(facts->>'pair',facts->>'version') AS version,days,percent,
+                 public.cq_board_total(board_uuid,public.intevia_clock_statement()) AS total,
                  CASE WHEN facts->>'phase'='CLARITY' THEN 'CLARITY'
                       WHEN facts->>'rule_open' IS DISTINCT FROM 'true' THEN NULL
                       WHEN public.cq_meeting_only(organism_id,board_uuid,thread_uuid) THEN 'NO_DECISION_MEETING_ONLY'
@@ -992,9 +1009,13 @@ def _preparation_preview(board, thread, actor, owner):
                         THEN 'NO_DECISION_FEWER_THAN_THREE'
                       ELSE 'VOTING' END AS destination
                FROM prep
-           ) SELECT version,destination,CASE WHEN destination='CLARITY' THEN days END AS days FROM destination""",
+           ) SELECT version,destination,CASE WHEN destination='CLARITY' THEN days END AS days,
+                    -- The same sum that the Clarity record makes: the chosen share of every seated trustee, or more than half.
+                    total,coalesce(ceil(total::numeric*percent/100)::int,total/2+1) AS needed FROM destination""",
         [actor.pk, board["board_uuid"], thread, owner],
-    )[0]
+    )
+    # The confirmation is compared whole with what the press records. The numbers are for reading, and stand apart.
+    return found, {key: found.pop(key) for key in ("needed", "total")}
 
 
 @transaction.atomic
@@ -1519,7 +1540,7 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
         # A rule for elections is a law like a Policy, and is prepared as one. An election itself keeps its own way.
         panel["election_rule"] = bool(row["election_rule"])
         if row["phase"] != "PREPARATION" or (
-                row["attached"] and not row["policy_kind"] and not row["typed_mandate"] and not row["election_rule"]):
+                row["attached"] and row["attachment_kind"] not in PREPARED_ON_THE_PAGE and not row["policy_kind"] and not row["typed_mandate"] and not row["election_rule"]):
             return panel
         op, args = "PREPARED", {}
     else:
@@ -1530,12 +1551,15 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
         try:
             with transaction.atomic():
                 authority, = disc._rows(
-                    "SELECT public.cq_source(%s,%s,%s,%s,%s,public.intevia_clock_statement()) IS NOT NULL AS allowed",
-                    [board["organism_id"], board["board_uuid"], thread_uuid, op, actor.pk],
+                    """SELECT public.cq_source(%s,%s,%s,%s,%s,public.intevia_clock_statement()) IS NOT NULL AS allowed,
+                              -- A Coordinator without a seat asked, in words that stand: any trustee may prepare it (0304).
+                              public.disc_board_words_kept(t.thread_uuid) AND a.authority_source->>'route'='BOARD_ASKING' AS any_trustee
+                         FROM public.core_discthread t JOIN public.core_discpostact a ON a.act_uuid=t.creation_act WHERE t.thread_uuid=%s""",
+                    [board["organism_id"], board["board_uuid"], thread_uuid, op, actor.pk, thread_uuid],
                 )
                 if not authority["allowed"]:
                     return panel
-                preview = _preparation_preview(board, thread_uuid, actor, organism_uuid)
+                preview, numbers = _preparation_preview(board, thread_uuid, actor, organism_uuid)
         except IntegrityError as error:
             code = getattr(getattr(error.__cause__, "diag", None), "message_primary", None)
             if code not in MESSAGES and code not in disc.MESSAGES:
@@ -1543,8 +1567,10 @@ def board_topic_vote(*, credential, organism_uuid, circle_uuid, thread_uuid, pre
             return panel
         if preview["destination"] is None:
             return panel
-        panel["confirmation"] = preview
+        panel["confirmation"], panel["must_be_clear"] = preview, numbers
         panel["is_author"] = row["is_author"]
+        if authority["any_trustee"]:
+            panel["any_trustee_prepares"] = True
     elif not _vote_command_allowed(board, thread_uuid, actor, op, args, row["read_at"]):
         return panel
     panel["operation"] = op

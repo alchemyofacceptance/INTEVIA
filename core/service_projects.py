@@ -23,7 +23,7 @@ from uuid import uuid4, uuid5
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 
-from core import home_notices, models
+from core import home_notices, models, service_plan
 
 Status = models.ServiceProject.Status
 ActivityStatus = models.ServiceProjectActivity.Status
@@ -80,6 +80,8 @@ class Template:
     version = 1
     #: What this kind of project is called in a list, such as "Review of your constitution".
     label = ""
+    # One declaration governs both opening a Board project and locating its Topics.
+    trustees_only = False
 
     def due(self, circle):
         """A `Start` if a project of this kind should exist in this Circle now, or None."""
@@ -95,7 +97,7 @@ class Template:
 
     def may_see(self, project, identity):
         """Whether this person may open the project. The engine has already found them a place in the Circle."""
-        return True
+        return not self.trustees_only or has_place(project.circle, identity)
 
     def leader(self, project):
         """Who leads now: the named person, or None. A template whose leader holds an office reads the holder here."""
@@ -882,6 +884,14 @@ def start_plain(circle, identity, *, key, name, description, leader, due_at, act
         raise Refused("You cannot start a Service Project here. Nothing was recorded.")
     if leader is not None and not has_place(circle, leader):
         raise Refused("The person who leads it must have a place in this Circle. Nothing was recorded.")
+    prepared = []
+    for item in activities:
+        title, start, finish = (item, None, None) if isinstance(item, str) else item
+        try:
+            service_plan.check_days(start, finish)
+        except ValueError as error:
+            raise Refused(str(error)) from None
+        prepared.append((title, start, finish))
     named = {"circle": circle, "template_key": PLAIN, "subject": str(key)}
     try:
         with transaction.atomic():
@@ -891,8 +901,8 @@ def start_plain(circle, identity, *, key, name, description, leader, due_at, act
             from core.objective_work import pin
             pin(project, circle, identity, objective)
             models.ServiceProjectActivity.objects.bulk_create([
-                models.ServiceProjectActivity(project=project, position=position, title=title[:300])
-                for position, title in enumerate(activities, start=1)])
+                models.ServiceProjectActivity(project=project, position=position, title=title[:300], planned_start=start, planned_finish=finish)
+                for position, (title, start, finish) in enumerate(prepared, start=1)])
             home_notices.assigned("lead", project.pk, leader, identity, project.created_at)
             return project
     except IntegrityError:
@@ -900,7 +910,7 @@ def start_plain(circle, identity, *, key, name, description, leader, due_at, act
 
 
 @transaction.atomic
-def add_activity(project, identity, title, key=None, description=""):
+def add_activity(project, identity, title, key=None, description="", planned_start=None, planned_finish=None):
     """The leader, or whoever may start work here, adds one activity to a project a person started.
 
     `key` is the form's own, so the same form sent twice adds one activity. The activity's own fixed id is made
@@ -917,11 +927,15 @@ def add_activity(project, identity, title, key=None, description=""):
         from core import service_work
         if not service_work.may_add(locked, identity):
             raise Refused("You cannot add an activity to this work now. Nothing was changed.")
+    try:
+        service_plan.check_days(planned_start, planned_finish)
+    except ValueError as error:
+        raise Refused(str(error)) from None
     made = uuid5(locked.project_uuid, f"{key}:{title[:300]}") if key else uuid4()
     if locked.activities.filter(activity_uuid=made).exists():
         return
     last = locked.activities.order_by("-position").values_list("position", flat=True).first() or 0
-    models.ServiceProjectActivity.objects.create(project=locked, activity_uuid=made, position=last + 1, title=title[:300], description=description)
+    models.ServiceProjectActivity.objects.create(project=locked, activity_uuid=made, position=last + 1, title=title[:300], description=description, planned_start=planned_start, planned_finish=planned_finish)
     models.ServiceProject.objects.filter(pk=project.pk, status=Status.COMPLETE).update(
         status=Status.IN_PROGRESS, ended_at=None, completed_how="", completed_by=None)
 
@@ -950,7 +964,7 @@ UNCHANGED = object()
 
 
 @transaction.atomic
-def correct(project, identity, *, name, description, leader, due_at, titles, descriptions=None):
+def correct(project, identity, *, name, description, leader, due_at, titles, descriptions=None, plans=None):
     """Put right the name, what it is for, the leader, the deadline, and the title of any activity nobody has completed.
 
     `titles` maps an activity's id to its new title. A completed activity's title is left as it was completed.
@@ -958,6 +972,18 @@ def correct(project, identity, *, name, description, leader, due_at, titles, des
     locked = models.ServiceProject.objects.select_for_update().get(pk=project.pk)
     if not may_correct(locked, identity):
         raise Refused("You cannot correct this Service Project. Nothing was changed.")
+    plans = plans or {}
+    if plans:
+        if locked.template_key == SINGLE or (locked.template_key == "decision" and getattr(locked.work, "alone", False)):
+            raise Refused("This activity stands on its own.")
+        open_ids = set(locked.activities.exclude(status=ActivityStatus.COMPLETE).values_list("pk", flat=True))
+        if set(plans) - open_ids:
+            raise Refused("An activity was completed while this form was open. Nothing was changed.")
+        for start, finish in plans.values():
+            try:
+                service_plan.check_days(start, finish)
+            except ValueError as error:
+                raise Refused(str(error)) from None
     if locked.template_key in ("decision", SINGLE):
         submitted = set(titles) | set(descriptions or {})
         still_open = set(locked.activities.exclude(status=ActivityStatus.COMPLETE).values_list("pk", flat=True))
@@ -975,6 +1001,10 @@ def correct(project, identity, *, name, description, leader, due_at, titles, des
     if leader != locked.leader:
         home_notices.assigned("lead", locked.pk, leader, identity, at)
     for row in locked.activities.exclude(status=ActivityStatus.COMPLETE):
+        if row.pk in plans and plans[row.pk] != (row.planned_start, row.planned_finish):
+            start, finish = plans[row.pk]
+            models.ServiceProjectActivity.objects.filter(pk=row.pk).exclude(status=ActivityStatus.COMPLETE).update(
+                planned_start=start, planned_finish=finish, modified_at=at)
         if descriptions is not None and row.pk in descriptions and descriptions[row.pk] != row.description:
             models.ServiceProjectActivity.objects.filter(pk=row.pk).exclude(status=ActivityStatus.COMPLETE).update(
                 description=descriptions[row.pk], modified_at=at)

@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 
-from core import models, vote_tests, vote_words
+from core import models, vote_tests, vote_words, whose_rules
 from src.intevia.services import collective_voice, cq_reads, discussion as disc
 from src.intevia.services.clock import database_now
 from src.intevia.services.decision_words import empty_vote
@@ -74,7 +74,7 @@ def vote_line(record):
     return line
 
 
-def _decision(user, org, circle, row, record, found, voice, titles, seat_votes):
+def _decision(user, org, circle, row, record, found, voice, titles, seat_votes, whose):
     from core import board_seats, chair_end_vote, discussion_pages
     from src.intevia.services import discussion_posts
     scope = dict(credential=user, organism_uuid=org, circle_uuid=circle)
@@ -96,6 +96,8 @@ def _decision(user, org, circle, row, record, found, voice, titles, seat_votes):
     late = board_seats.overtaken_result(org, row["thread_uuid"]) if row["thread_uuid"] in seat_votes else None
     if late:
         notes.append(late)
+    if vote_words.changed_nothing(record, found):
+        notes.append(vote_words.CHANGED_NOTHING)
     if record.get("attempt", 1) and record.get("attempt", 1) > 1:
         notes.append(f'This was vote {record["attempt"]} on this Topic.')
     said, voice_notes = [], []
@@ -125,7 +127,8 @@ def _decision(user, org, circle, row, record, found, voice, titles, seat_votes):
         counted=record["count"]["kind"] in discussion_pages._DECIDED or bool(record["count"].get("winner")),
         ended=record.get("ballot") is None,
         decided=day(row["effective_at"]), vote=vote_line(record) + (f' {", ".join(clauses)}.' if clauses else ""),
-        rule=" ".join([*(context.get("trustees") or []), *filter(None, [vote_tests.clause_words(record, org)])]),
+        rule=" ".join([*(context.get("trustees") or []), *filter(None, [vote_tests.clause_words(record, org),
+                                                                        whose if context.get("trustees") and not row["meeting"] else ""])]),
         voice=said, voice_notes=voice_notes, notes=notes, meeting=row["meeting"])
 
 
@@ -137,6 +140,19 @@ def _titles(user, org, circle):
     except disc.DiscussionUnavailable:
         return {}
     return {row["thread_uuid"]: row["title"] for rows in listed["topics"].values() for row in rows}
+
+
+def _discussed(meeting):
+    # What the meeting dealt with and decided nothing about, in its own order, and what its leader wrote of it. Interests
+    # are named only where something was written. A decision has its own card, and what nobody took up was not discussed.
+    from core import meeting_agenda
+    found = []
+    for item in models.MeetingAgendaItem.objects.filter(agenda__meeting=meeting, state__in=("DONE", "CARRIED")).order_by("position", "pk"):
+        if (item.kind == "DECLARATIONS" and not item.account
+                or item.kind == "DECISION" and item.state == "DONE" and not meeting_agenda._withdrawn(item)):
+            continue
+        found.append(dict(title=item.title, said=item.account, left="Left for the next meeting." if item.state == "CARRIED" else ""))
+    return found
 
 
 def _meetings(board, start, end):
@@ -158,7 +174,8 @@ def _meetings(board, start, end):
             title=meeting.title, place=meeting.place,
             began=f"{meeting.starts_at.astimezone(ZoneInfo(meeting.zone)):%H:%M}",
             present=", ".join(names[pk] + (" (led the meeting)" if pk == leader else "") for pk in ordered),
-            absent=", ".join(sorted(names[pk] for pk in seats - here)) if close else None, decisions=[]))
+            absent=", ".join(sorted(names[pk] for pk in seats - here)) if close else None,
+            discussed=_discussed(meeting), decisions=[]))
     return found
 
 
@@ -187,9 +204,11 @@ def read(user, organisation, board, start, end):
     attached = vote_words.attached_many(threads)
     voices = collective_voice.for_many([row["act_uuid"] for row in rows])
     seat_votes = set(models.BoardVoteSubject.objects.filter(thread_uuid__in=threads).values_list("thread_uuid", flat=True))
+    whose = whose_rules.Reader(organisation, [record["ballot"] for record in records.values() if record.get("ballot")])
     for row in rows:
         decision = _decision(user, org, circle, row, records[str(row["thread_uuid"]), str(row["act_uuid"])],
-                             attached.get(str(row["thread_uuid"])), voices.get(str(row["act_uuid"])), titles, seat_votes)
+                             attached.get(str(row["thread_uuid"])), voices.get(str(row["act_uuid"])), titles, seat_votes,
+                             whose.say(records[str(row["thread_uuid"]), str(row["act_uuid"])]))
         home = by_meeting.get(decision["meeting"]) if with_meetings else None
         (home["decisions"] if home else between).append(decision)
     every = between + [decision for meeting in meetings for decision in meeting["decisions"]]

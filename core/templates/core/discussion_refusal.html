@@ -2,11 +2,16 @@
 {% load f0_ui static %}
 {% block title %}Discussion submission | INTEVIA{% endblock %}
 {% block content %}
-{% if organisation and circle %}
+{% if organisation and circle or organisation and members_discussion %}
   {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
-  {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
+  {% if members_discussion %}
+{% url 'board_discussion' board_org board_circle as circle_url %}
+{% firstof discussion_name as circle_label %}
+{% else %}
+{% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
   {% firstof circle.short_label circle_word "Board" as circle_label %}
-  {% record_breadcrumb "Discussion submission" organisation.short_label|default:"Organisation" organisation_url circle_label circle_url %}
+  {% endif %}
+{% record_breadcrumb "Discussion submission" organisation.short_label|default:"Organisation" organisation_url circle_label circle_url %}
 {% endif %}
 <h1 class="page-title record-heading">{{ title }}</h1>
 <div class="notice refusal" role="alert" id="discussion-error" tabindex="-1" autofocus>
@@ -44,7 +49,7 @@
   </div>
   <script src="{% static 'core/submission_copy.js' %}" defer></script>
 </section>{% endif %}
-{% if board_org and board_circle and not in_card_board and not neutral_return %}
+{% if board_org and board_circle and not in_card_board and not neutral_return or members_discussion and not in_card_board and not neutral_return %}
   <p class="discussion-actions link-row">
     {% if topic.thread_uuid and not in_card_topic %}
       {% url 'discussion_topic' board_org board_circle topic.thread_uuid as topic_url %}

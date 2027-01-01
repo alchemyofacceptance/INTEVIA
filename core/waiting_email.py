@@ -121,13 +121,28 @@ class Choice(forms.Form):
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
 def choice(request):
+    from core import cancelled_event_email as cancellations
     person = request.intevia_identity
-    if not on() or person is None:
+    if not (on() or cancellations.on()) or person is None:
         raise Http404
     address = confirmed_record(person)
-    form = Choice(request.POST if request.method == "POST" else None)
+    cancellation_press = request.method == "POST" and "cancellation_choice" in request.POST
+    form = Choice(request.POST if request.method == "POST" and not cancellation_press else None)
     status = 200
-    if request.method == "POST" and address is not None:
+    if cancellation_press and address is not None:
+        value = request.POST.get("cancellation_choice")
+        if not cancellations.on() or value not in ("yes", "no"):
+            raise Http404
+        with transaction.atomic():
+            held = event_hours.active(person, request.user)
+            if held is None:
+                return redirect("login")
+            cancellations.choose(held, value == "yes")
+        messages.success(request, "Your choice about cancelled events was saved.")
+        return redirect("waiting_email")
+    if request.method == "POST" and not cancellation_press and address is not None:
+        if not on():
+            raise Http404
         if form.is_valid():
             with transaction.atomic():
                 held = event_hours.active(person, request.user)
@@ -140,6 +155,8 @@ def choice(request):
     chosen = WaitingEmail.objects.filter(person=person).values_list("often", flat=True).first() or Often.NEVER
     return render(request, "core/waiting_email.html", {
         "form": form, "address": address, "zone": event_hours.own_zone(person), "notice": contracts.privacy_notice_url(),
+        "work_email_on": on(), "cancellation_email_on": cancellations.on(),
+        "cancellation_enabled": not cancellations.Choice.objects.filter(person=person, enabled=False).exists(),
         "choices": [(value, label, HELP[value], value == chosen) for value, label in Often.choices]}, status=status)
 
 

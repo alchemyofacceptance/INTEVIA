@@ -6,7 +6,10 @@
 {% record_breadcrumb item.title organisation_name home group_name back %}
 <h1 class="record-heading page-title">{{ item.title }}</h1>
 <p>An event of {{ group_name }}, for its {{ total }} member{{ total|pluralize }}.</p>
-{% if cancelled %}<div class="notice refusal"><h2>Event cancelled</h2><p>{{ cancelled.reason }}</p></div>{% endif %}
+{% if cancelled %}<div class="notice refusal"><h2>Event cancelled</h2><p>{{ cancelled.reason }}</p></div>
+<p>Members who said yes were told on Home{% if cancellation_has_guests %}, and guests on their invitation{% endif %}.</p>
+{% if cancellation_email_on %}<p>INTEVIA also emails those it can, unless they have stopped these emails.</p>{% endif %}
+{% endif %}
 {% if shift and not cancelled %}<aside class="notice warning"><p>{{ shift }}</p><p>The clocks change on different days.</p></aside>{% endif %}
 <section class="card">
   {% if repeat %}<p><span class="meta">Repeats</span> {{ repeat }}</p>{% endif %}
@@ -39,6 +42,7 @@
 {% else %}<p>Answers have closed.</p>{% endif %}
 {% if not cancelled %}<p class="link-row"><a href="{% if whole %}{% url 'organisation_event_file' library_org item.event_uuid %}{% else %}{% url 'circle_event_file' library_org circle item.event_uuid %}{% endif %}">Add to my calendar</a></p>
 <p class="help">If the event changes, INTEVIA tells you on Home. Your own calendar does not change by itself.</p>{% endif %}
+{% include "core/components/object_discussion.html" %}
 <h2 class="record-heading">The path here</h2>
 {% include "core/components/path.html" with rows=path only %}
 {% endblock %}

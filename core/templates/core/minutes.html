@@ -30,6 +30,12 @@
     {% if meeting.absent %}<dt>Not present</dt><dd>{{ meeting.absent }}</dd>{% endif %}
   </dl>
   {% for decision in meeting.decisions %}{% include "core/components/minutes_decision.html" with decision=decision request=request only %}{% empty %}<p>No decision was made at this meeting.</p>{% endfor %}
+  {% if meeting.discussed %}<h3 class="record-heading">Discussed, with no decision</h3>
+  {% for item in meeting.discussed %}<article class="card minutes-decision">
+    <h4>{{ item.title }}</h4>
+    <p>{% if item.said %}{{ item.said|linebreaksbr }}{% else %}Nobody wrote down what was said.{% endif %}</p>
+    {% if item.left %}<p>{{ item.left }}</p>{% endif %}
+  </article>{% endfor %}{% endif %}
 </section>
 {% endfor %}
 {% if shown.between %}
