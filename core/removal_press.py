@@ -472,6 +472,10 @@ def second_half(officer, done, *, texts=(), reasons=()):
         cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [person.pk])
     models.CancelledEventEmail.objects.filter(person=person).delete()
     models.CancelledEventEmailChoice.objects.filter(person=person).delete()
+    # A public learner has no organisation to leave first. End any unfinished
+    # taking as a departure; its dates and non-identifying progress stay.
+    models.PublicCourseTaking.objects.filter(learner=person, ended_at__isnull=True).update(
+        ended_at=at, end_kind="LEFT")
     models.WaitingEmail.objects.filter(person=person).delete()  # With what was told and when.
     get_user_model().objects.filter(pk=user.pk).update(
         username=replaced, first_name="", last_name="", email="", password=user.password, is_active=False)

@@ -240,7 +240,8 @@ def visible_boards(*, credential, governance_only=False, circle_uuid=None, for_h
         rows = disc._rows("""SELECT b.board_uuid,lo.organism_id AS organism_uuid,c.circle_uuid
           FROM public.core_discboard b JOIN public.core_livingorganism lo ON lo.id=b.organism_id
           LEFT JOIN public.core_circle c ON c.id=b.circle_id
-          WHERE (NOT %s OR c.kind='GOVERNANCE') AND (%s::uuid IS NULL OR c.circle_uuid=%s::uuid)
+          WHERE NOT EXISTS(SELECT FROM demo_room d WHERE d.org=lo.id AND d.closed IS NOT NULL)
+            AND (NOT %s OR c.kind='GOVERNANCE') AND (%s::uuid IS NULL OR c.circle_uuid=%s::uuid)
             AND (NOT %s OR EXISTS(SELECT FROM public.discp_threads t WHERE t.board_uuid=b.board_uuid
               AND ((c.kind='GOVERNANCE' AND t.topic_type='SUGGESTION')
                 OR EXISTS(SELECT FROM public.discp_posts p WHERE p.thread_uuid=t.thread_uuid AND p.author_id=%s))))

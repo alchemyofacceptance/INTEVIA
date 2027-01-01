@@ -25,7 +25,9 @@ def memberships(user):
     actor = user.intevia_identity
     require(user.is_active and actor.access_state == m.Identity.AccessState.ACTIVE)
     found, failed = [], False
-    for row in m.OrganismMembership.objects.filter(identity=actor, state="ACTIVE").select_related(
+    from core.demonstration import private_ids
+    for row in m.OrganismMembership.objects.exclude(living_organism_id__in=private_ids(closed=True)).filter(
+            identity=actor, state="ACTIVE").select_related(
             "living_organism").order_by("living_organism__organism_id"):
         key = row.living_organism.organism_id
         try:

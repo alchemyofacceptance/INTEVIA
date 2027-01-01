@@ -253,6 +253,7 @@ def waiting(person, at):
         JOIN public.core_organismlawending f ON f.binding_id=x.binding_uuid
         JOIN public.core_livingorganismevent e ON e.id=f.end_event_id
         WHERE a.operation<>'RETIRE' AND greatest(e.recorded_at,e.effective_at)<=%s
+          AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=org.id AND d.closed IS NOT NULL)
           AND org.id IN (SELECT m.living_organism_id FROM public.core_organismmembership m WHERE m.identity_id=%s)
           AND CASE WHEN g.circle_id IS NULL THEN CASE WHEN public.circle_requests_board(org.id,%s)
                         THEN public.disc_audience(org.id,public.cq3_board(org.id,%s,%s),%s,'MEMBERS',%s)

@@ -226,6 +226,13 @@ def release(p):
     for i, item in enumerate(data["readings"], 1):
         session = next((s["text"]["title"] for s in data["sessions"] if item["session"] == s["session"]), None)
         reading_card(p, i, item["document"], item["level"], session)
+    from core.public_course_pages import founder_page
+    from django.urls import reverse
+    release_row = m.CourseRelease.objects.get(reference=data["release"])
+    if founder_page(p.request, release_row):
+        p.button("Open or close to everyone", reverse("public_course_manage", args=[data["release"]]))
+    if p.lo.platform_root and (p.writes or founder_page(p.request, release_row)) and m.PublicCourseOffer.objects.filter(release=release_row).exists():
+        p.button("Who has taken this Course", reverse("public_course_learners", args=[data["release"]]))
     if p.scope:
         if p.writes:
             p.button("Teaching and classes", p.url("teaching", release=data["release"]), "primary")

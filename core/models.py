@@ -9657,3 +9657,74 @@ class CancelledEventEmail(models.Model):
     class Meta:
         default_permissions = ()
         constraints = [models.UniqueConstraint(fields=("person", "step"), name="cancel_email_once")]
+class PublicCourseOffer(models.Model):
+    """A root-only, exact-release invitation. Not a ScheduledCourse or membership grant."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    release = models.ForeignKey(CourseRelease, on_delete=models.PROTECT, related_name="+")
+    placement = models.ForeignKey(CoursePlacement, on_delete=models.PROTECT, related_name="+")
+    opened_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    opened_at = models.DateTimeField()
+    closed_by = models.ForeignKey(Identity, on_delete=models.PROTECT, null=True, related_name="+")
+    closed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("placement",), condition=Q(closed_at__isnull=True),
+                                    name="pubcourse_one_open"),
+            models.CheckConstraint(condition=Q(closed_at__isnull=True, closed_by__isnull=True)
+                | Q(closed_at__gte=models.F("opened_at"), closed_by__isnull=False, closed_at__isnull=False),
+                name="pubcourse_close_pair"),
+        ]
+
+
+class PublicCourseTaking(models.Model):
+    """The learner's own record, without membership, circle, delivery or demo references."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    offer = models.ForeignKey(PublicCourseOffer, on_delete=models.PROTECT, related_name="takings")
+    learner = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    begun_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True)
+    end_kind = models.CharField(max_length=8, blank=True, default="")
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("offer", "learner"), condition=~Q(end_kind="LEFT"),
+                                    name="pubtaking_one_current"),
+            models.CheckConstraint(condition=Q(ended_at__isnull=True, end_kind="")
+                | Q(ended_at__isnull=False, ended_at__gte=models.F("begun_at"), end_kind__in=("LEFT", "FINISHED")),
+                name="pubtaking_end_pair"),
+        ]
+
+
+class PublicCourseProgress(models.Model):
+    """One immutable witness of one exact lesson of a public taking."""
+    taking = models.ForeignKey(PublicCourseTaking, on_delete=models.PROTECT, related_name="progress")
+    lesson = models.ForeignKey(CourseReleaseItem, on_delete=models.PROTECT, related_name="+")
+    done_on = models.DateField()
+    recorded_at = models.DateTimeField()
+    method = models.CharField(max_length=8)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(fields=("taking", "lesson"), name="pubprogress_once"),
+            models.CheckConstraint(condition=Q(method__in=("OWN_MARK", "DOING")), name="pubprogress_method"),
+        ]
+
+
+class PublicCourseLessonRule(models.Model):
+    """A named demonstration step, fixed to an exact release lesson before opening."""
+    lesson = models.OneToOneField(CourseReleaseItem, on_delete=models.PROTECT, related_name="public_rule")
+    step = models.CharField(max_length=40)
+    named_by = models.ForeignKey(Identity, on_delete=models.PROTECT, related_name="+")
+    named_at = models.DateTimeField()
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(condition=Q(step__in=("started", "constitution_imported", "board_seated", "rules_confirmed",
+                                                       "chair_elected", "decision_carried", "decision_lost", "project_started")),
+                                   name="publesson_step"),
+        ]

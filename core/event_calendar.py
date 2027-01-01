@@ -60,7 +60,8 @@ def meetings(person, at):
                m.starts_at, m.zone, m.title
         FROM boards b JOIN public.core_livingorganism lo ON lo.id=b.parent_organism_id
         JOIN public.core_boardmeeting m ON m.board_id=b.id
-        WHERE m.starts_at>=%(at)s AND public.meeting_phase(m.id,%(at)s)<>'CLOSED'
+        WHERE NOT EXISTS (SELECT FROM demo_room d WHERE d.org=lo.id)
+          AND m.starts_at>=%(at)s AND public.meeting_phase(m.id,%(at)s)<>'CLOSED'
     """, dict(person=person.pk, at=at))
     names = _record_names.organisation_labels(owner_ids={r["owner"] for r in rows}, cut=at)
     pair = hours.clocks(person, names)

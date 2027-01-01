@@ -44,9 +44,9 @@ SAID = {
     "member": "core_organismmembership core_organismmembershiptransition core_membershipcondition core_membershipconditionstateevent",
     "requests": "core_supportrequest core_supportmessage core_lawflag",
     "replies": "",  # Messages of the same table, on other people's requests.
-    "courses": "core_courseenrolment core_coursewithdrawal core_personalextension core_personalfinaldate core_personalfinish",
+    "courses": "core_publiccoursetaking core_courseenrolment core_coursewithdrawal core_personalextension core_personalfinaldate core_personalfinish",
     "taught": "core_deliveryeducator core_deliveryreading core_deliveryzone core_scheduledcourse core_scheduledclasschange "
-              "core_courseversiondetail",
+              "core_courseversiondetail core_publiccourseoffer core_publiccourselessonrule",
     "wrote_course": "core_course core_coursecollectionrevision core_courserelease core_courseversion core_courseversiondisposition "
                     "core_curriculumversion core_sessionact core_sessioncredit",
     "wrote": "core_libauthorclaim core_libpolicyversion",
@@ -77,7 +77,7 @@ NEED_NOT = {
     "Only the person could open it, and their account is closed. No page shows it to anybody else.":
         "core_eventregistration core_eventregistrationevidencereference core_eventregistrationtransition core_eventattendance "
         "core_eventattendanceeligibilityreceipt core_eventattendanceevidencereference core_eventattendancetransition "
-        "core_eventparticipation",
+        "core_eventparticipation demo_room demo_subject demo_press demo_wait demo_course_hidden",
     "It is how INTEVIA works underneath: that an account was made, that its terms were accepted, that a press was made once. No page shows it.":
         "core_careofficeobservation core_commandintake core_identitytransition core_learnerregistration "
         "core_organismcommandreceipt core_originatingmembershipprovisioningrequest "

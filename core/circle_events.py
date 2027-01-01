@@ -450,7 +450,8 @@ def visible_events(person, at):
     circles = {r["circle"] for r in members(at, person=person.pk)}
     cancelled = m.CircleEventChange.objects.filter(event_id=OuterRef("pk"), kind="cancelled")
     replied = m.CircleEventReply.objects.filter(event_id=OuterRef("pk"), person=person)
-    return m.CircleEvent.objects.filter(
+    from core.demonstration import private_ids
+    return m.CircleEvent.objects.exclude(living_organism_id__in=private_ids()).filter(
         Q(circle_id__in=circles, living_organism_id=F("circle__parent_organism_id")) |
         Q(circle_id=None, living_organism_id__in=[r["owner"] for r in whole.audience(at, person=person.pk)])
     ).select_related("living_organism", "circle", "series").annotate(

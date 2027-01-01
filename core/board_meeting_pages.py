@@ -72,6 +72,8 @@ def _access(request, org):
 
 
 def link(request, org):
+    if getattr(request, "demonstration_key", None) == org:
+        return ""
     # The Board's page leads here where meetings are open, for a trustee and for whoever may call one.
     if not getattr(settings, "INTEVIA_BOARD_MEETINGS", False):
         return ""

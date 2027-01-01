@@ -8,7 +8,7 @@
 {% record_breadcrumb title "Home" home_url %}
 <h1 class="record-heading page-title founding-title">{{ title }}</h1>
 {% endwith %}
-<p><strong>Step 3 of 3: Birth.</strong> Choose how people join and what help you want. Then check it and birth it.</p>
+<p><strong>Step 3 of 3: Birth.</strong> {% if request.demonstration_key %}Check your choices and birth your demonstration organisation.{% else %}Choose how people join and what help you want. Then check it and birth it.{% endif %}</p>
 {% if no_terms %}{% include 'core/components/notice.html' with kind='refusal' message=no_terms only %}{% endif %}
 {% if copy_waiting %}{% url 'founding-constitution-list' journey.organism_uuid as check_url %}{% include 'core/components/notice.html' with message=copy_waiting effect="You can check it now, or after your organisation is born." next_url=check_url next_label='Check and approve it' only %}{% endif %}
 {% if copy_kept %}{% include 'core/components/notice.html' with message=copy_kept only %}{% endif %}
@@ -17,6 +17,10 @@
   {% csrf_token %}
   <input type="hidden" name="command" value="{{ command }}">
   <div class="card field-stack">
+    {% if request.demonstration_key %}
+    <h2>Demonstration organisation</h2>
+    <p>Only you can use it. Applications, directory listing and assistance are off. The plan is free.</p>
+    {% else %}
     {% if recorded.joining %}
       <p><strong>Applications:</strong> {% if recorded.joining.0 %}open{% else %}closed{% endif %}. <strong>INTEVIA directory:</strong> {% if recorded.joining.1 %}listed{% else %}not listed{% endif %}. These are already recorded.</p>
     {% else %}
@@ -49,6 +53,7 @@
         <label><input type="radio" name="plan" value="beta"{% if choices.plan == "beta" %} checked{% endif %}><span>Complimentary Beta</span></label>
       </div>
     </fieldset>
+    {% endif %}
     {% if terms %}
       <details>
         <summary>Read the plan's terms, version {{ terms.policy_version }}</summary>
@@ -80,7 +85,7 @@
     <p class="help">You check each of these again before voting is switched on. {% if voting.correct_url %}<a href="{{ voting.correct_url }}">Correct what INTEVIA read</a>{% endif %}</p>
     {% if voting.correct_later %}<p class="help">{{ voting.correct_later }}</p>{% endif %}
     {% endif %}
-    <p class="help">Once {{ journey.name }} is born, Organisation settings lets you change CARE assistance, whether you accept applications, and whether {{ journey.name }} is displayed in the directory.</p>
+{% if not request.demonstration_key %}    <p class="help">Once {{ journey.name }} is born, Organisation settings lets you change CARE assistance, whether you accept applications, and whether {{ journey.name }} is displayed in the directory.</p>{% endif %}
     {% if ask_agreed %}{% include 'core/founding/who_agreed.html' with agreed_choices=agreed_choices declaration=declaration agreed=agreed only %}{% endif %}
     <div class="button-row">
       {% if terms %}<button class="button command primary" type="submit">Birth this organisation</button>{% endif %}

@@ -71,8 +71,11 @@ def latest(org):
 
 
 def meeting_only(org):
-    row = latest(org)
-    return row is not None and row.rule["answer"] == "NO"
+    rows = discussion._rows("""
+        SELECT public.board_meeting_only(id) AS meeting_only
+          FROM public.core_livingorganism WHERE organism_id=%s
+    """, [org])
+    return bool(rows and rows[0]["meeting_only"])
 
 
 def summary(row):

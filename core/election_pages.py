@@ -966,7 +966,7 @@ def _left(row):
     return LEFT_AND_ENDED if row["ended_vote"] else LEFT
 
 
-def _answer(request, scope, key, election, token, accept):
+def _answer(request, scope, key, election, token, accept, *, before_consent=None):
     held = token.get("confirmation") or {}
     row = _own_row(election, held.get("nomination"))
     if row is None:
@@ -1005,6 +1005,8 @@ def _answer(request, scope, key, election, token, accept):
             raise MovedOn(MOVED.format(why=NOT_UP_TO_DATE))
         if accept or drawn == "unfinished":
             _in_time(current)
+            if accept and before_consent is not None:
+                before_consent()
         elif current["phase"] not in LIVE or actual.get("withdraw_closed"):
             raise cq.CQRefused("ELECT_SLATE_LOCKED")
 

@@ -707,6 +707,9 @@ def _dispatch(request, org, circle, thread, data, context):
         **args, category_uuid=context["category"]["category_uuid"], title=_one(data, "title"),
         topic_type=topic_type, office_definition_uuid=UUID(office_id) if office_id else None,
     )
+    if topic_type == "SUGGESTION" and getattr(request, "demonstration_key", None):
+        from core.demo_steps import remember_words
+        remember_words(request, receipt)
     if context.get("about"):
         topic_subjects.keep(receipt["thread"], context["about"])
     return receipt

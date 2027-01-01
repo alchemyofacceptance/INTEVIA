@@ -1,0 +1,17 @@
+{% load demo_tags %}{% demo_invitation as learn %}
+{% if learn %}
+<form method="post" action="{% url 'demo-learn' request.demonstration_key %}">
+{% csrf_token %}
+{% if learn.hidden %}
+<p><button type="submit" class="button secondary" name="learn" value="show">Show the Course invitation again</button></p>
+{% else %}
+<section class="card field-stack" aria-labelledby="learn-heading">
+<h2 id="learn-heading">Learn with this organisation</h2>
+<p>Follow Using INTEVIA as a Board and try each step here with your made-up trustees.</p>
+{% if learn.begun %}<p>{{ learn.done }} of {{ learn.total }} done</p>{% endif %}
+<div class="button-row"><a class="button primary" href="{{ learn.url }}">{{ learn.label }}</a>
+<button type="submit" class="button secondary" name="learn" value="hide">Hide this</button></div>
+</section>
+{% endif %}
+</form>
+{% endif %}

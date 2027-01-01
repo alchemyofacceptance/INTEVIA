@@ -213,3 +213,12 @@
     update();
   }
 })();
+
+(() => {
+  const preview = document.querySelector("[data-demo-name]");
+  const field = document.getElementById("conceive-name");
+  if (!preview || !field) return;
+  const show = () => { preview.textContent = (field.value.trim() || "Your organisation") + " [DEMO]"; };
+  field.addEventListener("input", show);
+  show();
+})();

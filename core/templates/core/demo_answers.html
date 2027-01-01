@@ -1,0 +1,28 @@
+{% load demo_tags %}
+{% include "core/demo_wait.html" %}
+{% demo_answers board_org board_circle topic.thread_uuid as trustees %}
+{% if trustees %}
+<section class="record-section" id="demonstration-answers">
+<h2 class="record-heading">Answers from the made-up trustees</h2>
+<p>Give each answer separately. Your own answer stays with you.</p>
+<p>Only the Chair can do some things. To try those, stand for Chair yourself.</p>
+{% for trustee in trustees %}
+<article class="card field-stack">
+<h3>{{ trustee.person }} · Made-up trustee</h3>
+{% for action in trustee.acts %}
+<p>{{ request.intevia_identity.display_name }} {{ action }} on behalf of {{ trustee.person }}.</p>
+{% empty %}<p>No answer yet.</p>{% endfor %}
+<div class="button-row">
+{% for control in trustee.controls %}
+<form method="post" action="{% url 'demo-press' board_org board_circle topic.thread_uuid %}">
+{% csrf_token %}
+<input type="hidden" name="press" value="{{ control.token }}">
+{% if control.op == "QUESTION" %}<label class="field">Question from {{ trustee.person }}<textarea name="markdown" rows="2" required></textarea></label>{% endif %}
+{% if control.op == "CONFLICT" %}<label class="field">Reason for {{ trustee.person }}’s conflict<textarea name="basis" rows="2" required></textarea></label>{% endif %}
+<button class="button secondary" type="submit" aria-label="{{ control.label }}{% if control.op == "ANSWER" %} — answer{% endif %} for {{ trustee.person }}">{{ control.label }}</button>
+</form>
+{% endfor %}
+</div></article>
+{% endfor %}
+</section>
+{% endif %}

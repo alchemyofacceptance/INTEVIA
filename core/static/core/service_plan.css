@@ -27,7 +27,7 @@ main .plan-row .plan-link{display:inline;color:var(--color-primary);font-weight:
 .plan-sample.line-today,.plan-sample.line-due{background:none;box-shadow:none;border-radius:0;border-left:2px solid var(--color-accent);width:2px;margin-inline:5px}
 .plan-sample.line-due{border-left:2px dashed var(--plan-red)}
 .project-plan-ring .ring-segment.green{stroke:var(--plan-green)}.project-plan-ring .ring-segment.amber{stroke:var(--plan-amber)}.project-plan-ring .ring-segment.red{stroke:var(--plan-red)}
-@media(max-width:700px){.plan-axis,.plan-row{grid-template-columns:minmax(0,1fr);gap:4px}.plan-axis-track{grid-column:1}.plan-axis-track span{font-size:.72rem}.plan-row{padding:12px 0;min-height:0}.plan-track{height:38px}.plan-bar{top:10px}.plan-gridline{top:8px;bottom:8px}}
+@media(max-width:700px){.plan-axis,.plan-row{grid-template-columns:minmax(0,1fr);gap:4px}.plan-axis-track{grid-column:1}.plan-axis-track span{font-size:.72rem}.plan-axis-track span:first-child:nth-last-child(n+4)~span:nth-child(even){display:none}.plan-row{padding:12px 0;min-height:0}.plan-track{height:38px}.plan-bar{top:10px}.plan-gridline{top:8px;bottom:8px}}
 @media print{.service-plan{display:none}}
 
 .measures.project-measures{grid-template-columns:minmax(0,1fr)}

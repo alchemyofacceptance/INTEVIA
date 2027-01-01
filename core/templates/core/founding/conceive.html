@@ -4,16 +4,19 @@
 {% block content %}
 {% url "shell" as home_url %}
 {% record_breadcrumb "Birth an organisation" "Home" home_url %}
-<h1 class="record-heading page-title founding-title">Birth an organisation</h1>
+<h1 class="record-heading page-title founding-title">{% if demo %}Start a demonstration organisation{% else %}Birth an organisation{% endif %}</h1>
+{% if demo %}{% include "core/demo_notice.html" %}{% endif %}
 <p><strong>Step 1 of 3: Conceive.</strong> Say who you are and why you exist.</p>
 {% if error %}{% include 'core/components/notice.html' with kind='refusal' message=error only %}{% endif %}
-<form method="post" action="{% url 'founding-conceive' %}" class="card field-stack" novalidate>
+<form method="post" action="{{ request.path }}" class="card field-stack" novalidate>
   {% csrf_token %}
   <input type="hidden" name="command" value="{{ command }}">
   <div class="field">
     <label for="{{ form.name.id_for_label }}">Name</label>
     {{ form.name }}
-    <p class="help">Required.</p>
+    {% if demo %}<p class="help">Leave out [DEMO]. We add it to the name for good.</p>
+    <p aria-live="polite"><strong data-demo-name>{{ typed_name|default:"Your organisation" }} [DEMO]</strong></p>
+    {% else %}<p class="help">Required.</p>{% endif %}
     {% for message in form.name.errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
   </div>
   <div class="field">
@@ -40,17 +43,17 @@
     <p class="help">Optional. What guides how you work.</p>
     {% for message in form.values.errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
   </div>
-  <aside class="notice info" role="status">
+  {% if not demo %}<aside class="notice info" role="status">
     <p>You can start with one member.</p>
     <p>With a Board, decisions that need a vote open once three members can vote.</p>
     <p>Until then, the Organisation Coordinator makes everyday decisions, and a change to your constitution needs every member's recorded agreement.</p>
-  </aside>
+  </aside>{% endif %}
   <details class="field-guidance">
     <summary>INTEVIA terms, version {{ terms.version_label }}</summary>
     <div id="terms">{{ terms.text_body|terms_text }}</div>
   </details>
   <div class="field">
-    <label>{{ form.terms }}<span>On behalf of {{ typed_name|default:"your organisation" }}, I accept the <a href="#terms">INTEVIA terms, version {{ terms.version_label }}</a>.</span></label>
+    <label>{{ form.terms }}<span>{% if demo %}For this demonstration, I accept{% else %}On behalf of {{ typed_name|default:"your organisation" }}, I accept{% endif %} the <a href="#terms">INTEVIA terms, version {{ terms.version_label }}</a>.</span></label>
     {% for message in form.terms.errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
   </div>
   <div class="button-row">

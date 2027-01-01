@@ -39,7 +39,7 @@ _REQUESTS = f"""
 
 
 def waiting(person, at):
-    rows = [row for row in _rows(_REQUESTS + " WHERE r.asked_id=%s AND r.outcome='' ORDER BY r.asked_at, r.id", [person.pk]) if row["stands"]]
+    rows = [row for row in _rows(_REQUESTS + " WHERE r.asked_id=%s AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=r.living_organism_id AND d.closed IS NOT NULL) AND r.outcome='' ORDER BY r.asked_at, r.id", [person.pk]) if row["stands"]]
     labels = organisation_labels(owner_ids={row["owner"] for row in rows}, cut=at) if rows else {}
     return [dict(row, kind="handover", handover=row["key"], at=row["asked_at"], organisation=labels[row["owner"]][0],
                  short=labels[row["owner"]][1]) for row in rows]

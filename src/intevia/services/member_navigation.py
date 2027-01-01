@@ -101,6 +101,10 @@ def _admitted_scope(credential, organism_uuid):
     owner_id = OrganismMembership.objects.filter(
         living_organism__organism_id=organism_uuid, identity=actor,
     ).values_list("living_organism_id", flat=True).first()
+    from core.demonstration import room
+    private = room(owner_id) if owner_id else None
+    if private and private != (actor.pk,None):
+        raise NavigationUnavailable()
     if owner_id is None:
         raise NavigationUnavailable()
     _lock_registered_organism("default", organism_uuid)
@@ -150,17 +154,19 @@ def own_organisations(*, identity, organisms):
         cut = database_now()
         rows = discussion._rows("""
             SELECT m.living_organism_id AS owner_id, lo.organism_id AS organism_uuid,
+                   EXISTS(SELECT FROM demo_room d WHERE d.org=lo.id) AS demonstration,
                    public.disc_member_state(m.living_organism_id, m.identity_id, %(cut)s) AS state,
                    m.state='ACTIVE' AND public.s015_fold_effective_state(
                        'core_livingorganism', m.living_organism_id, %(cut)s, %(cut)s)='ACTIVE' AS open
               FROM public.core_organismmembership m
               JOIN public.core_livingorganism lo ON lo.id=m.living_organism_id
-             WHERE m.identity_id=%(person)s AND lo.organism_id=ANY(%(organisms)s::uuid[])
+             WHERE NOT EXISTS (SELECT FROM demo_room d WHERE d.org=lo.id AND (d.closed IS NOT NULL OR d.founder<>m.identity_id))
+             AND m.identity_id=%(person)s AND lo.organism_id=ANY(%(organisms)s::uuid[])
              ORDER BY m.living_organism_id
         """, {"cut": cut, "person": identity.pk, "organisms": list(organisms)})
         rows = [row for row in rows if row["state"] in ("ACTIVE", "SUSPENDED", "RESTRICTED", "PROBATIONARY")]
         labels = _record_names.organisation_labels(owner_ids=[row["owner_id"] for row in rows], cut=cut)
-    return [{"owner_id": row["owner_id"], "organism_uuid": row["organism_uuid"],
+    return [{"owner_id": row["owner_id"], "organism_uuid": row["organism_uuid"], "demonstration": row["demonstration"],
              "full_name": labels[row["owner_id"]][0], "short_label": labels[row["owner_id"]][1],
              "active": row["state"] == "ACTIVE" and row["open"]} for row in rows]
 

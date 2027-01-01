@@ -391,6 +391,9 @@ def _open(request, org, organisation):
         # Choices held from an earlier form are shown again. The agreement is never carried over.
         return _page(request, organisation, journey, _choices({}, held(request, organisation)))
     choices = _choices(request.POST)
+    from core.demonstration import room
+    if room(organisation.pk):
+        choices.update(applications=False,directory=False,care=False,plan="free")
     try:
         binding, key, mark, version, digest = signing.loads(
             request.POST.get("command", ""), salt=_SALT, max_age=6 * 3600)

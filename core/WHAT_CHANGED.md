@@ -23,7 +23,7 @@ INTEVIA is in its Alpha, and has not opened to organisations yet.
 - **A plan for a Service Project.** Give each activity its days, and see on a chart what comes next and what is late.
 - **A Board meeting has an end.** Whoever leads it closes it, and its page says that it has ended.
 - **When an event is cancelled.** INTEVIA tells the members who said yes, on Home and by email. You can stop these emails.
-- **An office by the Board's vote.** A Board can appoint somebody to an office by its own vote.
+- **An office by the Board's vote.** A Board can vote to add an office. An Organisation Coordinator then adds it, and the Board elects the person.
 - **CARE is the Board's decision.** A Board can vote on CARE for its organisation.
 
 ### Better

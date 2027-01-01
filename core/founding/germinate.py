@@ -467,6 +467,10 @@ def _open(request, org, organisation):
     if state["ask_numbers"] and (state["minimum"] is None or _number(state["seats"]) is None):
         return _refused(request, organisation, journey, state, "A Board number is missing or not whole.",
                         answers.WHOLE)
+    from core.demonstration import room
+    if room(organisation.pk) and (not state["with_board"] or state["on_board"] != "yes"):
+        return _page(request, organisation, journey, state,
+                     ["For a demonstration, choose a Board with yourself as a trustee."], 400)
     if state["ask_votes"]:
         return _germinate_without_board(request, organisation, journey, state, key)
     if state["with_board"]:

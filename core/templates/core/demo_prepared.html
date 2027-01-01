@@ -1,0 +1,2 @@
+{% load demo_tags %}{% preparation_days as days %}
+{% if days %}<aside class="notice warning"><p>In your organisation, Preparation lasts up to {{ days }} day{{ days|pluralize }}. The wait was ended early, because this is a demonstration.</p></aside>{% endif %}

@@ -96,8 +96,9 @@ def terms_in_force(at):
 
 
 def _scope(request):
+    marker = "demo:" if getattr(request, "demo_start", False) else ""
     person = request.intevia_identity
-    return salted_hmac(_SALT, repr((request.session.session_key, request.user.pk, person.pk, person.access_epoch)),
+    return marker + salted_hmac(_SALT, repr((request.session.session_key, request.user.pk, person.pk, person.access_epoch)),
                        algorithm="sha256").hexdigest()
 
 
@@ -113,9 +114,11 @@ def _page(request, form, terms, error=None, status=200, command=None, ask_again=
     # The command carries the terms version this page shows, so the founder accepts what they were shown.
     # A page shown after an uncertain result keeps its original command, so a repeat is the same request.
     command = command or signing.dumps([_scope(request), uuid4().hex, str(terms.terms_version_uuid)], salt=_SALT)
+    if request.demo_start:
+        form.fields["name"].widget.attrs.update(maxlength=83)
     typed = form["name"].value() or ""
     return render(request, "core/founding/conceive.html", {
-        "form": form, "terms": terms, "error": error, "command": command,
+        "demo": request.demo_start, "form": form, "terms": terms, "error": error, "command": command,
         "typed_name": typed.strip() if isinstance(typed, str) else "",
     }, status=status)
 
@@ -128,7 +131,7 @@ def _refused(request, form, terms, cause, error, status, ask_again=False):
 def _record(request, details, terms, key):
     found = formation.OrganismFormationService(clock=database_now).found_living_organism(
         formation.FoundLivingOrganismCommand(
-            credential=request.user, name=details["name"], purpose=details["purpose"], vision=details["vision"],
+            credential=request.user, demonstration=getattr(request,"demo_start",False), name=details["name"], purpose=details["purpose"], vision=details["vision"],
             mission=details["mission"], values=details["values"],
             accepted_terms_version_uuid=terms.terms_version_uuid,
             request_reference="birth:" + key + ":CONCEIVE", idempotency_key=key + ":CONCEIVE"))
@@ -154,9 +157,15 @@ def germinating(request, organism_uuid, key):
 @personal_response
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
-def conceive(request):
+def conceive(request, demonstration=False):
+    from core.demonstration import open_for
+    request.demo_start = demonstration
+    if demonstration:
+        current = open_for(request.intevia_identity)
+        if current:
+            return redirect("organisation_home", org=current)
     post = request.method == "POST"
-    waiting = entry.unmet(request.intevia_identity, reverse("founding-conceive"))
+    waiting = entry.unmet(request.intevia_identity, request.path)
     if waiting:
         for step in waiting:
             log.warning("Birth an organisation refused. %s", step["cause"])
@@ -203,8 +212,13 @@ def conceive(request):
             log.warning("Conceive refused. %s: %s", field, "; ".join(errors))
         return _page(request, form, terms, status=400)
     details = form.cleaned_data
+    if "[demo]" in details["name"].casefold() or (demonstration and len(details["name"]) > 83):
+        form.add_error("name", "Leave out [DEMO]. Use up to 83 characters." if demonstration else "The label [DEMO] is reserved.")
+        return _page(request, form, terms, status=400)
     try:
         organism_uuid = _record(request, details, terms, key)
+        if demonstration:
+            details["name"] += " [DEMO]"
     except S015AuthorityDenied as exc:
         code = getattr(getattr(exc, "refusal_code", None), "value", "")
         if code == _SUPERSEDED:

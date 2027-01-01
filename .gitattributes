@@ -15,6 +15,7 @@
 *.svg text eol=lf
 *.woff2 binary
 *.png binary
+*.pdf binary
 
 Dockerfile text eol=lf
 *.dockerignore text eol=lf

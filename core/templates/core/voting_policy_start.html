@@ -8,11 +8,11 @@
 <h1 class="record-heading page-title">{{ title }}</h1>
 <div class="policy-draft">
   <div class="copy"><p>An Organisation Coordinator drafts this Policy.</p><p>It comes into force only if the Board adopts it by vote.</p>
-    <p>It covers the Board’s votes in Discussion where your constitution leaves a choice.</p><p>The members’ own rules stay the same.</p></div>
+    <p>It covers the Board’s votes in Discussion{% if not no_constitution %} where your constitution leaves a choice{% endif %}.</p><p>The members’ own rules stay the same.</p></div>
   <section class="card field-stack"><h2 class="record-heading">At a meeting and in Discussion</h2>
     <div class="copy"><p>At a meeting, trustees talk and vote together, and the Chair calls the vote.</p>
       <p>In Discussion, trustees read and vote in their own time before the deadline. If the Board uses Clarity, trustees can first say the wording is clear or ask a question.</p>
-      <p>Your constitution decides whether your Board may vote outside a meeting.</p></div>
+      <p>{% if no_constitution %}Your Board can adopt its own rules for its votes in Discussion.{% else %}Your constitution decides whether your Board may vote outside a meeting.{% endif %}</p></div>
     {% if clause %}<div class="rule-source"><p class="meta">{% if law_url %}<a href="{{ law_url }}">Constitution, {{ clause.where }}</a>{% else %}Constitution, {{ clause.where }}{% endif %}</p>
       {% for line in clause.lines %}<p class="meta">{% if forloop.first %}“{% endif %}{{ line }}{% if forloop.last %}”{% endif %}</p>{% endfor %}</div>{% endif %}
   </section>

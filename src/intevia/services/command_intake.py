@@ -1709,6 +1709,11 @@ def _founding_shape(command: object) -> IntakeShape:
     request_reference = _canonical_key(command.request_reference, "request_reference", 128)
     idempotency_key = _canonical_key(command.idempotency_key, "idempotency_key", 120)
     name = OrganismFormationService._required_text(command.name, "name")
+    if type(command.demonstration) is not bool:
+        raise TypeError("Choose an organisation type.")
+    if command.demonstration:
+        from core.demonstration import labelled
+        name = labelled(name)
     purpose = OrganismFormationService._required_text(command.purpose, "purpose")
     vision = OrganismFormationService._optional_text(command.vision, "vision")
     mission = OrganismFormationService._optional_text(command.mission, "mission")

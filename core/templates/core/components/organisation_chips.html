@@ -1,4 +1,4 @@
 {# The one set of chips: core/organisation_chips.py reads them, and says where each leads. #}
 <nav class="org-strip" aria-label="{{ label|default:'Organisations' }}">
-  {% for chip in chips %}<a class="org-chip" href="{{ chip.url }}"{% if chip.current %} aria-current="true"{% endif %}>{{ chip.short_label }}</a>{% endfor %}
+  {% for chip in chips %}<a class="org-chip" href="{{ chip.url }}"{% if chip.current %} aria-current="true"{% endif %}>{% if chip.short_label|length > 32 and chip.demonstration %}{{ chip.short_label|slice:":23" }}… [DEMO]{% else %}{{ chip.short_label }}{% endif %}</a>{% endfor %}
 </nav>

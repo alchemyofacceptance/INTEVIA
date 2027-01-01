@@ -105,7 +105,7 @@ def _admit(lo, credential, readings, fields, *, formatted=False):
     for values in fields:
         for name, source in values.items():
             decisions = {}
-            links = _Links(public=False, decisions=decisions)
+            links = _Links(public=False, decisions=decisions, teaching=True)
             for _ in _blocks(source.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff"), links):
                 pass
             keys = links.targets - {(None, None)}
@@ -125,7 +125,7 @@ def _admit(lo, credential, readings, fields, *, formatted=False):
     return tuple(item for item in readings if (item["document"], None) in allowed)
 
 
-def _composition(row, credential, formatted=False):
+def _composition(row, credential, formatted=False, *, admit=_admit):
     place, detail, pin = row.placement, row.definition.detail, row.retention
     require(row.size > 0 and row.definition.course_id == place.course_id and detail.placement_id == place.pk)
     require(pin.kind == "RETAIN" and pin.version_id == row.definition_id
@@ -140,7 +140,7 @@ def _composition(row, credential, formatted=False):
     lessons = tuple(_session(item, place) for item in items)
     definition = dict(title=row.definition.course_name, description=row.definition.course_description,
                       objectives=row.definition.course_learning_objectives, audience=detail.audience)
-    visible = _admit(place.introduced_in.curriculum.organisation, credential, readings,
+    visible = admit(place.introduced_in.curriculum.organisation, credential, readings,
                      [definition] + [lesson["text"] for lesson in lessons], formatted=formatted)
     return dict(course=place.course.course_id, release=row.reference, number=row.number,
                 definition=row.definition.lineage_reference, grammar=detail.grammar, text=definition,

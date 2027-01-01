@@ -623,6 +623,40 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0690_cancelled_event_email"] = dict(
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0710_service_activity_plan"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0690_cancelled_event_email"])
 
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0730_demonstration"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0710_service_activity_plan"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0731_demonstration_second"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0730_demonstration"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0732_demonstration_rule_effect"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0731_demonstration_second"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0733_demonstration_privacy"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0732_demonstration_rule_effect"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0734_demonstration_learning"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0733_demonstration_privacy"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0735_demonstration_wait"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0734_demonstration_learning"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0736_demonstration_consent"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0735_demonstration_wait"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0737_demonstration_words"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0736_demonstration_consent"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0750_public_courses"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0737_demonstration_words"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0751_public_course_progress"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0750_public_courses"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0752_public_course_demo_steps"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0751_public_course_progress"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0753_public_course_step_names"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0752_public_course_demo_steps"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0754_public_course_begin_again"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0753_public_course_step_names"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0770_care_at_meetings"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0754_public_course_begin_again"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0771_public_project_start"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0770_care_at_meetings"])
+
+
+
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
                           "0026_s015_application_admission_time": 354,
@@ -834,6 +868,21 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0670_document_listing": 1024,  # Listing input, immutability and no truncate.
                           "0690_cancelled_event_email": 1024,  # Two tables of plain data, no trigger.
                           "0710_service_activity_plan": 1024,  # Nullable dates and check, no trigger.
+                          "0730_demonstration": 1046,  # 14 explicit triggers and 8 boundary triggers (loop).
+                          "0731_demonstration_second": 1046,  # Function replacements only.
+                          "0732_demonstration_rule_effect": 1046,  # Function replacement only.
+                          "0733_demonstration_privacy": 1052,  # 4 outside guards (loop), account close and notice.
+                          "0734_demonstration_learning": 1052,  # Plain preference table; no trigger.
+                          "0735_demonstration_wait": 1055,  # Fixed wait, authorisation and paired receipt.
+                          "0736_demonstration_consent": 1055,
+                          "0737_demonstration_words": 1056,
+                          "0750_public_courses": 1058,  # Offer and taking guards.
+                          "0751_public_course_progress": 1059,  # Progress guard, taking function replaced.
+                          "0752_public_course_demo_steps": 1062,  # 2 release locks and 1 lesson guard; progress function replaced.
+                          "0753_public_course_step_names": 1062,  # Canonical names already installed in 0752.
+                          "0754_public_course_begin_again": 1062,
+                          "0770_care_at_meetings": 1062,  # One new function and two function bodies. No trigger.
+                          "0771_public_project_start": 1062,  # Replace the project witness only.
                           "0393_home_office_proofs": 981,  # Office function bodies only.
                           "0394_objective_work": 983,  # Two records that stay.
                           "0347_board_meeting_only": 953,  # One function and two rule edits, no trigger DDL.
@@ -1424,6 +1473,12 @@ def check_requirements(s, required_guardians):
             )
     present = {(t, n): e for t, n, e, _, _, _ in s["triggers"]}
     for table, name in required_guardians.items():
+        if table in {"demo_room", "demo_subject", "demo_press"} and head in REQUIRED_TRIGGER_COUNT and head < "0730_demonstration":
+            continue
+        if table == "demo_wait" and head in REQUIRED_TRIGGER_COUNT and head < "0735_demonstration_wait":
+            continue
+        if table == "demo_written" and head in REQUIRED_TRIGGER_COUNT and head < "0737_demonstration_words":
+            continue
         if (table in {"core_educationauthority", "core_educationdecision"}
                 and head in REQUIRED_TRIGGER_COUNT and head < "0164_document_archive_use"):
             continue

@@ -4,6 +4,7 @@
   <h1 class="home-title">Your INTEVIA home</h1>
   <p class="lede">Signed in as {{ home.display_name }}</p>
   {% if not belongs %}
+  {% include "core/demo_entry.html" %}
   <section class="record-section" aria-labelledby="start-heading">
     <h2 id="start-heading" class="record-heading">Start an organisation</h2>
     <div class="card">

@@ -77,9 +77,11 @@
   {% if setting.switched_by and setting.switched_by_name %}
     <dl class="record-facts"><dt>Chosen by</dt><dd>{{ setting.switched_by_name }}</dd></dl>
   {% endif %}
-  {% if care.board %}
+  {% if care.meeting_only %}
+    <p>The Organisation Coordinator turns assistance on and off.</p>
+    <p>A Board meeting cannot decide this in INTEVIA yet.</p>
+  {% elif care.board %}
     <p>The Board decides this by its vote.</p>
-    {% if care.meeting_only %}<p>{{ care.meeting_only }}</p>{% endif %}
     {% if care.thread %}<p>The Board is deciding this now. <a href="{% url 'discussion_topic' organisation.organism_uuid care.board_circle care.thread %}">View the vote</a></p>{% endif %}
     {% if care.seated and not care.thread and not care.meeting_only %}<div class="assistance-actions">
       <form method="post" action="{% url 'organisation_assistance_change' organisation.organism_uuid %}">
@@ -101,7 +103,7 @@
     <p>Only the Organisation Coordinator can change this.</p>
     <p>Once there is a Board that votes, the Board decides it.</p>
   {% endif %}
-  {% if setting.can_change and not care.board or setting.can_change and setting.enabled %}
+  {% if setting.can_change and not care.board or setting.can_change and care.meeting_only or setting.can_change and setting.enabled %}
     <div class="assistance-actions">
       <form method="post" action="{% url 'organisation_assistance_change' organisation.organism_uuid %}">
         {% csrf_token %}

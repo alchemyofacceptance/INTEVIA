@@ -357,7 +357,8 @@ def document_link_choices(*, credential, organism_uuid, public, search="", query
     paging = {key: str(query[key]) for key in ("page", "size") if query is not None and key in query}
     try:
         with transaction.atomic():
-            homes = models.LivingOrganism.objects.filter(
+            from core.demonstration import private_ids
+            homes = models.LivingOrganism.objects.exclude(pk__in=private_ids(closed=True)).filter(
                 Q(organism_id=organism_uuid) | Q(platform_root=True),
             ).order_by("platform_root").values_list("organism_id", "pk", "platform_root")
             libraries = {key: (owner, root) for key, owner, root in homes}
@@ -455,7 +456,8 @@ def admitted_document_links(targets, *, credential=None, listed_only=False):
                     pass
                 else:
                     reader = actor.pk
-                    homes = models.LivingOrganism.objects.filter(
+                    from core.demonstration import private_ids
+                    homes = models.LivingOrganism.objects.exclude(pk__in=private_ids(closed=True)).filter(
                         library_documents__document_key__in=keys, platform_root=False,
                         pk__in=models.OrganismMembership.objects.filter(identity=actor).values("living_organism_id"),
                     ).order_by("organism_id").values_list("pk", "organism_id").distinct()

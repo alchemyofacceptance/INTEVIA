@@ -364,7 +364,9 @@ class OrganismMembershipReader:
         return tuple(self._own_rows(identity, self._now()).values_list("living_organism__organism_id", flat=True))
 
     def _own_rows(self, reader_identity_id, now):
-        return OrganismMembership.objects.using(self._alias).filter(
+        from core.demonstration import private_ids
+        return OrganismMembership.objects.using(self._alias).exclude(
+            living_organism_id__in=private_ids(closed=True)).filter(
             identity__identity_id=reader_identity_id,
             state__in=_OWN_MEMBERSHIP_STATES,
             current_state_effective_at__lte=now,
@@ -389,7 +391,9 @@ class OrganismMembershipReader:
         reader_identity_id = self._reader_identity_id(reader)
         membership_uuid = _canonical_uuid(membership_uuid, "membership_uuid")
         now = self._now()
-        membership = OrganismMembership.objects.using(self._alias).filter(
+        from core.demonstration import private_ids
+        membership = OrganismMembership.objects.using(self._alias).exclude(
+            living_organism_id__in=private_ids(closed=True)).filter(
             membership_uuid=membership_uuid,
             identity__identity_id=reader_identity_id,
             state__in=_OWN_MEMBERSHIP_STATES,

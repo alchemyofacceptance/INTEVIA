@@ -40,6 +40,7 @@ def _work(person, at, *, gifts=False):
           FROM mine JOIN public.core_serviceproject p ON p.id=mine.project_id
           CROSS JOIN reader n
           JOIN public.core_livingorganism org ON org.id=p.living_organism_id
+          AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=org.id AND d.closed IS NOT NULL)
           JOIN public.core_circle c ON c.id=p.circle_id AND c.parent_organism_id=org.id
           JOIN public.core_organismmembership m ON m.living_organism_id=org.id AND m.identity_id=n.recipient_id
           LEFT JOIN public.core_circlebirthdescription birth ON birth.circle_id=c.id
@@ -106,7 +107,7 @@ def _address(row):
 
 
 def waiting(person, at):
-    return [{"kind": "given", "gift": row["gift"], "at": row["at"], "url": _address(row),
+    return [{"kind": "given", "organism_uuid":row["org"], "gift": row["gift"], "at": row["at"], "url": _address(row),
              "title": ("You have been given this work: " if row["activity"] else
                        "You have been given this work to lead: ") + row["title"]}
             for row in _work(person, at, gifts=True)]

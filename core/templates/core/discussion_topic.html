@@ -63,6 +63,7 @@
 <div class="card motion-wording">{{ decision_sentence|linebreaks }}</div></section>{% endif %}
 {% if looks_again_url %}<p class="link-row"><a href="{{ looks_again_url }}">The decision that this Topic looks at again</a></p>{% endif %}
 {% if vote %}{% include 'core/components/board_vote.html' %}{% endif %}
+{% if vote and not sealed and not posts.0.hidden %}{% include "core/demo_answers.html" %}{% endif %}
 {% if thought and not sealed %}{% url "discussion_thought" board_org board_circle topic.thread_uuid as thought_url %}{% include "core/components/vote_thought.html" with thought=thought url=thought_url %}{% endif %}
 {% if meeting_returns %}
 <section class="record-section">

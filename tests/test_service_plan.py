@@ -319,7 +319,9 @@ class PlanMigrationInventoryTests(SimpleTestCase):
         self.assertIn(("core","0650_the_boards_voting_policy_counts"),graph.forwards_plan(leaf))
         self.assertEqual(graph.node_map[leaf].parents, {graph.node_map[previous]})
         self.assertIn(previous,graph.forwards_plan(leaf))
-        self.assertEqual(Route.core_head(),leaf[1])
+        current, = graph.leaf_nodes("core")
+        self.assertIn(leaf, graph.forwards_plan(current))
+        self.assertEqual(Route.core_head(),current[1])
         self.assertEqual(state.REQUIRED_TRIGGER_COUNT[leaf[1]],state.REQUIRED_TRIGGER_COUNT[previous[1]])
         self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[leaf[1]],state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[previous[1]])
 

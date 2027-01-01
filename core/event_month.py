@@ -98,7 +98,8 @@ def meetings(person, at, start, end):
         JOIN public.core_boardmeeting m ON m.board_id=b.id
         LEFT JOIN LATERAL (SELECT min(c.closed_at) AS closed_at FROM public.core_boardmeetingclose c
                            WHERE c.meeting_id=m.id AND c.closed_at<=%(at)s) z ON true
-        WHERE m.starts_at>=%(start)s AND m.starts_at<%(end)s
+        WHERE NOT EXISTS (SELECT FROM demo_room d WHERE d.org=lo.id)
+          AND m.starts_at>=%(start)s AND m.starts_at<%(end)s
           AND public.meeting_trustee(b.id,%(person)s,least(m.starts_at,z.closed_at,%(at)s))
     """, dict(person=person.pk, at=at, start=start, end=end))
     names = _record_names.organisation_labels(owner_ids={r["owner"] for r in rows}, cut=at)

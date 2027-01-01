@@ -387,7 +387,7 @@ def posts(person):
                        WHERE v.post_uuid=p.post_uuid AND d.markdown<>'') AS already_gone
           FROM public.core_discpost p JOIN public.core_discpostact a ON a.act_uuid=p.creation_act
           JOIN public.core_discboard b ON b.board_uuid=a.board_uuid
-         WHERE p.author_id=%s ORDER BY a.received_at DESC, p.post_uuid""", [person.pk])
+         WHERE p.author_id=%s AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=b.organism_id) ORDER BY a.received_at DESC, p.post_uuid""", [person.pk])
 
 
 def open_post(identity, request, post_uuid):
@@ -397,8 +397,7 @@ def open_post(identity, request, post_uuid):
         _office(identity, held)
         if state(held, at) in ENDED:
             raise Refused("This request has ended. No post was opened.")
-        if not _rows("SELECT 1 FROM public.core_discpost WHERE post_uuid::text=%s AND author_id=%s",
-                     [str(post_uuid), held.sender_id]):
+        if str(post_uuid) not in {str(row["post_uuid"]) for row in posts(held.sender)}:
             raise Refused("That is not a post of this person's. No post was opened.")
         models.RemovalPostOpened.objects.get_or_create(request=held, post_uuid=post_uuid, defaults={"at": at, "by": identity})
 
@@ -413,7 +412,10 @@ def post_words(request):
         SELECT DISTINCT ON (v.post_uuid) v.post_uuid, CASE WHEN p.post_number=1 THEN """ + seat_vote_words_sql("p.thread_uuid", "d.markdown") + """
                                                           ELSE d.markdown END AS markdown
           FROM public.core_discpostversion v JOIN public.core_discpost p ON p.post_uuid=v.post_uuid JOIN public.core_discbody d ON d.version_uuid=v.version_uuid
-         WHERE v.post_uuid::text = ANY(%s) ORDER BY v.post_uuid, v.version_number DESC""", [opened])}
+         JOIN public.core_discpostact a ON a.act_uuid=p.creation_act
+          JOIN public.core_discboard b ON b.board_uuid=a.board_uuid
+         WHERE v.post_uuid::text = ANY(%s) AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=b.organism_id)
+         ORDER BY v.post_uuid, v.version_number DESC""", [opened])}
 
 
 def tick_posts(identity, request, ticked, *, shown):
@@ -444,7 +446,7 @@ def reasons(person):
         SELECT r.id, r.recorded_at AS at, r.organism_id AS organisation, r.version,
                EXISTS(SELECT FROM public.core_removedtext gone WHERE gone.kind='VOICE' AND gone.version_uuid=r.id) AS already_gone
           FROM public.core_decisionreasons r JOIN public.core_organismmembership m ON m.living_organism_id=r.organism_id
-         WHERE m.identity_id=%s
+         WHERE m.identity_id=%s AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=r.organism_id)
            AND r.recorded_at >= (SELECT min(t.effective_at) FROM public.core_organismmembershiptransition t WHERE t.membership_id=m.id)
            AND (m.state IN ('ACTIVE','PROBATIONARY','RESTRICTED','SUSPENDED') OR r.recorded_at <= m.current_state_effective_at)
          ORDER BY r.recorded_at DESC, r.id""", [person.pk])
@@ -468,7 +470,9 @@ def reasons_words(request):
     if not opened:
         return {}
     found = {}
-    for row in _rows("""SELECT l.reasons_id, l.words FROM public.core_decisionreasonsline l WHERE l.reasons_id::text = ANY(%s)
+    for row in _rows("""SELECT l.reasons_id, l.words FROM public.core_decisionreasonsline l
+                         JOIN public.core_decisionreasons r ON r.id=l.reasons_id
+                         WHERE l.reasons_id::text = ANY(%s) AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=r.organism_id)
                          ORDER BY l.reasons_id, array_position(ARRAY['DECIDED','WHY','SET_ASIDE','AGAIN_IF'], l.kind::text)""", [opened]):
         found.setdefault(str(row["reasons_id"]), []).extend(line for line in row["words"].splitlines() if line.strip())
     return found
@@ -559,7 +563,8 @@ def memberships(person):
     for row in _rows("""
             SELECT m.id AS membership, m.living_organism_id AS organisation,
                    public.disc_member_state(m.living_organism_id, m.identity_id, public.intevia_clock_statement()) AS state
-              FROM public.core_organismmembership m WHERE m.identity_id=%s ORDER BY m.id""", [person.pk]):
+              FROM public.core_organismmembership m WHERE m.identity_id=%s
+               AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=m.living_organism_id) ORDER BY m.id""", [person.pk]):
         organisation = models.LivingOrganism.objects.get(pk=row["organisation"])
         active = row["state"] in MEMBER
         found.append({"organisation": organisation, "membership": row["membership"], "active": active,
@@ -574,7 +579,8 @@ def boards(person):
         SELECT DISTINCT m.living_organism_id AS organisation
           FROM public.core_circleparticipation seat JOIN public.core_circle board ON board.id=seat.circle_id
           JOIN public.core_organismmembership m ON m.id=seat.membership_id
-         WHERE m.identity_id=%s AND board.kind='GOVERNANCE' AND seat.seat_id IS NOT NULL ORDER BY 1""", [person.pk])]
+         WHERE m.identity_id=%s AND board.kind='GOVERNANCE' AND seat.seat_id IS NOT NULL
+           AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=m.living_organism_id) ORDER BY 1""", [person.pk])]
 
 
 # Each place, as (key, what a person calls it, the count's source, what the press does, why, new since the design).
@@ -701,7 +707,8 @@ PAGE_PLACES = (
     ("member", """public.core_organismmembership m WHERE m.identity_id=%s AND EXISTS (
         SELECT 1 FROM public.core_organismmembershiptransition was
          WHERE was.membership_id=m.id AND was.resulting_state IN ('ACTIVE','PROBATIONARY','SUSPENDED','RESTRICTED'))"""),
-    ("courses", "public.core_courseenrolment e WHERE e.learner_id=%s"),
+    ("courses", """(SELECT learner_id FROM public.core_courseenrolment UNION ALL
+                     SELECT learner_id FROM public.core_publiccoursetaking) e WHERE e.learner_id=%s"""),
     ("circles", """public.core_circleparticipation seat JOIN public.core_circle place ON place.id=seat.circle_id
         JOIN public.core_organismmembership m ON m.id=seat.membership_id WHERE m.identity_id=%s AND place.kind<>'GOVERNANCE'"""),
     # Not where a Board keeps their name: their page says of that Board that it keeps their offices, with the name.

@@ -24,7 +24,7 @@
   {{ item.words|linebreaks }}
   {% if item.thread_uuid %}<p class="link-row"><a href="{% url 'discussion_topic' library_org circle item.thread_uuid %}">Talk about this event in the Circle’s discussion</a></p>{% endif %}
 </section>
-{% if manage and not whole %}<p class="link-row"><a href="{% url 'guest_manage' library_org circle item.event_uuid %}">{% if open %}Invite a guest{% else %}Guests{% endif %}</a></p>{% endif %}
+{% if manage and not whole and not request.demonstration_key %}<p class="link-row"><a href="{% url 'guest_manage' library_org circle item.event_uuid %}">{% if open %}Invite a guest{% else %}Guests{% endif %}</a></p>{% endif %}
 {% if open %}
 <h2 class="record-heading">Will you come?</h2>
 {% if answer != None %}<p>You said {% if answer %}yes{% else %}no{% endif %}.</p>{% endif %}

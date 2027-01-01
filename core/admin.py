@@ -55,6 +55,10 @@ class GovernedUserAdmin(UserAdmin):
     add_form = AddUserForm
     form = EditUserForm
 
+    def get_queryset(self, request):
+        from django.db.models.expressions import RawSQL
+        return super().get_queryset(request).exclude(pk__in=RawSQL("SELECT account FROM demo_subject", ()))
+
     def get_readonly_fields(self, request, obj=None):
         fields = super().get_readonly_fields(request, obj)
         if obj is not None and Identity.objects.filter(identity_id=CARE_ID, credential=obj).exists():

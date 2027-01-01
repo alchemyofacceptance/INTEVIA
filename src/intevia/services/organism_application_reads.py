@@ -819,7 +819,8 @@ class OrganismApplicationReader:
                     FROM public.s015_entitlement_limit(lo.organism_id, 'application_reason_length', cut.moment) lim
                     HAVING count(*) = 1 AND min(lim.kind) = 'LIMIT'
                 ) price
-                WHERE (%s::uuid IS NULL OR lo.organism_id > %s::uuid)
+                WHERE NOT EXISTS (SELECT FROM demo_room d WHERE d.org=lo.id)
+                  AND (%s::uuid IS NULL OR lo.organism_id > %s::uuid)
                   AND (%s::uuid IS NULL OR lo.organism_id = %s::uuid)
                   AND events.refs ? 'BIRTHING'
                   AND public.s015_fold_effective_state('core_livingorganism', lo.id, cut.moment, cut.known) = 'ACTIVE'

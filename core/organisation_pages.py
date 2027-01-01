@@ -433,14 +433,14 @@ def organisation_settings(request, org):
     try:
         # The last read and the drawing give the page's own refusal too, and not a plain server error (C1-1590).
         context = {"organisation": owner, "setting": setting,
-                   "application_settings_offered": application_settings.offered(request, org),
+                   "application_settings_offered": not getattr(request, "demonstration_key", None) and application_settings.offered(request, org),
                    "ownership_offered": _ownership_offered(request, org)}
         from core.objective_pages import offered
         context["has_objectives"] = offered(org)
         from src.intevia.services import library_public
         # INTEVIA's own organisation alone has this switch.
         context["public_library_switch"] = library_public.switch_offered(request, org)
-        context["setting_up"] = _birthing(request, org, owner["full_name"]) is not None
+        context["setting_up"] = not getattr(request, "demonstration_key", None) and _birthing(request, org, owner["full_name"]) is not None
         # The tabs of the bar, in its order, and each only for whoever has a setting in it (capture AQJ).
         address = reverse("organisation_settings", args=[org])
         held = {"organisation": True, "library": context["public_library_switch"], "education": context["ownership_offered"],

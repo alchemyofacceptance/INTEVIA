@@ -45,7 +45,8 @@ def _sources(owner, pairs):
     if not pairs:
         return {}
     keys, editions = zip(*pairs)
-    homes = models.LivingOrganism.objects.filter(
+    from core.demonstration import private_ids
+    homes = models.LivingOrganism.objects.exclude(pk__in=private_ids(closed=True)).filter(
         library_documents__document_key__in=keys, platform_root=False,
         pk__in=models.OrganismMembership.objects.filter(identity=owner).values("living_organism_id"),
     ).order_by("organism_id").values_list("pk", "organism_id").distinct()

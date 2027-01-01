@@ -43,18 +43,27 @@ def _mark(*parts):
 
 def what_waits(person):
     # What Home shows this person as an open vote or as work, read by Home's own readers. A failed read is raised, and never counted as nothing.
+    from django.db import connection
+    with connection.cursor() as cur:
+        cur.execute("SELECT l.organism_id FROM demo_room d JOIN core_livingorganism l ON l.id=d.org WHERE d.founder=%s",
+                    [person.pk])
+        private = {str(row[0]) for row in cur.fetchall()}
+
+    def ordinary(row):
+        return str(row.get("organism_uuid") or row.get("org")) not in private
+
     votes, work = set(), set()
     with _draft_snapshot.home_read():
         for group in home_discussions.cards(person.credential)["waiting"]:
-            votes.update(_mark("vote", item["ballot"]) for item in group["items"] if item.get("ballot"))
+            votes.update(_mark("vote", item["ballot"]) for item in group["items"] if item.get("ballot") and ordinary(item))
     with _draft_snapshot.home_read():
         at = database_now()
-        votes.update(_mark("vote", row["ballot"]) for row in objective_vote.waiting(person, at) if row["ballot"])
+        votes.update(_mark("vote", row["ballot"]) for row in objective_vote.waiting(person, at) if row["ballot"] and ordinary(row))
     with _draft_snapshot.home_read():
         at = database_now()
-        work.update(_mark("work", row["url"], row["line"], row["at"].isoformat()) for row in service_work.waiting(person, at))
-        work.update(_mark("given", row["gift"]) for row in my_service.waiting(person, at))
-        work.update(_mark("asked", row["key"]) for row in information_requests.waiting(person, at))
+        work.update(_mark("work", row["url"], row["line"], row["at"].isoformat()) for row in service_work.waiting(person, at) if ordinary(row))
+        work.update(_mark("given", row["gift"]) for row in my_service.waiting(person, at) if ordinary(row))
+        work.update(_mark("asked", row["key"]) for row in information_requests.waiting(person, at) if ordinary(row))
     return votes, work
 
 

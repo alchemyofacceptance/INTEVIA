@@ -10,6 +10,7 @@
 {% if is_election %}{% record_breadcrumb "Election result" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
 <h1 class="page-title record-heading">Election result</h1>{% else %}{% record_breadcrumb "Vote result" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
 <h1 class="page-title record-heading">{% if voting_policy %}{{ voting_policy.title }}{% else %}Vote result{% endif %}</h1>{% endif %}
+{% if request.demonstration_key and not sealed %}{% include "core/demo_result.html" %}{% endif %}
 {% if topic_url and topic_title %}<p class="lede discussion-office" id="result-topic">Topic: {% if settlement.applied == False and not settlement.law_url %}{{ topic_title }}{% else %}<a href="{{ topic_url }}">{{ topic_title }}</a>{% endif %}</p>{% endif %}
 {% if danger %}<div class="notice refusal" id="vote-danger" role="status"><p><strong>{{ danger.lead }}</strong>{% if danger.separate %}</p><p>{% else %} {% endif %}{{ danger.rest }}</p>{% if danger.counts %}<p>{{ danger.counts }}</p>{% endif %}</div>{% endif %}
 {% if voting_policy %}{% include "core/components/voting_policy_result.html" with policy=voting_policy only %}{% endif %}

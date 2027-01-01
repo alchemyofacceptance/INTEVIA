@@ -1,0 +1,21 @@
+{% include "core/demo_prepared.html" %}
+{% load demo_tags %}
+{% demo_timing board_org board_circle topic.thread_uuid as timing %}
+{% for record in timing.history %}
+<aside class="notice warning">
+{% for item in record %}<p>{{ item.rule }} The wait was ended early, because this is a demonstration.</p>{% endfor %}
+</aside>
+{% endfor %}
+{% if timing.choices %}
+<form id="demo-wait" class="card field-stack" method="post" action="{% url 'demo-wait' board_org board_circle topic.thread_uuid %}">
+{% csrf_token %}<input type="hidden" name="wait" value="{{ timing.token }}">
+<fieldset class="field-stack">
+<legend>Wait or go on?</legend>
+{% for item in timing.choices %}<p>{{ item.rule }}</p>{% endfor %}
+<div class="button-row">
+<label><input type="radio" name="choice" value="wait" required> Wait, as your organisation would, until {{ timing.until|date:"j F Y" }}</label>
+<label><input type="radio" name="choice" value="now" required> Go on now</label>
+</div></fieldset>
+<button type="submit" class="button primary">Confirm my choice</button>
+</form>
+{% endif %}

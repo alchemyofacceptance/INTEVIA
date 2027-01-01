@@ -74,3 +74,17 @@
 .button-group > .record-heading { margin:0; }
 .button-group.deletes { margin-block-start:32px; }
 @media (max-width:40rem) { .button-groups .button-group .button-row.button-row { gap:12px; } }
+
+
+/* The deliberately public lesson is a reading page, not the member
+   lesson's six metadata cards. Keep its author headings and paragraph rhythm. */
+.education.public-lesson { gap:16px; }
+.public-lesson > :is(.card,.notice) { margin-block:0; }
+.public-lesson .lesson-heading { display:grid; gap:8px; }
+.public-lesson .lesson-heading > a { justify-self:start; }
+.public-lesson .document-text > * + * { margin-block-start:.625rem; }
+.public-lesson .document-text > :is(h2,h3,h4,h5,h6):not(:first-child) { margin-block-start:1.25rem; }
+.public-lesson .document-text > h2 { font-size:var(--text-xl); }
+.public-lesson .document-text > h3 { font-size:1.375rem; }
+.public-lesson .document-text > :is(h2,h3,h4,h5,h6) + * { margin-block-start:.5rem; }
+.public-lesson .button-row { gap:12px; }

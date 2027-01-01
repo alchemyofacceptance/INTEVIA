@@ -374,7 +374,8 @@ def home_rows(person, at):
     pending = Request.objects.filter(answered_at=None, agenda__meeting__board__parent_organism_id__in=mine,
                                      agenda__meeting__starts_at__gt=at)
     own = Request.objects.filter(requester=person, answered_at__isnull=False, seen_at=None)
-    for row in (pending | own).select_related("agenda__meeting__board__parent_organism", "agenda__meeting__boardmeetingclose"):
+    from core.demonstration import private_ids
+    for row in (pending | own).exclude(agenda__meeting__board__parent_organism_id__in=private_ids()).select_related("agenda__meeting__board__parent_organism", "agenda__meeting__boardmeetingclose"):
         meeting = row.agenda.meeting
         if row.answered_at:
             if not _trustee(meeting, person, at):

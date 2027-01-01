@@ -53,3 +53,79 @@ class BoardDecidesCareTests(TransactionTestCase):
         for address in (result, asked.url, reverse("board_minutes", args=[self.org])):
             with self.subTest(address=address):
                 self.assertContains(trustee.get(address), "This vote was carried, but it changed nothing.", count=1)
+
+    def answer_outside(self, client, answer):
+        address = reverse("outside_meeting", args=[self.org])
+        shown = client.get(address, {"change": "1"})
+        self.assertTrue(shown.context["show"])
+        clauses = shown.context["clauses"]
+        clause = str(clauses[0][0].pk) if clauses else "18"
+        self.assertRedirects(client.post(address, {"seen": shown.context["seen"], "answer": answer, "clause": clause}), address)
+
+    def test_a_meeting_only_board_coordinator_turns_care_off_and_on_by_service(self):
+        """The ordinary service keeps both entries from the office, and a trustee without that office cannot turn CARE on."""
+        from src.intevia.services import care_assistance as care
+        self.seat()
+        founder = signed_in(self.founder)
+        self.answer_outside(founder, "NO")
+        scope = dict(credential=self.founder.credential, organism_uuid=self.org)
+        def set_choice(enabled, predecessor):
+            return care.set_assistance(**scope, enabled=enabled, predecessor=predecessor, request_uuid=uuid4())
+        off = set_choice(False, None)["act_uuid"]
+        self.assertFalse(care.read_organisation_assistance(**scope)["enabled"])
+        with self.assertRaises(care.SettingRefused) as refused:
+            care.set_assistance(credential=self.trustee.credential, organism_uuid=self.org, enabled=True,
+                                predecessor=off, request_uuid=uuid4())
+        self.assertEqual(refused.exception.code, "CARE_SETTING_AUTHORITY")
+        on = set_choice(True, off)["act_uuid"]
+        shown = care.read_organisation_assistance(**scope)
+        self.assertTrue(shown["enabled"])
+        self.assertEqual(shown["switch_receipt"], on)
+        path = care.deciding(**scope)["path"]
+        self.assertEqual([(r["enabled"], r["voted"], r["name"]) for r in path],
+                         [(True, False, shown["switched_by_name"]), (False, False, shown["switched_by_name"])])
+        self.assertTrue(shown["switched_by_name"])
+
+    def test_meeting_only_page_and_later_board_vote_leave_the_path_intact(self):
+        """The two presses are offered to the Coordinator only; a page drawn before the answer changes cannot turn CARE on."""
+        from src.intevia.services import care_assistance as care
+        self.seat()
+        founder, trustee = signed_in(self.founder), signed_in(self.trustee)
+        self.answer_outside(founder, "NO")
+        page, change = (reverse(name, args=[self.org]) for name in ("organisation_settings", "organisation_assistance_change"))
+        def form(shown, enabled):
+            return {"predecessor": shown.context["setting"].get("switch_receipt") or "",
+                    "request_uuid": shown.context["request_uuid"], "enabled": enabled}
+        shown = founder.get(page)
+        self.assertContains(shown, "The Organisation Coordinator turns assistance on and off.")
+        self.assertContains(shown, "A Board meeting cannot decide this in INTEVIA yet.")
+        self.assertContains(shown, "Turn assistance off</button>")
+        self.assertNotContains(shown, "The Board decides this by its vote.")
+        self.assertNotContains(trustee.get(page), "Turn assistance off</button>")
+        off = founder.post(change, form(shown, "off"), follow=True)
+        self.assertContains(off, "Turn assistance on</button>")
+        self.assertNotContains(trustee.get(page), "Turn assistance on</button>")
+        self.assertNotContains(trustee.get(page), "Ask the Board to turn assistance on")
+        on = founder.post(change, form(off, "on"), follow=True)
+        self.assertContains(on, "Turn assistance off</button>")
+        self.assertContains(on, "as Organisation Coordinator", count=2)
+        off = founder.post(change, form(on, "off"), follow=True)
+        kept = off.context["care"]["path"]
+        stale = form(off, "on")
+        self.answer_outside(founder, "YES")
+        now = founder.get(page)
+        self.assertEqual(now.context["care"]["path"], kept)
+        self.assertContains(now, "Only the Board's vote can turn it on again.")
+        self.assertNotContains(now, "Turn assistance on</button>")
+        self.assertContains(founder.post(change, stale), "The Board decides by its vote whether CARE assistance is turned on.", status_code=409)
+        with self.assertRaises(care.SettingRefused) as refused:
+            care.set_assistance(credential=self.founder.credential, organism_uuid=self.org, enabled=True,
+                                predecessor=off.context["setting"]["switch_receipt"], request_uuid=uuid4())
+        self.assertEqual(refused.exception.code, "CARE_SETTING_VOTE")
+        self.assertEqual(founder.get(page).context["care"]["path"], kept)
+        asked = trustee.post(change, {"ask": "board", **form(now, "on")})
+        self.carry(asked)
+        final = founder.get(page)
+        self.assertTrue(final.context["setting"]["enabled"])
+        self.assertTrue(final.context["care"]["path"][0]["voted"])
+        self.assertEqual(final.context["care"]["path"][1:], kept)

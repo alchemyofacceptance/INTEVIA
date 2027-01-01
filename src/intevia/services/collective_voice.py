@@ -260,6 +260,7 @@ def waiting_for(identity_id):
           JOIN public.core_circle c ON c.id=b.circle_id
           JOIN public.core_discthread t ON t.thread_uuid=a.thread_uuid
          WHERE m.identity_id=%s AND m.state='ACTIVE'
+           AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=lo.id AND d.closed IS NOT NULL)
            AND EXISTS(SELECT FROM public.cv_decided(a.act_uuid))
            AND NOT EXISTS(SELECT FROM public.core_decisionreasons r WHERE r.result_uuid=a.act_uuid)
            -- A vote that only confirmed what stood already asks nobody for its reasons. Its own page still takes them.
@@ -509,7 +510,8 @@ def look_again_waiting_for(identity_id):
           FROM public.core_decisionlookagain a JOIN public.core_decisionreasons r ON r.id=a.reasons_id
           JOIN public.core_livingorganism lo ON lo.id=r.organism_id JOIN public.core_circle c ON c.id=r.circle_id
           JOIN public.core_discthread t ON t.thread_uuid=r.thread_uuid
-         WHERE a.answer IS NULL AND a.again_on <= (public.intevia_clock_statement() AT TIME ZONE 'UTC')::date
+         WHERE NOT EXISTS(SELECT FROM demo_room d WHERE d.org=lo.id AND d.closed IS NOT NULL)
+           AND a.answer IS NULL AND a.again_on <= (public.intevia_clock_statement() AT TIME ZONE 'UTC')::date
            AND NOT EXISTS (SELECT FROM public.core_decisionlookagain d WHERE d.result_uuid=a.result_uuid AND d.answer IS NOT NULL)
            AND r.version=(SELECT max(n.version) FROM public.core_decisionreasons n WHERE n.result_uuid=r.result_uuid)
            AND public.disc_office(r.organism_id, r.circle_id, %s, public.intevia_clock_statement()) IS NOT NULL

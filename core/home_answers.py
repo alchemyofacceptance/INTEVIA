@@ -3,6 +3,7 @@ import logging
 from django.db.models import OuterRef, Subquery, Exists
 from django.urls import reverse
 
+from core.demonstration import private_ids
 from core import home_notices, my_service, board_seats, meeting_agenda, models, service_projects, service_work
 from src.intevia.services import _draft_snapshot, discussion, information_requests
 from src.intevia.services._record_names import organisation_labels
@@ -33,7 +34,7 @@ def _board(person, at):
     current_rule = models.GovernedRule.objects.filter(
         scope_kind="LIVING_ORGANISM", scope_organism_id=OuterRef("living_organism_id"),
         code="GOVERNANCE_CONSTITUTION").order_by("-version").values("rule_uuid")[:1]
-    offers = list(models.BoardSeatOffer.objects.filter(
+    offers = list(models.BoardSeatOffer.objects.exclude(living_organism_id__in=private_ids(closed=True)).filter(
         membership__identity_id=person.pk, declined_at__isnull=True,
         seat_rule_uuid=Subquery(current_rule)).select_related("membership", "living_organism").order_by("offered_at", "pk"))
     # An offer outlives a membership. Somebody who left could not open its page.
@@ -83,7 +84,7 @@ def _accepted(person, at):
     # For the Organisation Coordinator: somebody accepted a seat, and is no trustee until it is confirmed. While Birth's own
     # offers stand nobody else says so.
     rows = []
-    for organisation in models.LivingOrganism.objects.filter(
+    for organisation in models.LivingOrganism.objects.exclude(pk__in=private_ids(closed=True)).filter(
             pk__in=models.OrganismMembership.objects.filter(identity=person).values("living_organism_id")).filter(
             pk__in=models.BoardSeatOffer.objects.filter(declined_at__isnull=True).values("living_organism_id")):
         board = board_seats._board(organisation)
@@ -121,7 +122,8 @@ def _nominations(person, at):
           JOIN public.discp_posts first ON first.thread_uuid=topic.thread_uuid AND first.post_number=1
           CROSS JOIN LATERAL (SELECT public.elect_plan(called.organism_id,called.board_uuid,
               called.request->'attachment',%s) AS value) plan
-         WHERE reader.id=%s AND reader.credential_id=%s AND reader.access_state='active'
+         WHERE NOT EXISTS(SELECT FROM demo_room d WHERE d.org=lo.id AND d.closed IS NOT NULL)
+           AND reader.id=%s AND reader.credential_id=%s AND reader.access_state='active'
            AND n.actor_id<>reader.id AND NOT coalesce((n.facts->>'self_consent')::boolean,false)
            AND plan.value->>'type'='OFFICE' AND plan.value->>'place' IS NOT NULL
            AND public.disc_audience(board.organism_id,board.circle_id,reader.id,cat.access_level,%s)

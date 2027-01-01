@@ -95,6 +95,22 @@ class DeliveryResetTests(TransactionTestCase):
 
         actual = reference["triggers"]
         live_head = state.core_head(name for app, name in reference["migrations"] if app == "core")
+        demo_guardians = {table: "s015_demo_" + table.removeprefix("demo_") + "_fixed"
+                          for table in ("demo_room", "demo_subject", "demo_press", "demo_wait", "demo_written")}
+        self.assertEqual({table: operations.S015_TRUNCATE_GUARDIANS.get(table) for table in demo_guardians},
+                         demo_guardians)
+        required.update(demo_guardians)
+        for table, guardian in demo_guardians.items():
+            first = {"demo_wait": "0735_demonstration_wait",
+                     "demo_written": "0737_demonstration_words"}.get(table, "0730_demonstration")
+            if live_head >= first:
+                self.assertIn((table, guardian), connection.ops._qualified_guardians([table]))
+                removed = [row for row in actual if row[:2] != (table, guardian)]
+                disabled = removed + [(t, n, "D", *tail) for t, n, _, *tail in actual
+                                      if (t, n) == (table, guardian)]
+                for rows in (removed, disabled):
+                    self.assertIn(f"REQ-G1 required guardian missing or disabled: {table}.{guardian}",
+                                  failures(live_head, rows))
         # A missing predecessor cannot be hidden by a later file with a smaller number and the same trigger count.
         def head_errors(snapshot, expected):
             with patch.dict(os.environ, {state.EXPECTED_HEAD_ENV: expected}):
@@ -522,7 +538,19 @@ class DeliveryResetTests(TransactionTestCase):
                    ("0651_the_boards_voting_policy_is_sent", 0),
                    ("0670_document_listing", 3),
                    ("0690_cancelled_event_email", 0),
-                   ("0710_service_activity_plan", 0))
+                   ("0710_service_activity_plan", 0),
+                   ("0730_demonstration", 22),
+                   ("0731_demonstration_second", 0),
+                   ("0732_demonstration_rule_effect", 0),
+                   ("0733_demonstration_privacy", 6),
+                   ("0734_demonstration_learning", 0),
+                   ("0735_demonstration_wait", 3),
+                   ("0736_demonstration_consent", 0),
+                   ("0737_demonstration_words", 1),
+                   ("0750_public_courses", 2),
+                   ("0751_public_course_progress", 1),
+                   ("0752_public_course_demo_steps", 3), ("0753_public_course_step_names", 0), ("0754_public_course_begin_again", 0),
+                   ("0770_care_at_meetings", 0), ("0771_public_project_start", 0))
         for (later, added), earlier in zip(seventh, (guest_head, *(name for name, _ in seventh))):
             self.assertEqual(state.REQUIRED_TRIGGER_COUNT[later], state.REQUIRED_TRIGGER_COUNT[earlier] + added)
             self.assertEqual(state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[later], state.MIGRATION_SEED_ROW_COUNTS_BY_HEAD[earlier])
@@ -688,6 +716,43 @@ class DeliveryResetTests(TransactionTestCase):
             if reached >= seventh.index("0670_document_listing"):
                 additions.update(("core_librarydocumentlisting", name) for name in (
                     "lib_document_listing_input", "lib_document_listing_immutable", "s015_lib_document_listing_no_truncate"))
+            demo_guards = set()
+            if reached >= seventh.index("0730_demonstration"):
+                additions.update({
+                    ("demo_room", "demo_birth"), ("core_livingorganism", "demo_founder"),
+                    ("core_lofoundingcontentversion", "aa_demo_names"), ("core_circlebirthdescription", "aa_demo_names"),
+                    ("core_identity", "demo_new_person"), ("demo_subject", "demo_person"),
+                    ("auth_user", "aa_demo_account"), ("core_identity", "aa_demo_identity"),
+                    ("demo_press", "demo_admit"), ("core_cqact", "aa_demo_guard"), ("demo_press", "demo_receipt"),
+                })
+                additions.update((t, "aa_demo_boundary") for t in (
+                    "core_secondstep", "core_organismmembership", "core_eventguest", "core_contextualroleassignment",
+                    "core_application", "core_applywelcome", "core_boardseatoffer", "core_organismentitlement"))
+                demo_guards.update(("demo_room", "demo_subject", "demo_press"))
+            if reached >= seventh.index("0733_demonstration_privacy"):
+                additions.update((t, "aa_demo_outside") for t in (
+                    "core_librarypublicrequest", "core_librarypublicrelease", "core_supportrequest", "core_supportlook"))
+                additions.update({("core_identity", "demo_account_closed"), ("core_homenotice", "demo_notice")})
+            if reached >= seventh.index("0735_demonstration_wait"):
+                demo_guards.add("demo_wait")
+                additions.update({("demo_wait", "demo_wait_check"), ("demo_wait", "demo_wait_pair")})
+            if reached >= seventh.index("0737_demonstration_words"):
+                demo_guards.add("demo_written")
+            for table in demo_guards:
+                name = "s015_" + table + "_fixed"
+                additions.add((table, name))
+                self.assertIn(f"REQ-G1 required guardian missing or disabled: {table}.{name}",
+                              failures(live_head, [r for r in actual if r[:2] != (table, name)]))
+                self.assertIn(f"REQ-G1 required guardian missing or disabled: {table}.{name}",
+                              failures(live_head, [(r[0], r[1], "D", *r[3:]) if r[:2] == (table, name) else r for r in actual]))
+            if reached >= seventh.index("0750_public_courses"):
+                additions.update({("core_publiccourseoffer", "pubcourse_guard"), ("core_publiccoursetaking", "pubtaking_guard")})
+            if reached >= seventh.index("0751_public_course_progress"):
+                additions.add(("core_publiccourseprogress", "pubprogress_guard"))
+            if reached >= seventh.index("0752_public_course_demo_steps"):
+                additions.update({("core_publiccourseoffer", "pubcourse_00_lock_rule"),
+                                  ("core_publiccourselessonrule", "publesson_00_lock_rule"),
+                                  ("core_publiccourselessonrule", "publesson_guard")})
             self.assertTrue(
                 additions <= {(t, n) for t, n, enabled, *_ in actual if enabled == "O"},
                 "The archive, use and decision triggers must all be enabled.",

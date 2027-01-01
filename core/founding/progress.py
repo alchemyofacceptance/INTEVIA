@@ -151,7 +151,9 @@ def unfinished(person, at=None):
     # A born organisation owes no step, so its journey is not read for Home.
     born = set(models.LivingOrganismEvent.objects.filter(
         living_organism__founder_identity=person, action="BIRTHING").values_list("living_organism_id", flat=True))
-    for organisation in models.LivingOrganism.objects.filter(founder_identity=person).order_by("pk"):
+    from core.demonstration import private_ids
+    for organisation in models.LivingOrganism.objects.filter(founder_identity=person).exclude(
+            pk__in=private_ids(closed=True)).order_by("pk"):
         if str(organisation.organism_id) not in ours or organisation.pk in born:
             continue
         journey = read(organisation, at)
@@ -169,7 +171,8 @@ def copies_to_check(person):
     for held in models.LOFoundingContentVersion.objects.filter(
             living_organism__founder_identity=person).order_by("-version").values_list("living_organism_id", "name"):
         names[held[0]] = held[1]
-    rows = models.ConstitutionImport.objects.filter(
+    from core.demonstration import private_ids
+    rows = models.ConstitutionImport.objects.exclude(living_organism_id__in=private_ids(closed=True)).filter(
         living_organism__founder_identity=person, approved_at__isnull=True, set_aside_at__isnull=True).order_by("pk")
     return [{"url": reverse("founding-constitution-list", args=[row.living_organism.organism_id]),
              "label": "Check the constitution of " + names.get(row.living_organism_id, "your organisation"),

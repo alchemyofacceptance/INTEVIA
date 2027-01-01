@@ -3,6 +3,7 @@
 import logging
 import re
 from html import escape
+from pathlib import Path
 from string import ascii_letters, digits
 from urllib.parse import unquote_to_bytes, urlsplit
 from uuid import UUID
@@ -107,6 +108,24 @@ def _destination(raw, origins):
     return url, None
 
 
+# Only teaching text can link to repository-owned static PDF files. A local
+# static asset is neither a Library document nor an external destination.
+TEACHING_STATIC_ROOT = Path(settings.BASE_DIR) / "core/static/core"
+_STATIC_PDF = re.compile(r"/static/core/([A-Za-z0-9][A-Za-z0-9_.-]*\.pdf)\Z")
+
+
+def _teaching_static(raw):
+    match = _STATIC_PDF.fullmatch(raw)
+    if not match:
+        return None
+    root = TEACHING_STATIC_ROOT.resolve()
+    path = (root / match.group(1)).resolve()
+    if path.parent != root or not path.is_file():
+        raise ValueError("Teaching file unavailable")
+    # (None, None) is the existing non-document local destination sentinel.
+    return raw, (None, None)
+
+
 def _internal(path):
     if (not path.startswith("/") or "//" in path or any(c in path for c in "?#%")
             or any(s in (".", "..") for s in path.split("/"))):
@@ -137,8 +156,9 @@ def _internal(path):
 
 
 class _Links:
-    def __init__(self, site_origins=None, *, public, decisions=None, hide_unavailable=False):
+    def __init__(self, site_origins=None, *, public, decisions=None, hide_unavailable=False, teaching=False):
         self.decisions = decisions
+        self.teaching = teaching
         self.hide_unavailable = hide_unavailable
         if site_origins is None:
             site_origins = settings.LIBRARY_SITE_ORIGINS
@@ -155,6 +175,10 @@ class _Links:
         self.targets = set()
 
     def destination(self, raw):
+        if self.teaching:
+            static = _teaching_static(raw)
+            if static is not None:
+                return static
         if self.unbounded_hosts and not raw.startswith("/"):
             raise ValueError
         return _destination(raw, self.origins)
@@ -411,7 +435,7 @@ class _TeachingLinks(_Links):
 
 def teaching_text(source, allowed):
     """Replace refused tokens before joining escaped blocks. No refused label or URL survives."""
-    links = _TeachingLinks(public=False)
+    links = _TeachingLinks(public=False, teaching=True)
     result = [_OPEN]
     for token in _blocks(source.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff"), links):
         if isinstance(token, str):

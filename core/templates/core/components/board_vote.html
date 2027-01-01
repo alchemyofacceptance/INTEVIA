@@ -178,7 +178,16 @@
       {% endif %}
     {% endfor %}
     {% if vote.prepare_url %}
+      {% if request.demonstration_key and vote.deadline and not vote.election %}
+      <p>When you have finished preparing the words, you can check what happens next.</p>
+      <div class="button-row" id="demo-preparation">
+        <a class="button secondary" href="?wait=1#demo-preparation">Wait, as your organisation would, until {{ vote.deadline|date:"j F Y" }}</a>
+        <a class="button primary" href="{{ vote.prepare_url }}">Go on now</a>
+      </div>
+      {% if request.GET.wait == "1" %}<p role="status">Preparation stays open. You can come back to this choice.</p>{% endif %}
+      {% else %}
       <p class="discussion-actions link-row">{% include "core/components/button.html" with href=vote.prepare_url label="Mark as prepared" only %}</p>
+      {% endif %}
     {% elif vote.command %}
       <form method="post" class="{% if vote.publications or vote.adoptions %}discussion-form field-stack{% else %}discussion-actions{% endif %}" action="{% url vote.route board_org board_circle topic.thread_uuid %}">
         {% csrf_token %}

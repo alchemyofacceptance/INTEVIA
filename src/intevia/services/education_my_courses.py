@@ -36,6 +36,7 @@ class Card:
     state: object = None
     row: object = None
     starts: date | None = None  # The first day of a Course that has not started yet.
+    public: bool = False
 
 
 def _states(rows, at, alias):
@@ -79,7 +80,9 @@ def _card(row, state, name, at=None):
 
 def my_takings(identity, *, only=None, alias="default"):
     """Every taking of this person, newest first, live ones first. No row is locked."""
-    rows = models.CourseEnrolment.objects.using(alias).filter(learner=identity)
+    from core.demonstration import private_ids
+    rows = models.CourseEnrolment.objects.using(alias).filter(learner=identity).exclude(
+        membership__living_organism_id__in=private_ids(closed=True))
     if only is not None:
         rows = rows.filter(pk=only)
     rows = list(rows.select_related(

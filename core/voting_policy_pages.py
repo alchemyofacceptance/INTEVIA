@@ -127,7 +127,9 @@ class Today:
                 self.clauses["abstain"] = {"number": row.number, "url": None, "binding": None}
         self.outside = outside_meeting.latest(org)
         self.named, self.silent = named, voting_rules.silent(organisation)
-        self.read = voting_rules.constitution(organisation) == voting_rules.READ
+        constitution = voting_rules.constitution(organisation)
+        self.read = constitution == voting_rules.READ
+        self.no_constitution = constitution == voting_rules.NO_CONSTITUTION
         copy = approved
         kept = {row.number: row for row in copy.clauses.filter(left_out_note="").order_by("position")} if copy else {}
         from core.founding import constitution_words
@@ -303,6 +305,7 @@ def start(request, org):
     return render(request, "core/voting_policy_start.html", _base(owner, org, "Draft the Board’s voting Policy") | {
         "steps": steps, "then": steps[voting_policy.STEPS.index(then)] if then else None, "begun": bool(draft),
         "check_url": reverse("voting_policy_check", args=[org]), "clause": clause, "law_url": today.link(today.outside.clause_number) if clause else None,
+        "no_constitution": today.no_constitution,
         "meeting_only": outside_meeting.only_words() if outside_meeting.meeting_only(org) else ""})
 
 

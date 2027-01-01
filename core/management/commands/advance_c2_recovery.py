@@ -18,6 +18,7 @@ class Command(BaseCommand):
                 SELECT lo.id FROM public.core_livingorganism lo
                 JOIN public.core_livingorganismevent h ON h.id=lo.head_event_id
                 WHERE NOT lo.platform_root AND h.resulting_state<>'CLOSED'
+                AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=lo.id)
                 AND (EXISTS (SELECT FROM public.c2_phase_at(lo.id,public.intevia_clock_statement(),public.intevia_clock_statement()) phase
                        WHERE phase.action IN ('WITHOUT_COORDINATOR','K2_DEACTIVATE') AND phase.effective_until<=public.intevia_clock_statement())
                   OR EXISTS (SELECT FROM public.c2_timed_input i WHERE i.lo_id=lo.id AND i.due<=public.intevia_clock_statement()

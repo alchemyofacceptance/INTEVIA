@@ -4,6 +4,7 @@ import logging
 from uuid import UUID, uuid4
 
 from django.contrib.auth.decorators import login_required
+from django.db import Error
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_protect
@@ -31,7 +32,24 @@ def listing(request):
         from core import support
         request.support_told = {card.taking for card in cards if not card.shown and support.unshowable_record(
             "enrolment", card.taking, "Its Course or its organisation could not be confirmed")}
-        return reads.grouped(cards)
+        from core import models
+        from src.intevia.services import public_courses
+        from datetime import UTC
+        for row in models.PublicCourseTaking.objects.filter(learner=identity).select_related(
+                "offer__release__definition").order_by("-begun_at"):
+            if not row.ended_at and request.method == "GET":
+                try:
+                    row = public_courses.refresh_steps(credential=request.user, taking=row.pk)
+                except (Error, CourseRefused):
+                    # Keep other courses readable and show that this record could
+                    # not be refreshed; do not claim any unwitnessed lesson.
+                    _log.warning("A public Course's demonstration progress could not be checked.")
+                    request.public_course_refresh_failed = True
+            status = {"": "Live", "LEFT": "Left", "FINISHED": "Finished"}[row.end_kind]
+            cards.append(reads.Card(row.pk, "INTEVIA", row.offer.release.definition.course_name, status,
+                "Began" if not row.ended_at else status + " on", (row.ended_at or row.begun_at).astimezone(UTC).date(),
+                f"Self-led · Public Course · {row.offer.release.size} lesson{'s' if row.offer.release.size != 1 else ''}", True, public=True))
+        return reads.grouped(sorted(cards, key=lambda card: card.status != "Live"))
     except Exception as error:  # the page stays; the list says it could not load
         _log.error("My Courses could not load (%s). Try the page again later.", type(error).__name__)
         return None

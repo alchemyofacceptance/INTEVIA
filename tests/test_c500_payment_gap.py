@@ -103,7 +103,19 @@ class PaymentGapTests(TransactionTestCase):
             self.assertEqual(links, [discussions], f"Opening {address} as a trustee should link to the organisation's discussions. Got {links}.")
             followed = trustee.get(links[0], follow=True)
             self.assertEqual(followed.status_code, 200, "Following the trustee's Discussion link should open a page. It did not open.")
-            self.assertEqual(followed.request["PATH_INFO"], board, "The trustee's one readable discussion, the Board's, should open at once.")
+            # Reading Home can leave the members' discussion available as well. The index redirects
+            # only for a sole readable Board; otherwise it must list the admitted discussions.
+            _, readable = discussion_posts.organisation_discussions(credential=self.trustee.credential, organism_uuid=org)
+            admitted = {row["circle_uuid"] for row in readable}
+            self.assertIn(self.circle.circle_uuid, admitted)
+            self.assertTrue(admitted <= {None, self.circle.circle_uuid}, "The fixture admits no other discussion.")
+            if admitted == {self.circle.circle_uuid}:
+                self.assertEqual(followed.request["PATH_INFO"], board, "The sole readable Board opens directly.")
+            else:
+                self.assertEqual(followed.request["PATH_INFO"], discussions)
+                self.assertEqual(len(Markup(followed.content.decode()).select("a", href=board)), 1,
+                                 "The index offers the admitted Board once.")
+                self.assertEqual(trustee.get(board).status_code, 200)
         _, _, people, _ = seats.ordinary(1)
         refusal = Markup(signed_in(people[0]).get(topic).content.decode())
         domain, = refusal.select("nav", **{"aria-label": "Domains"})

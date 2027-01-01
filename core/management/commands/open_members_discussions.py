@@ -17,6 +17,7 @@ PENDING = """
     FROM public.core_livingorganism lo
     CROSS JOIN (SELECT public.intevia_clock_statement() AS at_time) cut
     WHERE public.s015_fold_effective_state('core_livingorganism',lo.id,cut.at_time,cut.at_time)='ACTIVE'
+      AND NOT EXISTS (SELECT FROM demo_room d WHERE d.org=lo.id)
       AND NOT EXISTS (SELECT FROM public.core_discboard b WHERE b.organism_id=lo.id AND b.circle_id IS NULL)
     ORDER BY lo.id
 """

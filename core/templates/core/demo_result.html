@@ -1,0 +1,13 @@
+{% include "core/demo_prepared.html" %}
+{% load demo_tags %}{% demo_result as proof %}
+{% for record in proof.history %}
+<aside class="notice warning">
+{% for item in record %}<p>{{ item.rule }} The wait was ended early, because this is a demonstration.</p>{% endfor %}
+</aside>
+{% endfor %}
+{% if proof.acts %}
+<section class="record-section">
+<h2 class="record-heading">Answers on this Topic up to this result</h2>
+{% for who, action, subject in proof.acts %}<p>{{ who }} {{ action }} on behalf of {{ subject }}.</p>{% endfor %}
+</section>
+{% endif %}

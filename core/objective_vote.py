@@ -101,6 +101,7 @@ def entries(person, org=None, live=False):
         JOIN public.core_cqact a ON a.act_uuid=h.act_uuid
         JOIN public.core_discboard b ON b.board_uuid=i.board_uuid
         JOIN public.core_livingorganism lo ON lo.id=b.organism_id
+          AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=lo.id AND d.closed IS NOT NULL)
         LEFT JOIN public.core_circle c ON c.id=b.circle_id
         JOIN public.discp_posts f ON f.thread_uuid=h.thread_uuid AND f.post_number=1
         WHERE i.operation='INITIATE' AND i.request#>>'{attachment,kind}'='GI'
@@ -143,7 +144,7 @@ def waiting(person, at):
                 continue
             line = 'Say whether this Suggestion is clear.'
         rows.append(dict(kind='objective-vote', at=r['at'], title=r['title'], line=line,
-                         organisation=r['owner'], url=r['url'], ballot=waits))
+                         organism_uuid=r['org'], organisation=r['owner'], url=r['url'], ballot=waits))
     names = organisation_labels(owner_ids=[r['organisation'] for r in rows], cut=at) if rows else {}
     for r in rows:
         r['organisation'] = names[r['organisation']][0]

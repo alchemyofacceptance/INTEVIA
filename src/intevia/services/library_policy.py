@@ -163,7 +163,8 @@ def _authors(identities):
         raise PolicyRefused("Record the complete author list for this exact version.")
     for value in identities:
         _uuid(value)
-    rows = list(models.Identity.objects.filter(identity_id__in=identities).values_list('pk', flat=True))
+    from core.demonstration import made_up_ids
+    rows = list(models.Identity.objects.exclude(pk__in=made_up_ids()).filter(identity_id__in=identities).values_list('pk', flat=True))
     if len(rows) != len(identities) or len(set(identities)) != len(identities):
         raise PolicyRefused("Every author must name one distinct recorded identity.")
     return sorted(rows)

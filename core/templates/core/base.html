@@ -12,6 +12,8 @@
 <main id="main-content" tabindex="-1">{% if messages %}{% for message in messages %}{% include 'core/components/notice.html' with kind=message.level_tag|default:'info' message=message lines=message.message|paragraphs came_from=message.extra_tags only %}{% endfor %}{% endif %}{% if accounts.remind %}
   {% url "account-check" as check_address %}
   {% include "core/components/notice.html" with kind="info" message="Confirm your email address to start an organisation or recover a password." next_url=check_address next_label="Check your email" only %}
+{% endif %}{% if request.demonstration_name %}
+<aside class="notice warning">Nothing recorded here is a real decision.</aside>
 {% endif %}{% block content %}{% endblock %}</main>
 {% if ui.restricted_page %}<footer class="site-footer" aria-label="About this site">{% include "core/components/site_foot.html" with unlinked=True only %}</footer>
 {% endif %}</div>

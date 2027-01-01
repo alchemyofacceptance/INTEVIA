@@ -470,7 +470,8 @@ def waiting(person, at):
     """What work made from a decision asks of this person, for Home. Each goes when they have answered."""
     from src.intevia.services._record_names import organisation_labels
 
-    projects = list(models.ServiceProject.objects.filter(pk__in=_rows_waiting(person)).select_related(
+    from core.demonstration import private_ids
+    projects = list(models.ServiceProject.objects.exclude(living_organism_id__in=private_ids(closed=True)).filter(pk__in=_rows_waiting(person)).select_related(
         "living_organism", "circle", "leader", "work__given_by", "work__board", "work__asked"))
     if not projects:
         return []
@@ -501,6 +502,7 @@ def waiting(person, at):
                        "Say whether the change matters.", _question(project, one)) for one in open_]
         for by, when, title, line, url in waits:
             found.append({"kind": "work", "by": by, "at": when, "title": title, "line": line,
+                          "organism_uuid": project.living_organism.organism_id,
                           "organisation": labels[project.living_organism_id][0], "url": url})
     return found
 

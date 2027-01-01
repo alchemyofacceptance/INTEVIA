@@ -139,3 +139,16 @@ class DraftPagesTests(TransactionTestCase):
                     self.assertEqual(self.send(name, **sent).status_code, 303)
                 tie = self.coordinator.get(self.check).context["fixed"][-1]
                 self.assertEqual((bool(tie["clause"]), tie["more"]), (cited, said))
+
+    def test_the_start_names_a_constitution_only_where_there_is_one(self):
+        from core import voting_rules
+        from tests.test_law_acts import ordinary_birth
+        self.assertNotEqual(voting_rules.constitution(self.lo), voting_rules.NO_CONSTITUTION)
+        line = "Your constitution decides whether your Board may vote outside a meeting."
+        own = "Your Board can adopt its own rules for its votes in Discussion."
+        self.assertContains(self.coordinator.get(self.start), line)
+        lo, founder = ordinary_birth(offering_choice="FREE", board_seats=3, board_minimum=None)
+        self.assertEqual(voting_rules.constitution(lo), voting_rules.NO_CONSTITUTION)
+        shown = signed_in(founder).get(reverse("voting_policy", args=[lo.organism_id]))
+        self.assertContains(shown, own)
+        self.assertNotContains(shown, line)

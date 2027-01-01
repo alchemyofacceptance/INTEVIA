@@ -23,6 +23,7 @@
 {% elif you_tab == 'education' %}
 <h1 class="record-heading page-title">My Courses</h1>
 <div class="education">
+{% if request.public_course_refresh_failed %}<aside class="notice info"><p>We couldn’t check your demonstration progress just now. Try opening My Courses again.</p></aside>{% endif %}
 {% if my_courses is None %}
 <aside class="notice refusal" role="alert">
   <h2>My Courses could not load</h2>
@@ -40,7 +41,7 @@
     <article class="card">
       <p class="eyebrow">{% if card.starts %}Not started yet{% else %}{{ card.status }}{% endif %}</p>
       {% if card.shown %}
-      <h4><a href="{% url 'my_course' card.taking %}">{{ card.title }}</a></h4>
+      <h4><a href="{% if card.public %}{% url 'public_course_taking' card.taking %}{% else %}{% url 'my_course' card.taking %}{% endif %}">{{ card.title }}</a></h4>
       {% if card.day %}<p>{{ card.when }} {{ card.day|date:"j F Y" }}</p>{% else %}<p>The dates for this enrolment are unknown.</p>{% endif %}
       {% if card.detail %}<p>{{ card.detail }}</p>{% endif %}
       {% else %}
@@ -54,7 +55,7 @@
 </details>
 {% endfor %}
 <ul class="circle-list">
-  <li><a href="{% url 'education_home' %}"><span><strong>Find a Course</strong><small>Courses in your organisations.</small></span><span aria-hidden="true">›</span></a></li>
+  <li><a href="{% url 'education_home' %}"><span><strong>Find a Course</strong><small>Public Courses and courses in your organisations.</small></span><span aria-hidden="true">›</span></a></li>
 </ul>
 </div>
 {% else %}

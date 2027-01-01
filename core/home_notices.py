@@ -258,7 +258,9 @@ def read(person, *, offset=0, limit=SIZE, notice=None, include_news=True):
               AND public.information_request_here(org.id,n.recipient_id,clock.cut)
             LIMIT 1
         ) visible
-        WHERE n.recipient_id=%s AND n.opened_at IS NULL AND (%s::bigint IS NULL OR n.id=%s)
+        WHERE NOT EXISTS(SELECT FROM demo_room d JOIN core_livingorganism l ON l.id=d.org
+          WHERE l.organism_id=visible.org AND (d.closed IS NOT NULL OR d.founder<>n.recipient_id))
+          AND n.recipient_id=%s AND n.opened_at IS NULL AND (%s::bigint IS NULL OR n.id=%s)
         {news}
         ORDER BY at DESC, notice DESC, announcement DESC LIMIT %s OFFSET %s
     """, [*args, person.pk, notice, notice, *([person.pk] if news else []), limit, offset])

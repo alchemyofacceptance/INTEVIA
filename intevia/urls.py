@@ -24,7 +24,7 @@ from core import sealed_referral
 from core import sealed_editors
 from core import sealed_pages
 from core import board_clarity, board_meeting_pages, collective_voice_pages
-from core import education_pages as education
+from core import education_pages as education, public_course_pages as public_education
 from core import library_public_pages
 from core import announcements as news, what_changed_pages
 from core import library_pages, reading_list_pages as reading, study_note_pages as notes
@@ -151,6 +151,14 @@ urlpatterns = [
     path('intevia/<uuid:org>/settings/voting/rounding/', voting_rules_page.rounding, name='voting_rules_rounding'),
     path('intevia/<uuid:org>/settings/assistance/', organisation_assistance.change_assistance, name='organisation_assistance_change'),
     path('education/', education.screen, name='education_home'),
+    path('education/public/', public_education.public_catalogue, name='public_courses'),
+    path('education/public/<uuid:offer>/', public_education.invitation, name='public_course_offer'),
+    path('education/public/<uuid:offer>/lesson/<int:position>/', public_education.public_lesson, name='public_course_lesson'),
+    path('education/public/manage/<uuid:reference>/', public_education.manage, name='public_course_manage'),
+    path('education/public/manage/<uuid:reference>/learners/', public_education.learners, name='public_course_learners'),
+    path('education/public/progress/<uuid:course>/', public_education.progress, name='public_course_progress'),
+    path('you/public-courses/<uuid:taking>/', public_education.taking, name='public_course_taking'),
+    path('you/public-courses/<uuid:taking>/lesson/<int:position>/', public_education.taking_lesson, name='public_course_taking_lesson'),
     path('intevia/<uuid:org>/education/', education.screen, name='education_org'),
     path('intevia/<uuid:org>/education/picker/', education.picker, name='education_picker'),
     path('intevia/<uuid:org>/education/<slug:task>/', education.screen, name='education_task'),

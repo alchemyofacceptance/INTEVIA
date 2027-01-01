@@ -17,6 +17,7 @@ PUBLIC = {
     "guest_page", "removal_decision", "waiting_email_stop", "waiting_email_unsubscribe",
     "cancelled_event_email_stop", "cancelled_event_email_unsubscribe",
     "what_has_changed", "what_has_changed_release", "terms",
+    "public_courses", "public_course_offer", "public_course_lesson",
 }
 
 MADE_UP = UUID("0f0f0f0f-715a-4715-8715-0f0f0f0f0f0f")

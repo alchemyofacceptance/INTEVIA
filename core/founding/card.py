@@ -57,7 +57,8 @@ def read(request, org, name, *, finished=False):
     "finished" asks for it: its page can still be opened from Organisation settings."""
     person = request.intevia_identity
     organisation = models.LivingOrganism.objects.filter(organism_id=org, founder_identity=person).first()
-    if organisation is None:
+    from core.demonstration import room
+    if organisation is None or room(organisation.pk):
         return None
     try:
         journey = progress.read(organisation)
