@@ -439,8 +439,14 @@ class TheBoardsOwnFormsTests(TransactionTestCase):
         from django.conf import settings
         from django.template import Context, Template
 
-        source = Path(settings.BASE_DIR, "core/templates/core/circle_page.html").read_text(encoding="utf-8")
-        line = next(one for one in source.splitlines() if "components/board_seats.html" in one)
+        # The Board's own governance partial draws this card for the Board and for another Circle.
+        source = Path(settings.BASE_DIR, "core/templates/core/components/circle_page_governance.html").read_text(encoding="utf-8")
+        includes = re.findall(r'{% include "core/components/board_seats\.html"[^%]*%}', source)
+        guarded = re.findall(r'{% if board_seats %}{% include "core/components/board_seats\.html"[^%]*%}{% endif %}', source)
+        self.assertTrue(includes)
+        self.assertEqual(len(guarded), len(includes), "Every card include remains guarded by board_seats.")
+        self.assertEqual(len(set(includes)), 1, "Every place that draws the card hands it the same things.")
+        line, = set(guarded)
         for press, more in (("voting", {}), ("open", {}), ("seat", {"offers": [{"offer": uuid4()}]}),
                             ("ready", {"ready": [{"member": 1}]}), ("offer", {"coordinator": True, "people": [{"membership": 1}]})):
             with self.subTest(press=press):

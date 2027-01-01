@@ -77,7 +77,7 @@
     {% elif voting.usual %}<p>{{ voting.usual }}</p>{% endif %}
     {% include 'core/voting_rules_lines.html' with voting=voting only %}
     {% include 'core/voting_rules_choose.html' with voting=voting only %}
-    <p class="help">These are recorded when you switch voting on. {% if voting.correct_url %}<a href="{{ voting.correct_url }}">Correct what INTEVIA read</a>{% endif %}</p>
+    <p class="help">You check each of these again before voting is switched on. {% if voting.correct_url %}<a href="{{ voting.correct_url }}">Correct what INTEVIA read</a>{% endif %}</p>
     {% if voting.correct_later %}<p class="help">{{ voting.correct_later }}</p>{% endif %}
     {% endif %}
     <p class="help">Once {{ journey.name }} is born, Organisation settings lets you change CARE assistance, whether you accept applications, and whether {{ journey.name }} is displayed in the directory.</p>

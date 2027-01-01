@@ -159,6 +159,9 @@ def law_proposed(request, org, reference):
     from core import outside_meeting, policy_add
     row = rows[0]
     words = row["content"].split("\n", 1)[1].strip() if "\n" in row["content"] else ""
+    again = first_laws.can_put_again(row) and policy_add.may_put_again(request.user, org, row)
+    from src.intevia.services import voting_policy
+    drafted = again and row["law_class"] == "POLICY" and voting_policy.wrote(org, row["content"])
     return render(request, "core/law_proposed.html", {
         "organisation": owner, "home": reverse("organisation_home", args=(org,)),
         "laws": reverse("organisation_laws", args=(org,)), "law": row, "particulars": first_laws.line(row["id"]),
@@ -167,8 +170,8 @@ def law_proposed(request, org, reference):
         "vote_url": reverse("discussion_topic", args=(org, row["vote"]["circle"], row["vote"]["thread"])) + "#vote"
         if row["vote"] else None,
         # The button stands only where its press can work (direction 213): the Board is open and this person may ask.
-        "meeting_only": outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else "",
-        "can_again": first_laws.can_put_again(row) and policy_add.may_put_again(request.user, org, row)})
+        "meeting_only": outside_meeting.only_words() if outside_meeting.meeting_only(org) else "",
+        "can_again": again and not drafted, "draft_url": reverse("voting_policy", args=[org]) if drafted else None})
 
 
 def _add_policy(credential, org):
@@ -251,7 +254,9 @@ def law_version(request, org, binding, version_number):
     except (library_laws.LawReadUnavailable, member_navigation.NavigationUnavailable):
         return _unavailable(request)
     from core.policy_suggestions import law_entry_state
-    entry = law_entry_state(request.user, org, row, access) if access and page["status"] == "In force now" else {}
+    from core import voting_policy_pages
+    drafted = voting_policy_pages.instead(request, org, row["library_reference"]) if access and page["status"] == "In force now" else None
+    entry = {"drafted": drafted} if drafted else law_entry_state(request.user, org, row, access) if access and page["status"] == "In force now" else {}
     class_label = mark["display_class"] or mark["class_name"]
     named = mark["title"] != class_label or (heading == class_label and heading != mark["reference"])
     page_title = f'{class_label}: {mark["title"]}' if named else class_label
@@ -275,6 +280,8 @@ def law_version(request, org, binding, version_number):
         "wrong_here": board_confirmation.wrong_here(org, binding, entry.get("suggest_url")),
         "corrected": board_confirmation.corrected(org, binding),
         **entry, "library_org": org, "office_return": office_return(request, org),
+        # A reference that INTEVIA made for a constitution's words is no name anybody gave, so nobody is shown it.
+        "named_by": "" if mark.get("words") or mark.get("recorded") or mark["reference"].startswith("constitution-words-") else mark["reference"],
         "organisation": owner, "catalogue_domains": True, "mark": mark, "check_url": checks.get(binding),
         "earlier": [dict(law, check_url=checks.get(law["binding"])) for law in page["earlier"]],
         "as_of": page.get("evaluated_at"),

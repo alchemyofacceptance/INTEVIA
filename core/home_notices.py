@@ -23,10 +23,10 @@ def tell(kind, record):
             cursor.execute(f"""
                 INSERT INTO public.core_homenotice(recipient_id,kind,record_id,happened_at)
                 SELECT recipient, %s, source, at FROM ({SOURCES[kind]}) event
-                WHERE recipient IS NOT NULL AND recipient<>actor
+                WHERE recipient IS NOT NULL AND (recipient<>actor OR %s='post_hidden')
                   AND NOT EXISTS (SELECT FROM public.core_identityresolutionsevered WHERE identity_id=recipient)
                 ON CONFLICT (recipient_id,kind,record_id) DO NOTHING
-            """, [kind, record])
+            """, [kind, record, kind])
     except Exception as exc:
         log.warning("Could not deliver a Home notice (%s).", type(exc).__name__)
 
@@ -53,6 +53,16 @@ def assigned(kind, record, recipient, actor, at):
 
 
 SOURCES = {
+    "post_hidden": """
+        SELECT p.author_id recipient, e.id source, e.recorded_at at, a.actor_id actor
+        FROM public.core_discpostact a
+        JOIN public.core_livingorganismevent e ON e.event_uuid=a.act_uuid
+        JOIN public.core_discboard b ON b.board_uuid=a.board_uuid
+        JOIN public.core_discpost p ON p.post_uuid=(a.payload->>'post')::uuid
+        WHERE e.id=%s AND b.circle_id IS NULL AND a.operation='HIDE'
+          AND a.coordinator_hidden AND a.payload->>'as_coordinator'='true'
+          AND nullif(a.payload->>'reason','') IS NOT NULL
+    """,
     "no": """
         SELECT w.given_by_id recipient, s.id source, s.at, s.by_id actor
         FROM public.core_serviceworkstep s JOIN public.core_servicework w ON w.project_id=s.project_id
@@ -223,6 +233,18 @@ def read(person, *, offset=0, limit=SIZE, notice=None, include_news=True):
             WHERE standing IN ('ACTIVE','SUSPENDED','RESTRICTED','PROBATIONARY')
               AND (p.circle_id IS NULL OR ({_visible_circle('p.circle_id')}))
             UNION ALL
+            SELECT NULL, NULL, NULL, NULL, NULL, a.payload->>'reason'
+            FROM public.core_discpostact a
+            JOIN public.core_livingorganismevent e ON e.event_uuid=a.act_uuid
+            JOIN public.core_discboard b ON b.board_uuid=a.board_uuid
+            JOIN public.core_discpost p ON p.post_uuid=(a.payload->>'post')::uuid
+            JOIN public.core_discthread t ON t.thread_uuid=p.thread_uuid
+            JOIN public.disc_categories c ON c.category_uuid=t.category_uuid AND c.board_uuid=b.board_uuid
+            WHERE n.kind='post_hidden' AND e.id=n.record_id AND p.author_id=n.recipient_id
+              AND b.circle_id IS NULL AND a.operation='HIDE' AND a.coordinator_hidden
+              AND a.payload->>'as_coordinator'='true'
+              AND public.disc_read_audience(b.organism_id,b.circle_id,n.recipient_id,c.access_level,clock.cut)
+            UNION ALL
             SELECT NULL, NULL, asked.request_uuid, NULL, NULL, NULL
             FROM public.core_supportrequest asked
             WHERE n.kind='removal' AND asked.id=n.record_id AND asked.sender_id=n.recipient_id
@@ -242,6 +264,11 @@ def read(person, *, offset=0, limit=SIZE, notice=None, include_news=True):
     """, [*args, person.pk, notice, notice, *([person.pk] if news else []), limit, offset])
     for row in rows:
         if row["kind"] == "announcement":
+            continue
+        if row["kind"] == "post_hidden":
+            row["reason"] = row["title"]
+            row["title"] = "A post of yours was hidden in the Members’ discussion."
+            row["url"] = reverse("shell")
             continue
         if row["kind"] == "privacy":
             row["title"] = row["who"] + " declined the office of Privacy Coordinator"

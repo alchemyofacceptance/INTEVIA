@@ -110,8 +110,11 @@ class BoardClarityPageTests(BoardPageFixture, TransactionTestCase):
             self.assertContains(page, "First period ended")
             self.assertContains(page, "Chair to respond by")
             self.assertEqual(page.context["record"]["days"], 5)
+            self.assertContains(page, "Clarity can be extended once.")
             cq.extend_clarity(**(self.journey | {"credential": self.people[1].credential}), request_uuid=uuid4())
-        self.assertContains(self.chair.get(self.url), "5 days left")
+        page = self.chair.get(self.url)
+        self.assertContains(page, "5 days left")
+        self.assertContains(page, "It cannot be extended again.")
 
     def test_the_page_has_no_other_way_in(self):
         """An unrelated thread and a POST to the reading address must be refused."""
@@ -144,7 +147,7 @@ class ChairStepsTests(BoardPageFixture, TransactionTestCase):
         window = cq.board_topic_vote(**self.journey)["clarity_window"]
         with times.elapsed_clarity(window, response_due=False):
             page = self.chair.get(self.url)
-            self.assertContains(page, self.endpoint(extend))
+            self.assertNotContains(page, self.endpoint(extend))
             self.assertContains(page, "Open the vote")
             self.assertNotContains(peer.get(self.url), self.endpoint(proceed))
             payload = self.fields(page, proceed)

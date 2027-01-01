@@ -3442,6 +3442,11 @@ class OrganismBirthingService(_OrganismCommandService):
                         birthing_event_uuid=event.event_uuid,
                     )
                 )
+                # Provision in the same transaction, after membership and entitlement stand.
+                from uuid import uuid5
+                from src.intevia.services import discussion
+                discussion.ensure_board(credential=command.credential, organism_uuid=organism_uuid,
+                                        request_uuid=uuid5(event.event_uuid, "members-discussion"))
                 result = BirthingResult(
                     living_organism_uuid=organism_uuid,
                     snapshot_uuid=snapshot_uuid,

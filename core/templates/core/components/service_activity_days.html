@@ -1,0 +1,3 @@
+{% if activity_days %}<dl class="record-facts">
+{% for day in activity_days %}<dt>{{ day.label }}</dt><dd>{{ day.day }}</dd>{% endfor %}
+</dl>{% endif %}

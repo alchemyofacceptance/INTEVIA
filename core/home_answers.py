@@ -79,6 +79,27 @@ def _board(person, at):
     return rows
 
 
+def _accepted(person, at):
+    # For the Organisation Coordinator: somebody accepted a seat, and is no trustee until it is confirmed. While Birth's own
+    # offers stand nobody else says so.
+    rows = []
+    for organisation in models.LivingOrganism.objects.filter(
+            pk__in=models.OrganismMembership.objects.filter(identity=person).values("living_organism_id")).filter(
+            pk__in=models.BoardSeatOffer.objects.filter(declined_at__isnull=True).values("living_organism_id")):
+        board = board_seats._board(organisation)
+        if board is None or not board_seats._coordinator(organisation, person):
+            continue
+        taken = [(offer, request) for offer, request in board_seats._open_offers(organisation, board) if request is not None]
+        if not taken:
+            continue
+        name = organisation_labels(owner_ids={organisation.pk}, cut=at)[organisation.pk][0]
+        names = service_projects.names([offer.membership.identity_id for offer, _ in taken])
+        rows += [{"kind": "seat-accepted", "at": request.recorded_at, "organisation": name, "line": "They are a trustee once you confirm it.",
+                  "url": reverse("circle_page", args=[organisation.organism_id, board["circle"].circle_uuid]) + "#trustees",
+                  "title": f"{names.get(offer.membership.identity_id) or 'A member'} accepted a seat on your Board"} for offer, request in taken]
+    return rows
+
+
 def _nominations(person, at):
     rows = discussion._rows(f"""
         SELECT n.effective_at AS at, lo.id AS owner_id, lo.organism_id AS organisation,
@@ -156,7 +177,7 @@ def home_rows(request):
         return {"answers": {"items": [], "failed": False}}
     from src.intevia.services import library_public
     items, failed = [], False
-    for reader in (_privacy, _board, _nominations, _reasons, _look_again, service_work.waiting, my_service.waiting, information_requests.waiting, meeting_agenda.home_rows, objective_pages.waiting, objective_vote.waiting, library_public.waiting):
+    for reader in (_privacy, _board, _accepted, _nominations, _reasons, _look_again, service_work.waiting, my_service.waiting, information_requests.waiting, meeting_agenda.home_rows, objective_pages.waiting, objective_vote.waiting, library_public.waiting):
         try:
             with _draft_snapshot.home_read():
                 rows = reader(person) if reader is _privacy else reader(person, database_now())

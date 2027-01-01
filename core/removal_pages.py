@@ -54,6 +54,7 @@ STAYS = [("posts", "Posts you wrote stay, and show Former member in place of you
          ("chosen", "If a Board voted on giving you a seat, that vote stays with that Board, without your name."),
          ("circle_events", "The record of events you planned or hosted, changes you made and invitations you sent stays without your name."),
          ("meetings", "Records of your part in Board meetings stay without your name{unless_meeting}."),
+         ("meeting_words", "Business you wrote for a Board meeting, and what you wrote about how it went, stays as that Board's record."),
          ("member", "A record that you were a member stays with each organisation you have left, without your name."),
          ("requests", "Your other requests to Support stay, with their numbers, their dates and Support's replies."),
          ("replies", "What you wrote for INTEVIA on other people's requests stays, without your name.")]
@@ -68,7 +69,8 @@ UNLESS_MEETING = ", unless they were records of a Board named above"
 def goes(request, *, done=False):
     """What goes, for this person."""
     off = removal.models.RemovalGround.objects.filter(request=request, ground=removal.Ground.NAME_OFF_DANGER).exists()
-    return [*GOES, *([NAME_OFF.replace("also comes", "also came") if done else NAME_OFF] if off else [])]
+    asked = removal.models.MeetingAgendaRequest.objects.filter(requester_id=request.sender_id).exists() if request else False
+    return [*GOES, *(["What you asked a Board to put on the business of a meeting."] if asked else []), *([NAME_OFF.replace("also comes", "also came") if done else NAME_OFF] if off else [])]
 
 
 def what_they_did(held, said, verbs):

@@ -100,8 +100,11 @@ MIDDLEWARE = [MIDDLEWARE[0], "intevia.fly_health.Readiness", "intevia.fly_warnin
               "whitenoise.middleware.WhiteNoiseMiddleware", "core.clearing.AfterThePage", *MIDDLEWARE[1:]]
 # Same host-specific rehearsal marker as local Alpha. Absent means off.
 INTEVIA_TIMED_EVENTS_WAKE = os.environ.get("INTEVIA_ALPHA_TIMED_EVENTS_WAKE") == "rehearsed"
-# No organisation on the test site or Production imports a constitution before the switches (capture ZT). No secret opens it.
-INTEVIA_CONSTITUTION_IMPORT_OPEN = False
+# Reading a constitution from its file is shut unless INTEVIA_CONSTITUTION_IMPORT names this very stage (captures ZT and AQP).
+# The test site opens with "test". A value copied from it opens nothing on Production, which waits for Carmian's own yes.
+INTEVIA_CONSTITUTION_IMPORT_OPEN = os.environ.get("INTEVIA_CONSTITUTION_IMPORT", "off") == _stage
+# Board meetings are shut unless INTEVIA_BOARD_MEETINGS names this very stage. A value copied from the test site opens nothing on Production.
+INTEVIA_BOARD_MEETINGS = os.environ.get("INTEVIA_BOARD_MEETINGS", "off") == _stage
 
 MIDDLEWARE.insert(MIDDLEWARE.index("django.middleware.csrf.CsrfViewMiddleware") + 1,
                   "intevia.fly_drafts.Submission")

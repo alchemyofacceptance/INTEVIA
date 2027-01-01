@@ -45,4 +45,13 @@
     {% include "core/components/list_paging.html" with paging=paging part="links" only %}
   {% else %}<p>There are no {% if constitution %}other {% endif %}published documents here yet.</p>{% endif %}
 </section>
+{% if off_list %}
+<section class="record-section" aria-labelledby="off-list">
+  <h2 id="off-list" class="record-heading">Documents you look after which are off the list</h2>
+  <p>Only the people who look after these documents see them here.</p>
+  <ul class="circle-list">
+    {% for row in off_list %}<li><a href="{% url 'library_document' row.document_key %}"><strong>{{ row.title }}</strong><span aria-hidden="true">›</span></a></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% endblock %}

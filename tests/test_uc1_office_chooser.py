@@ -14,7 +14,9 @@ from tests.test_uc1_office_page import assert_private, care_state_text, office_p
 def chosen_fields(page):
     cards = page.select("section", **{"aria-labelledby": "settings-assistance"})
     return [(term["text"], value["text"]) for card in cards for group in page.select("dl", within=card)
-            for term, value in zip(page.select("dt", within=group), page.select("dd", within=group), strict=True)]
+            for term, value in zip(page.select("dt", within=group), page.select("dd", within=group), strict=True)
+            # The card also holds the path of every change, which has its own rows.
+            if not term["text"].startswith("Turned ")]
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])

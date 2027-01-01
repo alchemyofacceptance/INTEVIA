@@ -1,4 +1,4 @@
-"""Birthing's agreements: a tick is never carried over, and terms replaced at the last moment are asked again."""
+"""Birthing's agreements: a tick is never carried over to other terms, and terms replaced at the last moment are asked again."""
 
 from hashlib import sha256
 from unittest import mock
@@ -80,17 +80,17 @@ class ConceiveAgreementTests(TransactionTestCase):
         self.assertContains(landed, "Brackenlight Trust is conceived.")
         self.assertEqual(self.founded.count(), 1)
 
-    def test_every_page_shown_again_is_unticked(self):
-        """A refused press keeps the other answers and never the tick, whatever the reason for the refusal."""
+    def test_a_refused_page_keeps_the_tick_under_the_same_terms(self):
+        """A refused press keeps the tick with the other answers while the terms are the same, and founds nothing."""
         command = self.client.get(self.url).context["command"]
         refused = self.client.post(self.url, answers(command, vision="  "))
         self.assertContains(refused, conceive.VISION, status_code=400)
         self.assertContains(refused, "Brackenlight Trust", status_code=400)
-        self.assertFalse(refused.context["form"]["terms"].value())
+        self.assertTrue(refused.context["form"]["terms"].value())
         with mock.patch.object(conceive, "_record", side_effect=RuntimeError("no reply")):
             unknown = self.client.post(self.url, answers(command))
         self.assertContains(unknown, "We could not confirm the result.", status_code=503)
-        self.assertFalse(unknown.context["form"]["terms"].value())
+        self.assertTrue(unknown.context["form"]["terms"].value())
         self.assertFalse(self.founded.exists())
 
     def test_terms_replaced_just_before_the_founding_are_asked_again(self):

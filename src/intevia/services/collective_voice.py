@@ -262,6 +262,8 @@ def waiting_for(identity_id):
          WHERE m.identity_id=%s AND m.state='ACTIVE'
            AND EXISTS(SELECT FROM public.cv_decided(a.act_uuid))
            AND NOT EXISTS(SELECT FROM public.core_decisionreasons r WHERE r.result_uuid=a.act_uuid)
+           -- A vote that only confirmed what stood already asks nobody for its reasons. Its own page still takes them.
+           AND NOT EXISTS(SELECT FROM public.core_boardconfirmationitem k WHERE k.thread_uuid=a.thread_uuid)
            AND public.cv_standing(a.act_uuid, m.identity_id, public.intevia_clock_statement()) IS NOT NULL
          ORDER BY a.recorded_at DESC""".replace("__TITLE__", seat_vote_title_sql("t.thread_uuid", "t.title")), [identity_id])
 

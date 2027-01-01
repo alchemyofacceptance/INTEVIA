@@ -119,6 +119,21 @@ def settle(scope, ballot, people, choices=None):
     return cq_reads.vote_status(**scope, ballot_uuid=ballot)["result"]
 
 
+def turn_care_on(scope, predecessor):
+    """Where the Board votes, only its vote turns CARE on again (direction 797). Ask it, and let everybody agree."""
+    from uuid import uuid5
+
+    from src.intevia.services import care_assistance
+
+    key = uuid4()
+    care_assistance.ask_the_board(credential=scope["credential"], organism_uuid=scope["organism_uuid"], choice="ON",
+                                  predecessor=predecessor, request_uuid=key)
+    route = {name: scope[name] for name in ("credential", "organism_uuid", "circle_uuid")} | {"thread_uuid": uuid5(key, "topic")}
+    people = voters(route)
+    settle(route, open_motion(route, cq.phase(**route)["version"], people), people)
+    assert care_assistance.read_organisation_assistance(credential=scope["credential"], organism_uuid=scope["organism_uuid"])["enabled"]
+
+
 def configure(case, scope, changes, previous=None, *, reporting_effective_from=None):
     if previous is not None and cq.settings(**scope)["settings"]["enabled"]:
         people = voters(scope)

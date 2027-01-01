@@ -30,7 +30,7 @@ def labelled_link(test, page, heading_id, label):
 
 def discussion_board_count(owner):
     with connection.cursor() as cursor:
-        cursor.execute("SELECT count(*) FROM public.core_discboard WHERE organism_id=%s", [owner.pk])
+        cursor.execute("SELECT count(*) FROM public.core_discboard WHERE organism_id=%s AND circle_id IS NOT NULL", [owner.pk])
         return cursor.fetchone()[0]
 
 

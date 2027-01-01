@@ -16,9 +16,10 @@
     {% include "core/components/before_board_vote.html" with outside=record.outside outside_url=record.outside_url only %}
     {% if record.lead %}<p><strong>{{ record.lead }}</strong></p>{% endif %}
     {% if record.minimum %}<p>{{ record.minimum }}</p>{% endif %}
+    {% if record.once %}<p>{{ record.once }}</p>{% endif %}
     {% if record.counts and not record.named %}<p>{{ record.clear }} of {{ record.total }} trustees are clear.</p>{% endif %}
     {% if record.live %}
-      {% if record.asked %}<p>If a question is still open when the period ends, the Chair can extend Clarity by {{ record.duration }}.</p>{% endif %}
+      {% if record.asked and not record.extended %}<p>If a question is still open when the period ends, the Chair can extend Clarity by {{ record.duration }}.</p>{% endif %}
       <p>If the wording changes, everyone must read it again.</p>
       <p>Questions on the old wording end and trustees must say again whether the new wording is clear.</p>
     {% endif %}

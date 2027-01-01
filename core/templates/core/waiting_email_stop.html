@@ -10,7 +10,7 @@
 <main class="invitation">
 {% if state == 'stopped' %}
 <h1 class="record-heading page-title">These emails have stopped</h1>
-{% include 'core/components/notice.html' with kind='success' message="INTEVIA will no longer email you about waiting votes or work." only %}
+{% if cancellations %}{% include 'core/components/notice.html' with kind='success' message="INTEVIA will no longer email you about cancelled events." only %}{% else %}{% include 'core/components/notice.html' with kind='success' message="INTEVIA will no longer email you about waiting votes or work." only %}{% endif %}
 <p>You can still see everything that waits on Home.</p>
 <p>Your other emails are unchanged.</p>
 <p>To start again, sign in and go to You, then Your emails.</p>
@@ -23,7 +23,7 @@
 <p class="link-row"><a href="{{ home }}">Open Home</a></p>
 {% else %}
 <h1 class="record-heading page-title">Stop these emails?</h1>
-<p>INTEVIA writes to you when a vote or a piece of work waits for you.</p>
+{% if cancellations %}<p>INTEVIA writes to you when an event you said yes to is cancelled.</p>{% else %}<p>INTEVIA writes to you when a vote or a piece of work waits for you.</p>{% endif %}
 <p>Press the button and it will not write about them again.</p>
 <form method="post" class="card field-stack" data-stop>
   {% if not value %}<div class="field" data-paste><label for="stop-code">Paste the whole “Stop these emails” address from the email</label>

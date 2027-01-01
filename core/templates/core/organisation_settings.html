@@ -73,12 +73,35 @@
 <section class="notice care" aria-labelledby="settings-assistance">
   <h2 id="settings-assistance">{% glossary_term "CARE" %} assistance</h2>
   <p class="meta">Circular Automated Response Engine</p>
-  <p><span class="tag {% if setting.enabled %}ok{% else %}neutral{% endif %}">{% if setting.enabled %}On{% else %}Off{% endif %}</span>{% if setting.choice_source == "default" %} · On by default{% elif setting.choice_source == "chosen" %} · Organisation choice{% endif %}</p>
+  <p><span class="tag {% if setting.enabled %}ok{% else %}neutral{% endif %}">{% if setting.enabled %}On{% else %}Off{% endif %}</span>{% if setting.choice_source == "default" %} · On by default{% elif setting.voted %} · The Board's choice{% elif setting.choice_source == "chosen" %} · Organisation choice{% endif %}</p>
   {% if setting.switched_by and setting.switched_by_name %}
     <dl class="record-facts"><dt>Chosen by</dt><dd>{{ setting.switched_by_name }}</dd></dl>
   {% endif %}
-  {% if setting.can_change %}
+  {% if care.board %}
+    <p>The Board decides this by its vote.</p>
+    {% if care.meeting_only %}<p>{{ care.meeting_only }}</p>{% endif %}
+    {% if care.thread %}<p>The Board is deciding this now. <a href="{% url 'discussion_topic' organisation.organism_uuid care.board_circle care.thread %}">View the vote</a></p>{% endif %}
+    {% if care.seated and not care.thread and not care.meeting_only %}<div class="assistance-actions">
+      <form method="post" action="{% url 'organisation_assistance_change' organisation.organism_uuid %}">
+        {% csrf_token %}<input type="hidden" name="ask" value="board">
+        <input type="hidden" name="predecessor" value="{{ setting.switch_receipt|default:'' }}">
+        <input type="hidden" name="request_uuid" value="{{ request_uuid }}">
+        <input type="hidden" name="enabled" value="{% if setting.enabled %}off{% else %}on{% endif %}">
+        {% if setting.enabled %}{% include "core/components/button.html" with type="submit" label="Ask the Board to turn assistance off" variant="secondary" only %}
+        {% else %}{% include "core/components/button.html" with type="submit" label="Ask the Board to turn assistance on" variant="primary" only %}{% endif %}
+      </form>
+    </div>{% endif %}
+    {% if setting.can_change and setting.enabled %}<p>As Organisation Coordinator, you can turn it off at once. Only the Board's vote can turn it on again.</p>
+    {% elif not setting.enabled %}<p>Only the Board's vote can turn it on again.</p>
+    {% else %}<p>The Organisation Coordinator can turn it off at once.</p>{% endif %}
+  {% elif setting.can_change %}
     <p>As Organisation Coordinator, you can change this.</p>
+    <p>Once you have a Board that votes, the Board decides it.</p>
+  {% else %}
+    <p>Only the Organisation Coordinator can change this.</p>
+    <p>Once there is a Board that votes, the Board decides it.</p>
+  {% endif %}
+  {% if setting.can_change and not care.board or setting.can_change and setting.enabled %}
     <div class="assistance-actions">
       <form method="post" action="{% url 'organisation_assistance_change' organisation.organism_uuid %}">
         {% csrf_token %}
@@ -93,10 +116,11 @@
         {% endif %}
       </form>
     </div>
-  {% else %}
-    {# Interim under capture CT. C1-473 replaces this with "Only a Board vote can change this." where a Board vote can carry out the change. #}
-    <p>Only the Organisation Coordinator can change this.</p>
   {% endif %}
+  {% if care.path %}<details><summary>The path here</summary>
+    <dl class="record-facts">{% for step in care.path %}<dt>Turned {% if step.enabled %}on{% else %}off{% endif %}</dt>
+      <dd>{% include "core/components/office_time.html" with stamp=step.at only %} · {% if step.voted %}By the Board's vote{% else %}By {{ step.name|default:"a former member" }}, as Organisation Coordinator{% endif %}</dd>{% endfor %}</dl>
+  </details>{% endif %}
 </section>
 {% endif %}
 <div class="discussion-actions">{% include "core/components/button.html" with href=home variant="secondary" label="Back to organisation" only %}</div>

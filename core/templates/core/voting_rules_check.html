@@ -7,6 +7,10 @@
 <h1 class="record-heading page-title">Check how your organisation votes</h1>
 {% include "core/components/outside_link.html" %}
 {% if closed %}{% include "core/components/notice.html" with kind="info" message=closed next_url=back next_label="How your organisation votes" only %}
+{% if whose %}<aside class="notice {{ whose.kind }}" role="status"><h2>{{ whose.title }}</h2>
+  {% if whose.url %}<p>The Organisation Coordinator can no longer change them alone.</p>
+  <p class="link-row"><a href="{{ whose.url }}">{{ whose.label }}</a></p>
+  {% else %}<p>If one of them is wrong, suggest the change to your Board. Then ask the Board to confirm your constitution again.</p>{% endif %}</aside>{% endif %}
 {% else %}
 <p class="lede">Check each rule for votes in Discussion.</p>
 <p class="lede">Where no clause gives a rule, you decide whether to use the setting shown.</p>

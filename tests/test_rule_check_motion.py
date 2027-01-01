@@ -53,3 +53,48 @@ class NamedMotion(TransactionTestCase):
         self.assertFalse(lines["BOARD", "carried"]["confirmed"])
         self.assertTrue(lines["BOARD", "outside"]["confirmed"])
         self.assertContains(client.get(url), "Confirmed by the Board on")
+
+    def test_a_result_says_whose_answers_counted_it_and_a_confirmed_answer_is_closed(self):
+        """Before the Board confirms its rules a result names who gave the answers; after a yes it names the day, the Coordinator can change none alone, and a later copy confirms nothing."""
+        from datetime import timedelta
+        from core import whose_rules
+        from intevia.test_postgresql_backend.clock import advance
+        from src.intevia.services.person_names import shown
+        lo, scope, people, board = board_with_clause([("majority", MAJORITY)], seats=3)
+        scope = scope | {"circle_uuid": board.circle_uuid}
+        discussion.ensure_board(**scope, request_uuid=uuid4())
+        category = next(c["category_uuid"] for c in discussion.board_categories(**scope)["categories"]
+                        if c["functional_code"] == "DISCUSSION")
+        def vote():
+            thread = confirmation.open_vote(scope["credential"], lo.organism_id, (board.circle_uuid, category))
+            journey = scope | {"thread_uuid": thread}
+            votes.settle(journey, votes.open_motion(journey, cq.phase(**journey)["version"], people), people)
+            result = discussion._rows("SELECT act_uuid FROM public.core_cqact WHERE thread_uuid=%s AND operation='SETTLE'", [thread])[0]["act_uuid"]
+            return reverse("discussion_result", args=[lo.organism_id, board.circle_uuid, thread, result])
+        client, rules = signed_in(people[0]), reverse("voting_rules", args=[lo.organism_id])
+        self.assertContains(client.get(rules), "Your Board has not confirmed these rules")
+        first = client.get(vote())
+        self.assertContains(first, "INTEVIA has a rule of its own for this vote: every trustee in office must vote for it.")
+        self.assertNotContains(first, "Constitution, clause")
+        self.assertContains(client.get(rules), "Your Board confirmed these rules on")
+        self.assertContains(client.get(reverse("board_minutes", args=[lo.organism_id])), "INTEVIA has a rule of its own for this vote")
+        self.assertContains(client.get(reverse("voting_rules_check", args=[lo.organism_id])), "can no longer change them alone")
+        outside = reverse("outside_meeting", args=[lo.organism_id])
+        page = client.get(outside + "?change=1")
+        self.assertNotContains(page, "Record answer")
+        count = models.VotingRuleCheck.objects.count()
+        self.assertEqual(client.post(outside, {"seen": page.context["seen"], "answer": "SILENT"}).status_code, 409)
+        self.assertEqual(models.VotingRuleCheck.objects.count(), count)
+        ballot = discussion._rows("SELECT act_uuid FROM public.core_cqact WHERE organism_id=%s AND operation IN ('PROCEED','OPEN_VOTE')", [lo.pk])[0]["act_uuid"]
+        rule = {key: value for line in rules_in_force.read(lo) if line["body"] == "BOARD" and line["line"] in rules_in_force.FIELDS
+                for key, value in line["value"].items()}
+        reader, record = whose_rules.Reader(lo, [ballot]), {"ballot": ballot, "rule": rule}
+        self.assertEqual(reader.say(record), f"Counted by the answers of {shown(people[0])}. The Board had not confirmed them when voting opened.")
+        reader.opened[str(ballot)] = reader.motions[-1][0] + timedelta(minutes=1)
+        self.assertIn("Counted by the rules that the Board confirmed on", reader.say(record))
+        self.assertIn("They are not all the rules that the Board confirmed on", reader.say(record | {"rule": rule | {"vote_days": 9}}))
+        advance(timedelta(minutes=5))
+        old = models.ConstitutionImport.objects.get(living_organism=lo)
+        old.pk, old.approved_at = None, discussion._rows("SELECT public.intevia_clock_statement() AS at")[0]["at"]
+        old.save()
+        self.assertFalse(any(line["confirmed"] for line in rules_in_force.read(lo)))

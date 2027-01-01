@@ -315,6 +315,9 @@ def _admitted_board(actor, organism_uuid, circle_uuid, governance_only):
 
 _HELD_COORDINATOR = "(s.office IS NOT NULL AND s.member_state IN ('ACTIVE','PROBATIONARY','RESTRICTED','SUSPENDED'))"
 _CATEGORY_READ = f"""CASE WHEN c.access_level='COORDINATORS' THEN {_HELD_COORDINATOR}
+          AND (c.functional_code IS DISTINCT FROM 'COORDINATION'
+            OR EXISTS (SELECT FROM public.core_discthread t WHERE t.category_uuid=c.category_uuid)
+            OR public.disc_two_coordinators(s.organism_id,s.circle_id,%(reader)s,s.audience_at))
           ELSE public.disc_read_audience(s.organism_id,s.circle_id,%(reader)s,c.access_level,s.audience_at) END"""
 
 
@@ -331,7 +334,9 @@ def _listing(actor, board, organism_uuid):
           SELECT b.board_uuid,b.organism_id,b.circle_id,clock.cut AS audience_at, public.disc_probation_open(b.organism_id,clock.cut) AS probation_open, {_standing_sql("clock.cut")}
           FROM public.core_discboard b CROSS JOIN (SELECT public.intevia_clock_statement() AS cut) clock
           WHERE b.board_uuid=%(board)s)
-        SELECT c.*, s.audience_at AS standing_audience_at, s.member_state AS standing_member_state,
+        SELECT c.*, CASE WHEN c.functional_code='COORDINATION'
+            THEN public.disc_two_coordinators(s.organism_id,s.circle_id,%(reader)s,s.audience_at) ELSE true END AS may_open,
+          s.audience_at AS standing_audience_at, s.member_state AS standing_member_state,
           s.reads_without_board_place AS standing_reads_without_board_place, s.office AS standing_office, s.probation_open,
           CASE WHEN c.access_level='COORDINATORS' THEN {held}
           ELSE public.disc_audience(s.organism_id,s.circle_id,%(reader)s,c.access_level,s.audience_at) END AS posting_audience
@@ -348,10 +353,13 @@ def _listing(actor, board, organism_uuid):
         posting_audience = row.pop("posting_audience")
         allowed = (posting_state and posting_audience
                    and not board["reads_without_board_place"] and not row["retired"])
+        if board["circle_id"] is None:
+            row["can_moderate"] = allowed and coordinator
         row["can_reply"] = allowed
-        row["can_start_topic"] = allowed and (row["functional_code"] != "ANNOUNCEMENTS" or coordinator)
+        row["can_start_topic"] = row.pop("may_open") and allowed and (row["functional_code"] != "ANNOUNCEMENTS" or coordinator)
     return {"board": board["board_uuid"], "categories": rows, "circle_kind": board["circle_kind"],
             "reads_without_board_place": board["reads_without_board_place"],
+            "member_state": board["member_state"],
             "subscriber_categories": entitlement_effective(organism_uuid, CAPABILITY)}
 
 
@@ -366,8 +374,11 @@ def category_history(*, credential, organism_uuid, category_uuid, circle_uuid=No
             JOIN public.core_discact a ON a.act_uuid=v.act_uuid
             JOIN public.core_livingorganismevent e ON e.event_uuid=a.act_uuid
             WHERE current.category_uuid=%s AND current.board_uuid=%s
+              AND (current.functional_code IS DISTINCT FROM 'COORDINATION'
+                OR EXISTS (SELECT FROM public.core_discthread WHERE category_uuid=current.category_uuid)
+                OR public.disc_two_coordinators(b.organism_id,b.circle_id,%s,public.intevia_clock_statement()))
               AND public.disc_read_audience(b.organism_id,b.circle_id,%s,current.access_level,public.intevia_clock_statement())
-            ORDER BY v.version_number""", [category_uuid, board["board_uuid"], actor.pk])
+            ORDER BY v.version_number""", [category_uuid, board["board_uuid"], actor.pk, actor.pk])
         if not rows:
             raise DiscussionUnavailable()
         return rows

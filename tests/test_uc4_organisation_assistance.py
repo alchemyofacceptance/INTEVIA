@@ -143,7 +143,7 @@ class OrganisationChooserProjectionTests(SimpleTestCase):
             result = care._setting_with_name(row, SimpleNamespace(pk=1), owner)
         self.assertEqual(lookup.call_count, 0, "Withholding must happen before any chooser-name lookup.")
         self.assertEqual(result, {"enabled": False, "choice_source": "chosen", "can_change": False,
-                                  "switch_receipt": key},
+                                  "switch_receipt": key, "voted": True},
                          "The setting and receipt remain visible while both chooser fields are withheld.")
 
 

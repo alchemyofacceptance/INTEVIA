@@ -1,0 +1,3 @@
+{% for line in card.lines %}<p>{{ line }}</p>{% endfor %}
+{% if card.beside.advice %}<aside class="notice info field-stack"><h3 class="record-heading">INTEVIA’s advice</h3><div class="copy">{% for line in card.beside.lines %}<p>{{ line }}</p>{% endfor %}</div></aside>
+{% elif card.beside %}{% for line in card.beside.lines %}<p>{{ line }}</p>{% endfor %}{% endif %}

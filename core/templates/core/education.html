@@ -127,6 +127,7 @@
 </div>
 </form>
 {% elif help %}<p class="edu-action-help">{{ help }}</p>{% endif %}
+{% if talk %}{% include "core/components/object_discussion.html" %}{% endif %}
 {% if button_groups %}{% firstof back "Back to courses" as back_words %}{% include "core/components/button_groups.html" with groups=button_groups back=back_words back_url=cancel only %}
 {% elif actions or exit or cancel and not form and not ordered %}
 <div class="button-row">

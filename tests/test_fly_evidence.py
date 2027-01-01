@@ -766,7 +766,7 @@ class EvidencePageTests(SimpleTestCase):
 class EvidenceJobTests(SimpleTestCase):
     def test_the_job_holds_no_secret_and_comes_after_the_release(self):
         """TAR-1: direction 379. It runs only for a bad end, cancelled runs too. It cannot reach Fly, delay the cleanup or wait for an approval."""
-        for name, needs, upload in (("fly-trial.yml", "[test, promote]", "fly-${{ env.STAGE }}-"), ("way-back.yml", "[recovery]", "way-back-failed-")):
+        for name, needs, upload in (("fly-trial.yml", "[test, promote]", "fly-${{ env.STAGE }}-"), ("way-back.yml", "[recovery, opening]", "way-back-failed-")):
             _, job = (ROOT/".github/workflows"/name).read_text(encoding="utf-8").split("\n  evidence:\n")
             self.assertIn(f"needs: {needs}\n", job)
             self.assertRegex(job, r"\n    if: always\(\) && \(.*'failure'.*'cancelled'")
@@ -803,7 +803,7 @@ class EvidenceJobTests(SimpleTestCase):
         for code, words in fly_migrate.EXITS.items():
             self.assertIn(f"| {code} | {words.rstrip('.')} |", sheet)
         actions = set(re.findall(r"-f action=([\w-]+)", sheet))
-        self.assertEqual(actions, {"hold-code", "open-code", "hold-data", "open-data"})
+        self.assertEqual(actions, {"hold-code", "open-code", "hold-data", "open-data", "try-login"})
         for heading in ("## A. ", "## B. ", "## C. ", "## 2. "):
             self.assertEqual(sheet.count("\n" + heading), 1)
         self.assertIn("NOT TRIED", sheet)

@@ -12,7 +12,7 @@ stays, and not whether it still says who they were.
 GOES, REQUEST, BOARDS = "what goes", "their request", "the Boards that keep their name"
 SAID = {
     GOES: "core_identity core_identityresolution core_secondstep core_readinglistentry core_studynote core_studynoteact "
-          "email_foundation_addressrecord email_foundation_outbox core_ballotthought core_ballottick core_homenotice core_informationrequest core_announcementopen core_circleeventchoice core_personhours core_circleeventreply core_waitingemail",
+          "email_foundation_addressrecord email_foundation_outbox core_ballotthought core_ballottick core_homenotice core_informationrequest core_votingpolicydraft core_announcementopen core_circleeventchoice core_personhours core_circleeventreply core_waitingemail core_cancelledeventemail core_cancelledeventemailchoice",
     "announcements": "core_announcementversion",
     "circle_events": "core_circleevent core_circleeventchange core_circleeventseries core_eventguest",
     REQUEST: "core_removalstep core_removalpostopened core_removalreasonsopened",
@@ -26,7 +26,7 @@ SAID = {
     "nominated": "",  # Acts of the same table. They name the person in their facts, and not by a link.
     "successor": "core_rootsuccessornomination",
     "teaching_offers": "core_courseteachinginterest core_courseteachingrequest",
-    "documents": "core_libraryresource core_libraryresourceversion core_libraryresourcetransition core_libdocumentauthorclaim core_librarydocumentkeeper "
+    "documents": "core_libraryresource core_libraryresourceversion core_libraryresourcetransition core_libdocumentauthorclaim core_librarydocumentkeeper core_librarydocumentlisting "
                  "core_libdocumentpublicationfact core_librarypublicrequest core_librarypublicrelease core_librarypublicreport",
     "applications": "core_application core_applicationwithdrawal core_applicationlineageevent core_applicationnoticerecipient",
     "joins": "core_circlejoinrequest",
@@ -40,6 +40,7 @@ SAID = {
     "meetings": "core_boardmeeting core_boardmeetingclose core_boardmeetinghere core_meetingagreement core_meetinganswer "
                 "core_meetingdeparture core_meetingmotion core_meetingnomination core_meetingrule "
                 "core_meetingagendaitem core_meetingagendarequest",
+    "meeting_words": "",  # Items of the same table, which is listed once.
     "member": "core_organismmembership core_organismmembershiptransition core_membershipcondition core_membershipconditionstateevent",
     "requests": "core_supportrequest core_supportmessage core_lawflag",
     "replies": "",  # Messages of the same table, on other people's requests.

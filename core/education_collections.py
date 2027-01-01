@@ -212,6 +212,8 @@ def clearance(p):
 
 def release(p):
     data = lessons.projection(p)
+    from core.object_discussion import section
+    p.context["talk"] = section(p.request, p.org, UUID(p.circle), "course", p.key, data["number"])
     if p.q.get("origin") == "courses":
         p.cancel = address(p.org, circle=p.q.get("filter"), page=p.q.get("from_page"),
                            size=p.q.get("from_size")) + "#course-" + p.course

@@ -50,6 +50,8 @@
 <h2 class="record-heading">Who leads</h2>
 {% if leader_name %}
 <article class="card"><p><strong>{{ leader_name }}</strong></p><p>{{ leader_reason }}</p></article>
+{% elif selection.state == "WAIT" and phase == "GATHERING" %}
+<p>Nobody leads yet. If the Chair is not here when the meeting starts, your meeting rules say who leads.</p>
 {% elif selection.state == "WAIT" %}
 {% include "core/components/notice.html" with kind="warning" message="The meeting rules require a wait before someone else can lead." only %}
 {% if wait_until %}<p>Wait until {{ wait_until }}.</p>{% endif %}

@@ -5,7 +5,7 @@
   <p class="link-row"><a href="{{ source.address }}">{{ source.title }}</a></p>
   {% if not total %}<p>You have no Study Notes on this document yet.</p>
   {% elif earlier %}<p>You have no notes on Version {{ source.version }}. Your notes on earlier versions are below.</p>{% endif %}
-  {% if not total or earlier %}
+  {% if may_write and not total or may_write and earlier %}
   <div class="button-row">
     <a class="button primary" id="write-note" href="{% url 'study_note_write' source.document_key source.version %}">Write a Study Note on Version {{ source.version }}</a>
   </div>
@@ -13,14 +13,14 @@
   {% for group in groups %}
   <section class="card content-insets" aria-labelledby="version-{{ forloop.counter }}">
     <h2 id="version-{{ forloop.counter }}">{% if group.available %}Version {{ group.version }}{% if group.open %} (current){% endif %}{% else %}Document unavailable{% endif %}</h2>
-    <p class="meta">{{ group.count }} note{{ group.count|pluralize }}{% if group.available and not group.open %} · <a href="{{ group.address }}">Open Version {{ group.version }}</a>{% endif %}</p>
+    <p class="meta">{% if group.off_list %}This document was taken off the list. {% endif %}{{ group.count }} note{{ group.count|pluralize }}{% if group.available and not group.open %} · <a href="{{ group.address }}">Open Version {{ group.version }}</a>{% endif %}</p>
     <ul class="circle-list">
       {% for row in group.notes %}
       <li><a href="{% url 'study_note' row.note_key %}"><span><strong>{{ row.opening|default:"Open Study Note" }}</strong>
         <small>Written {{ row.created_at|utc|date:"j M Y" }} at {{ row.created_at|utc|date:"H:i" }} UTC{% if row.ordinal %} · {{ row.ordinal }}{% endif %}</small></span><span aria-hidden="true">›</span></a></li>
       {% endfor %}
     </ul>
-    {% if group.open %}
+    {% if may_write and group.open %}
     <div class="button-row">
       <a class="button primary" id="write-note" href="{% url 'study_note_write' source.document_key source.version %}">Write a Study Note on Version {{ source.version }}</a>
     </div>

@@ -32,4 +32,5 @@
 {% for name, note, suits in notes %}<p>{{ name }}{% if not suits %} · None of these times{% endif %}</p>{% if note %}<p>{{ note }}</p>{% endif %}{% endfor %}
 </form>
 {% endif %}
+{% include "core/components/object_discussion.html" %}
 {% endblock %}

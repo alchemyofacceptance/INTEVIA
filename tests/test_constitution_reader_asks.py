@@ -56,6 +56,17 @@ class WholeNumberTests(SimpleTestCase):
         self.assertEqual([reader._count(words) for words in ("twenty-one", "ninety nine", "a hundred", "two hundred and twelve", "twelve", "40", "some")],
                          ["21", "99", "100", "212", "12", "40", "some"])
 
+    def test_no_decision_unless_so_many_take_part_is_a_quorum(self):
+        """The rule written the other way round gives the Board's quorum; one matter, a majority or a bare "quorum" gives none."""
+        said = "No decision can be made by the charity trustees unless at least three trustees take part in it."
+        self.assertEqual([row[1] for row in facts(clause(MEETINGS, said), "quorum")], [said])
+        self.assertEqual(followed(clause("Decisions", said))[0], {("BOARD", "take_part"): 3})
+        for other in ("No decision to sell land can be made unless at least five trustees take part in it.",
+                      "No decision can be made unless a majority of the trustees agree to it.",
+                      "No decision can be made at a meeting unless a quorum takes part in it."):
+            with self.subTest(other):
+                self.assertEqual([row for row in facts(clause(MEETINGS, other), "quorum") if row[1]], [])
+
     def test_step_three_reads_the_same_whole_number(self):
         """S1. A quorum of twenty-five members is counted as 25."""
         self.assertEqual(voting_rules._quorum("The quorum is twenty-five members.")[0]["quorum_value"], 25)

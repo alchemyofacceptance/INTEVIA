@@ -12,6 +12,7 @@ from src.intevia.services import bundled_ballots, care_assistance, care_discussi
 from src.intevia.services import discussion, discussion_posts, library_policy, office_record
 from tests.glossary_read import main_words
 from tests import cq_authority_support as seats
+from tests import cq_settings_support as ballots
 from tests.office_record_support import a1_adopt_policy, a1_definition
 from tests.test_discussion_office_links import record_office
 from tests.test_uc1_office_page import signed_in
@@ -155,7 +156,7 @@ class PaymentGapTests(TransactionTestCase):
             actor = discussion._actor(self.scope["credential"])
             board = discussion._audience(actor,self.owner.organism_id,self.scope["circle_uuid"])
             self.assertTrue(bundled_ballots.payment_preview(board,opening["thread"]))
-        care_assistance.set_assistance(**setting, predecessor=off["act_uuid"], enabled=True, request_uuid=uuid4())
+        ballots.turn_care_on(self.scope, off["act_uuid"])
         discussion_posts.start_topic(**request)
         discussion_posts.read_thread(**self.scope, thread_uuid=opening["thread"])
         cosmetic = self.edit(opening, "  " + WORDS.upper() + "  ")

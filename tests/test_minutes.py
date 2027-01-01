@@ -5,6 +5,7 @@ from uuid import uuid4
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
+from core import models
 from src.intevia.services.clock import database_now
 from tests import test_collective_voice as voice, test_law_acts as laws
 from tests.test_f0_ui import Markup
@@ -214,6 +215,29 @@ class MinutesAndDecisions(TransactionTestCase):
         with patch("core.minutes.database_now", return_value=database_now() - timedelta(days=30)):
             _, text = said(signed_in(made.a).get(reverse("board_minutes", args=[made.lo.organism_id])))
         self.assertNotIn("Meeting of", text, "A meeting that has not begun is in no minutes.")
+
+    @override_settings(INTEVIA_BOARD_MEETINGS=True, INTEVIA_TIMED_EVENTS_WAKE=False)
+    def test_what_a_meeting_only_discussed_stands_in_its_minutes(self):
+        """Business with no decision stands under its meeting with what was said of it, and what nobody took up does not."""
+        from core import board_meetings as meetings, meeting_agenda as agenda
+        from tests.test_board_meeting import together
+        from tests.test_board_meeting_called import called
+        m, (a, b, c) = called(prepared=True)
+        for number, title in enumerate(("The roof", "The gate", "The path", "The pond")):
+            agenda.prepare(m, b, number, "add", title=title, kind="DISCUSSION")
+        declared, roof, gate, path, _ = m.agenda.items.order_by("position")
+        together(m, (a, b, c))
+        revision = lambda: models.MeetingAgenda.objects.get(meeting=m).revision
+        for item, action, account in ((declared, "finish", ""), (roof, "finish", "Tom Farrow will ask for a price."),
+                                      (gate, "finish", ""), (path, "carry", "Wait for the survey.")):
+            agenda.serve(m, b, revision(), "serve", item.pk)
+            agenda.serve(m, b, revision(), action, item.pk, account)
+        meetings.close(m, b, meetings.snapshot(m, b)["mark"])
+        _, text = said(signed_in(a).get(reverse("board_minutes", args=[m.board.parent_organism.organism_id])))
+        self.assertIn("No decision was made at this meeting. Discussed, with no decision The roof Tom Farrow will ask for a price. "
+                      "The gate Nobody wrote down what was said. The path Wait for the survey. Left for the next meeting.", text)
+        for words in ("The pond", "Declarations of interest"):
+            self.assertNotIn(words, text)
 
     def test_minutes_keep_the_motion_beside_the_attached_action(self):
         """The minutes keep the Board's voted wording as well as the separate committee action."""

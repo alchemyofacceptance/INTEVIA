@@ -16,8 +16,8 @@ Including another URLconf
 """
 from django.contrib import admin
 from core.accounts import terms
-from core import event_guests, circle_events, event_calendar, event_hours, event_month, waiting_email
-from django.urls import include, path, re_path
+from core import cancelled_event_email_pages, event_guests, circle_events, event_calendar, event_hours, event_month, waiting_email
+from django.urls import include, path, re_path, register_converter
 from core import objective_pages, objective_forms, objective_vote, objective_work
 
 from core import sealed_referral
@@ -31,7 +31,7 @@ from core import library_pages, reading_list_pages as reading, study_note_pages 
 from core import my_courses, organisation_people
 from core import home_notices, information_request_pages, my_service
 from core import support_pages, law_flag_pages, removal_decision, privacy_office_pages, meeting_rules_pages
-from core import application_personal, voting_rules_check, voting_rules_page
+from core import application_personal, voting_policy_board, voting_policy_pages, voting_rules_check, voting_rules_page
 from core import application_office
 from core import application_case
 from core import application_decision
@@ -50,6 +50,22 @@ from core.founding import constitution_words
 from core import board_seats, circle_birth, circle_join, circle_recovery, circle_requests_policy, circle_settings, coordinator_waiting, discussion_edit, discussion_forms, discussion_pages, discussion_picker, discussion_vote, law_pages, organisation_assistance, organisation_pages, policy_add, ui_views, views
 
 handler500 = "core.page_failure.server_error"
+
+# Only the ten ordinary discussion routes below accept the explicit members address.
+# The shared views and reversals keep None as the service's organisation scope.
+class MembersDiscussion:
+    regex = "members"
+
+    def to_python(self, value):
+        return None
+
+    def to_url(self, value):
+        if value is not None:
+            raise ValueError
+        return "members"
+
+
+register_converter(MembersDiscussion, "members")
 
 urlpatterns = [
     path("", include("core.accounts.urls")),
@@ -124,6 +140,11 @@ urlpatterns = [
     path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/", board_meeting_pages.detail, name="board_meeting"),
     path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/business/", board_meeting_pages.agenda, name="board_meeting_agenda"),
     path("intevia/<uuid:org>/board/meetings/<uuid:meeting>/status/", board_meeting_pages.status, name="board_meeting_status"),
+    path("intevia/<uuid:org>/settings/voting/policy/", voting_policy_pages.start, name="voting_policy"),
+    path("intevia/<uuid:org>/settings/voting/policy/check/", voting_policy_pages.check, name="voting_policy_check"),
+    path("intevia/<uuid:org>/settings/voting/policy/text/<uuid:thread>/", voting_policy_board.text, name="voting_policy_text"),
+    path("intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/withdraw-voting-policy/", voting_policy_board.withdraw, name="voting_policy_withdraw"),
+    path("intevia/<uuid:org>/settings/voting/policy/<slug:step>/", voting_policy_pages.step, name="voting_policy_step"),
     path("intevia/<uuid:org>/settings/voting/outside/", voting_rules_page.outside, name="outside_meeting"),
     path('intevia/<uuid:org>/settings/voting/by-hand/', voting_rules_page.by_hand, name='voting_rules_by_hand'),
     path('intevia/<uuid:org>/settings/voting/check/', voting_rules_check.page, name='voting_rules_check'),
@@ -144,6 +165,7 @@ urlpatterns = [
     path('documents/<uuid:document_key>/', library_pages.document, name='library_document'),
     path('documents/<uuid:document_key>/v/<int:version_number>/', library_pages.document,
          name='library_document_version'),
+    path('documents/<uuid:document_key>/listing/', library_pages.listing, name='library_document_listing'),
     path('documents/<uuid:document_key>/keeper/', library_pages.keeper, name='library_document_keeper'),
     path('documents/<uuid:document_key>/hand-over/', information_request_pages.ask, name='library_document_hand_over'),
     path('requests/<uuid:key>/answer/', information_request_pages.answer, name='information_request_answer'),
@@ -248,6 +270,18 @@ urlpatterns = [
     path('intevia/<uuid:org>/board/seats/<uuid:offer>/', board_seats.answer, name='board_seat_offer'),
     path('intevia/<uuid:org>/board/seats/<uuid:offer>/confirm/', board_seats.confirm, name='board_seat_confirm'),
     path('intevia/<uuid:org>/discussion/', discussion_pages.discussion_index, name='discussion_index'),
+    path('intevia/<uuid:org>/discussion/<members:circle>/', discussion_pages.board_discussion, name='board_discussion'),
+    path('intevia/<uuid:org>/discussion/<members:circle>/new/picker/', discussion_picker.picker, name='discussion_start_picker'),
+    path('intevia/<uuid:org>/discussion/<members:circle>/topics/<uuid:thread>/reply/picker/', discussion_picker.picker, name='discussion_reply_picker'),
+    path('intevia/<uuid:org>/discussion/<members:circle>/topics/<uuid:thread>/posts/<uuid:post>/edit/picker/', discussion_picker.picker, name='discussion_edit_picker'),
+    path('intevia/<uuid:org>/discussion/<members:circle>/new/', discussion_forms.start_form, name='discussion_start_form'),
+    path('intevia/<uuid:org>/discussion/<members:circle>/start/', discussion_forms.submit, name='discussion_start'),
+    path('intevia/<uuid:org>/discussion/<members:circle>/topics/<uuid:thread>/reply/', discussion_forms.submit, name='discussion_reply'),
+    path('intevia/<uuid:org>/discussion/<members:circle>/topics/<uuid:thread>/posts/<uuid:post>/edit/', discussion_edit.edit_form, name='discussion_edit_form'),
+    path('intevia/<uuid:org>/discussion/<members:circle>/topics/<uuid:thread>/posts/<uuid:post>/edit/save/', discussion_edit.save, name='discussion_edit'),
+    path('intevia/<uuid:org>/discussion/members/topics/<uuid:thread>/posts/<uuid:post>/hide/',
+         discussion_forms.hide_member_post, name='hide_member_post'),
+    path('intevia/<uuid:org>/discussion/<members:circle>/topics/<uuid:thread>/', discussion_pages.discussion_topic, name='discussion_topic'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/', discussion_pages.board_discussion, name='board_discussion'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/new/picker/', discussion_picker.picker, name='discussion_start_picker'),
     path('intevia/<uuid:org>/circles/<uuid:circle>/discussion/topics/<uuid:thread>/reply/picker/', discussion_picker.picker, name='discussion_reply_picker'),
@@ -280,6 +314,8 @@ urlpatterns = [
     path('history/', ui_views.placeholder, {"section": "history"}, name='f0-history'),
     path('you/', ui_views.you, name='f0-you'),
     path('you/emails/', waiting_email.choice, name='waiting_email'),
+    path('emails/cancelled-events/stop/', cancelled_event_email_pages.stop_page, name='cancelled_event_email_stop'),
+    path('emails/cancelled-events/stop/<str:value>/', cancelled_event_email_pages.stop_page, name='cancelled_event_email_unsubscribe'),
     path('emails/stop/', waiting_email.stop_page, name='waiting_email_stop'),
     # For a mail program's own "unsubscribe". Opening it changes nothing, and only a press or that program's POST stops.
     path('emails/stop/<str:value>/', waiting_email.stop_page, name='waiting_email_unsubscribe'),

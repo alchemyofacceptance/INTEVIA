@@ -65,7 +65,8 @@ class SettingsPageTests(TransactionTestCase):
             self.assertEqual([h["text"] for card in cards for h in page.select("h2", within=card)],
                              ["CARE assistance"], "One CARE assistance section must name the setting.")
             self.assertEqual([p["text"].strip() for card in cards for p in page.select("p", within=card)],
-                             ["Circular Automated Response Engine", expected, "Only the Organisation Coordinator can change this."], "Show the recorded state and distinguish a default from an explicit choice.")
+                             ["Circular Automated Response Engine", expected, "Only the Organisation Coordinator can change this.",
+                              "Once there is a Board that votes, the Board decides it."], "Show the recorded state and distinguish a default from an explicit choice.")
             self.assertFalse(page.select("form") or page.select("button"), "A member without the office must see no command.")
 
     def test_unavailable_is_indistinguishable(self):
@@ -210,6 +211,11 @@ class SettingsPageTests(TransactionTestCase):
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class SettingsPresentationTests(SimpleTestCase):
     def setUp(self):
+        # Who decides on CARE is read apart from the setting. Here no Board votes.
+        nobody = patch.object(pages.care_assistance, "deciding", return_value={
+            "board": False, "thread": None, "path": [], "board_circle": None, "seated": False})
+        nobody.start()
+        self.addCleanup(nobody.stop)
         self.org = uuid4()
         self.owner = {"organism_uuid": self.org, "full_name": "Alder Beck Community Trust", "short_label": "Alder Beck"}
         self.default = {"enabled": True, "choice_source": "default", "can_change": False}

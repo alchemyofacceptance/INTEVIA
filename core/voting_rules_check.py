@@ -291,7 +291,7 @@ def page(request, org):
 
 def _page(request, org, taken=False):
     from core import board_seats, essential_answers
-    from core.voting_rules_page import _seats
+    from core.voting_rules_page import _seats, _trustees
 
     scope = {"credential": request.user, "organism_uuid": org}
     posting = request.method == "POST"
@@ -318,8 +318,12 @@ def _page(request, org, taken=False):
         context["outside_url"] = outside_meeting.link(org)
         context["outside"] = outside_meeting.summary(outside_meeting.latest(org))
     if current["settings"].get("enabled"):
-        return render(request, "core/voting_rules_check.html", context | {"closed": ON}, status=409 if posting else 200)
-    board_uuid, size = board["circle_uuid"] if board else None, _seats(organisation)
+        from core import whose_rules
+        whose = whose_rules.beside_the_rules(organisation, board["circle_uuid"]) if board else None
+        return render(request, "core/voting_rules_check.html", context | {"closed": ON, "whose": whose}, status=409 if posting else 200)
+    # The people in office, once there are enough of them. Before that, the seats there will be.
+    held = _trustees(organisation)
+    board_uuid, size = board["circle_uuid"] if board else None, held if held >= 3 else _seats(organisation)
     try:
         essential = essential_answers.panel(organisation) if voting_rules.has_board(organisation) else None
         context.update(essential=essential, edit_answers=request.GET.get("answers") == "change")
@@ -327,7 +331,7 @@ def _page(request, org, taken=False):
         reading = voting_rules.reading_of(organisation)
         context["no_board"] = voting_rules.no_board_lines(reading)
         context["meetings"] = voting_rules.meeting_cards(reading) if essential else []
-        context["no_meeting_vote"] = voting_rules.NO_MEETING_VOTE
+        context["no_meeting_vote"] = "" if voting_rules.meetings_open() else voting_rules.NO_MEETING_VOTE
         shown = cards(organisation, size, current["settings"], board_uuid, current["version"])
         rows = settling(organisation, board_uuid, current, size)
     except DatabaseError as exc:

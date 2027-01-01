@@ -589,6 +589,40 @@ MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0501_a_request_to_hand_a_document_over"] = di
 MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0520_what_a_topic_is_about"] = dict(
     MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0501_a_request_to_hand_a_document_over"])
 
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0530_a_restored_database_may_open"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0520_what_a_topic_is_about"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0531_only_the_login_of_one_run_writes_an_opening"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0530_a_restored_database_may_open"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0560_the_boards_voting_policy_text_and_draft"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0531_only_the_login_of_one_run_writes_an_opening"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0561_the_voting_policy_as_the_counts_own_rules"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0560_the_boards_voting_policy_text_and_draft"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0580_board_meetings_are_finished"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0561_the_voting_policy_as_the_counts_own_rules"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0600_members_discussion"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0580_board_meetings_are_finished"])
+
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0620_an_office_by_the_boards_vote"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0600_members_discussion"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0621_the_board_decides_care"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0620_an_office_by_the_boards_vote"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0630_clarity_is_extended_once"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0621_the_board_decides_care"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0650_the_boards_voting_policy_counts"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0630_clarity_is_extended_once"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0651_the_boards_voting_policy_is_sent"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0650_the_boards_voting_policy_counts"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0670_document_listing"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0651_the_boards_voting_policy_is_sent"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0690_cancelled_event_email"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0670_document_listing"])
+MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0710_service_activity_plan"] = dict(
+    MIGRATION_SEED_ROW_COUNTS_BY_HEAD["0690_cancelled_event_email"])
+
 REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_canonical_form_s015f4": 322,
                           "0024_s015_compact_commitment_preimages": 322, "0025_s015_application_routes": 354,
                           "0026_s015_application_admission_time": 354,
@@ -785,6 +819,21 @@ REQUIRED_TRIGGER_COUNT = {"0022_s015_governed_chain_contract": 322, "0023_s015_c
                           "0500_who_looks_after_a_document": 1011,  # The choice is checked as it is written, and never changed.
                           "0501_a_request_to_hand_a_document_over": 1013,  # A request is checked, and ends with a membership.
                           "0520_what_a_topic_is_about": 1013,  # One table of plain data beside the Topic, no trigger.
+                          # The opening of a restored database: checked as it is written, never changed, never emptied.
+                          "0530_a_restored_database_may_open": 1016,
+                          "0531_only_the_login_of_one_run_writes_an_opening": 1017,  # Who may write an opening.
+                          "0560_the_boards_voting_policy_text_and_draft": 1021,  # A kept text: written, kept, no truncate. A draft: checked.
+                          "0561_the_voting_policy_as_the_counts_own_rules": 1021,  # One function. No trigger.
+                          "0580_board_meetings_are_finished": 1021,  # Two new functions and two function bodies. No trigger.
+                          "0600_members_discussion": 1021,  # Function only.
+                          "0620_an_office_by_the_boards_vote": 1021,  # Two functions, and one kind more that a vote can decide. No trigger.
+                          "0621_the_board_decides_care": 1021,  # Functions, and an entry that may rest on a vote. No trigger.
+                          "0630_clarity_is_extended_once": 1021,  # One function body. No trigger.
+                          "0650_the_boards_voting_policy_counts": 1021,  # Function only.
+                          "0651_the_boards_voting_policy_is_sent": 1021,  # One column of plain data and one function body. No trigger.
+                          "0670_document_listing": 1024,  # Listing input, immutability and no truncate.
+                          "0690_cancelled_event_email": 1024,  # Two tables of plain data, no trigger.
+                          "0710_service_activity_plan": 1024,  # Nullable dates and check, no trigger.
                           "0393_home_office_proofs": 981,  # Office function bodies only.
                           "0394_objective_work": 983,  # Two records that stay.
                           "0347_board_meeting_only": 953,  # One function and two rule edits, no trigger DDL.

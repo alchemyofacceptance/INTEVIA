@@ -3,7 +3,7 @@ from hashlib import sha256
 from uuid import UUID
 from django.db import connections
 from core import models
-from core.root_publication_contract import DECLARATION_TEXT,SOURCE_HASHES,VERIFICATION_REFERENCE
+from core.root_publication_contract import DECLARATION_TEXT,SOURCE_HASHES,VERIFICATION_REFERENCE,DECLARATION_REQUIRED,DECLARATION_NEXT_STEP
 from src.intevia.services import circle_commands as circles
 
 class PublicationRefused(ValueError):
@@ -86,5 +86,5 @@ def publish_own(*,credential,organism_uuid,domain,version_id,alias='default',req
             raise PublicationRefused('R_EFFECTIVE_AUTHORITY_REQUIRED', str(refusal)) from refusal
         declaration=models.RootPublicationDeclaration.objects.using(alias).filter(living_organism=lo,effective_at__lte=at,recorded_at__lte=at).first()
         if declaration is None:
-            raise PublicationRefused('R_DECLARATION_REQUIRED','Record your standing declaration before using this publication exception.')
+            raise PublicationRefused('R_DECLARATION_REQUIRED',DECLARATION_REQUIRED + " " + DECLARATION_NEXT_STEP)
         raise PublicationRefused('R_COURSE_RELEASE_INTERFACE_MISSING','The EDUCATION domain does not yet expose the exact Course Release and its complete Session Version set. A CourseVersion row is not a substitute.')

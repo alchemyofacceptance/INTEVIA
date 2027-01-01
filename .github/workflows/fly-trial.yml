@@ -27,6 +27,12 @@ on:
         type: boolean
         required: true
         default: false
+      prove_the_way_back:
+        description: "Leave at no. Only to prove the way back from a backup: this one release stops by itself after its changes are final (PROVE_WAY_BACK_COMMIT must name it)."
+        type: choice
+        required: true
+        default: "no"
+        options: ["no", "stop after the changes, and go back to the backup"]
       digest:
         description: "Successful test push — tested sha256 digest including prefix"
         type: string
@@ -597,6 +603,8 @@ jobs:
           BACKUP_WINDOWS: ${{ vars.BACKUP_WINDOWS }}
           EVERY_ROW: ${{ inputs.every_row }}
           WINDOW_CONFIRMED: ${{ inputs.window_confirmed }}
+          PROVE_THE_WAY_BACK: ${{ inputs.prove_the_way_back }}
+          PROVE_WAY_BACK_COMMIT: ${{ vars.PROVE_WAY_BACK_COMMIT }}
           GH_TOKEN: ${{ github.token }}
           HG_ID: ${{ vars.HG_ID }}
           TEST_RUN: ${{ inputs.test_run }}

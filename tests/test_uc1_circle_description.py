@@ -50,18 +50,17 @@ class CircleDescriptionTests(TransactionTestCase):
         owner, founder = ordinary_birth(board_seats=1)
         board = models.Circle.objects.get(parent_organism=owner, kind="GOVERNANCE")
         scope = {"credential": founder.credential, "organism_uuid": owner.organism_id, "circle_uuid": board.circle_uuid}
-        resolve = navigation._record_names.full_name_and_short_label
+        resolve = navigation._record_names.circle_labels
 
         def names(**args):
-            if args.get("circle") is not None and args["circle"].kind == "GOVERNANCE":
-                return "Trustee Council", "Council"
-            return resolve(**args)
+            labels = resolve(**args)
+            return {**labels, board.pk: ("Trustee Council", "Council")}
 
         def expected(full):
             return {"text": f"The {full} is the organisation's Governance Circle. "
                             "Here you can find its offices and the records you can read.", "source": "board_interface"}
 
-        with patch.object(navigation._record_names, "full_name_and_short_label", side_effect=names):
+        with patch.object(navigation._record_names, "circle_labels", side_effect=names):
             changed = navigation.member_navigation(**scope)["selected_circle"]
         self.assertEqual(changed["description"], expected("Trustee Council"),
                          "The Board introduction must use the resolved full name, including when the name changes.")

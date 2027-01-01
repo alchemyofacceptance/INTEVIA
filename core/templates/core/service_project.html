@@ -1,5 +1,6 @@
 {% extends "core/base.html" %}
-{% load f0_ui %}
+{% load static f0_ui discussion_text %}
+{% block preview %}<link rel="stylesheet" href="{% static 'core/service_plan.css' %}">{% endblock %}
 {% block title %}{{ project.name }} | INTEVIA{% endblock %}
 {% block content %}
 {% with up=crumbs|last %}{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=up.0 parent_url=up.1 current=project.name only %}{% endwith %}
@@ -12,6 +13,24 @@
   <p>It is kept because work was done under it. Nothing more can be taken or completed.</p>
 </aside>
 {% endif %}
+{% if talk %}
+{% if work %}{% if project.project.description %}
+<section class="card" aria-labelledby="what-this-is"><h2 class="record-heading" id="what-this-is">What this is</h2>{% post_text project.project.description project.project.grammar %}</section>
+{% endif %}{% elif instructions %}
+<section class="card" aria-labelledby="what-this-is">
+  <h2 id="what-this-is">What this is</h2>
+  {% for sentence in instructions %}<p>{{ sentence }}</p>
+  {% endfor %}
+</section>
+{% endif %}
+<nav class="form-tabs you-tabs" aria-label="This Service Project" style="margin-block-start:var(--space-lg)">
+  <a class="form-tab" href="{{ project_url }}"{% if tab == "project" %} aria-current="page"{% endif %}>Project</a>
+  <a class="form-tab" href="{{ discussion_url }}"{% if tab == "discussion" %} aria-current="page"{% endif %}>Discussion{% if not talk.failed %}: {{ talk.paging.total }}{% endif %}</a>
+</nav>
+{% endif %}
+{% if tab == "discussion" %}
+{% include "core/components/object_discussion.html" %}
+{% else %}
 {% if reason %}<section class="record-section"><h2 class="record-heading">The Guiding Intention behind this project</h2>
 <p class="link-row"><a href="{{ reason.item.url }}?version={{ reason.act.version_number }}">{{ reason.act.title }} · Version {{ reason.act.version_number }}</a></p>
 <p class="meta">{{ reason.item.label }} · When this project started</p>
@@ -20,7 +39,8 @@
 {% elif reason.item.needs_review %}<p class="notice warning">Needs review · The project can continue.</p>{% endif %}
 {% if reason.item.number != reason.act.version_number %}<p class="link-row"><a href="{{ reason.item.url }}">Read the later wording · Version {{ reason.item.number }}</a></p>{% endif %}
 </section>{% include "core/components/objective_laws.html" with laws=reason.laws only %}{% endif %}
-{% if work %}{% include "core/components/work_top.html" %}{% else %}{% if instructions %}
+{% if work %}{% include "core/components/work_top.html" %}{% else %}
+{% if not talk and instructions %}
 <section class="card" aria-labelledby="what-this-is">
   <h2 id="what-this-is">What this is</h2>
   {% for sentence in instructions %}<p>{{ sentence }}</p>
@@ -30,9 +50,10 @@
 {% if figures %}
 <section class="record-section" aria-labelledby="progress">
   <h2 class="record-heading" id="progress">How far it has got</h2>
-  {% include "core/components/education_measures.html" with figures=figures only %}
+  {% include "core/components/education_measures.html" with figures=figures single_column=True only %}
 </section>
 {% endif %}
+{% include "core/components/service_plan.html" %}
 <section class="record-section" aria-labelledby="people">
   <h2 class="record-heading" id="people">Who is taking part</h2>
   <dl class="record-facts">
@@ -42,25 +63,8 @@
   </dl>
 </section>
 {% endif %}
-<section class="record-section" id="activities" aria-labelledby="activities-heading">
-  <h2 class="record-heading" id="activities-heading">{{ paging.label|capfirst }}</h2>
-  {% include "core/components/list_paging.html" with part="size" paging=paging only %}
-  {% if work %}<div class="edu-grid">{% endif %}{% for row in paging.rows %}
-  <article class="card">
-    <h3>{% if row.url %}<a href="{{ row.url }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</h3>
-    <p class="meta">{{ row.line }}</p>
-    <p><span class="tag {{ row.tag }}">{{ row.state }}</span></p>
-  </article>
-  {% empty %}<p>This Service Project has no {{ paging.label }} yet.</p>{% endfor %}{% if work %}</div>{% endif %}
-  {% include "core/components/list_paging.html" with part="links" paging=paging only %}
-  {% if add_url and work %}<div class="button-row">{% include "core/components/button.html" with href=add_url variant="secondary" label="Add another activity" only %}</div>
-  {% elif add_url %}<form method="post" action="{{ add_url }}" class="field-stack">{% csrf_token %}<input type="hidden" name="key" value="{{ add_key }}">
-    <div class="field"><label for="new-activity">Add an activity</label>
-      <input id="new-activity" name="title" maxlength="300" required>
-      <p class="help">A few words that say what is to be done. Anyone in this Circle can then take it.</p></div>
-    <div class="button-row"><button class="button secondary" name="do" value="add">Add this activity</button></div>
-  </form>{% endif %}
-</section>
+{% if work %}{% include "core/components/service_plan.html" %}{% endif %}
+{% if not plan.show %}{% include "core/components/service_activity_list.html" %}{% endif %}
 {% if closing %}
 <section class="record-section" id="closing" aria-labelledby="closing-heading">
   <h2 class="record-heading" id="closing-heading">{{ closing.heading }}</h2>
@@ -78,4 +82,5 @@
   {% if correct_url %}{% include 'core/components/button.html' with href=correct_url variant='secondary' label='Correct this Service Project' only %}{% endif %}
   {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to Service Projects' only %}
 </div>
+{% endif %}
 {% endblock %}

@@ -600,7 +600,7 @@ class DiscussionPostTests(TransactionTestCase):
                             read(**category_scope, category_uuid=value)
                         self.assertIs(type(caught.exception), ValueError)
                         self.assertEqual(str(caught.exception), "Choose an exact UUID for the discussion reference.")
-            self.assertEqual(len(disc.board_categories(**category_scope)["categories"]), 3)
+            self.assertEqual(len(disc.board_categories(**category_scope)["categories"]), 2, "One Coordinator alone is shown no Coordination category.")
             for read in (disc.category_history, posts.category_topics):
                 self.unavailable(lambda read=read: read(credential=None, organism_uuid=lo.organism_id, category_uuid=None))
 

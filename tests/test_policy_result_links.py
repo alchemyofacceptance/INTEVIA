@@ -104,11 +104,12 @@ class PolicyResultLinksTests(TransactionTestCase):
         self.assertIn(old, links(reader.get(current)))
         first = reader.get(old)
         self.assertIn(current, links(first, label="Current version: Version 2"))
-        self.assertEqual(links(first, label="View vote result"), [])
+        self.assertEqual(links(first, label="View vote result"), [adoption[1]], "The path of an earlier version names the vote that ended it.")
         exact = [v[1] for v in (payment, publication, adoption)]
-        self.assertEqual(links(reader.get(current), label="View vote result"), exact, "L06 exact three results")
+        shown = exact + [publication[1]]  # The path beneath tells of the publication in its own place, with its vote.
+        self.assertEqual(links(reader.get(current), label="View vote result"), shown, "L06 exact three results, and the path names the publication again")
         scoped_results = links(scoped, label="View vote result")
-        self.assertEqual([urlsplit(url).path for url in scoped_results], exact)
+        self.assertEqual([urlsplit(url).path for url in scoped_results], shown)
         for url in scoped_results:
             self.assertEqual(reader.get(url).context["office_return"]["url"], back)
         page = Markup(home.content.decode())

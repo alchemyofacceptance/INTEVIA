@@ -1157,7 +1157,8 @@ class CQDecisionTests(TransactionTestCase):
             with self.assertRaisesMessage(disc.DiscussionUnavailable, disc.UNAVAILABLE):
                 cq_reads.result_post(**denied, result_uuid=result["post_uuid"])
 
-        private, _, _ = self.topic(board, category="COORDINATION")
+        from tests.discussion_support import private_category
+        private, _, _ = self.topic(board, category_id=private_category(board))
         with self.assertRaisesMessage(disc.DiscussionUnavailable, disc.UNAVAILABLE):
             cq_reads.result_post(
                 **(private | {"credential": viewer.credential}),

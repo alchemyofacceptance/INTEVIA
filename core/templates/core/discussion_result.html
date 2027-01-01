@@ -1,18 +1,20 @@
 {% extends "core/base.html" %}
 {% load discussion_text %}
 {% load f0_ui %}
-{% block title %}{% if is_election %}Election result{% else %}Vote result{% endif %} | INTEVIA{% endblock %}
+{% block title %}{% if voting_policy %}{{ voting_policy.title }}{% elif is_election %}Election result{% else %}Vote result{% endif %} | INTEVIA{% endblock %}
+{% block preview %}{% if voting_policy %}{% load static %}<link rel="stylesheet" href="{% static 'core/voting_policy.css' %}">{% endif %}{% endblock %}
 {% block content %}
 {% load sealed_links %}{% sealed_vote as sealed %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
 {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
 {% if is_election %}{% record_breadcrumb "Election result" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
 <h1 class="page-title record-heading">Election result</h1>{% else %}{% record_breadcrumb "Vote result" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
-<h1 class="page-title record-heading">Vote result</h1>{% endif %}
+<h1 class="page-title record-heading">{% if voting_policy %}{{ voting_policy.title }}{% else %}Vote result{% endif %}</h1>{% endif %}
 {% if topic_url and topic_title %}<p class="lede discussion-office" id="result-topic">Topic: {% if settlement.applied == False and not settlement.law_url %}{{ topic_title }}{% else %}<a href="{{ topic_url }}">{{ topic_title }}</a>{% endif %}</p>{% endif %}
 {% if danger %}<div class="notice refusal" id="vote-danger" role="status"><p><strong>{{ danger.lead }}</strong>{% if danger.separate %}</p><p>{% else %} {% endif %}{{ danger.rest }}</p>{% if danger.counts %}<p>{{ danger.counts }}</p>{% endif %}</div>{% endif %}
-<article class="card"><h2 class="record-heading">Decision</h2>
-  {% if decided_words %}{% include "core/components/decision_words.html" with words=decided_words.words grammar=decided_words.grammar refused=decided_words.refused request=request only %}
+{% if voting_policy %}{% include "core/components/voting_policy_result.html" with policy=voting_policy only %}{% endif %}
+<article class="card"><h2 class="record-heading">{% if voting_policy %}How the Board decided{% else %}Decision{% endif %}</h2>
+  {% if decided_words and not voting_policy %}{% include "core/components/decision_words.html" with words=decided_words.words grammar=decided_words.grammar refused=decided_words.refused request=request only %}
   {% if result.wording_version_number >= 2 and not result.decision_sentence %}<p class="meta">{{ wording_heading }} · Version {{ result.wording_version_number }}</p>{% endif %}{% endif %}
   <div{% if ring %} class="participation-summary decision-vote"{% endif %}>
   {% if ring %}{% include "core/components/participation_ring.html" with ring=ring only %}{% endif %}
@@ -30,7 +32,7 @@
   <ul class="circle-list" aria-labelledby="election-totals-heading">{% for line in election_result.totals %}<li class="content-insets"><span>{{ line }}</span></li>{% endfor %}</ul>{% endif %}
   {% if election_result.took_part %}<p class="meta">{{ election_result.took_part }} The totals show no names.</p>{% endif %}
   {% if election_result.office_url %}<p class="discussion-actions link-row">{% include "core/components/button.html" with href=election_result.office_url variant="secondary" label="View the office record" only %}</p>{% endif %}
-  {% for fact in trustees %}<p>{{ fact }}</p>{% endfor %}{% if rule_clause %}<p>{{ rule_clause }}</p>{% endif %}
+  {% for fact in trustees %}<p>{{ fact }}</p>{% endfor %}{% if rule_clause %}<p>{{ rule_clause }}</p>{% endif %}{% if whose_rules %}<p>{{ whose_rules }}</p>{% endif %}
   {% if tests %}<h3 class="record-heading" id="result-tests-heading">How this result was reached</h3>
   {% include "core/components/vote_tests.html" with tests=tests heading="result-tests-heading" only %}{% endif %}
   {% include "core/components/meeting_record.html" with meeting_record=result.meeting_record only %}
@@ -39,7 +41,7 @@
   {% if trustees and result.reporting_rule.value == "TOTALS_ONLY" %}<p>The totals show no names.</p>{% endif %}
   {% if own_answer_card %}<div class="notice {{ own_answer_card.kind }}" id="own-answer" role="status"><p>{{ own_answer_card.text }}</p></div>{% endif %}
 </article>
-{% if settlement %}{% include "core/components/settled_policy.html" with effect=settlement %}
+{% if voting_policy %}{% include "core/components/voting_policy_after.html" with policy=voting_policy only %}{% elif settlement %}{% include "core/components/settled_policy.html" with effect=settlement %}
 {% if voted_instrument %}<article class="card" aria-labelledby="result-wording">
   <h2 class="record-heading" id="result-wording">Wording voted on · Version {{ voted_instrument.version }}</h2>
   <h3>Policy wording proposed (not adopted) · Version {{ voted_instrument.policy_edition }}</h3>
@@ -73,8 +75,9 @@
     <div class="discussion-actions">{% include "core/components/button.html" with type="submit" label="Record my answer" only %}</div>
   </form>
 </section>{% endif %}
-{% if result.adoption_notice %}{% include "core/components/notice.html" with kind="info" message=result.adoption_notice only %}{% endif %}
-{% if result.publication_notice %}{% include "core/components/notice.html" with kind="info" message=result.publication_notice only %}{% endif %}
+{% if changed_nothing %}{% include "core/components/notice.html" with kind="warning" message=changed_nothing only %}{% endif %}
+{% if result.adoption_notice and not voting_policy %}{% include "core/components/notice.html" with kind="info" message=result.adoption_notice only %}{% endif %}
+{% if result.publication_notice and not voting_policy %}{% include "core/components/notice.html" with kind="info" message=result.publication_notice only %}{% endif %}
 {% if chair_ending %}{% include "core/components/notice.html" with kind=chair_ending.kind message=chair_ending.text only %}{% elif seat_late %}{% include "core/components/notice.html" with kind="info" message=seat_late only %}{% elif no_action and not settlement %}{% include "core/components/notice.html" with kind="info" message=no_action only %}{% endif %}
 {% if work %}<section class="record-section" id="work" aria-labelledby="work-heading">
   <h2 class="record-heading" id="work-heading">The work</h2>

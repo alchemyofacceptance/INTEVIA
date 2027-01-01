@@ -1042,7 +1042,7 @@ class VotePanelPresentationTests(SimpleTestCase):
 
 
 class PreparationPromptTests(SimpleTestCase):
-    def render_prompt(self, destination, days=None, *, board_clarity=False):
+    def render_prompt(self, destination, days=None, *, board_clarity=False, needed=4):
         from core import discussion_vote
 
         org, circle, thread = uuid4(), uuid4(), uuid4()
@@ -1050,7 +1050,7 @@ class PreparationPromptTests(SimpleTestCase):
         request.user = AnonymousUser()
         request.session = SimpleNamespace(session_key="fixture")
         facts = {"destination": destination, "days": days, "version": str(uuid4())}
-        row = {"operation": "PREPARED", "phase": "PREPARATION", "confirmation": facts, "board_clarity": board_clarity}
+        row = {"operation": "PREPARED", "phase": "PREPARATION", "confirmation": facts, "must_be_clear": {"needed": needed, "total": 7}, "board_clarity": board_clarity}
         with mock.patch.object(discussion_vote.cq, "board_topic_vote", return_value=row) as read:
             vote = discussion_vote.panel(request, org, circle, thread)
         self.assertTrue(read.call_args.kwargs["preview_prepared"])
@@ -1092,8 +1092,13 @@ class PreparationPromptTests(SimpleTestCase):
         page = self.render_prompt("CLARITY", 7, board_clarity=True)
         prompt, = page.select("article", id="prepare")
         words = [p["text"] for p in page.select("p", within=prompt)]
-        self.assertIn("Enough of all trustees must be clear for voting to open. An open question holds the vote unless the Chair goes on after an extension has ended.", words)
+        self.assertIn("At least 4 of the 7 trustees must be clear for voting to open. An open question holds the vote. Clarity can then be extended once, and after that the Chair can go on.", words)
         self.assertNotIn("Voting opens when everyone is clear, or when Clarity ends.", words)
+        unanimous = self.render_prompt("CLARITY", 7, board_clarity=True, needed=7)
+        prompt, = unanimous.select("article", id="prepare")
+        words = " ".join(p["text"] for p in unanimous.select("p", within=prompt))
+        self.assertNotIn("the Chair can go on", words)
+        self.assertIn("The Chair cannot open the vote unless every trustee is clear.", words)
 
     def test_no_ballot_prompt_names_the_actual_reason(self):
         reasons = {

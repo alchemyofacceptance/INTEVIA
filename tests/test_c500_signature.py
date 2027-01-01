@@ -47,7 +47,7 @@ class SignatureTests(TransactionTestCase):
                                           [fields["request_uuid"]]))
 
     def test_signing_checks_the_origin_category_for_this_trustee(self):
-        """A Board seat admits Discussion. A Coordination origin also requires its office."""
+        """A Board seat admits Discussion. A private origin also requires its office."""
         owner, scope, trustees, board = seats.ordinary(3, board=True)
         founder, coordinator = trustees[:2]
         version, binding, _ = a1_adopt_policy(
@@ -58,7 +58,11 @@ class SignatureTests(TransactionTestCase):
         activate_trustees(scope, board)
         seats.appoint_board_coordinator(owner, board, founder, coordinator)
         _, _, ordinary = topic_at(owner, board, coordinator, kind="SUGGESTION")
-        _, _, private = topic_at(owner, board, coordinator, code="COORDINATION", kind="SUGGESTION")
+        from tests.discussion_support import private_category
+        from src.intevia.services import discussion_posts
+        place = dict(credential=coordinator.credential, organism_uuid=owner.organism_id, circle_uuid=board.circle_uuid)
+        private = discussion_posts.start_topic(**place, category_uuid=private_category(place), thread_uuid=uuid4(),
+            post_uuid=uuid4(), request_uuid=uuid4(), topic_type="SUGGESTION", title="Repairs", markdown="Repair.")
         fields = dict(
             organism_uuid=owner.organism_id, circle_uuid=board.circle_uuid,
             binding=binding, head=version.pk, text_basis=version.pk, origin_kind="LIVE_PAYMENT",

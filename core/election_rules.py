@@ -140,7 +140,7 @@ def rules(request, org):
     context = {"organisation": directory["organisation"], "home": reverse("organisation_home", args=(org,)),
                "offices_url": offices_url, "action": reverse("election_rules", args=(org,)), "waiting": waiting,
                "key": request.POST.get("key") or uuid4()}
-    context["meeting_only"] = outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else ""
+    context["meeting_only"] = outside_meeting.only_words() if outside_meeting.meeting_only(org) else ""
     if not waiting:
         return render(request, "core/election_rules.html", context, status=409 if posting else 200)
     if posting:

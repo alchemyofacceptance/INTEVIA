@@ -19,9 +19,10 @@
 {% elif item.notice %}
 <article class="card">
   <p id="news-{{ item.notice }}">{{ item.title }}</p>
+  {% if item.kind == "post_hidden" %}<p>Reason: {{ item.reason }}</p>{% endif %}
   <p class="meta"><time datetime="{{ item.at|utc|date:'c' }}">{{ item.at|utc|date:"j F Y, H:i" }} UTC</time></p>
   <form method="post" action="{% url 'open_notice' item.notice %}">{% csrf_token %}
-    <button class="button secondary" type="submit" aria-describedby="news-{{ item.notice }}">Open notice</button>
+    <button class="button secondary" type="submit" aria-describedby="news-{{ item.notice }}">{% if item.kind == "post_hidden" %}Mark as read{% else %}Open notice{% endif %}</button>
   </form>
 </article>
 {% else %}

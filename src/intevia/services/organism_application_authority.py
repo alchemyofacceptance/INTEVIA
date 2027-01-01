@@ -2570,6 +2570,15 @@ class ProductionApplicationAuthorityProvider:
             return self._qualify_gateway_change(request, organism, membership, office)
         return self._qualify_application_processing(request, organism, membership, office)
 
+    def _board_voted_office(self, organism, target, at):
+        # A new office that the Board elects, exactly as the Board's carried vote named it: its code, clause and constitution.
+        if (target["event_action"], target["kind"], target["appointing_body_reference"]) != ("DEFINE", "BOARD_OFFICE", "body:GOVERNANCE"):
+            return False
+        cited = {(p["provision_reference"], p["provision_version"]) for p in target["provisions"]}
+        with connections[self.database_alias].cursor() as cursor:
+            cursor.execute("SELECT clause,version FROM public.board_offices_voted(%s,%s) WHERE code=%s", [organism.pk, at, target["code"]])
+            return len(cited) == 1 and cited <= set(cursor.fetchall())
+
     def _qualify_role_definition(self, request, organism, membership, office):
         """Qualify definition content after the installed Coordinator gates; write nothing.
         
@@ -2596,9 +2605,9 @@ class ProductionApplicationAuthorityProvider:
         )
         if configuration is None:
             return self._refuse(request, S015AuthorityRefusalCode.C_CONFIGURATION_NOT_ESTABLISHED)
-        if configuration.inherit_portal_cq_settings is True or voting_enabled(
+        if (configuration.inherit_portal_cq_settings is True or voting_enabled(
             self.database_alias, organism.pk, request.effective_at, request.evaluated_at,
-        ):
+        )) and not self._board_voted_office(organism, target, request.evaluated_at):
             return self._refuse(request, S015AuthorityRefusalCode.C_ROUTE_IS_CQ)
         if target["code"].startswith("INTEVIA_"):
             return self._refuse(request, S015AuthorityRefusalCode.C_RESERVED_ROOT_OFFICE)

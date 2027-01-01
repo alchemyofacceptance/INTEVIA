@@ -257,7 +257,7 @@ def _check_readings(lo, credential, readings, texts, *, refusal="Replace unavail
         keys = {key for key, _ in targets}
         allowed = models.LibraryDocument.objects.filter(
             Q(organisation=lo) | Q(organisation__platform_root=True), document_key__in=keys)
-        require(allowed.count() == len(keys) and admitted_document_links(targets, credential=credential) == targets,
+        require(allowed.count() == len(keys) and admitted_document_links(targets, credential=credential, listed_only=True) == targets,
                 refusal)
 
 

@@ -73,17 +73,24 @@ def on_the_board(owner, person, at):
         return bool(cursor.fetchone()[0])
 
 
-def open_vote(owner, circle_uuid):
+def open_vote(owner, circle_uuid, kind="CIRCLE_REQUESTS"):
     # The Topic of a vote on this very question that has not ended.
     rows = discussion._rows("""
         SELECT i.thread_uuid FROM public.core_cqact i JOIN public.cq_phases h ON h.thread_uuid=i.thread_uuid
-         WHERE i.organism_id=%s AND i.operation='INITIATE' AND i.request#>>'{attachment,kind}'='CIRCLE_REQUESTS'
+         WHERE i.organism_id=%s AND i.operation='INITIATE' AND i.request#>>'{attachment,kind}'=%s
            AND i.request#>>'{attachment,spec,circle}' IS NOT DISTINCT FROM %s AND h.phase IN ('PREPARATION','CLARITY','VOTING')
-         ORDER BY i.ordinal DESC LIMIT 1""", [owner, circle_uuid and str(circle_uuid)])
+         ORDER BY i.ordinal DESC LIMIT 1""", [owner, kind, circle_uuid and str(circle_uuid)])
     return rows[0]["thread_uuid"] if rows else None
 
 
 def put_to_board(*, credential, org, key, title, choice, predecessor, circle=None):
+    from src.intevia.services import cq
+
+    return put_attachment(credential=credential, org=org, key=key, title=title, attachment=cq.circle_requests_attachment(
+        organism_uuid=org, predecessor=predecessor, choice=choice, circle_uuid=circle))
+
+
+def put_attachment(*, credential, org, key, title, attachment):
     # Start the Board's Suggestion and put it forward, as every small decision of the Board begins. Returns the Topic's address.
     from src.intevia.services import cq, discussion_posts
 
@@ -98,7 +105,6 @@ def put_to_board(*, credential, org, key, title, choice, predecessor, circle=Non
                          if row["functional_code"] == "DISCUSSION" and row["can_start_topic"]), None)
         if category is None:
             raise discussion.DiscussionUnavailable()
-        attachment = cq.circle_requests_attachment(organism_uuid=org, predecessor=predecessor, choice=choice, circle_uuid=circle)
         topic = discussion_posts.start_topic(**route, category_uuid=category, thread_uuid=uuid5(key, "topic"), post_uuid=uuid5(key, "post"),
                                              request_uuid=uuid5(key, "open"), topic_type="SUGGESTION", title=title[:90], markdown=attachment["text"])
         cq.put_forward(**route, thread_uuid=topic["thread"], version_uuid=topic["version"], request_uuid=key, attachment=attachment)

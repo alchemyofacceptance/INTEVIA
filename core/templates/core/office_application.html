@@ -12,18 +12,23 @@
   <p class="description-text"><strong>Question</strong> {{ question }}</p>
   <p class="description-text"><strong>Reason</strong> {{ answer }}</p>
 </section>
-<div class="button-row">
-  {% if due %}
-    {% url "accept_application" org case as accept %}
-    {% url "decline_application" org case as decline %}
-    {% if accept and decline %}
-      {% include "core/components/button.html" with href=accept label="Accept" only %}
-      {% include "core/components/button.html" with href=decline label="Decline" variant="secondary" only %}
-    {% endif %}
-  {% else %}
-    {% url "claim_application" org case as claim %}
-    {% include "core/components/button.html" with href=claim label="Claim application" only %}
+{% if due %}
+  {% url "accept_application" org case as accept %}
+  {% url "decline_application" org case as decline %}
+  {% if accept and decline %}<p class="help" id="accept-means">{{ accepted_means }}</p>
+  <div class="button-row">
+    {% if accept_intent %}<form method="post" action="{{ accept }}" aria-describedby="accept-means">{% csrf_token %}<input type="hidden" name="intent" value="{{ accept_intent }}">
+      {% include "core/components/button.html" with type="submit" label="Accept" only %}</form>
+    {% else %}{% include "core/components/button.html" with href=accept label="Accept" only %}{% endif %}
+    {% include "core/components/button.html" with href=decline label="Decline" variant="secondary" only %}
+  </div>{% endif %}
+{% else %}
+  {% url "claim_application" org case as claim %}
+  <p class="help" id="claim-means">If you claim it, you are responsible for the decision.</p>
+  <div class="button-row">
+    <form method="post" action="{{ claim }}" aria-describedby="claim-means">{% csrf_token %}<input type="hidden" name="intent" value="{{ claim_intent }}">
+      {% include "core/components/button.html" with type="submit" label="Claim application" only %}</form>
     {% include "core/components/button.html" with href=queue label="Back to applications" variant="secondary" only %}
-  {% endif %}
-</div>
+  </div>
+{% endif %}
 {% endblock %}

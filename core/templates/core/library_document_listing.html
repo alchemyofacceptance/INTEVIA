@@ -1,0 +1,28 @@
+{% extends "core/base.html" %}
+{% block title %}{% if listing.listed %}Take off the list{% else %}Put back on the list{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'library_document' document.document_key as origin %}
+<h1 class="record-heading page-title">{% if listing.listed %}Take off the list{% else %}Put back on the list{% endif %}</h1>
+<p>{{ document.title }}</p>
+{% if listing.listed %}
+<p>The document will leave the Library's list and search, and visitors and other members will no longer be able to read it.</p>
+<p>Its versions, path, discussion, Reading List entries and Study Notes will remain. You can put it back later.</p>
+{% else %}
+<p>The document will appear in the Library again. Public access will follow the ordinary public Library rules.</p>
+{% endif %}
+{% if refusal %}<aside class="notice refusal" role="alert"><p>{{ refusal }}</p></aside>{% endif %}
+<form class="card field-stack form-width" method="post">
+  {% csrf_token %}
+  <input type="hidden" name="predecessor" value="{{ listing.predecessor }}">
+  {% if listing.listed %}
+  <label for="listing-reason">Why are you taking it off the list?</label>
+  <input id="listing-reason" name="reason" type="text" maxlength="200" required value="{{ reason }}">
+  <p class="meta">Only whoever looks after the document can read this reason.</p>
+  {% endif %}
+  <div class="button-row">
+    {% if listing.listed %}<button class="button primary" name="action" value="unlist">Take off the list</button>
+    {% else %}<button class="button primary" name="action" value="restore">Put it back on the list</button>{% endif %}
+    <a class="button secondary" href="{{ origin }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

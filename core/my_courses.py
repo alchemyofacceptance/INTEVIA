@@ -69,6 +69,8 @@ def course(request, taking):
     text = reads.course_text(card, request.user)
     context = {"card": card, "courses_url": courses_url(), "accepted": card.row.consent_text, "text": text}
     if text:
+        from core.object_discussion import learner_course
+        context["talk"] = learner_course(request, card, text)
         context["about"] = [(label, text["text"][key]) for label, key in (
             ("About this course", "description"), ("Learning objectives", "objectives"), ("Who it’s for", "audience"))
             if text["text"][key]]

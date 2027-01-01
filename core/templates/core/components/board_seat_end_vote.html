@@ -20,7 +20,7 @@
     <div class="discussion-actions"><button class="button command primary" type="submit" name="start_vote" value="yes">{{ ask }}</button></div>
   </form>
   {% elif open_board and trustees_ask %}<p>{{ trustees_ask }}</p>
-  {% elif meeting_only %}<p>The trustees can decide only at a meeting. INTEVIA cannot hold a vote at a meeting yet.</p>
+  {% elif meeting_only %}<p>{{ meeting_only }}</p>
   {% elif open_board %}<p class="meta">{{ size_line }}</p>
   {% else %}<p class="meta">Your Board is not open, so it has carried no decision. Open the Board on its page first.</p>{% endif %}
 </section>

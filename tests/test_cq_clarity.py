@@ -933,7 +933,8 @@ class CQClarityTests(TransactionTestCase):
         _lo, _, scope = self.owner()
         key = self.configure(scope, {"enabled": True})
         stranger = support.register_test_learner(username="cq-outsider-" + uuid4().hex)
-        private, _, topic = self.topic(scope, category="COORDINATION")
+        from tests.discussion_support import private_category
+        private, _, topic = self.topic(scope, category_id=private_category(scope))
         self.refused(
             "CQ_FULL_AUDIENCE",
             "This category does not give the full board electorate access to the Suggestion.",

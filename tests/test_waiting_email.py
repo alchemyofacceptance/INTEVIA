@@ -43,10 +43,13 @@ class ChoiceTests(TransactionTestCase):
 
     def test_the_choice_is_theirs_and_stands_on_their_records(self):
         """Never stands until a person chooses, their choice is kept and shown, and nothing is offered while the switch is off."""
-        for off in ({"INTEVIA_WAITING_EMAIL": False}, {"INTEVIA_WAITING_EMAIL": True, "EMAIL_BACKEND": mail.DUMMY}):
-            with override_settings(**off):
-                self.assertEqual(self.client.get(self.page).status_code, 404)
-                self.assertNotContains(self.client.get(reverse("f0-you")), self.page)
+        with override_settings(INTEVIA_WAITING_EMAIL=False):
+            page = self.client.get(self.page)
+            self.assertContains(page, "When an event is cancelled")
+            self.assertNotContains(page, "How often shall we write?")
+        with override_settings(INTEVIA_WAITING_EMAIL=True, EMAIL_BACKEND=mail.DUMMY):
+            self.assertEqual(self.client.get(self.page).status_code, 404)
+            self.assertNotContains(self.client.get(reverse("f0-you")), self.page)
         with ON:
             self.assertContains(self.client.get(reverse("f0-you")), self.page)
             self.assertContains(self.client.get(self.page), 'value="never" aria-describedby="often-never-help" checked')

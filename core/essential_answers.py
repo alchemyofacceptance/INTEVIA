@@ -26,7 +26,7 @@ WHERE = {"MEETING": "At meetings only", "SILENT": "It does not say", "OUTSIDE": 
 TIE_FOLLOWS = "In Discussion nobody has a casting vote, so when the votes are equal the decision is not carried."
 TIE_ASK = "Say where the casting vote holds under Check how your organisation votes."
 TIE_UNSAID = "Say where the casting vote holds before saving. Nothing has changed."
-TIE_OUTSIDE = ("You said that the casting vote holds outside meetings too. INTEVIA cannot count a casting vote in Discussion yet. "
+TIE_OUTSIDE = ("You said that the casting vote holds outside meetings. INTEVIA cannot count a casting vote in Discussion yet. "
                "Voting stays off. Ask Support to help with this rule.")
 _HOLDER = re.compile(r"\b(the [a-z][a-z -]{1,40}?)\s+(?:(?:shall|will|may|must)\s+)?(?:have|has|exercise)\b", re.IGNORECASE)
 
@@ -48,6 +48,7 @@ _AWAY = (r"(?:outside (?:of )?(?:a )?meetings?|in discussion|without a meeting|"
 _PAIR = rf"(?:(?:{_AT}|at|in) (?:and|or) {_AWAY}|{_AWAY} (?:and|or) {_AT})"
 _BOTH_PLACES = re.compile(rf"\b{_PAIR}\b", re.I)
 _SCOPE_EDGE = re.compile(rf"^(?:{_PAIR}|{_AWAY}),?\s+|\s+(?:{_PAIR}|{_AWAY})[.!]?\s*$", re.I)
+_TURNS = re.compile(r"\b(?:except|save|otherwise|other than|unless|apart from|excluding|not|never|cannot|without|no|but|even|including|any time)\b", re.I)
 _MEETING_NOT_OUTSIDE = re.compile(rf"\b{_AT},? (?:but |and )?not {_AWAY}[.!]?\s*$", re.I)
 
 
@@ -80,16 +81,32 @@ def casting(clauses, kept=None):
             denied = before != sentence and (reader.casting_vote(before) or ("", ""))[0] == reader.NOBODY_CASTS
             if _MEETING_NOT_OUTSIDE.search(sentence):
                 where = "MEETING"
+            exclusion = reader.casting_meeting_scope(sentence)
+            if exclusion:
+                where = "OUTSIDE" if exclusion == "OUTSIDE" else "BOTH"
+            elif (where == "MEETING" and not _MEETING_NOT_OUTSIDE.search(sentence) and _TURNS.search(sentence)
+                  and not reader._CAST_DENIED.search(sentence)):
+                # "It does not apply at meetings", "otherwise than at a meeting": a meeting is named, and the rule may hold away
+                # from it. A tie in Discussion must not fail on a guess, so a person says where it holds.
+                where = "BOTH"
             meeting = where == "MEETING"
             clear = not why and answer in (reader.CHAIR_CASTS, reader.WHO_CHAIRS_CASTS, reader.NOBODY_CASTS)
             somebody = not meeting and not denied and answer != reader.NOBODY_CASTS
+            if exclusion:
+                somebody, clear = True, False
             # The clause's own "outside a meeting" still stops. Words that name no place are asked about.
             asked = somebody and where != "OUTSIDE"
+            outside_question = exclusion == "ASK_OUTSIDE"
+            options = {"SILENT": "It does not say", "OUTSIDE": "It gives one outside meetings"} if outside_question else WHERE
             held = said.get((clause.pk, sentence)) if asked else None
+            if held not in options:
+                held = None
+            question = ("What does the clause say about a casting vote outside meetings?" if outside_question else
+                        _question(sentence, clear and answer.startswith(reader.CHAIR_CASTS))) if asked else ""
             rows.append(dict(number=clause.number, source=clause.pk, words=sentence, meeting=meeting,
                              answer=answer if clear else "", blocked=somebody and not asked, asked=asked,
-                             key=f"where_{len(rows)}", options=list(WHERE.items()), where=held, said=WHERE.get(held),
-                             question=_question(sentence, clear and answer.startswith(reader.CHAIR_CASTS)) if asked else ""))
+                             key=f"where_{len(rows)}", options=list(options.items()), where=held, said=options.get(held),
+                             outside_question=outside_question, question=question))
     return rows
 
 
@@ -155,7 +172,9 @@ def panel(lo, copy=None):
         problem = TIE_ASK
     else:
         problem = NEEDED if stale else reason(kept)
-    return dict(copy=copy.pk, mark=mark, questions=questions, saved=bool(kept) and not unsaid and not stale,
+    from src.intevia.services import person_names
+    return dict(copy=copy.pk, mark=mark, by=person_names.shown(row.checked_by) if kept and row.checked_by_id else "",
+                at=row.checked_at if kept else None, questions=questions, saved=bool(kept) and not unsaid and not stale,
                 ties=ties, asked=[t for t in ties if t["asked"]], follows=TIE_FOLLOWS, problem=problem)
 
 
@@ -168,7 +187,7 @@ def save(lo, person, panel, sent):
     rule["casting_review"] = _review(panel["ties"])
     rule["casting"] = []
     for tie in panel["asked"]:
-        if sent.get(tie["key"]) not in WHERE:
+        if sent.get(tie["key"]) not in dict(tie["options"]):
             raise ValueError(TIE_UNSAID)
         rule["casting"].append(dict(source=tie["source"], number=tie["number"], words=tie["words"], where=sent[tie["key"]]))
     if any(t["blocked"] for t in panel["ties"]) or any(one["where"] == "OUTSIDE" for one in rule["casting"]):

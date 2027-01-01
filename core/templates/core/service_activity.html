@@ -5,6 +5,7 @@
 {% with up=crumbs|last %}{% include "core/components/record_breadcrumb.html" with ancestors=crumbs parent=up.0 parent_url=up.1 current=activity.title only %}{% endwith %}
 <h1 class="record-heading page-title">{{ activity.title }}</h1>
 <p class="meta">{% if work.alone %}{{ circle.full_name }}{% if project.due_at %} · Due {{ project.due_at|date:"j F Y" }}{% endif %}{% else %}{{ project.name }}{% endif %} · {% if work.asking %}Waiting for an answer{% elif work.lapsed %}Nobody holds this now{% elif work.waiting %}Given to {{ holder }}{% elif holder %}Held by {{ holder }}{% else %}Nobody holds this yet{% endif %} · <span class="tag {{ tag }}">{{ state }}</span></p>
+{% include "core/components/service_activity_days.html" %}
 {% if refusal %}{% include "core/components/notice.html" with kind="refusal" message=refusal only %}{% endif %}
 {% if work_recovery %}<div class="card field-stack"><label>Your submitted words, which were not saved<textarea readonly rows="4">{{ work_recovery }}</textarea></label></div>{% endif %}
 {% if stopped and work.single %}<p>This activity has stopped.</p>
@@ -111,6 +112,7 @@
 </section>
 {% endif %}
 {% if correct_url %}<div class="button-row">{% if work.single %}<a href="{{ correct_url }}">Correct or {% if work.removable %}remove{% else %}stop{% endif %} this activity</a>{% else %}{% include 'core/components/button.html' with href=correct_url variant='secondary' label='Correct or stop this work' only %}{% endif %}</div>{% endif %}
+{% include "core/components/object_discussion.html" %}
 {% if work.path %}
 <section class="record-section" aria-labelledby="path-heading"><h2 class="record-heading" id="path-heading">The path here</h2>
 {% include "core/components/path.html" with rows=work.path only %}</section>

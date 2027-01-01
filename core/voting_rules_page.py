@@ -21,7 +21,7 @@ from django.views.decorators.http import require_http_methods
 from core import corrected_clauses, models, voting_rules, outside_meeting
 from core.cache import personal_response
 from core.founding import constitution_import
-from src.intevia.services import cq, discussion, library_laws, member_navigation
+from src.intevia.services import cq, discussion, library_laws, member_navigation, voting_policy
 from src.intevia.services.organism_command_support import _lock_actor, _lock_registered_organism
 from src.intevia.services.person_names import shown_name_sql
 
@@ -44,6 +44,37 @@ def _law_links(credential, org):
             for row in rows if not row["inherited"]}
 
 
+def _from_policy(policy):
+    from core import whose_rules
+    return whose_rules.policy_name(policy).replace("the", "The", 1) + "."
+
+
+def _clarity_lines(policy, link):
+    # Clarity as the Policy sets it. Its days are the ones that the Policy's own words say.
+    rules, said = policy["rules"], {"clause": None, "url": None, "corrected": None, "locked": "", "source": _from_policy(policy), "policy": link}
+    if not rules["clarity_stage"]:
+        return [dict(said, label="Clarity", words="Off")]
+    share = rules["cdpt_percent"]
+    return [dict(said, label="Clarity", words="On · 7 days"),
+            dict(said, label="Who must be clear", words="Everyone who answers, and more than half of all trustees" if share is None else
+                 "Every trustee" if share == 100 else f"At least {share}% of all trustees")]
+
+
+def _policy_notice(policy):
+    # An adopted Policy that is not followed is never left unsaid.
+    if not policy or policy["state"] == "IN_FORCE":
+        return None
+    from core import whose_rules
+    name = whose_rules.policy_name(policy)
+    why = ([f"INTEVIA does not count by {name}.", "Its words are no longer the ones that INTEVIA writes for its rules.", "Ask Support to help with this."]
+           if policy["state"] == "OTHER_WORDS" else [f"{name.replace('the', 'The', 1)}, has ended."])
+    if policy["state"] == "ENDED" and discussion._rows(
+            "SELECT 1 FROM public.core_organismlawending WHERE binding_id=%s AND successor_id IS NOT NULL", [policy["binding"]]):
+        # The Board gave it other words by a vote. It has not ended, and no vote can be counted by words that INTEVIA did not write.
+        why = [f"The Board has changed the words of {name}.", "INTEVIA counts only by words that it writes itself.", "Ask Support to help with this."]
+    return {"title": "The Board’s voting Policy is not in force", "lines": [*why, "The Board’s votes are counted by the rules below."]}
+
+
 def _board_words(values, words):
     """A trustee in office still counts when unable to vote in Discussion."""
     board = words.copy()
@@ -54,7 +85,8 @@ def _board_words(values, words):
     return board
 
 
-def body_lines(settings, body, links, corrected=None, who="people", size=None, silent=(), unread=False, named=None, held=0):
+def body_lines(settings, body, links, corrected=None, who="people", size=None, silent=(), unread=False, named=None, held=0,
+               policy=None, policy_url=None):
     """One body's four lines from main's settings: the organisation's own values, with a provision's laid over them.
 
     ``silent`` names the lines of which an approved copy was read and gives no clause. Only there does a page say that
@@ -70,6 +102,11 @@ def body_lines(settings, body, links, corrected=None, who="people", size=None, s
     board = who == "trustees" and named is not None
     if board:
         _board_defaults(values, set(named) | set(cited))
+    ruled = policy["rules"] if board and policy else {}
+    if ruled:
+        laid = voting_policy.over(values, cited.values(), policy)
+        values = {key: laid.get(key) for key in values}
+    link = {"url": policy_url, "label": f"Board Policy · Version {policy['version']}"} if ruled and policy_url else None
     said = voting_rules.words(values, who, size)
     if board:
         said = _board_words(values, said)
@@ -81,6 +118,8 @@ def body_lines(settings, body, links, corrected=None, who="people", size=None, s
             continue
         if law:
             source = ""
+        elif CHANGED[key][0] in ruled:
+            source = _from_policy(policy)
         elif named is not None and key in named:
             source = _source(named[key])
             if board and key == "take_part":
@@ -92,13 +131,13 @@ def body_lines(settings, body, links, corrected=None, who="people", size=None, s
         lines.append({"label": label, "words": said[key], "clause": law and law["provision"],
                       "url": links.get(str(law["binding"])) if law and "binding" in law else None,
                       "corrected": corrected_clauses.note(corrected, law["provision"]) if law else None,
-                      "source": source,
+                      "source": source, "policy": link if not law and CHANGED[key][0] in ruled else None,
                       "locked": SET_BY_CLAUSE if law else ""})
-    days = settings.get("vote_days") or voting_rules.USUAL_VOTE_DAYS
+    days = ruled.get("vote_days") or settings.get("vote_days") or voting_rules.USUAL_VOTE_DAYS
     lines.append({"label": voting_rules.LASTS, "words": voting_rules.lasts_words(days), "clause": None, "url": None,
-                  "corrected": None, "locked": "",
-                  "source": voting_rules.USUAL if days == voting_rules.USUAL_VOTE_DAYS else "Your organisation's own choice."})
-    return lines
+                  "corrected": None, "locked": "", "policy": link if ruled else None,
+                  "source": _from_policy(policy) if ruled else voting_rules.USUAL if days == voting_rules.USUAL_VOTE_DAYS else "Your organisation's own choice."})
+    return (_clarity_lines(policy, link) if ruled else []) + lines
 
 
 def path(history, names):
@@ -236,13 +275,19 @@ def page(request, org):
     named = _named_rules(organisation, current["version"]) if organisation else None
     held = _trustees(organisation) if board and named and "take_part" in named else 0
     bodies = []
+    from core import whose_rules
+    adopted = voting_policy.adopted(organisation) if organisation and board else None
+    in_force = adopted if adopted and adopted["state"] == "IN_FORCE" and settings.get("enabled") else None
+    policy_url = reverse("organisation_law_version", args=[org, in_force["binding"], in_force["version"]]) if in_force else None
     state = voting_rules.constitution(organisation)
     quiet = voting_rules.silent(organisation)
     said_of = lambda body: {"silent": {line for whose, line in quiet if whose == body}, "unread": state == voting_rules.UNREAD}
     if board is not None:
         bodies.append({"heading": voting_rules.HEADINGS["BOARD"][0],
                        "lines": body_lines(preview, ("ALL_BOARDS", str(board["circle_uuid"])), links, corrected,
-                                           "trustees", _seats(organisation), named=named if named is not None else {}, held=held, **said_of("BOARD"))})
+                                           "trustees", _seats(organisation), named=named if named is not None else {}, held=held,
+                                           policy=in_force, policy_url=policy_url, **said_of("BOARD")),
+                       "policy": {"url": policy_url, "label": f"Board Policy · Version {in_force['version']}", "day": whose_rules._day(in_force["adopted_at"])} if in_force else None})
     bodies.append({"heading": voting_rules.HEADINGS["MEMBERS"][0], "lines": body_lines(preview, ("ALL_BOARDS", "LO"), links, corrected, "members", named=named,
                                                                                              **said_of("MEMBERS"))})
     from core import essential_answers
@@ -251,7 +296,15 @@ def page(request, org):
             for line in entry["lines"]:
                 if line["label"] == dict(voting_rules.LABELS)["abstain"] and not line["clause"]:
                     line["source"] = "From the answers checked before voting opens."
-    if organisation and essential_answers.answers(organisation).get("members") == "NO" and board:
+    said = essential_answers.latest(organisation) if organisation and settings.get("enabled") and essential_answers.answers(organisation) else None
+    if said and said.checked_by_id and named and named.get("abstain", {}).get("kind") != "CQ_RESULT" and (said.rule.get("abstain") == "YES") == bool(settings["abstention"]):
+        # Voting took this answer when it was switched on. Nobody recorded it by hand.
+        from src.intevia.services import person_names
+        for line in (line for entry in bodies[:1] for line in entry["lines"]):
+            if line["label"] == dict(voting_rules.LABELS)["abstain"] and not line["clause"]:
+                line["source"] = f"Said by {person_names.shown(said.checked_by)} on {said.checked_at.day} {said.checked_at:%B %Y}."
+    board_alone = bool(organisation and essential_answers.answers(organisation).get("members") == "NO" and board)
+    if board_alone:
         bodies = bodies[:1]
     unchecked = voting_rules.to_check(organisation) if organisation and not settings.get("enabled") else []
     missing = essential_answers.problem(organisation) if organisation and not settings.get("enabled") else ""
@@ -282,17 +335,23 @@ def page(request, org):
             for line in body["lines"][:-1]:
                 if line["source"].startswith(voting_rules.USUAL):
                     line["source"] = line["source"].replace(voting_rules.USUAL, DEFAULT_LABEL, 1)
+    whose = None
+    if organisation and board and settings.get("enabled") and not in_force:
+        whose = whose_rules.beside_the_rules(organisation, board_uuid)
     may_record = _may_record(organisation, request, settings)
     if may_record and not unchecked:
         # Checked, and main holds another rule: the same page asks which is right.
         unchecked = voting_rules.differences(organisation, board_uuid, preview)
     by_hand_url = reverse("voting_rules_by_hand", args=[org]) if may_record else None
     cited = any(line["clause"] for body in bodies for line in body["lines"])
+    from core import voting_policy_board, voting_policy_pages
     return render(request, "core/voting_rules.html", {
+        "policy": voting_policy_pages.offered(request, organisation) if board else None, "policy_notice": _policy_notice(adopted),
+        "no_constitution": state == voting_rules.NO_CONSTITUTION,
         "outside_url": outside_meeting.link(org) if board else None,
         "outside": outside_meeting.summary(outside_meeting.latest(org)) if board else None,
-        "organisation": owner, "library_org": org, "bodies": bodies, "on": bool(settings.get("enabled")), "cited": cited,
-        "steps": path(history, names), "differs": differs,
+        "whose": whose, "board_alone": board_alone, "organisation": owner, "library_org": org, "bodies": bodies, "on": bool(settings.get("enabled")), "cited": cited,
+        "steps": sorted([*(voting_policy_board.steps(organisation) if organisation and board else []), *path(history, names)], key=lambda step: step["date"], reverse=True), "differs": differs,
         "chose": chose, "earlier": earlier,
         # A share nobody has said how to round (C1-1835). The Organisation Coordinator is asked; others are told who can say.
         "ask_rounding": asked, "rounding": {"ask_rounding": asked}, "may_round": bool(asked) and _is_coordinator(organisation, request),
@@ -302,7 +361,7 @@ def page(request, org):
         "no_board": no_board, "no_board_why": voting_rules.NO_BOARD, "unanswered": nobodys,
         "unanswered_effect": "INTEVIA does not count votes by it." if settings.get("enabled") else
                              "INTEVIA does not use it until your Organisation Coordinator says.",
-        "ties": ties, "meetings": meetings, "no_meeting_vote": voting_rules.NO_MEETING_VOTE,
+        "ties": ties, "meetings": meetings, "no_meeting_vote": "" if voting_rules.meetings_open() else voting_rules.NO_MEETING_VOTE,
         "by_hand_url": by_hand_url, "needs_board": needs_board,
         "unread": voting_rules.unread_lines(organisation, settings, may_record), "read": state == voting_rules.READ,
         "check_url": reverse("voting_rules_check", args=[org]) if (unchecked or missing) and may_record else None,
@@ -922,7 +981,7 @@ def _by_hand(request, org, taken=False):
 @or_unavailable
 def outside(request, org):
     """As for rounding, recheck the office under the locks that protect the write."""
-    from core import outside_meeting as meeting
+    from core import outside_meeting as meeting, whose_rules
 
     posting = request.method == "POST"
     scope = dict(credential=request.user, organism_uuid=org)
@@ -944,6 +1003,8 @@ def outside(request, org):
                     if not (_is_coordinator(organisation, request) or
                             (not on and organisation.founder_identity_id == person.pk)):
                         raise discussion.DiscussionUnavailable()
+                    if whose_rules.closed_line(organisation, "outside"):
+                        raise meeting.InvalidAnswer("Your Board confirmed this answer. Nothing was changed.")
                     meeting.save(organisation, person, request.POST, meeting.latest(org), meeting.choices(organisation))
                 return redirect(meeting.link(org))
             except voting_rules.TurnTaken:
@@ -954,15 +1015,16 @@ def outside(request, org):
                 problem = str(error)
         on = cq.settings(**scope)["settings"]["enabled"]
         may = _is_coordinator(organisation, request) or (not on and organisation.founder_identity_id == person.pk)
+        confirmed = whose_rules.closed_line(organisation, "outside")
         clauses = meeting.choices(organisation) if may else []
         row = meeting.latest(org)
         waiting = refused or (row is not None and meeting.before_board(organisation))
-        show = may and not waiting and (not row or problem or request.GET.get("change") == "1")
+        show = may and not waiting and not confirmed and (not row or problem or request.GET.get("change") == "1")
         return render(request, "core/outside_meeting.html", dict(
             organisation=owner, library_org=org, back=reverse("voting_rules", args=[org]),
             question=meeting.QUESTION, options=meeting.OPTIONS, clauses=clauses, seen=meeting.mark(row, clauses),
             # Only a press can say that nothing was changed. A reader who may not correct it is not told to wait.
-            waiting=meeting.WAIT if refused else meeting.WAIT[:2] if waiting and may else (), refused=refused, problem=problem, show=show, may=may, on=on,
+            waiting=meeting.WAIT if refused else meeting.WAIT[:2] if waiting and may else (), refused=refused, problem=problem, show=show, confirmed=confirmed, may=may, on=on,
             history=list(meeting.history(org)), current=meeting.summary(row)), status=409 if problem or refused else 200)
     except (discussion.DiscussionUnavailable, member_navigation.NavigationUnavailable, models.LivingOrganism.DoesNotExist):
         return render(request, "core/organisation_unavailable.html", {"refused_submission": posting}, status=404)

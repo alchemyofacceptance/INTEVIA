@@ -738,6 +738,9 @@ PAGE_PLACES = (
         OR EXISTS (SELECT 1 FROM public.core_meetingrule r WHERE r.coordinator_id=i.id)
         OR EXISTS (SELECT 1 FROM public.core_meetingagendaitem b WHERE b.changed_by_id=i.id)
         OR EXISTS (SELECT 1 FROM public.core_meetingagendarequest r WHERE i.id IN (r.requester_id, r.answered_by_id)))"""),
+    # The words themselves, apart from the record of who did what (row C1-2748). A request of their own goes, and is not here.
+    ("meeting_words", """public.core_meetingagendaitem b WHERE b.changed_by_id=%s AND b.kind<>'DECLARATIONS'
+        AND (b.title<>'' OR b.words<>'' OR b.account<>'')"""),
     ("chosen", """public.core_boardvotesubject s JOIN public.core_organismmembership m ON m.id=s.membership_id
         WHERE m.identity_id=%s AND s.act='fill' AND {no_name_kept}"""),
 )

@@ -8,6 +8,7 @@ from uuid import UUID, uuid4, uuid5
 from django.db import connections, transaction
 
 from core import models
+from core.root_publication_contract import DECLARATION_REQUIRED, DECLARATION_NEXT_STEP
 from src.intevia.services import cq_reads, discussion
 from src.intevia.services.contribution_authority import ContributionAuthority
 from src.intevia.services.decision_words import public_reason
@@ -399,7 +400,7 @@ def _publish(*, credential, organism_uuid, version_id, request_uuid, route, root
             declaration = models.RootPublicationDeclaration.objects.filter(living_organism=lo,
                 effective_at__lte=received, recorded_at__lte=received).first()
             if declaration is None:
-                raise PublicationRefused('R_DECLARATION_REQUIRED', 'Record your standing declaration before using this publication exception.')
+                raise PublicationRefused('R_DECLARATION_REQUIRED', DECLARATION_REQUIRED + " " + DECLARATION_NEXT_STEP)
         version = models.LibraryResourceVersion.objects.select_related('resource').filter(pk=version_id).first()
         if version is None:
             if root:

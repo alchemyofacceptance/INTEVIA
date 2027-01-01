@@ -3,8 +3,13 @@
 {% block title %}{{ edit.heading }} | INTEVIA{% endblock %}
 {% block content %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
+{% if members_discussion %}
+{% url 'board_discussion' board_org board_circle as circle_url %}
+{% firstof discussion_name as circle_label %}
+{% else %}
 {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
 {% firstof circle.short_label circle_word "Board" as circle_label %}
+{% endif %}
 {% record_breadcrumb edit.heading organisation.short_label|default:"Organisation" organisation_url circle_label circle_url %}
 <h1 class="page-title record-heading">{{ edit.heading }}</h1>
 <p class="meta">{{ topic.title }} · {{ edit.place }}</p>

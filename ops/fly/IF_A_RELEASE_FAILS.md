@@ -71,6 +71,9 @@ If either run fails, check both addresses and read its evidence. Do not retry an
 
 This is your rule for a release that failed after its change to the database began. What people did after the backup was made is not in it. Stop if anyone may have written since then. Never use an early copy.
 **The whole of part B: NOT TRIED.** It has run only against made-up answers.
+Before the deliberate stop, confirm that the version already serving Production includes the B8 inspection change and both opening migrations. The restored version needs them to pass its checks while closed. They come with an ordinary release first, and the stop belongs to a later one. A release that is asked to stop refuses before it closes the site where the two migrations are missing.
+
+**A release that was stopped on purpose** says so on its page: "stopped on purpose, after its changes were made final". It was asked to, by two keys: the choice on its form, and the variable `PROVE_WAY_BACK_COMMIT`, which names that one commit. Its only road is this part. Part A and part C refuse its record. When the way back is done, delete the variable (`gh variable delete PROVE_WAY_BACK_COMMIT --repo alchemyofacceptance/INTEVIA`): while it is set, other Production commits are refused. That refusal tells you nothing about whether the site is open.
 
 **B1. Copy three things from the page and the record.** Use the release ID `<R>`, full backup ID `<B>` and source cluster ID `<S>`.
 
@@ -108,14 +111,37 @@ Verify readiness and London (lhr). Confirm PostgreSQL 17 in Fly before approval.
 Approve it. It must end green and name `production:<N>` and `<B>`. Copy the hold run ID from its URL, `<H>`.
 *The script then checks:* the record is this run's. The cleanup was proved, or the release Machine is gone now. The backup is the full one that this release took. No release Machine and no migration login is there. The site is closed.
 
-**B8. Open, within one hour of the hold.** Start no other way back between the two, and let nobody push to `fly-trial`. If it expires before dispatch, hold again (B7). Once opening has been requested, inspect the outcome first.
-`gh workflow run way-back.yml --repo alchemyofacceptance/INTEVIA --ref fly-trial -f stage=production -f action=open-data -f release_run='<R>' -f hold_run='<H>'`
-Approve it. It must end green, with the words `WAY BACK opened`.
-*The script then checks,* with the site still closed: the older version runs on `<N>`. Its list of migrations is the one from before the release, by number and by fingerprint. The known row is there exactly once. Only then does it open. It looks once more after that.
+**B8. Open within one hour of the hold.** The second job must reach the writing step within 50 minutes of the hold. It checks the full hour again before asking the website to go live. Start no other way back between the two, and let nobody push to `fly-trial`. If it expires before dispatch, hold again (B7). Once opening has been requested, inspect the outcome first.
+First read the last line of the newest list in `copies/removals/` in the off-site store, which only you can open. Give its number and its mark as `<L>`, with one space between them; where the list has no line, give `0 -`.
+`gh workflow run way-back.yml --repo alchemyofacceptance/INTEVIA --ref fly-trial -f stage=production -f action=open-data -f release_run='<R>' -f hold_run='<H>' -f last_removal='<L>'`
+Approve it. This is the first of two approvals in this run.
+*The first job then checks,* with the site still closed: the older version runs on `<N>`. Its list of migrations is the one from before the release, by number and by fingerprint. The known row is there exactly once. **It opens nothing.** It asks the three answers of B8a and writes them on the run's page. If a check fails earlier, there may be no answers. Stop.
 
-**B9. Only after a green B8**, sign in and read a page that you know.
+**B8a. The opening, by four proofs (capture AQX).** A restored database opens INTEVIA only when all four hold:
+1. You checked at B3–B5 that Fly made this exact `<N>` from `<B>`. Check that link again before approval. The job checks the release’s full backup record, closure and migration history. It cannot tell which backup Fly used from the restored data alone.
+2. The record on `<N>` reads exactly as the release read it before it began (`judge_before`).
+3. The last row of `core_removalcount` on `<N>` is the one that the release wrote down when it closed the site (`removal_at_closing`), and the last line `<L>` that you gave. If a removal is missing, somebody who was removed is back: it stays shut, and nothing here mends that.
+4. You approve it yourself, with those three answers before you.
 
-**If B7 or B8 fails or is cancelled,** read its page, "Write the evidence". If it calls for a new hold on the same restored copy, resume at B7. Never repeat B3. If it says that the site may be open, look at both addresses, and never start that opening again. If the reason is the website's password on `<N>`, stop and send the page to the Vision Chamber. Nobody has seen whether a restored database keeps it.
+*If one answer is not "yes",* the run ends red there, with its reason on the page and the site shut. Nothing opens it. Send the page to the Vision Chamber.
+*If all three are "yes",* the second job of the same run, "Open the restored database", waits for you. **Read the three answers on the run's page, and approve only then.** That is the fourth proof. The script refuses where GitHub shows no second approval of yours.
+*What the second job then does, in this order:* it asks the three answers again and stops if one has changed. It makes one login, `opening_` and this run's number, on `<S>` and on `<N>`. It tries that login on both with a row that the database is sure to refuse (on a retry it accepts a matching departure on `<S>` instead), and tries the opening itself on `<N>` in a transaction that it takes back. Only then does it write one row on `<S>` that says it was left for `<N>`; `<S>` is shut from then on, and nothing on it is deleted. If the reply is missing, the departure may already be final. Without confirmation it stops and `<N>` stays shut (capture ARB2). Then it writes the opening on `<N>`: which release, which backup, from where, to where, what was compared, whose approval and when. It asks for both logins to be removed and must see each absent twice. Only then does it ask the site to open, and look again.
+*Who may write the two rows:* only that login. The database refuses every other writer: the website's login, a release's login, and the owner of the tables (migration 0531).
+**If the second job fails or is cancelled, never repeat B3 or use Re-run.** Read its log and the evidence page.
+
+1. Inspect both addresses immediately. If live was requested, might have started, or the record is missing or uncertain, **never start this opening again**. People may have written. Send the evidence to the Vision Chamber.
+2. Even if there is no URGENT message, check `fly mpg users list <S>` and `fly mpg users list <N>` for `opening_<run>` using the failed B8 run number. A job can end before cleanup finishes. If present, use `fly mpg users delete <S> -u opening_<run> --yes` on the affected cluster, substituting `<N>` for the copy. Confirm absence twice on each. If uncertain, stop and seek help from the Vision Chamber.
+3. Only with both addresses closed, no live request, cleanup confirmed and the cause resolved may you make a fresh B7 hold and B8 run on the same copy and release. A lost reply can mean a row was written. The job checks for the matching rows and keeps the first approvals. If the opening is unconfirmed or the evidence differs, send the page to the Vision Chamber before proceeding.
+
+*After success the job says whether `PROVE_WAY_BACK_COMMIT` is still set.* The message reflects the setting supplied to this run. While set, it blocks other Production commits and requires the stop choice on the named commit. Delete it now: `gh variable delete PROVE_WAY_BACK_COMMIT --repo alchemyofacceptance/INTEVIA`.
+
+**Before an evening on which B8a is to be used, try the login once,** with the site open. It keeps no opening row. It makes the login on the cluster that `MPG_CLUSTER_ID` names, sends one row that the database refuses, and drops the login.
+`gh workflow run way-back.yml --repo alchemyofacceptance/INTEVIA --ref fly-trial -f stage=production -f action=try-login -f release_run='1'`
+Approve it. *Green* means that a login with Fly's role for an opening can add a row to the table of openings. *Red or cancelled* means stop. Verify removal on the approved cluster as above even if no warning appeared. **NOT TRIED on Fly:** nobody has yet seen Fly make a login with that role, a restore by Fly, or GitHub hold the second job.
+
+**B9. Only after B8a has opened the site**, sign in and read a page that you know.
+
+**If B7 or B8 fails or is cancelled,** read its page, "Write the evidence". Follow the checks in B8a before any new hold on the same copy. Never repeat B3. If it says that the site may be open, look at both addresses, and never start that opening again. If the reason is the website's password on `<N>`, stop and send the page to the Vision Chamber. Nobody has seen whether a restored database keeps it.
 
 **B10. Before the next release,** confirm with the Vision Chamber that the approved cluster ID has changed from `<S>` to `<N>` in `fly.production.toml`, and wherever the off-site backup names it. Do not release until the configuration and the first off-site backup of the new cluster are verified.
 

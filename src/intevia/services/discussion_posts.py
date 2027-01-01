@@ -78,6 +78,11 @@ def _command(*, credential, organism_uuid, category_uuid, thread_uuid, request_u
             receipt = {key: UUID(value) if value is not None else None for key, value in result.items()}
             if operation == "EDIT" and _edited_during_clarity(receipt):
                 receipt["clarity_notice"] = "The wording has changed. An eligible author stays clear. Other members can respond to the new wording."
+            if operation == "HIDE" and circle_uuid is None and fields.get("as_coordinator") and fields.get("reason"):
+                from core import home_notices
+                event = disc._rows("SELECT id FROM public.core_livingorganismevent WHERE event_uuid=%s",
+                                   [receipt["act"]])[0]["id"]
+                home_notices.tell("post_hidden", event)
             return receipt
     except IntegrityError as exc:
         disc.translate_refusal(exc)
@@ -212,13 +217,17 @@ def moderate_thread(*, credential, organism_uuid, category_uuid, thread_uuid, re
 
 
 def set_post_hidden(*, credential, organism_uuid, category_uuid, thread_uuid, post_uuid, request_uuid,
-                    hidden, as_coordinator=False, circle_uuid=None):
+                    hidden, as_coordinator=False, circle_uuid=None, reason=None):
     """Author layer by default. An explicit Coordinator restoration clears both layers."""
+    if reason is not None and (not hidden or not as_coordinator or circle_uuid is not None
+                               or not isinstance(reason, str) or not reason.strip() or len(reason) > 240 or "\x00" in reason):
+        raise disc.DiscussionRefused(code="DISC_POST_INPUT")
     if type(hidden) is not bool or type(as_coordinator) is not bool:
         raise disc.DiscussionRefused(code="DISC_POST_INPUT")
     return _command(credential=credential, organism_uuid=organism_uuid, category_uuid=category_uuid,
                     thread_uuid=thread_uuid, post_uuid=post_uuid, request_uuid=request_uuid,
-                    operation="HIDE" if hidden else "RESTORE", as_coordinator=as_coordinator, circle_uuid=circle_uuid)
+                    operation="HIDE" if hidden else "RESTORE", as_coordinator=as_coordinator, circle_uuid=circle_uuid,
+                    **({"reason": reason} if reason is not None else {}))
 
 
 def visible_boards(*, credential, governance_only=False, circle_uuid=None, for_home=False):
@@ -259,7 +268,6 @@ def organisation_discussions(*, credential, organism_uuid):
         rows = disc._rows(f"""WITH readable AS MATERIALIZED ({disc._READABLE_BOARDS}),
           standing AS MATERIALIZED (
             SELECT b.*, {disc._standing_sql("b.audience_at")} FROM readable b
-            WHERE b.circle_uuid IS NOT NULL
           ), categories AS MATERIALIZED (
             SELECT s.board_uuid,c.category_uuid FROM standing s
             JOIN public.disc_categories c ON c.board_uuid=s.board_uuid AND {disc._CATEGORY_READ}
@@ -289,7 +297,7 @@ def organisation_discussions(*, credential, organism_uuid):
             _, short = _record_names._CIRCLE_NAMES.get(row["circle_kind"], ("Circle", "Circle"))
             if row["circle_kind"] == "GENERIC" and (row["name"] or "").strip():
                 short = row["short_label"] or row["name"]
-            row["label"] = short
+            row["label"] = short if row["circle_uuid"] else "Members’ discussion"
         return organisation, rows
 
 
@@ -333,8 +341,11 @@ def _category(actor, organism_uuid, circle_uuid, category_uuid, *, standing=True
     board = disc._audience(actor, organism_uuid, circle_uuid, category_uuid, standing=standing)
     rows = disc._rows("""SELECT c.* FROM public.disc_categories c JOIN public.core_discboard b USING(board_uuid)
       WHERE c.category_uuid=%s AND c.board_uuid=%s
+      AND (c.functional_code IS DISTINCT FROM 'COORDINATION'
+        OR EXISTS (SELECT FROM public.core_discthread WHERE category_uuid=c.category_uuid)
+        OR public.disc_two_coordinators(b.organism_id,b.circle_id,%s,%s))
       AND public.disc_read_audience(b.organism_id,b.circle_id,%s,c.access_level,%s)""",
-                     [category_uuid, board["board_uuid"], actor.pk, board["audience_at"]])
+                     [category_uuid, board["board_uuid"], actor.pk, board["audience_at"], actor.pk, board["audience_at"]])
     if not rows:
         raise disc.DiscussionUnavailable()
     return board, rows[0]
@@ -548,6 +559,17 @@ def read_thread(*, credential, organism_uuid, thread_uuid, circle_uuid=None):
         results = cq_reads._thread_results(board["board_uuid"], thread_uuid, title_visible)
         if results:
             posts = sorted([*posts, *results], key=lambda post: post["post_number"])
+        if circle_uuid is None and coordinator and any(p.get("hidden") for p in posts):
+            reasons = disc._rows("""SELECT DISTINCT ON (a.payload->>'post') a.payload->>'post' AS post,
+                    a.payload->>'reason' AS reason FROM public.core_discpostact a
+                JOIN public.core_livingorganismevent e ON e.event_uuid=a.act_uuid
+                WHERE a.payload->>'thread'=%s AND a.operation IN ('HIDE','RESTORE')
+                  AND a.payload->>'as_coordinator'='true'
+                ORDER BY a.payload->>'post', e.sequence DESC""", [str(thread_uuid)])
+            by_post = {row["post"]: row["reason"] for row in reasons}
+            for post in posts:
+                if post.get("hidden"):
+                    post["hide_reason"] = by_post.get(str(post["post_uuid"]))
         return {"topic": topic, "posts": posts, "category_retired": category["retired"]}
 
 

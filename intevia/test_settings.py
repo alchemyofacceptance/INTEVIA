@@ -15,6 +15,7 @@ INTEVIA_FIXTURE_SUBSTITUTES_PERMITTED = True
 INTEVIA_TEST_CONTEXT = True
 # The tests of the import need it open. Those of the lock shut it themselves.
 INTEVIA_CONSTITUTION_IMPORT_OPEN = True
+INTEVIA_BOARD_MEETINGS = False  # A test that needs it opens it by name.
 # The Board's first business (direction 751) holds a Board's other motions. Tests of other things build a Board with an imported
 # constitution and vote at once, so it is off here; tests/test_first_business.py switches it on. No site can set it apart.
 INTEVIA_FIRST_BUSINESS = False

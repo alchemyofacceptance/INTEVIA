@@ -68,7 +68,7 @@ def index(request):
 @require_safe
 def grouped(request, key):
     try:
-        source = reads.admitted_source(request, document_key=key)
+        source = reads.admitted_source(request, document_key=key, own_notes=True)
         result = reads.notes_on_document(request, document_key=key)
     except commands.PersonalLibraryRefused as error:
         return _failure(request, error, source=True)
@@ -82,6 +82,7 @@ def grouped(request, key):
     return render(request, "core/document_study_notes.html", dict(
         result, source=source, heading="My notes on this document", crumb="My notes on this document",
         earlier=bool(result["total"] and not any(g["open"] for g in result["groups"])),
+        may_write=not any(g.get("off_list") for g in result["groups"]),
     ))
 
 

@@ -1,3 +1,4 @@
+{% if source.off_list %}<p>This document was taken off the list.</p>{% endif %}
 {% if source.available %}
   <p class="link-row"><a href="{{ source.address }}">{{ source.title }} · Version {{ source.version }}</a></p>
   {% if source.newer_address %}<p>Your note is on Version {{ source.version }}. <a href="{{ source.newer_address }}">Version {{ source.current_version }}</a> is available.</p>{% endif %}

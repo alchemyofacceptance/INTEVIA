@@ -964,7 +964,10 @@ LEGACY_PRODUCTION = "3x9jv028vzp06qp7"
 def leftover_logins(record):
     """The names of the migration logins that the database still lists. Any release's login counts, not only this
     one's."""
-    return [n for n in accounts(record) if n.startswith("migrate_")]
+    names = accounts(record)
+    need(not any(n.startswith("opening_") for n in names),
+         "Check leftover opening login. Confirm removal before continuing (B8a).")
+    return [n for n in names if n.startswith("migrate_")]
 
 
 def asked_again(look):
@@ -1163,6 +1166,39 @@ class WriterPresent(Exception):
     pass
 
 
+# The stop on purpose (capture AQX, direction 805). One release may stop by itself after its changes are final, so that
+# the way back from its backup can be proved on Production. Two keys must be turned for the same release: the choice on
+# this run's form, and a repository variable that names this one commit. Neither can travel: the choice belongs to one
+# run, and a variable that names another commit holds that release back before anything is touched.
+STOP_WORDS = "stop after the changes, and go back to the backup"
+STOP_AHEAD = "This release will stop on purpose after its changes are final."
+STOPPED = ("Stopped on purpose, after the changes were made final, to prove the way back from the backup (capture AQX). "
+           "The site is closed. Nothing is wrong. Go back to the backup: part B.")
+UNTOUCHED = " This run changed nothing. Check both addresses."
+
+
+# The way back puts the version that is open now on the restored copy. It can open there only if it holds these two, and the
+# look at a closed copy that lands with them (direction 832).
+WAY_BACK_NEEDS = {"core.0530_a_restored_database_may_open", "core.0531_only_the_login_of_one_run_writes_an_opening"}
+NO_WAY_BACK = ("The version that is open now could not open its restored backup. It does not hold migrations 0530 and 0531. "
+               "Bring them to Production with an ordinary release first. Nothing was changed. Site remains open.")
+
+
+def stop_on_purpose(choice, named, commit, stage, kind, first):
+    choice, named = (choice or "no").strip(), (named or "").strip()
+    need(choice in ("no", STOP_WORDS), "Check the choice to prove the way back." + UNTOUCHED)
+    if choice == "no" and not named:
+        return False
+    need(not named or named == commit, "PROVE_WAY_BACK_COMMIT names another release. Delete it." + UNTOUCHED)
+    need(choice != "no", "PROVE_WAY_BACK_COMMIT names this release, and its form does not ask it to stop. "
+                         "Choose the stop on the form, or delete the variable." + UNTOUCHED)
+    need(named, "The form asks this release to stop on purpose, and PROVE_WAY_BACK_COMMIT does not name it." + UNTOUCHED)
+    need(stage == "production", "The stop on purpose is built for Production alone." + UNTOUCHED)
+    need(kind != "code" and not first, "A release of code alone, or a first release, has no backup to go back to. "
+                                       "It cannot stop on purpose." + UNTOUCHED)
+    return True
+
+
 def database_after(record, save):
     if (record.get("rehearsal") or record.get("live_requested") or "database_after" in record
             or record.get("site") not in ("closed", "checking")
@@ -1281,6 +1317,41 @@ def demonstration_check(record, save, timing, *, digest=None):
     save("demonstration accounts checked")
 
 
+def open_members_discussions(record, save):
+    """The release is already live. A failure here never invokes the road back or closes the site."""
+    key = "members_discussions"
+    record[key] = {"status": "unconfirmed"}
+    save("opening members’ discussions")
+    try:
+        need(record["site"] == "reopened" and record["health"] == "passed",
+             "Members’ discussions belong after reopening.")
+        app, digest = record["app"], record["digest"]
+        end = time.monotonic() + 60
+        generation = warning.machine(app, digest, "live", end)
+        ident = generation[0]
+        data = Path(__file__).with_name("members_discussions.py").read_bytes()
+        # This call writes. Do not use console_read, which retries after a timeout.
+        raw = cli(["ssh", "console", "--app", app, "--machine", ident, "--pty=false", "-C",
+                   "/usr/local/bin/python - " + app], "FLY_API_TOKEN", data, timeout=READ_SECONDS)
+        answer = json.loads(raw)
+        need(isinstance(answer, dict) and answer.get("live") is True, "Live answer missing.")
+        kept = {}
+        for label in ("open", "dry_run"):
+            part = answer.get(label)
+            need(isinstance(part, dict) and type(part.get("ok")) is bool, "Discussion answer missing.")
+            count = part.get("missing")
+            need(count is None or (type(count) is int and 0 <= count < 10**9), "Discussion count invalid.")
+            kept[label] = {"ok": part["ok"], "missing": count}
+        need(warning.machine(app, digest, "live", time.monotonic() + 60) == generation,
+             "Website changed during the discussion step.")
+        passed = kept["open"]["ok"] and kept["dry_run"]["ok"] and kept["dry_run"]["missing"] == 0
+        record[key] = {"status": "passed" if passed else "failed", **kept}
+    except BaseException as error:
+        # Never print an exception's text or the command output from a live database.
+        record[key] = {"status": "unconfirmed", "cause": type(error).__name__}
+    save("members’ discussions checked")
+
+
 def configuration(path):
     try:
         return tomllib.loads(Path(path).read_text())
@@ -1331,19 +1402,20 @@ def serving_target(machine, selected, *, legacy=False):
          "Database on the website Machine differs from the approved target or login.")
 
 
-def users(record, action, *args, until=float("inf")):
-    cluster = bound(record).cluster
+def users(record, action, *args, until=float("inf"), cluster=None):
+    # ``cluster`` only for the way back's opening, which also writes on the cluster that is left (direction 811).
+    cluster = cluster or bound(record).cluster
     need(STAGE == "production" and cluster, "Database login action requires a production cluster.")
     return cli(["mpg", "users", action, cluster, *args], "MPG_USERS_TOKEN", timeout=allowance(until, 40))
 
 
-def accounts(record, *, until=float("inf")):
-    if not bound(record).cluster:
+def accounts(record, *, until=float("inf"), cluster=None):
+    if not cluster and not bound(record).cluster:
         names = test_role(record, "list", until=until).decode().split()
         if "intevia_web" not in names:
             raise UnclearAnswer("Incomplete test login list.")  # The website's own login is always there.
         return set(names)
-    rows = json.loads(users(record, "list", "--json", until=until))
+    rows = json.loads(users(record, "list", "--json", until=until, cluster=cluster))
     if isinstance(rows, dict):
         rows = rows.get("data", rows.get("users"))
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
@@ -1921,6 +1993,10 @@ def return_block(record):
 
 
 def return_older(record, save, config, operator, error):
+    if record.get("stopped_on_purpose"):
+        # It goes back to its backup and to nothing else: no older version is put anywhere, and no reason for a return is
+        # written, because the page names part B only where the record holds none (direction 811).
+        return
     if isinstance(error, (KeyboardInterrupt, GeneratorExit, InterruptedError)) or _interrupted:
         record["interrupted"] = True
     reason = return_block(record)
@@ -2488,7 +2564,20 @@ if importlib.util.find_spec("intevia.record_picture") is None:
 else:
     from intevia import record_picture
     record_picture.judge()
+# The last removal, for the way back from a backup (capture AQX). It is read here, with the site closed, and not before.
+try:
+    import django
+    django.setup()
+    from django.db import connection
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT to_regclass('public.core_removalcount') IS NOT NULL")
+        if cursor.fetchone()[0]:
+            cursor.execute("SELECT c.n, c.mark FROM public.core_removalcount c ORDER BY c.n DESC LIMIT 1")
+            print("INTEVIA last removal: %d %s." % (cursor.fetchone() or (0, "-")))
+except Exception:
+    pass
 """
+LAST_REMOVAL = re.compile(r"INTEVIA last removal: (\d{1,18}) ([0-9a-f]{64}|-)\.", re.ASCII)
 NO_JUDGE = "INTEVIA record judge: this version has none."
 NO_SECOND = "no second judge at this release"
 JUDGED = ("fingerprint", "chains", "entries", "words")
@@ -2517,6 +2606,11 @@ def ask_judge(record, digest, mode, timing, seconds=READ_SECONDS):
                   "FLY_API_TOKEN", JUDGE, timeout=allowance(until, seconds))
         need(look() == (ident, generation), "The website changed while the record was read.")
         lines = raw.decode("ascii", "replace").splitlines()
+        if mode == "closed" and "judge_before" not in record and "removal_at_closing" not in record:
+            # Written down once, at the first reading after the site closed and before anything is changed.
+            last = [found.groups() for found in map(LAST_REMOVAL.fullmatch, lines) if found]
+            if len(last) == 1:
+                record["removal_at_closing"] = [int(last[0][0]), "" if last[0][1] == "-" else last[0][1]]
         if NO_JUDGE in lines:
             return NO_SECOND
         said, = [x for x in map(record_picture.heard, lines) if x and x.pop("when") == "judge"]
@@ -2756,7 +2850,10 @@ def deploy(record, save, config, digest, mode, operator):
         record["site"] = prior
         record.pop(mode + "_requested", None)
         raise
+    # Only B8's closed inspection of the selected copy may precede its opening row.
+    inspect = mode == "check" and record.get("route") == "data" and selected.stage == "production"
     command([fly, "deploy", "--app", app, "--config", config, "--image", IMAGE + "@" + digest,
+             *(["--env", "INTEVIA_RESTORE_CHECK=" + selected.binding] if inspect else []),
              "--env", "INTEVIA_MODE=" + mode, "--env", db.APPROVAL + "=" + selected.binding,
              "--ha=false", "--yes", "--wait-timeout", "5m"], fly=True)
     started = time.monotonic()
@@ -2987,6 +3084,12 @@ def release(production, *, rehearsal=False):
             else:
                 record["slot"] = windows.admission(ENV, time.time())
             need(admitted == record["slot"], "The admitted window changed.")
+        if stop_on_purpose(ENV.get("PROVE_THE_WAY_BACK"), ENV.get("PROVE_WAY_BACK_COMMIT"), record["commit"], stage,
+                           (record.get("slot") or {}).get("kind"),
+                           bool(ENV.get("REPAIR_RUN") or ENV.get("REPAIR_PLAN")
+                                or (record.get("slot") or {}).get("begin_database"))):
+            record["stop_on_purpose"] = True
+            print(STOP_AHEAD, flush=True)
         save("checking addresses")
         check_addresses(stage)
         save("addresses verified")
@@ -3063,6 +3166,7 @@ def release(production, *, rehearsal=False):
                      "Database predecessor changed before capture. Site remains open.")
                 note = read_site(app, prior_generation[0], selected, named=True)
                 names = note["names"]
+                need(not record.get("stop_on_purpose") or WAY_BACK_NEEDS <= set(names), NO_WAY_BACK)
                 record["atomic_plan"] = atomic_plan(record.get("atomicity"), record["digest"], names)
                 if not (production and record["slot"]["kind"] == "code"):
                     # The version that is open reads its own record, for the time that it takes. An older one cannot.
@@ -3196,11 +3300,20 @@ def release(production, *, rehearsal=False):
             if production and judged:
                 record["judge_before"] = ask_judge(record, record["previous_digest"], "closed", timing)
                 need(record["judge_before"] != "not read", "The record could not be read before the release. Nothing was changed.")
+                if record.get("stop_on_purpose"):
+                    need(isinstance(record["judge_before"], dict) and "removal_at_closing" in record,
+                         "The closing reading or last removal is missing. Stop before migration.")
             migrate(record, save, recheck, timing)
             need(record.get("cleanup_verified") and record.get("absent") and record.get("machine_removed")
                  and record.get("migration_exit") == 0, "Incomplete migration evidence.")
             if production and judged:
                 second_judge(record, save, timing, record["previous_digest"], "closed")
+            if record.get("stop_on_purpose"):
+                # The one place: the changes are final, the backup is proved, and nothing of the release is left running.
+                need(production and judged and record["previous_digest"] != "initial", "The stop on purpose met a release it is not for.")
+                record["stopped_on_purpose"] = True
+                save("stopped on purpose")
+                need(False, STOPPED)
         if not warned:
             initial = record["previous_digest"] == "initial"
             old = record["digest"] if initial else record["previous_digest"]
@@ -3227,6 +3340,8 @@ def release(production, *, rehearsal=False):
         record["health"] = "passed"
         if "repair" in record:
             record["repair"]["verified_live"] = record["reopened"]
+        if not rehearsal:
+            record["members_discussions"] = {"status": "pending"}
         record["result"] = "complete"
         save("complete")
     except BaseException as error:
@@ -3264,6 +3379,12 @@ def release(production, *, rehearsal=False):
             return_older(record, save, config, operator, error)
         record["reported"] = len(record["errors"])
         report(record)
+    else:
+        # Both readings and reopening precede this write. This branch is deliberately outside
+        # the release's failure/return road: no failure of the last step closes a live site.
+        if not rehearsal:
+            open_members_discussions(record, save)
+            save("complete")
     finally:
         save(record["phase"], finish=True)
         if not rehearsal:
