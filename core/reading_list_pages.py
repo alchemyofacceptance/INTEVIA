@@ -95,15 +95,32 @@ def _success(request, address, value):
     return response
 
 
+def list_marks(request, rows):
+    # Put this person's own marks on a page of documents. Say so when they could not be read.
+    if not rows or not request.user.is_authenticated:
+        return False
+    try:
+        found = reads.marks(request, document_keys=[row["document_key"] for row in rows])
+    except commands.PersonalLibraryRefused:
+        return True
+    for row in rows:
+        row["mark"] = found.get(row["document_key"])
+    return False
+
+
 def document_actions(request, key, number):
     """The caller has already admitted this exact document to the reader."""
     if not request.user.is_authenticated:
         return None
     try:
-        present = reads.on_reading_list(request, document_key=key)
+        found = reads.on_document(request, document_key=key)
     except commands.PersonalLibraryRefused:
         return {"failed": True}
-    return dict(present=present, added=present and _result(request) == "added",
+    present = bool(found["status"])
+    if present:
+        page = f"?page={found['page']}&size={reads.PAGE}" if found["page"] > 1 else ""
+        found["status_address"] = f"{reverse('my_reading_list')}{page}#entry-{found['entry_key']}"
+    return dict(found, present=present, added=present and _result(request) == "added",
                 address="latest" if number is None else "exact")
 
 
@@ -135,12 +152,12 @@ def index(request):
     if result and result != "removed":
         for row in page["rows"]:
             if result == _status_result(row["entry_key"], row["status"]):
-                row["saved"] = ReadingListEntry.Status(row["status"]).label
+                row["saved"] = reads.STATUS[row["status"]]
                 break
         else:
             result = ""
     response = render(request, "core/reading_list.html", dict(
-        paging=page, result=result, choices=ReadingListEntry.Status.choices, query=_paging(request, page),
+        paging=page, result=result, choices=reads.STATUS.items(), query=_paging(request, page),
     ))
     if request.method == "GET":
         clear_result(request, response)
@@ -184,7 +201,7 @@ def status(request, entry):
             _log.warning("Reading List refused. Invalid manual status.")
             page = reads.reading_list(request)
             return render(request, "core/reading_list.html", dict(
-                paging=page, invalid=entry, choices=ReadingListEntry.Status.choices, query=_paging(request, page),
+                paging=page, invalid=entry, choices=reads.STATUS.items(), query=_paging(request, page),
             ), status=400)
         commands.set_reading_status(request, entry_key=entry, status=value)
     except commands.PersonalLibraryRefused as error:

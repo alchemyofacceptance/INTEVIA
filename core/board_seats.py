@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_http_methods
 
-from core import models
+from core import home_notices, models
 from core.cache import personal_response
 from core.founding import answers, progress
 from src.intevia.services import discussion, member_navigation as navigation
@@ -64,7 +64,7 @@ RULES_UNREAD = ("Voting is not switched on. INTEVIA could not read how your orga
                 "to record the rules by hand.")
 RULES_CHANGED = ("Voting is not switched on. How your votes will be counted has changed since this page was shown. "
                  "Read it again below, then press.")
-RULES_USUAL = "Your constitution gives no voting rule that INTEVIA read, so INTEVIA's usual rules apply."
+RULES_USUAL = "Votes in Discussion use INTEVIA’s usual rules."
 RULES_USUAL_ALONE = "INTEVIA's usual rules apply."
 RULES_AS_HELD = "Votes are counted by the rules shown under How your organisation votes."
 RULES_WHAT_TO_DO = ("Nothing has changed, and voting is still off. Open How your organisation votes, under Organisation "
@@ -401,11 +401,17 @@ def below_smallest(organisation, board):
 
 
 END_TOPIC = "End a trustee's seat: "
-ENDED = {"notice": "{name} has given notice.", "term": "{name}'s term has ended.",
+ENDED = {"notice": "{name} has given notice.",
          "decision": "{name}'s seat is ended by the Board's decision."}
+# Ends that have happened already, which an Organisation Coordinator records, and how the Coordinator reads each one later.
+HAPPENED = {"resigned": "They resigned", "term": "The term ended", "died": "They died",
+            "clause": "Another end that the constitution names"}
+NEEDS_WHY = "Say why the seat ended. Nothing was changed."
+NEEDS_PAST_DAY = "Give today or an earlier day. Nothing was changed."
+BEFORE_SEATED = "{name} took this seat on {day}. Give that day or a later one. Nothing was changed."
 NEEDS_LAST_DAY = "Give the last day, today or later. Nothing was changed."
 NEEDS_END_DECISION = "Choose the Board's decision that ends this seat. Nothing was changed."
-TERM_RUNNING = "This trustee's recorded term has not ended. Nothing was changed."
+TERM_RUNNING = "This trustee's recorded term had not ended on that day. Nothing was changed."
 OWN_NOTICE = "Only the trustee gives their own notice. Nothing was changed."
 
 
@@ -423,7 +429,9 @@ def offices_ending(organisation, membership_id):
 def served_before(organisation, board):
     """Everyone whose seat has ended, newest first, with the days they served and why the seat ended."""
     rows = _rows(f"""
-        SELECT p.membership_id AS member, p.effective_at AS since, e.effective_at AS until,
+        SELECT p.membership_id AS member, p.effective_at AS since,
+               coalesce((a.facts->>'since')::timestamp AT TIME ZONE 'UTC', e.effective_at) AS until,
+               split_part(a.request->>'provision',':',3) AS clause,
                {seat_name_sql("m.identity_id", "m.id")} AS name, a.facts->>'reason' AS reason,
                (SELECT r.thread_uuid FROM public.core_cqact r WHERE r.act_uuid::text=a.facts->>'result') AS thread,
                a.facts->>'result' AS result
@@ -432,8 +440,8 @@ def served_before(organisation, board):
         LEFT JOIN public.core_cqact a ON a.act_uuid=e.composed_from_event_uuid AND a.operation='BOARD_RESIGN'
         WHERE p.circle_id=%s AND p.seat_id IS NOT NULL AND e.effective_at<=public.intevia_clock_statement()
         ORDER BY e.effective_at DESC, p.id DESC LIMIT 60""", [board["circle"].pk])
-    why = {"notice": "Their own notice", "term": "The term ended", "decision": "The Board's decision"}
-    return [dict(row, why=why.get(row["reason"]), url=reverse("discussion_result", args=[
+    why = {"notice": "Their own notice", "decision": "The Board's decision"} | HAPPENED
+    return [dict(row, why=why.get(row["reason"], "") + (f": {row['clause']}" if row["reason"] == "clause" and row["clause"] else ""), url=reverse("discussion_result", args=[
         organisation.organism_id, board["circle"].circle_uuid, row["thread"], row["result"]]) if row["thread"] else None)
             for row in rows]
 
@@ -445,7 +453,7 @@ def leaving(board):
         effective_at__gt=database_now()).values_list("participation__membership_id", "effective_at"))
 
 
-REASONS = ("notice", "term", "decision")
+REASONS = ("notice", "decision", *HAPPENED)
 
 
 def _place(board, membership_id):
@@ -455,18 +463,19 @@ def _place(board, membership_id):
         seat_rule_uuid=board["rule"].rule_uuid).order_by("-pk").first() if seat_id else None
 
 
-def end_seat(user, organisation, board, membership_id, reason, last_day, result=None):
+def end_seat(user, organisation, board, membership_id, reason, last_day, result=None, clause=""):
     """End a Board seat by main's own writer, the one that takes a trustee's notice. Returns main's answer.
 
+    An end that has happened already takes the day it happened as its last day, and a clause where there is one.
     The reason and the last day travel in the request's "provision", which cites no law here. The database
-    decides who may: the trustee for their own notice, the Organisation Coordinator for an ended term or the
-    Board's carried decision. A refusal is main's CQRefused, with its sentence."""
+    decides who may: the trustee for their own notice, the Organisation Coordinator for an end that has happened
+    or the Board's carried decision. A refusal is main's CQRefused, with its sentence."""
     from src.intevia.services import elections
 
     place = _place(board, membership_id)
     if place is None or reason not in REASONS or last_day is None or (reason == "decision") != bool(result):
         return None
-    said = ":".join([reason, last_day.isoformat()] + ([str(result)] if result else []))
+    said = ":".join([reason, last_day.isoformat()] + ([str(result)] if result else [clause] if clause else []))
     return elections.resign_board_place(
         credential=user, organism_uuid=organisation.organism_id, participation_uuid=place.participation_uuid,
         provision=said, request_uuid=uuid5(place.participation_uuid, "board-seat-end:" + said))
@@ -516,11 +525,10 @@ def trustees(organisation, board, today, coordinator, own=None, person=None):
                 row["renew_url"] = address + "?renew=yes"
                 row["renew_label"] = ASK["renew"] if opened and able else "Renew"
             # A term that has ended needs no vote, so the plain words stay for it.
-            by_vote = opened and not row["term"].get("ended")
-            if not by_vote or ending or reads_how or ("end", member) in carried or own == member:
-                row["end_url"] = reverse("board_seat_end", args=[organisation.organism_id, member])
-                row["end_label"] = (ASK["end"] if by_vote and ending else
-                                    HOW_IT_ENDS if by_vote and reads_how and ("end", member) not in carried else "End this seat")
+            by_vote = (ending or reads_how) and not row["term"].get("ended") and ("end", member) not in carried
+            # The page behind it holds both roads: an end that has happened, and the Board's vote.
+            row["end_url"] = reverse("board_seat_end", args=[organisation.organism_id, member])
+            row["end_label"] = HOW_IT_ENDS if by_vote else "End this seat"
         elif ending and member not in going and own != member:
             row["end_url"] = reverse("board_seat_end", args=[organisation.organism_id, member])
             row["end_label"] = ASK["end"]
@@ -667,7 +675,8 @@ def panel(request, org):
                "lines": lines, "chosen": _chosen(organisation, board),
                "trustees": trustees(organisation, board, today, coordinator, _own_membership(organisation, request),
                                     request.intevia_identity),
-               "served": served_before(organisation, board)}
+               # Members read that a seat ended and when. Why is for the Organisation Coordinator.
+               "served": [row if coordinator else dict(row, why=None, url=None) for row in served_before(organisation, board)]}
     if board["circle"].state == "ACTIVE":
         context["size_line"] = size_line(seated, need)
         from core import outside_meeting
@@ -695,10 +704,13 @@ def panel(request, org):
         context["outside_url"] = outside_meeting.link(org)
         context["outside"] = outside_meeting.summary(outside_meeting.latest(org))
         context["unread"] = voting_rules.unread_lines(organisation, held)
+        from core import essential_answers
+        context["essential_problem"] = essential_answers.problem(organisation)
         context["counted"], context["shown"] = voting_rules.shown_before_on(organisation, board["circle"].circle_uuid, held, named)
         context["asked_of"] = voting_rules.asked_of(organisation, board["circle"].circle_uuid, held, seated, named)
         from core import board_offices
         context["not_added"] = board_offices.still_to_add(org)
+        context["no_chair"] = not board_offices.has_chair(org)
     if press == "open":
         rule = chairs_rule(organisation)
         context["ask_chairs"], context["chairs_said"] = rule is None, rule if rule and rule["law"] else None
@@ -789,6 +801,7 @@ def decisions(organisation, board, person, act=None, membership_id=None, *, per_
 
 OVERTAKEN = "The term on the record changed after this question was put, so this vote changes nothing now."
 SEAT_TAKEN = "This seat was taken after the question was put, so this vote fills nothing now."
+SEAT_ENDED = "This seat ended after the question was put, so this vote changes nothing now."
 TERM_OVER = "The term it names is over, so this vote fills nothing now."
 OVER_ALREADY = "The new term it names was over by the day the vote closed, so this vote renews nothing."
 
@@ -811,6 +824,12 @@ def overtaken(organisation, seat_rule, row):
                                                      seat_id=row["seat"]).exclude(pk__in=gone).exists():
             return SEAT_TAKEN
         return TERM_OVER if term_is_over(row["term_ends_on"]) else None
+    if row["act"] == "end" and models.CircleParticipationEnd.objects.filter(
+            participation__circle__parent_organism=organisation, participation__circle__kind="GOVERNANCE",
+            participation__seat_id=row["seat"], participation__membership_id=row["member"],
+            effective_at__gt=row["started_at"], effective_at__lte=database_now()).exists():
+        # The place the trustees were asked about is over. A later place of the same person is not that one.
+        return SEAT_ENDED
     if row["act"] == "renew" and row["term_ends_on"] is not None and row["term_ends_on"] <= row["decided_at"].date():
         return OVER_ALREADY
     entries = models.BoardSeatTerm.objects.filter(
@@ -851,6 +870,11 @@ def _seat_vote_states(organisation, candidates, *, latest=False):
             WHERE c.parent_organism_id=s.living_organism_id AND c.kind='GOVERNANCE' AND p.seat_id=s.seat_id
               AND NOT EXISTS(SELECT FROM public.core_circleparticipationend e
                              WHERE e.participation_id=p.id AND e.effective_at<=s.started_at)) AS seat_taken,
+          EXISTS(SELECT FROM public.core_circleparticipation p JOIN public.core_circle c ON c.id=p.circle_id
+            JOIN public.core_circleparticipationend e ON e.participation_id=p.id
+            WHERE s.act='end' AND c.parent_organism_id=s.living_organism_id AND c.kind='GOVERNANCE' AND p.seat_id=s.seat_id
+              AND p.membership_id=s.membership_id AND e.effective_at>s.started_at
+              AND e.effective_at<=public.intevia_clock_statement()) AS seat_ended,
           (SELECT t.id FROM public.core_boardseatterm t
            WHERE t.living_organism_id=s.living_organism_id AND t.seat_rule_uuid=s.seat_rule_uuid
              AND t.seat_id=s.seat_id AND t.membership_id=s.membership_id
@@ -875,6 +899,8 @@ def _seat_vote_states(organisation, candidates, *, latest=False):
         ends = row["term_ends_on"]
         if act == "fill":
             why = SEAT_TAKEN if row["seat_taken"] else TERM_OVER if ends is not None and ends <= today else None
+        elif row["seat_ended"]:
+            why = SEAT_ENDED
         elif act == "renew" and ends is not None and ends <= row["decided_at"].date():
             why = OVER_ALREADY
         elif row["changes_term_id"] is not None:
@@ -958,6 +984,30 @@ def subject_words(act, name, seat_number, seats, last_day=None, term_ends_on=Non
     return None, None
 
 
+def _being_asked(organisation, board, act, seat_id, membership_id):
+    rows = _rows("""SELECT s.thread_uuid AS thread FROM public.core_boardvotesubject s
+        JOIN public.cq_phases h ON h.thread_uuid=s.thread_uuid
+        WHERE s.living_organism_id=%s AND s.seat_rule_uuid=%s AND s.act=%s AND s.seat_id=%s AND s.membership_id=%s
+          AND h.phase IN ('PREPARATION','CLARITY','VOTING') ORDER BY s.started_at LIMIT 1""",
+                 [organisation.pk, board["rule"].rule_uuid, act, seat_id, membership_id])
+    return rows[0]["thread"] if rows else None
+
+
+def _asking_url(user, organisation, board, seat_id, membership_id):
+    # The open question about ending this seat, for a reader who may read its Topic.
+    from src.intevia.services import discussion, discussion_posts
+
+    thread = _being_asked(organisation, board, "end", seat_id, membership_id)
+    if thread is None:
+        return None
+    try:
+        discussion_posts.read_thread(credential=user, organism_uuid=organisation.organism_id,
+                                     circle_uuid=board["circle"].circle_uuid, thread_uuid=thread)
+    except (discussion.DiscussionRefused, discussion.DiscussionUnavailable):
+        return None
+    return reverse("discussion_topic", args=[organisation.organism_id, board["circle"].circle_uuid, thread])
+
+
 def ask_board(user, person, organisation, board, act, membership_id, last_day=None, term_ends_on=None, no_term=False):
     """Start the Board's vote about one seat and one person, by main's own Topic and Suggestion.
 
@@ -997,13 +1047,9 @@ def _ask_board(user, person, organisation, board, act, membership_id, last_day, 
         seat_id = held.get(membership_id)
         if seat_id is None or membership_id in leaving(board):
             return None
-        running = _rows("""SELECT s.thread_uuid AS thread FROM public.core_boardvotesubject s
-            JOIN public.cq_phases h ON h.thread_uuid=s.thread_uuid
-            WHERE s.living_organism_id=%s AND s.seat_rule_uuid=%s AND s.act=%s AND s.seat_id=%s AND s.membership_id=%s
-              AND h.phase IN ('PREPARATION','CLARITY','VOTING') ORDER BY s.started_at LIMIT 1""",
-                        [organisation.pk, board["rule"].rule_uuid, "renew" if act == "change" else act, seat_id, membership_id])
+        running = _being_asked(organisation, board, "renew" if act == "change" else act, seat_id, membership_id)
         if running:
-            raise AlreadyAsked(running[0]["thread"])
+            raise AlreadyAsked(running)
     if act == "end":
         if last_day is None or last_day < database_now().date():
             return None
@@ -1064,6 +1110,11 @@ def ready(organisation, board, person, act, membership_id, seat_id=None):
             return dict(row, term=term, url=reverse("discussion_result", args=[
                 organisation.organism_id, board["circle"].circle_uuid, row["thread"], row["result"]]))
     return None
+
+
+def _meeting_only_words():
+    from core import outside_meeting
+    return outside_meeting.only_words()
 
 
 def _meeting_only(organisation):
@@ -1168,7 +1219,7 @@ def _said_now(org, line):
     """Advice to ask the Board again, or the reason why it cannot be asked: its own answer that it decides at a meeting."""
     from core import outside_meeting
     old = next((words for words in ASK_AGAIN if words in line), None)
-    return line.replace(old, outside_meeting.MEETING_ONLY) if old and outside_meeting.meeting_only(org) else line
+    return line.replace(old, outside_meeting.only_words()) if old and outside_meeting.meeting_only(org) else line
 
 
 def outcome(org, thread):
@@ -1212,8 +1263,10 @@ def _outcome(org, thread):
     if not closed:
         # A question that has lost its vacancy says so while it is still open.
         late = overtaken(organisation, subject.seat_rule_uuid, {
-            "act": "fill", "seat": subject.seat_id, "started_at": subject.started_at,
-            "term_ends_on": subject.term_ends_on}) if subject.act == "fill" else None
+            "act": subject.act, "seat": subject.seat_id, "member": subject.membership_id, "started_at": subject.started_at,
+            "term_ends_on": subject.term_ends_on}) if subject.act in ("fill", "end") else None
+        if late == SEAT_ENDED:
+            return lines + [late]
         return lines + ([late, _ask_again_after_late_vote(organisation, subject)] if late else
                         ["The seat changes only if this vote carries."])
     if closed[0]["kind"] != "QUALIFIED":
@@ -1226,6 +1279,8 @@ def _outcome(org, thread):
     about = dict(act="change" if changing else subject.act, seat=subject.seat_id, member=subject.membership_id,
                  started_at=subject.started_at, changes_term=subject.changes_term_id, term_ends_on=subject.term_ends_on, decided_at=closed[0]["decided_at"])
     late = None if used(organisation, result) else overtaken(organisation, subject.seat_rule_uuid, about)
+    if late == SEAT_ENDED:
+        return lines + ["The vote carried.", late]
     if late:
         return lines + ["The vote carried.", late, _ask_again_after_late_vote(organisation, subject)]
     if subject.act == "fill":
@@ -1267,7 +1322,7 @@ def overtaken_result(org, thread):
 
 def overtaken_lines(lines):
     lines = lines or []
-    return next((line for line in lines if line in (SEAT_TAKEN, TERM_OVER, OVERTAKEN, OVER_ALREADY)), None) if (
+    return next((line for line in lines if line in (SEAT_TAKEN, SEAT_ENDED, TERM_OVER, OVERTAKEN, OVER_ALREADY)), None) if (
         "The vote carried." in lines) else None
 
 
@@ -1537,8 +1592,8 @@ def offer(request, org):
     else:
         name = _told_apart(organisation, _names({made.membership_id})).get(made.membership_id, "The member")
         # Until Home shows the offer (owed row C1-2206), the Coordinator tells the person where it waits.
-        messages.success(request, f"{name} is offered a seat.\n\nThe offer waits on the organisation's page.\n\n"
-                                  f"Tell {name} to look there.\n\nThey are a trustee once they accept and you confirm.")
+        messages.success(request, f"{name} is offered a seat.\n\nThe offer waits on {name}'s Home.\n\n"
+                                  f"They are a trustee once they accept and you confirm.")
     return redirect(reverse("circle_page", args=[org, board["circle"].circle_uuid]) + "#trustees")
 
 
@@ -1589,8 +1644,11 @@ def answer(request, org, offer):
                 messages.success(request, "You accepted the seat. You are a trustee once the Organisation "
                                           "Coordinator confirms it.")
             elif request.POST.get("answer") == "decline":
-                updated = models.BoardSeatOffer.objects.filter(pk=row.pk, declined_at__isnull=True).update(
-                    declined_at=database_now())
+                with transaction.atomic():
+                    updated = models.BoardSeatOffer.objects.filter(pk=row.pk, declined_at__isnull=True).update(
+                        declined_at=database_now())
+                    if updated:
+                        home_notices.tell("seat", row.pk)
                 if updated:
                     messages.success(request, "You declined the seat. Nothing else has changed.")
                 else:
@@ -1671,7 +1729,10 @@ def _switch_on(scope, organisation, circle, current, shown):
     left = voting_rules.to_check(organisation)
     if left:
         raise RulesRefused([voting_rules.not_checked_words(left)])
-    from core import outside_meeting
+    from core import outside_meeting, essential_answers
+    missing = essential_answers.problem(organisation)
+    if missing:
+        raise RulesRefused([missing], ask=True)
     if outside_meeting.latest(organisation.organism_id) is None:
         raise RulesRefused([outside_meeting.NEEDED])
     try:
@@ -1681,6 +1742,7 @@ def _switch_on(scope, organisation, circle, current, shown):
     except Exception as exc:
         log.error("The constitution's voting rules could not be read. %s", type(exc).__name__)
         raise RulesRefused([RULES_UNREAD])
+    rules.update(essential_answers.settings(organisation))
     # The rule main would really use is compared with what the person said, before anything is sent (direction 206).
     differ = voting_rules.differences(organisation, circle.circle_uuid, {**current["settings"], **rules})
     if differ:
@@ -1703,7 +1765,7 @@ def _switch_on(scope, organisation, circle, current, shown):
         raise RulesRefused([RULES_REFUSED, *voting_rules.sent_words(stopped, circle.circle_uuid),
                             f"INTEVIA's reason: {refused}", RULES_WHAT_TO_DO],
                            stopped=_named(stopped, circle.circle_uuid), reason=getattr(refused, "code", "") or "")
-    return True if rules else None
+    return True if rules.get("provisions") else None
 
 
 def _what_counts(organisation, held):
@@ -1805,7 +1867,9 @@ def open_board(request, org, step):
             if followed:
                 messages.success(request, RULES_RECORDED)
             elif not current["settings"]["enabled"]:
-                messages.info(request, _what_counts(organisation, current["settings"]))
+                from core import essential_answers
+                messages.info(request, RULES_AS_HELD if essential_answers.settings(organisation)
+                              else _what_counts(organisation, current["settings"]))
         else:
             kind, said = _open(scope, organisation, board["circle"], request.POST.getlist("chairs"))
             if OPEN_LINE in said:
@@ -1916,7 +1980,7 @@ def term(request, org, member):
         "organisation": navigation.member_organisation_name(credential=request.user, organism_uuid=org),
         "library_org": org, "back": back, "name": name, "now": term_words(rows, today), "problem": problem,
         "shown": term_mark(rows),
-        "meeting_only": meeting_only,
+        "meeting_only": _meeting_only_words() if meeting_only else "",
         "renewing": renewing, "by_vote": by_vote, "earliest": today.isoformat() if opened and not rows else None,
         "term_by_vote": TERM_BY_VOTE if by_vote and not renewing else None,
         "ready": ready(organisation, board, request.intevia_identity, act, member, seat_id) if by_vote else None,
@@ -1925,7 +1989,7 @@ def term(request, org, member):
         "suggested": suggested_term(organisation, today)}, status=400 if problem else 200)
 
 
-def _end_as_it_stands(request, organisation, member, reason, last_day, decision):
+def _end_as_it_stands(request, organisation, member, reason, last_day, decision, clause=""):
     """End the seat on what the record says at the moment of writing: (problem, main's answer, the last day).
 
     A renewal waits for the same row, so a term renewed after the page was read is seen here, before the seat is
@@ -1944,20 +2008,28 @@ def _end_as_it_stands(request, organisation, member, reason, last_day, decision)
                 return NEEDS_END_DECISION, None, last_day
             # The last day is the one the trustees voted on, or today if that day has passed.
             last_day = max(picked["last_day"], today)
-        if last_day is None or last_day < today:
+        if reason in HAPPENED:
+            began = _place(board, member).effective_at.date()
+            rows = _terms(organisation, board).get((seat_id, member))
+            if last_day is None or last_day > today:
+                return NEEDS_PAST_DAY, None, last_day
+            if last_day < began:
+                return BEFORE_SEATED.format(name=_names({member}).get(member, "This trustee"), day=_day(began)), None, last_day
+            if reason == "term" and rows and (rows[0].no_term or rows[0].ends_on > last_day):
+                return TERM_RUNNING, None, last_day
+        elif last_day is None or last_day < today:
             return NEEDS_LAST_DAY, None, last_day
-        if reason == "term" and not term_words(_terms(organisation, board).get((seat_id, member), []), today).get("ended"):
-            return TERM_RUNNING, None, last_day
-        return None, end_seat(request.user, organisation, board, member, reason, last_day, decision or None), last_day
+        return None, end_seat(request.user, organisation, board, member, reason, last_day,
+                              decision if reason == "decision" else None, clause if reason == "clause" else ""), last_day
 
 
 @personal_response
 @login_required(login_url="login")
 @require_http_methods(["GET", "HEAD", "POST"])
 def end(request, org, member):
-    """Ending a seat: the trustee's own notice, a recorded term that has ended, or the Board's carried decision.
+    """The trustee's own notice, the Organisation Coordinator's record of an end that has happened already, or the Board's vote.
 
-    Each asks the last day. Nothing is applied by itself: a person presses, and main's own writer decides."""
+    Each asks a day. Nothing is applied by itself: a person presses, and main's own writer decides."""
     from src.intevia.services import cq
 
     organisation = models.LivingOrganism.objects.filter(organism_id=org).first()
@@ -1993,10 +2065,11 @@ def end(request, org, member):
             return asked(request, organisation, board, "end", member, last_day=last_day) or redirect(here)
         decision = request.POST.get("decision", "").strip()
         if reason not in REASONS or not (holder if reason == "notice" else coordinator):
-            messages.error(request, OWN_NOTICE if reason == "notice" else NOT_DONE)
+            messages.error(request, OWN_NOTICE if reason == "notice" else NOT_DONE if reason else NEEDS_WHY)
             return redirect(here)
         try:
-            problem, answer, last_day = _end_as_it_stands(request, organisation, member, reason, last_day, decision)
+            problem, answer, last_day = _end_as_it_stands(request, organisation, member, reason, last_day, decision,
+                                                          " ".join(request.POST.get("clause", "").replace(":", " ").split())[:60])
             if problem:
                 messages.error(request, problem)
                 return redirect(here)
@@ -2014,18 +2087,22 @@ def end(request, org, member):
             messages.warning(request, answer["message"])
         else:
             when = "The seat has ended." if last_day == today else f"The seat ends after {_day(last_day)}."
-            messages.success(request, f"{ENDED[reason].format(name=name)} {when}")
+            messages.success(request, f"The record says that {name}'s seat ended on {_day(last_day)}." if reason in HAPPENED
+                             else f"{ENDED[reason].format(name=name)} {when}")
         return redirect(back)
     open_board = board["circle"].state == "ACTIVE"
     meeting_only = open_board and _meeting_only(organisation)
     return render(request, "core/board_seat_end.html", {
-        "meeting_only": meeting_only,
+        "meeting_only": _meeting_only_words() if meeting_only else "",
         "organisation": navigation.member_organisation_name(credential=request.user, organism_uuid=org),
         "library_org": org, "back": back, "holder": holder, "coordinator": coordinator, "name": name,
         "below": below_smallest(organisation, board), "offices": offices_ending(organisation, member),
         "today": today.isoformat(), "term": term, "term_over": term_over, "open_board": open_board,
         "ready": ready(organisation, board, request.intevia_identity, "end", member, seat_id)
         if (coordinator or trustee) and open_board else None,
+        "asking": _asking_url(request.user, organisation, board, seat_id, member) if (coordinator or trustee) and open_board else None,
+        "began": _place(board, member).effective_at.date().isoformat(),
+        "term_running": bool(term.get("days") or term.get("sentence")),
         "ask": ASK["end"] if (coordinator or trustee) and open_board and may_ask(organisation, board, request.intevia_identity, "end") else None,
         "trustee": trustee, "trustees_ask": TRUSTEES_ASK if can_ask(organisation, board, "end") else None,
         "size_line": size_line(len(board["held"]), lawful_smallest(organisation)) if coordinator and open_board and not meeting_only else None,

@@ -102,7 +102,7 @@ def waiting_for_you(request):
                 return [], None if status == 403 else _WAITING_FAILURE
             person = request.intevia_identity
             source = reader()
-            offices = source.read_candidate_offices(person)
+            offices = source.read_candidate_offices(person, with_open_work=True)
     except reads.S015ApplicationRefused:
         actions.log.warning("Waiting applications refused. Account access lost.")
         return [], None

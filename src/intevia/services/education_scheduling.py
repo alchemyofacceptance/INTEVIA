@@ -211,6 +211,7 @@ _EDITIONS = (
 """
     + library._PUBLICATIONS
     + """
+    AND NOT public.lib_document_off_list(h.resource_id)
     ORDER BY h.resource_id, v.version_number DESC, t.id DESC
 """
 )
@@ -898,6 +899,7 @@ _TEACHING_EDITIONS = (
     SELECT DISTINCT h.document_key, a.number, t.id
 """
     + library._PUBLICATIONS
+    + " AND NOT public.lib_document_off_list(h.resource_id)"
 )
 
 

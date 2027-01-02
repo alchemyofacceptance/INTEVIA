@@ -33,6 +33,12 @@ urlpatterns = [
 
 @override_settings(ROOT_URLCONF=__name__, ALLOWED_HOSTS=["testserver"])
 class PrivacyMarkerTests(SimpleTestCase):
+    def setUp(self):
+        # These addresses name no organisation, so the page asks no database whether one is a demonstration.
+        quiet = patch("core.demonstration.for_request")
+        quiet.start()
+        self.addCleanup(quiet.stop)
+
     def test_unsafe_settings_alias_gets_the_read_method_refusal(self):
         client = Client(enforce_csrf_checks=True)
         address = reverse("probe-settings", args=(uuid4(),))

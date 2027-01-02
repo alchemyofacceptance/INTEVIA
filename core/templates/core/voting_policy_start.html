@@ -1,0 +1,28 @@
+{% extends "core/base.html" %}
+{% load f0_ui static %}
+{% block preview %}<link rel="stylesheet" href="{% static 'core/voting_policy.css' %}">{% endblock %}
+{% block title %}{{ title }} | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as home %}
+{% record_breadcrumb title organisation.short_label home "How your organisation votes" rules_url %}
+<h1 class="record-heading page-title">{{ title }}</h1>
+<div class="policy-draft">
+  <div class="copy"><p>An Organisation Coordinator drafts this Policy.</p><p>It comes into force only if the Board adopts it by vote.</p>
+    <p>It covers the Board’s votes in Discussion{% if not no_constitution %} where your constitution leaves a choice{% endif %}.</p><p>The members’ own rules stay the same.</p></div>
+  <section class="card field-stack"><h2 class="record-heading">At a meeting and in Discussion</h2>
+    <div class="copy"><p>At a meeting, trustees talk and vote together, and the Chair calls the vote.</p>
+      <p>In Discussion, trustees read and vote in their own time before the deadline. If the Board uses Clarity, trustees can first say the wording is clear or ask a question.</p>
+      <p>{% if no_constitution %}Your Board can adopt its own rules for its votes in Discussion.{% else %}Your constitution decides whether your Board may vote outside a meeting.{% endif %}</p></div>
+    {% if clause %}<div class="rule-source"><p class="meta">{% if law_url %}<a href="{{ law_url }}">Constitution, {{ clause.where }}</a>{% else %}Constitution, {{ clause.where }}{% endif %}</p>
+      {% for line in clause.lines %}<p class="meta">{% if forloop.first %}“{% endif %}{{ line }}{% if forloop.last %}”{% endif %}</p>{% endfor %}</div>{% endif %}
+  </section>
+  {% if meeting_only %}{% include "core/components/notice.html" with kind="info" message=meeting_only only %}{% else %}
+  <section class="card field-stack"><ul class="founding-steps">{% for step in steps %}<li{% if step.done %} class="done"{% endif %}><span class="founding-tick" aria-hidden="true">{% if step.done %}✓{% else %}·{% endif %}</span> <strong><a href="{{ step.url }}">{{ step.number }}. {{ step.title }}</a></strong> <span class="meta">{% if step.done %}Done{% else %}Not yet{% endif %}</span></li>{% endfor %}</ul>
+    {% if then %}<p><strong>Step {{ then.number }} of 3: {{ then.title }}</strong> is next.</p>
+    <div class="button-row">{% if begun %}{% include "core/components/button.html" with href=then.url label="Continue" only %}{% else %}{% include "core/components/button.html" with href=then.url label="Start" only %}{% endif %}</div>
+    {% else %}<p>All three steps are done.</p><div class="button-row">{% include "core/components/button.html" with href=check_url label="Check your draft" only %}</div>{% endif %}
+  </section>
+  <div class="copy"><p>You can leave after any step.</p><p>Your organisation’s page will show Continue the Board’s voting Policy.</p></div>{% endif %}
+  <div class="button-row">{% include "core/components/button.html" with href=rules_url label="Go back" variant="secondary" only %}</div>
+</div>
+{% endblock %}

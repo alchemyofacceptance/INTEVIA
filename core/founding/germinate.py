@@ -121,6 +121,7 @@ def _page(request, organisation, journey, state, errors=(), status=200, saved_wi
         "voting_needs_a_board": VOTING_NEEDS_A_BOARD, "too_small": TOO_SMALL, "saved_without": saved_without,
         "sources": sources or {}, "agreed_choices": list(library_policy.AGREED_BY.items()),
         "declaration": library_policy.OWN_DOCUMENT, "import_open": progress.import_open(),
+        "copy_approved": constitution_import.approved(organisation) is not None,
         # A kept copy is named as soon as the step opens, before any answer is given (direction 301).
         "copy_kept": "" if state.get("ask_board") else constitution_import.kept_shut(organisation),
         # An approved copy has filled the answers already, and nothing is said of a file.
@@ -466,6 +467,10 @@ def _open(request, org, organisation):
     if state["ask_numbers"] and (state["minimum"] is None or _number(state["seats"]) is None):
         return _refused(request, organisation, journey, state, "A Board number is missing or not whole.",
                         answers.WHOLE)
+    from core.demonstration import room
+    if room(organisation.pk) and (not state["with_board"] or state["on_board"] != "yes"):
+        return _page(request, organisation, journey, state,
+                     ["For a demonstration, choose a Board with yourself as a trustee."], 400)
     if state["ask_votes"]:
         return _germinate_without_board(request, organisation, journey, state, key)
     if state["with_board"]:

@@ -1,6 +1,7 @@
 """Public Library pages; root platform switch is only for its Founder Steward."""
 from django.db import Error, transaction
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 from core.cache import personal_response
@@ -56,7 +57,7 @@ def request_page(request, org, key, number):
 
 
 def review(request, activity):
-    from core import library_public_service, service_projects
+    from core import library_public_service, service_projects, service_plan
     from src.intevia.services.text_display import render_document
     refusal = False
     try:
@@ -71,6 +72,9 @@ def review(request, activity):
     except (public.Refused, Error):
         return unavailable(request)
     context["refusal"] = refusal
+    context["activity_days"] = service_plan.activity_days(activity, service_plan.zone_for(activity.project))
+    context["activity_found"] = (service_projects.template_for(activity.project).found(activity)
+                                 if activity.status == service_projects.ActivityStatus.COMPLETE else ())
     if context["edition"]:
         context["body"] = render_document(context["edition"] | {"audience": "Public"})
     return render(request, "core/library_public_review.html", context, status=409 if refusal else 200)
@@ -113,7 +117,8 @@ def visitor_document(request, key, number):
             public.lock_homes(public.root())
             row = next(public.visitor_rows(key=key, number=number, for_page=True), None)
             if row is None:
-                return unavailable(request)
+                return render(request, "core/library_document_off_list.html",
+                              {"hide_membership_navigation": True}, status=404)
             return public_document_response(request, row)
     except (public.Refused, Error):
         return unavailable(request)
@@ -125,8 +130,13 @@ def public_document_response(request, row):
     from src.intevia.services import library_document_reads as reads
     from src.intevia.services.text_display import render_document
 
+    # Only the versions that a visitor can open are named. The page's own is one of them.
+    with transaction.atomic():
+        shown = {one["version_id"] for one in public.visitor_rows(key=row["document_key"])}
+        path = reads.path_rows(reads.edition_rows(shown), row["version_number"],
+                               lambda number: reverse("library_public_document", args=[row["document_key"], number]))
     response = render(request, "core/library_public_document.html",
-                      {"document": row, "body": render_document(row), "hide_membership_navigation": True})
+                      {"document": row, "path": path, "body": render_document(row, title=row["title"]), "hide_membership_navigation": True})
     if request.method == "GET" and not is_prefetch(request):
         reads.count_completed_view(row["document_key"])
     return response

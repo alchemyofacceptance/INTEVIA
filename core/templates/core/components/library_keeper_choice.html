@@ -1,0 +1,7 @@
+<fieldset class="field"><legend>Who looks after this document?</legend>
+  <div class="waiting-choice"><input type="radio" id="keeper-organisation" name="keeper" value="ORGANISATION" aria-describedby="keeper-organisation-help"{% if chosen == "ORGANISATION" %} checked{% endif %}>
+    <div><label for="keeper-organisation">{{ organisation }}</label><p class="help" id="keeper-organisation-help">You agree that {{ short }} keeps it and may write later versions. The Organisation Coordinator does that, whoever holds the office. Your name stays on every version you wrote.</p></div></div>
+  <div class="waiting-choice"><input type="radio" id="keeper-author" name="keeper" value="AUTHOR" aria-describedby="keeper-author-help"{% if chosen == "AUTHOR" %} checked{% endif %}>
+    <div><label for="keeper-author">Only me</label><p class="help" id="keeper-author-help">Nobody else can write a later version, even after you leave. {{ short }} keeps what you published.</p></div></div>
+  {% if errors %}<div class="errors" id="document-keeper_errors">{{ errors }}</div>{% endif %}
+</fieldset>

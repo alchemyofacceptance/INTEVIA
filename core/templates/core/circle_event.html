@@ -6,7 +6,10 @@
 {% record_breadcrumb item.title organisation_name home group_name back %}
 <h1 class="record-heading page-title">{{ item.title }}</h1>
 <p>An event of {{ group_name }}, for its {{ total }} member{{ total|pluralize }}.</p>
-{% if cancelled %}<div class="notice refusal"><h2>Event cancelled</h2><p>{{ cancelled.reason }}</p></div>{% endif %}
+{% if cancelled %}<div class="notice refusal"><h2>Event cancelled</h2><p>{{ cancelled.reason }}</p></div>
+<p>Members who said yes were told on Home{% if cancellation_has_guests %}, and guests on their invitation{% endif %}.</p>
+{% if cancellation_email_on %}<p>INTEVIA also emails those it can, unless they have stopped these emails.</p>{% endif %}
+{% endif %}
 {% if shift and not cancelled %}<aside class="notice warning"><p>{{ shift }}</p><p>The clocks change on different days.</p></aside>{% endif %}
 <section class="card">
   {% if repeat %}<p><span class="meta">Repeats</span> {{ repeat }}</p>{% endif %}
@@ -15,13 +18,13 @@
   <p><span class="meta">Made by</span> {{ planner }}, {% if whole %}Organisation{% else %}Circle{% endif %} Coordinator</p>
   {% if host %}<p><span class="meta">Host</span> {{ host }}</p>{% endif %}
   {% if other_url %}<p>Held twice · <a href="{{ other_url }}">{{ other_time }}</a></p>{% endif %}
-  <p><span class="meta">Coming</span> {{ coming|length }} of {{ total }} have said yes.</p>
-  {% if coming %}<details><summary>Who is coming</summary><ul>{% for name in coming %}<li>{{ name }}</li>{% endfor %}</ul></details>{% endif %}
+  <p><span class="meta">Coming</span> {{ coming|length }} of {{ total }} {% if cancelled %}had{% else %}have{% endif %} said yes.</p>
+  {% if coming and not cancelled %}<details><summary>Who is coming</summary><ul>{% for name in coming %}<li>{{ name }}</li>{% endfor %}</ul></details>{% endif %}
   {% if declined %}<details><summary>Who said no</summary><ul>{% for name in declined %}<li>{{ name }}</li>{% endfor %}</ul></details>{% endif %}
   {{ item.words|linebreaks }}
   {% if item.thread_uuid %}<p class="link-row"><a href="{% url 'discussion_topic' library_org circle item.thread_uuid %}">Talk about this event in the Circle’s discussion</a></p>{% endif %}
 </section>
-{% if manage and not whole %}<p class="link-row"><a href="{% url 'guest_manage' library_org circle item.event_uuid %}">{% if open %}Invite a guest{% else %}Guests{% endif %}</a></p>{% endif %}
+{% if manage and not whole and not request.demonstration_key %}<p class="link-row"><a href="{% url 'guest_manage' library_org circle item.event_uuid %}">{% if open %}Invite a guest{% else %}Guests{% endif %}</a></p>{% endif %}
 {% if open %}
 <h2 class="record-heading">Will you come?</h2>
 {% if answer != None %}<p>You said {% if answer %}yes{% else %}no{% endif %}.</p>{% endif %}
@@ -34,10 +37,12 @@
   <div class="button-row"><button name="answer" value="yes" class="button primary">Yes, I will come</button>
   <button name="answer" value="no" class="button secondary">No, not this time</button></div>
 </form>
-{% if manage %}<p class="link-row"><a href="{% if whole %}{% url 'organisation_event_change' library_org item.event_uuid %}{% else %}{% url 'circle_event_change' library_org circle item.event_uuid %}{% endif %}">Change the event</a>
+{% if manage %}<p class="link-row link-pair"><a href="{% if whole %}{% url 'organisation_event_change' library_org item.event_uuid %}{% else %}{% url 'circle_event_change' library_org circle item.event_uuid %}{% endif %}">Change the event</a>
 <a href="{% if whole %}{% url 'organisation_event_cancel' library_org item.event_uuid %}{% else %}{% url 'circle_event_cancel' library_org circle item.event_uuid %}{% endif %}">Cancel the event</a></p>{% endif %}
 {% else %}<p>Answers have closed.</p>{% endif %}
-{% if not cancelled %}<p class="link-row"><a href="{% if whole %}{% url 'organisation_event_file' library_org item.event_uuid %}{% else %}{% url 'circle_event_file' library_org circle item.event_uuid %}{% endif %}">Add to my calendar</a></p>{% endif %}
+{% if not cancelled %}<p class="link-row"><a href="{% if whole %}{% url 'organisation_event_file' library_org item.event_uuid %}{% else %}{% url 'circle_event_file' library_org circle item.event_uuid %}{% endif %}">Add to my calendar</a></p>
+<p class="help">If the event changes, INTEVIA tells you on Home. Your own calendar does not change by itself.</p>{% endif %}
+{% include "core/components/object_discussion.html" %}
 <h2 class="record-heading">The path here</h2>
 {% include "core/components/path.html" with rows=path only %}
 {% endblock %}

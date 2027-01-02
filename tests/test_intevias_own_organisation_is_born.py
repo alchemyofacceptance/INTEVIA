@@ -6,9 +6,10 @@ from django.db import connection
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 
-from core import models
+from core import models, voting_rules
 from core.founding import birth, conceive, progress
 from core.management.commands import open_intevia_circles as opening
+from src.intevia.services import inherited_laws
 from tests import root_genesis_support as support
 from tests import s015_0021_support as fixtures
 from tests import second_step_support
@@ -30,7 +31,11 @@ class InteviasOwnOrganisationIsBornTests(TransactionTestCase):
         back, germinate, born = (reverse(name, args=org) for name in (
             "founding-continue", "founding-germinate", "founding-birth"))
         # Home offers it to its founder, though no page conceived it.
-        self.assertEqual([row["url"] for row in progress.unfinished(founder)], [back])
+        self.assertEqual([(row["url"], row["waits"]) for row in progress.unfinished(founder)],
+                         [(back, "It is founded. Choose Continue to go on to step 2 of 3, Germinate.")])
+        # Its two charters are its own law, and no constitution.
+        inherited_laws.enter_charters(founder.credential, lo)
+        self.assertEqual(voting_rules.constitution(lo), voting_rules.NO_CONSTITUTION)
         self.assertEqual(progress.read(lo)["next"], progress.FINISH_CONCEIVE)
         _, _, tag = second_step_support.turn_on(self, founder, command.founder.password)
         client = offices.signed_in(founder)
@@ -38,7 +43,7 @@ class InteviasOwnOrganisationIsBornTests(TransactionTestCase):
         # Step 1 is finished with one press, then Germinate: no Board, and no votes, for one Coordinator.
         # Nothing has failed when he first comes here, and the page says so. After a press that failed, it warns.
         first, stopped = client.get(back), "We couldn&#x27;t finish that step."
-        self.assertContains(first, "INTEVIA is founded. Choose Continue to finish step 1.")
+        self.assertContains(first, "INTEVIA is founded. Choose Continue to go on to step 2.")
         self.assertNotContains(first, stopped)
         with patch.object(conceive, "germinating", side_effect=RuntimeError("stopped")):
             client.post(back, {"command": first.context["command"]})

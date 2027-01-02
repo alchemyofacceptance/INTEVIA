@@ -160,8 +160,13 @@ class QuestionTests(TransactionTestCase):
         with self.assertRaises(vis.discussion.DiscussionUnavailable):
             posts.read_thread(**(self.local | {"credential": asker.credential}), thread_uuid=key)
 
-        other = posts.start_topic(**args, thread_uuid=uuid4(), request_uuid=uuid4(), post_uuid=uuid4(),
-                                  title="Other", markdown="Unrelated", topic_type="QUESTION")
+        # Another learner's genuine question shares the category even with just one Coordinator.
+        neighbour = vis.fixtures.add_member(self.lo)
+        other_key = education_questions.ask(lo=self.lo, actor=neighbour, circle=self.owner,
+            course=row["course"], version=row["session_version"], release=row["release_ref"],
+            about_label=row["about_label"], title="Other", text="Unrelated", request=uuid4())
+        opening = education_questions.messages(self.lo, neighbour, other_key)[0]
+        other = dict(thread=other_key, post=opening["post_uuid"], version=opening["version_uuid"])
         answer = posts.reply(**args, thread_uuid=key, request_uuid=uuid4(), post_uuid=uuid4(), markdown="Yes.")
         cases = [
             (posts.start_topic, dict(thread_uuid=uuid4(), post_uuid=uuid4(), title="More", topic_type="QUESTION", markdown="More")),
@@ -250,6 +255,9 @@ class QuestionTests(TransactionTestCase):
 
         self.prepare_course()
         vis.discussion.ensure_board(**self.local, request_uuid=uuid4())
+        # Let the private START through so the original deferred Course guard is tested.
+        from tests.discussion_support import add_circle_coordinator
+        add_circle_coordinator(self.lo, self.actor, self.owner)
         with self.assertRaisesMessage(IntegrityError, "DISC_UNAVAILABLE"):
             with transaction.atomic():
                 education_questions.ask(lo=self.lo, actor=self.actor, course=uuid4(), circle=self.owner,

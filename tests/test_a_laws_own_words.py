@@ -139,5 +139,7 @@ class ACharterLine(SimpleTestCase):
     def test_literal_star_and_clause_number_remain_visible(self):
         """A literal star and an opening clause number survive formatting."""
         from core.templatetags.law_render import law_formatted
+        from tests.test_f0_ui import Markup
         result = str(law_formatted('# A policy\n\n1. Keep the star * here.'))
-        self.assertIn('1. Keep the star * here.', result)
+        # The number stands in an element of its own. A person reads one line.
+        self.assertEqual([item["text"] for item in Markup(result).select("li")], ['1. Keep the star * here.'])

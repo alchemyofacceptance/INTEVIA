@@ -1,0 +1,4 @@
+{% load f0_ui %}<section class="card field-stack policy-change" id="what-it-did"><h2 class="record-heading">{{ policy.heading }}</h2>
+  <div class="copy">{% for line in policy.lines %}<p class="change-line">{{ line }}</p>{% endfor %}{% for line in policy.more %}<p>{{ line }}</p>{% endfor %}</div>
+  {% if policy.law_url %}<p class="link-row"><a href="{{ policy.law_url }}">Board Policy · Version {{ policy.number }}</a></p>{% elif policy.text_url %}<p class="link-row"><a href="{{ policy.text_url }}">Read the whole Policy · Version {{ policy.number }}</a></p>{% endif %}
+  <div class="button-row">{% include "core/components/button.html" with href=policy.rules_url label="How your organisation votes" variant="secondary" only %}</div></section>

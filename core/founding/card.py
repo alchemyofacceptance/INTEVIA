@@ -57,7 +57,8 @@ def read(request, org, name, *, finished=False):
     "finished" asks for it: its page can still be opened from Organisation settings."""
     person = request.intevia_identity
     organisation = models.LivingOrganism.objects.filter(organism_id=org, founder_identity=person).first()
-    if organisation is None:
+    from core.demonstration import room
+    if organisation is None or room(organisation.pk):
         return None
     try:
         journey = progress.read(organisation)
@@ -107,7 +108,7 @@ def read(request, org, name, *, finished=False):
              *([(governing_document.BUTTON, False)] if document_owed else []),
              *([("Check and approve your constitution", False)] if constitution_waiting
                else [(constitution_words.BUTTON, False)] if constitution_owed else []),
-             ("Open applications and share your Apply link", applications_done), ("Accept applications", bool(accepted)),
+             ("Open applications and share your Apply link", applications_done), ("Accept your first application", bool(accepted)),
              *([("Seat your Board", enough), ("Switch voting on and open the Board", board_open)] if board else [])]
     return {
         "name": name, "org": org, "line": _line(steps), "floor": _FLOOR_WORDS.get(progress.BOARD_FLOOR, progress.BOARD_FLOOR), "born": True,

@@ -34,8 +34,7 @@ class ReadingListPageTests(TransactionTestCase):
         add = reverse("reading_list_add")
         for url in (latest, exact):
             response = client.get(url)
-            for target in (add, reverse("study_note_write", args=[first.document_key, 1]),
-                           reverse("document_study_notes", args=[first.document_key])):
+            for target in (add, reverse("study_note_write", args=[first.document_key, 1])):
                 self.assertContains(response, target, msg_prefix="Actions must use this document and publication.")
             self.assertEqual(client.head(url).content, b"", "Document HEAD must return no body.")
         for method in (client.get, client.head):
@@ -53,7 +52,7 @@ class ReadingListPageTests(TransactionTestCase):
             again = client.get(url)
             self.assertEqual(counts.get().views, before + 1, "The next ordinary GET still counts.")
             self.assertNotContains(again, "Added to your Reading List.", msg_prefix="Do not repeat an old result.")
-            self.assertContains(again, "This document is on your Reading List.", msg_prefix="Keep showing the saved state.")
+            self.assertContains(again, ">To read</span> Added ", msg_prefix="Keep showing the saved state.")
             self.assertNotContains(again, "Add to my Reading List", msg_prefix="Do not offer duplicate additions.")
         entry = models.ReadingListEntry.objects.get()
         self.assertEqual((entry.owner_id, entry.status, entry.added_version_id), (person.pk, "NOT_STARTED", first.version_id),

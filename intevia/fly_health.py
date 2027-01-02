@@ -3,20 +3,25 @@
 import logging
 import os
 
-from django.db import connection
+from django.conf import settings
+from django.db import connection, transaction
 from django.http import HttpResponse
 
-from intevia.fly_database import APPROVAL, FIRST_HOME, HOME_HEADER, target
+from intevia.fly_database import APPROVAL, FIRST_HOME, HOME_HEADER, MODE_HEADER, target
 from intevia.fly_notice import CONTROL
+
+# The version of the running program, which the road to Production reads before it closes the site (direction 744).
+RELEASE_HEADER = "X-Intevia-Release"
 
 
 def cleared(cursor):
     """May this database open here? Only where it was made: in the first cluster, or on the test site's own volume, and as
     the database that INTEVIA made there (public.site_is_the_original, migration 0279). A restored copy brings back
-    everybody whose data was removed after it was taken, so it stays shut, and nothing in INTEVIA opens it (direction 311)."""
-    if os.environ.get(APPROVAL, "") not in (FIRST_HOME, target("test").binding):
-        return False
-    cursor.execute("SELECT public.site_is_the_original()")
+    everybody whose data was removed after it was taken, so it stays shut unless the restore road proves the opening
+    from that release’s own backup and records it in the database (direction 311; capture AQX, migration 0530)."""
+    # Or the one that was restored from a release's own backup and opened by four proofs (capture AQX, migration 0530):
+    # the database asks its own record of that opening. A database that was left for another never opens.
+    cursor.execute("SELECT public.site_cleared(%s,%s,%s)", [os.environ.get(APPROVAL, ""), FIRST_HOME, target("test").binding])
     return cursor.fetchone()[0] is True
 
 
@@ -37,10 +42,26 @@ def shut():
         return True
 
 
+def note_the_day():
+    # When a release first opens here, for the page that says what changed. It never keeps the site shut.
+    try:
+        from core import release_days
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                # Fly waits eight seconds for this page. A lock, a slow disk or a silent second copy must not use them up.
+                cursor.execute("SET LOCAL statement_timeout='1s'; SET LOCAL synchronous_commit=off")
+            release_days.opened()
+        return True
+    except Exception:
+        logging.getLogger(__name__).error("Could not note the day of this release.")
+        return False
+
+
 class Readiness:
     def __init__(self, get_response):
         """Keep the next step of the site, and start shut."""
         self.next = get_response
+        self.noted = False
         self.open = False  # Until it is open each request asks. Then each look at the readiness page asks again.
 
     def __call__(self, request):
@@ -70,7 +91,13 @@ class Readiness:
         try:
             with connection.cursor() as cursor:
                 self.open = cleared(cursor)
-                if not self.open:
+                # B8 must verify the schema before asking for an opening. This is readiness
+                # for inspection only. Keep self.open false and every user page shut.
+                inspecting = (os.environ.get("INTEVIA_MODE") == "check"
+                              and os.environ.get("INTEVIA_FLY_STAGE") == "production"
+                              and os.environ.get("INTEVIA_RESTORE_CHECK") == os.environ.get(APPROVAL)
+                              and os.environ.get(APPROVAL, "").startswith("production:"))
+                if not self.open and not inspecting:
                     cause = ("this database is a copy, or is not where INTEVIA made it. It stays shut, and nothing in INTEVIA "
                              "opens it. Do not open it. Call a builder, and read ops/backup/IF_THE_SITE_IS_A_COPY.md. "
                              + numbers(cursor))
@@ -127,7 +154,11 @@ class Readiness:
                 core = [name for name in head.split(",") if not name.startswith("every_app_")]
                 if not core or not set(core).issubset({r[0] for r in cursor.fetchall()}):
                     raise RuntimeError
+            if os.environ.get("INTEVIA_MODE") == "live" and not self.noted:
+                self.noted = note_the_day()
             response = HttpResponse("ready", content_type="text/plain")
+            response[RELEASE_HEADER] = settings.INTEVIA_RELEASE
+            response[MODE_HEADER] = os.environ.get("INTEVIA_MODE", "")
             response["X-Intevia-Core-Applied"] = head
         except Exception:
             logging.getLogger(__name__).error("Readiness refused. %s.", cause)

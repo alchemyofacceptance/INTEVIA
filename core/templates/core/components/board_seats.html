@@ -10,19 +10,27 @@
     {% if board.show_answer %}{% include "core/components/outside_link.html" with outside_url=board.outside_url outside=board.outside on=True only %}{% endif %}
     {% if board.press == "voting" %}
     {% include "core/components/outside_link.html" with outside_url=board.outside_url outside=board.outside only %}
-    <form method="post" action="{% url 'board_voting_on' board.org %}">{% csrf_token %}<input type="hidden" name="shown" value="{{ board.shown }}">
+    {% if board.not_added or board.no_chair %}<aside class="notice warning" id="offices-first">
+      <p>{% if board.not_added %}Your constitution names {% if board.not_added|length == 1 %}an office that is{% else %}offices that are{% endif %} not added yet: {{ board.not_added|join:", " }}.{% else %}Your Board has no Chair's office yet.{% endif %}</p>
+      <p>{% if board.not_added %}Add {% if board.not_added|length == 1 %}it{% else %}them{% endif %} first.{% else %}If your constitution names a Chair, add the office first.{% endif %} Once voting is on, only the Board's own vote can add an office.</p>
+      <p class="link-row"><a class="button command primary" href="{% url 'board_offices' board.org %}">Check your Board's offices</a></p></aside>{% endif %}
+    {% if board.essential_problem %}<p>{{ board.essential_problem }}</p>
+    <a class="button command {% if board.not_added or board.no_chair %}secondary{% else %}primary{% endif %}" href="{% url 'voting_rules_check' board.org %}#essential-answers">Check how your organisation votes</a>
+    {% else %}<form method="post" action="{% url 'board_voting_on' board.org %}">{% csrf_token %}<input type="hidden" name="shown" value="{{ board.shown }}">
       {% if board.counted %}<h3>How votes will be counted</h3>
       {% for body in board.counted %}<p><strong>{{ body.body }}</strong>{% for line in body.lines %}<br>{{ line }}{% endfor %}{% if forloop.first and board.asked_of %}<br>{{ board.asked_of }}{% endif %}</p>{% endfor %}{% endif %}
       {% if board.unread %}{% url 'voting_rules_by_hand' board.org as by_hand %}{% include "core/components/notice.html" with kind="warning" lines=board.unread next_url=by_hand next_label="Record the rules by hand" only %}{% endif %}
-      {% if board.not_added %}<aside class="notice warning"><p>Your constitution names {% if board.not_added|length == 1 %}an office that is{% else %}offices that are{% endif %} not added yet: {{ board.not_added|join:", " }}.</p><p>Add {% if board.not_added|length == 1 %}it{% else %}them{% endif %} first. Once voting is on, no office can be added.</p><p class="link-row"><a href="{% url 'board_offices' board.org %}">Your Board's offices</a></p></aside>{% endif %}
-      {% include "core/components/button.html" with type="submit" variant="primary" label="Switch voting on" only %}
-      <p class="help">{{ board.voting_all }} Then open the Board from this page.</p></form>
+      {% if board.no_chair %}<p>Without a Chair, an Organisation Coordinator who is a trustee does the Chair's part until the Board has one.</p>
+      {% include "core/components/button.html" with type="submit" variant="secondary" label="Switch voting on without a Chair" only %}
+      {% elif board.not_added %}{% include "core/components/button.html" with type="submit" variant="secondary" label="Switch voting on" only %}
+      {% else %}{% include "core/components/button.html" with type="submit" variant="primary" label="Switch voting on" only %}{% endif %}
+      <p class="help">{{ board.voting_all }} Then open the Board from this page.</p></form>{% endif %}
     {% elif board.press == "open" %}<form method="post" action="{% url 'board_open' board.org %}"{% if board.ask_chairs %} class="field-stack"{% endif %}>{% csrf_token %}
       {% if board.ask_chairs %}<fieldset>
         <legend><strong>Must the chair of each committee be a trustee?</strong></legend>
         <div id="chairs-help"><p class="help">Yes: only a trustee may chair a committee.</p><p class="help">No: the chair may be somebody who is not a trustee.</p><p class="help">Your answer holds for all committees.</p></div>
         <div class="field">
-          <label><input type="radio" name="chairs" value="yes" aria-describedby="chairs-help" checked><span>Yes</span></label>
+          <label><input type="radio" name="chairs" value="yes" aria-describedby="chairs-help"><span>Yes</span></label>
           <label><input type="radio" name="chairs" value="no" aria-describedby="chairs-help"><span>No</span></label>
         </div>
         <p class="help">If your constitution answers this, give its answer.</p><p class="help">INTEVIA has no page yet for changing it once the Board is open.</p>
@@ -66,7 +74,7 @@
     <p>The Board's vote carried on <a href="{{ row.url }}">{{ row.decided_at|date:"j F Y" }}</a>. {{ row.term }}</p>
     <div class="field"><label><input type="checkbox" name="until_next_meeting" value="yes"> <span>Our constitution lets the trustees fill this place only until the next members' meeting</span></label></div>
     <div class="discussion-actions"><button class="button command primary" type="submit">Offer the seat to {{ row.name }}</button></div>
-    <p class="help">The offer waits on the organisation's page.</p><p class="help">Tell {{ row.name }} to look there.</p><p class="help">{{ row.name }} is a trustee once they accept and you confirm.</p>
+    <p class="help">The offer waits on {{ row.name }}'s Home.</p><p class="help">{{ row.name }} is a trustee once they accept and you confirm.</p>
   </form>
   {% endfor %}
   {% if board.coordinator and not board.full %}
@@ -78,7 +86,7 @@
     {% if board.people %}
     <div class="field"><label><span>Member</span><select name="member" required>
       {% for person in board.people %}<option value="{{ person.membership }}">{{ person.name }}</option>{% endfor %}</select></label>
-    {% if board.ask %}<p class="help">The Board votes on this person. Once the vote carries, you offer them the seat here.</p>{% else %}<p class="help">The offer waits on the organisation's page.</p><p class="help">Tell the person to look there.</p><p class="help">They are a trustee once they accept and you confirm.</p>{% endif %}</div>
+    {% if board.ask %}<p class="help">The Board votes on this person. Once the vote carries, you offer them the seat here.</p>{% else %}<p class="help">The offer waits on their Home.</p><p class="help">They are a trustee once they accept and you confirm.</p>{% endif %}</div>
     <div class="field"><label><span>When does their term end?</span><input type="date" name="term_ends_on" value="{{ board.term.value }}"></label>
     <p class="help">{% if board.term %}{{ board.term.source }} Change it if it is wrong.{% else %}INTEVIA holds no term from your constitution, so give the date.{% endif %}</p>
     <label class="button-row"><input type="checkbox" name="no_term" value="yes"> Our constitution sets no term</label></div>

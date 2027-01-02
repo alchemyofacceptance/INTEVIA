@@ -7,11 +7,22 @@
 <h1 class="record-heading page-title">Check how your organisation votes</h1>
 {% include "core/components/outside_link.html" %}
 {% if closed %}{% include "core/components/notice.html" with kind="info" message=closed next_url=back next_label="How your organisation votes" only %}
+{% if whose %}<aside class="notice {{ whose.kind }}" role="status"><h2>{{ whose.title }}</h2>
+  {% if whose.url %}<p>The Organisation Coordinator can no longer change them alone.</p>
+  <p class="link-row"><a href="{{ whose.url }}">{{ whose.label }}</a></p>
+  {% else %}<p>If one of them is wrong, suggest the change to your Board. Then ask the Board to confirm your constitution again.</p>{% endif %}</aside>{% endif %}
 {% else %}
-<p class="lede">INTEVIA read these rules from your constitution.</p>
-<p class="lede">It follows a rule only after you say it is right.</p>
+<p class="lede">Check each rule for votes in Discussion.</p>
+<p class="lede">Where no clause gives a rule, you decide whether to use the setting shown.</p>
 {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
 {% include "core/voting_rules_no_board.html" with lines=no_board why=no_board_why only %}
+{% if essential %}
+{% include "core/components/essential_answers.html" %}
+{% include "core/components/casting_scope.html" with ties=essential.ties only %}
+{% for card in meetings %}<section class="card field-stack">
+{% include "core/voting_rules_meeting.html" with heading=card.heading lines=card.lines no_meeting_vote=no_meeting_vote only %}
+</section>{% endfor %}
+{% endif %}
 {% for row in settle %}
 <article class="card" id="settle-{{ forloop.counter }}">
   <h2>Two rules for one vote: {{ row.label }}</h2>
@@ -38,7 +49,8 @@
   <h3>What your constitution says</h3>
   {% for clause in card.clauses %}<blockquote class="office-clause">{% if card.clauses|length > 1 %}<strong>Clause {{ clause.number }}</strong>
 {% endif %}{{ clause.words }}</blockquote>
-  {% empty %}<p>{% if card.body == "BOARD" %}INTEVIA found no rule for the Board's votes in Discussion.{% else %}INTEVIA found nothing in your constitution about this.{% endif %}</p>{% endfor %}
+  {% empty %}<p>{% if card.body == "BOARD" %}INTEVIA found no rule for the Board's votes in Discussion.{% elif card.meeting_numbers %}INTEVIA found no rule for the members’ votes in Discussion.{% else %}INTEVIA found nothing in your constitution about this.{% endif %}</p>
+  {% for number in card.meeting_numbers %}<p>Clause {{ number }} gives a rule for meetings.</p>{% endfor %}{% endfor %}
   {% if card.checked %}
   {% if card.checked.beside %}<blockquote class="office-clause"><strong>Clause {{ card.checked.clause }}</strong>
 {{ card.checked.beside }}</blockquote>{% endif %}
@@ -47,18 +59,18 @@
   {% if card.checked.example %}<p>{{ card.checked.example }}</p>{% endif %}
   <p class="meta">Checked by {{ card.checked.by }} on {{ card.checked.at|date:"j F Y" }}{% if card.checked.clause %}, beside clause {{ card.checked.clause }} as it reads above{% endif %}.</p>
   {% else %}
-  <h3>What INTEVIA would do</h3>
+  <h3>{% if card.found or card.ask or card.waiting %}What INTEVIA would do{% else %}Current setting{% endif %}</h3>
   {% if card.waiting %}<p><strong>You said your rule is something else.</strong> {{ support }}</p>
   {% elif card.ask %}<p><strong>{{ card.ask }}</strong></p>
   {% if card.ask_whose and card.ask != ask_whose %}<p>{{ ask_whose }}</p>{% endif %}{% for line in card.whose_before %}<p>{{ line }}</p>{% endfor %}
   {% elif card.found %}<p><strong>{{ card.words }}.</strong></p>
-  {% else %}<p><strong>Its usual rule: {{ card.words|lower }}.</strong> Is that right?</p>{% endif %}
+  {% else %}<p><strong>{{ card.words }}.</strong></p>{% endif %}
   {% if card.example %}<p>{{ card.example }}</p>{% endif %}
   {% if card.larger %}<p>{{ card.larger }}</p>{% endif %}
   {% endif %}
   {% if not card.open %}
   <form method="post" class="button-row">{% csrf_token %}<input type="hidden" name="line" value="{{ card.id }}"><input type="hidden" name="mark" value="{{ card.mark }}">
-    {% if card.rule and not card.checked %}<button class="button command primary" type="submit" name="say" value="yes">Yes, this is our rule</button>{% endif %}
+    {% if card.rule and not card.checked %}<button class="button command primary" type="submit" name="say" value="yes">{% if card.found %}Yes, this is our rule{% else %}I choose this rule for Discussion{% endif %}</button>{% endif %}
     <a class="button secondary" href="{{ card.change_url }}">Change it</a>
   </form>
   {% else %}
@@ -109,8 +121,11 @@
 </article>
 {% endfor %}
 <aside class="notice {% if all_checked %}success{% else %}info{% endif %}" role="status"><h2>{{ done }} of {{ total }} rules checked</h2>
-{% if all_checked %}<p>Every rule here is checked. Voting can now be switched on.</p>
+{% if all_checked and outside_url and not outside %}<p>Before you switch voting on, answer the question about decisions outside a meeting.</p>
+<a class="button secondary" href="{{ outside_url }}">Decisions outside a meeting</a>
+{% elif all_checked %}<p>Every rule here is checked. Voting can now be switched on.</p>
 {% if board_url %}<p class="next-action link-row">{% include "core/components/button.html" with href=board_url label="Go to your Board" variant="secondary" only %}</p>{% endif %}
+{% elif essential.problem %}<p>{{ essential.problem }}</p>
 {% elif settle %}<p>Voting can be switched on once you have said which of the two rules above is right.</p>
 {% else %}<p>Voting can be switched on once every rule here is checked.</p>{% endif %}</aside>
 {% endif %}

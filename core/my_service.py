@@ -5,7 +5,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from core import application_entry, home_notices, paging
-from src.intevia.services import cq_reads, discussion
+from src.intevia.services import cq_reads, discussion, information_requests
 from src.intevia.services._record_names import _CIRCLE_NAMES, organisation_labels
 from src.intevia.services.clock import database_now
 from src.intevia.services.person_names import membership_label_sql, shown_name_sql
@@ -40,6 +40,7 @@ def _work(person, at, *, gifts=False):
           FROM mine JOIN public.core_serviceproject p ON p.id=mine.project_id
           CROSS JOIN reader n
           JOIN public.core_livingorganism org ON org.id=p.living_organism_id
+          AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=org.id AND d.closed IS NOT NULL)
           JOIN public.core_circle c ON c.id=p.circle_id AND c.parent_organism_id=org.id
           JOIN public.core_organismmembership m ON m.living_organism_id=org.id AND m.identity_id=n.recipient_id
           LEFT JOIN public.core_circlebirthdescription birth ON birth.circle_id=c.id
@@ -106,7 +107,7 @@ def _address(row):
 
 
 def waiting(person, at):
-    return [{"kind": "given", "gift": row["gift"], "at": row["at"], "url": _address(row),
+    return [{"kind": "given", "organism_uuid":row["org"], "gift": row["gift"], "at": row["at"], "url": _address(row),
              "title": ("You have been given this work: " if row["activity"] else
                        "You have been given this work to lead: ") + row["title"]}
             for row in _work(person, at, gifts=True)]
@@ -197,7 +198,7 @@ def listing(request):
         row["organisation"] = labels[row["owner"]][0]
         if row.get("giver"):
             row["status"] = "NOT_STARTED"
-    return pages(rows, request.GET)
+    return dict(pages(rows, request.GET), asked=information_requests.waiting(person, at))
 
 
 def pages(rows, query):

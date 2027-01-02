@@ -40,6 +40,7 @@ PENDING = """
     LEFT JOIN public.core_identity i ON i.id=a.enterer_identity_id
     WHERE public.s015_fold_effective_state('core_circle',c.id,
             public.intevia_clock_statement(),public.intevia_clock_statement())='ACTIVE'
+      AND NOT EXISTS (SELECT FROM demo_room d WHERE d.org=lo.id)
       AND NOT EXISTS (SELECT FROM public.core_discboard b WHERE b.circle_id=c.id)
     ORDER BY lo.organism_id, c.circle_uuid"""
 

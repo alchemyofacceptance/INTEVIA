@@ -24,11 +24,11 @@ def route(request, data, place, op):
     at = data['evaluated_at']
     row, = discussion._rows("""
         SELECT public.cq_settings_at(%s,%s)->>'enabled' AS voting,
-               public.gi_source(%s,(SELECT id FROM public.core_circle WHERE circle_uuid=%s),
+               public.gi_direct(%s,(SELECT id FROM public.core_circle WHERE circle_uuid=%s),
                     %s,%s,%s,%s,%s) IS NOT NULL AS direct
     """, [owner.pk, at, owner.pk, place or None, request.intevia_identity.pk, op.upper(),
           'CIRCLE_COORDINATOR' if place else 'COORDINATOR_ROUTE', at, at])
-    if row['voting'] == 'true':
+    if read.board(data) if not place else row['voting'] == 'true':
         return 'vote' if objective_vote.may_propose(request, data, place) else None
     return 'direct' if row['direct'] else None
 
@@ -47,6 +47,18 @@ def offers(request, data, place, item=None):
     return choices
 
 
+def first_law(request, data, place):
+    # With no law of its own in force nothing can be saved, so the page says so and leads to where the first one is added.
+    if place == 'all' or discussion._rows("""
+        SELECT EXISTS(SELECT FROM public.l_laws_at(%s,%s,%s) l JOIN public.core_organismlawbinding b ON b.binding_uuid=l.binding
+            WHERE b.law_class=ANY(%s) AND (b.scope_kind='LIVING_ORGANISM' OR b.scope_kind='CIRCLE' AND b.scope_circle_id=(
+                SELECT id FROM public.core_circle WHERE circle_uuid=%s))) AS yes
+    """, [data['library_org'], data['evaluated_at'], data['evaluated_at'], list(FIRST + MORE), place or None])[0]['yes']:
+        return None
+    from core.law_pages import _add_policy
+    return dict(name=data['title'], add=_add_policy(request.user, data['library_org']))
+
+
 def token(row):
     return f"{row['binding']}.{row['version']}"
 
@@ -59,7 +71,9 @@ def choose(request, org, place, act, ctx):
         r['scope_kind'] in ('PLATFORM', 'LIVING_ORGANISM') or
         r['scope_kind'] == 'CIRCLE' and str(r['scope_circle']) == place)}
     ticks = list(dict.fromkeys(post.getlist('law') if sent else [token(r) for r in act.get('citations', [])]))
-    extra = 'extra' in post or post.get('do') == 'more'
+    # Where Policies are all that an organisation has of its own, they are shown at once.
+    first = any(r['class_name'] in FIRST and r['scope_kind'] != 'PLATFORM' for r in live.values())
+    extra = 'extra' in post or post.get('do') == 'more' or not first
     selected = [live[k] for k in ticks if k in live]
     marks = library_laws.law_display_rows(org, selected) if selected else []
     chosen = [dict(m, key=token(r)) for m, r in zip(marks, selected, strict=True)]
@@ -73,8 +87,7 @@ def choose(request, org, place, act, ctx):
     ranks = {r['binding']: (FIRST + MORE).index(r['class_name']) for r in available}
     rows.sort(key=lambda r: ranks[r['binding']])
     listing = read.page(rows, {'choices_page': post.get('turn', '1')}, 'choices')
-    ctx.update(extra=extra, chosen=chosen, missing=missing, find=found, listing=listing,
-               local=any(r['scope_kind'] != 'PLATFORM' for r in live.values()))
+    ctx.update(extra=extra, chosen=chosen, missing=missing, find=found, listing=listing, sent=sent)
     if missing:
         ctx['error'] = 'A selected law is no longer available here. Untick it and choose a law in force.'
     elif not any(r['scope_kind'] != 'PLATFORM' for r in selected):
@@ -114,10 +127,14 @@ def editor(request, org, key, op, refused=False):
     stamp = signing.dumps([scope, way, previous, str(key or uuid4()), str(uuid4())], salt='objectives')
     post = request.POST
     back = item['url'] if item else reverse('objectives', args=[org]) + '?place=' + place
-    ctx = dict(voting=way == 'vote', library_org=org, item=item, back=back, label=data['choices'].get(place, data['title']),
+    ctx = dict(voting=way == 'vote', by_board=way == 'vote' and not place, library_org=org, item=item, back=back, label=data['choices'].get(place, data['title']),
                op=op, heading=ACTIONS[op] + (' a Guiding Intention' if not item else ' this Guiding Intention'),
                title=post.get('title', act.get('title', '')), text=post.get('text', act.get('content', '')),
                stamp=post.get('stamp', '') if sent else stamp)
+    if op != 'retire':
+        ctx['first_law'] = first_law(request, data, place)
+        if ctx['first_law'] and not sent:
+            return render(request, 'core/objective_edit.html', ctx)
     chosen = choose(request, org, place, act, ctx) if op != 'retire' else []
     if sent:
         try:
@@ -145,7 +162,7 @@ def editor(request, org, key, op, refused=False):
             else:
                 try:
                     if way == 'vote':
-                        return objective_vote.propose(request, ctx, args, act)
+                        return objective_vote.propose(request, ctx | dict(data=data), args, act)
                     {'create': gi.create_intention, 'revise': gi.revise_intention,
                      'retire': gi.retire_intention}[op](**args)
                 except gi.GIRefused:

@@ -11,6 +11,8 @@ rule the ballot fixed when voting opened (the ballot act's ``facts->'rules'``). 
 here: the result's ``kind`` says which test failed, and these builders only word it.
 """
 
+import re
+
 from src.intevia.services.decision_words import empty_vote
 
 # The shared chips: INTEVIA's answer chips in the kinds the stylesheet already has.
@@ -223,7 +225,10 @@ def _board_rows(rule, total, required):
         return None
     if rule["threshold_base"] == "ELIGIBLE":
         needed = votes_needed(rule, total)
-        threshold = f"{needed} of the {total} trustees must vote for the proposal."
+        if rule.get("constitution_confirmation"):
+            threshold = f"All {total} trustees in office must vote for the proposal."
+        else:
+            threshold = f"{needed} of the {total} trustees must vote for the proposal."
     else:
         share = f"At least {_fraction(rule)}" if rule["threshold"] == "FRACTION" else "More than half"
         basis = "those who take part" if rule["threshold_base"] == "PARTICIPANTS" else "the votes cast"
@@ -254,3 +259,24 @@ def _board_result(count, rule):
     else:
         rows.append(_row(MET if kind == CARRIED else NOT_MET, f"{yes} voted for the proposal."))
     return rows
+
+
+def clause_words(record, org):
+    # The clause a vote was counted by, from the vote's own record: "Constitution, clause 18." Empty where it holds none.
+    from core.founding import constitution_words
+
+    def order(number):
+        return [(0, int(part)) if part.isdigit() else (1, part) for part in re.split(r"(\d+)", number) if part]
+
+    def listed(numbers):
+        numbers = sorted(set(numbers), key=order)
+        if not numbers:
+            return ""
+        return f"clause {numbers[0]}" if len(numbers) == 1 else "clauses " + ", ".join(numbers[:-1]) + " and " + numbers[-1]
+
+    own = str(constitution_words.names(org)["binding"])
+    # The vote that confirms the constitution is counted by INTEVIA's own rule, and by no clause.
+    found = [] if (record.get("rule") or {}).get("constitution_confirmation") else record.get("rule_clauses") or []
+    ours = listed(law["provision"] for law in found if law["binding"] == own)
+    other = listed(law["provision"] for law in found if law["binding"] != own)
+    return " ".join(([f"Constitution, {ours}."] if ours else []) + ([other[0].upper() + other[1:] + " of another law in force."] if other else []))

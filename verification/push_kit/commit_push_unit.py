@@ -1,5 +1,8 @@
 """Verify and push one INTEVIA unit with TAR-8 admission before any new push.
 
+v1.10 = v1.9 (87eb00289e98fb4e663d91f952665c231a51bfdd936abe2ed082c9ab3cfd2a48) + a *.pdf of the carrier is binary also where the base's
+.gitattributes does not name it yet, because the landing itself brings that line (owed row C1-3009). ALPHA-50, 1 Jan 2027.
+
 v1.9 = v1.8 (e1835eda5bb8f4eef38a782b0991b5d67e272fba43d60d48bf104dc4c9561246) with its own version label corrected: v1.8 printed
 "COMMIT_PUSH_UNIT v1.7" and wrote kit_version 1.7 in its records (owed row C1-1238, capture KC2). No logic changed.
 
@@ -36,7 +39,7 @@ from contextlib import contextmanager
 import sys
 from pathlib import Path
 
-KIT_VERSION = "1.9"
+KIT_VERSION = "1.10"
 DEFAULT_STAGING_ROOT = r"C:\Users\Carewen\INTEVIA_AGENT_STAGING"
 SCHEMA = "INTEVIA_UNIT_LANDING_v1"
 # Set by load_unit() from the hash-checked unit file; nothing below is unit-specific.
@@ -60,7 +63,7 @@ def binary(path):
     """True only when the repository's own attributes mark this path binary (v1.1)."""
     if path not in _BINARY:
         out = git("check-attr", "binary", "--", path)
-        _BINARY[path] = out.strip().endswith(": binary: set")
+        _BINARY[path] = out.strip().endswith(": binary: set") or path.lower().endswith(".pdf")
     return _BINARY[path]
 
 

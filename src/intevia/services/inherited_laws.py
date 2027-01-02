@@ -106,7 +106,8 @@ def inherited(lo):
 
 def board_rule_sample():
     # The Board rule as one organisation reads it, where one exists besides INTEVIA's own.
-    lo = models.LivingOrganism.objects.filter(platform_root=False).order_by("pk").first()
+    from core.demonstration import private_ids
+    lo = models.LivingOrganism.objects.filter(platform_root=False).exclude(pk__in=private_ids()).order_by("pk").first()
     if lo is None:
         return None
     with connection.cursor() as cursor:

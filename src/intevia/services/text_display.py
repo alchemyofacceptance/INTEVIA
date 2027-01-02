@@ -3,6 +3,7 @@
 import logging
 import re
 from html import escape
+from pathlib import Path
 from string import ascii_letters, digits
 from urllib.parse import unquote_to_bytes, urlsplit
 from uuid import UUID
@@ -107,6 +108,24 @@ def _destination(raw, origins):
     return url, None
 
 
+# Only teaching text can link to repository-owned static PDF files. A local
+# static asset is neither a Library document nor an external destination.
+TEACHING_STATIC_ROOT = Path(settings.BASE_DIR) / "core/static/core"
+_STATIC_PDF = re.compile(r"/static/core/([A-Za-z0-9][A-Za-z0-9_.-]*\.pdf)\Z")
+
+
+def _teaching_static(raw):
+    match = _STATIC_PDF.fullmatch(raw)
+    if not match:
+        return None
+    root = TEACHING_STATIC_ROOT.resolve()
+    path = (root / match.group(1)).resolve()
+    if path.parent != root or not path.is_file():
+        raise ValueError("Teaching file unavailable")
+    # (None, None) is the existing non-document local destination sentinel.
+    return raw, (None, None)
+
+
 def _internal(path):
     if (not path.startswith("/") or "//" in path or any(c in path for c in "?#%")
             or any(s in (".", "..") for s in path.split("/"))):
@@ -137,8 +156,9 @@ def _internal(path):
 
 
 class _Links:
-    def __init__(self, site_origins=None, *, public, decisions=None, hide_unavailable=False):
+    def __init__(self, site_origins=None, *, public, decisions=None, hide_unavailable=False, teaching=False):
         self.decisions = decisions
+        self.teaching = teaching
         self.hide_unavailable = hide_unavailable
         if site_origins is None:
             site_origins = settings.LIBRARY_SITE_ORIGINS
@@ -155,6 +175,10 @@ class _Links:
         self.targets = set()
 
     def destination(self, raw):
+        if self.teaching:
+            static = _teaching_static(raw)
+            if static is not None:
+                return static
         if self.unbounded_hosts and not raw.startswith("/"):
             raise ValueError
         return _destination(raw, self.origins)
@@ -322,7 +346,9 @@ def _blocks(body, links):
         elif not item:
             yield "&#10;"
         if item:
-            yield "<li>"
+            # The mark has a width of its own, so that the second line of the item stands under the first word (C1-2885).
+            mark, words = words[:words.index(" ") + 1], words[words.index(" ") + 1:]
+            yield ('<li class="numbered">' if kind == "number" else "<li>") + f'<span class="list-mark">{mark}</span>'
         if literal:
             yield _text(words)
         else:
@@ -371,9 +397,21 @@ def render_text(text, *, grammar, public=True, credential=None, site_origins=Non
     return mark_safe(_OPEN + html + "</div>")
 
 
-def render_document(document, *, credential=None, glossary_available=False):
+def _title_once(source, title, grammar):
+    # The page's own heading gives the title, so a first line that is a heading with the same words is left out of what is
+    # shown (capture AQC). The document keeps it: only this copy of the text is shorter.
+    if grammar != SIMPLE_MARKDOWN_1 or not title:
+        return source
+    text = source.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff").lstrip("\n")
+    first, _, rest = text.partition("\n")
+    kind, words, _ = _line(first)
+    same = isinstance(kind, int) and " ".join(_ESCAPE.sub(r"\1", words).split()).casefold() == " ".join(title.split()).casefold()
+    return rest.lstrip("\n") if same and rest.strip() else source
+
+
+def render_document(document, *, credential=None, glossary_available=False, title=None):
     """Render an admitted document version using its stored grammar and publication audience."""
-    source = index_links(document.get("document_key"), document["content"])
+    source = _title_once(index_links(document.get("document_key"), document["content"]), title, document["grammar"])
     return render_text(source, grammar=document["grammar"], credential=credential,
                        public=document["audience"] != "Members only",
                        glossary_available=glossary_available)
@@ -397,7 +435,7 @@ class _TeachingLinks(_Links):
 
 def teaching_text(source, allowed):
     """Replace refused tokens before joining escaped blocks. No refused label or URL survives."""
-    links = _TeachingLinks(public=False)
+    links = _TeachingLinks(public=False, teaching=True)
     result = [_OPEN]
     for token in _blocks(source.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff"), links):
         if isinstance(token, str):

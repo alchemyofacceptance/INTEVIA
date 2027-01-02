@@ -23,13 +23,15 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request, urlopen
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from core import what_changed
 from intevia import fly_database as db
+from intevia import record_picture
 from intevia.fly_migrate import ERRORS, MIGRATE_SECONDS, OWN, migration_name
 from intevia.fly_notice import HOSTS
 from ops.fly import repair, warning, windows
 
 runner = sys.modules[__name__]
-from ops.fly.evidence import return_words
+from ops.fly.evidence import JUDGE_WORDS, return_words
 
 ENV = os.environ
 TEST = "intevia-alpha-test"
@@ -962,7 +964,10 @@ LEGACY_PRODUCTION = "3x9jv028vzp06qp7"
 def leftover_logins(record):
     """The names of the migration logins that the database still lists. Any release's login counts, not only this
     one's."""
-    return [n for n in accounts(record) if n.startswith("migrate_")]
+    names = accounts(record)
+    need(not any(n.startswith("opening_") for n in names),
+         "Check leftover opening login. Confirm removal before continuing (B8a).")
+    return [n for n in names if n.startswith("migrate_")]
 
 
 def asked_again(look):
@@ -1118,7 +1123,7 @@ ROOM = 3
 
 # Before anything closes: count the migrations that the database lacks, and refuse if they do not fit the
 # receiver's limit with room. ``names`` are those it has, and None is a database that nobody could read.
-def check_room(record, names):
+def check_room(record, names, picture=None):
     held = [f"{app}.{path.stem}" for app in APPS
             for path in (Path(__file__).resolve().parents[2] / app / "migrations").glob("[0-9]*.py")]
     room = record["migration_room"] = dict(limit=MIGRATE_SECONDS, missing="not known", seconds="not known")
@@ -1134,6 +1139,12 @@ def check_room(record, names):
             f"with room. Limit: {MIGRATE_SECONDS} seconds.")
     print(text, flush=True)
     need(missing * EACH_SECONDS * ROOM <= MIGRATE_SECONDS, "Too many migrations for one release. " + text + " Nothing was changed.")
+    if picture is not None:
+        room["picture"] = picture
+        text = f"Measured time to read the record once: {picture} seconds. It is read before the migrations and after them."
+        print(text, flush=True)
+        need(picture * ROOM <= record_picture.SECONDS and (missing * EACH_SECONDS + 2 * picture) * ROOM <= MIGRATE_SECONDS,
+             "The migrations and the two readings of the record do not fit one release. " + text + " Nothing was changed.")
 
 
 # The list of migrations is read once after a release that failed. The slowest console read on record took 39.4
@@ -1153,6 +1164,39 @@ def outstanding_machine(record, deadline):
 
 class WriterPresent(Exception):
     pass
+
+
+# The stop on purpose (capture AQX, direction 805). One release may stop by itself after its changes are final, so that
+# the way back from its backup can be proved on Production. Two keys must be turned for the same release: the choice on
+# this run's form, and a repository variable that names this one commit. Neither can travel: the choice belongs to one
+# run, and a variable that names another commit holds that release back before anything is touched.
+STOP_WORDS = "stop after the changes, and go back to the backup"
+STOP_AHEAD = "This release will stop on purpose after its changes are final."
+STOPPED = ("Stopped on purpose, after the changes were made final, to prove the way back from the backup (capture AQX). "
+           "The site is closed. Nothing is wrong. Go back to the backup: part B.")
+UNTOUCHED = " This run changed nothing. Check both addresses."
+
+
+# The way back puts the version that is open now on the restored copy. It can open there only if it holds these two, and the
+# look at a closed copy that lands with them (direction 832).
+WAY_BACK_NEEDS = {"core.0530_a_restored_database_may_open", "core.0531_only_the_login_of_one_run_writes_an_opening"}
+NO_WAY_BACK = ("The version that is open now could not open its restored backup. It does not hold migrations 0530 and 0531. "
+               "Bring them to Production with an ordinary release first. Nothing was changed. Site remains open.")
+
+
+def stop_on_purpose(choice, named, commit, stage, kind, first):
+    choice, named = (choice or "no").strip(), (named or "").strip()
+    need(choice in ("no", STOP_WORDS), "Check the choice to prove the way back." + UNTOUCHED)
+    if choice == "no" and not named:
+        return False
+    need(not named or named == commit, "PROVE_WAY_BACK_COMMIT names another release. Delete it." + UNTOUCHED)
+    need(choice != "no", "PROVE_WAY_BACK_COMMIT names this release, and its form does not ask it to stop. "
+                         "Choose the stop on the form, or delete the variable." + UNTOUCHED)
+    need(named, "The form asks this release to stop on purpose, and PROVE_WAY_BACK_COMMIT does not name it." + UNTOUCHED)
+    need(stage == "production", "The stop on purpose is built for Production alone." + UNTOUCHED)
+    need(kind != "code" and not first, "A release of code alone, or a first release, has no backup to go back to. "
+                                       "It cannot stop on purpose." + UNTOUCHED)
+    return True
 
 
 def database_after(record, save):
@@ -1273,6 +1317,41 @@ def demonstration_check(record, save, timing, *, digest=None):
     save("demonstration accounts checked")
 
 
+def open_members_discussions(record, save):
+    """The release is already live. A failure here never invokes the road back or closes the site."""
+    key = "members_discussions"
+    record[key] = {"status": "unconfirmed"}
+    save("opening members’ discussions")
+    try:
+        need(record["site"] == "reopened" and record["health"] == "passed",
+             "Members’ discussions belong after reopening.")
+        app, digest = record["app"], record["digest"]
+        end = time.monotonic() + 60
+        generation = warning.machine(app, digest, "live", end)
+        ident = generation[0]
+        data = Path(__file__).with_name("members_discussions.py").read_bytes()
+        # This call writes. Do not use console_read, which retries after a timeout.
+        raw = cli(["ssh", "console", "--app", app, "--machine", ident, "--pty=false", "-C",
+                   "/usr/local/bin/python - " + app], "FLY_API_TOKEN", data, timeout=READ_SECONDS)
+        answer = json.loads(raw)
+        need(isinstance(answer, dict) and answer.get("live") is True, "Live answer missing.")
+        kept = {}
+        for label in ("open", "dry_run"):
+            part = answer.get(label)
+            need(isinstance(part, dict) and type(part.get("ok")) is bool, "Discussion answer missing.")
+            count = part.get("missing")
+            need(count is None or (type(count) is int and 0 <= count < 10**9), "Discussion count invalid.")
+            kept[label] = {"ok": part["ok"], "missing": count}
+        need(warning.machine(app, digest, "live", time.monotonic() + 60) == generation,
+             "Website changed during the discussion step.")
+        passed = kept["open"]["ok"] and kept["dry_run"]["ok"] and kept["dry_run"]["missing"] == 0
+        record[key] = {"status": "passed" if passed else "failed", **kept}
+    except BaseException as error:
+        # Never print an exception's text or the command output from a live database.
+        record[key] = {"status": "unconfirmed", "cause": type(error).__name__}
+    save("members’ discussions checked")
+
+
 def configuration(path):
     try:
         return tomllib.loads(Path(path).read_text())
@@ -1323,19 +1402,20 @@ def serving_target(machine, selected, *, legacy=False):
          "Database on the website Machine differs from the approved target or login.")
 
 
-def users(record, action, *args, until=float("inf")):
-    cluster = bound(record).cluster
+def users(record, action, *args, until=float("inf"), cluster=None):
+    # ``cluster`` only for the way back's opening, which also writes on the cluster that is left (direction 811).
+    cluster = cluster or bound(record).cluster
     need(STAGE == "production" and cluster, "Database login action requires a production cluster.")
     return cli(["mpg", "users", action, cluster, *args], "MPG_USERS_TOKEN", timeout=allowance(until, 40))
 
 
-def accounts(record, *, until=float("inf")):
-    if not bound(record).cluster:
+def accounts(record, *, until=float("inf"), cluster=None):
+    if not cluster and not bound(record).cluster:
         names = test_role(record, "list", until=until).decode().split()
         if "intevia_web" not in names:
             raise UnclearAnswer("Incomplete test login list.")  # The website's own login is always there.
         return set(names)
-    rows = json.loads(users(record, "list", "--json", until=until))
+    rows = json.loads(users(record, "list", "--json", until=until, cluster=cluster))
     if isinstance(rows, dict):
         rows = rows.get("data", rows.get("users"))
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
@@ -1503,15 +1583,18 @@ def counted(entries, record):
         found = COUNTED.fullmatch(entry["message"].strip())
         if found:
             record["migration_run"] = found.groupdict()
+        said = record_picture.heard(entry["message"])
+        if said and said["when"] in ("before", "after"):
+            record["record_" + said.pop("when")] = said
 
 
 # After migrations that went well: read their count and times from the log, for COUNT_SECONDS at most and never
 # past the deadline. It is for the record alone, so nothing here stops a release.
-def read_count(ident, record, deadline):
-    record["migration_run"] = "not read"
+def read_count(ident, record, deadline, wanted="migration_run"):
+    record[wanted] = "not read"
     # Leave room to enter cleanup; optional evidence must not spend the last seconds of forward.
     deadline = min(deadline - 2, time.monotonic() + COUNT_SECONDS)
-    while record["migration_run"] == "not read" and (left := deadline - time.monotonic()) > 1:
+    while record[wanted] == "not read" and (left := deadline - time.monotonic()) > 1:
         try:
             def look(left=left):
                 result = {}
@@ -1522,7 +1605,7 @@ def read_count(ident, record, deadline):
             record.update(within(deadline, look))
         except Exception:
             pass
-        if record["migration_run"] == "not read":
+        if record[wanted] == "not read":
             time.sleep(min(2, max(0, deadline - time.monotonic())))
 
 
@@ -1541,6 +1624,8 @@ def read_failure(ident, record, save):
                 record["migration_note"] = dict(stopped=migration_name(note[1]) or "none",
                                                 done=migration_name(note[2]) or "none",
                                                 error=note[3] if note[3] in ERRORS else "none")
+                if note[4]:
+                    record["migration_note"]["record"] = note[4]
         for entry in reversed(entries):
             message = entry.get("message", "")
             if (message.startswith(("Forward migration failed. ", "Release check failed. "))
@@ -1561,7 +1646,7 @@ def read_failure(ident, record, save):
 # A migration's name, and the one line that intevia/fly_migrate.py prints for the evidence (NOTE there).
 MIGRATION = r"\w{1,60}\.\w{1,120}"
 NOTE = re.compile(rf"INTEVIA migration note\. Stopped: (none|{MIGRATION})\. Last done: (none|{MIGRATION})\. "
-                  r"Error type: (none|[\w.]{1,120})\.", re.ASCII)
+                  r"Error type: (none|[\w.]{1,120})\.(?: Record: (not whole|not read|differs)\.)?", re.ASCII)
 
 
 def exit_details(machine):
@@ -1875,6 +1960,8 @@ def return_block(record):
         return "interrupted"
     if record.get("site") != "closed" or not (record.get("closed") or record.get("closed_confirmed_again")):
         return "closure"
+    if record.get("second_judge") == "differs":
+        return "judge"
     if record.get("record_failed") or record.get("returning"):
         return "record"
     if record.get("overrun") or record.get("overrun_or_clock_incident"):
@@ -1906,6 +1993,10 @@ def return_block(record):
 
 
 def return_older(record, save, config, operator, error):
+    if record.get("stopped_on_purpose"):
+        # It goes back to its backup and to nothing else: no older version is put anywhere, and no reason for a return is
+        # written, because the page names part B only where the record holds none (direction 811).
+        return
     if isinstance(error, (KeyboardInterrupt, GeneratorExit, InterruptedError)) or _interrupted:
         record["interrupted"] = True
     reason = return_block(record)
@@ -2461,6 +2552,97 @@ def try_machine(record, save):
     save("Fly made and removed the trial Machine")
 
 
+# The record before the release and after it: INTEVIA's lineage chains and the words that they point to. The release
+# Machine is the first judge, and undoes its migrations unless the two pictures match (intevia/fly_migrate.py). The
+# second is the version before: its own program, in its own image, on the website's Machine while the site is closed.
+JUDGE = b"""import importlib.util, os, sys
+sys.path.insert(0, "/app")
+if os.environ.get("FLY_APP_NAME") != sys.argv[1]:
+    sys.exit(1)
+if importlib.util.find_spec("intevia.record_picture") is None:
+    print("INTEVIA record judge: this version has none.")
+else:
+    from intevia import record_picture
+    record_picture.judge()
+# The last removal, for the way back from a backup (capture AQX). It is read here, with the site closed, and not before.
+try:
+    import django
+    django.setup()
+    from django.db import connection
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT to_regclass('public.core_removalcount') IS NOT NULL")
+        if cursor.fetchone()[0]:
+            cursor.execute("SELECT c.n, c.mark FROM public.core_removalcount c ORDER BY c.n DESC LIMIT 1")
+            print("INTEVIA last removal: %d %s." % (cursor.fetchone() or (0, "-")))
+except Exception:
+    pass
+"""
+LAST_REMOVAL = re.compile(r"INTEVIA last removal: (\d{1,18}) ([0-9a-f]{64}|-)\.", re.ASCII)
+NO_JUDGE = "INTEVIA record judge: this version has none."
+NO_SECOND = "no second judge at this release"
+JUDGED = ("fingerprint", "chains", "entries", "words")
+
+
+def first_judge(record, kind):
+    before, after = record.get("record_before"), record.get("record_after")
+    before, after = (x if isinstance(x, dict) else {} for x in (before, after))
+    if kind == "begin" or before.get("word") == "No record":
+        record["first_judge"] = "no record before this release"
+    elif kind == "code":
+        record["first_judge"] = "no migration, nothing to compare"
+    elif all(before.get(key) is not None and before.get(key) == after.get(key) for key in JUDGED):
+        record["first_judge"] = "matches"
+    else:  # It ended well, and it ends well only where the two match. Its lines did not come.
+        record["first_judge"] = "ended well, its lines were not read"
+
+
+def ask_judge(record, digest, mode, timing, seconds=READ_SECONDS):
+    app = record["app"]
+    try:
+        until = phase_end(timing, seconds)
+        look = lambda: warning.machine(app, digest, mode, until)
+        ident, generation = warning.retry(look, until, "Reading the record")
+        raw = cli(["ssh", "console", "--app", app, "--machine", ident, "--pty=false", "-C", "/usr/local/bin/python - " + app],
+                  "FLY_API_TOKEN", JUDGE, timeout=allowance(until, seconds))
+        need(look() == (ident, generation), "The website changed while the record was read.")
+        lines = raw.decode("ascii", "replace").splitlines()
+        if mode == "closed" and "judge_before" not in record and "removal_at_closing" not in record:
+            # Written down once, at the first reading after the site closed and before anything is changed.
+            last = [found.groups() for found in map(LAST_REMOVAL.fullmatch, lines) if found]
+            if len(last) == 1:
+                record["removal_at_closing"] = [int(last[0][0]), "" if last[0][1] == "-" else last[0][1]]
+        if NO_JUDGE in lines:
+            return NO_SECOND
+        said, = [x for x in map(record_picture.heard, lines) if x and x.pop("when") == "judge"]
+        return "not read" if "word" in said else said
+    except (Exception, SystemExit) as error:
+        if _interrupted or isinstance(error, SystemExit) and "interrupted" in str(error):
+            raise
+        return "not read"
+
+
+def second_judge(record, save, timing, digest, mode):
+    save("reading the record a second time")
+    before, after = record.get("judge_before") or record.get("record_before"), "not read"
+    for _ in range(3):  # A reading changes nothing. One that did not come is asked for again.
+        after = ask_judge(record, digest, mode, timing)
+        if after != "not read":
+            break
+    record["judge_after"] = after
+    if after == NO_SECOND:
+        verdict = NO_SECOND
+    elif isinstance(before, dict) and isinstance(after, dict) and before.get("form") != after["form"]:
+        verdict = NO_SECOND + ": the two versions make the picture in different ways"
+    elif not isinstance(after, dict) or not isinstance(before, dict):
+        verdict = "not read"
+    else:
+        verdict = "matches" if not after["faults"] and all(before.get(key) == after[key] for key in JUDGED) else "differs"
+    record["second_judge"] = verdict
+    save("record read a second time")
+    print("Second judge of the record: " + verdict + ".", flush=True)
+    need(verdict not in JUDGE_WORDS, JUDGE_WORDS.get(verdict, ""))
+
+
 def migrate(record, save, recheck, timing):
     still_none((check_machines, "Inspect the prior release Machine first."))
     stage = record["stage"]
@@ -2595,8 +2777,8 @@ def migrate(record, save, recheck, timing):
                 record["exit_problem"] = "no exit event"
                 raise SystemExit(f"{action} stopped, and Fly did not say how it ended: no exit event.")
             raise SystemExit(action + " timed out.")
-        if kind != "code":
-            read_count(ident, record, deadline)
+        read_count(ident, record, deadline, "record_before" if kind == "code" else "migration_run")
+        first_judge(record, kind)
         if timing:
             timing.enter("cleanup")
     except BaseException as error:
@@ -2668,7 +2850,10 @@ def deploy(record, save, config, digest, mode, operator):
         record["site"] = prior
         record.pop(mode + "_requested", None)
         raise
+    # Only B8's closed inspection of the selected copy may precede its opening row.
+    inspect = mode == "check" and record.get("route") == "data" and selected.stage == "production"
     command([fly, "deploy", "--app", app, "--config", config, "--image", IMAGE + "@" + digest,
+             *(["--env", "INTEVIA_RESTORE_CHECK=" + selected.binding] if inspect else []),
              "--env", "INTEVIA_MODE=" + mode, "--env", db.APPROVAL + "=" + selected.binding,
              "--ha=false", "--yes", "--wait-timeout", "5m"], fly=True)
     started = time.monotonic()
@@ -2719,6 +2904,20 @@ def code_only_holds_no_migration(record, prior_head):
     migration and a fingerprint of the newest migration of every app. So a migration in any app differs.
     An image from before the fingerprint reports core alone, and differs too: it needs a migration window."""
     need(record["slot"]["kind"] != "code" or prior_head == record["tested_schema"], CODE_ONLY)
+
+
+SAME_RELEASE = ("Production already runs release {}. Write what changed at the top of core/WHAT_CHANGED.md, under a number of its own. "
+                "Nothing was changed. Site remains open.")
+
+
+def has_words_of_its_own(record, prior_digest):
+    # From v1.0.0 on, a number comes to Production once (direction 744). The same image again and a way back to an
+    # older release pass. A repair is not asked: it finishes the release that failed.
+    name = what_changed.releases()[0].number
+    if name and prior_digest != record["digest"]:
+        end = time.monotonic() + 90
+        running = warning.retry(lambda: warning.running_release(record["stage"], end), end, "Reading the running release")
+        need(running != name, SAME_RELEASE.format(name))
 
 
 def plan(record, production, test):
@@ -2885,6 +3084,12 @@ def release(production, *, rehearsal=False):
             else:
                 record["slot"] = windows.admission(ENV, time.time())
             need(admitted == record["slot"], "The admitted window changed.")
+        if stop_on_purpose(ENV.get("PROVE_THE_WAY_BACK"), ENV.get("PROVE_WAY_BACK_COMMIT"), record["commit"], stage,
+                           (record.get("slot") or {}).get("kind"),
+                           bool(ENV.get("REPAIR_RUN") or ENV.get("REPAIR_PLAN")
+                                or (record.get("slot") or {}).get("begin_database"))):
+            record["stop_on_purpose"] = True
+            print(STOP_AHEAD, flush=True)
         save("checking addresses")
         check_addresses(stage)
         save("addresses verified")
@@ -2942,6 +3147,8 @@ def release(production, *, rehearsal=False):
             prior_head, prior_generation = healthy(app, prior_digest, "live")
             if rehearsal:
                 need(prior_head == test["schema_head"], "Test schema changed.")
+            if production:
+                has_words_of_its_own(record, prior_digest)
         if not rehearsal:
             if "repair" in record:
                 names = record["predecessor"]["names"]
@@ -2959,9 +3166,14 @@ def release(production, *, rehearsal=False):
                      "Database predecessor changed before capture. Site remains open.")
                 note = read_site(app, prior_generation[0], selected, named=True)
                 names = note["names"]
+                need(not record.get("stop_on_purpose") or WAY_BACK_NEEDS <= set(names), NO_WAY_BACK)
                 record["atomic_plan"] = atomic_plan(record.get("atomicity"), record["digest"], names)
                 if not (production and record["slot"]["kind"] == "code"):
-                    check_room(record, names)
+                    # The version that is open reads its own record, for the time that it takes. An older one cannot.
+                    seen = ask_judge(record, prior_digest, "live", None, 60)  # No phase of the closing has begun.
+                    if not isinstance(seen, dict) and production:
+                        seen = test.get("record_before")
+                    check_room(record, names, seen.get("seconds") if isinstance(seen, dict) else None)
                 record["predecessor"] = dict(note, digest=prior_digest, schema_head=prior_head)
                 if production:
                     code_only_holds_no_migration(record, prior_head)
@@ -3083,9 +3295,25 @@ def release(production, *, rehearsal=False):
             if "repair" in record:
                 repair.unchanged(runner, record, deadline=timing.limit(float("inf")) if timing else None)
                 check_blockers(record, check_branch=True)
+            judged = (record["previous_digest"] != "initial" and not record.get("begin_database")
+                      and not (production and record["slot"]["kind"] == "code"))
+            if production and judged:
+                record["judge_before"] = ask_judge(record, record["previous_digest"], "closed", timing)
+                need(record["judge_before"] != "not read", "The record could not be read before the release. Nothing was changed.")
+                if record.get("stop_on_purpose"):
+                    need(isinstance(record["judge_before"], dict) and "removal_at_closing" in record,
+                         "The closing reading or last removal is missing. Stop before migration.")
             migrate(record, save, recheck, timing)
             need(record.get("cleanup_verified") and record.get("absent") and record.get("machine_removed")
                  and record.get("migration_exit") == 0, "Incomplete migration evidence.")
+            if production and judged:
+                second_judge(record, save, timing, record["previous_digest"], "closed")
+            if record.get("stop_on_purpose"):
+                # The one place: the changes are final, the backup is proved, and nothing of the release is left running.
+                need(production and judged and record["previous_digest"] != "initial", "The stop on purpose met a release it is not for.")
+                record["stopped_on_purpose"] = True
+                save("stopped on purpose")
+                need(False, STOPPED)
         if not warned:
             initial = record["previous_digest"] == "initial"
             old = record["digest"] if initial else record["previous_digest"]
@@ -3093,6 +3321,8 @@ def release(production, *, rehearsal=False):
             record["smoke_schema"] = deploy(record, save, config, old, "check", operator)
             record["smoke"] = "no previous production" if initial else "passed"
             save("compatibility check recorded")
+            if judged:
+                second_judge(record, save, timing, old, "check")
         record["schema_head"] = deploy(record, save, config, record["digest"], "check", operator)
         if warned:
             need(record["schema_head"] == test["schema_head"], "Schema changed after test.")
@@ -3110,6 +3340,8 @@ def release(production, *, rehearsal=False):
         record["health"] = "passed"
         if "repair" in record:
             record["repair"]["verified_live"] = record["reopened"]
+        if not rehearsal:
+            record["members_discussions"] = {"status": "pending"}
         record["result"] = "complete"
         save("complete")
     except BaseException as error:
@@ -3147,6 +3379,12 @@ def release(production, *, rehearsal=False):
             return_older(record, save, config, operator, error)
         record["reported"] = len(record["errors"])
         report(record)
+    else:
+        # Both readings and reopening precede this write. This branch is deliberately outside
+        # the release's failure/return road: no failure of the last step closes a live site.
+        if not rehearsal:
+            open_members_discussions(record, save)
+            save("complete")
     finally:
         save(record["phase"], finish=True)
         if not rehearsal:

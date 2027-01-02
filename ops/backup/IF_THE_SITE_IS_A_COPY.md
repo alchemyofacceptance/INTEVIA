@@ -5,7 +5,11 @@ Every page says that INTEVIA is being updated, and it does not end. The log says
 **Why.** Almost always, the database came from a backup. Anybody whose data was removed after that backup is in it again, with
 their name and their sign-in. So the site stays shut. Leaving it shut harms nobody's data.
 
-**Do not try to open it. Call a builder.** There is no command that opens a copy.
+**Do not try to open it. Call a builder.** No command opens an ordinary copy.
+
+**One copy alone may open:** the full backup that a failed release took, restored once, by four proofs and the Human Governor's
+own approval. That is step B8a of `ops/fly/IF_A_RELEASE_FAILS.md` (capture AQX), and nothing on this page. Every other copy
+stays shut, as before. A copy of a database that was opened in that way is a copy again.
 
 **Keep safe while you wait:**
 
@@ -39,6 +43,7 @@ If all three agree, it is the true site. If one does not, or cannot be answered,
 part of migration 0279 did (`ORIGINAL`). Where the cluster is a new one it also has the new cluster's name in `FIRST_HOME`,
 in `intevia/fly_database.py`. The Human Governor decides on it, with the three answers in front of him.
 Nobody writes the numbers by hand in the database. Never make that release for a copy.
+A database that was left for a restored one (B8a) says so in `core_siteopening`, and never opens again, wherever it is joined.
 
 **A major update of PostgreSQL, such as from 17 to 18, is another thing.** The site then fails an older check: the log says
 "PostgreSQL version, login limits or ownership check failed" and does not say "copy". A builder changes the version that

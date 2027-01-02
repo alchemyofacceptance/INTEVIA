@@ -43,16 +43,17 @@ class TheSettingTests(SimpleTestCase):
         self.assertEqual([self.base(), self.base(INTEVIA_CONSTITUTION_IMPORT="on"), self.base(INTEVIA_CONSTITUTION_IMPORT="true"),
                           self.base(INTEVIA_CONSTITUTION_IMPORT="open")], [False, False, False, True])
 
-    def test_the_test_site_and_production_stay_shut_whatever_is_set(self):
-        """The Fly settings, read as Fly reads them, with the word that opens it on a PC."""
+    def test_a_fly_site_opens_only_where_the_setting_names_its_own_stage(self):
+        """The Fly settings, read as Fly reads them: shut with nothing set, with a PC's word and with the other site's; open with the site's own."""
         from tests import test_fly_database_binding as fly
-        for stage in (fly.production(), fly.db.target("test", "test:volume")):
-            with self.subTest(stage.stage), mock.patch.dict(os.environ, fly.web(stage) | {"INTEVIA_CONSTITUTION_IMPORT": "open"}, clear=True), \
+        for stage, said in ((stage, said) for stage in (fly.production(), fly.db.target("test", "test:volume"))
+                            for said in ("", "open", "test", "production")):
+            with self.subTest(stage.stage, said=said), \
+                    mock.patch.dict(os.environ, fly.web(stage) | ({"INTEVIA_CONSTITUTION_IMPORT": said} if said else {}), clear=True), \
                     mock.patch.dict(sys.modules), mock.patch.object(Path, "is_file", return_value=True), mock.patch.object(os, "access", return_value=True):
                 # The certificate file that Production reads stands on Fly's machine, and on no Windows PC.
                 sys.modules["intevia.settings"] = fly.separate_settings()
-                self.assertIs(sys.modules["intevia.settings"].INTEVIA_CONSTITUTION_IMPORT_OPEN, True)
-                self.assertIs(runpy.run_module("intevia.fly_settings")["INTEVIA_CONSTITUTION_IMPORT_OPEN"], False)
+                self.assertIs(runpy.run_module("intevia.fly_settings")["INTEVIA_CONSTITUTION_IMPORT_OPEN"], said == stage.stage)
 
     def test_a_site_whose_settings_do_not_name_it_is_shut(self):
         from core.founding import progress

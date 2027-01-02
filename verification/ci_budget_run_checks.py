@@ -124,6 +124,14 @@ class RunChecks(unittest.TestCase):
                 run._identity(wrong, TREE, HASH)
         run._identity({**joined, "shares": shares}, TREE, HASH)
 
+    def test_joined_count(self):
+        """Eight test seats pass the push check and nine do not."""
+        joined = {**SUMMARY, "kit": run.JOINED_KIT}
+        eight, nine = ([{"share": f"{k}/{n}", "verdict": "PASS", "candidate_tree": TREE} for k in range(1, n + 1)] for n in (8, 9))
+        run._identity({**joined, "shares": eight}, TREE, HASH)
+        with self.assertRaisesRegex(BudgetError, "four to eight shares"):
+            run._identity({**joined, "shares": nine}, TREE, HASH)
+
     def test_candidate(self):
         """An abbreviated candidate identity cannot prove a tree match."""
         with self.assertRaisesRegex(BudgetError, "Invalid verified"):

@@ -94,11 +94,24 @@ WITH selected AS (
     SELECT month, count(*) AS size FROM members GROUP BY month
 ), shares AS (
     SELECT month, count(DISTINCT person) AS answered FROM answered GROUP BY month
+), events AS (
+    -- An answer is no proof that somebody came. One yes counts a member once for the month in which the event begins.
+    SELECT v.month, count(DISTINCT m.person) AS coming
+      FROM (SELECT v.id, date_trunc('month',v.starts_at AT TIME ZONE 'UTC')::date AS month
+              FROM selected s JOIN public.core_circleevent v ON v.circle_id=s.id
+             WHERE v.starts_at IS NOT NULL AND NOT EXISTS (
+                SELECT FROM public.core_circleeventchange x WHERE x.event_id=v.id AND x.kind='cancelled')) v
+      JOIN months USING (month)
+      LEFT JOIN public.core_circleeventreply y ON y.event_id=v.id AND y.coming
+      LEFT JOIN public.core_identity i ON i.id=y.person_id
+      LEFT JOIN members m ON m.month=v.month AND m.person=i.identity_id::text
+     GROUP BY v.month
 )
 SELECT m.month, coalesce(t.size,0) AS size, coalesce(a.answered,0) AS answered,
-       r.month IS NOT NULL AS has_votes, coalesce(r.pending,false) AS pending, coalesce(r.broken,false) AS broken
+       r.month IS NOT NULL AS has_votes, coalesce(r.pending,false) AS pending, coalesce(r.broken,false) AS broken,
+       e.month IS NOT NULL AS has_events, coalesce(e.coming,0) AS coming
   FROM months m LEFT JOIN totals t USING (month) LEFT JOIN shares a USING (month)
-  LEFT JOIN results r USING (month) ORDER BY m.month DESC
+  LEFT JOIN results r USING (month) LEFT JOIN events e USING (month) ORDER BY m.month DESC
 """
 
 
@@ -114,6 +127,7 @@ def read(owner_id, circle_id, cut, open_topics):
             entries.append({
                 "month": row["month"], "size": row["size"], "has_votes": row["has_votes"],
                 "unavailable": broken, "answered": None if broken or row["pending"] else row["answered"],
+                "has_events": row["has_events"], "coming": row["coming"],
             })
         years.append({"year": str(year), "months": entries})
     return {"years": years}

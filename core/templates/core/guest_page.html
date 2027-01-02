@@ -46,7 +46,8 @@
 </form>
 {% else %}<p>Answers have closed.</p>{% endif %}
 <form action="{% url 'guest_file' %}" method="post" class="card">{% csrf_token %}
-<input type="hidden" name="key" value="{{ key }}"><button class="button secondary">Add to my calendar</button></form>
+<input type="hidden" name="key" value="{{ key }}"><button class="button secondary">Add to my calendar</button>
+<p class="help">If the event changes, this invitation shows it{% if guest.email %}, and INTEVIA tries to email you{% endif %}. Your own calendar does not change by itself.</p></form>
 {% endif %}
 {% if joining %}
 <h2 class="record-heading">See INTEVIA for yourself</h2>
@@ -64,5 +65,5 @@
 {% elif declined_mail %}<p role="status">INTEVIA will send no more invitations to this address.</p>{% endif %}
 {% endif %}
 </main>
-{% site_release as release %}{% if release.privacy %}<footer class="invitation site-footer"><p class="link-row meta"><a href="{{ release.privacy }}" rel="noopener">Privacy notice</a></p></footer>{% endif %}
+<footer class="invitation site-footer" aria-label="About this site">{% include "core/components/site_foot.html" only %}</footer>
 </body></html>

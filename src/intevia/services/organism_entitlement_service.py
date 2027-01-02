@@ -907,7 +907,7 @@ def _measure_usage(
                         COALESCE(%(known_at)s, public.intevia_clock_statement())
                     ) AS ids
                 ) AS events
-                WHERE organism.organism_id = %(living_organism_uuid)s
+                WHERE organism.organism_id = %(living_organism_uuid)s AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=organism.id)
             ) AS folded
         """
     elif dimension == "document_footprint":

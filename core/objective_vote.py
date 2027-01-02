@@ -11,11 +11,19 @@ from django.views.decorators.http import require_http_methods
 from core import objective_pages as read
 from core.cache import personal_response
 from core.ui import ballot_choice_labels
+from core.vote_tests import vote_rule_rows
 from src.intevia.services import cq, cq_reads, discussion as disc, discussion_posts as posts, library_laws
+from src.intevia.services._record_names import organisation_labels
 from src.intevia.services.clock import database_now
 
 
+def body(data, place):
+    # The Circle whose vote decides: a Circle for its own, and the Board for the organisation's.
+    return UUID(place) if place else read.board(data)
+
+
 def may_propose(request, data, place):
+    place = body(data, place)
     row, = disc._rows("""
         SELECT public.disc_member_state(o.id,%s,%s)='ACTIVE' AND
         public.disc_audience(o.id,c.id,%s,'MEMBERS',%s) AS admitted,
@@ -28,7 +36,7 @@ def may_propose(request, data, place):
         return row['admitted']
     try:
         return bool(category(dict(credential=request.user, organism_uuid=data['library_org'],
-                                  circle_uuid=UUID(place) if place else None)))
+                                  circle_uuid=place)))
     except disc.DiscussionUnavailable:
         return False
 
@@ -50,6 +58,7 @@ def propose(request, ctx, args, act):
                 operation=ctx['op'].upper(), title=args.get('title'),
                 predecessor=str(args['predecessor']) if 'predecessor' in args else None,
                 citations=[dict(binding=str(r['binding']), version=r['version']) for r in args.get('citations', [])])
+    seat = circle or read.board(ctx.pop('data'))
     attachment = dict(kind='GI', spec=spec, text=args.get('content') or act['content'])
     fields = [ctx['stamp'], attachment]
     if 'preview' not in request.POST:
@@ -61,7 +70,7 @@ def propose(request, ctx, args, act):
             return read.missing(request)
     except signing.BadSignature:
         return read.missing(request)
-    scope = dict(credential=request.user, organism_uuid=org, circle_uuid=circle)
+    scope = dict(credential=request.user, organism_uuid=org, circle_uuid=seat)
     thread = uuid5(key, 'thread')
     try:
         with transaction.atomic():
@@ -79,28 +88,29 @@ def propose(request, ctx, args, act):
     except (disc.DiscussionRefused, disc.DiscussionUnavailable):
         ctx['error'] = 'The Suggestion was not put forward. Check the wording, laws and who may propose here.'
         return render(request, 'core/objective_edit.html', ctx)
-    return redirect(address(org, circle, thread))
+    return redirect(address(org, seat, thread))
 
 
 def entries(person, org=None, live=False):
     rows = disc._rows("""
-        SELECT lo.organism_id AS org,c.circle_uuid AS circle,h.thread_uuid AS thread,
+        SELECT lo.id AS owner,lo.organism_id AS org,c.circle_uuid AS circle,c.kind AS body,h.thread_uuid AS thread,
                h.phase,a.effective_at AS at,i.request#>>'{attachment,spec,title}' AS title,
+               i.request#>>'{attachment,spec,circle}' AS place,
                f.author_id, h.deadline, a.facts->>'ballot' AS ballot, f.version_uuid AS version
         FROM public.cq_round_acts i JOIN public.cq_round_phases h USING(board_uuid,thread_uuid)
         JOIN public.core_cqact a ON a.act_uuid=h.act_uuid
         JOIN public.core_discboard b ON b.board_uuid=i.board_uuid
         JOIN public.core_livingorganism lo ON lo.id=b.organism_id
+          AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=lo.id AND d.closed IS NOT NULL)
         LEFT JOIN public.core_circle c ON c.id=b.circle_id
         JOIN public.discp_posts f ON f.thread_uuid=h.thread_uuid AND f.post_number=1
         WHERE i.operation='INITIATE' AND i.request#>>'{attachment,kind}'='GI'
           AND (%s::uuid IS NULL OR lo.organism_id=%s)
           AND (NOT %s OR h.phase IN ('PREPARATION','CLARITY','VOTING'))
+          AND lo.id IN (SELECT m.living_organism_id FROM public.core_organismmembership m WHERE m.identity_id=%s)
         ORDER BY a.effective_at DESC,h.thread_uuid
-    """, [org, org, live])
+    """, [org, org, live, person.pk])
     for r in rows:
-        if not org and not read.enabled(r['org']):
-            continue
         access = disc._rows(*cq_reads.result_scope_query(person, r['org'], r['circle'], r['thread']))
         if access and access[0]['thread_audience']:
             r.update(board=access[0], url=address(r['org'], r['circle'], r['thread']),
@@ -111,9 +121,10 @@ def entries(person, org=None, live=False):
 def waiting(person, at):
     rows = []
     for r in entries(person, live=True):
-        if r['deadline'] and r['deadline'] <= at:
-            continue
+        if r['body'] == 'GOVERNANCE' or r['deadline'] and r['deadline'] <= at:
+            continue  # Home already asks the trustees for each open vote of their Board.
         board, thread = r['board'], r['thread']
+        waits = None  # The ballot, where what waits is a vote.
         if r['phase'] == 'VOTING':
             if not r['ballot']:
                 continue
@@ -122,6 +133,7 @@ def waiting(person, at):
             if not ballot or not ballot.get('may_answer') or ballot.get('own_answer'):
                 continue
             line = 'Vote on this Guiding Intention.'
+            waits = r['ballot']
         elif r['phase'] == 'PREPARATION':
             if not cq._vote_command_allowed(board, thread, person, 'PREPARED', {}, at):
                 continue
@@ -132,7 +144,10 @@ def waiting(person, at):
                 continue
             line = 'Say whether this Suggestion is clear.'
         rows.append(dict(kind='objective-vote', at=r['at'], title=r['title'], line=line,
-                         organisation='Our objectives', url=r['url']))
+                         organism_uuid=r['org'], organisation=r['owner'], url=r['url'], ballot=waits))
+    names = organisation_labels(owner_ids=[r['organisation'] for r in rows], cut=at) if rows else {}
+    for r in rows:
+        r['organisation'] = names[r['organisation']][0]
     return rows
 
 
@@ -193,7 +208,7 @@ def vote(request, org, thread, circle=None):
         ctx = dict(library_org=org, phase=state['phase'], state=state, wording=attachment['text'],
                    subject=spec['title'] or (predecessor or {}).get('title'),
                    operation={'CREATE': 'Make', 'REVISE': 'Revise', 'RETIRE': 'Retire'}[spec['operation']],
-                   owner=data['choices'].get(str(circle), data['title']), item=item, previous=predecessor,
+                   owner=data['choices'].get(str(spec['circle']), data['title']), by_board=bool(circle) and not spec['circle'], item=item, previous=predecessor,
                    topic=record['topic'], notes=read.page([p for p in record['posts'][1:] if not p.get('hidden')
                        and not p.get('event_kind') and p.get('markdown')], request.GET, 'responses'))
         ctx.update(options(board, thread, person, state, at, record['posts'][0].get('author_id') == person.pk))
@@ -210,8 +225,13 @@ def vote(request, org, thread, circle=None):
                                          clarity_reader=True, ballot_deadline=status['deadline']))
                 labels = ballot_choice_labels()
                 if ballot:
+                    if ballot.get('board_total'):
+                        ctx.update(decided_by=vote_rule_rows(ballot['eligible'], ballot['required'], ballot['rule'],
+                                                             board_total=ballot['board_total']))
                     ctx.update(ballot=ballot, own=labels.get(ballot.get('own_answer')),
                                choices={k: labels[k] for k in ballot['options']} if ballot.get('may_answer') else {})
+        if ctx['by_board'] and not ctx.get('result'):
+            ctx['board_can_vote'] = read.board(data) is not None
         stamp = [str(thread), str(state['version']), state['phase'], str(ctx.get('ballot', {}).get('ballot_uuid'))]
         if request.method == 'POST':
             try:

@@ -47,9 +47,12 @@ def how_critical(found):
     if found["how"] == "VOTES":
         return counted(found) + "."
     if found["how"] == "RAISED":
-        return "The Chair raised it."
+        # The same words as the result's history: who raised it did the Chair's part, and may not be the Chair.
+        return "The person doing the Chair’s part raised it."
     return None
 LIMIT = 999
+# What the writer is asked is LINES. A reader is told whose words the first line holds, for the Board voted on others.
+FIRST_LINE = {"CHAIR": "In the Chair's words", "CHAIRS_PART": "In the writer's words", "TRUSTEE": "In a trustee's words"}
 WRITTEN_BY = {
     "CHAIR": "Written by the Board's Chair after the vote.",
     "CHAIRS_PART": "Written for the Board while it had no Chair.",
@@ -87,19 +90,38 @@ def _admit(credential, organism_uuid, circle_uuid, thread_uuid, result_uuid):
     return record, found
 
 
-def versions(result_uuid):
-    rows = disc._rows("""
+_VERSIONS = """
         SELECT r.id, r.version, r.standing, r.tier, r.recorded_at,
                EXISTS(SELECT FROM public.core_livingorganismevent e WHERE e.event_uuid=r.id
                       AND e.evidence_reference='voice-later:'||r.id) AS linked_later,
                EXISTS(SELECT FROM public.core_removedtext g WHERE g.kind='VOICE' AND g.version_uuid=r.id) AS removed,
                (SELECT a.again_on FROM public.core_decisionlookagain a WHERE a.reasons_id=r.id) AS again_on,
                (SELECT jsonb_object_agg(l.kind, l.words) FROM public.core_decisionreasonsline l WHERE l.reasons_id=r.id) AS words
-          FROM public.core_decisionreasons r WHERE r.result_uuid=%s ORDER BY r.version DESC""", [result_uuid])
+          FROM public.core_decisionreasons r WHERE r.result_uuid=%s ORDER BY r.version DESC"""
+
+
+def versions(result_uuid):
+    return _lined(disc._rows(_VERSIONS, [result_uuid]))
+
+
+def _lined(rows):
     for row in rows:
         words = row.pop("words") or {}
         row["lines"] = [{"kind": kind, "label": label, "words": words.get(kind, "")} for kind, label in lines_of(row["tier"])]
     return rows
+
+
+def for_many(results):
+    # What for_page gives, for many results in two reads, without the count of ticks, which no list of decisions shows.
+    if not results:
+        return {}
+    keys = {"result": ("uuid", list(results))}
+    decided = {str(row["each_result"]) for row in disc._rows_each("SELECT * FROM public.cv_decided(%s)", [disc.Each("result")], keys)}
+    rows = {}
+    for row in _lined(disc._rows_each(_VERSIONS, [disc.Each("result")], keys)):
+        rows.setdefault(str(row.pop("each_result")), []).append(row)
+    return {result: _page(sorted(rows.get(result, []), key=lambda row: -row["version"]), None, None)
+            for result in map(str, results) if result in decided}
 
 
 @transaction.atomic
@@ -114,12 +136,16 @@ def for_page(result_uuid, *, may_write_url=None):
     found = _decided(result_uuid)
     if found is None:
         return None
-    rows, critical = versions(result_uuid), tally(result_uuid)
+    return _page(versions(result_uuid), tally(result_uuid), may_write_url)
+
+
+def _page(rows, critical, may_write_url):
     if not rows:
         return {"lines": None, "waiting": "The reasons have not been recorded yet.", "write_url": may_write_url,
                 "write_label": "Record the reasons", "versions": [], "critical": critical}
     now = rows[0]
-    return {"lines": None if now["removed"] else now["lines"], "removed": now["removed"],
+    lines = [dict(line, label=FIRST_LINE[now["standing"]]) if line["kind"] == "DECIDED" else line for line in now["lines"]]
+    return {"lines": None if now["removed"] else lines, "removed": now["removed"],
             "written_by": WRITTEN_BY[now["standing"]], "write_url": may_write_url,
             "write_label": "Correct the reasons", "versions": rows, "critical": critical,
             "again_on": None if now["removed"] else now["again_on"]}
@@ -234,8 +260,11 @@ def waiting_for(identity_id):
           JOIN public.core_circle c ON c.id=b.circle_id
           JOIN public.core_discthread t ON t.thread_uuid=a.thread_uuid
          WHERE m.identity_id=%s AND m.state='ACTIVE'
+           AND NOT EXISTS(SELECT FROM demo_room d WHERE d.org=lo.id AND d.closed IS NOT NULL)
            AND EXISTS(SELECT FROM public.cv_decided(a.act_uuid))
            AND NOT EXISTS(SELECT FROM public.core_decisionreasons r WHERE r.result_uuid=a.act_uuid)
+           -- A vote that only confirmed what stood already asks nobody for its reasons. Its own page still takes them.
+           AND NOT EXISTS(SELECT FROM public.core_boardconfirmationitem k WHERE k.thread_uuid=a.thread_uuid)
            AND public.cv_standing(a.act_uuid, m.identity_id, public.intevia_clock_statement()) IS NOT NULL
          ORDER BY a.recorded_at DESC""".replace("__TITLE__", seat_vote_title_sql("t.thread_uuid", "t.title")), [identity_id])
 
@@ -481,7 +510,8 @@ def look_again_waiting_for(identity_id):
           FROM public.core_decisionlookagain a JOIN public.core_decisionreasons r ON r.id=a.reasons_id
           JOIN public.core_livingorganism lo ON lo.id=r.organism_id JOIN public.core_circle c ON c.id=r.circle_id
           JOIN public.core_discthread t ON t.thread_uuid=r.thread_uuid
-         WHERE a.answer IS NULL AND a.again_on <= (public.intevia_clock_statement() AT TIME ZONE 'UTC')::date
+         WHERE NOT EXISTS(SELECT FROM demo_room d WHERE d.org=lo.id AND d.closed IS NOT NULL)
+           AND a.answer IS NULL AND a.again_on <= (public.intevia_clock_statement() AT TIME ZONE 'UTC')::date
            AND NOT EXISTS (SELECT FROM public.core_decisionlookagain d WHERE d.result_uuid=a.result_uuid AND d.answer IS NOT NULL)
            AND r.version=(SELECT max(n.version) FROM public.core_decisionreasons n WHERE n.result_uuid=r.result_uuid)
            AND public.disc_office(r.organism_id, r.circle_id, %s, public.intevia_clock_statement()) IS NOT NULL

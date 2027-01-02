@@ -9,10 +9,12 @@
 <h1 class="record-heading page-title founding-title">{{ title }}</h1>
 {% endwith %}
 <p><strong>Step 2 of 3: Germinate.</strong> Say how you will make decisions. Your answers set up the rules INTEVIA will keep for you.</p>
+{% if request.demonstration_key %}<aside class="notice info"><p>Choose a Board with yourself as a trustee. You can seat up to eight made-up trustees after the organisation is born.</p><p>Closing hides the organisation. Its record and any file you upload stay.</p></aside>{% endif %}
 {% for message in errors %}{% include 'core/components/notice.html' with kind='refusal' message=message only %}{% endfor %}
 {% if saved_without %}{% include 'core/components/notice.html' with kind='info' message=saved_without only %}{% endif %}
 {% if copy_kept %}{% include 'core/components/notice.html' with kind='info' message=copy_kept only %}{% endif %}
 {% if size_differs %}{% include 'core/components/notice.html' with kind='warning' message=size_differs effect="Change the numbers, or press Germinate again to go on." only %}{% endif %}
+{% if request.demonstration_key %}{% include "core/demo_sample.html" %}{% endif %}
 <form method="post" action="{% url 'founding-germinate' journey.organism_uuid %}" novalidate>
   {% if size_seen %}<input type="hidden" name="size_seen" value="{{ size_seen }}">{% endif %}
   {% csrf_token %}
@@ -30,7 +32,10 @@
       </div>
     </fieldset>
     {% if state.ask_board %}
-      {% if import_open %}<aside class="notice info" role="status">
+      {% if import_open and copy_approved %}<aside class="notice info" role="status">
+        <p>INTEVIA's copy of your constitution is approved. What it says is filled in below.</p>
+        <p class="next-action link-row"><a class="button secondary" href="{% url 'founding-constitution' journey.organism_uuid %}">Read another file instead</a></p>
+      </aside>{% elif import_open %}<aside class="notice info" role="status">
         <p>INTEVIA can read your constitution from its file and fill in what it finds.</p>
         <p>You check every clause before anything is used.</p>
         <p class="next-action link-row"><a class="button secondary" href="{% url 'founding-constitution' journey.organism_uuid %}">Read it from its file</a></p>
@@ -120,7 +125,12 @@
         <p><strong>Voting.</strong> Your Board decides by vote. Voting starts off and has its own switch. The Board can be opened once voting is on and {{ state.minimum }} people are seated.</p>
       {% endif %}
     {% endif %}
-    {% if ask_on_board %}{% include 'core/founding/on_that_board.html' with answer=state.on_board name=journey.name seats=state.seats can_vote_at=can_vote_at only %}{% endif %}
+    {% if ask_on_board and request.demonstration_key %}
+    <div class="field">
+      <label><input type="checkbox" name="on_board" value="yes"{% if state.on_board == "yes" %} checked{% endif %}><span>I will take the first seat in this demonstration.</span></label>
+      <p class="help">This does not appoint you to a real Board.</p>
+    </div>
+    {% elif ask_on_board %}{% include 'core/founding/on_that_board.html' with answer=state.on_board name=journey.name seats=state.seats can_vote_at=can_vote_at only %}{% endif %}
     {% if state.with_board %}
       <div class="button-row">
         <button class="button command primary" type="submit" name="act" value="germinate">Germinate</button>

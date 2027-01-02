@@ -1,0 +1,4 @@
+{% if readings %}
+<h2 class="record-heading">Reading</h2>
+<ul class="circle-list">{% for item in readings %}<li><a href="{% url 'library_public_document' item.key item.number %}"><span><strong>{{ item.title }}</strong><small>{{ item.level }} · Version {{ item.number }}</small></span></a></li>{% endfor %}</ul>
+{% endif %}

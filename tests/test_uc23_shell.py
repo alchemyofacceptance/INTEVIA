@@ -18,6 +18,18 @@ from tests.test_uc2_pages import command_form, path, seated_board
 from core import discussion_forms, discussion_pages
 
 
+# No Topic here is about a document (0520). That one read is supplied, because most of these pages are drawn with no database.
+_about = mock.patch.object(discussion_pages.topic_subjects, "read", return_value=None)
+
+
+def setUpModule():
+    _about.start()
+
+
+def tearDownModule():
+    _about.stop()
+
+
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class ScopeAndShellTests(TransactionTestCase):
     def test_entered_bodies_stay_text(self):
@@ -64,11 +76,11 @@ class ScopeAndShellTests(TransactionTestCase):
                       "A withheld body must render only its neutral post label.")
         self.assertFalse(page.select("form"), "A page without a released command must contain no submission form.")
         parent_url = reverse("circle_page", args=(org, circle))
-        phone = page.select("span", classes=("phone-path",))[0]
+        phone = (page.select("span", classes=("phone-path",)) or page.select("nav", **{"aria-label": "Breadcrumb"}))[0]
         self.assertEqual([a["attrs"]["href"] for a in page.select("a", within=phone)], [parent_url],
                          "The phone back link for a released Board must lead to the Board itself.")
         plain = Markup(render_to_string("core/discussion_topic.html", context | {"circle": None}, request=request))
-        phone = plain.select("span", classes=("phone-path",))[0]
+        phone = (plain.select("span", classes=("phone-path",)) or plain.select("nav", **{"aria-label": "Breadcrumb"}))[0]
         self.assertTrue("‹ Board" in phone["text"] and not plain.select("a", within=phone),
                         "When the parent is withheld the phone breadcrumb must keep Board as plain text.")
         category = {"category_uuid": uuid4(), "name": category_name,
@@ -80,7 +92,7 @@ class ScopeAndShellTests(TransactionTestCase):
         self.assertEqual([n["text"] for n in index.select("a", href=address)], [title], "The index must show the literal opening title.")
         self.assertFalse(index.select("title-sample") or index.select("category-sample"),
                          "The index must create no element from the category or Topic label.")
-        index_phone = index.select("span", classes=("phone-path",))[0]
+        index_phone = (index.select("span", classes=("phone-path",)) or index.select("nav", **{"aria-label": "Breadcrumb"}))[0]
         self.assertEqual([a["attrs"]["href"] for a in index.select("a", within=index_phone)], [parent_url],
                          "On a phone the Board discussion page must lead back to its parent, the Board (V1).")
 
@@ -257,7 +269,7 @@ def projected_forms(*, office_id=None):
     The Topic is no vote on a Board seat, so the page's seat outcome is None, as it is for any other Topic.
     It asks the Board to confirm no entered document either, so the page's list of them is None.
     It was not started to look at a decision again, so it links back to none, and its Board records no
-    Collective voice."""
+    Collective voice, and it is about no document. It is in no demonstration organisation, so nothing asks for one."""
     org, circle, category, thread = (uuid4() for _ in range(4))
     row = dict(category_uuid=category, name="Discussion", can_start_topic=True, can_reply=True, retired=False,
                functional_code="DISCUSSION", access_level="MEMBERS", probation_open=False)
@@ -273,12 +285,16 @@ def projected_forms(*, office_id=None):
     with override_settings(SESSION_ENGINE="django.contrib.sessions.backends.signed_cookies", ALLOWED_HOSTS=["testserver"]), \
          mock.patch.object(discussion_forms, "atomic", nullcontext), \
          mock.patch.object(discussion_forms, "_occupied", return_value=True), \
+         mock.patch("core.demonstration.for_request"), \
+         mock.patch("core.demo_votes.target", return_value=None), \
          mock.patch("core.board_seats.outcome", return_value=None), \
          mock.patch("core.board_seats.asked_without_a_seat", return_value=None), \
          mock.patch("core.board_confirmation.panel", return_value=None), \
          mock.patch("core.vote_words.attached", return_value=None), \
          mock.patch("src.intevia.services.collective_voice.looks_again_at", return_value=None), \
          mock.patch("core.collective_voice_pages.on_topic"), \
+         mock.patch.object(discussion_pages, "transaction", SimpleNamespace(atomic=nullcontext)), \
+         mock.patch.object(discussion_pages.topic_subjects, "read", return_value=None), \
          mock.patch("django.contrib.auth.middleware.get_user", return_value=user), \
          mock.patch("core.session.IdentityAccessMiddleware._valid_identity", return_value=identity), \
          mock.patch.object(discussion_forms, "_board_listing", return_value={"categories": [row], "reads_without_board_place": False, "circle_kind": "GOVERNANCE"}), \
@@ -1028,7 +1044,7 @@ class VotePanelPresentationTests(SimpleTestCase):
 
 
 class PreparationPromptTests(SimpleTestCase):
-    def render_prompt(self, destination, days=None, *, board_clarity=False):
+    def render_prompt(self, destination, days=None, *, board_clarity=False, needed=4):
         from core import discussion_vote
 
         org, circle, thread = uuid4(), uuid4(), uuid4()
@@ -1036,7 +1052,7 @@ class PreparationPromptTests(SimpleTestCase):
         request.user = AnonymousUser()
         request.session = SimpleNamespace(session_key="fixture")
         facts = {"destination": destination, "days": days, "version": str(uuid4())}
-        row = {"operation": "PREPARED", "phase": "PREPARATION", "confirmation": facts, "board_clarity": board_clarity}
+        row = {"operation": "PREPARED", "phase": "PREPARATION", "confirmation": facts, "must_be_clear": {"needed": needed, "total": 7}, "board_clarity": board_clarity}
         with mock.patch.object(discussion_vote.cq, "board_topic_vote", return_value=row) as read:
             vote = discussion_vote.panel(request, org, circle, thread)
         self.assertTrue(read.call_args.kwargs["preview_prepared"])
@@ -1078,8 +1094,13 @@ class PreparationPromptTests(SimpleTestCase):
         page = self.render_prompt("CLARITY", 7, board_clarity=True)
         prompt, = page.select("article", id="prepare")
         words = [p["text"] for p in page.select("p", within=prompt)]
-        self.assertIn("Enough of all trustees must be clear for voting to open. An open question holds the vote unless the Chair goes on after an extension has ended.", words)
+        self.assertIn("At least 4 of the 7 trustees must be clear for voting to open. An open question holds the vote. Clarity can then be extended once, and after that the Chair can go on.", words)
         self.assertNotIn("Voting opens when everyone is clear, or when Clarity ends.", words)
+        unanimous = self.render_prompt("CLARITY", 7, board_clarity=True, needed=7)
+        prompt, = unanimous.select("article", id="prepare")
+        words = " ".join(p["text"] for p in unanimous.select("p", within=prompt))
+        self.assertNotIn("the Chair can go on", words)
+        self.assertIn("The Chair cannot open the vote unless every trustee is clear.", words)
 
     def test_no_ballot_prompt_names_the_actual_reason(self):
         reasons = {
@@ -1227,6 +1248,7 @@ class TopicClarityFocusTests(SimpleTestCase):
         request.user = AnonymousUser()
         request.session = SimpleNamespace(session_key="fixture")
         with mock.patch.object(discussion_pages, "_read_page", return_value=("core/discussion_topic.html", context)), \
+             mock.patch("core.demo_votes.target", return_value=None), \
              mock.patch.object(discussion_vote.cq, "board_topic_vote", return_value=facts), \
              mock.patch("core.board_confirmation.panel", return_value=None), \
              mock.patch("core.vote_words.attached", return_value=None), \

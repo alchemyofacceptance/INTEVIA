@@ -46,6 +46,10 @@ class IdentityAccessMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
+    def process_view(self, request, view, args, kwargs):
+        from core.demonstration import for_request
+        for_request(request, kwargs)
+
     def __call__(self, request):
         if request.user.is_authenticated:
             identity = self._valid_identity(request)
@@ -114,6 +118,9 @@ class IdentityAccessMiddleware:
             Identity.AccessState.ACTIVE,
             Identity.AccessState.RESTRICTED,
         }:
+            return None
+        from core.demonstration import made_up
+        if made_up(identity.pk):
             return None
         if identity.credential_id != request.user.pk:
             return None

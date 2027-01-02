@@ -9,5 +9,5 @@
 </aside>
 {% if notes %}<a href="{% url 'my_study_notes' %}">My Study Notes</a>{% else %}<a href="{% url 'my_reading_list' %}">My Reading List</a>{% endif %}
 </main>
-{% site_release as release %}{% if release.privacy %}<footer class="site-footer"><p class="link-row meta"><a href="{{ release.privacy }}" rel="noopener">Privacy notice</a></p></footer>{% endif %}
+<footer class="site-footer" aria-label="About this site">{% include "core/components/site_foot.html" only %}</footer>
 </div></div></body></html>

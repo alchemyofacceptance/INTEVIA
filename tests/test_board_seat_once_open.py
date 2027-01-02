@@ -5,7 +5,7 @@ from uuid import uuid4
 from django.db import transaction
 from django.test import TransactionTestCase
 
-from core import board_seats, models
+from core import board_seats, home_answers, models
 from src.intevia.services.clock import database_now
 from src.intevia.services.organism_authority import S015AuthorityDenied
 from tests import test_board_chooses as chooses
@@ -30,10 +30,15 @@ class SeatOnceOpenTests(TransactionTestCase):
         return offer, request
 
     def test_an_offer_withdrawn_after_the_person_accepted_seats_nobody_and_the_words_say_what_to_do(self):
-        """The Board is open and the offer no longer stands: the Coordinator's press is refused, in words about the Board's decision."""
+        """The Coordinator's Home says that a person accepted, until the offer no longer stands: the press is then refused, in words about the Board's decision."""
         offer, request = self.offered_and_accepted(self.candidate, self.member)
+        def waits(person):
+            with transaction.atomic():
+                return len(home_answers._accepted(person, database_now()))
+        self.assertEqual((waits(self.founder), waits(self.candidate)), (1, 0))
         offer.declined_at = database_now()
         offer.save(update_fields=["declined_at"])
+        self.assertEqual(waits(self.founder), 0)
         with self.assertRaises(S015AuthorityDenied) as refused:
             board_seats.seat(self.founder.credential, self.owner, offer, request)
         self.assertIn("Once the Board has opened", str(refused.exception))

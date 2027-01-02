@@ -1,0 +1,18 @@
+{% load f0_ui tz %}
+  {% if talk %}
+  <section class="record-section" aria-labelledby="discussion">
+    <h2 id="discussion" class="record-heading">Discussion</h2>
+    {% if talk.failed %}<p role="status">The discussion about this {{ talk.label }} could not be read just now.</p>
+    {% else %}
+      {% if talk.paging.total %}
+      {% include "core/components/list_paging.html" with paging=talk.paging part="size" only %}
+      <ul class="circle-list">
+        {% for topic in talk.paging.rows %}<li><a href="{{ topic.url }}"><span><strong>{{ topic.title }}</strong><small>{% if topic.board_record %}Board discussion · {% endif %}{{ topic.topic_type|topic_type_label }} · {% if topic.replies %}{{ topic.replies }} repl{{ topic.replies|pluralize:"y,ies" }}{% else %}No replies yet{% endif %} · {% if topic.last_by %}{{ topic.last_by }}, {% endif %}{{ topic.last_at|utc|date:"j M Y" }}{% if topic.version and topic.version != talk.version %} · On Release {{ topic.version }}{% endif %}</small></span><span aria-hidden="true">›</span></a></li>{% endfor %}
+      </ul>
+      {% include "core/components/list_paging.html" with paging=talk.paging part="links" only %}
+      {% else %}<p>Nobody has started a Topic about this {{ talk.label }} yet.</p>{% endif %}
+      {% if talk.start %}<div class="button-row">{% include "core/components/button.html" with href=talk.start label=talk.action only %}</div>
+      {% endif %}
+    {% endif %}
+  </section>
+  {% endif %}

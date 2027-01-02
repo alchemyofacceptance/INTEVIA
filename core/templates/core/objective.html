@@ -17,6 +17,9 @@
 {% endfor %}</ul>{% else %}<p>No projects to show here.</p>{% endif %}
 {% include "core/components/list_paging.html" with paging=projects part="links" only %}</section>{% endif %}
 {% for action in offers %}<a class="button secondary" href="{{ action.url }}">{{ action.words }}</a> {% endfor %}
+{% if decider %}<p>{{ decider }}</p>
+{% if suggest %}<p>You can suggest a change in your Circle’s <a href="{% url 'discussion_index' library_org %}">Discussion</a>.</p>
+<p>A suggestion changes nothing by itself.</p>{% endif %}{% endif %}
 <section class="record-section" id="history"><h2 class="record-heading">The path here</h2>
 {% include "core/components/list_paging.html" with paging=path part="size" only %}
 {% include "core/components/path.html" with rows=path.rows entry="core/components/objective_act.html" %}

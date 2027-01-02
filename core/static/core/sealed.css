@@ -1,0 +1,5 @@
+#sealed-words { overflow-wrap: anywhere; }
+.sealed-text { white-space: pre-wrap; margin-block: 1rem; }
+#sealed-words details { margin-block: 1rem; }
+#sealed-words summary { cursor: pointer; }
+#sealed-words form { min-width: 0; }

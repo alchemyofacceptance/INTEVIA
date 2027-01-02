@@ -12,7 +12,7 @@ stays, and not whether it still says who they were.
 GOES, REQUEST, BOARDS = "what goes", "their request", "the Boards that keep their name"
 SAID = {
     GOES: "core_identity core_identityresolution core_secondstep core_readinglistentry core_studynote core_studynoteact "
-          "email_foundation_addressrecord email_foundation_outbox core_ballotthought core_ballottick core_homenotice core_announcementopen core_circleeventchoice core_personhours core_circleeventreply",
+          "email_foundation_addressrecord email_foundation_outbox core_ballotthought core_ballottick core_homenotice core_informationrequest core_votingpolicydraft core_announcementopen core_circleeventchoice core_personhours core_circleeventreply core_waitingemail core_cancelledeventemail core_cancelledeventemailchoice",
     "announcements": "core_announcementversion",
     "circle_events": "core_circleevent core_circleeventchange core_circleeventseries core_eventguest",
     REQUEST: "core_removalstep core_removalpostopened core_removalreasonsopened",
@@ -26,7 +26,7 @@ SAID = {
     "nominated": "",  # Acts of the same table. They name the person in their facts, and not by a link.
     "successor": "core_rootsuccessornomination",
     "teaching_offers": "core_courseteachinginterest core_courseteachingrequest",
-    "documents": "core_libraryresource core_libraryresourceversion core_libraryresourcetransition core_libdocumentauthorclaim "
+    "documents": "core_libraryresource core_libraryresourceversion core_libraryresourcetransition core_libdocumentauthorclaim core_librarydocumentkeeper core_librarydocumentlisting "
                  "core_libdocumentpublicationfact core_librarypublicrequest core_librarypublicrelease core_librarypublicreport",
     "applications": "core_application core_applicationwithdrawal core_applicationlineageevent core_applicationnoticerecipient",
     "joins": "core_circlejoinrequest",
@@ -40,12 +40,13 @@ SAID = {
     "meetings": "core_boardmeeting core_boardmeetingclose core_boardmeetinghere core_meetingagreement core_meetinganswer "
                 "core_meetingdeparture core_meetingmotion core_meetingnomination core_meetingrule "
                 "core_meetingagendaitem core_meetingagendarequest",
+    "meeting_words": "",  # Items of the same table, which is listed once.
     "member": "core_organismmembership core_organismmembershiptransition core_membershipcondition core_membershipconditionstateevent",
     "requests": "core_supportrequest core_supportmessage core_lawflag",
     "replies": "",  # Messages of the same table, on other people's requests.
-    "courses": "core_courseenrolment core_coursewithdrawal core_personalextension core_personalfinaldate core_personalfinish",
+    "courses": "core_publiccoursetaking core_courseenrolment core_coursewithdrawal core_personalextension core_personalfinaldate core_personalfinish",
     "taught": "core_deliveryeducator core_deliveryreading core_deliveryzone core_scheduledcourse core_scheduledclasschange "
-              "core_courseversiondetail",
+              "core_courseversiondetail core_publiccourseoffer core_publiccourselessonrule",
     "wrote_course": "core_course core_coursecollectionrevision core_courserelease core_courseversion core_courseversiondisposition "
                     "core_curriculumversion core_sessionact core_sessioncredit",
     "wrote": "core_libauthorclaim core_libpolicyversion",
@@ -58,8 +59,9 @@ SAID = {
 
 #: Why somebody need not be told, and the tables of which it is true.
 NEED_NOT = {
+    "Sealing is shut. The private Board removal path must be in place before it opens.": "core_sealedversion core_sealedmotion core_sealednote",
     "It says what somebody did for an organisation, a Circle or INTEVIA by holding an office. The line about offices speaks of it.":
-        "core_applicationdecision core_applicationengagement core_applylinkreplacement core_authoritybasis core_authoritydecision "
+        "core_boardseal core_applicationdecision core_applicationengagement core_applylinkreplacement core_authoritybasis core_authoritydecision "
         "core_authorityinvalidationevent core_c500division core_c500edition core_careassistancesettingact core_circlebirthdescription "
         "core_circleofficesetaside core_circlestateevent core_decisionraise core_cmtcustody core_cmtmandateend core_constitutionimport "
         "core_coordinatorclaim core_coverageassessment core_csaassignment "
@@ -75,7 +77,7 @@ NEED_NOT = {
     "Only the person could open it, and their account is closed. No page shows it to anybody else.":
         "core_eventregistration core_eventregistrationevidencereference core_eventregistrationtransition core_eventattendance "
         "core_eventattendanceeligibilityreceipt core_eventattendanceevidencereference core_eventattendancetransition "
-        "core_eventparticipation",
+        "core_eventparticipation demo_room demo_subject demo_press demo_wait demo_course_hidden",
     "It is how INTEVIA works underneath: that an account was made, that its terms were accepted, that a press was made once. No page shows it.":
         "core_careofficeobservation core_commandintake core_identitytransition core_learnerregistration "
         "core_organismcommandreceipt core_originatingmembershipprovisioningrequest "

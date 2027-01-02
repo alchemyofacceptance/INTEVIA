@@ -58,7 +58,7 @@ class DeliveryTests(TransactionTestCase):
         self.assertIsNone(care_discussion.deliver_followup("POLICY_SUGGESTED", signature["request_uuid"]))
         during = signature | {"request_uuid": uuid4()}
         start_before_delivery(title="Another proposal while off", **during)
-        care_assistance.set_assistance(**setting, enabled=True, predecessor=off, request_uuid=uuid4())
+        ballots.turn_care_on(scope, off)
         cq.catch_up(credential=scope["credential"])
         self.assertEqual(receipts(), [])
         fresh = signature | {"request_uuid": uuid4()}

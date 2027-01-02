@@ -376,11 +376,20 @@ def _tally(board_uuid, thread, record):
     None unless the result carries its named answers: a totals-only result and an election never
     reach the name lookup.
     """
-    count = record.get("count") or {}
-    if record.get("event_kind") != "DECISION" or record.get("ballot") is None or "qualified" not in count:
+    if not _counted(record):
         return None
     named = record.get("participants") is not None
-    rows = disc._rows(_TALLY, [named, board_uuid, thread, record["post_uuid"]])
+    return _tally_from(record, disc._rows(_TALLY, [named, board_uuid, thread, record["post_uuid"]]))
+
+
+def _counted(record):
+    return (record.get("event_kind") == "DECISION" and record.get("ballot") is not None
+            and "qualified" in (record.get("count") or {}))
+
+
+def _tally_from(record, rows):
+    count = record["count"]
+    named = record.get("participants") is not None
     if not rows:
         return None
     tally = {"eligible": count["eligible"], "for": count["qualified"], "against": count["not_qualified"],
@@ -407,6 +416,26 @@ _RULE = """SELECT (ballot.facts->'rules')-'provisions'-'applied_provisions' AS r
       AND ballot.board_uuid=a.board_uuid AND ballot.thread_uuid=a.thread_uuid
       AND ballot.operation IN ('PROCEED','OPEN_VOTE','REOPEN_VOTE')
  WHERE a.operation='SETTLE' AND a.board_uuid=%s AND a.thread_uuid=%s AND a.act_uuid=%s"""
+
+
+# The clauses the ballot was counted by, from the ballot's own record. _RULE leaves them out of the rule's values on purpose;
+# here they are read for their numbers alone.
+_RULE_CLAUSES = """SELECT ballot.facts->'rules'->'applied_provisions' AS applied
+ FROM public.core_cqact a
+ JOIN public.core_cqact ballot ON ballot.act_uuid=(a.facts->>'ballot')::uuid
+      AND ballot.board_uuid=a.board_uuid AND ballot.thread_uuid=a.thread_uuid
+      AND ballot.operation IN ('PROCEED','OPEN_VOTE','REOPEN_VOTE')
+ WHERE a.operation='SETTLE' AND a.board_uuid=%s AND a.thread_uuid=%s AND a.act_uuid=%s"""
+
+
+def _clauses_from(record, rows):
+    # Each clause once, with the law it belongs to. None where the vote holds no clause.
+    if record.get("event_kind") != "DECISION" or record.get("ballot") is None or not rows:
+        return []
+    applied = rows[0]["applied"]
+    applied = (json.loads(applied) if isinstance(applied, str) else applied) or []
+    found = {(str(law.get("binding")), str(law["provision"])) for law in applied if law.get("provision")}
+    return [{"binding": binding, "provision": number} for binding, number in sorted(found)]
 
 
 def _rule(board_uuid, thread, record):
@@ -470,6 +499,25 @@ def _result_detail(board, circle_uuid, thread, record):
     if not rows:
         raise disc.DiscussionUnavailable()
     row = rows[0]
+    _detail_from(board, thread, record, row)
+    circle = None
+    if circle_uuid is not None:
+        circle = Circle.objects.filter(
+            circle_uuid=circle_uuid, parent_organism_id=board["organism_id"]
+        ).only("circle_uuid", "kind", "parent_organism_id").first()
+        if circle is None:
+            raise disc.DiscussionUnavailable()
+    full, short = _record_names.full_name_and_short_label(
+        owner_id=board["organism_id"], cut=max(record["effective_at"], row["recorded_at"]), circle=circle
+    )
+    record["deciding_body"] = {"full_name": full, "short_label": short}
+    record["tally"] = _tally(board["board_uuid"], thread, record)
+    record["rule"] = _rule(board["board_uuid"], thread, record)
+    record["rule_clauses"] = _clauses_from(record, disc._rows(_RULE_CLAUSES, [board["board_uuid"], thread, record["post_uuid"]]))
+    return record
+
+
+def _detail_from(board, thread, record, row):
     decided = record["event_kind"] == "DECISION" and record["ballot"] is not None
     # DW3: the result releases an outcome only. Even a published clause belongs on the law page.
     if row.get("adopted_version") is not None:
@@ -495,20 +543,6 @@ def _result_detail(board, circle_uuid, thread, record):
         decided and row["no_attached_act"] and record["count"]["kind"] == "QUALIFIED"
         and not record.get("restarted") and not record.get("chair_ending")
     )
-    circle = None
-    if circle_uuid is not None:
-        circle = Circle.objects.filter(
-            circle_uuid=circle_uuid, parent_organism_id=board["organism_id"]
-        ).only("circle_uuid", "kind", "parent_organism_id").first()
-        if circle is None:
-            raise disc.DiscussionUnavailable()
-    full, short = _record_names.full_name_and_short_label(
-        owner_id=board["organism_id"], cut=max(record["effective_at"], row["recorded_at"]), circle=circle
-    )
-    record["deciding_body"] = {"full_name": full, "short_label": short}
-    record["tally"] = _tally(board["board_uuid"], thread, record)
-    record["rule"] = _rule(board["board_uuid"], thread, record)
-    return record
 
 
 def _contributions_at_result(board, thread, result):
@@ -540,6 +574,57 @@ def _contributions_at_result(board, thread, result):
               ) moderation WHERE moderation.hidden)
         ORDER BY p.post_number,edition.sequence DESC
     """, [result, thread, board["board_uuid"]])
+
+
+@transaction.atomic
+def result_posts(*, credential, organism_uuid, circle_uuid, results):
+    # Many released results of one Board for one reader, by (Topic, result): each as result_post gives it with its
+    # detail, from the same statements asked once for all. A result the reader may not open has no entry. Left out is
+    # what belongs to one reader or one page: own_answer, contributions, deciding_body, meeting_record, settled_policy.
+    actor = disc._actor(credential)
+    disc._read_owner(organism_uuid, circle_uuid)
+    for thread, result in results:
+        disc._read_uuid(thread)
+        disc._read_uuid(result)
+    if not results:
+        return {}
+    Each = disc.Each
+    query, args = result_scope_query(actor, organism_uuid, circle_uuid, Each("thread"), include_reply_grant=True)
+    asked = {"thread": ("uuid", sorted({str(thread) for thread, _ in results}))}
+    if not disc._rows_each(query, args, asked):
+        return {}
+    disc._lock_registered_organism("default", organism_uuid)
+    boards = {str(row["each_thread"]): row for row in disc._rows_each(query, args, asked)
+              if row["circle_kind"] == "GOVERNANCE"}
+    found = {}
+    for board_uuid in {row["board_uuid"] for row in boards.values()}:
+        pairs = [(str(thread), str(result)) for thread, result in results
+                 if str(thread) in boards and boards[str(thread)]["board_uuid"] == board_uuid]
+        keys = {"thread": ("uuid", [thread for thread, _ in pairs]), "act": ("uuid", [result for _, result in pairs])}
+        values = [board_uuid, Each("thread"), Each("act")]
+
+        def each(statement, values=values, keys=keys):
+            rows = {}
+            for row in disc._rows_each(statement, values, keys):
+                row.pop("each_thread")
+                rows.setdefault(str(row.pop("each_act")), []).append(row)
+            return rows
+
+        records = {result: _present(rows[0]) for result, rows in each(_RESULT + " AND a.act_uuid=%s").items()}
+        details, rules, clauses = each(_RESULT_DETAIL), each(_RULE), each(_RULE_CLAUSES)
+        keys = dict(keys, named=("boolean", [records.get(result, {}).get("participants") is not None for _, result in pairs]))
+        tallies = each(_TALLY, [Each("named"), *values], keys)
+        for thread, result in pairs:
+            record = records.get(result)
+            if record is None or result not in details:
+                continue
+            _detail_from(boards[thread], thread, record, details[result][0])
+            record["tally"] = _tally_from(record, tallies.get(result, [])) if _counted(record) else None
+            record["rule"] = (rules[result][0]["rule"] if result in rules and record.get("event_kind") == "DECISION"
+                              and record.get("ballot") is not None else None)
+            record["rule_clauses"] = _clauses_from(record, clauses.get(result, []))
+            found[(thread, result)] = record
+    return found
 
 
 @transaction.atomic

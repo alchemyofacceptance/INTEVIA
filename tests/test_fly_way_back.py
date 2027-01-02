@@ -41,6 +41,7 @@ class WayBackTests(SimpleTestCase):
         self.enterContext(patch.object(r, "check_addresses", side_effect=lambda stage: self.assertEqual(stage, self.stage)))
         self.enterContext(patch.object(r, "api", side_effect=self.api))
         self.enterContext(patch.object(r, "accounts", side_effect=self.accounts))
+        self.enterContext(patch.object(r, "users", side_effect=self.users))
         self.enterContext(patch.object(w, "inventory", side_effect=self.inventory))
         self.enterContext(patch.object(w, "exchange", side_effect=self.exchange))
         self.enterContext(patch.object(w, "bounded", side_effect=lambda hosts, op, end: [op(h) for h in hosts]))
@@ -61,6 +62,11 @@ class WayBackTests(SimpleTestCase):
             self.now = T
         self.app = r.TEST if stage == "test" else r.PROD
         self.deploys, self.reads, self.calls = [], [], []
+        # The opening of a restored database (step B8a): what the made-up Fly, GitHub and databases answer.
+        self.acts, self.logins, self.stays, self.says = [], {}, False, {}
+        self.answers = dict(backup="yes", record="yes", removals="yes", removal=[0, ""],
+                            reading=dict(form="s015f4", fingerprint="f"*64, chains=2, entries=5, words=9, faults=0))
+        self.approvals = [dict(state="approved", user=dict(id=9), environments=[dict(name="fly-production")])] * 2
         self.lose = self.later = self.wrong_target = self.short = self.unreadable = False
         self.matches = 1
         self.ending = "failure"
@@ -75,7 +81,8 @@ class WayBackTests(SimpleTestCase):
                         GITHUB_ACTOR_ID="9", HG_ID="9", GITHUB_TRIGGERING_ACTOR="governor", FLY_OPERATION=operation,
                         GITHUB_REPOSITORY="example/site", RELEASE_KIND="code", EVERY_ROW="no", WINDOW_CONFIRMED="true",
                         T2_ISOLATION_PROVED="yes", RUNNER_TEMP=str(self.root),
-                        WARNING_PLAN=f"{SHA}|{E}|{T}|{T+300}|live", FLY_API_TOKEN="fixture", RELEASE_TOKEN="fixture")
+                        WARNING_PLAN=f"{SHA}|{E}|{T}|{T+300}|live", FLY_API_TOKEN="fixture", RELEASE_TOKEN="fixture",
+                        GITHUB_STEP_SUMMARY=str(self.root/"page.md"))
         if stage == "production":
             self.env.update(MPG_CLUSTER_ID=S, MPG_USERS_TOKEN="fixture")
         r.STAGE = w.stage_for(self.env)
@@ -108,6 +115,9 @@ class WayBackTests(SimpleTestCase):
     def github(self, path):
         if path == "/git/ref/heads/fly-trial":
             return {"object": {"sha": SHA}}
+        if path.endswith("/approvals"):
+            self.assertEqual(path, "/actions/runs/" + self.env["GITHUB_RUN_ID"] + "/approvals")
+            return self.approvals
         run = path.split("/")[-1]
         self.assertIn(run, ["201", *self.runs])
         hold = run in self.runs
@@ -124,9 +134,32 @@ class WayBackTests(SimpleTestCase):
         self.assertEqual(url, r.API+"/apps/"+self.app+"/machines")
         return [self.machine]
 
-    def accounts(self, record):
+    def accounts(self, record, cluster=None, until=None):
         self.assertEqual(r.bound(record), r.approved())
-        return {"intevia_web"}
+        return {"intevia_web", "fly-user", *self.logins.get(cluster, ())}
+
+    def users(self, record, action, *args, cluster=None):
+        name = args[args.index("-u")+1]
+        self.acts.append((action, cluster, *(args[args.index("-r")+1:][:1] if "-r" in args else ())))
+        if action == "create":
+            self.logins.setdefault(cluster, set()).add(name)
+        elif action == "delete" and not self.stays:
+            self.logins[cluster].discard(name)
+        return json.dumps(dict(password="private-word")).encode()
+
+    def sent(self, payload):
+        # The two small programs of the opening, as the website's Machine would answer them.
+        first, _, program = payload.partition(b"\n")
+        given = json.loads(eval(first[len(b"GIVEN = "):].decode()))
+        if program == (ROOT/"ops/fly/opening_read.py").read_bytes():
+            self.acts.append(("answers", given["host"].split(".")[1]))
+            return b"INTEVIA opening answers: " + json.dumps(self.answers).encode()
+        self.assertEqual(program, (ROOT/"ops/fly/opening_write.py").read_bytes())
+        self.assertEqual((given["password"], given["login"]), ("private-word", "opening_" + self.env["GITHUB_RUN_ID"]))
+        where = given["host"].split(".")[1]
+        self.acts.append((given["act"], where))
+        said = self.says.get((given["act"], where), dict(leave="left", open="opened", rehearse="taken").get(given["act"], "refused by the rule"))
+        return b"INTEVIA opening write: " + json.dumps(said).encode()
 
     def inventory(self, app, end):
         self.assertEqual(app, self.app)
@@ -170,6 +203,8 @@ class WayBackTests(SimpleTestCase):
     def ssh(self, args, token, payload, timeout=None):
         self.assertEqual(args[:6], ["ssh", "console", "--app", self.app, "--machine", "abc123"])
         self.assertEqual(token, "FLY_API_TOKEN")
+        if payload.startswith(b"GIVEN = "):
+            return self.sent(payload)
         for guard in (b"REPEATABLE READ, READ ONLY", b'os.environ["FLY_APP_NAME"] != app', b"info.host != host",
                       b"info.port != 5432", b'settings_dict["HOST"] != host', b'"PGHOSTADDR" in os.environ',
                       b'!= "verify-full"', b'("intevia", "intevia_web", "intevia_web", 17)', b"ORDER BY app,name,id"):
@@ -197,16 +232,23 @@ class WayBackTests(SimpleTestCase):
     def dispatch(self):
         self.env.update(REQUEST=json.dumps(self.q), WARNING_SIGNING_KEY="synthetic-private")
         back.main()
+        if self.q["action"] == "open-data":
+            # As the workflow does: the first job's record goes to the second job, which waits for its own approval.
+            Path("answered").mkdir(exist_ok=True)
+            Path("way-back.json").replace("answered/way-back.json")
+            self.env["WARNING_SIGNING_KEY"] = "synthetic-private"
+            with patch.object(sys, "argv", ["way_back.py", "open"]):
+                back.main()
 
     def hold(self, ident="301", sequence=7):
         self.env.update(GITHUB_RUN_NUMBER=str(sequence), GITHUB_RUN_ID=ident)
-        self.q.update(hold_run="", action="hold-"+self.route)
+        self.q.update(hold_run="", action="hold-"+self.route, last_removal="")
         self.dispatch()
         self.runs[ident] = sequence
         Path("hold").mkdir(exist_ok=True)
         Path("way-back.json").replace("hold/way-back.json")
         self.env.update(GITHUB_RUN_NUMBER=str(sequence+1), GITHUB_RUN_ID=str(int(ident)+1))
-        self.q.update(hold_run=ident, action="open-"+self.route)
+        self.q.update(hold_run=ident, action="open-"+self.route, last_removal="0 -" if self.route == "data" else "")
         return json.loads(Path("hold/way-back.json").read_bytes())
 
     def refused(self, message):
@@ -240,7 +282,7 @@ class WayBackTests(SimpleTestCase):
             self.dispatch()
             self.assertEqual(self.deploys, [("closed", E, "production:"+S), ("check", D, "production:"+target),
                                             ("live", D, "production:"+target)])
-            self.assertEqual(self.reads, ["check", "live"] if route == "data" else ["live", "check", "live"])
+            self.assertEqual(self.reads, ["check", "check", "live"] if route == "data" else ["live", "check", "live"])
             self.assertEqual(json.loads(Path("way-back.json").read_bytes())["result"], "opened")
             self.assertEqual(self.env["MPG_CLUSTER_ID"], target)
             self.assertNotIn("private", Path("way-back.json").read_text())
@@ -563,12 +605,13 @@ class WayBackTests(SimpleTestCase):
         self.assertIn("environment: ${{ inputs.stage == 'production' && 'fly-production' || 'fly-test-warning' }}", workflow)
         self.assertIn("WAY_BACK_ROW: ${{ inputs.stage == 'production' && endsWith(inputs.action, '-data') && "
                       "vars.WAY_BACK_ROW || '' }}", workflow)
-        for stage, names in (("production", ("vars.MPG_CLUSTER_ID", "secrets.MPG_USERS_TOKEN")),
-                             ("test", ("secrets.TEST_PROXY_TOKEN", "secrets.TEST_DB_ADMIN"))):
+        # Twice on Production: the job of the way back, and the job that opens a restored database (step B8a).
+        for stage, names, times in (("production", ("vars.MPG_CLUSTER_ID", "secrets.MPG_USERS_TOKEN"), 2),
+                                    ("test", ("secrets.TEST_PROXY_TOKEN", "secrets.TEST_DB_ADMIN"), 1)):
             for name in names:
-                self.assertEqual(workflow.count(name), 1)
-                self.assertIn(f"${{{{ inputs.stage == '{stage}' && {name} || '' }}}}", workflow)
-        for live, test, uses in (("WARNING_SIGNING_KEY", "TEST_WARNING_SIGNING_KEY", 2),
-                                 ("PRODUCTION_FLY_API_TOKEN", "TEST_FLY_API_TOKEN", 1),
-                                 ("PRODUCTION_RELEASE_TOKEN", "TEST_RELEASE_TOKEN", 1)):
+                self.assertEqual(workflow.count(name), times)
+                self.assertEqual(workflow.count(f"${{{{ inputs.stage == '{stage}' && {name} || '' }}}}"), times)
+        for live, test, uses in (("WARNING_SIGNING_KEY", "TEST_WARNING_SIGNING_KEY", 3),
+                                 ("PRODUCTION_FLY_API_TOKEN", "TEST_FLY_API_TOKEN", 2),
+                                 ("PRODUCTION_RELEASE_TOKEN", "TEST_RELEASE_TOKEN", 2)):
             self.assertEqual(workflow.count(f"${{{{ secrets[inputs.stage == 'production' && '{live}' || '{test}'] }}}}"), uses)

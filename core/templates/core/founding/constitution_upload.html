@@ -8,6 +8,8 @@
 {% record_breadcrumb "Read your constitution" "Home" home_url birthing germinate_url %}
 {% endwith %}
 <h1 class="record-heading page-title">Read your constitution</h1>
+{% if request.demonstration_key %}{% include "core/demo_sample.html" %}{% endif %}
+{% if request.demonstration_key %}{% include "core/demo_notice.html" %}{% endif %}
 {% if refusal %}
 {% include 'core/components/notice.html' with kind='refusal' title='INTEVIA could not read this file' lines=refusal_lines effect='Nothing was saved.' next_instruction='You can choose another file below, or type the answers yourself.' form_width=True only %}
 {% endif %}

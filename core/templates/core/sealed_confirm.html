@@ -1,0 +1,26 @@
+{% extends "core/base.html" %}
+{% block title %}Seal a Board record | INTEVIA{% endblock %}
+{% block content %}
+<p class="link-row"><a href="{{ back }}">‹ Board{% if meeting %} meeting{% endif %}</a></p>
+<h1 class="record-heading page-title">Seal a {{ kind }}</h1>
+<p class="meta">{{ organisation.full_name }} · Board</p>
+<p>Seal the {{ kind }} before {% if kind == 'discussion' %}you write the first post{% else %}the first edition is written{% endif %}.</p>
+<h2 class="record-heading">Who can read it?</h2>
+<p>Every current trustee of this Board can read it, even if it is about them.</p>
+<p>New trustees can read earlier {% if kind == 'discussion' %}posts{% else %}editions{% endif %} too.</p>
+<p>Trustees lose access when their seat ends, but they may have kept copies.</p>
+<p>Only a court order can authorise disclosure to anyone else.</p>
+{% include "core/components/sealed_warning.html" with writing=True %}
+<h2 class="record-heading">Before you seal it</h2>
+<p>Members will see “Sealed {{ kind }} {{ number }}”, your name as {{ office }} and when you sealed it.</p>
+<p>If the Board votes, members will see the decision and the count.</p>
+<p>The {{ kind }} stays sealed even if the Board votes against it.</p>
+<form method="post" class="card field-stack" autocomplete="off">
+  {% csrf_token %}
+  <input type="hidden" name="confirmation" value="{{ confirmation }}">
+  <div class="button-row">
+    <button type="submit" class="button command primary" name="action" value="seal">Seal {{ kind }}</button>
+    <button type="submit" class="button secondary" name="action" value="cancel">Cancel</button>
+  </div>
+</form>
+{% endblock %}

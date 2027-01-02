@@ -166,6 +166,16 @@ def ready(stage, mode, pattern, deadline):
     return a
 
 
+def running_release(stage, deadline):
+    # What the site that serves now says of itself. A version from before direction 744 says nothing.
+    def probe(host):
+        return exchange("https://" + host + "/_ready")[1].get("X-Intevia-Release", "")
+
+    a, b = bounded(HOSTS[stage], probe, deadline)
+    check(a == b, "Different releases at " + " and ".join(HOSTS[stage]))
+    return a
+
+
 def pages(stage, deadline):
     def probe(host):
         body, headers = exchange("https://" + host + "/", page=True)

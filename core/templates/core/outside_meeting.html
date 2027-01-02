@@ -44,7 +44,7 @@
     {% for line in answer.lines %}<p>{{ line }}</p>{% endfor %}
     {% if answer.words %}<details><summary>Read clause {{ answer.number }}</summary>{{ answer.words|linebreaks }}</details>{% endif %}
     <p class="meta">{{ answer.by }} · {% include "core/components/office_time.html" with stamp=answer.at only %}</p>
-    {% if may and not show and not waiting %}<a href="?change=1#question">Correct the answer</a>{% endif %}
+    {% if confirmed %}<p>Your Board confirmed this answer on {{ confirmed }}, with your constitution. The Organisation Coordinator can no longer change it alone. If it is wrong, ask Support.</p>{% elif may and not show and not waiting %}<a href="?change=1#question">Correct the answer</a>{% endif %}
   </article>
   {% endwith %}
   <h2 class="record-heading">The path here</h2>

@@ -1,6 +1,6 @@
 {# One body's rule for votes at a meeting: kept and shown with its clause. INTEVIA does not count by it yet. #}
 <h3 class="record-heading">{{ heading }}</h3>
-<p class="meta">{{ no_meeting_vote }} This rule is kept for when it can.</p>
+<p class="meta">{% if no_meeting_vote %}{{ no_meeting_vote }} This rule is kept for when it can.{% else %}This rule is for meetings, and not for votes in Discussion.{% endif %}</p>
 <dl class="record-facts founding-check">
   {% for line in lines %}<dt>{{ line.label }}</dt><dd>{% if line.words %}{{ line.words }}{% else %}"{{ line.said }}"{% endif %} <span class="meta">Clause {{ line.clause }}{% if line.scope %}, {{ line.scope }}{% endif %}{% if line.meeting_only %}. INTEVIA does not use it for votes in Discussion{% endif %}{% if line.why %}. {{ line.why }}{% endif %}</span></dd>{% endfor %}
 </dl>

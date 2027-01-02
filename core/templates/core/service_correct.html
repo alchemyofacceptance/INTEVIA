@@ -12,8 +12,9 @@
     {% if field.help_text %}<p class="help">{{ field.help_text }}</p>{% endif %}{{ field.errors }}
   </div>{% endfor %}
   {% if activities %}<h2 class="record-heading">Activities nobody has completed</h2>
-  {% for one, title in activities %}<div class="field"><label for="title-{{ one.pk }}">Activity {{ one.position }}</label>
+  {% for one, title, plan in activities %}<div class="field"><label for="title-{{ one.pk }}">Activity {{ one.position }}</label>
     <input id="title-{{ one.pk }}" name="title_{{ one.pk }}" maxlength="300" value="{{ title }}"></div>
+    {% include "core/components/service_plan_fields.html" with plan=plan only %}
   {% endfor %}
   <p class="help">A completed activity keeps the name it was completed under.</p>{% endif %}
   <div class="button-row">

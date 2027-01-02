@@ -193,22 +193,25 @@ class Page:
 
 
 def entry(request):
+    from core import public_course_pages
+    from src.intevia.services import public_courses
     if not request.user.is_authenticated:
-        return render(request, "core/education.html", dict(title="Education",
-            lead="Sign in to see your courses.",
-            actions=[("Sign in", reverse("login") + "?next=" + reverse(HOME), "primary")], exit=reverse("shell")))
+        return public_course_pages.catalogue(request)
     found, failed = access.memberships(request.user)
+    choices = [dict(title=name, url=address(key)) for key, name in found]
+    offers = public_courses.public_list()
+    if offers:
+        return public_course_pages.catalogue(request, offers=offers, organisations=choices, unread=failed)
     if failed and not found:
         return refuse(request, 6)
-    choices = [dict(title=name, url=address(key)) for key, name in found]
     if len(choices) == 1 and not failed:
         return HttpResponseRedirect(choices[0]["url"])
     paging = page_list(choices, request.GET, page_key="page", size_key="size", anchor="results", label="organisations")
     paging["last"] = paging["start"] + len(paging["rows"])
     return render(request, "core/education.html", dict(title="Education", cards=paging["rows"], paging=paging,
         organisations_unread=access.UNREAD if failed else "",
-        lead="Choose an organisation to see its courses." if choices else "You need to belong to an organisation to see its courses here.",
-        actions=[] if choices else [("Find an organisation", reverse("organisation_directory"), "primary")], exit=reverse("shell")))
+        lead="Choose an organisation to see its courses." if choices else "There are no public Courses to show now.",
+        actions=[("Public Courses", reverse("public_courses"), "secondary")] if choices else [("Find an organisation", reverse("organisation_directory"), "primary"), ("Public Courses", reverse("public_courses"), "secondary")], exit=reverse("shell")))
 
 
 @personal_response

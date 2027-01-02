@@ -3,6 +3,18 @@
   const root = document.getElementById("intevia-maintenance");
   const bar = root.querySelector(".release-banner"), clock = root.querySelector("[data-time]");
   let alarm, poll, busy, generation = 0;
+  // The same words as clock_words in core/event_hours.py. A browser that does not know the zone says UTC.
+  function words(target, now) {
+    const part = (moment, zone, options) => new Intl.DateTimeFormat("en-GB", {timeZone:zone, ...options}).format(new Date(moment * 1000));
+    const day = {weekday:"long", day:"numeric", month:"long"};
+    const say = zone => {
+      const local = part(target, zone, day);
+      const another = local !== part(target, "UTC", day) || local !== part(now, zone, day);
+      return part(target, zone, {hour:"2-digit", minute:"2-digit", hourCycle:"h23"}) +
+        (another ? " on " + local.replace(",", "") : "") + (zone === "UTC" ? " UTC" : " in " + zone.replaceAll("_", " "));
+    };
+    try { return say(root.dataset.zone || "UTC"); } catch { return say("UTC"); }
+  }
   function resize() {
     document.documentElement.style.setProperty("--notice-space", bar.offsetHeight + 8 + "px");
   }
@@ -14,7 +26,7 @@
       Number.isInteger(expiry) && target < expiry && expiry <= target + 360 && now < expiry;
     const visible = valid && now >= target - 900;
     if (visible) {
-      const label = new Date(target * 1000).toISOString().slice(11, 16);
+      const label = words(target, now);
       if (clock.textContent !== label) clock.textContent = label;
     }
     if (bar.hidden === visible) bar.hidden = !visible;

@@ -9,7 +9,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory, SimpleTestCase, TransactionTestCase
 from django.urls import reverse
 
-from core import board_seats, home_answers, models, privacy_office
+from core import board_seats, home_answers, home_notices, models, privacy_office
 from tests.test_f0_ui import Markup
 
 STAMP = datetime(2026, 12, 29, 12, tzinfo=timezone.utc)
@@ -30,6 +30,13 @@ class HomeAnswerWordsTests(SimpleTestCase):
         self.assertIn('href="/offer/"', page)
         self.assertIn("Rowan asked you on", page)
         self.assertNotIn("Nothing is waiting for you", page)
+
+    def test_a_date_without_a_time_shows_no_time(self):
+        """The date to look at a decision again stands on Home as a date alone."""
+        row = {"url": "/again/", "title": "Look again at the hedgerow", "by": "The Board", "at": STAMP, "date_only": True}
+        page = render_to_string("core/components/home_answers.html", {"answers": {"items": [row], "failed": False}})
+        self.assertIn('asked you on <time datetime="2026-12-29">29 December 2026</time>.', page)
+        self.assertNotIn("UTC", page)
 
     def test_an_answer_shows_when_the_discussions_cannot_be_read(self):
         """A question for this person stands on Home although the discussions failed."""
@@ -209,6 +216,9 @@ class HomeNominationRecordsTests(TransactionTestCase):
         self.assertEqual(len(self.nominations_for(self.nominee)), 1)
         self.press(self.page, "election_decline", "Decline")
         self.assertEqual(self.nominations_for(self.nominee), [])
+        # Whoever nominated them is told, with the election's own Topic.
+        told, = home_notices.read(models.Identity.objects.get(credential=self.founder), include_news=False)
+        self.assertEqual((told["kind"], told["url"]), ("stand", self.topic + "#candidates"))
 
     def test_withdrawal_removes_the_nomination(self):
         """A withdrawn nomination no longer waits on Home."""

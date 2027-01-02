@@ -1,0 +1,4 @@
+{% for row in advice %}<aside class="notice info field-stack"><h3 class="record-heading">INTEVIA’s advice</h3>
+  {% if whole %}<div class="copy">{% for line in row.lines %}<p>{{ line }}</p>{% endfor %}</div>
+  {% else %}<p>{{ row.lines.0 }}</p>{% if row.lines|length > 1 %}<details><summary>Why</summary><div class="copy">{% for line in row.lines|slice:"1:" %}<p>{{ line }}</p>{% endfor %}</div></details>{% endif %}{% endif %}
+  {% if advice|length > 1 %}<p class="meta">{{ row.label }}</p>{% endif %}</aside>{% endfor %}

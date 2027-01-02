@@ -20,22 +20,40 @@ WORDS_KINDS = ("LAW", "PUBLISH_POLICY", "RELEASE_POLICY", "PUBLISH_AND_ADOPT_POL
 log = logging.getLogger(__name__)
 
 
-def attached(thread):
-    """The record attached to the latest vote started on this Topic, or None."""
-    rows = discussion._rows(
-        """SELECT a.request->'attachment' AS attachment,
+_ATTACHED = """SELECT a.request->'attachment' AS attachment,
+                  CASE WHEN a.request#>>'{attachment,kind}'='LAW' THEN (SELECT count(*) FROM public.core_cqact b
+                       WHERE b.organism_id=a.organism_id AND b.operation='INITIATE' AND b.ordinal<a.ordinal AND b.thread_uuid<>a.thread_uuid
+                         AND b.request#>>'{attachment,spec,resource}'=a.request#>>'{attachment,spec,resource}') END AS before,
                   CASE WHEN c.kind='GOVERNANCE' THEN a.organism_id END AS own_board,
                   EXISTS (SELECT 1 FROM public.core_reviewrulevote r WHERE r.thread_uuid=a.thread_uuid) AS review
            FROM public.core_cqact a
            LEFT JOIN public.core_discboard b ON b.board_uuid=a.board_uuid AND b.organism_id=a.organism_id
            LEFT JOIN public.core_circle c ON c.id=b.circle_id
            WHERE a.thread_uuid=%s AND a.operation='INITIATE' AND a.request ? 'attachment'
-           ORDER BY a.ordinal DESC LIMIT 1""", [thread])
+           ORDER BY a.ordinal DESC LIMIT 1"""
+
+
+def attached(thread):
+    """The record attached to the latest vote started on this Topic, or None."""
+    return _attached_from(discussion._rows(_ATTACHED, [thread]))
+
+
+def attached_many(threads):
+    # attached, for many Topics in one read.
+    if not threads:
+        return {}
+    rows = discussion._rows_each(_ATTACHED, [discussion.Each("thread")], {"thread": ("uuid", list(threads))})
+    return {str(row["each_thread"]): _attached_from([row]) for row in rows}
+
+
+def _attached_from(rows):
     found = rows[0]["attachment"] if rows else None
     found = json.loads(found) if isinstance(found, str) else found
     if found and found.get("kind") == "COMMITTEE":
         # Only the Discussion where this motion was put can confer the Board exception.
         return dict(found, own_board=rows[0]["own_board"])
+    if found and found.get("kind") == "LAW":
+        return dict(found, before=rows[0]["before"], **({"review": True} if rows[0]["review"] else {}))
     if found and rows[0]["review"]:
         return dict(found, review=True)
     return found
@@ -224,6 +242,17 @@ def _courses(spec, org, circle, **_):
             "OFF": f"Stop showing the released Courses of {circle} to all members of {org}."}[spec["choice"]]
 
 
+def _requests(spec, org, circle, **_):
+    # Requests to join one Circle, or who opens and closes them for every Circle.
+    if circle:
+        return {"ON": f"Turn requests to join {circle} on.\n\nMembers of {org} can then ask to join it.",
+                "OFF": f"Turn requests to join {circle} off.\n\nRequests that already wait are still answered."}[spec["choice"]]
+    who = {"CIRCLE": "Each Circle decides for itself.", "BOARD": "The Board decides, for every Circle.",
+           "COORDINATOR": "The Organisation Coordinator decides, for every Circle.",
+           "BOTH": "The Board or the Organisation Coordinator decides, for every Circle."}[spec["choice"]]
+    return f"Change who opens and closes requests to join a Circle in {org}.\n\n{who}"
+
+
 def _stand_down(spec, org, **_):
     """That the Board is to be stood down, and when."""
     when = spec["effective_at"]
@@ -287,7 +316,21 @@ def _election(spec, **_):
     return "Who holds the office of " + office_name(spec["place"]) + "."
 
 
+def _office(spec, org, **_):
+    """The office the Board would add, and the clause that creates it."""
+    return (f"Add the office of {office_name(spec['code'])} to the Board of {org}.\n\n"
+            f"Clause {spec['clause']} of the constitution creates it.\n\n"
+            "If the Board agrees, an Organisation Coordinator adds it. The Board elects the person later.")
+
+
+def _care(spec, org, **_):
+    """Whether CARE helps in the organisation."""
+    return {"ON": f"Turn CARE assistance on in {org}.\n\nThe Organisation Coordinator can still turn it off at once.",
+            "OFF": f"Turn CARE assistance off in {org}.\n\nOnly the Board's vote can then turn it on again."}[spec["choice"]]
+
+
 READERS = {"SETTINGS": _settings, "CIRCLE_REPORTING": _reporting, "CIRCLE_COURSE_VISIBILITY": _courses,
+           "CIRCLE_REQUESTS": _requests, "BOARD_OFFICE": _office, "CARE_ASSISTANCE": _care,
            "BOARD_STAND_DOWN": _stand_down, "BOARD_RESTORE": _restore, "COMMITTEE": _committee,
            "ELECTION": _election}
 
@@ -317,8 +360,28 @@ def sentence(found, credential, org):
         return UNREADABLE
 
 
+# The line that INTEVIA puts first where a law is asked about again (first_laws.AGAIN). The database holds the kept words to
+# this form (0304), so they stay, and a person reads them in the order that says what was withdrawn (direction 843).
+_PUT_AGAIN = re.compile(r"(Not adopted|Withdrawn|Closed without a vote) on (\d{1,2} [A-Z][a-z]+ \d{4})\.(?: Not in force\.)? "
+                        r"It is put to the Board again, with the same words\.(?=\n\n|\Z)")
+_ENDED = {"Not adopted": "ended on {day}, and the Board did not adopt it.", "Withdrawn": "was withdrawn on {day}.",
+          "Closed without a vote": "was closed without a vote on {day}."}
+
+
+def _put_again(found, text):
+    line = _PUT_AGAIN.match(text) if found and found.get("kind") == "LAW" and isinstance(text, str) else None
+    if line is None:
+        return text
+    law = {"POLICY": "Policy", "BYLAW": "Bylaw"}.get((found.get("spec") or {}).get("law_class"), "law")
+    which = "first Suggestion" if found.get("before") == 1 else "Suggestion before this one"
+    return (f"This {law} is put to the Board again, with the same words. "
+            f"The {which} {_ENDED[line[1]].format(day=line[2])}{text[line.end():]}")
+
+
 def shown(found, text, credential, org):
     """The sentence in place of words that are the vote's record; a person's words come back as written."""
+    if found and found.get("kind") == "LAW":
+        return _put_again(found, text)
     return sentence(found, credential, org) if _data(found, text) else text
 
 
@@ -362,16 +425,33 @@ def put_on_result(record, found, credential, org):
     """Keep separate motion wording intact and name the recorded action beside it."""
     if not found or record.get("wording") is None:
         return
+    record["wording"] = _put_again(found, record["wording"])
     if _data(found, record["wording"]):
         record["wording"] = sentence(found, credential, org)
     elif _said_beside(found):
         record["decision_sentence"] = sentence(found, credential, org)
 
 
+# A change that the vote itself makes, or allows, and that could no longer be made when voting ended.
+CHANGED_NOTHING = ("This vote was carried, but it changed nothing. What it was about had changed before the vote ended. "
+                   "Look at what stands now, and ask the Board again if it is still needed.")
+
+
+def changed_nothing(record, found):
+    """One sentence for a carried vote on a setting or a Board office that took no effect, or ""."""
+    from src.intevia.services import cq
+    carried = (record.get("count") or {}).get("kind") == "QUALIFIED"
+    return CHANGED_NOTHING if (carried and record.get("disposition") == "NO_EFFECT" and found
+                               and found.get("kind") in cq.PREPARED_ON_THE_PAGE) else ""
+
+
 def put_on_topic(context, found, credential, org):
     """Lay the words over the Topic page's own copies, after the page has decided what may be done."""
     if not found:
         return
+    for post in context["posts"]:
+        if post.get("post_type") == "GROUP_GAZE" and not post.get("hidden") and changed_nothing(post, found):
+            post["markdown"] += "\n\n" + CHANGED_NOTHING
     vote = context.get("vote")
     opening = next((post for post in context["posts"] if post.get("post_number") == 1), None)
     if opening and opening.get("markdown") is not None:

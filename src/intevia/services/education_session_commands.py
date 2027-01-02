@@ -189,7 +189,8 @@ def _credits(bound, authors, none_survives):
     prior = set(bound.credits.filter(survives=True).values_list("person__identity_id", flat=True)) if bound else set()
     require(len(set(credited)) == len(credited) and prior - set(credited) == dropped.keys(),
             "Keep each earlier author or explain why none of their work survives.")
-    people = dict(models.Identity.objects.filter(identity_id__in=set(credited) | dropped.keys()).values_list(
+    from core.demonstration import made_up_ids
+    people = dict(models.Identity.objects.exclude(pk__in=made_up_ids()).filter(identity_id__in=set(credited) | dropped.keys()).values_list(
         "identity_id", "pk"))
     require(len(people) == len(credited) + len(dropped), "Check each contributor.")
     return tuple(people[key] for key in credited), tuple((people[key], why) for key, why in dropped.items())
@@ -248,7 +249,7 @@ def _check_readings(lo, credential, readings, texts, *, refusal="Replace unavail
     targets = {(key, None) for key, _, _ in readings}
     for text in texts:
         decisions = {}
-        links = _Links(public=False, decisions=decisions)
+        links = _Links(public=False, decisions=decisions, teaching=True)
         for _ in _blocks(text.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff"), links):
             pass
         require(all(value is not None for value in decisions.values()), "Check the links before sealing.")
@@ -257,7 +258,7 @@ def _check_readings(lo, credential, readings, texts, *, refusal="Replace unavail
         keys = {key for key, _ in targets}
         allowed = models.LibraryDocument.objects.filter(
             Q(organisation=lo) | Q(organisation__platform_root=True), document_key__in=keys)
-        require(allowed.count() == len(keys) and admitted_document_links(targets, credential=credential) == targets,
+        require(allowed.count() == len(keys) and admitted_document_links(targets, credential=credential, listed_only=True) == targets,
                 refusal)
 
 

@@ -27,7 +27,7 @@ class BirthingCardTests(TransactionTestCase):
         card = self.client.get(self.home)
         self.assertContains(card, 'id="birthing-card-heading"')
         for words in ("Conceived", "Germinated", "Birthed", "Open applications and share your Apply link",
-                      "Applications are closed.", "Accept applications", "0 applications accepted"):
+                      "Applications are closed.", "Accept your first application", "0 applications accepted"):
             self.assertContains(card, words)
         self.assertContains(card, reverse("application_settings", args=[self.lo.organism_id]))
         for words in ("Copy Apply link", "Replace link", "Seat your Board", document.BUTTON):

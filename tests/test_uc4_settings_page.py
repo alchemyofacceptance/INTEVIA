@@ -29,7 +29,7 @@ def settings_url(org):
 
 
 def render_settings(setting, owner=None):
-    """Render the real settings route with just its two database reads supplied."""
+    """Render the real settings route with its database reads supplied."""
     if owner is None:
         owner = {"organism_uuid": uuid4(), "short_label": "Board trust", "full_name": "Board trust"}
     path = settings_url(owner["organism_uuid"])
@@ -38,7 +38,8 @@ def render_settings(setting, owner=None):
     request.user = SimpleNamespace(is_authenticated=True, get_full_name=lambda: "Reader")
     with patch.object(pages.transaction, "atomic", return_value=nullcontext()), \
          patch.object(pages.care_assistance, "read_organisation_assistance", return_value=setting), \
-         patch.object(pages.navigation, "member_organisation_name", return_value=owner):
+         patch.object(pages.navigation, "member_organisation_name", return_value=owner), \
+         patch("src.intevia.services.library_public.switch_offered", return_value=False):
         return request.resolver_match.func(request, **request.resolver_match.kwargs)
 
 
@@ -64,7 +65,8 @@ class SettingsPageTests(TransactionTestCase):
             self.assertEqual([h["text"] for card in cards for h in page.select("h2", within=card)],
                              ["CARE assistance"], "One CARE assistance section must name the setting.")
             self.assertEqual([p["text"].strip() for card in cards for p in page.select("p", within=card)],
-                             ["Circular Automated Response Engine", expected, "Only the Organisation Coordinator can change this."], "Show the recorded state and distinguish a default from an explicit choice.")
+                             ["Circular Automated Response Engine", expected, "Only the Organisation Coordinator can change this.",
+                              "Once there is a Board that votes, the Board decides it."], "Show the recorded state and distinguish a default from an explicit choice.")
             self.assertFalse(page.select("form") or page.select("button"), "A member without the office must see no command.")
 
     def test_unavailable_is_indistinguishable(self):
@@ -153,11 +155,33 @@ class SettingsPageTests(TransactionTestCase):
             rejected = authority.CourseRefused("unavailable") if vote is None else None
             with self.subTest(vote=vote), patch.object(authority, "settings_route", side_effect=rejected,
                                                        return_value=(vote, "route")) as route:
-                page = client.get(settings_url(owner.organism_id))
-                self.assertEqual(page.status_code, 200)
+                page = client.get(settings_url(owner.organism_id) + "?tab=education")
+                self.assertEqual(page.status_code, 404 if vote is None else 200)
                 route.assert_called_once_with(owner, founder, presenting=True)
                 self.assertEqual(url in page.content.decode(), vote is not None)
-                self.assertNotContains(page, "the clause each comes from")
+
+    def test_each_setting_stands_in_one_tab_and_a_tab_that_is_not_theirs_is_unavailable(self):
+        """A Coordinator and a member are each offered the settings of before, each in one tab, and another tab's address shows the unavailable page."""
+        owner, founder = ordinary_birth()
+        org = owner.organism_id
+        places = {"voting_rules": "", "circle_requests_policy": "", "application_settings": "", "event_clock": "events",
+                  "objective_requirement": "service", "library_public_switch": "library"}
+        theirs = {founder: {"", "events", "service"}, add_member(owner): {"", "service"}}
+        with patch("core.objective_pages.offered", return_value=True):
+            for person, held in theirs.items():
+                client = signed_in(person)
+                for tab in ("", "library", "education", "events", "service", "elsewhere"):
+                    page = client.get(settings_url(org) + (f"?tab={tab}" if tab else ""))
+                    with self.subTest(tab=tab, coordinator=person == founder):
+                        if tab == "education" and page.status_code == 200:
+                            self.assertContains(page, reverse("education_task", args=[org, "ownership"]))
+                            continue
+                        self.assertEqual(page.status_code, 200 if tab in held else 404)
+                        self.assertEqual({name for name in places if f'href="{reverse(name, args=[org])}"' in page.content.decode()},
+                                         {name for name, place in places.items() if tab in held and place == tab
+                                          and (person == founder or name != "application_settings")})
+            for name, tab in (("event_clock", "events"), ("objective_requirement", "service")):
+                self.assertContains(signed_in(founder).get(reverse(name, args=[org])), f'href="{settings_url(org)}?tab={tab}"')
 
     def test_home_settings_row(self):
         """The Settings row has no descriptor and its destination remains withheld during probation."""
@@ -187,9 +211,18 @@ class SettingsPageTests(TransactionTestCase):
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class SettingsPresentationTests(SimpleTestCase):
     def setUp(self):
+        # Who decides on CARE is read apart from the setting. Here no Board votes.
+        nobody = patch.object(pages.care_assistance, "deciding", return_value={
+            "board": False, "thread": None, "path": [], "board_circle": None, "seated": False})
+        nobody.start()
+        self.addCleanup(nobody.stop)
         self.org = uuid4()
         self.owner = {"organism_uuid": self.org, "full_name": "Alder Beck Community Trust", "short_label": "Alder Beck"}
         self.default = {"enabled": True, "choice_source": "default", "can_change": False}
+        # These pages supply their own reads. The switch for public documents is INTEVIA's own organisation's alone.
+        switch = patch("src.intevia.services.library_public.switch_offered", return_value=False)
+        switch.start()
+        self.addCleanup(switch.stop)
 
     def request(self):
         path = settings_url(self.org)
@@ -202,7 +235,7 @@ class SettingsPresentationTests(SimpleTestCase):
         return request.resolver_match.func(request, **request.resolver_match.kwargs)
 
     def test_settings_navigation(self):
-        """Settings keeps Organisation current, Events reachable and the admitted home reachable through both breadcrumbs and the return button."""
+        """Settings keeps Organisation current, Events reachable and the admitted home reachable through the breadcrumb and the return button."""
         response = render_settings(self.default, self.owner)
         page = Markup(response.content.decode())
         self.assertEqual([a["attrs"]["aria-label"] for a in page.select("a", classes=("nav-item",), **{"aria-current": "page"})],
@@ -213,11 +246,9 @@ class SettingsPresentationTests(SimpleTestCase):
                         "The organisation Events tab must lead to its normal destination.")
         home = reverse("organisation_home", args=(self.org,))
         crumb, = page.select("nav", **{"aria-label": "Breadcrumb"})
-        for style in ("wide-path", "phone-path"):
-            span, = page.select("span", within=crumb, classes=(style,))
-            links = page.select("a", within=span, href=home)
-            self.assertTrue(len(links) == 1 and self.owner["short_label"] in links[0]["text"],
-                            "Both breadcrumb layouts must link the admitted parent label to its home.")
+        links = page.select("a", within=crumb, href=home)
+        self.assertTrue(len(links) == 1 and self.owner["short_label"] in links[0]["text"],
+                        "The way back must link the admitted parent label to its home.")
         backs = page.select("a", classes=("button", "secondary"), href=home)
         self.assertEqual([a["text"] for a in backs], ["Back to organisation"], "Provide one secondary way back.")
         self.assertFalse(any(n["tag"] == "section" for n in backs[0]["parents"]),

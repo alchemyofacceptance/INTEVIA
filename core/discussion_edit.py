@@ -276,10 +276,13 @@ def _save(request, org, circle, thread, post, data, context):
         if grammar != target.get("grammar", discussion_editor.PLAIN):
             raise discussion.DiscussionRefused(code="DISC_SUGGESTION_FORMAT")
         _refuse_withdrawn_wording(request, org, circle, thread, post, UUID(token["request"]))
-    discussion_posts.edit_post(
+    receipt = discussion_posts.edit_post(
         credential=request.user, organism_uuid=org, circle_uuid=circle,
         category_uuid=context["category"]["category_uuid"], thread_uuid=thread, post_uuid=post,
         predecessor=UUID(token["version"]), request_uuid=UUID(token["request"]), markdown=markdown, grammar=grammar)
+    if getattr(request, "demonstration_key", None):
+        from core.demo_steps import remember_words
+        remember_words(request, receipt)
     return token.get("confirmation")
 
 

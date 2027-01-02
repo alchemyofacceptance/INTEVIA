@@ -553,7 +553,7 @@ class DocumentPageTests(TransactionTestCase):
         details, = page.select("details", classes=("field-guidance",))
         self.assertNotIn("open", details["attrs"], "The reading page starts with facts closed.")
         self.assertEqual([n["text"] for n in page.select("dt", within=details)],
-                         ["By", "Published", "Version", "Who can read"])
+                         ["By", "Who looks after it", "Published", "Version", "Who can read"])
         self.assertEqual([n["text"] for n in page.select("span", within=details)],
                          ["Show details", "Hide details", "Members only"])
         card, = page.select("div", classes=("card", "field"))
@@ -712,9 +712,12 @@ class DocumentLayoutTests(SimpleTestCase):
         row = dict(content="Fixture words", grammar="simple Markdown 1", audience="Members only", member=True,
                    document_key=key, organisation_uuid=org, organisation_name="Fixture Trust", title="Fixture title", version_number=1,
                    author_credit="Jo Henley", published_at=datetime(2026, 12, 11, 9, 0, tzinfo=timezone.utc), shared_work=True, added_by="Mira Alder",
-                   source="The Small Charities Handbook, 2024", source_key=source, source_number=2)
+                   source="The Small Charities Handbook, 2024", source_key=source, source_number=2, editions=[])
         for admitted in (set(), {(source, 2)}):
             with self.subTest(admitted=bool(admitted)), patch.object(reads, "read_document", return_value=row.copy()), \
+                    patch.object(library_pages.documents, "next_version", return_value=None), \
+                    patch.object(library_pages.documents, "keeping", return_value=None), \
+                    patch.object(library_pages, "_discussion", return_value=None), \
                     patch.object(reads, "admitted_document_links", return_value=admitted) as check:
                 page = Markup(library_pages.document(request, key).content.decode())
                 check.assert_called_once_with([(source, 2)], credential=request.user)

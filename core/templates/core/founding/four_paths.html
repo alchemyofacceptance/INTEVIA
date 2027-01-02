@@ -5,6 +5,7 @@
 {% url "shell" as home_url %}
 {% record_breadcrumb "Before you start an organisation" "Home" home_url %}
 <h1 class="record-heading page-title four-paths">Before you start an organisation</h1>
+{% include "core/demo_entry.html" %}
 <p>Starting takes three steps, and the second asks one short question.</p>
 <p>The question looks small. What it opens is not.</p>
 <aside class="notice info">
@@ -37,6 +38,14 @@
   <p>INTEVIA cannot read a file yet. <a href="{{ site }}/apply" rel="noopener">Apply for the Beta</a>, and we help you set up.</p>
 </aside>{% endif %}
 <aside class="notice info"><p>A Board in INTEVIA needs at least three members.</p></aside>
+<aside class="notice warning">
+  <p><strong>Does your constitution let trustees decide only at a meeting?</strong></p>
+  {% if meeting_votes %}<p>{{ meeting_votes }}</p>
+  <p>Your Board can confirm its constitution at a meeting. Every trustee in office must be there and vote for it.</p>
+  <p>If your Board needs more than this, wait, or ask Support before you start.</p>
+  {% else %}<p>INTEVIA cannot hold a vote at a meeting yet. Your Board could discuss here, and could not decide here.</p>
+  <p>It could not confirm its constitution in INTEVIA either. Wait, or ask Support before you start.</p>{% endif %}
+</aside>
 
 <h2 class="record-heading">2. “Not yet, and we would like one”</h2>
 <p><strong>You wait here, and nothing is lost.</strong></p>

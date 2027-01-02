@@ -74,7 +74,7 @@ from .settings import *  # noqa: E402,F403
 
 DEBUG = False
 # As in the first home: a release number the footer can show as ruled (IL2), and a source link that is https.
-_check("INTEVIA_RELEASE", re.fullmatch(r"v1\.0(\.[1-9][0-9]*)?", INTEVIA_RELEASE), "Name the release v1.0 or v1.0.n in intevia/settings.py.")  # noqa: F405
+_check("INTEVIA_RELEASE", valid_release(INTEVIA_RELEASE), "Name the release v1.x.y, as in v1.0.0, in core/WHAT_CHANGED.md.")  # noqa: F405
 _check("INTEVIA_SOURCE_URL", valid_source_address(INTEVIA_SOURCE_URL), "Give the source code's https address.")  # noqa: F405
 _check("INTEVIA_PRIVACY_NOTICE_URL", not INTEVIA_PRIVACY_NOTICE_URL or valid_source_address(INTEVIA_PRIVACY_NOTICE_URL), "Leave it empty, or give the privacy notice's https address.")  # noqa: F405
 ALLOWED_HOSTS = [x.strip() for x in _need("ALLOWED_HOSTS").split(",")]

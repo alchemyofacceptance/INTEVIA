@@ -39,13 +39,18 @@
     </div>{% endif %}
     {% if vote.own_answer_card %}<div class="notice {{ vote.own_answer_card.kind }}" id="own-answer" role="status"><p>{{ vote.own_answer_card.text }}</p></div>{% endif %}
     </div>
-    {% if vote.typed_kind != "BUNDLED_BALLOT" and vote.independent_purpose != "POLICY" %}<article class="card" aria-labelledby="vote-wording-heading">
+    {% if voting_policy %}<article class="card field-stack policy-vote-text" aria-labelledby="vote-policy-link"><h3 class="card-heading" id="vote-policy-link">{% if voting_policy.live %}The Board votes on this text{% else %}The text that the Board was asked about{% endif %}</h3>
+      {% if vote.phase == "CLARITY" %}<p>As soon as every trustee is clear, the vote opens, without waiting for the time to end.</p><p>Saying you’re clear does not cast a vote.</p>{% elif voting_policy.own_rules %}<p>This vote follows today’s rules, and not the proposed ones.</p>{% endif %}
+      {% if voting_policy.text_url %}<p class="link-row"><a href="{{ voting_policy.text_url }}">Board voting rules in Discussion · Version {{ voting_policy.number }}</a></p>{% endif %}<p class="meta">The Policy’s text is fixed.</p></article>
+    {% elif vote.typed_kind != "BUNDLED_BALLOT" and vote.independent_purpose != "POLICY" %}<article class="card" aria-labelledby="vote-wording-heading">
       <h3 id="vote-wording-heading" class="card-heading record-heading">{% if vote.policy_kind %}Motion · {% endif %}{{ vote.wording_heading }}{% if vote.version_number >= 2 %} · Version {{ vote.version_number }}{% endif %}</h3>
       <div class="motion-wording">{% post_text vote.markdown vote.grammar %}</div>
+      {% if confirms.0.motion %}<p class="link-row"><a href="#rules-named">Read the rules, the clauses and who gave each answer</a></p>
+      {% if confirms.0.motion.changed and not confirms.0.motion.ended %}<p class="notice warning">An answer has changed. This vote is on the rules named in the motion. It does not confirm a later answer.</p>{% endif %}{% endif %}
     </article>{% endif %}
-    {% if vote.held_clauses %}<article class="card office-provision"><h3>Policy change to be published and adopted</h3>
+    {% if vote.held_clauses and not voting_policy %}<article class="card office-provision"><h3>Policy change to be published and adopted</h3>
       {% include "core/components/law_text.html" with parts=vote.held_clauses only %}</article>{% endif %}
-    {% if vote.policy_kind %}
+    {% if vote.policy_kind and not voting_policy %}
       <article class="card office-provision" aria-labelledby="vote-policy-heading">
         <h3 class="card-heading" id="vote-policy-heading">{% if vote.policy_kind == "PUBLISH_POLICY" %}Policy proposed for publication{% else %}Policy proposed for adoption{% endif %} · Version {{ vote.policy_version }}</h3>
         <p class="meta">{{ vote.policy_title|default:vote.policy_reference }}</p>
@@ -72,16 +77,16 @@
         {% if vote.typed_kind == "BUNDLED_BALLOT" %}<p>You are preparing the Policy change and the payment together, version {{ pair.ordinal }}.</p>{% endif %}
         {% if vote.confirmation.destination == "CLARITY" %}
           <p>Board members will be asked to confirm they are clear on this wording. They have {{ vote.confirmation.days }} day{{ vote.confirmation.days|pluralize }}.</p>
-          {% if not vote.election and not trustees_prepare and not vote.election_rule and not vote.fixed_wording %}<p>{% if vote.is_author %}You{% else %}The author{% endif %} can still edit the wording during Clarity. Each edit asks them to confirm again.</p>{% endif %}
-          {% if vote.outside.answer != "NO" %}{% if vote.board_clarity %}<p>Enough of all trustees must be clear for voting to open. An open question holds the vote unless the Chair goes on after an extension has ended.</p>{% else %}<p>Voting opens when everyone is clear, or when Clarity ends.</p>{% endif %}{% endif %}
+          {% if not vote.election and not trustees_prepare and not vote.election_rule and not vote.fixed_wording and not sealed and not voting_policy %}<p>{% if vote.is_author %}You{% else %}The author{% endif %} can still edit the wording during Clarity. Each edit asks them to confirm again.</p>{% endif %}
+          {% if vote.outside.answer != "NO" %}{% if vote.board_clarity %}<p>At least {{ vote.must_be_clear.needed }} of the {{ vote.must_be_clear.total }} trustees must be clear for voting to open. An open question holds the vote. Clarity can then be extended once{% if vote.must_be_clear.needed == vote.must_be_clear.total %}. The Chair cannot open the vote unless every trustee is clear.{% else %}, and after that the Chair can go on.{% endif %}</p>{% else %}<p>Voting opens when everyone is clear, or when Clarity ends.</p>{% endif %}{% endif %}
         {% elif vote.confirmation.destination == "VOTING" %}
           <p>Voting opens now, on this wording.</p>
-          <p>After this, the wording can no longer be edited.</p>
+          {% if not sealed %}<p>After this, the wording can no longer be edited.</p>{% endif %}
         {% else %}
           <p>Marking this Suggestion as prepared will record that no vote opened.</p>
           <p>{{ vote.no_vote_reason }}</p>
         {% endif %}
-        {% if vote.policy_kind %}<p>The motion concerns version {{ vote.policy_version }} of this Policy. Its text is fixed.</p>{% endif %}
+        {% if vote.policy_kind and not voting_policy %}<p>The motion concerns version {{ vote.policy_version }} of this Policy. Its text is fixed.</p>{% endif %}
         <form class="discussion-actions" method="post" action="{% url 'discussion_prepare' board_org board_circle topic.thread_uuid %}">
           {% csrf_token %}<input type="hidden" name="vote_command" value="{{ vote.command }}">
           {% if vote.confirmation.destination == "CLARITY" %}
@@ -108,15 +113,24 @@
       </div>
     </article>
   {% elif vote.member_form.operation == "CONFLICT" or vote.member_form.operation == "QUESTION" and reply_command %}
-    <form id="clarity-input" tabindex="-1" class="discussion-form field-stack" method="post" action="{{ vote.member_form.url }}">
+    {% if sealed %}
+      <h3 class="record-heading">{{ vote.member_form.label|default:"Ask a question" }}</h3>
+      <p><a href="{{ sealed.notes }}">Write the details in the sealed record</a> before you submit this step.</p>
+      <p>Members will see “{{ sealed.fixed }}”</p>
+    {% endif %}
+    <form id="clarity-input" tabindex="-1" class="{% if sealed %}card{% else %}discussion-form{% endif %} field-stack" method="post" action="{{ vote.member_form.url }}">
       {% csrf_token %}<input type="hidden" name="vote_command" value="{{ vote.member_form.token }}">
+      {% if sealed %}<input type="hidden" name="{{ vote.member_form.field }}" value="{{ sealed.fixed }}">{% else %}
       <div class="field">{% if vote.member_form.operation == "QUESTION" %}<p>Your question is a reply in this Board Topic. Organisation members who can read the Topic can read it.</p>{% endif %}
-      <label><span>{{ vote.member_form.field_label }}</span><textarea name="{{ vote.member_form.field }}" required rows="3"></textarea></label></div>
+      <label><span>{{ vote.member_form.field_label }}</span><textarea name="{{ vote.member_form.field }}" required rows="3"></textarea></label></div>{% endif %}
       <div class="discussion-actions">
         {% include "core/components/button.html" with type="submit" label=vote.member_form.submit only %}
         {% include "core/components/button.html" with href=vote.member_form.cancel variant="secondary" label="Cancel" only %}
       </div>
     </form>
+  {% elif vote.needs_opening and sealed %}
+    <p>Open the exact words put to the Board before you answer.</p>
+    <p class="link-row"><a class="button primary" href="{{ sealed.read }}">Read the words before voting</a></p>
   {% elif vote.ballot_form %}
     <h3 class="record-heading" id="answer-heading">Your answer</h3>
     <form class="card field-stack" aria-labelledby="answer-heading" id="ballot-form" tabindex="-1" method="post" action="{{ vote.ballot_form.url }}">
@@ -127,6 +141,7 @@
         <label class="button-row"><input type="radio" name="choice" value="{{ value }}" required> {{ label }}</label>
         {% endfor %}
       </fieldset>
+      {% if sealed %}<p><a href="{{ sealed.notes }}">Write your reasons in the sealed record.</a> The other trustees can read them there, with your name.</p>{% endif %}
       {% if voice_tick %}<div class="field"><label><input type="checkbox" name="critical" value="yes"> <span>This decision is critical</span></label>
       <p class="help">Tick this if the Board should also record what it set aside and when to look again.</p>
       <p class="help">Nobody sees how many have ticked until voting closes, and nobody ever sees who.</p></div>{% endif %}
@@ -163,7 +178,16 @@
       {% endif %}
     {% endfor %}
     {% if vote.prepare_url %}
+      {% if request.demonstration_key and vote.deadline and not vote.election %}
+      <p>When you have finished preparing the words, you can check what happens next.</p>
+      <div class="button-row" id="demo-preparation">
+        <a class="button secondary" href="?wait=1#demo-preparation">Wait, as your organisation would, until {{ vote.deadline|date:"j F Y" }}</a>
+        <a class="button primary" href="{{ vote.prepare_url }}">Go on now</a>
+      </div>
+      {% if request.GET.wait == "1" %}<p role="status">Preparation stays open. You can come back to this choice.</p>{% endif %}
+      {% else %}
       <p class="discussion-actions link-row">{% include "core/components/button.html" with href=vote.prepare_url label="Mark as prepared" only %}</p>
+      {% endif %}
     {% elif vote.command %}
       <form method="post" class="{% if vote.publications or vote.adoptions %}discussion-form field-stack{% else %}discussion-actions{% endif %}" action="{% url vote.route board_org board_circle topic.thread_uuid %}">
         {% csrf_token %}

@@ -2,15 +2,15 @@
 {% load f0_ui %}
 {% block title %}Organisation time | INTEVIA{% endblock %}
 {% block content %}
-{% url 'organisation_settings' library_org as back %}
-{% record_breadcrumb "Organisation time" name back %}
+{% url 'organisation_home' library_org as home %}{% url 'organisation_settings' library_org as back %}
+{% with tab=back|add:"?tab=events" %}{% record_breadcrumb "Organisation time" name home "Organisation settings" tab %}{% endwith %}
 <h1 class="record-heading page-title">Organisation time</h1>
 <p>The Organisation Coordinator chooses how members see event times.</p>
 <p>Choose Global to show each member their own time.</p>
 <p>Choose a place to show its local time alongside each member’s time.</p>
 <form method="post" class="card field-stack">
   {% csrf_token %}
-  <div class="field">{{ form.zone.label_tag }}{{ form.zone }}{{ form.zone.errors }}</div>
-  <div class="button-row"><button class="button primary">Save organisation time</button><a href="{{ back }}">Go back</a></div>
+  <div class="field"><label for="{{ form.zone.id_for_label }}">{{ form.zone.label }}</label>{{ form.zone }}{{ form.zone.errors }}</div>
+  <div class="button-row"><button class="button primary">Save organisation time</button><a href="{{ back }}?tab=events">Go back</a></div>
 </form>
 {% endblock %}

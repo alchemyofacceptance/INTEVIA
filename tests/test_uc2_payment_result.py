@@ -160,10 +160,8 @@ class DueResultPageTests(TransactionTestCase):
         self.assertEqual(wording["text"].strip(), "Approve one payment.")
         self.assertNotIn("card", wording["attrs"]["class"].split())
         self.assertIn("card", wording["parents"][-1]["attrs"]["class"].split())
-        self.assertEqual(wording["parents"][-1]["attrs"]["aria-labelledby"], "result-wording")
-        self.assertIn([node["text"].strip() for node in page.select("h2", id="result-wording")],
-                      (["Wording decided"], ["Wording voted on"]),
-                      "A wording never edited carries no version label (capture AC, Q6).")
+        self.assertIn("decision-words", wording["attrs"]["class"].split(), "The words voted on stand first in the Decision card.")
+        self.assertNotIn("· Version", wording["parents"][-1]["text"], "A wording never edited carries no version label (capture AC, Q6).")
         html = response.content.decode()
         self.assertNotIn("Approve a second payment.", html, "Another result's wording must not appear on this page.")
         self.assertNotIn(str(theirs["act_uuid"]), html, "Another result's identity must not appear on this page.")
@@ -195,7 +193,7 @@ class CarriedPaymentPageTests(TransactionTestCase):
         self.assertEqual({term: node["text"].strip() for term, node in rows.items()},
                          {term: node["text"].strip() for term, node in board_rows.items()},
                          "The unseated member must read the same Decision rows as a Board member, times included.")
-        self.assertIn("Wording decided · Version 2", [node["text"].strip() for node in page.select("h2")],
+        self.assertIn("Wording decided · Version 2", [node["text"].strip() for node in page.select("p")],
                       "The decided version must be named.")
         self.assertEqual([node["text"].strip() for node in page.select("div", classes=("motion-wording",))],
                          [DECIDED_WORDING], "The decided wording must be shown, and only that version.")

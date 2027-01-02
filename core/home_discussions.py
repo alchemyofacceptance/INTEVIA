@@ -62,7 +62,8 @@ def _vote_state(panel):
         if deadline and panel.get("read_at") and panel["read_at"] < deadline:
             state.update(status="Preparation · " + due_line(deadline), deadline=deadline)
         # It waits only on the author, and only while the product's own check admits "mark prepared" (its preview is present).
-        if panel.get("is_author") and panel.get("confirmation"):
+        # Where a Coordinator without a seat asked, no author can, and it waits on every trustee who may (direction 843).
+        if (panel.get("is_author") or panel.get("any_trustee_prepares")) and panel.get("confirmation"):
             line = PREPARE_LINES.get(panel["confirmation"].get("destination"), PREPARE_LINE)
             state.update(waiting=line + (" · " + due_line(deadline) if deadline else ""), deadline=deadline)
     elif phase == "CLARITY" and panel.get("count"):
@@ -85,6 +86,7 @@ def _vote_state(panel):
         state.update(status=vote_status_line(ballot["answered"], ballot["eligible"]), deadline=deadline)
         if ballot.get("may_answer") and ballot.get("own_answer") is None:
             state["waiting"] = vote_count_line(ballot["answered"], ballot["eligible"]) + " · " + ANSWER_NEEDED
+            state["ballot"] = ballot.get("ballot_uuid")
     return state
 
 
@@ -118,7 +120,9 @@ def _board_items(credential, organism_uuid, circle_uuid, kept=None):
     if not rows:
         return []
     label = BOARD_LABEL
-    if not is_board:
+    if circle_uuid is None:
+        label = "Members’ discussion"
+    elif not is_board:
         if ("circles", organism_uuid) not in kept:
             kept["circles", organism_uuid] = _circle_names(credential, organism_uuid)
         label = kept["circles", organism_uuid].get(circle_uuid) or CIRCLE_LABEL
@@ -156,9 +160,6 @@ def cards(credential):
         boards = []
     items, kept = [], {}
     for board in boards:
-        # The organisation's own discussion has no Circle and no page yet.
-        if board["circle_uuid"] is None:
-            continue
         try:
             with transaction.atomic():
                 items.extend(_board_items(credential, board["organism_uuid"], board["circle_uuid"], kept))
@@ -250,6 +251,14 @@ def home_cards(request):
     offers, recovery_failed = home_offers(request)
     personal_applications, personal_failure = application_personal.home_rows(request)
     offices, offices_failed = home_offices(request)
+    try:
+        # Home stands without this row if its read fails.
+        with transaction.atomic():
+            from core import first_business
+            first = first_business.home(request)
+    except Exception:
+        logger.exception("The Board's first business could not be read for the home page.")
+        first = []
     circle_work, circle_work_failed = home_work(request)
     answered, answered_failed = not_this_time(request)
     ended, ended_failed = offers_ended(request)
@@ -289,6 +298,7 @@ def home_cards(request):
     return {**(discussions or {}), "waiting": waiting, "events_failed": events_failed, "waiting_empty": WAITING_EMPTY,
             "recoveries": offers, "recovery_failed": recovery_failed,
             "circle_offices": offices, "circle_offices_failed": offices_failed,
+            "first_business": first,
             "offers_answered": answered, "offers_ended": ended, "classes_changed": changed,
             "teaching_failure": TEACHING_FAILURE if answered_failed or ended_failed or changed_failed else None,
             "circle_work_failure": FAILURE if circle_work_failed else None,

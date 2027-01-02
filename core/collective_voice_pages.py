@@ -13,6 +13,13 @@ from core.vote_tests import outcome_word
 from src.intevia.services import collective_voice, discussion, discussion_posts, member_navigation
 
 
+def _sealed_refusal(thread, *values):
+    from core import sealed_pages
+    from src.intevia.services import sealed_motion
+    return (sealed_pages.enabled() and (not values or any(v != sealed_motion.MARKER for v in values))
+            and sealed_motion.find(thread=thread) is not None)
+
+
 def _unavailable(request, org, *, typed=None):
     return render(request, "core/discussion_unavailable.html",
                   {"back_organisation": _back(request, org), "voice_typed": typed,
@@ -61,6 +68,8 @@ def decision_reasons(request, org, circle, thread, result):
         return redirect(reverse("decision_reasons", args=(org, circle, thread, result)))
     if request.method == "POST":
         typed = {kind: request.POST.get(kind.lower(), "") for kind, _ in wanted}
+        if _sealed_refusal(thread, *typed.values()):
+            return _unavailable(request, org)
         again_on = request.POST.get("again_on", "")
         key = _uuid(request.POST.get("request")) or key
         try:
@@ -127,7 +136,7 @@ def on_result(request, org, circle, thread, result, context):
         if version["linked_later"]:
             row["sentences"].append("The link was made after the reasons were written.")
     if critical["how"] == "RAISED":
-        rows.append({"at": critical["raised_at"], "strong": "The Chair raised the decision to critical", "sentences": []})
+        rows.append({"at": critical["raised_at"], "strong": "The person doing the Chair’s part raised the decision to critical", "sentences": []})
         rows.sort(key=lambda row: row["at"], reverse=True)
     recorded = times.get("result_recorded") or times.get("took_effect")
     if recorded:
@@ -171,6 +180,8 @@ def on_result(request, org, circle, thread, result, context):
 def discussion_thought(request, org, circle, thread):
     """Keep a trustee's thought for the Chair. It shares nothing with the answer's own request."""
     topic = reverse("discussion_topic", args=(org, circle, thread))
+    if _sealed_refusal(thread):
+        return _unavailable(request, org)
     words = request.POST.get("thought", "")
     more = {name: request.POST.get(name, "") for name in ("set_aside", "again_if", "again_on")}
     typed = [("Your thought", words)] + [(label, more[name]) for name, label in (
@@ -223,6 +234,8 @@ def before_answer(request, ballot):
 @require_http_methods(["POST"])
 def decision_look_again(request, org, circle, thread, result):
     """The answer of whoever does the Chair's part when a critical decision's date has come."""
+    if _sealed_refusal(thread, request.POST.get("why", "")):
+        return _unavailable(request, org)
     back = reverse("discussion_result", args=(org, circle, thread, result))
     try:
         new = collective_voice.answer_look_again(

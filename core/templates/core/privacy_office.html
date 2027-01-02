@@ -5,7 +5,6 @@
 {% include "core/components/record_breadcrumb.html" with ancestors=crumbs current=heading only %}
 <h1 class="record-heading page-title">{{ heading }}</h1>
 {% if refusal %}{% include "core/components/notice.html" with kind="refusal" message=refusal only %}{% endif %}
-{% if recorded %}{% include "core/components/notice.html" with kind="success" message=recorded only %}{% endif %}
 {% if show_office %}
   <p><strong>Holds the office now:</strong> {{ holder }}{% if holder_is_me %} (you){% endif %}</p>
   {% if nominee %}<p><strong>Waiting for an answer:</strong> {{ nominee }}</p>{% endif %}
@@ -48,7 +47,7 @@
     </article>
   {% endif %}
   {% if take_back %}
-    <article class="card page-width">
+    <article class="{% if cancel_only %}card page-width{% else %}notice refusal field-stack page-width{% endif %}">
       {% if cancel_only %}
       <h2 class="record-heading">Withdraw the nomination</h2>
       <p>The person you named will no longer be able to accept this appointment.</p>
@@ -65,7 +64,7 @@
     </article>
   {% endif %}
   {% if resign %}
-    <article class="card page-width">
+    <article class="notice refusal field-stack page-width">
       <h2 class="record-heading">Resign from this office</h2>
       <p>Your appointment ends at once and the office returns to the Founder &amp; Steward.</p>
       <p>You will no longer read its waiting requests as the Privacy Coordinator.</p>

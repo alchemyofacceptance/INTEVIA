@@ -453,6 +453,7 @@ def required(person, now):
                 CROSS JOIN LATERAL public.c2_seat_facts(m.living_organism_id, %s, %s) f
                 WHERE m.identity_id = %s AND f.membership_id = m.id
                   AND f.role_scope = 'LIVING_ORGANISM' AND f.role_code = 'COORDINATOR'
+                  AND NOT EXISTS (SELECT FROM public.demo_room d WHERE d.org=m.living_organism_id)
             )
         """, [now, now, person.pk])
         return cursor.fetchone()[0]

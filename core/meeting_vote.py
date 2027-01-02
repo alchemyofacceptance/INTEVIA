@@ -54,6 +54,12 @@ def bind(meeting, actor, thread_uuid, version_uuid, request_uuid):
         if not source or source[0]["authority"].get("meeting") != str(m.meeting_uuid):
             raise Refused(cq.MESSAGES["CQ_MEETING_LEAD"])
         return old
+    from core import first_business
+    organisation = m.board.parent_organism
+    try:
+        first_business.hold(organisation.organism_id, m.board.circle_uuid, thread_uuid)
+    except cq.CQRefused as held:
+        raise Refused(cq.MESSAGES[held.code]) from None
     row = Motion.objects.create(meeting=m, leader=actor, actor_epoch=actor.access_epoch,
                                 thread_uuid=thread_uuid, version_uuid=version_uuid, request_uuid=request_uuid)
     row.refresh_from_db()

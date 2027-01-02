@@ -10,7 +10,7 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods
-from core import my_courses, my_service, organisation_people
+from core import cancelled_event_email, my_courses, my_service, organisation_people, waiting_email
 from core.cache import personal_response
 from core.models import Identity
 from core.ui import DOMAINS, participation
@@ -48,6 +48,8 @@ def landing_page(request, section):
                           if section == "history" else ["There's no organisation to open with this account.",
                           "You can see which events are available to you."] if section == "organisation" and request.user.is_authenticated else None), "section": section, "discovery": discovery,
         "application_entry_status": status,
+        "emails": (waiting_email.standing(request.intevia_identity)
+                   if section == "history" and request.user.is_authenticated and request.intevia_identity else None),
     })
 
 def is_prefetch(request):
@@ -141,7 +143,8 @@ def you(request):
     tab = request.GET.get("tab") if request.method == "GET" else None
     context = {
         "you_tab": tab if tab in ("organisation", "service", "library", "education") else "you",
-        "colour_choices": Identity.ColourMode.choices,
+        "colour_choices": Identity.ColourMode.choices, "waiting_email": waiting_email.on(),
+        "emails_on": waiting_email.on() or cancelled_event_email.on(),
     }
     if context["you_tab"] == "service":
         context["work"] = my_service.listing(request)

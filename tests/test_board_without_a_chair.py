@@ -79,7 +79,7 @@ class BoardWithoutAChairTests(TransactionTestCase):
         from django.test import RequestFactory
         request = RequestFactory().post("/")
         request.user, request.intevia_identity = person.credential, person
-        request.resolver_match = SimpleNamespace(url_name="discussion_prepare", kwargs={
+        request.resolver_match = SimpleNamespace(url_name="discussion_prepare", route="", kwargs={
             "org": self.lo.organism_id, "circle": self.board.circle_uuid, "thread": journey["thread_uuid"]})
         with self.assertRaises(cq.CQRefused) as said_no:
             cq.mark_prepared(**(journey | {"credential": person.credential}), request_uuid=uuid4())
@@ -214,8 +214,10 @@ class ChairWhoCannotActTests(TransactionTestCase):
         said["refusal"] = self.refused(reader, self.journey)
         for name, words in said.items():
             self.assertIn(sentence, words, name)
-            # A trustee may ask the Board to end any seat, with a Chair or without (ruling AAZ2). That is no way on from here.
-            words = words.replace("Ask the Board to end this seat", "")
+            # A trustee may ask the Board to end any seat (ruling AAZ2) or to add an office (direction 797), with a Chair or without.
+            # Neither is a way on from here.
+            for asked in ("Ask the Board to end this seat", "Ask the Board to add an office", "Ask the Board to add this office"):
+                words = words.replace(asked, "")
             for wrong in ("does the Chair's part", "or the Board Chair", "stands in as", "The Board has no Chair", "Ask "):
                 self.assertNotIn(wrong, words, name)
 
@@ -341,9 +343,12 @@ class WhoIsAskedAboutTests(TransactionTestCase):
             reads = [disc._rows("SELECT public.disc_audience(%s,%s,%s,'COORDINATORS',public.intevia_clock_statement()) AS so",
                                 [self.lo.pk, self.board.pk, one.pk])[0]["so"] for one in people]
         self.assertEqual(reads, [one == person for one in people])
+        from tests.discussion_support import private_category
+        private_category(dict(credential=person.credential, organism_uuid=self.lo.organism_id, circle_uuid=self.board.circle_uuid))
         for one in people:
             listed = disc.board_categories(credential=one.credential, organism_uuid=self.lo.organism_id,
                                            circle_uuid=self.board.circle_uuid)["categories"]
+            self.assertNotIn("COORDINATION", {row["functional_code"] for row in listed})
             self.assertEqual("COORDINATORS" in {row["access_level"] for row in listed}, one == person)
         board = self.words(self.page(self.trustees[-1], "circle_page", self.board.circle_uuid))
         self.assertIn(line, board)
@@ -376,7 +381,10 @@ class WhoIsAskedAboutTests(TransactionTestCase):
         clock.advance_to(ends - timedelta(seconds=5))
         reader = signed_in(self.trustees[0])
         address = reverse("board_discussion", args=[self.lo.organism_id, self.board.circle_uuid])
-        self.assertContains(reader.get(address), "Coordination")
+        from tests.discussion_support import private_category
+        private_category(dict(credential=self.trustees[0].credential, organism_uuid=self.lo.organism_id,
+                              circle_uuid=self.board.circle_uuid))
+        self.assertContains(reader.get(address), "Private work")
         self.assertLess(database_now(), ends)
         admitted = disc._audience
 
@@ -388,7 +396,7 @@ class WhoIsAskedAboutTests(TransactionTestCase):
         with patch.object(disc, "_audience", then_the_term_ends):
             shown = reader.get(address)
         self.assertEqual(self.acts_as(), ["ORGANISATION_COORDINATOR_STANDING_IN", None, None])
-        self.assertNotContains(shown, "Coordination")
+        self.assertNotContains(shown, "Private work")
 
     def test_nobody_else_is_asked_the_long_question(self):
         """337, TAR-1. A trustee without an office and a plain member are answered at once, on the Board too: Home stays quick."""

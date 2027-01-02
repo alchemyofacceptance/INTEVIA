@@ -1,11 +1,8 @@
 {% extends 'core/base.html' %}
-{% load tz %}
+{% load tz f0_ui %}
 {% block title %}{% if card %}{{ card.title }} · {% endif %}My Courses | INTEVIA{% endblock %}
 {% block content %}
-<nav class="record-crumb" aria-label="Breadcrumb">
-  <span class="wide-path"><a href="{{ courses_url }}">My Courses</a> <span aria-hidden="true">›</span> <span aria-current="page">{% if card %}{{ card.title }}{% else %}Enrolment{% endif %}</span></span>
-  <span class="phone-path"><span class="sr-only">Full path: My Courses › {% if card %}{{ card.title }}{% else %}Enrolment{% endif %}. </span><a href="{{ courses_url }}"><span aria-hidden="true">‹</span> My Courses</a></span>
-</nav>
+{% record_breadcrumb "Course" "My Courses" courses_url %}
 {% if missing %}
 <h1 class="record-heading page-title">Enrolment unavailable</h1>
 <div class="education">
@@ -111,6 +108,7 @@
   <p>{{ accepted }}</p>
   <p class="help">Custom course evaluations come in INTEVIA v1.1.</p>
 </section>
+{% include "core/components/object_discussion.html" %}
 <section class="record-section" aria-labelledby="steps-heading">
   <h2 id="steps-heading" class="record-heading">The path here</h2>
   <ol class="office-timeline">

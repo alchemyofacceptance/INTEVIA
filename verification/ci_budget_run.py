@@ -64,8 +64,8 @@ def _identity(summary, tree, digest):
 
 def _joined_shares(summary, tree):
     shares = summary.get("shares")
-    _require(isinstance(shares, list) and 4 <= len(shares) <= 6,
-             "Joined timing evidence must list four to six shares")
+    _require(isinstance(shares, list) and 4 <= len(shares) <= 8,
+             "Joined timing evidence must list four to eight shares")
     expected = {f"{k}/{len(shares)}" for k in range(1, len(shares) + 1)}
     found = set()
     for share in shares:

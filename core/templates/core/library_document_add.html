@@ -5,5 +5,24 @@
 {% url 'organisation_home' library_org as home %}
 {% record_breadcrumb form_heading organisation_short_label home "Library" cancel_url %}
 <h1 class="record-heading page-title">{{ form_heading }}</h1>
+{% if kept %}
+<aside class="notice refusal" role="alert" id="document-refusal" tabindex="-1">
+  {% if kept.draft %}
+    <p><strong>Your words are not saved yet.</strong> {% if kept.first %}This draft was changed{% else %}A draft of Version {{ kept.number }} was saved{% endif %} while you were writing, perhaps in another window.</p>
+    <p>Your words are all here below. Read the saved draft before you decide. If you choose Preview, your words take its place.</p>
+  {% elif kept.begun_by %}
+    <p><strong>Your words are not saved yet.</strong> {{ kept.begun_by }} saved a draft of the next version while you were writing.</p>
+    <p>Your words are all here below. Only {{ kept.begun_by }} can read that draft. If you choose Preview, your words take its place.</p>
+  {% else %}
+    <p><strong>Your words are not saved yet.</strong> Version {{ kept.number }} was published while you were writing.</p>
+    <p>Your words are all here below, and were begun from an earlier version. Read Version {{ kept.number }} first. If you choose Preview, your words become the draft of the version after it.</p>
+  {% endif %}
+  <p class="link-row"><a href="{{ kept.read }}" target="_blank" rel="noopener noreferrer">{% if kept.draft %}Read the saved draft{% else %}Read Version {{ kept.number }}{% endif %}<span class="sr-only"> (opens in a new page)</span>{% pop_out_icon %}</a></p>
+</aside>
+{% elif new_version %}
+<p class="lede">You are writing Version {{ new_version.number }}, from the words of Version {{ new_version.in_force }}. Readers keep Version {{ new_version.in_force }} until you publish.</p>
+{% if new_version.begun_by %}<aside class="notice warning"><p>{{ new_version.begun_by }} has begun Version {{ new_version.number }} and has not published it. If you choose Preview, your words take the place of that draft.</p></aside>{% endif %}
+{% if new_version.public %}<aside class="notice warning"><p>Version {{ new_version.public }} is public. The public page keeps it until a newer version is signed off. Publishing does not make your new words public.</p></aside>{% endif %}
+{% endif %}
 {% include "core/components/library_picker_form.html" %}
 {% endblock %}

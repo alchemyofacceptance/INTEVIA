@@ -10,6 +10,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_variables
 
 from core import application_entry, reserved_names, guest_account
+from core.event_hours import remember_browser
 from core.identity import canonical_username_v1
 from core.models import Identity
 from core.session import bind_identity_session
@@ -102,6 +103,7 @@ def _sign_in(request, person, password, handle):
                     and not _registration_missing_at_signin(identity)):
                 login(request, user)
                 bind_identity_session(request, identity)
+                remember_browser(request, identity)
                 request.session.pop("account_join_pages", None)
                 if handle:
                     request.session[PENDING_APPLICATION] = handle

@@ -1,7 +1,16 @@
 {
  "what": "Calls to main's voting commands that existing pages make inside their own transaction. Admitted by file, function and command, so a new one is a fault. See verification/top_level_calls.py.",
  "about_v11": "These wraps are not known faults. The fault of v11's _switch_on was not its transaction: three view decorators sat on it (Alpha-9, commission 145). Main's voting commands open an ordinary transaction and may be wrapped. The check still names a new wrap, so that someone reads it.",
+ "board_confirmation": "open_vote takes the organisation lock before reading the prepared question. When the Board may now decide outside a meeting, the first call puts that same version forward once. The other call puts a new Topic forward. Both use the ordinary voting transaction.",
+ "voting_policy": "The press that puts the Board's voting Policy to its vote takes the person and then the organisation, reads the page again, and makes the Topic and the vote in one ordinary transaction, so that a refusal leaves nothing behind.",
+ "demonstration": "A press for a made-up trustee takes the vote's own locks first, and keeps the answer together with the record of who pressed it for whom. A refusal undoes both.",
  "site_counts": [
+  [
+   "core/board_confirmation.py",
+   "open_vote",
+   "src.intevia.services.cq.put_forward",
+   2
+  ],
   [
    "core/discussion_vote.py",
    "submit",
@@ -16,6 +25,36 @@
   ]
  ],
  "admitted": [
+  [
+   "core/demo_votes.py",
+   "_other_press",
+   "src.intevia.services.cq.confirm_clarity"
+  ],
+  [
+   "core/demo_votes.py",
+   "_other_press",
+   "src.intevia.services.cq.declare_conflict"
+  ],
+  [
+   "core/demo_votes.py",
+   "_other_press",
+   "src.intevia.services.cq.raise_clarity_question"
+  ],
+  [
+   "core/demo_votes.py",
+   "_other_press",
+   "src.intevia.services.cq.answer"
+  ],
+  [
+   "core/demo_votes.py",
+   "_other_press",
+   "src.intevia.services.elections.second"
+  ],
+  [
+   "core/voting_policy_send.py",
+   "press",
+   "core.voting_policy_send._put"
+  ],
   [
    "core/board_confirmation.py",
    "open_vote",

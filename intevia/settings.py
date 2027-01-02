@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,6 +19,8 @@ from django.core.validators import URLValidator
 from django.core.exceptions import ValidationError
 
 from django.core.exceptions import ImproperlyConfigured
+
+from core import what_changed
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -189,8 +192,10 @@ INTEVIA_DESIGN_CATALOGUE = False
 INTEVIA_TIMED_EVENTS_WAKE = False
 INTEVIA_ORBIT_MAX_MEMBERS = 9
 # Whether a constitution can be read from its file (direction 294). Shut unless this machine says "open", until the switches
-# are in. The Fly settings keep it shut whatever the environment says.
+# are in. A Fly site has a rule of its own: it opens only where the same variable names that very stage.
 INTEVIA_CONSTITUTION_IMPORT_OPEN = os.environ.get("INTEVIA_CONSTITUTION_IMPORT") == "open"
+# Whether a Board can meet and vote at a meeting. Shut unless this machine says "open". A Fly site has a rule of its own.
+INTEVIA_BOARD_MEETINGS = os.environ.get("INTEVIA_BOARD_MEETINGS") == "open"
 
 # Email is Django's own. Local work prints each message to the console; Django's test runner keeps
 # messages in memory. Only the Fly settings point Django's SMTP backend at a mail server.
@@ -199,12 +204,30 @@ EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 DEFAULT_FROM_EMAIL = "INTEVIA <accounts@localhost>"
 INTEVIA_SUPPORT_ADDRESS = os.environ.get("INTEVIA_SUPPORT_ADDRESS", "support@openintevia.org")
 
-# The release every page names in its footer (ruling IL2): v1.0 through Alpha, then v1.0.n until v1.1.
-# This line is the one place the number is held. A release changes it here and nowhere else.
-INTEVIA_RELEASE = "v1.0"
+# The release every page names in its footer (rulings IL2 and AJR): v1.0 until the Beta opens, then v1.x.y from v1.0.0 on.
+# It is read from the first heading of core/WHAT_CHANGED.md, so a number without its words cannot exist (direction 744).
+INTEVIA_RELEASE = what_changed.version(what_changed.releases())
+
+# The stage that the closing banner names, from the release above: Alpha until the Beta opens as v1.0.0, then Beta, and
+# nothing from v1.1 on (direction 778).
+INTEVIA_STAGE_LABEL = "Alpha" if INTEVIA_RELEASE == "v1.0" else "Beta" if INTEVIA_RELEASE.startswith("v1.0.") else ""
+
+# The test site shows no version number (ruling AJR2). Only its own settings turn this on.
+INTEVIA_TEST_SITE = False
+
+
+def valid_release(value):
+    return bool(re.fullmatch(r"v1\.0|v1(\.(0|[1-9][0-9]*)){2}", value))
+
+
 # The source code of the running version, linked from every footer (ruling HN1). The upstream repository unless
 # whoever runs this copy names their own.
 INTEVIA_SOURCE_URL = os.environ.get("INTEVIA_SOURCE_URL", "") or "https://github.com/alchemyofacceptance/INTEVIA"
+
+
+# The rest of the footer (direction 778): who INTEVIA is, and the copyright line, whose years stand here alone.
+INTEVIA_ABOUT_URL = "https://www.openintevia.org"
+INTEVIA_COPYRIGHT = "© 2026–2027 Open INTEVIA Ltd"
 
 
 def valid_source_address(value):
@@ -220,6 +243,10 @@ def valid_source_address(value):
 
 # The https address of the published privacy notice (C1-2679). Empty: no page and no email shows the link.
 INTEVIA_PRIVACY_NOTICE_URL = os.environ.get("INTEVIA_PRIVACY_NOTICE_URL", "")
+
+# The email that says how many votes and pieces of work wait for a person (direction 738). Off unless this machine says "on".
+# It is sent only where INTEVIA's email is on as well. The Fly settings ask for the name of their own stage.
+INTEVIA_WAITING_EMAIL = os.environ.get("INTEVIA_WAITING_EMAIL") == "on"
 
 # Voting is switched on only where there is a Board (direction 717). No environment variable changes it.
 INTEVIA_VOTING_NEEDS_A_BOARD = True

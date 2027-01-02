@@ -55,6 +55,23 @@ class JoinScreenTests(TransactionTestCase):
         self.url = reverse("circle_page", args=args)
         self.action = reverse("circle_join", args=args)
 
+    def test_a_member_asks_to_join_finance_and_operations(self):
+        """The Circles Finance and Operations offer "Ask to join", and their Coordinator answers on the same page."""
+        from tests import test_special_circle_opening as birth
+        lo, holder = ordinary_birth(offering_choice="FREE")
+        for kind in ("FINANCE", "OPERATIONS"):
+            with self.subTest(kind):
+                self.open_circle(lo, circles.form(**birth.opening(lo, holder, kind)), holder)
+                sent = self.member.post(self.action, {"command": self.token(self.member, "Ask to join"), "message": MESSAGE})
+                self.assertEqual(sent.status_code, 303)
+                self.assertEqual(models.CircleJoinRequest.objects.get(
+                    circle=self.circle, membership__identity=self.person).join_message, MESSAGE)
+                self.assertContains(self.coordinator.get(reverse("shell")), "Requests to join a Circle")
+                self.coordinator.post(self.action, {"command": self.token(self.coordinator, "Accept")})
+                self.assertTrue(models.CircleParticipation.objects.filter(
+                    circle=self.circle, membership__identity=self.person).exists())
+                self.assertNotContains(self.member.get(self.url), "Ask to join")
+
     def token(self, client, label, name=None):
         response = client.get(self.url)
         assert_private(self, response)

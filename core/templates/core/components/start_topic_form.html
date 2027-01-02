@@ -1,13 +1,15 @@
 {% load f0_ui static discussion_editor %}
 {% if office %}<p>About this office · {{ office.label }}</p>{% endif %}
+{% if about.url %}<p>About: <a href="{{ about.url }}">{{ about.title }}</a>{% if about.version %} · Release {{ about.version }}{% endif %}</p>{% elif about %}<p>About: <a href="{% url 'library_document_version' about.key about.version %}">{{ about.title }}</a> · Version {{ about.version }}</p>{% endif %}
 {% if correctable %}<h2 class="record-heading">Start a Topic</h2>{% endif %}
-<p>Write your Topic in the box below.</p>
+{% if not members_discussion %}<p>Write your Topic in the box below.</p>
 {% if announcement_url %}<p>You can include this link to the announcement in your text.</p>
 <p class="link-row" style="overflow-wrap:anywhere"><a href="{{ announcement_url }}">{{ announcement_url }}</a></p>
 {% else %}<p>Suggestions use plain text.</p>
-<p>When switching type, check the formatting marks in your text before submitting.</p>{% endif %}
+<p>When switching type, check the formatting marks in your text before submitting.</p>{% endif %}{% endif %}
 {% if governance_board %}
   {% include "core/components/notice.html" with kind="info" message="The Board's discussion can be read by members of your organisation who are not trustees." next_instruction="Please keep confidential matters out of it." only %}
+  <p class="meta">Only trustees who can post in the chosen category may start Topics or reply.</p>
 {% endif %}
 <form class="card discussion-form field-stack" data-discussion-start{% if correctable %} id="discussion-form" tabindex="-1" aria-describedby="discussion-error"{% endif %} method="post" action="{% url 'discussion_start' board_org board_circle %}">
   {% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
@@ -30,8 +32,9 @@
   {% if entered.type == "SUGGESTION" %}{% with grammar="plain" %}{% include "core/components/discussion_author_field.html" with rows=5 field_label="Text" %}{% endwith %}
   {% else %}{% with grammar=entered.grammar|default:"simple Markdown 1" %}{% include "core/components/discussion_author_field.html" with rows=5 field_label="Text" %}{% endwith %}{% endif %}
   <div class="discussion-actions">
-    {% include 'core/components/button.html' with type='submit' variant='primary' label='Start Topic' only %}
-    {% if office %}{% url 'office_page' board_org office.office_definition_uuid as cancel_url %}{% else %}{% url 'board_discussion' board_org board_circle as cancel_url %}{% endif %}
+    {% if members_discussion %}{% include 'core/components/button.html' with type='submit' variant='primary' label='Start a Topic' only %}
+    {% else %}{% include 'core/components/button.html' with type='submit' variant='primary' label='Start Topic' only %}{% endif %}
+    {% if office %}{% url 'office_page' board_org office.office_definition_uuid as cancel_url %}{% elif about.url %}{% firstof about.url as cancel_url %}{% elif about %}{% url 'library_document_version' about.key about.version as cancel_url %}{% else %}{% url 'board_discussion' board_org board_circle as cancel_url %}{% endif %}
     {% if meeting_return_url %}{% include "core/components/button.html" with href=meeting_return_url variant="secondary" label="Back to the meeting" only %}{% elif office or not correctable %}{% include 'core/components/button.html' with href=cancel_url variant='secondary' label='Cancel' only %}{% endif %}
   </div>
 </form>

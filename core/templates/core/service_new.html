@@ -13,6 +13,18 @@
     {{ field.label_tag }}{{ field }}
     {% if field.help_text %}<p class="help">{{ field.help_text }}</p>{% endif %}{{ field.errors }}
   </div>{% endif %}{% endfor %}
+  <h2 class="record-heading">Its activities</h2>
+  <input type="hidden" name="activity_rows" value="{{ activity_rows|length }}">
+  {% for row in activity_rows %}
+  <fieldset class="field-stack"><legend>Activity {{ row.number }}</legend>
+    <div class="field"><label for="activity-{{ row.number }}">Name</label>
+      <input id="activity-{{ row.number }}" name="a{{ row.number }}_name" maxlength="300" value="{{ row.title }}"></div>
+    {% include "core/components/service_plan_fields.html" with plan=row.plan only %}
+    {% if row.error %}<p class="error" role="alert">{{ row.error }}</p>{% endif %}
+  </fieldset>
+  {% endfor %}
+  {% if activity_rows|length < 60 %}<div class="button-row"><button class="button secondary" name="do" value="add_activity">Add another activity</button></div>{% endif %}
+  <p class="help">You can add more activities afterwards.</p>
   <p class="help">Everyone in {{ organisation.full_name }} who can see this Circle can see the project.</p>
   <p class="help">Only people with a place in the Circle can take its activities.</p>
   <div class="button-row">

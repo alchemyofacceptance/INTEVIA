@@ -5,7 +5,7 @@ from uuid import UUID
 
 from django.contrib.auth.models import User
 from django.db import Error, connection, transaction
-from django.db.models import F, Func, IntegerField, Q
+from django.db.models import BooleanField, F, Func, IntegerField, Q, Value
 from django.db.models.expressions import RawSQL
 from django.http import HttpResponse
 from django.urls import NoReverseMatch, Resolver404, resolve, reverse
@@ -13,7 +13,7 @@ from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 from core import models
 from core.paging import page_list
 from src.intevia.services import _draft_snapshot
-from src.intevia.services import _record_names, library_documents, member_navigation
+from src.intevia.services import _record_names, library_documents, library_document_listing, member_navigation
 from src.intevia.services.circle_participation import LIVE_PLACES
 from src.intevia.services.clock import database_now
 from src.intevia.services.library_documents import find_document, may_add_document
@@ -93,6 +93,9 @@ _ADMITTED = _SINGLE + _AUDIENCE + """
      ORDER BY h.resource_id, v.version_number DESC, t.id DESC
 """
 
+# Every publication of one document that this reader may open, and not only the newest.
+_EDITIONS = _SINGLE + _AUDIENCE + "SELECT v.id" + _PUBLICATIONS
+
 _LINKS = """
     WITH scope AS (
         SELECT owner.id AS owner, owner.platform_root AS root, %s::bigint AS reader,
@@ -128,6 +131,35 @@ def publication_number(version_id):
     with connection.cursor() as cursor:
         cursor.execute("SELECT public.lib_document_publication_number(%s)", [version_id])
         return cursor.fetchone()[0]
+
+
+def edition_rows(versions):
+    # The published versions given, the newest first: when, by whom, and what the publisher said had changed.
+    if not versions:
+        return []
+    with connection.cursor() as cursor:
+        cursor.execute(f"""
+            SELECT public.lib_document_publication_number(p.version_id) AS number, t.occurred_at,
+                   {shown_name_sql("p.actor_id")}, coalesce(c.words, '')
+              FROM public.core_libdocumentpublicationfact p
+              JOIN public.core_libraryresourcetransition t ON t.id=p.transition_id
+              LEFT JOIN public.core_librarydocumentchange c ON c.version_id=p.version_id
+             WHERE p.kind='PUBLICATION' AND p.version_id=ANY(%s) ORDER BY number DESC
+        """, [list(versions)])
+        return [dict(zip(("number", "at", "by", "words"), row)) for row in cursor.fetchall()]
+
+
+def path_rows(editions, reading, address):
+    rows = []
+    for one in editions:
+        said = "First published." if one["number"] == 1 else one["words"]
+        if said and said[-1] not in ".!?":
+            said += "."
+        here = one["number"] == reading
+        rows.append({"at": one["at"], "strong": f"Version {one['number']} published",
+                     "sentences": [f"{said} By {one['by']}.".strip()] + (["You are reading this version."] if here else []),
+                     "link": None if here else {"url": address(one["number"]), "words": f"Read version {one['number']}"}})
+    return rows
 
 
 def _views(organism_uuid, owner, reader, circle, cut, key):
@@ -180,6 +212,7 @@ def _page_facts(row, credential, owner, organism_uuid, reader, cut, circle_id, r
     row["organisation_name"], row["organisation_short_label"] = _record_names.full_name_and_short_label(owner_id=owner, cut=cut)
     row["organisation_uuid"] = organism_uuid
     row["member"] = reader is not None
+    row["public_root"] = root
     with connection.cursor() as cursor:
         cursor.execute(_PUBLICATION_FACTS, [row.pop("version_id")])
         kind, added_by = cursor.fetchone()
@@ -201,7 +234,7 @@ def _page_facts(row, credential, owner, organism_uuid, reader, cut, circle_id, r
     row["circle_uuid"] = circle.circle_uuid
 
 
-def _read(credential, organism_uuid, key, number, query, page):
+def _read(credential, organism_uuid, key, number, query, page, topic=False):
     # Locate the lock by immutable home. No document details leave this step.
     homes = models.LivingOrganism.objects.all()
     if organism_uuid is not None:
@@ -230,12 +263,23 @@ def _read(credential, organism_uuid, key, number, query, page):
         cut = database_now()
 
     admitted = _admitted(owner, root, reader, cut, key, number)
+    off_list = []
+    if key is None:
+        admitted = admitted.annotate(off_list=Func(F("resource_id"), function="public.lib_document_off_list",
+                                                   output_field=BooleanField()))
+        if query is not None and reader is not None:
+            held = admitted.filter(off_list=True).annotate(
+                listing_holder=Func(F("resource_id"), Value(reader), Value(cut),
+                                    function="public.lib_document_listing_holder", output_field=BooleanField()))
+            off_list = list(held.filter(listing_holder=True).values("document_key", "title"))
+        admitted = admitted.filter(off_list=False)
     fields = ("document_key", "title", "author_credit", "source", "published_at", "version_number")
     audience = "Public" if root and reader is None else "Members only"
     if key is None and query is not None:
         name, short = _record_names.full_name_and_short_label(owner_id=owner, cut=cut)
         return {"organisation": {"organism_uuid": organism_uuid, "full_name": name, "short_label": short},
                 "public_root": root, "member": reader is not None, "paging": _home_page(admitted, query, owner, cut),
+                "off_list": off_list,
                 "may_add": may_add_document(credential=credential, organism_uuid=organism_uuid, root=root)}
     if key is None:
         rows = tuple(dict(row, audience=audience) for row in admitted.values(*fields))
@@ -247,24 +291,34 @@ def _read(credential, organism_uuid, key, number, query, page):
         source = "version__document_detail__source_version"
         page_fields = {"source_key": F(source + "__document_detail__document__document_key"),
                        "source_number": Func(F(source), function="public.lib_document_publication_number", output_field=IntegerField())}
-    details = admitted.values(*fields, content=F("version__content"), grammar=F("version__document_detail__grammar"),
+    details = admitted.values(*fields, "resource_id", content=F("version__content"), grammar=F("version__document_detail__grammar"),
                               circle=F("resource__document__owning_circle_id"), **page_fields)
     row = find_document(key, admitted=details)
     if row is None:
         return _refuse("No visible complete publication at this address or the lookup failed.")
+    listing = library_document_listing.status(row.pop("resource_id"), reader, cut)
+    if not listing["listed"] and not listing["holder"]:
+        if topic:
+            return dict(title=row["title"], version_number=row["version_number"])
+        return dict(off_list=True, member=reader is not None) if page else None
+    if page:
+        row["listing"] = listing
     circle = row.pop("circle")
     if page:
         _page_facts(row, credential, owner, organism_uuid, reader, cut, circle, root)
+        with connection.cursor() as cursor:
+            cursor.execute(_EDITIONS, (owner, root, reader, cut, key, None))
+            row["editions"] = edition_rows([pk for pk, in cursor.fetchall()])
     views = _views(organism_uuid, owner, reader, circle, cut, key)
     if views is not None:
         row["views"] = views
     return dict(row, audience=audience)
 
 
-def _lookup(credential, organism_uuid, key, number, query=None, page=False):
+def _lookup(credential, organism_uuid, key, number, query=None, page=False, topic=False):
     try:
         with transaction.atomic():
-            return _read(credential, organism_uuid, key, number, query, page)
+            return _read(credential, organism_uuid, key, number, query, page, topic)
     except (Error, library_documents.DocumentRefused):
         return _refuse("The database could not finish the Library read.")
 
@@ -303,7 +357,8 @@ def document_link_choices(*, credential, organism_uuid, public, search="", query
     paging = {key: str(query[key]) for key in ("page", "size") if query is not None and key in query}
     try:
         with transaction.atomic():
-            homes = models.LivingOrganism.objects.filter(
+            from core.demonstration import private_ids
+            homes = models.LivingOrganism.objects.exclude(pk__in=private_ids(closed=True)).filter(
                 Q(organism_id=organism_uuid) | Q(platform_root=True),
             ).order_by("platform_root").values_list("organism_id", "pk", "platform_root")
             libraries = {key: (owner, root) for key, owner, root in homes}
@@ -353,13 +408,13 @@ def document_link_choices(*, credential, organism_uuid, public, search="", query
         return _refuse("The document picker cannot return these choices.")
 
 
-def read_document(*, document_key, credential=None, version_number=None, organism_uuid=None, for_page=False):
+def read_document(*, document_key, credential=None, version_number=None, organism_uuid=None, for_page=False, for_topic=False):
     """Return the latest or requested published version by key, or None if unavailable to the reader."""
     if type(document_key) is not UUID or (organism_uuid is not None and type(organism_uuid) is not UUID):
         return _refuse("The document or organisation address is missing or invalid.")
     if version_number is not None and (type(version_number) is not int or not 1 <= version_number <= 2147483647):
         return _refuse("The version number is invalid.")
-    return _lookup(credential, organism_uuid, document_key, version_number, page=for_page)
+    return _lookup(credential, organism_uuid, document_key, version_number, page=for_page, topic=for_topic)
 
 
 def count_completed_view(document_key):
@@ -383,7 +438,7 @@ def unavailable_response(request):
     return response
 
 
-def admitted_document_links(targets, *, credential=None):
+def admitted_document_links(targets, *, credential=None, listed_only=False):
     """Return the readable document key and version pairs in one batch without loading their text."""
     if not targets:
         return set()
@@ -401,7 +456,8 @@ def admitted_document_links(targets, *, credential=None):
                     pass
                 else:
                     reader = actor.pk
-                    homes = models.LivingOrganism.objects.filter(
+                    from core.demonstration import private_ids
+                    homes = models.LivingOrganism.objects.exclude(pk__in=private_ids(closed=True)).filter(
                         library_documents__document_key__in=keys, platform_root=False,
                         pk__in=models.OrganismMembership.objects.filter(identity=actor).values("living_organism_id"),
                     ).order_by("organism_id").values_list("pk", "organism_id").distinct()
@@ -410,7 +466,8 @@ def admitted_document_links(targets, *, credential=None):
                         owners = list(owners)
                         if not _draft_snapshot.active():
                             cursor.execute("SELECT public.s015_lock_organisms(%s::uuid[])", [list(uuids)])
-            cursor.execute(_LINKS, [reader, database_now(), list(keys), list(numbers), owners])
+            cursor.execute(_LINKS + (" AND NOT public.lib_document_off_list(h.resource_id)" if listed_only else ""),
+                           [reader, database_now(), list(keys), list(numbers), owners])
             return set(cursor.fetchall())
     except Error:
         _log.warning("The Library could not check linked documents.")

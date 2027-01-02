@@ -71,7 +71,8 @@ class WrongEntryTests(SimpleTestCase):
         carried = asking(12, carried=True, ended=14) | {"thread": UUID(int=3)}
         with patch.object(confirmation, "documents", return_value=[row]), \
                 patch.object(confirmation, "askings", return_value=[carried]), \
-                patch.object(confirmation, "lists", return_value={str(carried["thread"]): {51: 5}}):
+                patch.object(confirmation, "lists", return_value={str(carried["thread"]): {51: 5}}), \
+                patch.object(confirmation, "_rule_panel", return_value=None):  # No rule was named in these motions.
             now = confirmation.status(org, second, lambda: True)
             then = confirmation.status(org, first, lambda: True)
             links = confirmation.panel(org, carried["thread"])
@@ -96,6 +97,7 @@ class WrongEntryTests(SimpleTestCase):
                          for at, one in enumerate(bindings)]}
         for at, title in enumerate(said):
             with patch.object(confirmation, "documents", return_value=[row]), \
-                    patch.object(confirmation, "lists", return_value={str(thread): {50 + at: 5}}):
+                    patch.object(confirmation, "lists", return_value={str(thread): {50 + at: 5}}), \
+                    patch.object(confirmation, "_rule_panel", return_value=None):
                 listed = confirmation.panel(org, thread)
             self.assertEqual([(one["title"], one["version"]) for one in listed], [(title, at + 1)])

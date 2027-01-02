@@ -1457,7 +1457,7 @@ def _whole_sentences(words):
 def _part_kind(part):
     if _CASTING.search(part) or re.search(r"\bequality of votes\b|\bvotes are equal\b", part, re.IGNORECASE):
         return "casting_vote"
-    if any(form.search(part) for form in (*_SETS_QUORUM, _MUST_BE_PRESENT)) and not _NOT_THE_QUORUM.search(part):
+    if any(form.search(part) for form in (*_SETS_QUORUM, _MUST_BE_PRESENT, _NONE_UNLESS)) and not _NOT_THE_QUORUM.search(part):
         return "quorum"
     return "majority" if majority_in(part) else ""
 
@@ -1661,6 +1661,12 @@ _NOT_THE_QUORUM = re.compile(
     r"\bquorum\b[^.;]{0,30}?\b(?:is|are|be|was)\s+(?:not\s+|no longer\s+)?(?:present|reached|lost|achieved)\b(?![^.;]{0,40}\bquorum (?:is|shall|for|of)\b)"
     r"|\bcounted (?:in|towards?) (?:the|a) quorum|\bceases?\b[^.;]{0,30}\bquorum|\bquorum ceases?\b|\badjourned meeting\b", re.IGNORECASE)
 _MUST_BE_PRESENT = re.compile(rf"{_QUANTITY}[^.;]{{0,60}}?\b(?:must|shall|need to|have to|are)\s+(?:be\s+)?present\b", re.IGNORECASE)
+# "No decision can be made by the charity trustees unless at least three trustees take part in it": the same rule. Only
+# a decision of any kind counts: "No decision to sell land unless …" is about that one matter, and is not taken.
+_NONE_UNLESS = re.compile(
+    r"\bno\s+(?:decisions?|business|resolutions?)\s+(?:can|may|shall|will|must|is|are|to)\b(?:\s+(?:be|made|taken|passed|transacted|done|valid|"
+    r"by|at|in|of|a|an|any|the|its|their|charity|trustees|directors|members|board|committee|council|meetings?|general))*\s*,?\s+unless\s+"
+    rf"[^.;,]{{0,40}}?{_QUANTITY}[^.;,]{{0,60}}?\b(?:take|takes|taking|participate[sd]?|took)\b(?:\s+part\b)?", re.IGNORECASE)
 _NO_NUMBER_QUORUM = re.compile(r"\bquorum\b[^.;]{0,60}?\b(?:is|shall be|must be|will be)\s+(?!not\b|present\b|counted\b)", re.IGNORECASE)
 # A share of the members who may ask for something, or agree to shorter notice, carries no vote.
 _NOT_A_MAJORITY = re.compile(r"\b(?:request|requisition|demand|shorter notice|short notice|requirement for)", re.IGNORECASE)
@@ -1675,7 +1681,7 @@ def quorum_sentences(sentences, heading=""):
     if not set_here:
         # "At least three trustees must be present", with no word "quorum" in it, or under the heading "Quorum".
         named = re.search(r"\bquorum\b", heading, re.IGNORECASE)
-        set_here = [sentence for sentence in sentences if (_MUST_BE_PRESENT.search(sentence) or (
+        set_here = [sentence for sentence in sentences if (_MUST_BE_PRESENT.search(sentence) or _NONE_UNLESS.search(sentence) or (
                         named and re.search(_QUANTITY, sentence, re.IGNORECASE) and re.search(r"\bpresent\b", sentence, re.IGNORECASE)))
                     and not re.search(r"\bquorum\b|\badjourn", sentence, re.IGNORECASE)]
     # "The quorum is the number the trustees decide" gives no number. It is still what the document says.
@@ -1779,7 +1785,8 @@ _HOLDER = (r"(?:(?:the|a|any|one|other|chair|chairman|chairwoman|chairperson|per
 _HOLDS = r"(?:(?:have|has|be|is|entitled|to|exercise|use|give|cast|a|an|any|second|additional|or|nor) )*casting vote"
 _DENIED = re.compile(rf"(?:{_HOLDER}(?:(?:shall|will|may|must|can|does|do|is) (?:not|never)|cannot|never|(?:(?:shall|will|may|must) )?(?:has|have) no) {_HOLDS}"
                      rf"|(?:nobody|no one|none of|neither|no) {_HOLDER}(?:(?:shall|will|may|must|can|has|have|is) )*{_HOLDS}|(?:there )?(?:(?:shall|will|must|is) )?(?:be )?no {_HOLDS})"
-                     r"(?: (?:at|of|in) (?:(?:the|a|any|meetings?|general|board|trustees|members|of|charity|committee) ?)*)?")
+                     r"(?: (?:at|of|in) (?:(?:the|a|any|meetings?|general|board|trustees|members|of|charity|committee) ?)*)?"
+                     r"(?: on (?:them|it|these|those|this|that))?")
 
 
 def casting_vote(sentence):
@@ -1811,6 +1818,79 @@ def casting_vote(sentence):
     if held == rest and _DENIED.fullmatch(held) and (chairs or chair or re.match(r"(?:nobody|no|none|neither|there)\b", held)):
         return NOBODY_CASTS, ""
     return unsure
+
+
+# A meeting named as an exception does not make the grant a rule for meetings.
+_CAST_MEETING = (r"(?:at|in|during) (?:a |the |any )?(?:board |trustees'? )?meetings?"
+                 r"(?: of (?:the )?(?:charity )?(?:trustees|board|directors))?")
+_CAST_EXCLUDES_MEETING = re.compile(
+    rf"\b(?:except|save|other than|(?:but )?(?:not|never)) (?:{_CAST_MEETING}|meetings?)\b"
+    rf"|\b(?:but|and) no (?:second or )?casting vote {_CAST_MEETING}\b", re.I)
+_CAST_OUTSIDE_END = re.compile(
+    r"(?:(?:but|only) )?(?:(?:for|on|by) written (?:resolutions?|decisions?)|in writing|"
+    r"outside (?:of )?(?:a )?meetings?|in discussion|without a meeting|by e-?mail|electronically)", re.I)
+_CAST_NAMED_GRANT = re.compile(r"(?:the )?(?:chair|president|treasurer|secretary|vice chair|deputy chair)"
+                               r" (?:(?:shall|may|will) )?(?:has|have|exercise|use|cast) (?:a |an )?casting vote", re.I)
+
+
+# "Not only at a meeting", and an exception for a kind of meeting that the words above do not name. Neither makes the grant a
+# rule for meetings only, so a person is asked where it holds.
+_CAST_NOT_ONLY_MEETING = re.compile(
+    r"\b(?:not|never) (?:only|just|merely|solely|simply|limited|confined|restricted)(?: to)?\b[^.;]{0,40}?\bmeetings?\b", re.I)
+_CAST_SPARES_A_MEETING = re.compile(
+    r"\b(?:except|save|other than|apart from|excluding|unless|but not)(?: (?:for|when|where|if))?(?: (?:it is|held))?(?: (?:at|in|during))?"
+    r"(?: (?:a|an|the|any|all|such|its|their|annual|general|special|extraordinary|formal|physical|ordinary|board|trustees?|directors?|members?|"
+    r"trustees'|directors'|members'))* meetings?\b|\b(?:except|save) that\b[^.;]{0,60}?\bmeetings?\b", re.I)
+_CAST_DENIED = re.compile(r"\b(?:no|not|nobody|no one|none|neither|nor|never|cannot|without)\b[^.;]*\bcasting vote\b", re.I)
+
+
+def _spares_a_meeting(words):
+    if _CAST_NOT_ONLY_MEETING.search(words):
+        return True
+    match = _CAST_SPARES_A_MEETING.search(words)
+    # "No casting vote except at a general meeting" is a denial everywhere else, and stays one.
+    told = match and (words[:match.start()] if _CASTING.search(words[:match.start()]) else words[match.end():])
+    return bool(match) and not _CAST_DENIED.search(told)
+
+
+def casting_meeting_scope(sentence):
+    if not _CASTING.search(sentence):
+        return None
+    # The rest of a qualified exception may change its meaning; do not decide from a fragment.
+    words = " ".join(sentence.replace("\u2019", "'").split())
+    match = _CAST_EXCLUDES_MEETING.search(words)
+    if not match:
+        return "ASK" if _spares_a_meeting(words) else None
+    before = words[:match.start()].rstrip(" ,;:")
+    answer, why = casting_vote(before) or ("", "")
+    unplaced = before
+    if why:
+        # A plainly named way of deciding outside meetings can precede the exclusion.
+        unplaced = re.sub(rf"\s+{_CAST_OUTSIDE_END.pattern}$", "", before, flags=re.I)
+        if unplaced != before:
+            answer, why = casting_vote(unplaced) or ("", "")
+    # An exception to a denial is not an exception to a grant.
+    if answer == NOBODY_CASTS and not why:
+        return None
+    if why and re.search(r"\b(?:no|not|never|nobody|neither|none|cannot|without)\b", unplaced, re.I):
+        return "ASK"
+    after = words[match.end():].strip(" ,;:.")
+    if not before and after:
+        following, uncertain = casting_vote(after) or ("", "")
+        if not uncertain and following == NOBODY_CASTS:
+            return None
+        if ((not uncertain and following.removesuffix(NOT_A_SECOND) in (CHAIR_CASTS, WHO_CHAIRS_CASTS))
+                or _CAST_NAMED_GRANT.fullmatch(after)):
+            return "OUTSIDE"
+    if after and not _CAST_OUTSIDE_END.fullmatch(after):
+        return "ASK"
+    if ((not why and answer.removesuffix(NOT_A_SECOND) in (CHAIR_CASTS, WHO_CHAIRS_CASTS))
+            or _CAST_NAMED_GRANT.fullmatch(unplaced)):
+        # A plain grant followed by an unqualified exclusion of meetings.
+        # A separate mention of meetings may instead be a contradiction.
+        if not re.search(r"\b" + _CAST_MEETING + r"\b", before, re.I):
+            return "OUTSIDE"
+    return "ASK_OUTSIDE"
 
 
 def casting_rules(words):
@@ -2267,7 +2347,7 @@ _WHOLE_MATTERS = re.compile(r"(?:each|every)(?: charity)? (?:member|trustee|pers
 _TITLES = _ANY | set("quorum voting votes vote notice decisions decision chair chairing minutes procedure proceedings number appointment election officers records elections calling retirement casting majority signed signature signatures date dated name names witness".split())
 # What the words of a rule's own sentence may be, beside the part that INTEVIA offers.
 _OF_A_RULE = {"majority": _ANY | set("decision decisions decide decided decides matter matters question questions issue issues arising resolution resolutions motion motions vote votes voting voted cast pass passed carried "
-                                      "take taken made make every all simple majority present entitled eligible proxy put".split()),
+                                      "take taken made make need needs every all simple majority present entitled eligible proxy put".split()),
               "board": _ANY | set("number numbers minimum maximum least most fewer less more not no nor than smallest largest total at up between number consist consists comprise comprises number least but".split())}
 _A_PERIOD = re.compile(rf"\b(?:\d{{1,3}}|{{word}})(?:\s*\(\w+\))?\s+(?:(?:clear|calendar|working|consecutive)\s+)?(?:days?|weeks?|months?|years?|minutes?|hours?|terms?)\b(?:[’'](?=\s))?".replace("{word}", WORD_NUMBER), re.IGNORECASE)
 _HOW_OFTEN = re.compile(rf"\b(?:\d{{1,2}}|{{word}})\s+(?:times|meetings)\s+(?:a|in each|in every|in any|each|every|per)\s+(?:calendar\s+)?year\b".replace("{word}", WORD_NUMBER), re.IGNORECASE)
@@ -2319,7 +2399,7 @@ def _matters_of(sentence, clause_said):
         on.add("quorum")
     if (_part_kind(sentence) == "majority" or "majority" in on) and not _ON_THE_MATTER["quorum"].search(bare):
         on.discard("quorum")  # "Two thirds of the members present" carries a vote.
-    if "board" in on and "quorum" in on and re.search(r"\bpresent\b|\battend", bare, re.IGNORECASE):
+    if "board" in on and "quorum" in on and (re.search(r"\bpresent\b|\battend", bare, re.IGNORECASE) or _NONE_UNLESS.search(bare)):
         on.discard("board")
     if "board" in on and on & {"quorum", "majority", "casting_vote"} and not _sets_board(sentence):
         on.discard("board")

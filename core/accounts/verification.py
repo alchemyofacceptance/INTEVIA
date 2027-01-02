@@ -11,7 +11,7 @@ from django.db import transaction
 from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_variables
 
-from core import application_entry
+from core import application_entry, waiting_email
 from email_foundation.contracts import MailRefused, address as inbox_address, number
 from email_foundation.models import AddressRecord
 from email_foundation.service import request_verification, verify_address
@@ -129,6 +129,10 @@ def confirm(request):
             if before and record.verified_address != before and second_step.cancel_waiting_reset(person):
                 # The wait was promised to the old inbox. A fresh request warns the new one.
                 refused("second_step_reset_cancelled_by_address_change")
+            if changing:
+                waiting_email.new_address(person)
+                from core import cancelled_event_email
+                cancelled_event_email.new_address(person)
     except HolderChanged:
         refused("confirmation_holder_changed")
         return redirect("login")
@@ -142,4 +146,4 @@ def confirm(request):
     if changing:
         messages.success(request, "Your email address has been changed.")
         return redirect("f0-you")
-    return render(request, "core/accounts/confirm.html", {"done": True})
+    return render(request, "core/accounts/confirm.html", {"done": True, "waiting_email": waiting_email.on()})

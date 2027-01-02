@@ -199,6 +199,9 @@ class DatabaseBindingTests(SimpleTestCase):
                     self.assertRegex(child["INTEVIA_SECOND_STEP_KEY"], r"^1:[0-9a-f]{64}$")
                     self.assertEqual(db.checked(child), selected)
                     self.assertEqual(child["INTEVIA_POSTGRES_USER"], "migrate_5")
+                self.assertEqual(run.call_args.args[0][1:], ["-c", "from intevia.fly_migrate import one_piece; one_piece()"])
+                with patch.dict(os.environ, INTEVIA_RELEASE_KIND="begin"):
+                    fly_migrate.main()
                 self.assertEqual(run.call_args.args[0][1:4], ["manage.py", "migrate", "--noinput"])
 
     def test_console_read_time(self):
@@ -357,9 +360,10 @@ class DatabaseBindingTests(SimpleTestCase):
             self.release_route(target, initial=True, begin=True)
             self.release_route(target, r.RELEASE_KIND, "migration", initial=True, begin=True)
 
-    def release_route(self, selected, key=None, value=None, *, initial=False, legacy=False, unreadable=False, begin=False):
+    def release_route(self, selected, key=None, value=None, *, initial=False, legacy=False, unreadable=False, begin=False, stop=False, missing_removal=False, unprepared=False):
         """Simulate external services while exercising the release runner and its evidence checks."""
         prod = selected.stage == "production"
+        prepared = stop and not unprepared  # The version that is open holds the two migrations of an opening.
         with ExitStack() as stack:
             use = stack.enter_context
             root = Path(use(tempfile.TemporaryDirectory()))
@@ -385,6 +389,8 @@ class DatabaseBindingTests(SimpleTestCase):
                            GITHUB_TRIGGERING_ACTOR="example", EVERY_ROW="no", WARNING_SIGNING_KEY="fixture",
                            MPG_CLUSTER_ID=cluster, MPG_USERS_TOKEN="fixture", MPG_BACKUP_TOKEN="fixture")
                 slot = dict(target=target, cutoff=target+300, kind="migration")
+                if stop:  # Both keys of the stop on purpose, for this one commit (direction 811, box 3).
+                    env.update(PROVE_THE_WAY_BACK=r.STOP_WORDS, PROVE_WAY_BACK_COMMIT=sha)
                 if begin:
                     slot["begin_database"] = True
                 (root/"admission.json").write_text(json.dumps(slot))
@@ -447,7 +453,7 @@ class DatabaseBindingTests(SimpleTestCase):
                 return dict(id=ident, type="full", status="completed", size_bytes=18,
                             started_at=start.isoformat(), finished_at=(start+timedelta(seconds=1)).isoformat())
 
-            rows, reads = [backup("old", -60)] if prod else [], []
+            rows, reads, judged = [backup("old", -60)] if prod else [], [], []
 
             def api(url, token, method="GET", data=None, statuses=(), *, dated=False):
                 if prod and url == r.API+"/postgres/"+cluster+"/backups":
@@ -510,6 +516,10 @@ class DatabaseBindingTests(SimpleTestCase):
                     names.remove("migrate_90")
 
             def cli(args, token, payload=None, timeout=None):
+                if payload == r.JUDGE:
+                    judged.append(modes[-1] if modes else "live")
+                    return (r.record_picture.LINE.format(when="judge", form="a"*12, fingerprint="b"*64, chains=3, entries=9, words=4, faults=0,
+                                                         seconds=2.5) + ("\nINTEVIA last removal: 0 -." if stop and not missing_removal else "") if prod else r.NO_JUDGE).encode()
                 if args[0] == "ssh" and token == "FLY_API_TOKEN" and b"second_step import demonstration" in (payload or b""):
                     # The demonstration check: production only, on the new image while it serves closed.
                     self.assertTrue(prod)
@@ -531,6 +541,8 @@ class DatabaseBindingTests(SimpleTestCase):
                     self.assertTrue(args[-1].endswith(" "+selected.host+(" after-release" if modes else "")))
                     answer = dict(host=selected.host, identity=True, count=201, sha256="d"*64,
                                   names=[f"core.{i:04}_fixture" for i in range(201)])
+                    if prepared:
+                        answer["names"][-2:] = sorted(r.WAY_BACK_NEEDS)
                     answer["schema_sha256"] = "c"*64
                     answer["ordered_sha256"] = r.ordered_digest(answer["names"])
                     if unreadable:
@@ -573,6 +585,11 @@ class DatabaseBindingTests(SimpleTestCase):
             use(patch.object(r, "command", side_effect=command))
             use(patch.object(r, "api", side_effect=api))
             use(patch.object(r, "cli", side_effect=cli))
+            if stop:
+                with self.assertRaises(SystemExit) as end:
+                    r.release(prod)
+                return dict(record=json.loads(r.RECORD.read_bytes()), said=str(end.exception), modes=modes, judged=judged, sent=sent,
+                            logins=names, machine=machine, printed=[call.args[0] for call in output.call_args_list if call.args])
             if unreadable:
                 with self.assertRaisesRegex(r.ReportedError, unreadable[1]) as err:
                     r.release(prod)
@@ -592,6 +609,9 @@ class DatabaseBindingTests(SimpleTestCase):
             else:
                 r.release(prod)
             proof = json.loads(r.RECORD.read_bytes())
+            if not initial and not key:
+                self.assertEqual((proof["second_judge"], judged), ("matches", ["live", "closed", "closed"]) if prod else (r.NO_SECOND, ["live", "check"]))
+                self.assertEqual(proof["migration_room"].get("picture"), 2.5 if prod else None)
             if not initial:
                 ordered = [f"core.{i:04}_fixture" for i in range(201)]
                 self.assertEqual(proof["predecessor"], dict(digest=IMAGE, schema_head="head", target=selected.binding,
@@ -645,3 +665,60 @@ class DatabaseBindingTests(SimpleTestCase):
                 self.assertEqual(modes, ["closed", "check", "check", "live"])
                 self.assertFalse(demonstration_checks, "A test release runs no demonstration check.")
                 self.assertNotIn("demonstration_check", proof)
+
+
+class MembersDiscussionsAfterReleaseTests(SimpleTestCase):
+    def test_records_counts_after_live_and_never_retries_a_write(self):
+        from tests.test_fly_way_back import r
+        from unittest.mock import Mock, patch
+        record = dict(app="intevia-test", digest="sha256:" + "a"*64, site="reopened", health="passed")
+        outcome = {"live": True, "open": {"ok": True, "missing": 3},
+                   "dry_run": {"ok": True, "missing": 0}}
+        save = Mock()
+        with patch.object(r.warning, "machine", return_value=("fixture-machine", "instance")), \
+                patch.object(r, "cli", return_value=json.dumps(outcome).encode()) as command:
+            r.open_members_discussions(record, save)
+        self.assertEqual(record["members_discussions"], {"status": "passed", "open": outcome["open"],
+                                                          "dry_run": outcome["dry_run"]})
+        self.assertEqual(record["site"], "reopened")
+        command.assert_called_once()
+        self.assertEqual([c.args[0] for c in save.call_args_list],
+                         ["opening members’ discussions", "members’ discussions checked"])
+
+    def test_machine_runs_open_then_dry_run_even_if_open_fails(self):
+        from django.core.management.base import CommandError
+        from unittest.mock import patch
+        script = runpy.run_path(str(Path(__file__).resolve().parents[1] / "ops" / "fly" / "members_discussions.py"))
+        operations = []
+        def call(name, *, dry_run, stdout, stderr):
+            self.assertEqual(name, "open_members_discussions")
+            operations.append(dry_run)
+            stdout.write("Organisation fixture-key-not-for-the-release-record\n")
+            stdout.write(f"Missing at start: {2 if dry_run else 3}\n")
+            if not dry_run:
+                raise CommandError("Fixture refusal")
+        with patch("django.core.management.call_command", side_effect=call):
+            answer = script["perform"]()
+        self.assertEqual(operations, [False, True])
+        self.assertEqual(answer["open"], {"ok": False, "missing": 3, "cause": "CommandError"})
+        self.assertEqual(answer["dry_run"], {"ok": True, "missing": 2, "cause": None})
+        self.assertNotIn("fixture-key-not-for-the-release-record", json.dumps(answer))
+
+    def test_failed_or_unconfirmed_step_keeps_the_site_reopened(self):
+        from tests.test_fly_way_back import r
+        from unittest.mock import Mock, patch
+        record = dict(app="intevia-test", digest="sha256:" + "a"*64, site="reopened", health="passed")
+        outcome = {"live": True, "open": {"ok": False, "missing": 3},
+                   "dry_run": {"ok": True, "missing": 2}}
+        with patch.object(r.warning, "machine", return_value=("fixture-machine", "instance")), \
+                patch.object(r, "cli", return_value=json.dumps(outcome).encode()) as command:
+            r.open_members_discussions(record, Mock())
+        self.assertEqual(record["members_discussions"]["status"], "failed")
+        self.assertEqual(record["site"], "reopened")
+        command.assert_called_once()
+        with patch.object(r.warning, "machine", return_value=("fixture-machine", "instance")), \
+                patch.object(r, "cli", side_effect=TimeoutError) as command:
+            r.open_members_discussions(record, Mock())
+        self.assertEqual(record["members_discussions"]["status"], "unconfirmed")
+        self.assertEqual(record["site"], "reopened")
+        command.assert_called_once()

@@ -21,7 +21,7 @@ _log = logging.getLogger(__name__)
 
 # What the person is told goes and stays, in their own words (the pictures he has seen: 183 box 4, 192 box 1).
 GOES = ["Your name, as INTEVIA shows it.", "Your username, your email address and your password.",
-        "Any authenticator and recovery codes.", "Any Study Notes and Reading List.",
+        "Any authenticator and recovery codes.", "Any Study Notes and Reading List.", "Any choice you made about emails when work waits.",
         "Any thought you wrote for a Chair while voting.",
         "What you wrote to INTEVIA Support."]
 #: A name that comes off a Board's record because showing it puts the person in danger. It names no Board and no danger:
@@ -54,6 +54,7 @@ STAYS = [("posts", "Posts you wrote stay, and show Former member in place of you
          ("chosen", "If a Board voted on giving you a seat, that vote stays with that Board, without your name."),
          ("circle_events", "The record of events you planned or hosted, changes you made and invitations you sent stays without your name."),
          ("meetings", "Records of your part in Board meetings stay without your name{unless_meeting}."),
+         ("meeting_words", "Business you wrote for a Board meeting, and what you wrote about how it went, stays as that Board's record."),
          ("member", "A record that you were a member stays with each organisation you have left, without your name."),
          ("requests", "Your other requests to Support stay, with their numbers, their dates and Support's replies."),
          ("replies", "What you wrote for INTEVIA on other people's requests stays, without your name.")]
@@ -68,7 +69,8 @@ UNLESS_MEETING = ", unless they were records of a Board named above"
 def goes(request, *, done=False):
     """What goes, for this person."""
     off = removal.models.RemovalGround.objects.filter(request=request, ground=removal.Ground.NAME_OFF_DANGER).exists()
-    return [*GOES, *([NAME_OFF.replace("also comes", "also came") if done else NAME_OFF] if off else [])]
+    asked = removal.models.MeetingAgendaRequest.objects.filter(requester_id=request.sender_id).exists() if request else False
+    return [*GOES, *(["What you asked a Board to put on the business of a meeting."] if asked else []), *([NAME_OFF.replace("also comes", "also came") if done else NAME_OFF] if off else [])]
 
 
 def what_they_did(held, said, verbs):

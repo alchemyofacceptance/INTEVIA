@@ -83,13 +83,15 @@ class PrivacyOfficePageTests(TransactionTestCase):
         first = founder.get(page)
         assert_private(self,first)
         nominating = first.context["propose"]
-        self.assertEqual(founder.post(page,{"press":nominating,"nominee":self.member.pk}).status_code,200)
+        named = founder.post(page,{"press":nominating,"nominee":self.member.pk},follow=True)
+        self.assertContains(named, escape(pages.DONE["PROPOSE"]))
+        self.assertNotContains(founder.get(page), escape(pages.DONE["PROPOSE"]))
         waiting = nominee.get(page)
         accept = waiting.context["accept"]
         decline = waiting.context["decline"]
         self.assertEqual(outsider.post(page,{"press":accept}).status_code,409)
-        self.assertEqual(nominee.post(page,{"press":accept}).status_code,200)
-        self.assertContains(nominee.post(page,{"press":accept}), escape(pages.RECORDED))
+        self.assertRedirects(nominee.post(page,{"press":accept}),page)
+        self.assertContains(nominee.post(page,{"press":accept},follow=True), escape(pages.DONE["ACCEPT"]))
         self.assertContains(nominee.post(page,{"press":decline}), escape(office.CHANGED),status_code=409)
         self.holder(self.nominee)
         self.assertEqual(founder.get(target).status_code,404)
@@ -105,8 +107,8 @@ class PrivacyOfficePageTests(TransactionTestCase):
         self.assertEqual(outsider.get(own).status_code,200)
         self.assertContains(founder.get(reverse("support_requests")),"INTEVIA Privacy Coordinator")
         resign = nominee.get(page).context["resign"]
-        self.assertContains(nominee.post(page,{"press":resign}),escape(pages.RECORDED))
-        self.assertContains(nominee.post(page,{"press":resign}),escape(pages.RECORDED))
+        self.assertContains(nominee.post(page,{"press":resign},follow=True),escape(pages.DONE["RESIGN"]))
+        self.assertContains(nominee.post(page,{"press":resign},follow=True),escape(pages.DONE["RESIGN"]))
         self.assertEqual(nominee.get(page).status_code,404)
         self.assertEqual(nominee.get(target).status_code,404)
         self.assertEqual(founder.get(target).status_code,200)

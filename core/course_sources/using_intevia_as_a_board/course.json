@@ -1,0 +1,52 @@
+{
+  "title": "Using INTEVIA as a Board",
+  "purpose": "Learn to use INTEVIA by governing a demonstration organisation, from its constitution to its Board's decisions and work.",
+  "days": 1,
+  "lessons": [
+    {
+      "file": "01.md",
+      "objective": "Start a demonstration organisation with a name and purpose.",
+      "step": "started"
+    },
+    {
+      "file": "02.md",
+      "objective": "Check and approve the rules of a demonstration organisation against its constitution.",
+      "step": "constitution_imported"
+    },
+    {
+      "file": "03.md",
+      "objective": "Seat the trustees and distinguish a Board seat from an office.",
+      "step": "board_seated"
+    },
+    {
+      "file": "04.md",
+      "objective": "Confirm the constitution and voting rules with the Board.",
+      "step": "rules_confirmed"
+    },
+    {
+      "file": "05.md",
+      "objective": "Agree an election rule and elect the Chair.",
+      "step": "chair_elected"
+    },
+    {
+      "file": "06.md",
+      "objective": "Carry a Board decision from a Suggestion through discussion, clarity and voting.",
+      "step": "decision_carried"
+    },
+    {
+      "file": "07.md",
+      "objective": "Record a lost Board vote and handle a conflict of interest.",
+      "step": "decision_lost"
+    },
+    {
+      "file": "08.md",
+      "objective": "Start a project from a carried decision and give its activities to people.",
+      "step": "project_started"
+    },
+    {
+      "file": "09.md",
+      "objective": "Find earlier decisions, their reasons and the work that followed.",
+      "step": null
+    }
+  ]
+}

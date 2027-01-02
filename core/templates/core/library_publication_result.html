@@ -10,6 +10,7 @@
 <div class="notice success">
   <p><strong>Document published.</strong></p>
   <p>{% if preview.audience == "Public" %}Anyone can now read it.{% else %}Members of {{ organisation_name }} can now read it.{% endif %}</p>
+  {% if public_number and public_number < publication_number %}<p>Version {{ public_number }} is still the public one. The public page keeps it until Version {{ publication_number }} is signed off.</p>{% endif %}
 </div>
 {% else %}
 <div class="notice refusal" role="alert">

@@ -70,7 +70,7 @@ def choices(request, org, circle):
     found = [dict(item, key=k) for k, item in available.items() if k != selected and
              words.casefold() in (item['title'] + ' ' + item['text']).casefold()]
     found.sort(key=lambda i: (i['title'].casefold(), i['key']))
-    return dict(required=bool(setting and setting[0]['required']), words=words,
+    return dict(required=bool(available and setting and setting[0]['required']), words=words,
                 selected=selected, chosen=available.get(selected), empty=not available,
                 results=read.page(found, {'matches_page': fields.get('turn', '1')}, 'matches'))
 
@@ -82,13 +82,17 @@ def pin(project, circle, person, version):
         if version:
             raise projects.Refused('This choice is unavailable.')
         return
+    if not version:
+        setting = decisions(project.living_organism)
+        if not setting or not setting[0]['required']:
+            return
     try:
         data = read.catalogue(person.credential, org)
     except library_laws.LawReadUnavailable:
         raise projects.Refused('This project could not be started here.') from None
     if not version:
-        setting = decisions(data['owner'])
-        if setting and setting[0]['required']:
+        # With no intention in force here, nobody is stopped from starting work.
+        if eligible(data, circle):
             raise projects.Refused('Choose a Guiding Intention before starting this project.')
         return
     if circle.parent_organism_id != data['owner'].pk or str(version) not in eligible(data, circle):

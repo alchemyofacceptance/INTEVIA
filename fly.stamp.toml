@@ -13,6 +13,7 @@ primary_region = "lhr"
   PGDATABASE = "intevia"
   PGUSER = "intevia_stamp"
   PGSSLMODE = "disable"
+  STAMP_SITE = "intevia-alpha-test.fly.dev"
   STAMP_ISSUERS = "sk-demo=http://tsa.demo.sk.ee/tsa freetsa=https://freetsa.org/tsr"
   STAMP_REPOSITORY = "git@github.com:alchemyofacceptance/INTEVIA-receipts-practice.git"
 

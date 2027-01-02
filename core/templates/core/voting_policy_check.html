@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% load f0_ui static %}
+{% block preview %}<link rel="stylesheet" href="{% static 'core/voting_policy.css' %}">{% endblock %}
+{% block title %}{{ title }} | {{ organisation.full_name }} | INTEVIA{% endblock %}
+{% block content %}
+{% url 'organisation_home' organisation.organism_uuid as home %}
+{% record_breadcrumb title organisation.short_label home "How your organisation votes" rules_url %}
+<h1 class="record-heading page-title">{{ title }}</h1>
+<div class="policy-draft">
+  <p>No rule has changed yet.</p>
+  {% if problem %}{% include "core/components/notice.html" with kind="refusal" message=problem only %}{% endif %}
+  {% for stop in stops %}{% include "core/components/notice.html" with kind="warning" lines=stop.lines next_url=stop.url next_label=stop.label only %}{% endfor %}
+  {% if lost %}{% include "core/components/notice.html" with kind="info" message=lost effect="You can put them to the Board again, or change the draft first." only %}{% endif %}
+  <section class="card field-stack" id="changes"><h2 class="record-heading">{{ count }}</h2>
+    {% if changed %}<dl class="record-facts founding-check">{% for row in changed %}<dt>{{ row.label }}</dt><dd><strong>{{ row.words }}</strong><p class="link-row"><a href="{{ row.url }}">Step {{ row.step_number }} · {{ row.step_title }}</a></p>
+      {% if row.advice %}<aside class="notice info field-stack"><h3 class="record-heading">INTEVIA’s advice</h3><div class="copy">{% for line in row.advice %}<p>{{ line }}</p>{% endfor %}</div></aside>{% endif %}</dd>{% endfor %}</dl>
+    {% else %}<div class="copy">{% for line in no_change %}<p>{{ line }}</p>{% endfor %}</div>{% endif %}</section>
+  {% if same %}<section class="card field-stack"><h2 class="record-heading">The rules that stay the same</h2>
+    <dl class="record-facts founding-check">{% for row in same %}<dt>{{ row.label }}</dt><dd><strong>{{ row.words }}</strong>
+      <p class="meta">{% if row.clause %}{% if row.clause.url %}<a href="{{ row.clause.url }}">Constitution, clause {{ row.clause.number }}</a>{% else %}Constitution, clause {{ row.clause.number }}{% endif %}{% else %}{{ row.source_words }}{% endif %}</p>
+      {% for line in row.fact %}<p>{{ line }}</p>{% endfor %}
+      {% if row.advice %}<aside class="notice info field-stack"><h3 class="record-heading">INTEVIA’s advice</h3><div class="copy">{% for line in row.advice %}<p>{{ line }}</p>{% endfor %}</div></aside>{% endif %}
+      <p class="link-row"><a href="{{ row.url }}">Step {{ row.step_number }} · {{ row.step_title }}</a></p></dd>{% endfor %}</dl></section>{% endif %}
+  <section class="card field-stack"><h2 class="record-heading">Rules you cannot change here</h2>
+    <dl class="record-facts founding-check">{% for row in fixed %}<dt>{{ row.label }}</dt><dd><strong>{{ row.words }}</strong>
+      <p class="meta">{% if row.clause %}{% if row.clause.url %}<a href="{{ row.clause.url }}">Constitution, clause {{ row.clause.number }}</a>{% else %}Constitution, clause {{ row.clause.number }}{% endif %}{% else %}{{ row.source }}{% endif %}</p>{% if row.more %}<p>{{ row.more }}</p>{% endif %}</dd>{% endfor %}</dl>
+    <p>Showing totals without names needs a subscription.</p></section>
+  {% if text %}<details class="card policy-words"><summary>Read the whole Policy</summary>
+    {% for part in text %}<h3>{{ part.heading }}</h3>{% for line in part.lines %}<p>{{ line }}</p>{% endfor %}{% endfor %}</details>{% endif %}
+  <section class="card field-stack"><h2 class="record-heading">How the Board will decide on this draft</h2>
+    <div class="copy">{% for line in decide %}<p>{{ line }}</p>{% endfor %}</div>
+  </section>
+  {% if not stops %}<section class="card field-stack" id="send"><h2 class="record-heading">Before you send</h2>
+    <div class="copy">{% for line in before %}<p>{{ line }}</p>{% endfor %}</div>
+    {% if declares %}<div class="copy"><p>The people who wrote this Policy’s words:</p><ul>{% for one in plan.authors %}<li>{{ one.name }}</li>{% endfor %}</ul>
+      <p>By pressing {% if lost %}Put it to the Board’s vote again{% else %}Send to the Board{% endif %} you say: “{{ declares }}”</p></div>{% endif %}
+    <form class="button-row" method="post" action="{{ check_url }}">{% csrf_token %}<input type="hidden" name="seen" value="{{ plan.draft.saves }}"><input type="hidden" name="tries" value="{{ plan.tries }}"><input type="hidden" name="basis" value="{{ plan.basis }}">
+      {% if lost %}{% include "core/components/button.html" with type="submit" label="Put it to the Board’s vote again" only %}{% else %}{% include "core/components/button.html" with type="submit" label="Send to the Board" only %}{% endif %}
+      {% include "core/components/button.html" with href=start_url label="Go back" variant="secondary" only %}</form></section>
+  {% else %}<div class="button-row">{% include "core/components/button.html" with href=start_url label="Go back" variant="secondary" only %}</div>{% endif %}
+</div>
+{% endblock %}

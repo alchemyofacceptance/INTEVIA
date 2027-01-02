@@ -375,6 +375,7 @@ def _kept_names(held, person, at):
     return kept
 
 
+MEETING_REQUEST_REMOVED = "Request removed"
 SUPPORT_WORDS_REMOVED, SUPPORT_SUBJECT_REMOVED = "This text was removed.", "Subject removed"
 
 
@@ -390,6 +391,14 @@ def _support_words(person):
         kind=models.SupportRequest.Kind.REMOVAL).exclude(about=SUPPORT_SUBJECT_REMOVED).update(
         about=SUPPORT_SUBJECT_REMOVED, about_record="")
     return words, subjects
+
+
+def _meeting_requests(person, at):
+    # What the person asked a Board to put on a meeting's business goes: their own words, on their own request (row C1-2748).
+    # One that nobody has answered waits on nobody any more. An item of business and an account of it are the Board's record.
+    own = models.MeetingAgendaRequest.objects.filter(requester=person)
+    own.filter(answered_at=None).update(answered_at=at, accepted=False, seen_at=at)
+    return own.exclude(title=MEETING_REQUEST_REMOVED, words=SUPPORT_WORDS_REMOVED).update(title=MEETING_REQUEST_REMOVED, words=SUPPORT_WORDS_REMOVED)
 
 
 def _texts(held, posts, at):
@@ -456,8 +465,18 @@ def second_half(officer, done, *, texts=(), reasons=()):
         cursor.execute("DELETE FROM public.core_personhours WHERE identity_id=%s", [person.pk])
         cursor.execute("DELETE FROM public.core_circleeventreply WHERE person_id=%s", [person.pk])
         cursor.execute("DELETE FROM public.core_announcementopen WHERE recipient_id=%s", [person.pk])
+        cursor.execute("DELETE FROM public.core_informationrequest WHERE %s IN (asked_by_id, asked_id)", [person.pk])
+        # The draft of a voting Policy stays with its organisation. Who saved it last is no longer said.
+        cursor.execute("UPDATE public.core_votingpolicydraft SET saved_by_id=NULL WHERE saved_by_id=%s", [person.pk])
         cursor.execute("DELETE FROM public.core_homenotice WHERE recipient_id=%s", [person.pk])
         cursor.execute("DELETE FROM public.core_identityresolution WHERE identity_id=%s", [person.pk])
+    models.CancelledEventEmail.objects.filter(person=person).delete()
+    models.CancelledEventEmailChoice.objects.filter(person=person).delete()
+    # A public learner has no organisation to leave first. End any unfinished
+    # taking as a departure; its dates and non-identifying progress stay.
+    models.PublicCourseTaking.objects.filter(learner=person, ended_at__isnull=True).update(
+        ended_at=at, end_kind="LEFT")
+    models.WaitingEmail.objects.filter(person=person).delete()  # With what was told and when.
     get_user_model().objects.filter(pk=user.pk).update(
         username=replaced, first_name="", last_name="", email="", password=user.password, is_active=False)
     models.Identity.objects.filter(pk=person.pk).update(
@@ -473,6 +492,7 @@ def second_half(officer, done, *, texts=(), reasons=()):
     models.BallotThought.objects.filter(writer=person).delete()
     models.BallotTick.objects.filter(voter=person).delete()
     support_words, support_subjects = _support_words(person)
+    _meeting_requests(person, at)
     _close_support_requests(held, person, at)
     models.RemovalStep.objects.create(request=held, step=removal.Step.CARRIED_OUT, at=at, by=officer)
     removal._close(held, at)

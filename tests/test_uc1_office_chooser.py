@@ -14,7 +14,9 @@ from tests.test_uc1_office_page import assert_private, care_state_text, office_p
 def chosen_fields(page):
     cards = page.select("section", **{"aria-labelledby": "settings-assistance"})
     return [(term["text"], value["text"]) for card in cards for group in page.select("dl", within=card)
-            for term, value in zip(page.select("dt", within=group), page.select("dd", within=group), strict=True)]
+            for term, value in zip(page.select("dt", within=group), page.select("dd", within=group), strict=True)
+            # The card also holds the path of every change, which has its own rows.
+            if not term["text"].startswith("Turned ")]
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
@@ -125,14 +127,16 @@ class OfficeChooserTests(TransactionTestCase):
 class ChooserProjectionTests(SimpleTestCase):
     def test_withholding_precedes_name_resolution(self):
         from src.intevia.services import office_record as service
-        from tests.test_uc4_settings_page import render_settings
+        from django.contrib.auth.models import AnonymousUser
+        from django.test import RequestFactory
+        from django.template.loader import render_to_string
 
         person, owner, key = uuid4(), uuid4(), uuid4()
         row = dict(act_uuid=key, enabled=False, can_change=False, enterer_identity_uuid=person,
                    authority_source={"kind": "OFFICE", "route": "COORDINATOR_ROUTE",
                                      "organism": str(owner), "reference": str(uuid4())})
-        # This totals-only authority projection cannot be produced by a native CARE switch.
-        # Exercise the real disclosure rule before the resolver is allowed to see a person.
+        # A Board vote is a different authority from a Coordinator's switch.
+        # Neither its totals-only projection nor missing resolution may reveal a chooser.
         totals_only = {"kind": "CQ_RESULT", "counting_rule": {"reporting": "TOTALS_ONLY"}}
 
         def lookup(statement, params):
@@ -143,16 +147,25 @@ class ChooserProjectionTests(SimpleTestCase):
         with patch.object(service.disc, "_rows", side_effect=lookup) as read:
             withheld = service._office_setting(row | {"authority_source": totals_only}, actor, owner)
             self.assertEqual(read.call_count, 0, "A withheld chooser must trigger no name lookup.")
-            self.assertEqual(withheld, {"enabled": False, "choice_source": "chosen", "can_change": False, "switch_receipt": key},
-                             "Withholding must preserve the choice while removing both chooser fields.")
+            self.assertEqual(withheld, {"enabled": False, "choice_source": "chosen", "can_change": False, "switch_receipt": key,
+                                        "voted": True},
+                             "Withholding must preserve the Board's choice while removing both chooser fields.")
             released = service._office_setting(row.copy(), actor, owner)
             self.assertEqual(released.get("switched_by_name"), "Released Name", "The release control must resolve this chooser.")
             read.side_effect = None
             read.return_value = []
             missing = service._office_setting(row.copy(), actor, owner)
             self.assertNotIn("switched_by_name", missing, "An admitted chooser with no matching resolution must omit the name.")
-        for setting in (withheld, missing):
-            raw = render_settings(setting).content.decode()
+        for setting, source in ((withheld, "The Board's choice"), (missing, "Organisation choice")):
+            # This is a projection/template test, not a database test. The real route now
+            # reads live Board standing and the complete path; supply the template context.
+            request = RequestFactory().get(reverse("organisation_settings", args=[owner]))
+            request.user = AnonymousUser()
+            raw = render_to_string("core/organisation_settings.html", {
+                "organisation": {"organism_uuid": owner, "full_name": "Board trust", "short_label": "Board trust"},
+                "library_org": owner, "tab": "organisation", "setting": setting,
+                "care": {"board": bool(setting.get("voted")), "path": []},
+            }, request=request)
             self.assertEqual(chosen_fields(Markup(raw)), [], "A withheld or missing name must produce no chooser line.")
-            self.assertIn("Off · Organisation choice", care_state_text(raw), "Withholding a name must preserve the chosen Off setting.")
+            self.assertIn(f"Off · {source}", care_state_text(raw), "Withholding a name must preserve the Off setting and its authority.")
             self.assertNotIn(str(person), raw, "Neither withheld nor missing resolution may expose an identity reference.")

@@ -110,20 +110,24 @@ def _read(credential, alias):
             cursor.execute("""SELECT consumer,count(*) AS organisms,sum(probes)::bigint AS probes,
                 sum(opened)::bigint AS opened,sum(found_done)::bigint AS found_done,sum(blocked)::bigint AS blocked,
                 sum(failed)::bigint AS failed,max(last_ms) AS last_ms_max,max(max_ms) AS max_ms
-                FROM public.core_tepace GROUP BY consumer ORDER BY consumer""")
+                FROM public.core_tepace t
+                WHERE NOT EXISTS (SELECT FROM demo_room d WHERE d.org=t.organism_id) GROUP BY consumer ORDER BY consumer""")
             consumers = _dicts(cursor)
             cursor.execute("""SELECT last_failure_class AS failure_class,last_failure_code AS code,count(*) AS pace_rows
-                FROM public.core_tepace WHERE last_failure_class IS NOT NULL
+                FROM public.core_tepace t
+                WHERE NOT EXISTS (SELECT FROM demo_room d WHERE d.org=t.organism_id) AND last_failure_class IS NOT NULL
                 GROUP BY last_failure_class,last_failure_code ORDER BY 1,2""")
             last_failures = _dicts(cursor)
             cursor.execute("""SELECT coalesce(sum(busy_lo),0)::bigint AS busy_lo,coalesce(sum(busy_inner),0)::bigint AS busy_inner,
                 coalesce(sum(in_transaction),0)::bigint AS in_transaction,coalesce(sum(not_eligible),0)::bigint AS not_eligible,
                 coalesce(sum(no_limits),0)::bigint AS no_limits,coalesce(sum(commit_failed),0)::bigint AS commit_failed,
-                coalesce(sum(errors),0)::bigint AS errors FROM public.core_temeter""")
+                coalesce(sum(errors),0)::bigint AS errors FROM public.core_temeter t
+                WHERE NOT EXISTS (SELECT FROM demo_room d WHERE d.org=t.organism_id)""")
             skips = _dicts(cursor)[0]
             cursor.execute("""SELECT consumer,purpose,outcome,count(*) AS receipts,
                 max(effect_at-due_at) AS lateness_max,avg(effect_at-due_at) AS lateness_mean
-                FROM public.core_tereceipt GROUP BY consumer,purpose,outcome ORDER BY 1,2,3""")
+                FROM public.core_tereceipt t
+                WHERE NOT EXISTS (SELECT FROM demo_room d WHERE d.org=t.organism_id) GROUP BY consumer,purpose,outcome ORDER BY 1,2,3""")
             receipts = _dicts(cursor)
         return {"sampled_at": at, "consumers": consumers, "pace_rows_by_last_failure": last_failures,
                 "skips_lower_bound": skips, "receipts": receipts}

@@ -1,0 +1,9 @@
+{% extends "core/base.html" %}
+{% load f0_ui %}
+{% block title %}INTEVIA terms | INTEVIA{% endblock %}
+{% block content %}
+{% if request.user.is_authenticated %}{% url "f0-you" as back %}{% include "core/accounts/path.html" with parent="You" back=back only %}{% else %}{% url "login" as back %}{% include "core/accounts/path.html" with parent="Sign in" back=back only %}{% endif %}
+<h1 class="record-heading page-title">INTEVIA terms</h1>
+<p class="meta">Version {{ terms.version_label }}, in force from {{ terms.effective_from|date:"j F Y" }}.</p>
+<div id="terms">{{ terms.text_body|terms_text }}</div>
+{% endblock %}

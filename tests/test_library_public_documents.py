@@ -98,19 +98,25 @@ class ReviewTests(SimpleTestCase):
 class VisitorTests(SimpleTestCase):
     def test_root_approval_must_have_happened_by_the_read(self):
         home = SimpleNamespace(platform_root=True)
-        release = SimpleNamespace(document=SimpleNamespace(organisation=home), ended_at=None,
+        release = SimpleNamespace(document=SimpleNamespace(organisation=home), document_id=12, ended_at=None,
                                   version_id=7, digest="fake", approved_at=2)
         with patch.object(public, "privacy_held", return_value=False), \
+             patch.object(public, "scalar", return_value=False) as listing, \
              patch.object(public, "published", return_value={"digest": "fake"}):
             self.assertFalse(public.release_visible(release, 1, public.CLOSED))
+            self.assertTrue(public.release_visible(release, 2, public.CLOSED))
+            listing.return_value = True
+            self.assertFalse(public.release_visible(release, 2, public.CLOSED))
+            listing.return_value = False
             self.assertTrue(public.release_visible(release, 2, public.CLOSED))
 
     def test_closed_blocks_ordinary_release_and_pause_preserves_it(self):
         from datetime import datetime, timezone
         home = SimpleNamespace(platform_root=False)
-        record = SimpleNamespace(document=SimpleNamespace(organisation=home), ended_at=None,
+        record = SimpleNamespace(document=SimpleNamespace(organisation=home), document_id=12, ended_at=None,
             version_id=7, digest="fake", approved_at=datetime(2026, 12, 31, 12, tzinfo=timezone.utc))
         with patch.object(public, "privacy_held", return_value=False) as hold, \
+             patch.object(public, "scalar", return_value=False), \
              patch.object(public, "eligible_document", return_value=True), \
              patch.object(public, "continuously_entitled", return_value=True), \
              patch.object(public, "published", return_value={"digest": "fake"}):
@@ -123,9 +129,10 @@ class VisitorTests(SimpleTestCase):
 
     def test_subscription_gap_removes_display_even_if_renewed(self):
         home = SimpleNamespace(platform_root=False)
-        record = SimpleNamespace(document=SimpleNamespace(organisation=home), ended_at=None,
+        record = SimpleNamespace(document=SimpleNamespace(organisation=home), document_id=12, ended_at=None,
                                  version_id=7, approved_at=1, digest="fake")
         with patch.object(public, "privacy_held", return_value=False), \
+             patch.object(public, "scalar", return_value=False), \
              patch.object(public, "eligible_document", return_value=True), \
              patch.object(public, "continuously_entitled", return_value=False):
             self.assertFalse(public.release_visible(record, 2, public.OPEN))

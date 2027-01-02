@@ -62,18 +62,21 @@ class DiscussionIndexTests(TransactionTestCase):
         self.start()
         reader = add_member(self.lo)
         client = signed_in(reader)
-        self.assertEqual(client.get(self.url).status_code, 302)
+        self.assertEqual(client.get(self.url).status_code, 200)
         leave = reverse("organisation_leave", args=[self.lo.organism_id])
         form = client.get(leave)
         self.assertEqual(client.post(leave, {"word": "LEAVE", "command": form.context["command"]}).status_code, 302)
         self.assertEqual(client.get(self.url).status_code, 404)
 
-    def test_one_discussion_direct(self):
-        """The sole admitted discussion opens directly from the organisation's Discussion index."""
+    def test_members_before_the_board(self):
+        """The members’ discussion stands first even before its first Topic."""
         self.start()
         result = signed_in(self.trustees[0]).get(self.url)
-        self.assertRedirects(result, reverse("board_discussion", args=[self.lo.organism_id, self.board.circle_uuid]),
-                             fetch_redirect_response=False)
+        self.assertEqual(result.status_code, 200)
+        rows = [r for group in result.context["groups"] for r in group["rows"]]
+        self.assertEqual([r["circle_uuid"] for r in rows], [None, self.board.circle_uuid])
+        self.assertContains(result, "Members’ discussion")
+        self.assertNotContains(result, "Whole organisation")
 
 
 class ScopedFooterTests(SimpleTestCase):

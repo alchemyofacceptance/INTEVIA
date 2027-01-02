@@ -164,7 +164,7 @@ class LawMarkupTests(SimpleTestCase):
         self.assertIn("<h3>Rule</h3>", page)
         self.assertIn("<li>", page)
         self.assertIn("<strong>Keep</strong> the star * here.", page)
-        self.assertIn("1. The first clause.", page)
+        self.assertIn("1. The first clause.", [item["text"] for item in Markup(page).select("li")])
         self.assertEqual(parts, [(None, source)])
 
     def test_marked_and_unmarked_text_on_every_law_page(self):

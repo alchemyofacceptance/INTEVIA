@@ -139,8 +139,8 @@ def forgotten(request):
         refused("recovery_request_" + type(error).__name__)
     time.sleep(max(0, 0.25 - (time.monotonic() - started)))
     return _page(request, success=(
-        "If that username has a confirmed email address, we have sent a link to it. "
-        "It works once and for one hour."
+        "If that username has a confirmed email address, we are sending a link to it. "
+        "It works once and for one hour. If no email comes within a few minutes, look in your spam folder, then ask again."
     ))
 
 

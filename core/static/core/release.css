@@ -11,7 +11,6 @@
 .release-night{display:var(--release-night)}
 .release-body{flex:1;min-width:0}
 .release-banner strong{display:block;font-weight:700;text-wrap:pretty}
-.release-at{white-space:nowrap}
 .release-slogan{display:block;color:var(--release-violet);font:500 clamp(.7rem,3.3vw,1rem)/1.2 "Release Garamond",Georgia,serif;white-space:nowrap}
 .release-stage{display:inline-block;padding:.15rem .6rem;border-radius:999px;background:var(--stage-paper);color:var(--stage-ink);border:1px solid var(--stage-ink);font-weight:600;font-size:.75rem;letter-spacing:.08em;text-transform:uppercase}
 @media(max-width:32rem){

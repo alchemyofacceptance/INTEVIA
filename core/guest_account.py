@@ -1,6 +1,6 @@
 import secrets
 from django.db import connection
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.shortcuts import redirect
 from django.urls import reverse
 
@@ -32,6 +32,23 @@ def attach(person, reference):
         if row and link(row) and not expired(row.event, database_now()):
             row.holder = person
             row.save(update_fields=["holder"])
+
+
+def month(person, at, start, end, own):
+    # For the calendar's month: also what is past or cancelled, while the invitation lasts (30 days after the event).
+    from core.event_guests import expired, link
+    cancelled = m.CircleEventChange.objects.filter(event_id=OuterRef("event_id"), kind="cancelled")
+    joined = person.credential.date_joined
+    guests = [g for g in m.EventGuest.objects.filter(
+        holder=person, event__starts_at__gte=start, event__starts_at__lt=end).exclude(event_id__in=own).select_related(
+        "event").annotate(cancelled_at=Subquery(cancelled.order_by("id").values("at")[:1]))
+        # Before they had an account there was no list to stand in.
+        if not expired(g.event, at) and link(g) and min(g.event.starts_at, g.cancelled_at or at, at) >= joined]
+    labels = _record_names.organisation_labels(owner_ids={g.event.living_organism_id for g in guests}, cut=at)
+    return [dict(at=g.event.starts_at, kind="event", title=g.event.title, url=reverse("guest_mine", args=[g.pk]),
+                 cancelled=g.cancelled_at is not None,
+                 facts=["As a guest", "Online" if g.event.online else "In person", labels[g.event.living_organism_id][0]])
+            for g in guests]
 
 
 def rows(person, at, calendar=False):

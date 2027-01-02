@@ -89,6 +89,7 @@ def begin(r, record, row):
     record["site"] = "unconfirmed"
     r.check_head()
     old, fingerprint = evidence(r, record)
+    require(not old.get("stopped_on_purpose"), "That release was stopped on purpose. Nothing is to be repaired forward: part B.")
     require(stamp(row) == old.get("closure"), "Unrecorded closure.")
     proof = recognise(old, record, lambda: observe(r, record, old["closure"]))
     prior = old["predecessor"]

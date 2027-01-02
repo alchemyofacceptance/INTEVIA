@@ -6,7 +6,11 @@
 <h1 class="record-heading page-title">Our objectives</h1>
 <p class="meta">{% if place == "all" %}Organisation and all Circles{% else %}{{ heading }}{% endif %}</p>
 <p>A Guiding Intention is a strategic objective that says what we want to achieve and which law it rests on.</p>
+{% include "core/components/objective_first_law.html" %}
 {% for action in offers %}<p class="link-row"><a class="button" href="{{ action.url }}">{{ action.words }}</a></p>{% endfor %}
+{% if decider %}<p>{{ decider }}</p>
+{% if suggest %}<p>You can suggest one in your Circle’s <a href="{% url 'discussion_index' library_org %}">Discussion</a>.</p>
+<p>A suggestion changes nothing by itself.</p>{% endif %}{% endif %}
 <section class="record-section">
 <h2 class="record-heading">Find a Guiding Intention</h2>
 <p>Search the titles and wording of our intentions.</p>
@@ -23,7 +27,7 @@
 </nav>
 <section id="objectives">
 {% include "core/components/list_paging.html" with paging=listing part="size" only %}
-<ul class="circle-list">{% for item in listing.rows %}<li><a href="{{ item.url }}"><span><strong>{{ item.title }}</strong><small>{{ item.text|truncatechars:150 }}</small><small>{{ item.label }} · Version {{ item.number }}{% if item.retired %} · Retired{% elif item.needs_review %} · Needs review{% endif %}</small></span><span aria-hidden="true">›</span></a></li>{% empty %}<li>No Guiding Intentions to show here.</li>{% endfor %}</ul>
+{% if listing.total %}<ul class="circle-list">{% for item in listing.rows %}<li><a href="{{ item.url }}"><span><strong>{{ item.title }}</strong><small>{{ item.text|truncatechars:150 }}</small><small>{{ item.label }} · Version {{ item.number }}{% if item.retired %} · Retired{% elif item.needs_review %} · Needs review{% endif %}</small></span><span aria-hidden="true">›</span></a></li>{% endfor %}</ul>{% else %}<p>No Guiding Intentions to show here.</p>{% endif %}
 {% include "core/components/list_paging.html" with paging=listing part="links" only %}
 </section>
 {% if votes.total %}<section class="record-section" id="votes"><h2 class="record-heading">Suggestions and votes</h2>

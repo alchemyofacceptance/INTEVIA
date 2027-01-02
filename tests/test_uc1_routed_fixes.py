@@ -54,8 +54,9 @@ class RoutedFixTests(SimpleTestCase):
                     self.assertFalse(crumbs, "Nothing stands between the chip and this page.")
                     continue
                 crumb, = crumbs
-                wide, = page.select("span", within=crumb, classes=("wide-path",))
-                phone, = page.select("span", within=crumb, classes=("phone-path",))
+                deep = has_board and not own
+                wide, = page.select("span", within=crumb, classes=("wide-path",)) if deep else [crumb]
+                phone, = page.select("span", within=crumb, classes=("phone-path",)) if deep else [crumb]
                 self.assertEqual([a["attrs"]["href"] for a in page.select("a", within=wide)], allowed[1:])
                 parent = board_url if has_board else org_url
                 self.assertEqual([a["attrs"]["href"] for a in page.select("a", within=phone)],
@@ -63,12 +64,12 @@ class RoutedFixTests(SimpleTestCase):
                 chevrons = [n for n in page.select("span", within=phone) if n["text"].strip() == "‹"]
                 self.assertTrue(chevrons and all(n["attrs"].get("aria-hidden") == "true" for n in chevrons),
                                 "The phone chevron is decoration and must be hidden from screen readers.")
-                current, = page.select("span", within=wide, **{"aria-current": "page"})
-                self.assertEqual(current["text"], "Treasurer")
-                full, = page.select("span", within=phone, classes=("sr-only",))
-                path = "Board › Treasurer" if own else "Alder Beck › Board › Treasurer"
-                self.assertEqual(full["text"].strip(), "Full path: " + path + ".")
-                self.assertFalse(page.select("a", within=full))
+                self.assertNotIn("Treasurer", crumb["text"], "The page is named by its heading, and not again in the way back.")
+                self.assertEqual([h["text"] for h in page.select("h1")], ["Treasurer"])
+                if deep:
+                    full, = page.select("span", within=phone, classes=("sr-only",))
+                    self.assertEqual(full["text"].strip(), "Full path: Alder Beck › Board.")
+                    self.assertFalse(page.select("a", within=full))
 
     def test_record_heading_preserves_governed_names(self):
         """S03. Governed case, one teal page title and the history section's own name."""

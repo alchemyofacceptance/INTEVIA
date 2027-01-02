@@ -19,7 +19,7 @@
     {% if errors.due %}<ul class="errorlist"><li>{{ errors.due }}</li></ul>{% endif %}</div>
   {% for one in entries %}<fieldset><legend class="record-heading">Activity {{ one.row.position }}</legend>
     <div class="field"><label for="{{ one.field }}">Name</label><input id="{{ one.field }}" name="{{ one.field }}_name" maxlength="300" value="{{ one.name }}">{% if one.error %}<ul class="errorlist"><li>{{ one.error }}</li></ul>{% endif %}</div>
-    <div class="field"><span><strong>What to do</strong></span>{{ one.box }}</div></fieldset>{% endfor %}
+    <div class="field"><span><strong>What to do</strong></span>{{ one.box }}</div>{% include "core/components/service_plan_fields.html" with plan=one.plan only %}</fieldset>{% endfor %}
   <div class="button-row">{% if not stale %}<button class="button primary command">Save the corrections</button>{% endif %}
     {% if single %}<a href="{{ up_url }}">Back to the work</a>{% else %}{% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the work' only %}{% endif %}</div>
 </form>

@@ -71,6 +71,24 @@ def _access(request, org):
     return organisation, person, board, rights["trustee"], meetings._caller(board, person)
 
 
+def link(request, org):
+    if getattr(request, "demonstration_key", None) == org:
+        return ""
+    # The Board's page leads here where meetings are open, for a trustee and for whoever may call one.
+    if not getattr(settings, "INTEVIA_BOARD_MEETINGS", False):
+        return ""
+    try:
+        _, _, _, trustee, may_call = _access(request, org)
+    except Http404:
+        return ""
+    return reverse("board_meetings", args=[org]) if trustee or may_call else ""
+
+
+def _unchecked(organisation, board):
+    current = meeting_rules._current(board, meeting_rules.sources(organisation))
+    return sum(1 for rule in current.values() if rule["blocked"])
+
+
 def _context(organisation):
     org = organisation.organism_id
     return dict(organisation=organisation, library_org=org,
@@ -125,6 +143,7 @@ def index(request, org):
                 prepare_own.append(reverse("board_meeting_agenda", args=[org, meeting.meeting_uuid]))
     return render(request, "core/board_meetings.html", _context(organisation) | dict(
         trustee=trustee, upcoming=upcoming, history=history, own=own, prepare_own=prepare_own, may_call=may_call,
+        unchecked=_unchecked(organisation, board), rules_url=reverse("board_meeting_rules", args=[org]),
         call_url=reverse("board_meeting_call", args=[org])))
 
 
@@ -406,6 +425,8 @@ def _leader_reason(leader):
     return {
         "CHAIR": "The Chair is present.",
         "VICE_CHAIR": "The Vice Chair leads under the meeting rules when the Chair is not present.",
+        "SECRETARY": "The Secretary leads when neither the Chair nor the Vice Chair is present.",
+        "TREASURER": "The Treasurer leads when the Chair, the Vice Chair and the Secretary are not present.",
         "CHOSEN": "The trustees present chose this trustee to lead this meeting.",
     }.get(leader["capacity"], "")
 

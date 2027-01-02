@@ -10,17 +10,18 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
-from core import application_entry, circle_join, circle_recovery, models, organisation_chips
+from core import application_entry, circle_join, circle_recovery, circle_settings, models, organisation_chips
 from core.cache import personal_response
 from core.organisation_recovery import coordinator as organisation_recovery, restored_notice, vacancy_notice
 from core.organisation_leave import leave as organisation_leave, office_name
 from core.organisation_assistance import failed_settings_read, settings_read_method_refusal
 from core.ui_views import landing_page
 from src.intevia.services import _record_names
-from src.intevia.services import care_assistance, circle_commands, circle_participation, member_navigation as navigation
+from src.intevia.services import care_assistance, circle_commands, circle_participation, circle_requests, member_navigation as navigation
 from src.intevia.services import organism_coverage as coverage
 from src.intevia.services.organism_membership_service import OrganismMembershipReader
 from src.intevia.services import person_names
+from src.intevia.services.clock import database_now
 
 log = logging.getLogger(__name__)
 
@@ -237,6 +238,8 @@ def _member_page(request, org, circle=None, tab="organisation"):
             from core.founding import card
 
             context["birthing"] = card.read(request, org, owner["full_name"])
+            from core import voting_policy_pages
+            context["voting_policy"] = voting_policy_pages.offered(request, models.LivingOrganism.objects.filter(organism_id=org).first())
 
             # "Your work" is read in its transaction and the page is drawn after it has ended (C1-1590), but for a
             # notice shown once. Reading it takes its receipt, so that page is drawn before the receipt is kept: a
@@ -268,6 +271,15 @@ def _member_page(request, org, circle=None, tab="organisation"):
         except Exception as exc:
             log.error("The Board's Coordinator could not be read. %s", type(exc).__name__)
         try:
+            # The Board page stands without this link if its read fails.
+            with transaction.atomic():
+                from core import minutes_pages
+                context["minutes_url"] = minutes_pages.link(request.user, org)
+                from core import board_meeting_pages
+                context["meetings_url"] = board_meeting_pages.link(request, org)
+        except Exception as exc:
+            log.error("The link to the minutes could not be read. %s", type(exc).__name__)
+        try:
             # The Board page stands without this card if its read fails.
             with transaction.atomic():
                 from core import board_seats
@@ -291,6 +303,11 @@ def _member_page(request, org, circle=None, tab="organisation"):
     if context["discussion_latest"]:
         from core import vote_words
         vote_words.retitle([context["discussion_latest"]])
+
+    # A Circle Coordinator's way to the settings, and whom a member asks while requests to join are off.
+    context["circle_settings"] = circle_settings.offered(request.intevia_identity, org, circle, page.get("evaluated_at"))
+    if (page.get("applications") or {}).get("off"):
+        context["join_off"] = circle_settings.whom(selected, page.get("people") or {}, org, page["evaluated_at"])
 
     description = selected["description"]
     text = description["text"] if description else ""
@@ -369,7 +386,29 @@ def setting_up(request, org):
     if found is None:
         log.warning("Setting up refused. Not this person's organisation, or its steps could not be read.")
         return render(request, "core/organisation_unavailable.html", status=404)
-    return render(request, "core/organisation_setting_up.html", {"organisation": owner, "library_org": org, "birthing": found})
+    return render(request, "core/organisation_setting_up.html", {"organisation": owner, "library_org": org, "birthing": found,
+                                                                    "from_settings": request.GET.get("from") == "settings"})
+
+
+def _who_decides(request, org, can_change):
+    # What is true of this organisation now, from the services that decide: whether its Board can vote, and who sits on it.
+    person = getattr(request, "intevia_identity", None)
+    if person is None:
+        return []
+    owner = models.LivingOrganism.objects.values_list("pk", flat=True).get(organism_id=org)
+    at = database_now()
+    voting = circle_requests.standing(owner, at)["board"]
+    if voting:
+        lines = ["The Board decides some of these settings by vote.", "The Organisation Coordinator decides others."]
+    elif circle_requests.board(owner, at) is None and not models.Circle.objects.filter(
+            parent_organism_id=owner, kind="GOVERNANCE").exclude(state="CLOSED").exists():
+        # A Board Circle that is formed and not yet active is a Board that cannot vote yet (direction 791).
+        lines = ["The Organisation Coordinator decides, while there is no Board."]
+    else:
+        lines = ["The Organisation Coordinator decides, until the Board can vote."]
+    if not can_change and not (voting and circle_requests.on_the_board(owner, person.pk, at)):
+        lines.append("You can read the settings here.")
+    return lines
 
 
 @personal_response
@@ -384,6 +423,7 @@ def organisation_settings(request, org):
         with transaction.atomic():
             setting = care_assistance.read_organisation_assistance(**scope)
             owner = navigation.member_organisation_name(**scope)
+            deciding = care_assistance.deciding(**scope)
     except (care_assistance.SettingRefused, navigation.NavigationUnavailable):
         return render(request, "core/organisation_unavailable.html", status=404)
     except (DatabaseError, InterfaceError):
@@ -393,15 +433,28 @@ def organisation_settings(request, org):
     try:
         # The last read and the drawing give the page's own refusal too, and not a plain server error (C1-1590).
         context = {"organisation": owner, "setting": setting,
-                   "application_settings_offered": application_settings.offered(request, org),
+                   "application_settings_offered": not getattr(request, "demonstration_key", None) and application_settings.offered(request, org),
                    "ownership_offered": _ownership_offered(request, org)}
         from core.objective_pages import offered
-        # Both links are for INTEVIA's own organisation alone, so the one answer serves both.
         context["has_objectives"] = offered(org)
         from src.intevia.services import library_public
-        context["public_library_switch"] = context["has_objectives"] and library_public.switch_offered(request, org)
-        context["setting_up"] = _birthing(request, org, owner["full_name"]) is not None
-        if setting["can_change"]:
+        # INTEVIA's own organisation alone has this switch.
+        context["public_library_switch"] = library_public.switch_offered(request, org)
+        context["setting_up"] = not getattr(request, "demonstration_key", None) and _birthing(request, org, owner["full_name"]) is not None
+        # The tabs of the bar, in its order, and each only for whoever has a setting in it (capture AQJ).
+        address = reverse("organisation_settings", args=[org])
+        held = {"organisation": True, "library": context["public_library_switch"], "education": context["ownership_offered"],
+                "events": setting["can_change"], "service": context["has_objectives"] is not False}
+        context["tabs"] = [{"key": key, "label": key.capitalize(), "url": address + (f"?tab={key}" if key != "organisation" else "")}
+                           for key, there in held.items() if there]
+        tab = context["tab"] = request.GET.get("tab", "organisation")
+        if not held.get(tab):
+            return render(request, "core/organisation_unavailable.html", status=404)
+        if tab == "organisation":
+            context["deciding"] = _who_decides(request, org, setting["can_change"])
+            from core import outside_meeting
+            context["care"] = deciding | {"meeting_only": outside_meeting.only_words() if deciding["board"] and outside_meeting.meeting_only(org) else ""}
+        if setting["can_change"] or deciding["seated"]:
             context["request_uuid"] = uuid4()
         return render(request, "core/organisation_settings.html", dict(context, library_org=org))
     except (DatabaseError, InterfaceError):

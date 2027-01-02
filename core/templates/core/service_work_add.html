@@ -11,6 +11,7 @@
     {% if errors.name %}<ul class="errorlist"><li>{{ errors.name }}</li></ul>{% endif %}</div>
   <div class="field"><span><strong>What to do</strong></span>{{ box }}
     {% if errors.words %}<ul class="errorlist"><li>{{ errors.words }}</li></ul>{% endif %}</div>
+  {% include "core/components/service_plan_fields.html" with plan=plan only %}{% if errors.plan %}<p class="errors">{{ errors.plan }}</p>{% endif %}
   <div class="button-row"><button class="button primary command">Add this activity</button>
     {% include 'core/components/button.html' with href=up_url variant='secondary' label='Back to the project' only %}</div>
 </form>

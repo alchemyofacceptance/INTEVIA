@@ -127,6 +127,7 @@ class WholeCastingVote(SimpleTestCase):
         """Finding 9. A comma ended the denial, a limit before the verb was dropped, and a second vote became a casting vote."""
         for words, said in (("The Chair shall never, at any time, have a casting vote.", (reader.NOBODY_CASTS, "")),
                             ("There shall be no casting vote.", (reader.NOBODY_CASTS, "")),
+                            ("The chair has no casting vote on them.", (reader.NOBODY_CASTS, "")),
                             ("The Chair may use a casting vote only in the event of a tie.", (reader.CHAIR_CASTS, "")),
                             ("If the votes are equal, whoever is chairing has a casting vote in addition to any other vote.", (reader.WHO_CHAIRS_CASTS, "")),
                             ("The Chair has an additional vote and a second vote.", ("", SECOND)),

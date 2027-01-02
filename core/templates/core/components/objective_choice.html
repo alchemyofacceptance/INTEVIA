@@ -1,10 +1,10 @@
 {% if intentions %}<fieldset id="objectives" class="field-stack">
 <legend class="record-heading">Guiding Intention{% if not intentions.required %} (optional){% endif %}</legend>
 {% if intentions.required %}<p>This project must name a current Guiding Intention.</p>{% endif %}
-{% if intentions.empty %}<p>No current intention is available here.</p><p>Ask the Organisation Coordinator or your Circle Coordinator.</p>{% endif %}
+{% if intentions.empty %}<p>No Guiding Intention is in force here yet.</p><p>This project can start without one.</p>{% endif %}
 {% if intentions.selected and not intentions.chosen %}<p class="notice warning">The previous choice is no longer available here.</p>{% endif %}
 {% if intentions.chosen %}<label><input type="radio" name="objective" value="{{ intentions.selected }}" checked> {{ intentions.chosen.title }} · Version {{ intentions.chosen.number }}</label>{% endif %}
-{% if not intentions.required %}<label><input type="radio" name="objective" value=""{% if not intentions.chosen %} checked{% endif %}> No intention</label>{% endif %}
+{% if not intentions.required and not intentions.empty %}<label><input type="radio" name="objective" value=""{% if not intentions.chosen %} checked{% endif %}> No intention</label>{% endif %}
 {% if not intentions.empty %}
 <div class="field"><label for="objective-words">Find an intention</label><input type="search" name="objective_words" id="objective-words" maxlength="200" value="{{ intentions.words }}"></div>
 <button class="button secondary" name="find_objective" value="yes" formaction="#objectives">Find</button>

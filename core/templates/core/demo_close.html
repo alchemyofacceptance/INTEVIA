@@ -1,0 +1,16 @@
+{% extends "core/base.html" %}
+{% block title %}Close your demonstration organisation | INTEVIA{% endblock %}
+{% block content %}
+<h1 class="record-heading page-title">Close your demonstration organisation</h1>
+<section class="card field-stack">
+<h2>{{ request.demonstration_name }}</h2>
+<p>Closing hides this organisation straight away. You cannot open it again.</p>
+<p>The record stays, including the constitution, its file name, the trustees, their votes and the words put to a vote.</p>
+<p>Your account and other organisations stay as they are. You can start another demonstration.</p>
+<form method="post" class="field-stack">
+{% csrf_token %}<input type="hidden" name="command" value="{{ command }}">
+<label><input type="checkbox" name="understood" required><span>I understand that the record stays and I cannot undo this.</span></label>
+<div class="button-row"><button type="submit" class="button primary">Close and hide</button>
+<a class="button secondary" href="{% url 'organisation_home' org %}">Keep using it</a></div>
+</form></section>
+{% endblock %}

@@ -4,6 +4,20 @@
 {% block content %}
 {% include "core/components/organisation_tabs.html" with org=organisation.organism_uuid tab="organisation" only %}
 <h1 class="sr-only">{{ organisation.full_name }}</h1>
+{% if request.demonstration_key %}
+<p class="no-print"><a href="{% url 'demo-close' request.demonstration_key %}">Close this demonstration organisation</a></p>
+{% include "core/demo_course.html" %}
+{% load demo_tags %}{% demo_panel organisation.organism_uuid as seating %}
+{% if seating %}<section class="card field-stack">
+<h2>Demonstration organisation</h2>
+{% if seating.over %}<p>Your constitution requires at least {{ seating.total }} trustees. You can have up to nine here, including you. You can still read your document, but you cannot open this Board.</p>
+{% elif seating.ready %}<p>Your Board includes you and the made-up trustees.</p><p>To use the Chair’s powers, stand for Chair yourself and be elected.</p>
+<a href="{% url 'circle_page' seating.org seating.circle %}">Go to the Board</a>
+{% else %}<h3>Seat the made-up trustees</h3>
+<p>You are a trustee. With {{ seating.names }}, your Board will have {{ seating.total }} trustees.</p>
+<p>You answer separately for each of them. Nobody else can join.</p>
+<form method="post" action="{% url 'demo-seat' seating.org %}">{% csrf_token %}<button type="submit" class="button primary">Seat the made-up trustees</button></form>
+{% endif %}</section>{% endif %}{% endif %}
 {% if has_objectives is None %}<p class="notice warning" role="status">INTEVIA could not check whether to show Our objectives. Try again.</p>{% endif %}
 {% if organisation.full_name != organisation.short_label %}<p class="meta" aria-hidden="true">{{ organisation.full_name }}</p>{% endif %}
 {% for flag in flags_read %}
@@ -33,7 +47,9 @@
   {% include 'core/components/departure_notice.html' with departure=departure only %}
 {% endfor %}
 {% for notice in seat_terms %}{% include "core/components/notice.html" with kind=notice.kind message=notice.message next_url=notice.url next_label="Open the Board" only %}{% endfor %}
+{% if voting_policy.begun %}{% include "core/components/notice.html" with kind="info" message="The draft of the Board’s voting Policy is kept. No rule has changed yet." next_url=voting_policy.url next_label=voting_policy.label only %}{% endif %}
 {% if seat_offer %}{% include "core/components/seat_offer_notice.html" with offer=seat_offer only %}{% endif %}
+{% if not request.demonstration_key %}
 {% if birthing %}
 <section class="record-section" aria-labelledby="setting-up-heading">
   <h2 class="record-heading" id="setting-up-heading">Setting up</h2>
@@ -55,19 +71,22 @@
   </ul>
 </section>
 {% endif %}
+{% endif %}
 {% if organisation_events %}
-<section class="card">
+<div class="record-section"><section class="card">
 <h2 class="record-heading">Events for the whole organisation</h2>
 {% if organisation_events.manage %}<p class="link-row"><a class="button primary" href="{% url 'organisation_event_plan' library_org %}">Plan an event</a></p>{% endif %}
 {% for row in organisation_events.rows %}
 <p><a href="{% url 'organisation_event' library_org row.uid %}">{{ row.title }}</a>{% if row.cancelled %} · Cancelled{% endif %}<br>{{ row.stamp }}</p>
 {% empty %}<p>No events yet.</p>{% endfor %}
-</section>
+</section></div>
 {% endif %}
 <section class="record-section" aria-labelledby="laws-heading">
   <h2 class="record-heading" id="laws-heading">Laws</h2>
   <ul class="circle-list">
-    {% if has_objectives %}<li><a href="{% url "objectives" library_org %}">Our objectives</a></li>{% endif %}
+    {% if has_objectives %}<li><a href="{% url "objectives" library_org %}">
+      <span><strong>Our objectives</strong><small>The Guiding Intentions of this organisation and its Circles</small></span><span aria-hidden="true">›</span>
+    </a></li>{% endif %}
     <li><a href="{% url 'organisation_laws' organisation.organism_uuid %}">
       <span><strong>Organisation laws</strong><small>The laws in force here, and their earlier versions</small></span><span aria-hidden="true">›</span>
     </a></li>

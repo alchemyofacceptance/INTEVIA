@@ -76,9 +76,9 @@ class TruthfulSentencesTests(SimpleTestCase):
             context.pop('board_offices_voting_on')
             unread = render_to_string('core/circle_page.html', context)
         self.assertNotIn('An Organisation Coordinator checks each one and adds it.', unread)
-        self.assertNotIn('Voting is on, so no office can be added here.', unread)
+        self.assertNotIn('Voting is on, so the Board decides by its vote whether it is added.', unread)
         self.assertNotIn('An Organisation Coordinator checks each one and adds it.', on)
-        self.assertIn('Voting is on, so no office can be added here.', on)
+        self.assertIn('Voting is on, so the Board decides by its vote whether it is added.', on)
         self.assertIn('An Organisation Coordinator checks each one and adds it.', off)
 
     def test_removal_notices_tell_when_email_is_off(self):

@@ -3,7 +3,7 @@
 import logging
 
 from django.db import connection
-from django.db.models import Count, Q
+from django.db.models import Count, F, Func, IntegerField, OuterRef, Q, Subquery
 from django.urls import reverse
 from django.db.models.functions import Substr
 
@@ -16,6 +16,7 @@ from src.intevia.services.personal_library import PersonalLibraryRefused, _Visib
 from src.intevia.services.text_display import render_text
 
 _log = logging.getLogger(__name__)
+PAGE = 10  # The usual length of a page of the Reading List.
 
 # Match Unit 5 link admission, including its membership locks. Rank complete
 # publications only. Both the pinned and the latest row must pass admission.
@@ -34,7 +35,7 @@ _SOURCES = """
 """ + library._PUBLICATIONS + """
     )
     SELECT a.document_key, a.edition, public.lib_document_publication_number(a.edition),
-           detail.title, a.position=1
+           detail.title, a.position=1, public.lib_document_off_list(detail.document_id)
       FROM admitted a JOIN public.core_librarydocumentversion detail ON detail.version_id=a.edition
      WHERE a.position=1 OR a.edition=ANY(%s::bigint[])
 """
@@ -44,7 +45,8 @@ def _sources(owner, pairs):
     if not pairs:
         return {}
     keys, editions = zip(*pairs)
-    homes = models.LivingOrganism.objects.filter(
+    from core.demonstration import private_ids
+    homes = models.LivingOrganism.objects.exclude(pk__in=private_ids(closed=True)).filter(
         library_documents__document_key__in=keys, platform_root=False,
         pk__in=models.OrganismMembership.objects.filter(identity=owner).values("living_organism_id"),
     ).order_by("organism_id").values_list("pk", "organism_id").distinct()
@@ -58,27 +60,60 @@ def _sources(owner, pairs):
             if not _draft_snapshot.active():
                 cursor.execute("SELECT public.s015_lock_organisms(%s::uuid[])", [list(addresses)])
         cursor.execute(_SOURCES, [owner.pk, database_now(), list(keys), organisations, list(editions)])
-        for key, edition, number, title, latest in cursor.fetchall():
+        for key, edition, number, title, latest, off_list in cursor.fetchall():
             if number is not None:
-                pinned[key, edition] = (number, title)
+                pinned[key, edition] = (number, title, off_list)
                 if latest:
                     current[key] = (number, title)
     visible = {}
     for pair in pairs:
         key, _ = pair
         if pair in pinned and key in current:
-            number, title = pinned[pair]
+            number, title, off_list = pinned[pair]
             latest, latest_title = current[key]
-            visible[pair] = (number, title, latest, latest_title)
+            visible[pair] = (number, title, latest, latest_title, off_list)
     if len(visible) != len(pairs):
         _log.warning("Personal Library source unavailable. No admitted publication for this reader.")
     return visible
 
 
-def on_reading_list(request, *, document_key):
-    """Check this owner's entire list after the document page admits its publication."""
+STATUS = dict(models.ReadingListEntry.Status.choices, NOT_STARTED="To read")
+
+
+def marks(request, *, document_keys):
+    # What this person alone has on each document of one page: one question to the database for them all.
     with _scope(request) as owner:
-        return models.ReadingListEntry.objects.filter(owner=owner, document_id=_key(document_key)).exists()
+        entry = models.ReadingListEntry.objects.filter(owner=owner, document_id=OuterRef("document_key"))
+        notes = models.StudyNote.objects.filter(
+            owner=owner, body__isnull=False, source_version__document__document_key=OuterRef("document_key"),
+        ).order_by().values("owner").annotate(number=Count("pk")).values("number")
+        rows = models.LibraryDocument.objects.filter(document_key__in=document_keys).values_list(
+            "document_key", Subquery(entry.values("status")), Subquery(notes))
+        return {key: _mark(status, number or 0) for key, status, number in rows if status or number}
+
+
+def _mark(status, notes):
+    return dict(status=status, status_words=STATUS.get(status, ""), begun=status in ("READING", "FINISHED"), notes=notes)
+
+
+def on_document(request, *, document_key):
+    # The caller has admitted the document. Its card says what this person has on it.
+    with _scope(request) as owner:
+        entries = models.ReadingListEntry.objects.filter(owner=owner)
+        entry = entries.filter(document_id=_key(document_key)).first()
+        notes = models.StudyNote.objects.filter(
+            owner=owner, body__isnull=False, source_version__document__document_key=document_key).order_by("-created_at", "note_key")
+        total = notes.count()
+        found = _mark(entry.status if entry else None, total)
+        if entry:
+            before = entries.filter(Q(added_at__gt=entry.added_at) | Q(added_at=entry.added_at, entry_key__lt=entry.pk)).count()
+            found.update(entry_key=entry.pk, added_at=entry.added_at, page=before // PAGE + 1)
+        if total:
+            key, at, words, grammar, version = notes.values_list(
+                "note_key", "created_at", Substr("body__words", 1, _PREFIX + 1), "body__grammar",
+                Func(F("source_version_id"), function="public.lib_document_publication_number", output_field=IntegerField()))[0]
+            found["newest"] = dict(key=key, at=at, opening=_opening(words, grammar), version=version)
+        return found
 
 
 def _entry(entry, sources):
@@ -86,11 +121,13 @@ def _entry(entry, sources):
                title="Document unavailable", available=False)
     source = sources.get((entry.document_id, entry.added_version_id))
     if source:
-        added, _, current, title = source
+        added, _, current, title, off_list = source
         row.update(available=True, title=title, added_version=added, current_version=current,
                    address=reverse("library_document", args=[entry.document_id]),
                    notice=(f"Added at Version {added}. Current version: {current}."
                            if current > added else ""))
+        if off_list:
+            row["notice"] = "This document was taken off the list."
     return row
 
 
@@ -129,17 +166,18 @@ def _notes(owner):
 def _source(key, source):
     if not source:
         return dict(available=False, title="Document unavailable")
-    number, title, current, _ = source
-    return dict(available=True, title=title, version=number, current_version=current, document_key=key,
+    number, title, current, _, off_list = source
+    return dict(available=True, title=title, off_list=off_list, version=number, current_version=current, document_key=key,
                 newer_address=(reverse("library_document_version", args=[key, current]) if current > number else ""),
                 address=reverse("library_document_version", args=[key, number]))
 
 
-def admitted_source(request, *, document_key, version_number=None):
-    """Read only admitted source metadata under this person's current sign-in."""
-    with _scope(request):
+def admitted_source(request, *, document_key, version_number=None, own_notes=False):
+    """Read only admitted source metadata under this person's current sign-in. Somebody's own notes keep the document's name off the list."""
+    with _scope(request) as owner:
         row = library.read_document(credential=request.user, document_key=_key(document_key),
-                                    version_number=version_number)
+                                    version_number=version_number,
+                                    for_topic=own_notes and _notes(owner).filter(source_version__document__document_key=document_key).exists())
         if row is None:
             raise PersonalLibraryRefused("SOURCE", "This document is unavailable.")
         return dict(available=True, document_key=document_key, title=row["title"], version=row["version_number"],

@@ -19,7 +19,7 @@ from django.views.decorators.http import require_http_methods
 
 from core import discussion_forms as forms
 from core.cache import personal_response
-from src.intevia.services import discussion, first_laws, law_acts, library_policy, member_navigation
+from src.intevia.services import discussion, first_laws, law_acts, library_policy, member_navigation, voting_policy
 from src.intevia.services.clock import database_now
 from src.intevia.services.person_names import shown_name
 
@@ -187,6 +187,12 @@ def again(request, org, reference):
             row = rows[0]
             if not _again_allowed(request.user, org, row):
                 return forms._unavailable(request, org, refused_submission=True)
+            if not row["at_vote"] and row["law_class"] == "POLICY" and voting_policy.wrote(org, row["content"]):
+                # The Board has one voting Policy. Put again here, an old one could come into force beside the one in force
+                # (direction 840). Its draft puts the same words again, as the first version or as the next.
+                response = HttpResponseRedirect(reverse("voting_policy", args=[org]))
+                response.status_code = 303
+                return response
             if row["at_vote"] and row["vote"]:
                 # A press beside the first, or after it, goes to the question already there.
                 thread = row["vote"]["thread"]
@@ -448,7 +454,7 @@ def add(request, org):
     if writing:
         from core import outside_meeting
         if outside_meeting.meeting_only(org):
-            context["meeting_only"] = context["why"] = outside_meeting.MEETING_ONLY
+            context["meeting_only"] = context["why"] = outside_meeting.only_words()
     # The check page carries the road it showed. If the Board has opened or closed since, the press records
     # nothing: the page comes back with every word the person typed, on the road they checked.
     road = TO_THE_BOARD if writing else ALREADY_AGREED

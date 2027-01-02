@@ -60,6 +60,18 @@ def uncertain(request, org, verb, name="Organisation"):
                            lines=lines, logged=False)
 
 
+def presses(request, org, case, name, row):
+    # Claim and Accept are pressed on this page, so each carries its own intent for its own address.
+    if row.status != "CLAIMED":
+        return {"claim_intent": actions.intent(request, "claim", org, case,
+                                               path_info=reverse("claim_application", args=[org, case]))}
+    from core.application_decision import _pin
+    pin = _pin(org, case)
+    return {"accepted_means": f"If you accept, the applicant becomes a member of {name} at once.",
+            "accept_intent": pin and actions.intent(request, "ACCEPT", org, case, pin,
+                                                    path_info=reverse("accept_application", args=[org, case]))}
+
+
 @personal_response
 @require_safe
 def detail(request, org, case):
@@ -91,7 +103,7 @@ def detail(request, org, case):
         "submitted": actions.stamp(row.submitted_at), "question": application.question_text,
         "answer": application.answer, "earlier": organisation_people.before(request, org, case), "queue": office.queue_url(org),
         "due": actions.stamp(row.due_at) if row.status == "CLAIMED" else "",
-        "overdue": row.overdue,
+        "overdue": row.overdue, **presses(request, org, case, name, row),
     })
 
 

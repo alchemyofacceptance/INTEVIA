@@ -377,7 +377,7 @@ def template():
     return service_projects._templates[DECISION]
 
 
-def start(board, thread, result, identity, *, name, about, leader, due_at, activities=None, laws=(), circle=None, objective=None):
+def start(board, thread, result, identity, *, name, about, leader, due_at, activities=None, laws=(), circle=None, objective=None, plans=None):
     """Start the work, resting on `laws`, each by its binding. `activities` is None for one activity, else (name, what to do)
     for each. Two presses make one.
     With `circle`, that committee or Circle is asked, and the work begins with its Chair or Coordinator."""
@@ -388,6 +388,15 @@ def start(board, thread, result, identity, *, name, about, leader, due_at, activ
     if circle is None and not trustee_now(board, leader):
         raise Refused("The person you chose has no seat on the Board now. Nothing was recorded.")
     alone = activities is None
+    from core import service_plan
+    plans = list(plans) if plans is not None else [(None, None)] * (1 if alone else len(activities))
+    if len(plans) != (1 if alone else len(activities)) or (alone and any(a or b for a,b in plans)):
+        raise Refused("This activity stands on its own.")
+    for a,b in plans:
+        try:
+            service_plan.check_days(a,b)
+        except ValueError as error:
+            raise Refused(str(error)) from None
     if not alone and not laws:
         raise Refused(service_work_law.ONE_LAW)
     if not alone and not activities:
@@ -411,7 +420,8 @@ def start(board, thread, result, identity, *, name, about, leader, due_at, activ
             models.ServiceWork.objects.create(project=project, result_uuid=result, thread_uuid=thread, board=board,
                                               alone=alone, given_by=identity, given_at=service_projects._now())
             models.ServiceProjectActivity.objects.bulk_create([
-                models.ServiceProjectActivity(project=project, position=position, title=title[:300], description=words)
+                models.ServiceProjectActivity(project=project, position=position, title=title[:300], description=words,
+                                              planned_start=plans[position-1][0], planned_finish=plans[position-1][1])
                 for position, (title, words) in enumerate([(name, about)] if alone else activities, start=1)])
             service_work_law.keep(project, board.parent_organism.organism_id, laws)
             step(project, Step.STARTED, identity)
@@ -460,7 +470,8 @@ def waiting(person, at):
     """What work made from a decision asks of this person, for Home. Each goes when they have answered."""
     from src.intevia.services._record_names import organisation_labels
 
-    projects = list(models.ServiceProject.objects.filter(pk__in=_rows_waiting(person)).select_related(
+    from core.demonstration import private_ids
+    projects = list(models.ServiceProject.objects.exclude(living_organism_id__in=private_ids(closed=True)).filter(pk__in=_rows_waiting(person)).select_related(
         "living_organism", "circle", "leader", "work__given_by", "work__board", "work__asked"))
     if not projects:
         return []
@@ -491,6 +502,7 @@ def waiting(person, at):
                        "Say whether the change matters.", _question(project, one)) for one in open_]
         for by, when, title, line, url in waits:
             found.append({"kind": "work", "by": by, "at": when, "title": title, "line": line,
+                          "organism_uuid": project.living_organism.organism_id,
                           "organisation": labels[project.living_organism_id][0], "url": url})
     return found
 

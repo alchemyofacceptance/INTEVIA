@@ -10,6 +10,7 @@ import tempfile
 
 from django.test import SimpleTestCase
 
+from intevia.record_picture import WORDS as PICTURED
 from ops.stamp.receipts import check_record
 from ops.stamp.receipts.check_record import check
 
@@ -45,6 +46,12 @@ class StampRecordTests(SimpleTestCase):
         self.assertTrue(check(lines[:3] + lines[4:], lists)[0])
         self.assertTrue(check(lines[:2] + [lines[3], lines[2]] + lines[4:], lists)[0])
         self.assertIn("is not the one stamped", " ".join(check(lines, [("manifest.txt", public_list([f"chain {CODE} 3 s015r1:{'0' * 64}"]))])[0]))
+
+    def test_the_releases_picture_reads_every_kind_of_words_in_record_sql(self):
+        """A kind of text that record.sql writes and intevia/record_picture.py does not read would pass a release unseen."""
+        script = (Path(check_record.__file__).parents[1] / "record.sql").read_text(encoding="utf-8")
+        self.assertEqual(sorted(kind.replace(" adopted by a vote", "") for kind in PICTURED),
+                         sorted(re.findall(r"'text' \|\| E'\\t([^\\]+)\\t", script)))
 
     def test_what_is_tied_to_nothing_or_not_listed_is_a_fault(self):
         """Words changed with their fingerprint are a fault, untied Policy words a note; the count found is said; the own chain unlisted is a fault."""

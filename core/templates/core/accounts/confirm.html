@@ -13,6 +13,10 @@
   <h1 class="record-heading page-title">Your address is confirmed</h1>
   <p>If you came to apply on another device, open your original Apply link again.</p>
   <a href="{% url 'shell' %}">Home</a>
+  {% if waiting_email %}
+  {% url 'waiting_email' as emails_url %}
+  {% include 'core/components/notice.html' with kind='info' message="INTEVIA can write to you when a vote or a piece of work waits for you." next_url=emails_url next_label="Choose how often" only %}
+  {% endif %}
 {% else %}
   {% include "core/accounts/path.html" with parent="Check your email" current="Confirm" %}
   <div id="link-problem">

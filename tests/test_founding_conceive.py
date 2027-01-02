@@ -60,7 +60,7 @@ class ConceiveEntryTests(TransactionTestCase):
         page._record(SimpleNamespace(user=person.credential), dict(
             name="Fennimere Meadow Trust", purpose="Care.", vision="A meadow.", mission=None, values=None), terms, uuid4().hex)
         member = client.get(home)
-        self.assertContains(member, f'<a href="{paths}">Start another organisation</a>', html=True)
+        self.assertContains(member, f'<a class="button secondary" href="{paths}">Start another organisation</a>', html=True)
         for read in (alone, member):
             self.assertNotContains(read, f'href="{reverse("founding-conceive")}"')
 
@@ -78,6 +78,17 @@ class ConceiveEntryTests(TransactionTestCase):
             opened = client.get(reverse("founding-four-paths"))
             self.assertNotContains(opened, line)
             self.assertContains(opened, "You can ask INTEVIA to read the file. You check what it finds.")
+
+    def test_the_notice_about_meetings_follows_the_setting(self):
+        """The notice for a Board that decides only at meetings says what a meeting can decide where meetings are open, and that none can where they are shut."""
+        person, _ = founder_with_terms()
+        client, shut = signed_in(person), "INTEVIA cannot hold a vote at a meeting yet."
+        self.assertContains(client.get(reverse("founding-four-paths")), shut, count=1)
+        with override_settings(INTEVIA_BOARD_MEETINGS=True):
+            opened = client.get(reverse("founding-four-paths"))
+        self.assertNotContains(opened, shut)
+        self.assertContains(opened, "It cannot yet hold one on a Policy, a seat, an office or a payment.", count=1)
+        self.assertContains(opened, "Your Board can confirm its constitution at a meeting.", count=1)
 
     def test_address_then_two_factor_open_the_page(self):
         """Birthing opens only to a person with a confirmed address and two-factor authentication on."""

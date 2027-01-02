@@ -7,7 +7,7 @@ from uuid import uuid4
 from django.test import RequestFactory, SimpleTestCase
 from django.urls import reverse
 
-from core import discussion_edit, policy_suggestions as page
+from core import discussion_edit, policy_suggestions as page, voting_policy_pages
 from src.intevia.services import bundled_ballots, discussion
 
 
@@ -19,7 +19,7 @@ class PaymentEditBoundaryTests(SimpleTestCase):
         self.session = SimpleNamespace(session_key=uuid4().hex)
         self.payment = {"version_uuid": uuid4(), "post_uuid": uuid4(), "markdown": "Repair the door."}
         policy = dict(binding=binding, issuer=self.org, inherited=False, class_name="POLICY",
-                      content="[#approval] Ask the Treasurer.", version=1, version_number=1)
+                      content="[#approval] Ask the Treasurer.", version=1, version_number=1, library_reference="treasurer-duties")
         board = dict(circle_uuid=self.circle, organism_id=self.org)
         self.enterContext(patch.object(page.proposals, "destination", return_value=(self.actor, board)))
         self.enterContext(patch.object(page.proposals, "current_basis", return_value=True))
@@ -29,6 +29,8 @@ class PaymentEditBoundaryTests(SimpleTestCase):
         self.enterContext(patch.object(page.policy_work, "revision_access", return_value={"author_ids": []}))
         self.enterContext(patch.object(page.policy_work, "contributor_rows", return_value=[]))
         self.enterContext(patch.object(page, "policy_display_parts", return_value=[]))
+        # This Policy is not the Board's voting Policy, which has its own draft.
+        self.enterContext(patch.object(voting_policy_pages, "instead", return_value=None))
         self.enterContext(patch.object(bundled_ballots, "payment_preview", return_value=self.payment))
         self.form = self.enterContext(patch.object(bundled_ballots, "form"))
         self.gate = self.enterContext(patch.object(discussion_edit, "payment_edit_link", return_value="/editor/"))

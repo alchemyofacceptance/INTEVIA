@@ -99,7 +99,10 @@ def joined(db):
         conn = http.client.HTTPSConnection(SITE, timeout=20)
         try:
             conn.request("GET", "/_ready")
-            said = conn.getresponse().getheader(db.HOME_HEADER) or ""
+            answer = conn.getresponse()
+            need(answer.read(16) != b"closed" and answer.getheader("X-Intevia-Mode") != "check",
+                 "The site is closed for a release. Nothing was copied. Start the copy again when it is open")
+            said = answer.getheader(db.HOME_HEADER) or ""
             if re.fullmatch("[a-z]+:[a-z0-9]{1,40}", said):
                 return said
         except (OSError, http.client.HTTPException):

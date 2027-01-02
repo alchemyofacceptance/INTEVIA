@@ -38,6 +38,13 @@ class OpenInteviaCirclesTests(TransactionTestCase):
     def test_interrupted_receipt_does_not_deny_the_opening(self):
         """An interrupted receipt still acknowledges the committed batch of ten Circles."""
         lo, founder, _ = self.inventory_args()
+        # Stopped at the code, before anything was asked: he is told so, and no operator is named.
+        with patch.object(found_intevia, "_this_pc"), patch.object(found_intevia, "_pc_session"), \
+                patch.object(opening, "_examine", return_value=([], founder, lo, None)), \
+                patch.object(found_intevia, "confirm"), patch.object(found_intevia, "prove", side_effect=KeyboardInterrupt), \
+                self.assertRaisesMessage(CommandError, "REFUSED. You stopped the command. Nothing was opened."):
+            call_command("open_intevia_circles", "--stage", "pc", "--open", "--founder",
+                         founder.canonical_username, stdout=StringIO())
         with patch.object(found_intevia, "_this_pc"), patch.object(found_intevia, "_pc_session"), \
                 patch.object(opening, "_examine", return_value=([], founder, lo, None)), \
                 patch.object(found_intevia, "confirm"), patch.object(found_intevia, "prove"), \

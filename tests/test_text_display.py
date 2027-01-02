@@ -67,13 +67,13 @@ _EXAMPLES = {
     11: ('**One *two* three**\n***Both***',
          '<div class="document-text"><p>**One <em>two</em> three**&#10;***Both***</p></div>'),
     12: ('3. Look\n4. Record',
-         '<div class="document-text"><ul class="stack" role="list"><li>3. Look</li><li>4. Record</li></ul></div>'),
+         '<div class="document-text"><ul class="stack" role="list"><li class="numbered"><span class="list-mark">3. </span>Look</li><li class="numbered"><span class="list-mark">4. </span>Record</li></ul></div>'),
     13: ('007. Walk\n12. Stop\n12. Check',
-         '<div class="document-text"><ul class="stack" role="list"><li>007. Walk</li><li>12. Stop</li><li>12. Check</li></ul></div>'),
+         '<div class="document-text"><ul class="stack" role="list"><li class="numbered"><span class="list-mark">007. </span>Walk</li><li class="numbered"><span class="list-mark">12. </span>Stop</li><li class="numbered"><span class="list-mark">12. </span>Check</li></ul></div>'),
     14: ('- Map\n- **Compass**',
-         '<div class="document-text"><ul class="stack" role="list"><li>• Map</li><li>• <strong>Compass</strong></li></ul></div>'),
+         '<div class="document-text"><ul class="stack" role="list"><li><span class="list-mark">• </span>Map</li><li><span class="list-mark">• </span><strong>Compass</strong></li></ul></div>'),
     15: ('- Read\n3. Discuss\n> What changed?',
-         '<div class="document-text"><ul class="stack" role="list"><li>• Read</li></ul><ul class="stack" role="list"><li>3. Discuss</li></ul><blockquote><p>What changed?</p></blockquote></div>'),
+         '<div class="document-text"><ul class="stack" role="list"><li><span class="list-mark">• </span>Read</li></ul><ul class="stack" role="list"><li class="numbered"><span class="list-mark">3. </span>Discuss</li></ul><blockquote><p>What changed?</p></blockquote></div>'),
     16: ('> Listen.\n> Then **ask**.',
          '<div class="document-text"><blockquote><p>Listen.&#10;Then <strong>ask</strong>.</p></blockquote></div>'),
     17: ('North bank\nSouth bank',
@@ -89,7 +89,7 @@ _EXAMPLES = {
     22: ('See ![Map](https://example.org/map.png) here.',
          '<div class="document-text"><p>See ![Map](https://example.org/map.png) here.</p></div>'),
     23: ('\\# A heading\n\\*word*\n\\[Map](https://example.org/)\n# \\[draft\\] **Title**\n- \\* **Check**',
-         '<div class="document-text"><p># A heading&#10;*word*&#10;[Map](https://example.org/)</p><h2>[draft] <strong>Title</strong></h2><ul class="stack" role="list"><li>• * <strong>Check</strong></li></ul></div>'),
+         '<div class="document-text"><p># A heading&#10;*word*&#10;[Map](https://example.org/)</p><h2>[draft] <strong>Title</strong></h2><ul class="stack" role="list"><li><span class="list-mark">• </span>* <strong>Check</strong></li></ul></div>'),
     24: ('<script>alert("X")</script>',
          '<div class="document-text"><p>&lt;script&gt;alert(&quot;X&quot;)&lt;/script&gt;</p></div>'),
     25: ('Sam\'s "A & B" < 3 > 1 &amp;',
@@ -228,7 +228,7 @@ class DisplayTests(SimpleTestCase):
         """U5-TEXT-02. Literal numbers survive repeats, gaps and list changes without browser renumbering."""
         self._examples(12, 13, 14, 15)
         digits = "0" * 5000 + "42."
-        self.assertIn("<li>" + digits + " Keep</li>", _render(digits + " Keep"),
+        self.assertIn('<li class="numbered"><span class="list-mark">' + digits + " </span>Keep</li>", _render(digits + " Keep"),
                       "A long item number is text and must not be converted to an integer.")
 
     def test_literal_forms(self):
@@ -411,6 +411,19 @@ class DisplayTests(SimpleTestCase):
                             credential=request_identity, glossary_available=True,
                         )
                         self.assertEqual(actual, row["html"], f'Case {row["id"]} has a different server display.')
+
+    def test_a_first_heading_that_repeats_the_title_is_left_out_of_the_page_alone(self):
+        """Only a first line that is a heading with the title's own words is left out, and the document's text stays as it was."""
+        def shown(content, title="How INTEVIA works"):
+            document = dict(content=content, grammar=display.SIMPLE_MARKDOWN_1, audience="Members only")
+            made = str(display.render_document(document, title=title))
+            self.assertEqual(document["content"], content)
+            return made
+        for content in ("# How INTEVIA works\n\nBody", "\ufeff\r\n## how  intevia works\r\nBody"):
+            self.assertNotIn("<h", shown(content))
+            self.assertIn("Body", shown(content))
+        for content in ("# How INTEVIA works today\n\nBody", "How INTEVIA works\n\nBody", "Body\n\n# How INTEVIA works", "# How INTEVIA works"):
+            self.assertIn("INTEVIA works", shown(content))
 
 
 class VersionDisplayTests(TransactionTestCase):

@@ -2,6 +2,7 @@
 {% load f0_ui %}
 {% block title %}The reasons for a decision | INTEVIA{% endblock %}
 {% block content %}
+{% load sealed_links %}{% sealed_vote as sealed %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
 {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
 {% record_breadcrumb "The reasons" organisation.short_label|default:"Organisation" organisation_url circle.short_label|default:"Board" circle_url %}
@@ -19,16 +20,20 @@
 {% include "core/components/reasons_thoughts.html" %}
 <section class="record-section" aria-labelledby="reasons-heading">
   <h2 class="record-heading" id="reasons-heading">The Board's reasons</h2>
+  {% if sealed %}
+  <p><a href="{{ sealed.notes }}">Write the Board’s reasons in the sealed record</a>.</p>
+  <p>On the decision page each line will say “{{ sealed.fixed }}”</p>
+  {% else %}
   <p>Write in the Board's voice, as "we", and name nobody.</p>
-  <p>Everybody who can read the decision will read these words on its page.</p>
+  <p>Everybody who can read the decision will read these words on its page.</p>{% endif %}
   <p>The decision stands whatever is written here, and nothing reopens it.</p>
   {% if correcting %}<p>Recording these words makes a new version, and the earlier one is kept.</p>
   {% else %}<p>You can correct the words later, and each version is kept.</p>{% endif %}
   <form class="card field-stack" method="post" action="{{ action }}" aria-labelledby="reasons-heading">
     {% csrf_token %}<input type="hidden" name="request" value="{{ request_key }}"><input type="hidden" name="after" value="{{ after }}">
-    {% for field in fields %}<div class="field"><label><span>{{ field.label }}</span>
+    {% for field in fields %}{% if sealed %}<input type="hidden" name="{{ field.name }}" value="{{ sealed.fixed }}">{% else %}<div class="field"><label><span>{{ field.label }}</span>
     <textarea name="{{ field.name }}" rows="{{ field.rows }}" maxlength="999" required{% if field.problem %} aria-invalid="true" aria-describedby="{{ field.name }}-problem"{% endif %}>{{ field.words }}</textarea></label>
-    {% if field.problem %}<p class="errors" id="{{ field.name }}-problem">{{ field.problem }}</p>{% endif %}</div>{% endfor %}
+    {% if field.problem %}<p class="errors" id="{{ field.name }}-problem">{{ field.problem }}</p>{% endif %}</div>{% endif %}{% endfor %}
     {% if critical and looked %}<p class="muted">This decision has been looked at again, so it has no further date.</p>{% elif critical %}<div class="field"><label><span>A date to look again (optional)</span>
     <input type="date" name="again_on" value="{{ again_on }}"{% if again_problem %} aria-invalid="true" aria-describedby="again-problem"{% endif %}></label>
     {% if again_problem %}<p class="errors" id="again-problem">{{ again_problem }}</p>{% endif %}</div>{% endif %}

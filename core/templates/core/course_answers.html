@@ -1,5 +1,5 @@
 {% extends 'core/base.html' %}
-{% load tz %}
+{% load tz f0_ui %}
 {% block title %}What learners said{% if title %} · {{ title }}{% endif %} | INTEVIA{% endblock %}
 {% block content %}
 {% if refused %}
@@ -7,10 +7,7 @@
 {% include 'core/components/private_page.html' only %}
 {% else %}
 {% url 'education_org' organisation_key as education_url %}
-<nav class="record-crumb" aria-label="Breadcrumb">
-  <span class="wide-path"><a href="{{ education_url }}">Education</a> <span aria-hidden="true">›</span> <span>{{ title }}</span> <span aria-hidden="true">›</span> <span aria-current="page">What learners said</span></span>
-  <span class="phone-path"><span class="sr-only">Full path: Education › {{ title }} › What learners said. </span><a href="{{ education_url }}"><span aria-hidden="true">‹</span> Education</a></span>
-</nav>
+{% record_breadcrumb "What learners said" "Education" education_url %}
 <h1 class="record-heading page-title">What learners said</h1>
 <p>{{ title }} · Release {{ number }} · {{ organisation }}</p>
 <p>Each learner was asked once, when their Course ended: “What helped your learning most in this Course, and what would make it better?”</p>

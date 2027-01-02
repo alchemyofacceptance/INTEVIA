@@ -108,7 +108,7 @@
   {% else %}{{ field.label_tag }}{{ field }}{% endif %}
   {% if field.help_text %}<p class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
   {% if field.field.widget.template_name == "core/components/text_editor.html" %}
-  <noscript><details><summary>Formatting guide</summary><p>Start a heading with # and a space. Use **important** for bold and *example* for italics.</p></details></noscript>
+  <noscript><p class="help">To make a heading, start a line with # and a space.</p></noscript>
   {% endif %}
   {{ field.errors }}
 </div>
@@ -127,6 +127,7 @@
 </div>
 </form>
 {% elif help %}<p class="edu-action-help">{{ help }}</p>{% endif %}
+{% if talk %}{% include "core/components/object_discussion.html" %}{% endif %}
 {% if button_groups %}{% firstof back "Back to courses" as back_words %}{% include "core/components/button_groups.html" with groups=button_groups back=back_words back_url=cancel only %}
 {% elif actions or exit or cancel and not form and not ordered %}
 <div class="button-row">

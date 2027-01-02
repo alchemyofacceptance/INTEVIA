@@ -3,11 +3,19 @@
 {% block title %}{% firstof discussion_name "Board discussion" %} | INTEVIA{% endblock %}
 {% block content %}
 {% url 'organisation_home' organisation.organism_uuid as organisation_url %}
+{% firstof discussion_name "Board discussion" as discussion_label %}
+{% if members_discussion %}
+{% url 'discussion_index' board_org as circle_url %}
+{% firstof "Discussion" as circle_label %}
+{% else %}
 {% url 'circle_page' organisation.organism_uuid circle.circle_uuid as circle_url %}
-{% firstof discussion_name "Board discussion" as discussion_label %}{% firstof circle.short_label circle_word "Board" as circle_label %}
+{% firstof circle.short_label circle_word "Board" as circle_label %}
+{% endif %}
 {% record_breadcrumb discussion_label organisation.short_label|default:"Organisation" organisation_url circle_label circle_url %}
 <h1 class="page-title record-heading">{{ discussion_label }}</h1>
-<p>{% firstof circle.full_name circle_word "Board" %}{% if organisation %} · {{ organisation.full_name }}{% endif %}</p>
+{% if members_discussion %}
+<p>{{ organisation.full_name }} · {% if member_can_write %}You can read and write here.{% if welcome_open %} Members on probation write in Welcome.{% endif %}{% else %}You can read here. {{ member_read_reason }}{% endif %}</p>
+{% else %}<p>{% firstof circle.full_name circle_word "Board" %}{% if organisation %} · {{ organisation.full_name }}{% endif %}</p>{% endif %}
 {% if reads_without_board_place %}{% include "core/components/board_read_only.html" %}{% endif %}
 {% if governance_board %}{% include "core/news/section.html" %}{% endif %}
 <section class="record-section" aria-labelledby="categories-heading" data-forum-reader="{{ forum_reader }}">
@@ -16,6 +24,7 @@
     <article class="card">
       <h3 class="group-card-title">{{ category.name }}</h3>
       {% if category.description %}{{ category.description|linebreaks }}{% endif %}
+      {% if members_discussion and category.functional_code == "ANNOUNCEMENTS" %}<p>Coordinators post here.{% if category.can_reply %} Members can reply.{% endif %}</p>{% endif %}
       {% if category.retired %}<p>Retired · This category is open for reading.</p>{% endif %}
       {% for group in category.groups %}
         {% include "core/components/forum_group.html" with group=group paging=group.paging board_org=board_org board_circle=board_circle only %}

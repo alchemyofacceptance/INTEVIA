@@ -218,6 +218,35 @@ class TheCoordinatorAsksTheBoardTests(TransactionTestCase):
         self.nothing(clerk, lambda: first_laws.send(**send, **(policy | {"heading": "End Sam Reed's seat"}), key=uuid4()))
         self.nothing(clerk, lambda: first_laws.send(**send, **(rule | {"content": '{"title": "Our Bylaw", "clause": "1"}'}), key=uuid4()))
 
+    def test_every_question_waits_on_home_for_each_trustee_until_one_has_prepared_it(self):
+        """Direction 843: a seat, a renewal, a change of date, a law and the confirmation each stand once under "Waiting for you" for every trustee who may mark them prepared, and for nobody else, until one has."""
+        entered = []
+        clerk = opened(first=lambda lo, person: entered.append(confirmations.BoardConfirmsTests.enter(
+            self, lo, dict(credential=person.credential, organism_uuid=lo.organism_id), "Reserves\n\nWe keep three months of spending.")))
+        places = [place(clerk, one) for one in clerk.trustees]
+        send = dict(credential=clerk.person.credential, organism_uuid=clerk.org, circle_uuid=clerk.board.circle_uuid, category_uuid=category(clerk))
+        asked = [ask(clerk, "fill", newcomer(clerk), no_term=True), ask(clerk, "renew", places[0], no_term=True), ask(clerk, "change", places[1], term_ends_on=ENDS),
+                 first_laws.send(**send, law_class="POLICY", content="Reserves\n\nWe keep three months of spending.", family="MANAGEMENT", heading="Adopt: Reserves", markdown=POLICY, key=uuid4()),
+                 first_laws.send(**send, law_class="BYLAW", content=RULE, heading="Adopt: Election of the Chair", markdown=RULE_WORDS, key=uuid4()),
+                 board_confirmation.open_vote(clerk.person.credential, clerk.org, (clerk.board.circle_uuid, send["category_uuid"]))]
+        self.assertTrue(all(board_seats.asked_without_a_seat(one) for one in asked))
+
+        def waits(person, stage="PREPARATION"):
+            found = signed_in(person).get("/").context["discussions"]["waiting"]
+            return [item["thread_uuid"] for group in found if group["stage"] == stage for item in group["items"]]
+        for person in clerk.trustees:
+            self.assertEqual(sorted(waits(person), key=str), sorted(asked, key=str), "Each once.")
+        self.assertEqual(waits(clerk.person), [])
+        self.assertEqual(waits(law.add_member(clerk.lo)), [])
+        self.assertIn("Mark it prepared to start Clarity", text(signed_in(clerk.trustees[0]).get("/")))
+        cq.mark_prepared(**clerk.scope(clerk.trustees[0]), thread_uuid=asked[0], request_uuid=uuid4())
+        for person in clerk.trustees:
+            self.assertEqual(sorted(waits(person), key=str), sorted(asked[1:], key=str))
+            self.assertEqual(waits(person, "CLARITY"), [asked[0]])
+        window, = discussion._rows("SELECT act_uuid AS id FROM public.cq_phases WHERE thread_uuid=%s", [asked[1]])
+        with elapsed_clarity(window["id"], response_due=False):
+            self.assertNotIn(asked[1], waits(clerk.trustees[0]), "Its Preparation has ended.")
+
     def listed(self, clerk, asking):
         binding = discussion._rows("SELECT resource_id,version_id FROM public.core_organismlawbinding WHERE organism_id=%s LIMIT 1", [clerk.lo.pk])[0]
         models.BoardConfirmationItem.objects.create(thread_uuid=asking.thread, living_organism=clerk.lo, at=database_now(), **binding)
@@ -362,14 +391,14 @@ class TheCoordinatorAsksTheBoardTests(TransactionTestCase):
                 self.nothing(clerk, lambda: asking.topic().subject().forward())
 
     def test_a_coordinator_with_a_seat_asks_as_before(self):
-        """Their record reads as every trustee's does, their button for an ending is there, and the Topic adds no line."""
+        """Their record reads as every trustee's does, the way to an ending is there, and the Topic adds no line."""
         seated = Clerk()
         newcomer(seated)
         seat(seated.lo, seated.client, seated.person)
         seated.press()
         seated.org = seated.lo.organism_id
         page = text(seated.client.get(reverse("circle_page", args=[seated.org, seated.board.circle_uuid])))
-        for words in ASK.values():
+        for words in (ASK["fill"], ASK["renew"], ASK["change"], board_seats.HOW_IT_ENDS):
             self.assertIn(words, page)
         thread = ask(seated, "end", place(seated, seated.trustees[0]), last_day=ENDS)
         source, = discussion._rows("SELECT authority_source AS said FROM public.core_discpostact WHERE payload->>'thread'=%s", [str(thread)])

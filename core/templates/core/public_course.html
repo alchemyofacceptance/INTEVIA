@@ -1,0 +1,148 @@
+{% extends "core/base.html" %}
+{% load f0_ui tz %}
+{% block title %}{% if catalogue %}Education{% elif report %}Who has taken this Course{% elif manage %}Open to everyone{% elif title %}{{ title }}{% elif data %}{{ data.text.title }}{% else %}Course unavailable{% endif %} | INTEVIA{% endblock %}
+{% block content %}
+<div class="education{% if public_lesson or own_lesson %} public-lesson{% endif %}">
+{% if missing %}
+<h1 class="record-heading page-title">Course unavailable</h1>
+<aside class="notice refusal"><p>We can’t open this Course at this address.</p></aside>
+<p><a href="{% url 'education_home' %}">Back to Education</a></p>
+{% elif catalogue %}
+<h1 class="record-heading page-title">Education</h1>
+<h2 class="record-heading">Courses open to everyone</h2>
+<p>Learn in your own time, free of charge. You need an INTEVIA account to record your learning, but you do not need to belong to an organisation.</p>
+<div class="edu-stack">
+{% for item in offers %}
+<article class="card">
+<p class="eyebrow">INTEVIA · Self-led</p>
+<h3><a href="{% url 'public_course_offer' item.offer.pk %}">{{ item.data.text.title }}</a></h3>
+<p>{{ item.data.text.description }}</p>
+<p>{{ item.lessons|length }} lesson{{ item.lessons|length|pluralize }} · Release {{ item.data.number }}</p>
+<ol>{% for lesson in item.lessons %}<li>{{ lesson.title }}</li>{% endfor %}</ol>
+<a class="button secondary" href="{% url 'public_course_offer' item.offer.pk %}">View Course</a>
+</article>
+{% empty %}<p>There are no public Courses to show now.</p>{% endfor %}
+</div>
+{% if organisations %}
+<h2 class="record-heading">Courses in your organisations</h2>
+<ul class="circle-list">{% for org in organisations %}<li><a href="{{ org.url }}"><strong>{{ org.title }}</strong></a></li>{% endfor %}</ul>
+{% endif %}
+{% if unread %}<p class="meta">Some organisations could not be read.</p>{% endif %}
+{% if not request.user.is_authenticated %}<p><a href="{% url 'login' %}?next={% url 'education_home' %}">Sign in</a> to see your own Courses.</p>{% endif %}
+{% elif report %}
+<h1 class="record-heading page-title">Who has taken this Course</h1>
+<h2 class="record-heading">{{ report.title }}</h2><p>INTEVIA · Release {{ report.number }}</p>
+<p>{{ report.learners }} {% if report.learners == 1 %}person has{% else %}people have{% endif %} taken it.</p>
+<div id="people" data-page-key="{{ report.paging.page_key }}" data-size-key="{{ report.paging.size_key }}">
+{% include "core/components/list_paging.html" with paging=report.paging part="size" only %}
+<div class="edu-stack">{% for item in report.records %}
+<article class="card"><h3>{{ item.name }}</h3>
+<dl class="record-facts"><dt>Began</dt><dd>{{ item.begun|date:"j F Y" }}</dd>
+<dt>Lessons done</dt><dd>{{ item.marks|length }} of {{ item.total }}</dd>
+<dt>Finished</dt><dd>{% if item.finished %}{{ item.finished|date:"j F Y" }}{% elif item.left %}Left on {{ item.ended|date:"j F Y" }}{% else %}Not yet{% endif %}</dd>
+<dt>Worked through in a demonstration</dt><dd>{% if item.worked %}{{ item.worked|date:"j F Y" }}{% else %}Not recorded{% endif %}</dd></dl>
+{% if item.marks %}<ol>{% for mark in item.marks %}<li>Lesson {{ mark.position }} · {{ mark.day|date:"j F Y" }} · {{ mark.words }}{% if mark.method == "DOING" %} · By doing{% endif %}</li>{% endfor %}</ol>{% endif %}
+</article>{% empty %}<p>Nobody has taken this version yet.</p>{% endfor %}</div>
+{% include "core/components/list_paging.html" with paging=report.paging part="links" only %}
+</div>
+<p><a href="{% url 'education_home' %}">Back to Education</a></p>
+{% elif manage %}
+{% record_breadcrumb "Open to everyone" "Education" "" %}
+<h1 class="record-heading page-title">{{ manage.definition.course_name }}</h1>
+<p class="eyebrow">INTEVIA · Release {{ manage.number }}</p>
+<h2 class="record-heading">Open to everyone</h2>
+{% if error %}<aside class="notice refusal" role="alert"><p>{{ error }}</p></aside>{% endif %}
+{% if same %}
+<aside class="notice success"><p>This version is open to everyone.</p></aside>
+<p>Closing it stops new enrolments. People who have begun can still finish this version.</p>
+<form method="post" class="card field-stack">
+{% csrf_token %}<input type="hidden" name="offer" value="{{ current.pk }}">
+<button class="button secondary" name="action" value="close" type="submit">Close to new learners</button>
+</form>
+<p><a href="{% url 'public_course_offer' current.pk %}">View the public Course</a></p>
+{% elif current %}
+<p>Another version is open. Close that version before opening this one.</p>
+<p><a href="{% url 'public_course_manage' current.release.reference %}">Manage the open version</a></p>
+{% else %}
+<p>Everyone will be able to read this exact version. An account is needed only to take the Course and record progress.</p>
+<p>Every reading must be public. Only independent Courses of INTEVIA can be opened to everyone.</p>
+{% if not error %}<form method="post" class="card field-stack">
+{% csrf_token %}
+{% if not locked %}<h3>How each lesson is done</h3>
+{% for lesson in choices %}<label for="step_{{ lesson.position }}">Lesson {{ lesson.position }} · {{ lesson.title }}</label>
+<select name="step_{{ lesson.position }}" id="step_{{ lesson.position }}">
+<option value="">The learner marks it done</option>{% for key, label in step_labels %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+</select>{% endfor %}
+{% endif %}
+<button class="button primary" name="action" value="open" type="submit">Open to everyone</button>
+</form>{% endif %}
+{% endif %}
+{% if locked %}<h3>How each lesson is done</h3><ol>{% for lesson in choices %}<li>{{ lesson.title }} — {{ lesson.step|default:"The learner marks it done" }}</li>{% endfor %}</ol>
+<p><a href="{% url 'public_course_learners' manage.reference %}">Who has taken this Course</a></p>{% endif %}
+<p><a href="{% url 'education_home' %}">Back to Education</a></p>
+{% elif invitation %}
+<a href="{% url 'education_home' %}">‹ Education</a>
+<h1 class="record-heading page-title">{{ data.text.title }}</h1>
+<p class="eyebrow">INTEVIA · Self-led · Free · Release {{ data.number }}</p>
+<p>{{ lessons|length }} lesson{{ lessons|length|pluralize }}</p>
+<section class="card"><h2>About this Course</h2>{{ data.text.description }}{{ data.text.objectives }}</section>
+<h2 class="record-heading">Lessons</h2>
+<ol class="edu-stack">{% for lesson in lessons %}<li class="card"><a href="{% url 'public_course_lesson' invitation lesson.position %}">{{ lesson.title }}</a>{% if lesson.step %}<p>{{ lesson.step }}</p>{% endif %}</li>{% endfor %}</ol>
+{% include "core/components/public_course_reading.html" %}
+<section class="card field-stack">
+<h2>Take this Course</h2><p>{{ notice }}</p>
+<p>You do not become a member of INTEVIA’s organisation by taking this Course.</p>
+{% if request.user.is_authenticated %}
+<form method="post">{% csrf_token %}<button type="submit" name="action" value="take" class="button primary">Take this Course</button></form>
+{% else %}<a class="button primary" href="{% url 'login' %}?next={% url 'public_course_offer' invitation %}">Sign in to take this Course</a>{% endif %}
+</section>
+{% elif public_lesson or own_lesson %}
+<header class="lesson-heading">
+{% if own_lesson %}<a href="{% url 'public_course_taking' own_lesson.pk %}">‹ {{ course_title }}</a>{% else %}<a href="{% url 'public_course_offer' public_lesson %}">‹ {{ course_title }}</a>{% endif %}
+<h1 class="record-heading page-title">{{ position }}. {{ title }}</h1>
+<p class="meta">Lesson {{ position }} of {{ total }}</p>
+</header>
+{% if refresh_failed %}<aside class="notice info"><p>We couldn’t check your demonstration just now. Try again.</p></aside>{% endif %}
+{% if done %}<aside class="notice success"><h2>Done</h2><p>{% if done.method == "DOING" %}{{ step_done }}{% else %}You marked it done{% endif %} on {{ done.done_on|date:"j F Y" }}.</p></aside>{% endif %}
+{% if demo_act %}{% for label, content in parts %}<section class="card"><h2>{{ label }}</h2>{{ content }}</section>{% endfor %}{% endif %}
+{% if import_paused and not done and not own_lesson.ended_at %}
+<aside class="notice warning" role="status">
+<p>INTEVIA cannot read a constitution from a file just now. You can read this lesson, but the file steps below must wait.</p>
+<p>If you have not approved a copy yet, wait before pressing Germinate. If you already pressed it without a copy, you will need a new demonstration when file reading returns.</p>
+</aside>
+{% endif %}
+<section class="card">{{ body }}</section>
+{% if not demo_act %}{% for label, content in parts %}<section class="card"><h2>{{ label }}</h2>{{ content }}</section>{% endfor %}{% endif %}
+{% if demo_act or step and not done and not own_lesson.ended_at %}
+<section class="card"><h2>Do this in your demo</h2>{% if demo_act %}{{ demo_act }}{% else %}<p>{{ step }}</p>{% endif %}
+{% if not done and not own_lesson.ended_at %}
+<div class="button-row">
+{% if demo_url %}<a class="button primary" href="{{ demo_url }}">Open or start your demonstration</a>{% else %}<p>Demonstrations are not available yet.</p>{% endif %}
+{% if own_lesson and step %}<form method="post">{% csrf_token %}<button class="button secondary" name="action" value="check" type="submit">Check my demonstration</button></form>{% elif own_lesson and demo_act %}<form method="post">{% csrf_token %}<button class="button primary" name="action" value="done" type="submit">Mark lesson done</button></form>{% endif %}
+</div>{% endif %}</section>{% endif %}
+{% if lesson_ending %}<section class="card">{{ lesson_ending }}</section>{% endif %}
+{% if own_lesson %}
+{% if done %}<div class="button-row">{% if position < total %}<a class="button primary" href="{% url 'public_course_taking_lesson' own_lesson.pk next_position %}">Go on to lesson {{ next_position }}</a>{% else %}<a class="button primary" href="{% url 'public_course_taking' own_lesson.pk %}">Back to your Course</a>{% endif %}</div>
+{% elif not own_lesson.ended_at and not step and not demo_act %}<form method="post" class="button-row">{% csrf_token %}<button class="button primary" name="action" value="done" type="submit">Mark lesson done</button></form>{% endif %}
+{% endif %}
+{% elif taking %}
+<a href="{% url 'f0-you' %}?tab=education">‹ My Courses</a>
+<h1 class="record-heading page-title">{{ title }}</h1>
+<p class="eyebrow">INTEVIA · Self-led · Release {{ taking.offer.release.number }}</p>
+{% if refresh_failed %}<aside class="notice info"><p>We couldn’t check your demonstration just now. Try again.</p></aside>{% endif %}
+<div class="card"><h2>Your Course</h2><p>Began {{ taking.begun_at|utc|date:"j F Y" }}</p><p>{{ count }} of {{ total }} lesson{{ total|pluralize }} done.</p>
+{% if taking.end_kind == "FINISHED" %}<p><strong>Finished {{ taking.ended_at|utc|date:"j F Y" }}.</strong></p>
+{% elif taking.end_kind == "LEFT" %}<p>You left this Course on {{ taking.ended_at|utc|date:"j F Y" }}.</p>{% endif %}</div>
+{% if data %}
+<h2 class="record-heading">Lessons</h2><ol class="edu-stack">{% for lesson in lessons %}<li class="card">
+<a href="{% url 'public_course_taking_lesson' taking.pk lesson.position %}">{{ lesson.title }}</a>{% if lesson.step %}<p>{{ lesson.step }}</p>{% endif %}
+{% if lesson.done %}<p>Done {{ lesson.done.done_on|date:"j F Y" }} · {% if lesson.done.method == "DOING" %}By doing{% else %}You marked it done{% endif %}</p>{% endif %}</li>{% endfor %}</ol>
+{% if has_steps and not taking.ended_at %}<form method="post" class="button-row">{% csrf_token %}<button class="button secondary" name="action" value="check" type="submit">Check my demonstration</button></form>{% endif %}
+{% include "core/components/public_course_reading.html" %}
+{% else %}<aside class="notice refusal"><p>The Course's text is unavailable. Your learning record is still here.</p></aside>{% endif %}
+{% if not taking.ended_at %}<section class="card field-stack"><h2>Leave this Course</h2><p>You can begin this Course again while it is open.</p><p>INTEVIA keeps the record of this time, including its days and lessons done.</p>
+<form method="post">{% csrf_token %}<button class="button secondary" name="action" value="leave" type="submit">Leave this Course</button></form></section>{% elif again %}<section class="card field-stack"><h2>Take this Course</h2><p>You can begin again. This earlier record stays as it was.</p>
+<form method="post" action="{% url 'public_course_offer' again.pk %}">{% csrf_token %}<button class="button primary" name="action" value="take" type="submit">Take this Course</button></form></section>{% endif %}
+{% endif %}
+</div>
+{% endblock %}

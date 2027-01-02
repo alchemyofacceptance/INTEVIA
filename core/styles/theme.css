@@ -84,6 +84,11 @@
  body main:has(+ .site-footer){padding-bottom:var(--space-lg)}
  .site-footer{padding-bottom:calc(var(--bar) + var(--space-md) + var(--safe))}
  .site-footer a{text-decoration-line:underline;text-underline-offset:var(--space-xs)}
+ /* A visitor's footer is a band across the full width, at the foot of a short page too (direction 778). */
+ body:has(>.site-band){min-height:100dvh;display:flex;flex-direction:column}body:has(>.site-band)>.page-frame{flex:1 0 auto}body:has(>.site-band) main{padding-bottom:var(--space-xl)}
+ .site-band{background:var(--color-band);border-top:var(--stroke) solid var(--color-line);font-size:var(--text-sm);padding-top:var(--space-sm);padding-inline:var(--space-lg);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;column-gap:var(--space-xl)}
+ .site-band nav{display:flex;flex-wrap:wrap;column-gap:var(--space-lg)}.site-band p{margin:0;color:var(--color-muted)}
+ .site-band a{display:inline-flex;align-items:center;min-height:var(--touch);text-decoration-line:none}.site-band a:hover{text-decoration-line:underline}
  body:has(.domain-nav) .site-footer{padding-bottom:calc(var(--bar) + var(--domains) + var(--space-md) + var(--safe))}
  .domain-nav{position:fixed;bottom:calc(var(--bar) + var(--safe) - 14px);left:0;right:0;z-index:25;background:var(--color-band);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:var(--stroke) solid var(--color-control);padding:var(--space-sm) var(--space-xs)}
  .domain-item{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:var(--text-xs);padding:var(--space-sm) var(--space-xs);min-height:var(--touch);text-decoration:none;overflow-wrap:anywhere;border-radius:var(--radius-sm)}
@@ -91,6 +96,7 @@
  .domain-item{padding-inline:0}
  .domain-nav.collapsed{display:none}
  .text-command{appearance:none;background:none;border:0;border-radius:0;box-shadow:none;color:var(--color-primary);cursor:pointer;font:inherit;min-height:var(--touch);padding:0;text-decoration-line:underline;text-underline-offset:var(--space-xs)}
+ .link-pair{display:flex;flex-wrap:wrap;column-gap:var(--space-xl)}
  .assistance-actions{display:flex;flex-wrap:wrap;gap:var(--space-sm)}
  .assistance-actions form{max-width:100%;min-width:0}
  .panel,.event-item,.card{background:var(--color-surface);border:var(--stroke) solid var(--color-line);border-left:var(--stripe) solid var(--color-primary);border-radius:var(--radius-sm);padding:var(--space-lg);margin-block:var(--space-md)}
@@ -267,6 +273,15 @@
  .result-tests{display:grid;grid-template-columns:1fr;gap:0;margin-block:var(--space-sm) var(--space-md);padding:0;list-style:none;border:var(--stroke) solid var(--color-line);border-radius:var(--radius-sm)}.result-tests li{display:flex;align-items:flex-start;gap:var(--space-sm);padding:var(--space-sm) var(--space-md)}.result-tests li+li{border-block-start:var(--stroke) solid var(--color-line)}.result-tests .answer{flex:none;white-space:nowrap}.result-tests p{margin:0;min-inline-size:0}
  .card-heading{font-size:var(--text-xl)}
  .card .participation-summary{gap:var(--space-md)}.card .participation-summary .participation-ring{inline-size:7rem}.card .participation-summary .counts{min-inline-size:8.5rem}
+ /* A decision's card (direction 767): the words voted on carry the most weight, and the ring stands beside the vote's details.
+    On a phone the ring stands alone, centred. */
+ .minutes-decision h4{font:var(--heading-weight) var(--text-lg)/var(--heading-leading) var(--font-heading);color:var(--color-accent);margin-block:var(--space-md) var(--space-sm)}
+ .decision-words{font-size:1.25rem;font-weight:var(--weight);line-height:1.45}
+ .decision-vote{display:flex;align-items:center;gap:var(--space-md);margin-block:var(--space-md)}
+ .decision-vote>.participation-ring{inline-size:7rem;margin:0}.decision-vote>.record-facts{flex:1;min-inline-size:0;margin:0}
+ .participation-summary.decision-vote .counts{flex:0 1 24rem;margin-block:0}
+ .decision-voice{border-block-start:var(--stroke) solid var(--color-line);padding-block-start:var(--space-xs)}
+ @media (max-width:40rem){.decision-vote{flex-direction:column;align-items:stretch}.decision-vote>.participation-ring{align-self:center}.participation-summary.decision-vote .counts{flex:none;inline-size:100%;max-inline-size:none}}
  .answer.answered{color:var(--color-primary);background:var(--color-primary-soft)}
  .counts{display:grid;grid-template-columns:1fr;gap:0;border:var(--stroke) solid var(--color-line);border-radius:var(--radius-sm);overflow:hidden}.counts p{margin:0;padding:var(--space-sm) var(--space-md)}.counts p+p{border-block-start:var(--stroke) solid var(--color-line)}
  .orbit{position:relative;min-height:calc(var(--orbit-radius) * 2 + var(--touch) * 2);margin-block:var(--space-md)}.orbit-centre{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center}.orbit-centre strong{display:block;font-size:var(--text-xl)}
@@ -290,6 +305,8 @@
  .nav-item{flex-direction:row;justify-content:flex-start;font-size:var(--text-base);gap:var(--space-md)}
  .page-frame{padding-inline:var(--space-lg)}
  .main-nav + .page-frame{padding-inline-start:calc(var(--rail) + .5rem)}
+ .site-footer{padding-bottom:var(--space-md)}body:has(.domain-nav) .site-footer{padding-bottom:calc(var(--domains) + var(--space-md))}
+ .main-nav ~ .site-band{padding-inline-start:calc(var(--rail) + var(--space-lg))}
  h1:not(.record-heading){font-size:var(--text-3xl)}
  .domain-nav{left:var(--rail);bottom:0;border-top-color:var(--color-line);padding-inline:var(--space-lg)}.domain-item{padding-inline:var(--space-xs);flex-direction:row;gap:var(--space-sm);font-size:var(--text-sm)}
  .domain-nav.collapsed{display:grid}
@@ -722,6 +739,13 @@ svg.pop-out-icon {
 }
 .field-stack .policy-declaration span { padding-block-end:4px; text-box-trim:trim-both; text-box-edge:cap alphabetic; }
 .field-stack .policy-declaration input { flex:none }
+/* The words are trimmed to their capitals, so the box is raised until its middle meets theirs. */
+@supports (text-box-trim:trim-both) {
+ .field-stack .policy-declaration input { margin-block-start:calc((1cap - 18px) / 2) }
+}
+.waiting-choice { display:flex; gap:var(--space-sm); padding-block:var(--space-sm) }
+.waiting-choice > input { flex:none; margin-block-start:2px }
+.waiting-choice :is(label,p) { margin:0 }
 .field-guidance summary { padding-inline:var(--space-sm); min-block-size:var(--touch) }
 /* Reserve the label gap for the words, inside the native touch target.
    The closed target extends into the space before the following block. */
@@ -767,8 +791,11 @@ svg.pop-out-icon {
 .document-text h6 { font-family:var(--font-sans); font-size:var(--text-base) }
 .document-text h6.heading-six { color:var(--color-accent); font-size:var(--text-sm) }
 .document-text .stack { gap:var(--space-xs); margin-block:var(--space-sm) }
-.document-text .stack>li { text-indent:-1.5em; padding-inline-start:1.5em; min-inline-size:0 }
-.document-text blockquote { border-inline-start:var(--stripe) solid var(--color-line); margin-block:var(--space-md); padding-inline-start:var(--space-md) }
+/* The second line of a list item stands under its first word. The mark is as wide as the room it stands in (C1-2885). */
+.document-text .stack>li { --mark:1.25em; padding-inline-start:var(--mark); min-inline-size:0 }
+.document-text .stack>li.numbered { --mark:2em }
+.list-mark { display:inline-block; min-inline-size:var(--mark); max-inline-size:100%; margin-inline-start:calc(-1 * var(--mark)) }
+.document-text blockquote,.asked-note { border-inline-start:var(--stripe) solid var(--color-line); margin-block:var(--space-md); padding-inline-start:var(--space-md) }
 .document-text a { unicode-bidi:isolate }
 
 /* Shared multi-line field. Each instance owns its surface, controls and modal. */

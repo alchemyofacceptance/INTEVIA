@@ -375,6 +375,8 @@ def course(p):
     vacancy(p, p.drafts, True)
     if record.title != p.title or record.number != definitions(p).filter(detail__isnull=False).first().version_number:
         p.notice(f"You're reading version {record.number}")
+    from core.object_discussion import section
+    p.context["talk"] = section(p.request, p.org, UUID(p.circle), "course", p.key)
     details(p, vars(record))
     detail = definitions(p).get(lineage_reference=record.version).detail
     p.card("How people learn", mode.LABELS.get(detail.delivery_mode, "Decide later"))
@@ -528,7 +530,8 @@ def propose(p, circle, title, wording, attachment=None):
 
 def ownership(p):
     vote_required, _ = auth.settings_route(p.lo, p.actor, presenting=True)
-    p.cancel = reverse("organisation_settings", args=[p.org])
+    p.cancel = reverse("organisation_settings", args=[p.org]) + "?tab=education"
+    p.context.update(back="Back to Organisation settings")
     for item in m.Curriculum.objects.filter(organisation=p.lo):
         row = auth.head(item)
         if not row or not auth.unmanaged(p.lo, row.owner):

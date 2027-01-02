@@ -38,6 +38,8 @@ _PARTS = {
                "This attempt made no change.", "Return to the organisation to check its Circles."),
     "ineligible": ("We could not send your request.", "Your membership no longer allows you to ask to join here.",
                    "No request was sent.", "Return to the Circle to check what you can do now."),
+    "off": ("We could not send your request.", "This Circle takes no requests to join now.",
+            "Nothing was sent. Your words are kept below.", "You can copy them and ask again when requests are on."),
     "withdraw_late": ("We could not withdraw your request.", "It is no longer waiting for a decision.",
                       "This attempt made no change.", "Return to the Circle to check your request."),
     "lost": ("You can no longer answer this request.", "Only a current Circle Coordinator can answer it.",

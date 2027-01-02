@@ -183,6 +183,15 @@ class ReleaseMachineTests(SimpleTestCase):
             facts = evidence().migrations(dict(sent=True, observed_exit=status))
             self.assertEqual(facts["touched"], "no")
             seen[message] = status
+        for code, (message, word) in fly_migrate.RECORD_STOPS.items():
+            status, lines = self.ends([None, subprocess.CalledProcessError(code, "x", output=OUTPUT)])
+            self.assertEqual(lines[-2:], ["Forward migration failed. " + message, "Forward migration failed. Check the applied head."])
+            record = {}
+            with patch.object(r, "cli", return_value="\n".join(json.dumps(dict(message=m)) for m in lines).encode()):
+                r.read_failure("abc", record, Mock())
+            self.assertEqual(record["migration_note"], dict(stopped="none", done="none", error="none", record=word))
+            self.assertEqual(evidence().reason(dict(record, observed_exit=status))[0], message)
+            seen[message] = status
         self.assertEqual(set(seen.values()), set(fly_migrate.EXITS))
 
     def test_the_names_are_read_from_whatever_was_printed(self):
@@ -191,6 +200,7 @@ class ReleaseMachineTests(SimpleTestCase):
         for printed, expected in ((None, ("none", "none")), (b"", ("none", "none")), (b"\xff\n", ("none", "none")),
                                   (OUTPUT, (DONE, STOPPED)), (ok.encode(), (DONE, "none")),
                                   (f"  Applying {STOPPED}...".encode(), ("none", STOPPED)),
+                                  (b"ONE PIECE\n" + OUTPUT, ("none", STOPPED)),
                                   (f"  Applying {DONE}...rows: 3\n OK\n  Applying {STOPPED}...rows: 4\n".encode(), (DONE, STOPPED)),
                                   ((ok + f"  Applying {STOPPED}... OK\n  Creating permissions\n").encode(), (STOPPED, "none"))):
             self.assertEqual(fly_migrate.progress(printed), expected, printed)
@@ -251,6 +261,8 @@ class FailedReleaseTests(SimpleTestCase):
                 event = dict(exit_code=exit_code, oom_killed=oom)
                 machine.update(state="stopped", events=[dict(type="exit", request=dict(exit_event=event))])
                 return b""
+            if payload == r.JUDGE:
+                return r.NO_JUDGE.encode()
             self.reads.append(True)
             if len(self.reads) > 1 and read:
                 return read()
@@ -754,7 +766,7 @@ class EvidencePageTests(SimpleTestCase):
 class EvidenceJobTests(SimpleTestCase):
     def test_the_job_holds_no_secret_and_comes_after_the_release(self):
         """TAR-1: direction 379. It runs only for a bad end, cancelled runs too. It cannot reach Fly, delay the cleanup or wait for an approval."""
-        for name, needs, upload in (("fly-trial.yml", "[test, promote]", "fly-${{ env.STAGE }}-"), ("way-back.yml", "[recovery]", "way-back-failed-")):
+        for name, needs, upload in (("fly-trial.yml", "[test, promote]", "fly-${{ env.STAGE }}-"), ("way-back.yml", "[recovery, opening]", "way-back-failed-")):
             _, job = (ROOT/".github/workflows"/name).read_text(encoding="utf-8").split("\n  evidence:\n")
             self.assertIn(f"needs: {needs}\n", job)
             self.assertRegex(job, r"\n    if: always\(\) && \(.*'failure'.*'cancelled'")
@@ -791,7 +803,7 @@ class EvidenceJobTests(SimpleTestCase):
         for code, words in fly_migrate.EXITS.items():
             self.assertIn(f"| {code} | {words.rstrip('.')} |", sheet)
         actions = set(re.findall(r"-f action=([\w-]+)", sheet))
-        self.assertEqual(actions, {"hold-code", "open-code", "hold-data", "open-data"})
+        self.assertEqual(actions, {"hold-code", "open-code", "hold-data", "open-data", "try-login"})
         for heading in ("## A. ", "## B. ", "## C. ", "## 2. "):
             self.assertEqual(sheet.count("\n" + heading), 1)
         self.assertIn("NOT TRIED", sheet)

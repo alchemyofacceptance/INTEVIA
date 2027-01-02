@@ -1,0 +1,7 @@
+{% if first_law %}<section class="record-section" id="first-law"><h2 class="record-heading">A law of your own comes first</h2>
+<p>A Guiding Intention rests on at least one of your organisation’s own laws in force.</p>
+<p>{{ first_law.name }} has no law of its own in force that applies here.</p>
+<p>One Policy is enough.</p>
+{% if first_law.add %}<p class="link-row"><a class="button" href="{% url 'policy_add' library_org %}">{{ first_law.add.label }}</a></p>
+{% else %}<p>Ask an Organisation Coordinator about adding a law.</p>
+<p class="link-row"><a href="{% url 'organisation_laws' library_org %}">Organisation laws</a></p>{% endif %}</section>{% endif %}

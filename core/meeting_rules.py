@@ -21,7 +21,7 @@ USUAL = {
     "quorum": {"quorum_form": "NO_FLOOR", "quorum_value": None},
     "majority": {"threshold": "MAJORITY", "threshold_base": "ELIGIBLE",
                  "numerator": None, "denominator": None},
-    "lead": {"order": "VICE_CHOICE", "minutes": 0},
+    "lead": {"order": "OFFICES", "minutes": 0},  # Capture AOW. A constitution that says who leads goes first.
     "casting": {"holder": "NONE"},
     "abstention": False,
     "duration": {"hours": 12},
@@ -233,6 +233,9 @@ def _order(values):
         return {"order": order, "minutes": next(iter(waits), 0)}
 
 
+_AWAY_FROM_MEETINGS = re.compile(r"\b(?:not|never|cannot|except|but|outside|other than|otherwise than)\b[^.;]*\bmeetings?\b", re.I)
+
+
 def read(clauses, rounding=None):
     """Classify sentences in the context of the whole heading, preserving every candidate."""
     matches = {line: [] for line in USUAL}
@@ -246,12 +249,17 @@ def read(clauses, rounding=None):
         for sentence in re.split(r"(?<=[.!?])\s+", c["words"]):
             words = re.sub(r"^\(\w+\)\s*", "", " ".join(sentence.split())).strip(". ")
             scope = voting.board_scope(c["heading"], words, c["words"], c["section"])
-            if scope == "OUTSIDE":
+            casting_exclusion = reader.casting_meeting_scope(words)
+            if scope == "OUTSIDE" and not casting_exclusion:
                 continue
             if OTHER.search(heading) and not BOARD.search(words) and not (
                     BOARD.search(heading) and "working group" not in heading.lower()):
                 continue
             if OTHER.search(words) and not BOARD.search(heading + " " + words):
+                continue
+            if scope == "OUTSIDE" and casting_exclusion:
+                # Do not import other outside-meeting rules into a meeting.
+                matches["casting"].append((c["id"], None, "BOTH"))
                 continue
             sure = (bool(BOARD.search(heading + " " + words)) and general(heading)
                     and not OTHER.search(heading + " " + words))
@@ -280,6 +288,14 @@ def read(clauses, rounding=None):
                 if _IN_HEADING[line].search(heading):
                     headed.setdefault((line, heading), []).append((c["id"], scope, line in lines))
             for line in lines:
+                if line == "casting" and not casting_exclusion:
+                    # A next sentence can take the casting vote away from meetings: "This does not apply at meetings."
+                    told = next((" ".join(one.split()) for one in reader.casting_rules(c["words"]) if words in " ".join(one.split())), "")
+                    casting_exclusion = _AWAY_FROM_MEETINGS.search(told.partition(words)[2])
+                if line == "casting" and casting_exclusion:
+                    # The clause concerns both contexts, but does not establish a holder at a meeting.
+                    matches[line].append((c["id"], None, "BOTH"))
+                    continue
                 if line == "quorum" and re.fullmatch(
                         r"No decision shall be taken at a meeting unless a quorum is present", words, re.I) and re.search(
                             r"the quorum is", c["words"], re.I):

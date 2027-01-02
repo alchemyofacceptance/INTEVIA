@@ -85,6 +85,28 @@ class OpenBoardTests(TransactionTestCase):
         for subject in models.BoardVoteSubject.objects.all():
             self.assertIn(board_seats.OVERTAKEN, " ".join(board_seats.outcome(self.owner.organism_id, subject.thread_uuid)))
 
+    def test_the_boards_vote_ends_the_seat_once(self):
+        """The Coordinator acts on the carried vote once, above the record of other ends, and the record says that the Board decided."""
+        result = self.carried("end", self.trustee, last_day=self.today)
+        end = reverse("board_seat_end", args=[self.owner.organism_id, self.trustee])
+        page = self.client.get(end).content.decode()
+        self.assertLess(page.index("End this seat: the Board decided"), page.index("Why did the seat end?"))
+        sent = {"reason": "decision", "decision": str(result)}
+        self.assertEqual([self.client.post(end, sent).status_code for _ in range(2)], [302, 404])
+        served, = board_seats.served_before(self.owner, self.board)
+        self.assertEqual((served["why"], str(served["result"])), ("The Board's decision", str(result)))
+
+    def test_an_end_recorded_first_leaves_the_vote_nothing(self):
+        """A trustee resigns after the Board's vote carried: the vote is offered nowhere again, and its Topic says why."""
+        self.carried("end", self.trustee, last_day=self.today)
+        self.client.post(reverse("board_seat_end", args=[self.owner.organism_id, self.trustee]),
+                         {"reason": "resigned", "last_day": self.today.isoformat()})
+        self.assertEqual(board_seats.served_before(self.owner, self.board)[0]["why"], "They resigned")
+        self.assertEqual(board_seats.decisions(self.owner, self.board, self.founder, "end", self.trustee), [])
+        self.assertEqual(board_seats.carried_seat_votes(self.owner, self.board, self.founder), [])
+        lines = board_seats.outcome(self.owner.organism_id, models.BoardVoteSubject.objects.get().thread_uuid)
+        self.assertEqual(lines[1:], ["The vote carried.", board_seats.SEAT_ENDED])
+
     def test_a_renewal_that_finishes_while_the_seat_is_being_ended_keeps_the_trustee(self):
         """Commission 215. The page to end the seat is read, on the Board's older vote and then on a term that is over. A
         renewal is recorded before the seat's end is written. Both are read again under the lock, and the trustee stays."""
@@ -183,13 +205,13 @@ class OpenBoardTests(TransactionTestCase):
         """The trustee's line, the home page's notice and the page that ends the seat all say the same thing."""
         address = reverse("board_seat_end", args=[self.owner.organism_id, self.trustee])
         board_seats.record_term(self.founder, self.owner, self.board, self.trustee, self.seat, self.today + timedelta(days=9), False)
-        self.assertNotContains(self.client.get(address), "The term has ended")
+        self.assertNotContains(self.client.get(address), "was not renewed")
         board_seats.record_term(self.founder, self.owner, self.board, self.trustee, self.seat, self.today, False)
         row = next(row for row in board_seats.trustees(self.owner, self.board, self.today, True, None, self.founder)
                    if row["term"].get("ends_on"))
         self.assertEqual((row["term"].get("ended"), row["end_label"]), (True, "End this seat"))
         ending = self.client.get(address)
-        self.assertContains(ending, "End this seat: the term has ended")
+        self.assertContains(ending, "Their term ended and was not renewed")
         self.assertContains(ending, "Term ends today, " + board_seats._day(self.today))
         self.assertContains(self.client.get(reverse("organisation_home", args=[self.owner.organism_id])),
                             "Renew the term, or end the seat.")

@@ -87,11 +87,13 @@ def rounds_of(threads):
     no count then, so the act itself is read (direction 213): the question has ended, and nothing was confirmed."""
     rows = discussion._rows("""
         SELECT i.thread_uuid AS thread, min(i.effective_at) AS asked,
+               coalesce((SELECT max(r.ordinal) FROM public.meeting_returns r WHERE r.thread_uuid=i.thread_uuid)>max(i.ordinal),false) AS returned,
                (SELECT max(v.version_number) FROM public.core_discpost p
                   JOIN public.core_discpostversion v ON v.post_uuid=p.post_uuid
                  WHERE p.thread_uuid=i.thread_uuid AND p.post_number=1) AS words,
                (SELECT jsonb_build_object('at', x.effective_at, 'carried', false, 'stopped', x.operation)
                   FROM public.core_cqact x WHERE x.thread_uuid=i.thread_uuid AND x.operation IN ('WITHDRAW','CLOSE')
+                   AND NOT EXISTS(SELECT FROM public.meeting_returns r WHERE r.receipt=x.act_uuid)
                  ORDER BY x.effective_at LIMIT 1) AS stopped,
                (SELECT jsonb_build_object('at', x.effective_at, 'carried', public.cq3_qualified(x.facts->'count'->>'kind'),
                          'kind', x.facts->'count'->>'kind',
@@ -208,13 +210,44 @@ def ended_words(result):
 def waiting(org):
     """The documents no asking covers yet, where the Board is open."""
     rounds, listed = askings(org), lists(org)
-    return [row for row in documents(org) if row["board_open"] and _asked_in(row, rounds, listed) is None]
+    ready = listed[str(prepared(org)["thread"])].values() if prepared(org) else ()
+    return [row for row in documents(org) if row["board_open"] and _asked_in(row, rounds, listed) is None and row["id"] not in ready]
+
+
+def prepared(org):
+    # The question of a Board that decides only at meetings, written and not yet taken to one. Changed words confirm nothing.
+    rows = discussion._rows("""
+        SELECT d.thread_uuid AS thread, p.version_uuid AS version, b.organism_id
+          FROM public.discp_threads d JOIN public.core_discboard b ON b.board_uuid=d.board_uuid
+          JOIN public.discp_posts p ON p.thread_uuid=d.thread_uuid AND p.post_number=1
+          JOIN public.core_discpostversion v ON v.version_uuid=p.version_uuid AND v.version_number=1
+          JOIN public.core_livingorganism lo ON lo.id=b.organism_id AND lo.organism_id=%s
+         WHERE NOT d.closed AND NOT p.author_hidden AND NOT p.coordinator_hidden
+           AND EXISTS(SELECT FROM public.core_boardconfirmationitem i WHERE i.thread_uuid=d.thread_uuid)
+           AND NOT EXISTS(SELECT FROM public.core_cqact a WHERE a.thread_uuid=d.thread_uuid AND a.operation='INITIATE')
+         ORDER BY d.thread_uuid LIMIT 1""", [org])
+    return rows[0] if rows else None
+
+
+def _next_thread(org):
+    number, used = len(askings(org)) + 1, lists(org)
+    while str(_thread(org, number)) in used:
+        number += 1
+    return _thread(org, number)
+
+
+def _constitution_waits(org, rows, rounds, listed):
+    # Whether the next asking holds the constitution itself. Every trustee in office must then vote for it.
+    from core.founding import constitution_words
+    reference = constitution_words.names(org)["reference"]
+    return any(row["reference"] == reference and _asked_in(row, rounds, listed) is None for row in rows)
 
 
 def may_ask(credential, org):
-    from core import outside_meeting, policy_add
+    from core import outside_meeting, policy_add, voting_rules
     place = policy_add.standing(credential, org)
-    return bool(place and place["open"] and policy_add.asking_place(credential, org) and not outside_meeting.meeting_only(org))
+    return bool(place and place["open"] and policy_add.asking_place(credential, org)
+                and (voting_rules.meetings_open() or not outside_meeting.meeting_only(org)))
 
 
 def status(org, binding, coordinator):
@@ -229,9 +262,14 @@ def status(org, binding, coordinator):
     listed, rounds = lists(org), askings(org)
     asking = _asked_in(row, rounds, listed)
     name = row["entered_by"] or "a former member"
+    ready = prepared(org) if asking is None else None
+    if ready and row["id"] in listed[str(ready["thread"])].values():
+        return {"line": f"Entered by {name}. The question is ready. Whoever leads a Board meeting takes it up there.",
+                "url": reverse("discussion_topic", args=(org, row["board"], ready["thread"])), "link": "See the question",
+                "question_only": True}
     if asking is None:
         ask = {"ask_url": reverse("board_confirmation_ask", args=[org]) if row["board_open"] and coordinator() else "",
-               "button": BUTTON}
+               "button": BUTTON, "everybody": _constitution_waits(org, rows, rounds, listed)}
         last = next((one for one in reversed(rounds) if _lists_it(row, one, listed)), None)
         ended = last and last["result"]
         corrected = row.get("corrected_at")
@@ -283,7 +321,7 @@ def wrong_here(org, binding, suggest_url):
         return None
     from core import outside_meeting
     return {"copy_wrong_url": suggest_url,
-            "meeting_only": outside_meeting.MEETING_ONLY if outside_meeting.meeting_only(org) else ""}
+            "meeting_only": outside_meeting.only_words() if outside_meeting.meeting_only(org) else ""}
 
 
 def corrected(org, binding):
@@ -345,6 +383,93 @@ def _listed(rows, organisation, org):
     return lines
 
 
+# The words of a Topic stay as they were written, and the Board's answer can change before it votes (direction 836).
+AT_A_MEETING = ("When INTEVIA wrote this, your trustees decided only at a meeting. While that is so, whoever leads a Board "
+                "meeting takes this Topic up there, and the trustees vote there. If that has changed, they vote here.")
+RULE_HEADING = "Confirm our constitution and the rules INTEVIA counts by"
+
+
+BODY_WORDS = {"BOARD": "Your Board", "MEMBERS": "Your members", "MEETING": "Your Board's meetings"}
+
+
+def _summary(lines):
+    from core import voting_rules
+    text = ["This one vote also confirms the rules below for ordinary votes in Discussion"
+            + (" and at Board meetings." if any(line["body"] == "MEETING" for line in lines) else "."),
+            "The answers, the clauses and who gave each answer are part of this motion."]
+    body = None
+    for line in lines:
+        if line["body"] != body:
+            body = line["body"]
+            text.extend(["", BODY_WORDS[body]])
+        joiner = " " if line["label"].endswith("?") else " — "
+        text.append("- " + line["label"] + joiner + line["words"].rstrip(".") + ".")
+    return "\n".join(text)
+
+
+def _credit(line, names):
+    from core.rules_in_force import UNKNOWN
+    source = line["source"]
+    if source == "unknown":
+        return UNKNOWN + " who gave this answer."
+    if source == "default":
+        return "INTEVIA’s usual rule."
+    if source == "correction":
+        return "From the Board’s correction."
+    if source == "meeting":
+        first, second = names.get(line["by"]), names.get(line["agreed_by"])
+        return (f"Checked by {first} and {second}. A meeting can vote by it." if first and second else
+                "Two people check this rule before a meeting can vote by it.")
+    if source == "policy":
+        return "From the Board’s voting Policy, adopted on " + _day(line["at"]) + "."
+    if source == "vote":
+        return "From a vote on " + _day(line["at"]) + "."
+    name = names.get(line["by"])
+    if not name or not line["at"]:
+        return UNKNOWN + " who gave this answer."
+    if source == "usual":
+        return f"Your constitution does not say. INTEVIA's usual rule, chosen by {name} on {_day(line['at'])}."
+    return f"Said by {name} on {_day(line['at'])}."
+
+
+def _choices(line, names):
+    from core import voting_rules
+    for choice in line["choices"]:
+        who = names.get(choice["by"])
+        credit = f"Said by {who} on {_day(choice['at'])}." if who and choice["at"] else "INTEVIA cannot say who chose this."
+        if choice["kind"] == "rounding":
+            yield "Rounding — " + voting_rules.ROUNDINGS[choice["value"]] + ". " + credit
+        else:
+            yield "Whose rule — " + voting_rules.BODIES[choice["value"]] + ". " + credit
+
+
+def _rule_panel(org, thread):
+    from core import essential_answers, models, rules_in_force, voting_rules
+    items = list(models.RuleCheckItem.objects.filter(
+        living_organism__organism_id=org, thread_uuid=thread).select_related("living_organism"))
+    if not items:
+        return None
+    rounds = rounds_of([thread])
+    # A question that waits for a meeting has no round yet.
+    asking = rounds[0] if rounds else dict(altered=_reworded(thread), result=None)
+    lines = [item.as_named for item in items]
+    names = rules_in_force.speakers(lines)
+    current = {(r["body"], r["line"]): rules_in_force.named(r)
+               for r in rules_in_force.read(items[0].living_organism) + rules_in_force.at_meetings(items[0].living_organism)}
+    shown = []
+    for item in items:
+        line = item.as_named
+        now = current.pop((item.body, item.line), None)
+        changed = not rules_in_force.same(now, line)
+        shown.append(dict(line, heading=BODY_WORDS[item.body], changed=changed,
+                          credit=_credit(line, names), details=list(_choices(line, names)),
+                          given=essential_answers.CHOICES.get(line.get("answer"))))
+    result = asking["result"]
+    return dict(lines=shown, changed=bool(current) or any(s["changed"] for s in shown),
+                altered=asking["altered"], ended=bool(result),
+                carried=bool(result and result["carried"]), day=_day(result["at"]) if result else "")
+
+
 def panel(org, thread):
     """The documents one asking listed, each with a link to the exact version listed: what that vote confirms.
 
@@ -353,6 +478,7 @@ def panel(org, thread):
     on_list = lists(org).get(str(thread))
     if not on_list:
         return None
+    from core.founding.constitution_words import rule_binding
     rows, shown, titles = documents(org), [], {}
     for row in rows:
         versions = _versions(row)
@@ -360,19 +486,33 @@ def panel(org, thread):
         if asked is None:
             continue
         title = _title(asked["content"])  # The listed version's own title, whichever version it is.
+        if str(rule_binding(UUID(str(org)))) in {str(one["binding"]) for one in versions}:
+            title += ": the size of the Board"
         titles[title] = titles.get(title, 0) + 1
         address = lambda one: reverse("organisation_law_version", args=[org, one["binding"], one["number"]])
         shown.append({"title": title, "entered": _stamp(row["entered_at"]), "version": asked["number"], "url": address(asked),
                       "first_url": address(versions[0]) if asked["number"] > 1 else ""})
     for one in shown:
         one["same_title"] = titles[one["title"]] > 1
+    if shown:
+        motion = _rule_panel(org, thread)
+        if motion:
+            shown[0]["motion"] = motion
     return shown or None
+
+
+def _reworded(thread):
+    return bool(discussion._rows("""SELECT 1 FROM public.core_discpost p JOIN public.core_discpostversion v ON v.post_uuid=p.post_uuid
+        WHERE p.thread_uuid=%s AND p.post_number=1 AND v.version_number>1 LIMIT 1""", [thread]))
 
 
 def confirms_nothing(thread):
     """Why an asking's vote confirms no document, in one sentence, or "" where it still can: its words were changed
     after INTEVIA sent them, or the question ended with no vote."""
-    for row in rounds_of([thread]):
+    rounds = rounds_of([thread])
+    if not rounds and _reworded(thread):
+        return "The words of this Topic were changed after INTEVIA sent them."
+    for row in rounds:
         if row["altered"]:
             return "The words of this Topic were changed after INTEVIA sent them."
         if row["result"] and (row["result"].get("stopped") or meeting_notice(row)):
@@ -395,29 +535,56 @@ def open_vote(credential, org, board):
     with transaction.atomic():
         discussion._actor(credential)  # Actor before organisation, as in the law and Topic commands.
         owner = models.LivingOrganism.objects.select_for_update().get(organism_id=org)
+        from core import outside_meeting, voting_rules
+        at_meeting, ready = voting_rules.meetings_open() and outside_meeting.meeting_only(org), prepared(org)
+        if ready:
+            if not outside_meeting.meeting_only(org):  # The Board may decide outside a meeting after all.
+                cq.put_forward(credential=credential, organism_uuid=org, circle_uuid=board[0], thread_uuid=ready["thread"],
+                               version_uuid=ready["version"], request_uuid=uuid5(ready["thread"], "vote"))
+            return ready["thread"]
         rows, asked = waiting(org), askings(org)
         if not rows:
             there = next((one for one in reversed(asked) if not one["altered"] and (
                 one["result"] is None or one["result"]["carried"])), None)
             return there and UUID(str(there["thread"]))
-        thread = _thread(org, len(asked) + 1)
+        thread = _next_thread(org)
         name = member_navigation.member_organisation_name(credential=credential, organism_uuid=org)["full_name"]
+        from core.founding import constitution_words
+        reference = constitution_words.names(org)["reference"]
         markdown = "\n".join([
             "These documents were agreed before this organisation used INTEVIA, and were entered here as shown.",
             "", *_listed(rows, name, org), "",
             "A vote in favour confirms that each was entered correctly. It changes no law: they are in force already.",
             "", "It confirms the documents listed here, in the versions linked below, and no other.",
         ])
+        lines = []
+        if any(row["reference"] == reference for row in rows):
+            from core import rules_in_force
+            try:
+                with voting_rules.taking_turns(owner):
+                    lines = [rules_in_force.named(line) for line in rules_in_force.read(owner) + rules_in_force.at_meetings(owner)]
+            except voting_rules.TurnTaken:
+                raise discussion.DiscussionRefused(code="DISC_POST_INPUT")
+            markdown += "\n\nEvery trustee in office when voting closes must vote in favour to confirm the constitution."
+            markdown += " The same vote confirms the rules named here. They stand or fall together.\n\n" + _summary(lines)
+        if at_meeting:
+            markdown += "\n\n" + AT_A_MEETING
         scope = dict(credential=credential, organism_uuid=org, circle_uuid=board[0], thread_uuid=thread)
         topic = discussion_posts.start_topic(
             **scope, category_uuid=board[1], post_uuid=uuid5(thread, "post"), request_uuid=uuid5(thread, "topic"),
-            title=HEADING, markdown=markdown, topic_type="SUGGESTION")
-        cq.put_forward(**scope, version_uuid=topic["version"], request_uuid=uuid5(thread, "vote"))
+            title=RULE_HEADING if lines else HEADING, markdown=markdown, topic_type="SUGGESTION")
+        if not at_meeting:
+            cq.put_forward(**scope, version_uuid=topic["version"], request_uuid=uuid5(thread, "vote"))
         # What went into this asking, by exact version: the vote confirms these and no other.
         at = database_now()
         models.BoardConfirmationItem.objects.bulk_create([
             models.BoardConfirmationItem(thread_uuid=thread, living_organism=owner, resource_id=row["id"],
                                          version_id=_versions(row)[-1]["version"], at=at) for row in rows])
+        if lines:
+            models.RuleCheckItem.objects.bulk_create([
+                models.RuleCheckItem(thread_uuid=thread, living_organism=owner, at=at, body=line["body"],
+                                     line=line["line"], check_row_id=line["check"], as_named=line)
+                for line in lines])
     return thread
 
 

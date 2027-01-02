@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% block title %}Sealed Board records | INTEVIA{% endblock %}
+{% block content %}
+<p class="link-row"><a href="{{ back }}">‹ Board{% if meeting %} meeting{% endif %}</a></p>
+<h1 class="record-heading page-title">Sealed Board records</h1>
+<p class="meta">{{ organisation.full_name }} · Board</p>
+{% if starts %}
+<h2 class="record-heading">Start a new record</h2>
+{% for kind, url in starts %}<p class="link-row"><a href="{{ url }}">Seal a {{ kind }}</a></p>{% endfor %}
+{% endif %}
+<h2 class="record-heading">What the Board has sealed</h2>
+{% for row in records %}
+<p class="link-row"><a href="{% url 'sealed_record' library_org row.key %}">Sealed {{ row.kind }} {{ row.number }}</a></p>
+{% empty %}<p>The Board has sealed nothing yet.</p>{% endfor %}
+{% endblock %}

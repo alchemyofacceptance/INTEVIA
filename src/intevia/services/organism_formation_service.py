@@ -492,6 +492,7 @@ class FoundLivingOrganismCommand:
     mission: str | None = None
     values: str | None = None
     effective_at: datetime | None = None
+    demonstration: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -729,7 +730,12 @@ class OrganismFormationService:
                 with connections[self._alias].cursor() as cursor:
                     cursor.execute("SELECT pg_advisory_xact_lock_shared(%s)", [_PLATFORM_TERMS_ISSUE_LOCK])
 
+            if command.demonstration:
+                from core.demonstration import labelled
+                name = labelled(name)
             slug = slugify(name)[:90]
+            if command.demonstration:
+                slug = "demo-" + uuid4().hex
             if not slug:
                 raise S015AuthorityDenied(
                     "The LO was not founded: a name (and a purpose) is required. "
@@ -818,7 +824,7 @@ class OrganismFormationService:
                     vision=vision,
                     mission=mission,
                     values=values,
-                    slug=slug,
+                    slug=slug, demonstration=command.demonstration,
                     fingerprint=fingerprint,
                     effective_at=effective_at,
                     received_at=received_at,
@@ -845,6 +851,7 @@ class OrganismFormationService:
         mission: str | None,
         values: str | None,
         slug: str,
+        demonstration: bool,
         fingerprint: str,
         effective_at: datetime | None,
         received_at: datetime,
@@ -965,6 +972,9 @@ class OrganismFormationService:
             founder_identity=None,
             platform_root=False,
         )
+        if demonstration:
+            with connections[self._alias].cursor() as cursor:
+                cursor.execute("INSERT INTO demo_room(org,founder) VALUES(%s,%s)", [organism.pk, actor.pk])
         LOFoundingContentVersion.objects.using(self._alias).create(
             content_uuid=content_uuid,
             living_organism=organism,
@@ -3442,6 +3452,11 @@ class OrganismBirthingService(_OrganismCommandService):
                         birthing_event_uuid=event.event_uuid,
                     )
                 )
+                # Provision in the same transaction, after membership and entitlement stand.
+                from uuid import uuid5
+                from src.intevia.services import discussion
+                discussion.ensure_board(credential=command.credential, organism_uuid=organism_uuid,
+                                        request_uuid=uuid5(event.event_uuid, "members-discussion"))
                 result = BirthingResult(
                     living_organism_uuid=organism_uuid,
                     snapshot_uuid=snapshot_uuid,

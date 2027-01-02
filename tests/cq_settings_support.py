@@ -2,7 +2,7 @@
 
 from uuid import uuid4
 
-from core import models
+from core import essential_answers, models, voting_rules
 from src.intevia.services import cq, cq_reads
 from src.intevia.services import discussion as disc
 
@@ -14,6 +14,25 @@ def record_outside_answer(organism_uuid):
         models.VotingRuleCheck.objects.get_or_create(
             living_organism=lo, body="BOARD", line="outside",
             defaults={"checked_by_id": lo.founder_identity_id, "rule": {"answer": "SILENT"}})
+
+
+def record_essential_answers(organism_uuid, *, members):
+    """What a founder answers before voting is switched on over an approved constitution (migrations 0421 to 0453).
+
+    ``members`` says whether the fixture's constitution gives votes to members besides the trustees. The fixtures that
+    use this have a constitution that says nothing of abstaining and gives no casting vote: the founder offers no
+    Abstain, and the document does not say whether an abstention takes part. Each rule that the fixture has not said
+    already is then confirmed as INTEVIA suggests it; a rule that INTEVIA asks about is for the fixture to say.
+    """
+    lo = models.LivingOrganism.objects.select_related("founder_identity").get(organism_id=organism_uuid)
+    panel = essential_answers.panel(lo)
+    essential_answers.save(lo, lo.founder_identity, panel, {
+        "mark": panel["mark"], "members": members, "abstain": "NO", "participates": "SILENT"})
+    suggested = voting_rules.suggested(lo)
+    for body, line in voting_rules.to_check(lo):
+        made = suggested[body, line]
+        assert made["rule"] is not None, (body, line, made["ask"])
+        voting_rules.say(lo, lo.founder_identity, body, line, made["rule"], next(iter(made["clauses"]), None))
 
 
 def voters(scope):
@@ -98,6 +117,21 @@ def settle(scope, ballot, people, choices=None):
             choice=choice,
         )
     return cq_reads.vote_status(**scope, ballot_uuid=ballot)["result"]
+
+
+def turn_care_on(scope, predecessor):
+    """Where the Board votes, only its vote turns CARE on again (direction 797). Ask it, and let everybody agree."""
+    from uuid import uuid5
+
+    from src.intevia.services import care_assistance
+
+    key = uuid4()
+    care_assistance.ask_the_board(credential=scope["credential"], organism_uuid=scope["organism_uuid"], choice="ON",
+                                  predecessor=predecessor, request_uuid=key)
+    route = {name: scope[name] for name in ("credential", "organism_uuid", "circle_uuid")} | {"thread_uuid": uuid5(key, "topic")}
+    people = voters(route)
+    settle(route, open_motion(route, cq.phase(**route)["version"], people), people)
+    assert care_assistance.read_organisation_assistance(credential=scope["credential"], organism_uuid=scope["organism_uuid"])["enabled"]
 
 
 def configure(case, scope, changes, previous=None, *, reporting_effective_from=None):

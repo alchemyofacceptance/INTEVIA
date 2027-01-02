@@ -80,6 +80,9 @@ class BoardDiscussionReadBoundaryTests(SimpleTestCase):
             # Home tells a person of their own nomination while it waits for their answer. It asks the
             # same question as the Topic that it links to, and only for the person nominated.
             ("core/home_answers.py", "_nominations"),
+            # Home tells the author, and nobody else, why an Organisation Coordinator hid their post. It asks whether the
+            # author may still read that category, so the reason is not shown to somebody who no longer may.
+            ("core/home_notices.py", "read"),
         ], "A new reader of the broader predicate requires its own reason and review.")
         self.assertCountEqual(keywords, [(services + "cq.py", "board_topic_vote"),
                                         # The Clarity page belongs to the Topic: it asks board_topic_vote first, repeats
@@ -157,7 +160,11 @@ class BoardDiscussionReaderPageTests(TransactionTestCase):
         officer = scope(owner, coordinator, board)
         categories = {r["functional_code"]: r for r in discussion.board_categories(**officer)["categories"]}
         public = categories["DISCUSSION"]["category_uuid"]
-        private = categories["COORDINATION"]["category_uuid"]
+        self.assertNotIn("COORDINATION", categories)
+        private = discussion._rows(
+            "SELECT category_uuid FROM public.disc_categories WHERE board_uuid=%s AND functional_code='COORDINATION'",
+            [discussion._board_id(owner.organism_id, board.circle_uuid)],
+        )[0]["category_uuid"]
         expected = discussion.category_history(**officer, category_uuid=public)
         try:
             history = discussion.category_history(**member, category_uuid=public)

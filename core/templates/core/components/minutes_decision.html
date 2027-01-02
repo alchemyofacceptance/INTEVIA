@@ -1,0 +1,24 @@
+<article class="card minutes-decision">
+  <h3 class="record-heading">{{ decision.title }}</h3>
+  {% if decision.ended %}{% if decision.words %}<div class="motion-wording">{{ decision.words|linebreaks }}</div>{% endif %}
+  {% else %}<h4>Decision</h4>
+  {% if decision.words %}{% include "core/components/decision_words.html" with words=decision.words grammar=decision.grammar refused=decision.refused request=request only %}{% elif decision.refused %}<p><strong>{{ decision.refused }}</strong></p>{% endif %}{% endif %}
+  {% if decision.motion %}{% load discussion_text %}<h4>Wording voted on</h4>
+    <div class="motion-wording">{% post_text decision.motion decision.motion_grammar %}</div>
+  {% endif %}
+  <div class="decision-vote">
+    {% if decision.ring %}{% include "core/components/participation_ring.html" with ring=decision.ring only %}{% endif %}
+    <dl class="record-facts">
+      <dt>{% if decision.refused %}Voted{% elif decision.ended %}Ended{% else %}Decided{% endif %}</dt><dd>{{ decision.decided }}</dd>
+      <dt>Vote</dt><dd>{{ decision.vote }}</dd>
+      {% if decision.rule %}<dt>Rule</dt><dd>{{ decision.rule }}</dd>{% endif %}
+      {% for note in decision.notes %}<dt>Note</dt><dd>{{ note }}</dd>{% endfor %}
+    </dl>
+  </div>
+  {% if decision.voice or decision.voice_notes %}<div class="decision-voice"><h4>Collective voice</h4>
+    {% if decision.voice %}<dl class="record-facts">{% for line in decision.voice %}
+      <dt>{{ line.label }}</dt><dd>{{ line.words|linebreaksbr }}</dd>{% endfor %}
+    </dl>{% endif %}
+    {% if decision.voice_notes %}<p class="meta">{{ decision.voice_notes|join:" " }}</p>{% endif %}
+  </div>{% endif %}
+</article>

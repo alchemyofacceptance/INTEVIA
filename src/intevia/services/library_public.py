@@ -243,6 +243,7 @@ def release_visible(release, at, mode=None):
     home = release.document.organisation
     mode = position() if mode is None else mode
     if (release.approved_at > at or release.ended_at is not None or privacy_held(release.version_id)
+            or scalar("SELECT public.lib_document_off_list(%s)", [release.document_id])
             or (not home.platform_root and mode not in (OPEN, PAUSED))):
         return False
     if not home.platform_root and (not eligible_document(release.document) or
@@ -271,6 +272,9 @@ def document_at(org, key):
 def request_context(request, document, number):
     home = document.organisation
     actor, at = actor_for(request, home)
+    off_list = scalar("SELECT public.lib_document_off_list(%s)", [document.pk])
+    if off_list and not scalar("SELECT public.lib_document_listing_holder(%s,%s,%s)", [document.pk, actor.pk, at]):
+        raise Refused()
     mode = position() if not home.platform_root else OPEN
     row = published(document, number, at)
     if row is None:
@@ -293,7 +297,7 @@ def request_context(request, document, number):
             "direct": is_founder, "take_back_all": home.platform_root, "held_version": privacy_held(row["version_id"]),
             "release": release, "live": live, "release_number": release_row["version_number"] if release_row else None,
             "eligible": eligible_document(document), "subscriber": allowed,
-            "can_send": mode == OPEN and allowed and eligible_document(document) and not pending and not privacy_held(row["version_id"]) and
+            "can_send": not off_list and mode == OPEN and allowed and eligible_document(document) and not pending and not privacy_held(row["version_id"]) and
                         not (live and release.version_id == row["version_id"]),
             "slowdown": slowdown_facts(home, at) if mode == PAUSED else None,
             "declarations": DECLARATION}
@@ -318,7 +322,8 @@ def send_request(request, org, key, number, digest, declarations):
     document = document_at(org, key)
     home = document.organisation
     actor, at = actor_for(request, home, lock=True)
-    if (not home.platform_root and not accepting()) or not entitlement(home, at) or not eligible_document(document):
+    if (scalar("SELECT public.lib_document_off_list(%s)", [document.pk])
+            or (not home.platform_root and not accepting()) or not entitlement(home, at) or not eligible_document(document)):
         raise Refused()
     row = published(document, number, at)
     if row is None or row["digest"] != digest or tuple(declarations) != ("yes", "yes", "yes"):
@@ -482,7 +487,8 @@ def root_signoff(request, org, key, number, digest, declarations):
     document = document_at(org, key)
     home = document.organisation
     actor, at = actor_for(request, home, lock=True)
-    if not home.platform_root or not founder(actor, home, at) or not eligible_document(document):
+    if (scalar("SELECT public.lib_document_off_list(%s)", [document.pk])
+            or not home.platform_root or not founder(actor, home, at) or not eligible_document(document)):
         raise Refused()
     row = published(document, number, at)
     if (not row or row["digest"] != digest or tuple(declarations) != ("yes", "yes", "yes")
@@ -545,3 +551,9 @@ def waiting(person, at):
             items.append({"kind": "library-public", "at": report.received_at, "by": "INTEVIA Library",
                 "title": "A public document has been reported", "url": reverse("library_public_hold", args=[report.pk])})
     return items
+
+
+@transaction.atomic
+def public_number(key):
+    # The version that a visitor reads now, or None.
+    return max((row["version_number"] for row in visitor_rows(key=key)), default=None)

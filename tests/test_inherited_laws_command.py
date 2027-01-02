@@ -137,6 +137,7 @@ class InheritedLawsCommandTests(TransactionTestCase):
         versions = models.LibraryResourceVersion.objects.count()
         output, refusal = self.enter()
         self.assertEqual(refusal, "")
+        self.assertIn("ALREADY ENTERED  Both charters", output)
         self.assertEqual((adoptions(), models.LibraryResourceVersion.objects.count()), (4, versions),
                          "A repeat must return the same receipts and enter nothing twice.")
 

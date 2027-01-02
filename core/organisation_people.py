@@ -97,6 +97,7 @@ def own_tab(request, org=None):
             context.update(_path_context(request, found), can_leave=found["standing"] not in ("Suspended", "Restricted"))
             if org is None:
                 chips[0]["current"] = True
+            context["demo_membership"] = any(chip.get("demonstration") and chip["current"] for chip in chips)
         return {**context, "chips": None if unread and not chips else chips, "chips_unread": organisation_chips.UNREAD if unread else ""}
     except (DatabaseError, InterfaceError) as exc:
         log.error("Own organisations could not be read. %s", type(exc).__name__)

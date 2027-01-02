@@ -7,11 +7,13 @@ from django.db import DatabaseError, InterfaceError, connection, transaction
 from django.db.models import OuterRef, Subquery
 
 from core import models
-from src.intevia.services import circle_commands, committee_refresh
+from src.intevia.services import circle_commands, circle_requests, committee_refresh
 from src.intevia.services import member_navigation as navigation
 from src.intevia.services.circle_participation import CircleAccessRefused
 
 _CONSENT = "circle-application:"
+# The Circles a member may ask to join. Applications has work of its own, and a Board seat is offered.
+ASKED = ("GENERIC", "FINANCE", "OPERATIONS")
 
 
 @dataclass(frozen=True)
@@ -37,13 +39,13 @@ class _Scope:
 
 
 def _scope(actor, owner, at, circle):
-    """Read one person's standing in an ordinary Circle.
+    """Read one person's standing in a Circle they may ask to join.
 
     Return a _Scope only if exactly one row matches the
     organisation, Circle UUID and person. The organisation
     and membership must be ACTIVE at the given time. The
-    Circle must be GENERIC with no committee mandate on
-    record for it in this organisation. The result says
+    Circle must be of a kind in ASKED, with no committee
+    mandate on record for it in this organisation. The result says
     whether the Circle itself is ACTIVE.
 
     Return None for no match or more than one match.
@@ -91,7 +93,8 @@ def _scopes(actor, owner, at, circles, *, holders=None):
                    public.circle_effective_state(c.id, %(t)s, %(t)s) = 'ACTIVE',
                    public.circle_eligible(c.id, m.id, %(t)s, %(t)s),
                    public.circle_place_at(c.id, m.id, %(t)s, %(t)s),
-                   public.circle_current_office(c.id, %(person)s, %(t)s, %(t)s),
+                   CASE WHEN c.kind = 'GENERIC' THEN public.circle_current_office(c.id, %(person)s, %(t)s, %(t)s)
+                        ELSE public.u4j_office(c.id, %(person)s, %(t)s, %(t)s) END,
                    EXISTS (SELECT FROM public.circle_holders(c.id, %(t)s, %(t)s) h
                             WHERE h.person <> %(person)s)
         """
@@ -108,11 +111,11 @@ def _scopes(actor, owner, at, circles, *, holders=None):
             """ + projection + """
               FROM public.core_circle c
               CROSS JOIN admitted m
-             WHERE c.parent_organism_id = %(owner)s AND c.circle_uuid = ANY(%(circles)s::uuid[]) AND c.kind = 'GENERIC'
+             WHERE c.parent_organism_id = %(owner)s AND c.circle_uuid = ANY(%(circles)s::uuid[]) AND c.kind = ANY(%(kinds)s)
                AND NOT EXISTS (SELECT FROM public.cmt_mandates h
                                 WHERE h.organism_id = %(owner)s AND h.circle_id = c.id)
             """,
-            {"owner": owner, "person": actor.pk, "circles": circles, "t": at, "held": held},
+            {"owner": owner, "person": actor.pk, "circles": circles, "t": at, "held": held, "kinds": list(ASKED)},
         )
         groups = {}
         for circle_uuid, *row in cursor.fetchall():
@@ -246,10 +249,12 @@ def _records(scope, at):
     if scope.office:
         waiting, answered = _coordinator_records([scope], at)[scope.circle]
     pending = [row for row in own if row["answer"] is None or row.get("standing")]
+    taking = circle_requests.are_on(scope.circle, at)
+    may_ask = scope.active and scope.eligible and not scope.seated and not pending
     return {
         "period": str(scope.period), "office": scope.office, "waiting": waiting, "answered": answered,
         "pending": pending, "history": [row for row in own if row not in pending],
-        "can_ask": scope.active and scope.eligible and not scope.seated and not pending,
+        "can_ask": may_ask and taking, "off": not taking, "told_off": may_ask and not taking,
         "active": scope.active, "seated": scope.seated, "has_other": scope.has_other,
     }
 
@@ -292,7 +297,7 @@ def _coordinator_records(scopes, at):
     return groups
 
 
-def _ask(scope, args, message, reason_valid):
+def _ask(scope, args, message, reason_valid, at):
     """Handle a member's request to join this Circle.
 
     Look for the request UUID among this Circle's member
@@ -303,7 +308,8 @@ def _ask(scope, args, message, reason_valid):
     For a new request, return the first matching result.
     "closed" if the Circle is inactive, "ineligible" if
     the member is ineligible, "joined" if already seated,
-    "waiting" if this membership has an open request, or
+    "waiting" if this membership has an open request, "off" if the
+    Circle takes no requests now, or
     "reason" if the caller marked the reason invalid.
 
     Call circle_commands.request_place and return "sent"
@@ -326,6 +332,8 @@ def _ask(scope, args, message, reason_valid):
         return "joined"
     if _requests(scope).filter(membership_id=scope.member, answer__isnull=True).exists():
         return "waiting"
+    if not circle_requests.are_on(scope.circle, at):
+        return "off"
     if not reason_valid:
         return "reason"
     circle_commands.request_place(**args, membership_uuid=scope.membership_uuid, consent=consent, join_message=message)
@@ -429,5 +437,5 @@ def submit(*, credential, org, circle, action, anchor, period, office, message, 
             return "invalid"
         args = {"credential": credential, "organism_uuid": org, "circle_uuid": circle, "request_uuid": anchor}
         if action == "ASK":
-            return _ask(scope, args, message, reason_valid)
+            return _ask(scope, args, message, reason_valid, at)
         return _answer(scope, args, actor, action, office, at)

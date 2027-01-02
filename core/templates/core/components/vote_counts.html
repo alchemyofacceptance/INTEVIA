@@ -1,0 +1,1 @@
+<div class="counts">{% for item in ring.counts %}<p><span class="answer {{ item.key }}">{% if item.symbol %}{{ item.symbol }} {% endif %}{{ item.label }}</span> <strong class="whitespace-nowrap">{{ item.count }}</strong></p>{% endfor %}</div>

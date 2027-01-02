@@ -1,0 +1,30 @@
+/* The draft of a Board's voting Policy (return 449, with the mends of 452): one column of cards with even gaps. */
+.policy-draft { display:grid; grid-template-columns:minmax(0,1fr); gap:24px; max-width:48rem }
+.policy-draft > * { margin-block:0 }
+.policy-draft [hidden] { display:none }
+.policy-draft .record-heading { margin:0; color:var(--color-accent) }
+.policy-draft .copy > * { margin:0 }
+.policy-draft .copy > * + * { margin-top:8px }
+.policy-draft .days { max-width:9rem }
+.policy-draft select { width:100%; max-width:100% }
+.policy-draft .compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin:0 }
+.policy-draft .compare :is(dt,dd) { margin:0 }
+.policy-draft .compare dt { font-size:var(--text-sm); color:var(--color-muted) }
+.policy-draft .rule-source { border-inline-start:3px solid var(--color-accent); padding-inline-start:14px }
+.policy-draft .rule-source p { margin:0 }
+.policy-draft .rule-source p + p { margin-top:6px }
+.policy-draft .record-facts dd { min-width:0 }
+.policy-draft .record-facts dd p { margin:0 }
+.policy-draft .record-facts dd p + p { margin-top:6px }
+.policy-draft .help + .help { margin-top:-12px }
+.policy-draft .button-row { justify-content:flex-start; margin:0 }
+.policy-draft section { scroll-margin-top:100px }
+.policy-draft .policy-words h3 { margin-block:16px 4px; font-size:1rem }
+.policy-draft .policy-words p { margin:0 0 4px }
+.policy-draft .policy-words h2 { margin-block:16px 4px; font-size:1rem }
+/* What a proposed voting Policy changes, first on its Topic and on its result. */
+.policy-change .change-line { font-family:var(--font-heading, inherit); font-size:1.25rem; line-height:1.35 }
+:is(.policy-change,#sent,#next,#advice-on-the-record) .copy > * { margin:0 }
+:is(.policy-change,#sent,#next,#advice-on-the-record) .copy > * + * { margin-top:8px }
+:is(.policy-change,#sent,#next) .button-row { justify-content:flex-start; margin:0 }
+:is(.policy-change,.policy-change .notice,.policy-vote-text,#sent,#next,#advice-on-the-record) { max-width:none }

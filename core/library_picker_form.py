@@ -22,6 +22,7 @@ from src.intevia.services.library_document_reads import unavailable_response
 TURNING_SCRIPTS_ON_URL = reverse_lazy("library_document", args=[library_how_pages.SCRIPTS])
 _TEMPLATE = "core/components/library_picker_form.html"
 _EXACT_FIELDS = ("content", "title", "author_credit", "source")
+KEEPERS = ((documents.ORGANISATION, "The organisation"), (documents.AUTHOR, "Only me"))
 _OTHER_ACTION_FIELDS = {
     "intent", "context", "paging_state", "search", "page", "size", "library",
     "address", "label", "website_address", "position", "draft_state",
@@ -37,10 +38,19 @@ class DocumentTextForm(forms.Form):
     source = forms.CharField(label="Where did it come from?", required=False, strip=False,
                              help_text="A book, a website or a person, so readers can find the original.")
     may_share = forms.BooleanField(required=False)
+    keeper = forms.ChoiceField(label="Who looks after this document?", required=False, choices=KEEPERS, widget=forms.RadioSelect)
     content = TextEditorField(label="Document text", required=False)
 
-    def __init__(self, data=None, *, widget, act, public, **kwargs):
+    def __init__(self, data=None, *, widget, act, public, document_key=None, **kwargs):
         self.attribution_set_aside = False
+        self.document_key, self.person = document_key, act.actor.pk
+        kept = documents.keeping(document_key, act.actor.pk) if document_key else None
+        # The author alone is asked, and only while no other member has written a version.
+        self.asks_keeper = kept is None or kept["chooses"]
+        self.keeper_needed = kept is None
+        self.follows = documents.own_declaration(document_key, act.actor.pk) == documents.FOLLOWING_DECLARATION
+        if kept and kept["asked"]:
+            kwargs["initial"] = {"keeper": kept["keeper"], **(kwargs.get("initial") or {})}
         if data is not None and data.get("own_work") == "on":
             self.attribution_set_aside = any(data.get(key, "").strip() for key in ("author_credit", "source"))
             data = data.copy()
@@ -52,6 +62,10 @@ class DocumentTextForm(forms.Form):
         self.founder_route = json.loads(act.source).get("route") == "ROOT_EXCEPTION"
         self.public = public
         self.organisation, self.organisation_short_label = _record_names.full_name_and_short_label(owner_id=act.home.pk, cut=act.received)
+        if not self.asks_keeper:
+            del self.fields["keeper"]
+        if self.follows:
+            self.fields["own_work"].label = "I wrote this version, from the version before it."
         self.fields["may_share"].label = ("I may share this document publicly." if self.founder_route else
                                           f"I may share this document with members of {self.organisation}.")
         widget = copy.copy(widget)
@@ -79,7 +93,10 @@ class DocumentTextForm(forms.Form):
         if not self.publisher.strip():
             self.add_error("own_work" if cleaned.get("own_work") else "may_share",
                            "Set your display name before reviewing this document.")
+        if cleaned.get("own_work") and self.keeper_needed and not cleaned.get("keeper") and "keeper" not in self.errors:
+            self.add_error("keeper", "Choose who looks after this document.")
         if not cleaned.get("own_work"):
+            cleaned["keeper"] = ""
             for key, message in (("author_credit", "Say who wrote the document."), ("source", "Say where it came from."),
                                  ("may_share", "Confirm that you may share this document.")):
                 value = cleaned.get(key)
@@ -92,7 +109,7 @@ class DocumentTextForm(forms.Form):
         own = data["own_work"]
         return documents.Draft(title=data["title"], content=data["content"], author_credit=data["author_credit"],
                                source=data["source"], declaration_kind="OWN" if own else "SHARED",
-                               declaration=documents.AUTHOR_DECLARATION if own else documents.sharing_declaration(self.founder_route))
+                               declaration=documents.own_declaration(self.document_key, self.person) if own else documents.sharing_declaration(self.founder_route))
 
 
 def _widget(supplied, document_key, version_id):
@@ -128,7 +145,7 @@ def _authoring_data(post, receipt):
     return data, bool(originals.get("set_aside") and data.get("own_work") == "on")
 
 
-def _render(request, form, *, org, template, cancel_url, receipt, notice="", status=200):
+def _render(request, form, *, org, template, cancel_url, receipt, notice="", status=200, kept=None):
     if form.is_bound:
         form.is_valid()
         source = form.cleaned_data
@@ -145,7 +162,9 @@ def _render(request, form, *, org, template, cancel_url, receipt, notice="", sta
         "form": form, "text_field": form["content"], "authoring_state": state, "cancel_url": cancel_url,
         "library_org": org, "organisation_name": form.organisation,
         "organisation_short_label": form.organisation_short_label,
-        "form_heading": "Edit document" if getattr(request.resolver_match, "url_name", None) == "library_document_edit" else "Add a document",
+        "form_heading": {"library_document_edit": "Edit document", "library_document_new_version": "Write a new version"}.get(
+            getattr(request.resolver_match, "url_name", None), "Add a document"),
+        "kept": kept, "new_version": getattr(request, "library_next_version", None),
         "scripts_help_url": TURNING_SCRIPTS_ON_URL, "notice": notice,
     }, status=status)
 
@@ -156,8 +175,19 @@ def document_text_form(request, draft, *, org, document_key=None, version_id=Non
     try:
         with picker_scope(request, org=org, document_key=document_key, version_id=version_id,
                           public_text=public_text) as (scope, receipt, act):
-            form = DocumentTextForm(initial=draft, act=act, public=scope["public"], widget=_widget(editor_widget, document_key, version_id))
+            form = DocumentTextForm(initial=draft, act=act, public=scope["public"], document_key=document_key, widget=_widget(editor_widget, document_key, version_id))
             return _render(request, form, org=org, receipt=receipt, template=template, cancel_url=cancel_url)
+    except PICKER_REFUSALS:
+        return unavailable_response(request)
+
+
+@personal_response
+def words_kept(request, *, org, document_key, version_id, kept, template, editor_widget, cancel_url):
+    # Somebody saved another version while this one was written. These words are not saved, and none of them is lost.
+    try:
+        with picker_scope(request, org=org, document_key=document_key, version_id=version_id, public_text=False) as (scope, receipt, act):
+            form = DocumentTextForm(request.POST, act=act, public=scope["public"], document_key=document_key, widget=editor_widget)
+            return _render(request, form, org=org, receipt=receipt, template=template, cancel_url=cancel_url, kept=kept, status=409)
     except PICKER_REFUSALS:
         return unavailable_response(request)
 
@@ -181,10 +211,10 @@ def document_form_post(request, *, org, document_key=None, version_id=None, publ
             try:
                 data, earlier_set_aside = _authoring_data(post, receipt)
             except signing.BadSignature:
-                form = DocumentTextForm(post, act=act, public=scope["public"], widget=widget)
+                form = DocumentTextForm(post, act=act, public=scope["public"], document_key=document_key, widget=widget)
                 return _render(request, form, org=org, receipt=receipt, template=editor_template, cancel_url=cancel_url,
                                notice="The draft form could not be checked. Review your text.", status=400)
-            form = DocumentTextForm(data, act=act, public=scope["public"], widget=widget)
+            form = DocumentTextForm(data, act=act, public=scope["public"], document_key=document_key, widget=widget)
             form.attribution_set_aside |= earlier_set_aside
             if (_OTHER_ACTION_FIELDS.intersection(post) or any(len(post.getlist(key)) != 1 for key in post)
                     or post.get("action") != "add" or publication_handler is None):
@@ -205,7 +235,8 @@ def document_form_post(request, *, org, document_key=None, version_id=None, publ
         return publication_handler(request, draft=draft, org=org, root=form.root, publisher=form.publisher,
                                    organisation=form.organisation, organisation_short_label=form.organisation_short_label,
                                    document_key=document_key, version_id=version_id,
-                                   set_aside=form.attribution_set_aside)
+                                   set_aside=form.attribution_set_aside,
+                                   **({"keeper": form.cleaned_data["keeper"]} if form.cleaned_data.get("keeper") else {}))
     except documents.DocumentRefused as error:
         if error.code in ("AUTHORITY", "UNAVAILABLE"):
             return unavailable_response(request)

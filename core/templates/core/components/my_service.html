@@ -5,6 +5,10 @@
 {% else %}
 <h1 class="record-heading page-title">Your service work</h1>
 <p>Your work stays here until it is complete.</p>
+{% if work.asked %}<section class="record-section" aria-labelledby="asked-of-you">
+  <h2 class="record-heading" id="asked-of-you">Requests to you</h2>
+  {% for item in work.asked %}{% include "core/components/document_handover.html" with item=item from="service" csrf_token=csrf_token only %}{% endfor %}
+</section>{% endif %}
 {% include "core/components/service_list.html" with page=work.projects heading="Service Projects you lead" empty="You have no Service Projects to lead." %}
 {% include "core/components/service_list.html" with page=work.activities heading="Service activities you hold" empty="You hold no service activities." %}
 {% endif %}

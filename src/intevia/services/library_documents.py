@@ -11,16 +11,23 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import Error, connection, transaction
 
 from core import models
+from core.root_publication_contract import DECLARATION_REQUIRED, DECLARATION_NEXT_STEP
 from src.intevia.services import _draft_snapshot
 from src.intevia.services import library_how_pages
 from src.intevia.services.contribution_authority import ContributionAuthority, NotAuthorised
 from src.intevia.services.library_service import LibraryService, LibraryServiceError
+from src.intevia.services.clock import database_now
+from src.intevia.services.person_names import shown_name, shown_name_sql
 from src.intevia.services.organism_command_support import _lock_actor, _lock_registered_organism
 
 AUTHOR_DECLARATION = "I declare my authorship of this exact version and confirm I am its sole author."
 SHARING_DECLARATION = "I confirm I may share this exact version with the members of this organisation."
 PUBLIC_SHARING_DECLARATION = "I confirm I may share this exact version publicly."
+# For a version that builds on another person's words. It names nobody: the record of the versions says who they are.
+FOLLOWING_DECLARATION = ("I declare that I wrote this exact version from the version before it, which holds another person's words, "
+                         "with the leave that the author of the document gave.")
 DECLARATIONS = {"OWN": AUTHOR_DECLARATION, "SHARED": SHARING_DECLARATION}
+ORGANISATION, AUTHOR = "ORGANISATION", "AUTHOR"
 RESERVED_DOCUMENT_SEGMENTS = frozenset({"v", "page", "leaf", "contents", "note"})
 CORRECTION = "Only the member who added this document can publish a correction. You can publish a new document instead."
 _UNAVAILABLE = "This version is unavailable to you in this organisation."
@@ -54,14 +61,21 @@ _CAUSES = {
     "PUBLICATION_AUTHORITY": "The member who added this version needs authority to publish it.",
     "PUBLISHER_NAME_REQUIRED": "Set your display name before publishing this document.",
     "PUBLICATION_AUTHORITY_CHANGED": "Your authority changed while publishing.",
-    "ROOT_DECLARATION_REQUIRED": "Record your standing declaration before publishing at INTEVIA.",
+    "ROOT_DECLARATION_REQUIRED": DECLARATION_REQUIRED,
     "AUDIENCE_DECLARATION_REQUIRED": "Review a new version and confirm that you may share it publicly.",
     "ROOT_DECLARATION_SCOPE": "The standing declaration belongs to INTEVIA alone.",
     "PUBLICATION_PAIR_REQUIRED": "The acceptance and publication must agree.",
     "PUBLICATION_FACT_REQUIRED": "The publication needs both its acceptance and its publication record.",
     "EXACT_TRANSITION_REQUIRED": "The publication does not match the change to this exact version.",
+    "KEEPER_AUTHOR": "Only the author of this document can say who looks after it, while they are a member here.",
+    "KEEPER_SHARED": "This is somebody else's work. It stays with the member who added it.",
+    "KEEPER_SETTLED": "Another member has written a version of this document, so the organisation goes on looking after it.",
     "TRANSACTION_DATABASE_ASSIGNED": "Only the database can mark which changes belong together.",
 }
+
+
+# INTEVIA's own guides take each version from an adopted release (guide_release). A version by hand would stop the next one.
+GUIDES = frozenset(library_how_pages.PAGES) | frozenset(library_how_pages.RELEASE_PAGES)
 
 
 class DocumentRefused(ValueError):
@@ -75,12 +89,18 @@ class DocumentRefused(ValueError):
         self.next_step = next_step
         outcome = ("Check whether your change was recorded before trying again." if uncertain
                    else "This attempt made no change.")
-        super().__init__(f"The Library could not complete your request. {cause} {outcome} "
-                         f"{next_step} If you still need help, ask INTEVIA Support.")
+        support = "" if next_step == DECLARATION_NEXT_STEP else " If you still need help, ask INTEVIA Support."
+        super().__init__(f"The Library could not complete your request. {cause} {outcome} {next_step}{support}")
+
+
+def _known_refusal(reason):
+    if reason == "ROOT_DECLARATION_REQUIRED":
+        return DocumentRefused("LIBRARY_DOCUMENT_" + reason, _CAUSES[reason], DECLARATION_NEXT_STEP)
+    return DocumentRefused("LIBRARY_DOCUMENT_" + reason, _CAUSES[reason])
 
 
 def _refuse(reason):
-    raise DocumentRefused("LIBRARY_DOCUMENT_" + reason, _CAUSES[reason])
+    raise _known_refusal(reason)
 
 
 def _failure(error):
@@ -90,7 +110,7 @@ def _failure(error):
     state = getattr(driver, "sqlstate", None) or getattr(driver, "pgcode", None)
     reason = primary.removeprefix("LIBRARY_DOCUMENT_")
     if reason in _CAUSES:
-        return DocumentRefused("LIBRARY_DOCUMENT_" + reason, _CAUSES[reason])
+        return _known_refusal(reason)
     if state in ("P0002", "23503"):
         return DocumentRefused("MISSING_RECORD", "A required version, home or declaration is missing.")
     if state == "23505":
@@ -225,6 +245,107 @@ def may_add_document(*, credential, organism_uuid, root):
     return True
 
 
+def keeping(document_key, reader=None):
+    # Who looks after a document, who wrote it, and what the reader may choose. Nothing is locked.
+    rows = _query(f"""
+        SELECT public.lib_document_keeper(d.resource_id), wrote.person, {shown_name_sql("wrote.person")},
+               EXISTS (SELECT FROM public.core_librarydocumentkeeper k WHERE k.document_id=d.resource_id),
+               public.lib_document_others(d.resource_id, wrote.person, NULL),
+               claim.declaration_kind
+          FROM public.core_librarydocument d JOIN public.core_libraryresource r ON r.id=d.resource_id
+          CROSS JOIN LATERAL (SELECT public.lib_document_author(d.resource_id) AS person) wrote
+          LEFT JOIN public.core_libdocumentauthorclaim claim ON claim.version_id=r.current_version_id
+         WHERE d.document_key=%s
+    """, [document_key])
+    if not rows:
+        return None
+    keeper, author, name, asked, others, kind = rows[0]
+    own = author is not None and author == reader and kind == "OWN" and document_key not in GUIDES
+    return dict(keeper=keeper, author=author, author_name=name, asked=asked, others=others, chooses=own and not others)
+
+
+def begun_by(document_key):
+    return shown_name(models.LibraryDocument.objects.values_list("resource__current_version__created_by_id", flat=True).get(document_key=document_key))
+
+
+def office_names(organism_uuid):
+    # Whoever holds the office that writes the next version of what the organisation looks after.
+    return [name for name, in _query(f"""
+        SELECT {shown_name_sql("m.identity_id")} FROM public.core_organismmembership m
+          JOIN public.core_livingorganism lo ON lo.id=m.living_organism_id AND lo.organism_id=%s
+         WHERE public.lib_document_source(lo.id,m.identity_id,public.intevia_clock_statement(),public.intevia_clock_statement())->>'route'='COORDINATOR_ROUTE'
+         ORDER BY m.id""", [organism_uuid])]
+
+
+def _others(resource_id, person, before=None):
+    return _query("SELECT public.lib_document_others(%s,%s,%s)", [resource_id, person, before])[0][0]
+
+
+def own_declaration(document_key, person):
+    others = document_key is not None and models.LibraryResourceVersion.objects.filter(
+        resource__document__document_key=document_key).exclude(created_by_id=person).exists()
+    return FOLLOWING_DECLARATION if others else AUTHOR_DECLARATION
+
+
+def _keep(person, resource_id, keeper):
+    if keeper not in (ORGANISATION, AUTHOR):
+        raise DocumentRefused("REQUEST", "Choose who looks after this document.")
+    newest = models.LibraryDocumentKeeper.objects.filter(document_id=resource_id).order_by("-pk").first()
+    if newest is None or newest.keeper != keeper:
+        models.LibraryDocumentKeeper.objects.create(document_id=resource_id, keeper=keeper, chosen_by=person, chosen_at=database_now())
+        if keeper == ORGANISATION:
+            from src.intevia.services import information_requests
+            information_requests.close(resource_id)
+
+
+def choose_keeper(*, credential, document_key, keeper):
+    # The author's own choice from the document's page. It needs no office: an author who has handed the office on can
+    # still let the organisation look after what they wrote.
+    try:
+        with transaction.atomic():
+            actor = _lock_actor(database_alias="default", credential=credential, unavailable=_Inactive)
+            found = models.LibraryDocument.objects.filter(document_key=document_key).first()
+            if found is None or document_key in GUIDES:
+                raise _Inactive
+            _draft_snapshot.rows(models.LibraryResource.objects).get(pk=found.pk)
+            _keep(actor, found.pk, keeper)
+    except _Inactive:
+        raise DocumentRefused("UNAVAILABLE", _UNAVAILABLE) from None
+    except Error as error:
+        raise _failure(error) from None
+
+
+def next_version(*, credential, organism_uuid, root, document_key):
+    # What a publisher can do now with a published document: begin its next version, or go on with their draft of it.
+    # None for everybody else.
+    # Ask the database first whether this person may write here. No reader waits for the locks of a publisher.
+    if document_key in GUIDES or not _query("""
+        SELECT 1 FROM public.core_librarydocument d
+          JOIN public.core_livingorganism lo ON lo.id=d.organisation_id AND lo.organism_id=%s
+          JOIN public.core_libraryresource r ON r.id=d.resource_id
+          JOIN public.core_libraryresourceversion v ON v.id=r.current_version_id
+          JOIN public.core_identity i ON i.credential_id=%s
+         WHERE d.document_key=%s AND (v.created_by_id=i.id OR (public.lib_document_keeper(d.resource_id)='ORGANISATION'
+           AND public.lib_document_source(lo.id,i.id,public.intevia_clock_statement(),public.intevia_clock_statement()) IS NOT NULL))
+    """, [organism_uuid, credential.pk, document_key]):
+        return None
+    try:
+        with transaction.atomic():
+            act = _begin(credential, organism_uuid, root)
+            tip = models.LibraryDocument.objects.values_list("resource__current_version_id", flat=True).get(
+                document_key=document_key, organisation=act.home)
+            resource, _, version, _, _ = _load(act, document_key, tip, following=True)
+            in_force = _query("SELECT max(e.number) FROM public.lib_document_editions(%s) e", [resource.pk])[0][0]
+            if in_force is None or resource.state not in ("draft", "published"):
+                return None
+            mine = version.created_by_id == act.actor.pk
+            return dict(number=in_force + 1, in_force=in_force, version_id=version.pk,
+                        draft=version.version_number if resource.state == "draft" and mine else None, saved_at=version.created_at,
+                        begun_by=shown_name(version.created_by_id) if resource.state == "draft" and not mine else None)
+    except (_Inactive, DocumentRefused, ObjectDoesNotExist, Error):
+        return None
+
+
 class _DocumentAuthority(ContributionAuthority):
     def __init__(self, act, command, target):
         self.act, self.command, self.target = act, command, target
@@ -257,7 +378,9 @@ def _claim(version_id):
     return rows[0]
 
 
-def _load(act, key, version_id):
+def _load(act, key, version_id, *, following=False):
+    # With ``following``, for the next version alone: where the organisation looks after the document and its newest version is
+    # another writer's unpublished draft, the words given are those of the version that readers have. The draft stays unread.
     doc = find_document(key, admitted=models.LibraryDocument.objects.filter(organisation=act.home))
     if not doc or type(version_id) is not int or not 0 < version_id < 2**63:
         raise DocumentRefused("UNAVAILABLE", _UNAVAILABLE)
@@ -268,18 +391,27 @@ def _load(act, key, version_id):
     if version is None:
         raise DocumentRefused("UNAVAILABLE", _UNAVAILABLE)
     author, digest, declaration, kind = _claim(version_id)
+    words = version
     if author != act.actor.pk or version.created_by_id != act.actor.pk:
-        raise DocumentRefused("AUTHOR_ONLY", CORRECTION, "Choose Add a document.")
-    detail = models.LibraryDocumentVersion.objects.filter(document=doc, version=version).first()
+        root_exception = json.loads(act.source).get("route") == "ROOT_EXCEPTION"
+        published = _query("SELECT e.version_id FROM public.lib_document_editions(%s) e ORDER BY e.number DESC", [doc.pk])
+        if (author != version.created_by_id or root_exception or not published
+                or _query("SELECT public.lib_document_keeper(%s)", [doc.pk])[0][0] != ORGANISATION
+                or not (following or (version_id,) in published)):
+            raise DocumentRefused("AUTHOR_ONLY", CORRECTION, "Choose Add a document.")
+        if (version_id,) not in published:
+            words = models.LibraryResourceVersion.objects.get(pk=published[0][0])
+            _, digest, declaration, kind = _claim(words.pk)
+    detail = models.LibraryDocumentVersion.objects.filter(document=doc, version=words).first()
     if not detail:
         _refuse("DETAIL_REQUIRED")
     if digest != detail.digest or digest != detail.compute_digest():
         _refuse("DIGEST_MISMATCH")
     # Keep the exact words on a pre-0155 root version for review, correction and receipt replay.
-    if kind not in DECLARATIONS or (declaration != DECLARATIONS[kind] and not
+    if kind not in DECLARATIONS or (declaration != DECLARATIONS[kind] and not (kind == "OWN" and declaration == FOLLOWING_DECLARATION) and not
             (kind == "SHARED" and act.home.platform_root and declaration == PUBLIC_SHARING_DECLARATION)):
         _refuse("AUTHOR_DECLARATION_REQUIRED")
-    draft = Draft(detail.title, detail.author_credit, detail.source, version.content,
+    draft = Draft(detail.title, detail.author_credit, detail.source, words.content,
                   declaration, doc.owning_circle_id, kind)
     return resource, doc, version, detail, draft
 
@@ -292,15 +424,16 @@ def _preview(act, doc, version, detail, draft):
 
 
 def _save(act, draft, previous, *, editing=False, seed_key=None):
+    follows = previous is not None and _others(previous[1].pk, act.actor.pk)
     if (type(draft) is not Draft or not isinstance(draft.declaration_kind, str)
             or draft.declaration_kind not in DECLARATIONS
             or draft.declaration != (sharing_declaration(json.loads(act.source).get("route") == "ROOT_EXCEPTION")
-                                     if draft.declaration_kind == "SHARED" else AUTHOR_DECLARATION)):
+                                     if draft.declaration_kind == "SHARED" else FOLLOWING_DECLARATION if follows else AUTHOR_DECLARATION)):
         _refuse("AUTHOR_DECLARATION_REQUIRED")
     if draft.declaration_kind == "OWN":
         if not act.actor.display_name.strip():
             _refuse("PUBLISHER_NAME_REQUIRED")
-        draft = replace(draft, author_credit=act.actor.display_name, source="My own work")
+        draft = replace(draft, author_credit=act.actor.display_name, source="The version before it" if follows else "My own work")
     for value, cause in ((draft.title, "TITLE_REQUIRED"), (draft.source, "SOURCE_REQUIRED"),
                          (draft.author_credit, "CREDIT_REQUIRED")):
         if not isinstance(value, str) or not value.strip():
@@ -311,7 +444,7 @@ def _save(act, draft, previous, *, editing=False, seed_key=None):
     if circle is not None and (type(circle) is not int or not 0 < circle < 2**63 or not
             models.Circle.objects.filter(pk=circle, parent_organism=act.home).exists()):
         _refuse("CIRCLE_ORGANISATION")
-    if editing and draft == previous[4]:
+    if editing and draft == previous[4] and previous[2].created_by_id == act.actor.pk:
         _, doc, version, detail, _ = previous
         return _preview(act, doc, version, detail, draft)
     claim = uuid4()
@@ -381,7 +514,16 @@ def _retry(act, preview, operation):
     return Receipt(operation, preview.document_key, preview.version_id, rows[0][1], rows[1][1], rows[0][2])
 
 
-def _publish(act, resource, preview, operation):
+def editions(document_key):
+    return _query("""SELECT coalesce(max(e.number),0) FROM public.core_librarydocument d
+        CROSS JOIN LATERAL public.lib_document_editions(d.resource_id) e WHERE d.document_key=%s""", [document_key])[0][0]
+
+
+def published_before(document_key):
+    return editions(document_key) > 0
+
+
+def _publish(act, resource, preview, operation, what_changed=""):
     if act.home.platform_root and json.loads(act.source).get("route") == "ROOT_EXCEPTION" and act.declaration_id is None:
         _refuse("ROOT_DECLARATION_REQUIRED")
     old = _retry(act, preview, operation)
@@ -401,6 +543,8 @@ def _publish(act, resource, preview, operation):
     )
     with transaction.atomic():
         publication = _fact(act, preview, operation, "PUBLICATION", step.pk)
+        if what_changed:
+            models.LibraryDocumentChange.objects.create(version_id=preview.version_id, words=what_changed)
         guide = library_how_pages.PAGES.get(preview.document_key)
         old_guide = (act.home.platform_root and act.declaration_id and guide
                 and preview.draft == root_guide_draft(guide[0], preview.draft.content)
@@ -559,7 +703,8 @@ def _seed_preview(act, key, draft):
 
 
 def document(*, action, credential, organism_uuid, root=False, draft=None, document_key=None,
-             version_id=None, preview=None, operation_uuid=None, accept=False, alias="default", seed_key=None):
+             version_id=None, preview=None, operation_uuid=None, accept=False, alias="default", seed_key=None,
+             what_changed="", keeper=""):
     """Save or preview an exact document version, or confirm publication and return its receipt."""
     if alias != "default":
         raise DocumentRefused("R_DATABASE_ROUTE_UNAVAILABLE", "This Library is unavailable here.")
@@ -587,8 +732,11 @@ def document(*, action, credential, organism_uuid, root=False, draft=None, docum
             if seed_key is not None:
                 return _seed_preview(act, seed_key, draft)
             if action == "add" and document_key is None:
-                return _save(act, draft, None)
-            loaded = _load(act, document_key, version_id)
+                saved = _save(act, draft, None)
+                if keeper:
+                    _keep(act.actor, models.LibraryDocument.objects.values_list("pk", flat=True).get(document_key=saved.document_key), keeper)
+                return saved
+            loaded = _load(act, document_key, version_id, following=action in ("add", "edit"))
             resource, doc, version, detail, saved_draft = loaded
             if _authority(act.actor, act.home, act.received) != act:
                 raise _Inactive
@@ -601,14 +749,17 @@ def document(*, action, credential, organism_uuid, root=False, draft=None, docum
                         or type(preview.root_declaration_id) is not type(current.root_declaration_id)
                         or type(preview.draft.owning_circle_id) is not type(doc.owning_circle_id)):
                     raise DocumentRefused("STALE", _STALE)
-                return _publish(act, resource, current, operation_uuid)
+                return _publish(act, resource, current, operation_uuid, what_changed)
             if resource.current_version_id != version.pk or resource.state not in ("draft", "published"):
                 raise DocumentRefused("STALE", _STALE)
             if action == "preview":
                 return current
             if action == "edit" and resource.state != "draft":
                 raise DocumentRefused("STALE", _STALE)
-            return _save(act, draft, loaded, editing=action == "edit")
+            saved = _save(act, draft, loaded, editing=action == "edit")
+            if keeper:
+                _keep(act.actor, doc.pk, keeper)
+            return saved
     except (_Inactive, NotAuthorised):
         raise DocumentRefused("AUTHORITY", _AUTHORITY, "Check your account and organisation.") from None
     except ObjectDoesNotExist:

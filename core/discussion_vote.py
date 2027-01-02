@@ -12,7 +12,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.formats import date_format
 
 from core.cache import personal_response
-from core import discussion_forms as forms
+from core import discussion_forms as forms, sealed_referral
 from core import meeting_history, publication_vote, vote_result_problem
 from src.intevia.services import board_clarity
 from src.intevia.services import timed_events_handoff as handoff, vote_result_recovery
@@ -213,6 +213,11 @@ def _ballot_state(vote, request, org, circle, thread):
         vote["own_answer_card"] = own_answer_card(ballot["own_answer"], voting_open=live)
     elif live and ballot.get("may_answer"):
         topic = reverse("discussion_topic", args=(org, circle, thread))
+        try:
+            sealed_referral.check_opening(request, org, circle, thread, ballot["ballot_uuid"])
+        except discussion.DiscussionUnavailable:
+            vote["needs_opening"] = True
+            return
         if request.GET.get("ballot") == "answer":
             vote["ballot_form"] = {
                 "url": reverse("discussion_answer", args=(org, circle, thread)),
@@ -504,6 +509,7 @@ def submit(request, org, circle, thread, operation):
         if operation == "ANSWER":
             # "This decision is critical" is kept first, in its own transaction, apart from the answer (direction 592).
             from core import collective_voice_pages
+            sealed_referral.check_opening(request, org, circle, thread, UUID(data["ballot"]))
             collective_voice_pages.before_answer(request, UUID(data["ballot"]))
         with cq.command_atomic():
             # Take the writer's identity, request and organisation locks in its order.
@@ -556,6 +562,7 @@ def submit(request, org, circle, thread, operation):
                 # The ballot the form was signed for, never the Topic's latest one.
                 if current.get("typed_kind") in vote_result_recovery.KINDS:
                     doubtful = {"ballot": signed, "key": key, "operation": "ANSWER"}
+                sealed_referral.check_opening(request, org, circle, thread, signed, answering=True)
                 cq.answer(**args, ballot_uuid=signed, choice=choice)
             elif operation in CLARITY_LABELS:
                 if operation in board_clarity.STEPS:

@@ -21,7 +21,7 @@
     {% for row in paging.rows %}
     <li><a id="note-{{ row.note_key }}" href="{% url 'study_note' row.note_key %}{{ query }}">
       <span><strong>{{ row.opening|default:"Open Study Note" }}</strong>
-        <small>Written {{ row.created_at|utc|date:"j M Y" }} at {{ row.created_at|utc|date:"H:i" }} UTC · {{ row.source.title }}{% if row.source.available %} · Version {{ row.source.version }}{% endif %}</small>
+        <small>Written {{ row.created_at|utc|date:"j M Y" }} at {{ row.created_at|utc|date:"H:i" }} UTC · {{ row.source.title }}{% if row.source.off_list %} · Taken off the list{% endif %}{% if row.source.available %} · Version {{ row.source.version }}{% endif %}</small>
       </span><span aria-hidden="true">›</span>
     </a></li>
     {% endfor %}

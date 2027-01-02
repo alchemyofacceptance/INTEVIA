@@ -6,10 +6,9 @@
 {% record_breadcrumb "Discussion" organisation.short_label home %}
 <h1 class="page-title record-heading">Discussion</h1>
 <p>Every discussion that you can read in {{ organisation.full_name }}.</p>
-{% include "core/news/section.html" %}
 {% for group in groups %}
 <section class="record-section">
-  <h2 class="record-heading">{{ group.heading }}</h2>
+  {% if group.heading %}<h2 class="record-heading">{{ group.heading }}</h2>{% endif %}
   {% if group.heading == "Lately" %}<p>New Topics and replies in the last 30 days.</p>{% endif %}
   <ul class="circle-list card">
     {% for row in group.rows %}
@@ -18,4 +17,5 @@
   </ul>
 </section>
 {% empty %}<p>No discussions are available to read here.</p>{% endfor %}
+{% include "core/news/section.html" %}
 {% endblock %}

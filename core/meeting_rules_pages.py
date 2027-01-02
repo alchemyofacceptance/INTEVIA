@@ -47,6 +47,7 @@ def _words(line, value):
             "VICE": "The Chair leads, or the Vice Chair in the Chair's absence.",
             "CHOICE": "The Chair leads, or the trustees present choose one of themselves.",
             "VICE_CHOICE": "The Chair leads, then the Vice Chair, then a trustee chosen by those present.",
+            "OFFICES": "The Chair leads, then the Vice Chair, the Secretary, the Treasurer, then a trustee chosen by those present.",
         }[value["order"]]
         if value["minutes"]:
             words = words.removesuffix(".") + f"; the substitute waits {value['minutes']} minutes from the scheduled start."

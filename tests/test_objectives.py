@@ -48,7 +48,7 @@ class Objectives(TransactionTestCase):
         law = reverse('organisation_law_version', args=[self.org, self.law['binding'], 1])
         pages = [reverse('organisation_home', args=[self.org]),
                  reverse('circle_page', args=[self.org, circle.circle_uuid]),
-                 reverse('organisation_settings', args=[self.org]), law]
+                 reverse('organisation_settings', args=[self.org]) + '?tab=service', law]
         for lookup, urls in [('enabled', pages), ('_from_law', [law])]:
             with patch('core.objective_pages.' + lookup, side_effect=DatabaseError()):
                 for url in urls:
@@ -104,9 +104,9 @@ class Objectives(TransactionTestCase):
         self.assertContains(self.client.get(self.detail), 'Retired')
 
     def test_other(self):
-        """A real subscriber and a missing organisation get the same unavailable page."""
-        other, founder = laws.ordinary_birth()
-        client = signed_in(founder)
+        """Somebody outside an organisation gets the same unavailable page as for one that does not exist."""
+        other, _ = laws.ordinary_birth()
+        client = signed_in(laws.ordinary_birth()[1])
         key, circle = uuid4(), uuid4()
         for name, rest in [('objectives', []), ('objective_requirement', []), ('circle_objectives', [circle]), ('objective', [key]), ('objective_vote', [key]), ('circle_objective_vote', [circle, key]), ('objective_make', []), ('objective_change', [key, 'revise']), ('objective_change', [key, 'retire'])]:
             responses = [client.get(reverse(name, args=[org, *rest])) for org in (other.organism_id, uuid4())]
@@ -151,7 +151,8 @@ class Objectives(TransactionTestCase):
         self.assertContains(self.client.get(result.url), 'Members')
 
     def test_policy(self):
-        """Policies take one extra press and a Policy can stand alone."""
+        """Beside an Article, Policies take one extra press, and a Policy can stand alone."""
+        make_law(self.root, self.actor)
         _, law = make_law(self.root, self.actor, 'POLICY')
         url, fields = self.form(law=law)
         self.assertNotContains(self.client.get(url), fields['law'])
@@ -218,20 +219,6 @@ class Objectives(TransactionTestCase):
         result = client.post(url, dict(stamp=response.context['stamp'], action=action, **fields))
         self.assertEqual(result.status_code, 302, action)
 
-    def test_vote(self):
-        """A member proposal has no effect until the members vote on its attached words."""
-        self.make()
-        self.switch()
-        url = self.suggest()
-        self.assertContains(self.client.get(self.listing), url)
-        self.respond(url, self.actor, 'prepare')
-        self.assertContains(self.client.get(reverse('shell')), url)
-        for person in self.people:
-            self.respond(url, person, 'answer', choice='QUALIFIED')
-        result = self.client.get(url)
-        self.assertTrue(result.context['applied'])
-        self.assertContains(self.client.get(result.context['item']['url']), url)
-
     def test_circle_vote(self):
         """The owning Circle votes on a revision through its own address."""
         from core import models
@@ -252,44 +239,6 @@ class Objectives(TransactionTestCase):
         for person in self.people:
             self.respond(url, person, 'answer', choice='QUALIFIED')
         self.assertEqual(self.client.get(url).context['applied']['version_number'], 2)
-
-    def test_switch(self):
-        """A direct draft cannot pass through a switch to voting."""
-        self.make()
-        url, fields = self.form('revise', self.law)
-        self.switch()
-        self.assertContains(self.client.post(url, fields), 'reopen the current record')
-        self.assertContains(self.client.get(self.detail), 'Version 1')
-
-    def test_clarity(self):
-        """A retirement proposal carries the last wording through clarity and a ballot."""
-        self.make()
-        self.switch(True)
-        url, fields = self.form('retire')
-        fields['confirm'] = 'yes'
-        page = self.client.post(url, fields)
-        self.assertContains(page, self.args['content'])
-        vote = self.client.post(url, fields | dict(preview=page.context['preview'])).url
-        self.respond(vote, self.actor, 'prepare')
-        for person in self.people[1:]:
-            self.respond(vote, person, 'confirm')
-        for person in self.people:
-            self.respond(vote, person, 'answer', choice='QUALIFIED')
-        self.assertContains(self.client.get(self.detail), 'Retired')
-
-    def test_superseded(self):
-        """A second vote on the same predecessor cannot overwrite the first effect."""
-        self.make()
-        self.switch()
-        first, second = self.suggest('revise'), self.suggest('revise')
-        for url in (first, second):
-            self.respond(url, self.actor, 'prepare')
-        for url in (first, second):
-            for person in self.people:
-                self.respond(url, person, 'answer', choice='QUALIFIED')
-        self.assertTrue(self.client.get(first).context['applied'])
-        self.assertContains(self.client.get(second), 'No change was recorded')
-        self.assertEqual(self.client.get(self.detail).context['item']['number'], 2)
 
     def setting(self):
         return reverse('objective_requirement', args=[self.org])
@@ -334,13 +283,16 @@ class Objectives(TransactionTestCase):
         self.assertEqual(self.client.post(form, self.project_fields() | dict(objective=version)).status_code, 400)
 
     def test_required(self):
-        """Yesterday's untied work survives Yes, which now excludes a new project but permits one activity."""
+        """Yes stops nobody while no intention is in force, then excludes an untied project but permits one activity."""
         from core import service_projects
         circle = self.circle()
         url = reverse('service_new', args=[self.org, circle.circle_uuid])
         previous = self.client.post(url, self.project_fields())
         self.assertEqual(previous.status_code, 302)
         self.require()
+        self.assertContains(self.client.get(url), 'This project can start without one.')
+        self.assertEqual(self.client.post(url, self.project_fields()).status_code, 302)
+        self.make()
         self.assertEqual(self.client.get(previous.url).status_code, 200)
         self.assertContains(self.client.post(url, self.project_fields()), 'before starting', status_code=400)
         activity = service_projects.start_activity(circle, self.actor, key=uuid4(), name='Measure one plot',
@@ -398,8 +350,7 @@ class Objectives(TransactionTestCase):
 
 class DecisionProject(TransactionTestCase):
     def test_decision(self):
-        """Exercise the Board start using a seated Board fixture, substituting only the rollout flag."""
-        from unittest.mock import patch
+        """An ordinary organisation's Board starts a project from its decision and names an intention."""
         from tests import test_service_work as service, test_cq_authority
         board = service.LawsBehindTheWorkTests()
         board.seat()
@@ -407,22 +358,274 @@ class DecisionProject(TransactionTestCase):
         law = board.law()
         person = board.founder
         scope = dict(credential=person.credential, organism_uuid=board.org)
+        room = scope | dict(circle_uuid=board.board.circle_uuid)
         proposal = dict(kind='GI', text='Keep the footbridge open in winter.',
                         spec=dict(organism=str(board.org), circle=None, gi=str(uuid4()),
                                   operation='CREATE', predecessor=None, title='Winter access',
                                   citations=[dict(binding=str(law.proposal), version=board.document.first.pk)]))
         ballots = test_cq_authority.CQAuthorityTests()
-        journey, ballot = ballots.ballot(scope, proposal, board.people)
+        journey, ballot = ballots.ballot(room, proposal, board.people)
         ballots.qualification(journey, ballot, board.people)
         version = gi.our_objectives(**scope)['objectives'][0]['current']['version_uuid']
         client = signed_in(board.trustee)
         fields = dict(do='start', kind='several', name='Mend the footbridge', about='Repair the deck.',
                       leader=str(board.trustee.pk), rows='1', a1_name='Buy timber', a1_text='Ask for two quotes.',
                       objective=str(version))
-        self.assertNotContains(client.post(board.form, fields | dict(do='kind')), 'Winter access')
-        with patch('core.objective_pages.enabled', return_value=True):
-            self.assertContains(client.post(board.form, fields | dict(do='kind')), 'Winter access')
-            self.assertContains(client.post(board.form, fields), 'A project names at least one law.', status_code=400)
-            response = client.post(board.form, fields | dict(law=str(law.proposal)))
-            self.assertEqual(response.status_code, 302)
-            self.assertContains(client.get(response.url), 'Winter access')
+        self.assertContains(client.post(board.form, fields | dict(do='kind')), 'Winter access')
+        self.assertContains(client.post(board.form, fields), 'A project names at least one law.', status_code=400)
+        response = client.post(board.form, fields | dict(law=str(law.proposal)))
+        self.assertEqual(response.status_code, 302)
+        self.assertContains(client.get(response.url), 'Winter access')
+
+
+class BoardDecides(TransactionTestCase):
+    """The organisation's own intentions, where its Board can vote."""
+    form, suggest, respond = Objectives.form, Objectives.suggest, Objectives.respond
+
+    def seat(self, clarity=False):
+        from tests import test_uc2_pages as uc2
+        from tests.test_service_work import Voted
+        self.root, self.board, *self.people = uc2.seated_board(clarity=clarity, chair_indices=(1,), coordinator_index=2)
+        self.lo, self.founder = self.root, self.people[0]
+        self.actor, self.org = self.people[2], self.root.organism_id
+        self.client = signed_in(self.actor)
+        self.member = laws.add_member(self.root)
+        self.listing = reverse('objectives', args=[self.org])
+        proposal = Voted.law(self)
+        self.law = dict(binding=proposal.proposal, version=self.document.first.pk)
+
+    def carry(self, url):
+        for person in self.people:
+            self.respond(url, person, 'answer', choice='QUALIFIED')
+        self.assertTrue(self.client.get(url).context['applied'])
+        item = self.client.get(url).context['item']
+        self.created, self.detail = dict(gi=item['gi']), item['url']
+
+    def test_board_vote(self):
+        """A trustee puts an intention to the Board, its trustees are asked on Home, and its vote alone records it."""
+        self.seat()
+        make, reader = reverse('objective_make', args=[self.org]), signed_in(self.member)
+        page = reader.get(self.listing)
+        self.assertContains(page, 'The Board decides the organisation’s own Guiding Intentions, by its vote.')
+        self.assertNotContains(page, make)
+        self.assertEqual(reader.get(make).status_code, 404)
+        url = self.suggest()
+        self.assertIn(str(self.board.circle_uuid), url)
+        self.assertContains(self.client.get(self.listing), url)
+        self.assertEqual(reader.get(url).status_code, 404)
+        self.respond(url, self.actor, 'prepare')
+        chair = signed_in(self.people[1])
+        asked = reverse('discussion_topic', args=[self.org, self.board.circle_uuid, url.rstrip('/').rsplit('/', 1)[1]]) + '#vote'
+        self.assertContains(chair.get(reverse('shell')), asked, count=1)
+        self.assertNotContains(chair.get(reverse('shell')), url)
+        self.assertContains(chair.get(asked), url)
+        self.assertNotContains(reader.get(reverse('shell')), asked)
+        self.assertNotContains(chair.get(url), 'At least 0')
+        self.carry(url)
+        for client in (reader, self.client):
+            page = client.get(self.detail)
+            self.assertContains(page, 'The Board voted on this.')
+            self.assertContains(page, 'Made by the Board')
+        self.assertContains(page, url)
+
+    def test_member_reads_board_result(self):
+        """The intention takes an ordinary member to the exact Board result without opening the private Topic."""
+        self.seat()
+        vote = self.suggest()
+        self.respond(vote, self.actor, 'prepare')
+        self.carry(vote)
+        reader = signed_in(self.member)
+        page = reader.get(self.detail)
+        source = page.context['act']['authority_source']
+        result = reverse('discussion_result', args=[self.org, self.board.circle_uuid, source['thread'], source['result_post']])
+        self.assertEqual(reader.get(vote).status_code, 404)
+        self.assertContains(reader.get(result), 'Carried')
+        self.assertContains(page, result)
+
+    def test_board_loses_quorum_during_vote(self):
+        """An open vote names the Coordinator once the Board can no longer decide the intention."""
+        from core import board_seats, models
+        from src.intevia.services.clock import database_now
+        self.seat()
+        url = self.suggest()
+        self.respond(url, self.actor, 'prepare')
+        chair = self.people[1]
+        seat = models.OrganismMembership.objects.get(living_organism=self.root, identity=chair)
+        board_seats.end_seat(chair.credential, self.root, board_seats._board(self.root), seat.pk, 'notice', database_now().date())
+        page = self.client.get(url)
+        self.assertNotContains(page, 'The Board decides this by its vote.')
+        self.assertContains(page, 'The Organisation Coordinator decides this now.')
+
+    def test_the_rule_is_in_the_database(self):
+        """While the Board can vote no office and no members' vote records one; once it cannot, the Coordinator does and a stale form is refused."""
+        from core import board_seats, models
+        from src.intevia.services import cq
+        from src.intevia.services.clock import database_now
+        from tests import test_cq_authority
+        self.seat()
+        args = arguments(self.root, self.founder, citations=[self.law])
+        for route in ('COORDINATOR_ROUTE', 'GOVERNANCE_INTERIM'):
+            with self.assertRaises(gi.GIRefused):
+                gi.create_intention(**(args | dict(route=route)))
+        spec = dict(organism=str(self.org), circle=None, gi=str(uuid4()), operation='CREATE', predecessor=None, title='Winter access',
+                    citations=[dict(binding=str(self.law['binding']), version=self.law['version'])])
+        members = dict(credential=self.founder.credential, organism_uuid=self.org)
+        with self.assertRaisesMessage(cq.CQRefused, 'This board cannot decide this act.'):
+            test_cq_authority.CQAuthorityTests().ballot(members, dict(kind='GI', text='Keep it open.', spec=spec), self.people)
+        self.client = signed_in(self.founder)
+        url, fields = self.form(law=self.law)
+        chair = self.people[1]
+        seat = models.OrganismMembership.objects.get(living_organism=self.root, identity=chair)
+        board_seats.end_seat(chair.credential, self.root, board_seats._board(self.root), seat.pk, 'notice', database_now().date())
+        self.assertContains(self.client.post(url, fields), 'reopen the current record')
+        with self.assertRaises(gi.GIRefused):
+            gi.create_intention(**(args | dict(credential=self.actor.credential)))
+        url, fields = self.form(law=self.law)
+        self.assertEqual(self.client.post(url, fields).status_code, 302)
+
+    def test_clarity(self):
+        """A retirement proposal carries the last wording through clarity and the Board's ballot."""
+        self.seat(clarity=True)
+
+        def clear(url):
+            self.respond(url, self.actor, 'prepare')
+            for person in self.people[:2]:
+                self.respond(url, person, 'confirm')
+            self.carry(url)
+        clear(self.suggest())
+        url, fields = self.form('retire')
+        fields['confirm'] = 'yes'
+        page = self.client.post(url, fields)
+        self.assertContains(page, 'Make two accessible plots available.')
+        clear(self.client.post(url, fields | dict(preview=page.context['preview'])).url)
+        self.assertContains(self.client.get(self.detail), 'Retired by the Board')
+
+    def test_clarity_without_a_ballot(self):
+        """If too few trustees are clear, the result explains why no vote opened without claiming answers."""
+        from datetime import timedelta
+        from intevia.test_postgresql_backend.clock import advance_to
+        from src.intevia.services import cq
+        self.seat(clarity=True)
+        vote = self.suggest()
+        self.respond(vote, self.actor, 'prepare')
+        stage = self.client.get(vote).context['state']
+        advance_to((stage['response_deadline'] or stage['deadline']) + timedelta(days=1))
+        cq.catch_up(credential=self.actor.credential)
+        page = signed_in(self.people[1]).get(vote)
+        self.assertIsNone(page.context['result']['ballot'])
+        self.assertContains(page, 'No vote opened.')
+        self.assertNotContains(page, 'answered.')
+        self.assertNotContains(page, 'Vote closed')
+
+    def test_superseded(self):
+        """A second vote on the same predecessor cannot overwrite the first effect."""
+        self.seat()
+        made = self.suggest()
+        self.respond(made, self.actor, 'prepare')
+        self.carry(made)
+        first, second = self.suggest('revise'), self.suggest('revise')
+        for url in (first, second):
+            self.respond(url, self.actor, 'prepare')
+        for url in (first, second):
+            for person in self.people:
+                self.respond(url, person, 'answer', choice='QUALIFIED')
+        self.assertTrue(self.client.get(first).context['applied'])
+        self.assertContains(self.client.get(second), 'No change was recorded')
+        self.assertEqual(self.client.get(self.detail).context['item']['number'], 2)
+
+
+class EveryOrganisation(TransactionTestCase):
+    make, end, form, switch = Objectives.make, Objectives.end, Objectives.form, Objectives.switch
+    suggest, respond = Objectives.suggest, Objectives.respond
+
+    def setUp(self):
+        self.root, self.actor = laws.ordinary_birth()
+        self.org, self.client = self.root.organism_id, signed_in(self.actor)
+        self.listing = reverse('objectives', args=[self.org])
+
+    def test_first_law(self):
+        """With no law of its own an organisation is led to add one, and meets the form once a Policy is in force."""
+        form, add = reverse('objective_make', args=[self.org]), reverse('policy_add', args=[self.org])
+        member = signed_in(laws.add_member(self.root))
+        for page in (self.listing, form):
+            response = self.client.get(page)
+            self.assertContains(response, 'A law of your own comes first')
+            self.assertContains(response, add)
+            self.assertNotContains(response, 'name="title"')
+        self.assertNotContains(self.client.get(self.listing), form)
+        self.assertContains(member.get(self.listing), 'Ask an Organisation Coordinator about adding a law.')
+        self.assertNotContains(member.get(self.listing), add)
+        _, law = make_law(self.root, self.actor, 'POLICY')
+        self.assertContains(self.client.get(self.listing), form)
+        url, fields = self.form(law=law)
+        self.assertContains(self.client.get(url), fields['law'])
+        self.assertEqual(self.client.post(url, fields).status_code, 302)
+
+    def test_circle_law_is_local(self):
+        """A law for one Circle is acknowledged there without saying the whole organisation has no laws."""
+        from src.intevia.services import circle_commands
+        from tests.test_guiding_intentions import local_law
+        circle = circle_commands.form(credential=self.actor.credential, organism_uuid=self.org,
+                                      circle_uuid=uuid4(), request_uuid=uuid4(), kind='GENERIC',
+                                      purpose='Keep the orchard open')
+        local_law(self.root, self.actor, circle=circle)
+        local = self.client.get(reverse('circle_objectives', args=[self.org, circle.circle_uuid]))
+        self.assertNotContains(local, 'A law of your own comes first')
+        page = self.client.get(self.listing)
+        self.assertContains(page, 'A law of your own comes first')
+        self.assertNotContains(page, 'has none yet.')
+        self.assertContains(page, 'has no law of its own in force that applies here.')
+
+    def test_no_board(self):
+        """With voting on and no Board the Organisation Coordinator decides, and a member reads their name and proposes nothing."""
+        from src.intevia.services.person_names import shown
+        _, self.law = make_law(self.root, self.actor)
+        self.switch()
+        reader = signed_in(self.people[1])
+        self.assertContains(reader.get(self.listing), shown(self.actor) + ', the Organisation Coordinator, decides')
+        self.assertEqual(reader.get(reverse('objective_make', args=[self.org])).status_code, 404)
+        url, fields = self.form(law=self.law)
+        made = self.client.post(url, fields)
+        self.assertEqual(made.status_code, 302)
+        self.assertContains(self.client.get(made.url), 'The Organisation Coordinator decided.')
+
+    def test_settings(self):
+        """The requirement is offered and starts at No, and the switch for public documents stays with INTEVIA."""
+        page = self.client.get(reverse('organisation_settings', args=[self.org]) + '?tab=service')
+        self.assertContains(page, reverse('objective_requirement', args=[self.org]))
+        self.assertFalse(page.context['public_library_switch'])
+        self.assertFalse(self.client.get(reverse('objective_requirement', args=[self.org])).context['required'])
+
+    def test_many(self):
+        """Nine intentions with their laws and projects ask no more questions than three."""
+        from core import service_projects
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from tests.test_uc1_record_names import form_generic
+        from core import models
+        place = form_generic(self.root, self.actor, 'Allotments', short_label='Allotments')
+        circle = models.Circle.objects.get(circle_uuid=getattr(place, 'circle_uuid', place))
+        self.make()
+
+        def add(count):
+            for _ in range(count):
+                _, law = make_law(self.root, self.actor)
+                made = gi.create_intention(**arguments(self.root, self.actor, citations=[self.law, law]))
+                for version in (made['version'], self.created['version']):
+                    service_projects.start_plain(circle, self.actor, key=uuid4(), name='Survey a plot', description='Measure it.',
+                                                 leader=self.actor, due_at=None, objective=version)
+
+        def asked():
+            totals = []
+            for url in (self.listing, self.detail, reverse('service_new', args=[self.org, circle.circle_uuid]),
+                        reverse('organisation_law_version', args=[self.org, self.law['binding'], 1])):
+                self.client.get(url)
+                with CaptureQueriesContext(connection) as queries:
+                    self.assertEqual(self.client.get(url).status_code, 200)
+                totals.append(len(queries))
+            return totals
+
+        add(2)
+        three = asked()
+        add(6)
+        self.assertEqual(asked(), three)

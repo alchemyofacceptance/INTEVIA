@@ -36,6 +36,11 @@ class ConstitutionImportTests(TransactionTestCase):
     def send(self, data, place="ENGLAND_AND_WALES", name="our-constitution.pdf"):
         return self.client.post(self.upload, {"place": place, "file": SimpleUploadedFile(name, data, "application/pdf")})
 
+    def test_the_example_is_absent_for_an_ordinary_organisation(self):
+        for url in (reverse("founding-germinate", args=[self.lo.organism_id]), self.upload):
+            self.assertNotContains(self.client.get(url), "FENNIMERE_MEADOW_TRUST_CONSTITUTION")
+            self.assertNotContains(self.client.get(url), "No constitution to hand?")
+
     def test_an_uploaded_file_is_kept_whole_and_its_clauses_are_listed(self):
         """The founder uploads a PDF: the same bytes are kept with their fingerprint, and the list shows its seven clauses."""
         self.assertContains(self.client.get(self.upload), "Where is your charity registered?")

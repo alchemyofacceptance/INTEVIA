@@ -45,3 +45,24 @@ def independent_circle(lo, actor, *, name=None, short_label=None):
     circle_commands.leave(**args, participation_uuid=founder_place.participation_uuid,
                           request_uuid=uuid4(), confirmed=True)
     return circle, member
+
+
+def private_category(scope):
+    # Exercise a restricted audience even where a lone officer cannot start in Coordination.
+    from src.intevia.services import discussion
+
+    category = uuid4()
+    discussion.create_category(**scope, category_uuid=category, request_uuid=uuid4(),
+                               name="Private work", access="COORDINATORS")
+    return category
+
+
+def add_circle_coordinator(owner, actor, circle):
+    from tests import committee_support, test_education_curriculum as curriculum
+
+    peer = fixtures.add_member(owner)
+    committee_support.join(dict(credential=actor.credential, organism_uuid=owner.organism_id), circle, peer)
+    def scope(person):
+        return curriculum.Scope(person.credential, person.identity_id, person.access_epoch,
+                                owner.organism_id, circle.circle_uuid)
+    curriculum.co_coordinator(scope(actor), scope(peer))

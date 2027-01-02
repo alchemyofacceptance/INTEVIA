@@ -1,4 +1,6 @@
 import logging
+import re
+import unicodedata
 from datetime import timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -8,6 +10,7 @@ from django.db import transaction
 from django.db.models import OuterRef, Subquery
 from django.http import HttpResponse
 from django.urls import reverse
+from django.utils.http import content_disposition_header
 from django.views.decorators.http import require_safe
 
 from core import event_series, circle_events as events, event_hours as hours, models as m
@@ -57,7 +60,8 @@ def meetings(person, at):
                m.starts_at, m.zone, m.title
         FROM boards b JOIN public.core_livingorganism lo ON lo.id=b.parent_organism_id
         JOIN public.core_boardmeeting m ON m.board_id=b.id
-        WHERE m.starts_at>=%(at)s AND public.meeting_phase(m.id,%(at)s)<>'CLOSED'
+        WHERE NOT EXISTS (SELECT FROM demo_room d WHERE d.org=lo.id)
+          AND m.starts_at>=%(at)s AND public.meeting_phase(m.id,%(at)s)<>'CLOSED'
     """, dict(person=person.pk, at=at))
     names = _record_names.organisation_labels(owner_ids={r["owner"] for r in rows}, cut=at)
     pair = hours.clocks(person, names)
@@ -128,6 +132,19 @@ def download(request, org, event, circle=None):
     return calendar_file(item, at, request.build_absolute_uri(events.url(item)))
 
 
+# Windows keeps these names for itself, also with an ending after them.
+_WINDOWS = re.compile(r"(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)", re.IGNORECASE)
+
+
+def file_name(title, day):
+    # The event's name and its day. Signs that a computer refuses in a name of a file, and those nobody can see, become a space.
+    words = "".join(" " if c in '<>:"/\\|?*' or unicodedata.category(c)[0] in "CZ" else c for c in title)
+    words = " ".join(words.split()).strip(". ").encode()[:160].decode(errors="ignore").strip(". ")
+    if not words or _WINDOWS.match(words):
+        words = f"Event {words}".strip()
+    return f"{words} {day.day} {day:%b %Y}.ics"
+
+
 def calendar_file(item, at, page=None):
     event = item.event_uuid
     local = item.starts_at.astimezone(ZoneInfo(item.zone))
@@ -138,5 +155,5 @@ def calendar_file(item, at, page=None):
              "SUMMARY:"+escape(item.title), *(["URL:"+page] if page else []),
              "END:VEVENT", "END:VCALENDAR"]
     result = HttpResponse(b"\r\n".join(map(fold, lines))+b"\r\n", content_type="text/calendar; charset=utf-8")
-    result["Content-Disposition"] = 'attachment; filename="circle-event.ics"'
+    result["Content-Disposition"] = content_disposition_header(True, file_name(item.title, local))
     return result

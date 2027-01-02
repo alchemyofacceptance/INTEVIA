@@ -51,6 +51,14 @@ class Planning(TransactionTestCase):
     answer = fixtures.Events.answer
 
 
+class FileNames(SimpleTestCase):
+    def test_safe(self):
+        """The calendar file is named after the event and its day, whatever signs the event's name holds."""
+        from core.event_calendar import file_name
+        for title, name in (('UC-563', 'UC-563'), ('a/b:"c"\r\nX', 'a b c X'), ('???', 'Event'), ('con.x', 'Event con.x'), ('Été ☕', 'Été ☕')):
+            self.assertEqual(file_name(title, date(2027, 1, 1)), name + ' 1 Jan 2027.ics')
+
+
 class TimeChanges(SimpleTestCase):
     def test_toronto(self):
         """The London repeat moves one hour in Toronto only in the three weeks between clock changes."""
@@ -70,6 +78,22 @@ class TimeChanges(SimpleTestCase):
 class Repeat(TransactionTestCase):
     setUp = fixtures.Events.setUp
     create = fixtures.Events.create
+
+    def test_choice_decides(self):
+        """What stands in a field that "Where", "Repeats" or "Ends" hides is neither read nor a reason to refuse the form."""
+        from core import models
+        page = self.lead.get(self.plan)
+        for words in ('Does not repeat</option>', '>Repeats</label>', '>Ends</label>', '>Link to the call</label>'):
+            self.assertContains(page, words)
+        stray = dict(place='The hall', times='1', last_on='soon', ends='last_on')
+        for more, made in ((dict(every=''), 1), (dict(every='week', ends='times', times=3), 3),
+                           (dict(where='place', call_link='no link'), 1)):
+            before = models.CircleEvent.objects.count()
+            whole, self.data = self.data, dict(self.data, **stray) | more
+            self.create()
+            self.data = whole
+            self.assertEqual(models.CircleEvent.objects.count() - before, made)
+        self.assertEqual(sorted(models.CircleEvent.objects.values_list('place', flat=True)), [''] * 5 + ['The hall'])
 
     def test_remaining(self):
         """A single press answers every remaining Monday without answering other events."""
@@ -173,6 +197,8 @@ class Pair(TransactionTestCase):
         self.assertEqual(client.get(self.link).status_code, 404)
         key = client.get(result.url).context['key']
         self.assertEqual(client.post(result.url, dict(key=key, answer='yes')).status_code, 302)
+        marked = [d['slug'] for d in client.get(result.url).context['ui']['domains'] if d['current']]
+        self.assertEqual(marked, ['events'])
         event = models.CircleEvent.objects.get(circle=None)
         file = reverse('organisation_event_file', args=[self.org, event.event_uuid])
         self.assertContains(client.get(file), 'Spring open day')

@@ -69,7 +69,8 @@ def organisations(identity):
     from src.intevia.services import _record_names
     from src.intevia.services.organism_membership_service import OrganismMembershipReader
     with transaction.atomic():
-        owners = list(models.LivingOrganism.objects.filter(
+        from core.demonstration import private_ids
+        owners = list(models.LivingOrganism.objects.exclude(pk__in=private_ids()).filter(
             organism_id__in=[row.organism_id for row in OrganismMembershipReader().list_own_memberships(identity)]))
         at = _now()
         named = [(owner, _record_names.full_name_and_short_label(owner_id=owner.pk, cut=at)[0]) for owner in owners]

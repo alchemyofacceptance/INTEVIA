@@ -1,0 +1,34 @@
+{% load static %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>Stop these emails | INTEVIA</title>
+<link rel="stylesheet" href="{% static 'core/f0.css' %}"><link rel="stylesheet" href="{% static 'core/guest.css' %}">
+<script src="{% static 'core/waiting_email.js' %}" defer></script></head>
+<body>
+<header class="identity-bar"><span class="brand"><img class="light-tree" src="{% static 'core/brand/tree.png' %}" alt=""><img class="dark-tree" src="{% static 'core/brand/tree-dark-title.png' %}" alt=""><span>INTEVIA</span></span>
+<span class="brand-tagline"><span>Decide together.</span> <span>Remember why.</span></span></header>
+<main class="invitation">
+{% if state == 'stopped' %}
+<h1 class="record-heading page-title">These emails have stopped</h1>
+{% if cancellations %}{% include 'core/components/notice.html' with kind='success' message="INTEVIA will no longer email you about cancelled events." only %}{% else %}{% include 'core/components/notice.html' with kind='success' message="INTEVIA will no longer email you about waiting votes or work." only %}{% endif %}
+<p>You can still see everything that waits on Home.</p>
+<p>Your other emails are unchanged.</p>
+<p>To start again, sign in and go to You, then Your emails.</p>
+<p class="link-row"><a href="{{ home }}">Open Home</a></p>
+{% elif state == 'unknown' %}
+<h1 class="record-heading page-title">This link no longer works</h1>
+{% include 'core/components/notice.html' with kind='refusal' message="Nothing was changed." only %}
+<p>Use “Stop these emails” in the newest email from INTEVIA.</p>
+<p>You can also sign in and go to You, then Your emails.</p>
+<p class="link-row"><a href="{{ home }}">Open Home</a></p>
+{% else %}
+<h1 class="record-heading page-title">Stop these emails?</h1>
+{% if cancellations %}<p>INTEVIA writes to you when an event you said yes to is cancelled.</p>{% else %}<p>INTEVIA writes to you when a vote or a piece of work waits for you.</p>{% endif %}
+<p>Press the button and it will not write about them again.</p>
+<form method="post" class="card field-stack" data-stop>
+  {% if not value %}<div class="field" data-paste><label for="stop-code">Paste the whole “Stop these emails” address from the email</label>
+  <input id="stop-code" name="code" autocomplete="off" required></div>{% endif %}
+  <div class="button-row"><button class="button primary">Stop these emails</button></div>
+</form>
+{% endif %}
+</main></body></html>

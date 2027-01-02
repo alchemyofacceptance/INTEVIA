@@ -46,6 +46,8 @@ def _period(vote, record):
     if not record["counts"]:
         return
     record["minimum"] = f"At least {record['needed']} of the {record['total']} trustees must be clear."
+    record["once"] = ("Clarity has been extended once. It cannot be extended again." if record["extended"]
+                      else "Clarity can be extended once.")
     if record["asked"]:
         record["lead"] = ("The vote is waiting for an answer to a question." if record["asked"] == 1
                           else "The vote is waiting for answers to open questions.")

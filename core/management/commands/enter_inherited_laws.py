@@ -53,6 +53,10 @@ def _examine():
     return lo, person, office, lines, missing
 
 
+def _adoptions():
+    return models.OrganismCommandReceipt.objects.filter(action="ADOPT_LAW").count()
+
+
 class Command(BaseCommand):
     help = "Check INTEVIA's inherited laws on this website, or enter them as the Founder Steward."
     requires_system_checks = []
@@ -91,11 +95,15 @@ class Command(BaseCommand):
             founding.prove(person, self.stdout)
             entered = []
             acting = True
+            before = _adoptions()
             acts = laws.enter_charters(person.credential, lo)
-            entered.append(f"ENTERED  Both charters, as platform law and as INTEVIA's own: {len(acts)} adoptions on the record.")
+            held = f"Both charters, as platform law and as INTEVIA's own: {len(acts)} adoptions on the record."
+            entered.append(f"ENTERED  {held}" if _adoptions() > before else f"ALREADY ENTERED  {held} Nothing was written.")
             try:
+                before = _adoptions()
                 laws.adopt_minimum(person.credential, lo)
-                entered.append("ENTERED  Board minimum of three, as one platform law.")
+                entered.append("ENTERED  Board minimum of three, as one platform law." if _adoptions() > before
+                               else "ALREADY ENTERED  Board minimum of three, as one platform law. Nothing was written.")
             except laws.InheritedLawRefused as refusal:
                 # The charters stand. The minimum waits for its own cause to be put right.
                 entered.append(f"NOT ADOPTED  Board minimum of three. {refusal}")

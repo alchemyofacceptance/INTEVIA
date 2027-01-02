@@ -72,8 +72,8 @@ class OfficePageTests(TransactionTestCase):
         self.assertEqual(len(current_tab), 1, "The member office must retain the organisation tab in the F0 shell.")
         self.assertFalse(page.select("hgroup"), "The repeated Board/organisation context line is removed.")
         crumb, = page.select("nav", **{"aria-label": "Breadcrumb"})
-        wide, = page.select("span", within=crumb, classes=("wide-path",))
-        board_link, = [a for a in page.select("a", within=wide) if a["text"] == "Board"]
+        board_link, = page.select("a", within=crumb)
+        self.assertEqual(board_link["text"].strip(), "‹ Board")
         board_circle = models.Circle.objects.get(parent_organism=owner, kind="GOVERNANCE")
         self.assertEqual(board_link["attrs"]["href"], reverse("circle_page", args=(owner.organism_id, board_circle.circle_uuid)),
                          "The admitted Board's short label must lead to its own Circle.")

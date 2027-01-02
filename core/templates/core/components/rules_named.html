@@ -1,0 +1,24 @@
+<section class="record-section" id="rules-named" aria-labelledby="named-heading">
+  <h2 id="named-heading" class="record-heading">The rules named in this motion</h2>
+  {% if motion.altered %}<p class="notice warning">The motion was changed. It cannot confirm these rules.</p>
+  {% elif motion.carried %}<p class="notice success">Confirmed by the Board on {{ motion.day }}.</p>
+  {% elif motion.ended %}<p>This motion did not confirm the rules. The answers keep their original source.</p>
+  {% else %}<p>One vote confirms the copy and these rules together. Every trustee in office when voting closes must vote in favour.</p>{% endif %}
+  {% if motion.changed %}<p class="notice warning">An answer has changed since the Board was asked. This vote covers only the answers shown here. It does not confirm a later answer.</p>{% endif %}
+  {% for row in motion.lines %}
+    {% ifchanged row.body %}<h3 class="record-heading">{{ row.heading }}</h3>{% endifchanged %}
+    <article class="card field-stack">
+      <h4 class="card-heading">{{ row.label }}</h4>
+      {% if row.changed %}<p class="meta">This answer has since changed.</p>{% endif %}
+      <p><strong>{{ row.words }}</strong></p>
+      {% if row.line == "participates" and row.given and row.given != row.words %}<p>Answer given when the constitution was checked — {{ row.given }}.</p>{% endif %}
+      {% for clause in row.clauses %}
+        <p>{% if row.line == "members" or row.line == "participates" or row.line == "abstain" %}Related wording in clause{% else %}Clause{% endif %} {{ clause.number }}</p>
+        {% if clause.words %}<blockquote class="office-clause">{{ clause.words }}</blockquote>
+        {% else %}<p>INTEVIA cannot say what this clause said.</p>{% endif %}
+      {% endfor %}
+      <p class="meta">{{ row.credit }}</p>
+      {% for detail in row.details %}<p class="meta">{{ detail }}</p>{% endfor %}
+    </article>
+  {% endfor %}
+</section>

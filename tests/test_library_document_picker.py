@@ -257,7 +257,7 @@ class PickerTests(TransactionTestCase):
         self.assertEqual(entry["text"].removeprefix("\n"), draft["content"], "The ordinary field must show the draft.")
         controls = [n["attrs"] for n in markup.nodes if any(p is form for p in n["parents"]) and "name" in n["attrs"]]
         self.assertEqual({a["name"] for a in controls}, {"csrfmiddlewaretoken", "authoring_state", "title", "content", "own_work",
-                                                           "author_credit", "source", "may_share", "action"},
+                                                           "keeper", "author_credit", "source", "may_share", "action"},
                          "The add form must submit authoring controls alone.")
         submit, = markup.select("button", within=form, name="action", type="submit")
         self.assertEqual((submit["text"], submit["attrs"]["value"]), ("Preview", "add"),
@@ -271,17 +271,8 @@ class PickerTests(TransactionTestCase):
         self.assertTrue(markup.select("svg", within=help_link, classes=("pop-out-icon",)),
                         "The root help link must include the house pop-out icon.")
 
-        guidance, = markup.select("details", classes=("field-guidance",), within=form)
-        summary, = markup.select("summary", within=guidance)
-        self.assertEqual(summary["text"], "Read more", "The disclosure must be named Read more.")
-        self.assertEqual([row["text"] for row in markup.select("li", within=guidance)],
-                         ["a heading with #", "a list item with -", "a quotation with >"],
-                         "Read more must show the three line starts in the ruled order.")
-        self.assertEqual([row["text"] for row in markup.select("p", within=guidance)],
-                         ["Start:", "Write **words** for bold.", "Write a link as [link text](address)."],
-                         "Read more must give the ruled examples exactly as the writer can type them.")
-        self.assertEqual([node["text"] for node in markup.select("strong", within=guidance)], ["bold"],
-                         "The guidance must show how the bold example looks.")
+        self.assertFalse(markup.select("details", classes=("field-guidance",), within=form), "The toolbar needs no lesson in marks.")
+        self.assertIn("To make a heading, start a line with # and a space.", notice["text"], "Without the toolbar one sentence says how.")
         state, = markup.select("input", name="authoring_state", within=form)
         signed = state["attrs"]["value"]
         self.assertFalse(markup.select("div", id="document-refusal"), "The initial form must not focus a refusal.")
@@ -342,7 +333,7 @@ class PickerTests(TransactionTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("author_credit", response.context_data["form"].errors)
         callback.assert_not_called()
-        response = post(cleared | {"action": "add", "own_work": "on"})
+        response = post(cleared | {"action": "add", "own_work": "on", "keeper": "AUTHOR"})
         self.assertEqual(response.status_code, 204)
         self.assertEqual(callback.call_args.kwargs["draft"], docs.Draft(title=draft["title"], content=draft["content"],
                                                                        declaration=docs.AUTHOR_DECLARATION))
@@ -358,7 +349,7 @@ class PickerTests(TransactionTestCase):
         form, = page.select("form", classes=("library-add-form",))
         names = [n["attrs"]["name"] for n in page.nodes if any(p is form for p in n["parents"]) and
                  n["tag"] in ("input", "textarea") and n["attrs"].get("type") != "hidden" and "name" in n["attrs"]]
-        self.assertEqual(names, ["title", "own_work", "author_credit", "source", "may_share", "content"])
+        self.assertEqual(names, ["title", "own_work", "keeper", "keeper", "author_credit", "source", "may_share", "content"])
         for name, label in (("title", "Title"), ("content", "Document text")):
             field_label, = page.select("label", **{"for": "document-" + name})
             self.assertEqual(field_label["text"], label)
@@ -393,7 +384,7 @@ class PickerTests(TransactionTestCase):
             with self.subTest(own_work=own_work):
                 data = post | {"title": "Notes", "author_credit": "Jo Henley", "source": "Handbook", "may_share": "on"}
                 if own_work:
-                    data["own_work"] = "on"
+                    data.update(own_work="on", keeper="AUTHOR")
                     data.pop("source")
                 preview = client.post(address, data, follow=True)
                 self.assertEqual(preview.status_code, 200)

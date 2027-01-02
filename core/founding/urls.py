@@ -1,10 +1,17 @@
 """Birthing pages. Home links to the page before step 1, and that page links to step 1."""
 
 from django.urls import path
+from core import demo_pages, demo_votes, demo_learning, demo_wait
 
 from . import birth, conceive, constitution_import, constitution_words, continue_birthing, four_paths, germinate, governing_document
 
 urlpatterns = [
+    path("demonstration/<uuid:org>/<uuid:circle>/<uuid:thread>/wait/", demo_wait.choose, name="demo-wait"),
+    path("demonstration/<uuid:org>/learn/", demo_learning.preference, name="demo-learn"),
+    path("birth/<uuid:org>/close/",demo_pages.close,name="demo-close"),
+    path("demonstration/<uuid:org>/<uuid:circle>/<uuid:thread>/",demo_votes.press,name="demo-press"),
+    path("birth/demonstration/", conceive.conceive, {"demonstration":True}, name="demo-start"),
+    path("birth/<uuid:org>/seat/", demo_pages.seat, name="demo-seat"),
     path("birth/before-you-start/", four_paths.four_paths, name="founding-four-paths"),
     path("birth/", conceive.conceive, name="founding-conceive"),
     path("birth/<uuid:org>/", continue_birthing.continue_birthing, name="founding-continue"),

@@ -72,6 +72,18 @@ class Events(TransactionTestCase):
         self.assertNotContains(self.reader.get(self.link), "Who said no")
         self.assertContains(self.lead.get(self.link), "Who said no")
 
+    def test_share_of_yes(self):
+        """The Circle's page counts who answered yes, names nobody, and tells a member of another Circle nothing."""
+        self.answer("yes")
+        m.CircleEvent.objects.filter(pk=self.item.pk).update(starts_at=database_now())
+        page = reverse("circle_page", args=self.args)
+        said = " ".join(self.reader.get(page).content.decode().split("Answered yes to a Circle event")[1].split("</dd>")[0].split())
+        self.assertIn("1 of 2 members", said)
+        _, outsider = discussion_support.independent_circle(self.lo, self.planner, name="Bird walks", short_label="Birds")
+        read = signed_in(outsider).get(page)
+        self.assertContains(read, "can see this.")
+        self.assertNotContains(read, "1 of 2 members")
+
     def test_started(self):
         """Once the event starts even an already open form cannot answer."""
         key = self.reader.get(self.link).context["key"]
@@ -100,7 +112,10 @@ class Events(TransactionTestCase):
             self.assertEqual(self.lead.post(page, dict(key=key, reason="Flooding")).status_code, status)
         self.assertEqual(self.told(), [self.member.pk])
         self.assertEqual(self.item.changes.filter(kind="cancelled").count(), 1)
-        self.assertNotContains(self.reader.get(self.link), self.item.call_link)
+        page = self.reader.get(self.link)
+        self.assertNotContains(page, self.item.call_link)
+        self.assertContains(page, "1 of 2 had said yes.")
+        self.assertNotContains(page, "Who is coming")
 
     def test_change(self):
         """A change tells every invitee and preserves the previous time on the event with its Topic."""
@@ -160,11 +175,17 @@ class Events(TransactionTestCase):
         self.edit("change", **dict(self.data, time="18:00", reason="We need daylight."))
         page = self.reader.get(home)
         self.assertContains(page, "We need daylight.")
+        self.assertContains(page, "Wetland survey planning has changed")
         group = next(g for g in page.context["discussions"]["waiting"] if g["stage"] == "EVENTS")
         url = reverse("circle_event_news", args=[group["items"][0]["notice"]])
         self.assertEqual(self.lead.post(url).status_code, 404)
         self.assertRedirects(self.reader.post(url), self.link)
         self.assertNotContains(self.reader.get(home), "We need daylight.")
+        self.edit("change", **dict(self.data, time="17:00", reason="Earlier still"))
+        self.edit("cancel", reason="Flooding")
+        page = self.reader.get(home)
+        self.assertContains(page, "Wetland survey planning was cancelled")
+        self.assertNotContains(page, "Wetland survey planning has changed")
 
     def test_file(self):
         """The file carries the named zone and private page address but no call link."""
@@ -213,7 +234,7 @@ class Events(TransactionTestCase):
         clock = reverse("event_clock", args=[self.org])
         self.assertEqual(self.reader.post(clock, {"zone": "Asia/Tokyo"}).status_code, 404)
         self.assertEqual(self.lead.post(clock, {"zone": "Asia/Tokyo"}).status_code, 302)
-        for url in (self.link, reverse("circle_page", args=self.args), reverse("event-list"), reverse("shell")):
+        for url in (self.link, reverse("circle_page", args=self.args), reverse("event-calendar-list"), reverse("shell")):
             result = self.reader.get(url)
             self.assertContains(result, "UTC your time")
             self.assertContains(result, "Organisation’s local time")
@@ -257,14 +278,14 @@ class Calendar(TakingFixture, TransactionTestCase):
 
     def test_calendar(self):
         """An event, class and private Board meeting appear once in time order for a trustee."""
-        page = self.lead.get(reverse("event-list"))
+        page = self.lead.get(reverse("event-calendar-list"))
         calendar = page.context["calendar"]
         self.assertFalse(calendar["failed"])
         self.assertEqual([r["kind"] for r in calendar["rows"]], ["Circle event", "Class", "Board meeting"])
         self.assertContains(page, self.meeting.title, count=1)
-        self.assertNotContains(signed_in(fixtures.add_member(self.lo)).get(reverse("event-list")), self.meeting.title)
+        self.assertNotContains(signed_in(fixtures.add_member(self.lo)).get(reverse("event-calendar-list")), self.meeting.title)
         with override_settings(INTEVIA_BOARD_MEETINGS=False):
-            self.assertNotContains(self.lead.get(reverse("event-list")), self.meeting.title)
+            self.assertNotContains(self.lead.get(reverse("event-calendar-list")), self.meeting.title)
 
 
 from tests import test_removal_press as removal

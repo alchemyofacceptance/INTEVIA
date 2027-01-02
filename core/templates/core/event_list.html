@@ -1,8 +1,16 @@
 {% extends "core/base.html" %}
+{% load static f0_ui %}
 {% block title %}Your calendar | INTEVIA{% endblock %}
+{% block preview %}<link rel="stylesheet" href="{% static 'core/calendar.css' %}">{% endblock %}
 {% block content %}
   <h1 class="record-heading page-title">Your calendar</h1>
-  {% include "core/components/calendar.html" with calendar=calendar only %}
+  {% if plan %}<div class="button-row">{% include "core/components/button.html" with href=plan label="Plan an event" only %}</div>{% endif %}
+  <nav class="form-tabs you-tabs" aria-label="Your calendar">
+    <a class="form-tab" href="{% url 'event-list' %}{{ keep }}"{% if month %} aria-current="page"{% endif %}>Month</a>
+    <a class="form-tab" href="{% url 'event-calendar-list' %}{{ keep }}"{% if calendar %} aria-current="page"{% endif %}>List</a>
+  </nav>
+  {% if month %}{% include "core/components/calendar_month.html" with month=month keep=keep only %}
+  {% else %}{% include "core/components/calendar.html" with calendar=calendar only %}{% endif %}
   {% if events %}<h2>Events in your view</h2>
   <div class="event-list">
     {% for event in events %}
@@ -10,8 +18,6 @@
         <h2><a href="{% url 'event-detail' event.event_id %}{{ ui.events_query }}">{{ event.title }}</a></h2>
         {% if event.description %}<p>{{ event.description }}</p>{% endif %}
       </article>
-    {% empty %}
-      <p>No Events are currently shown in your view.</p>
     {% endfor %}
   </div>
   {% endif %}

@@ -50,7 +50,7 @@ class FourSmallerMendsTests(TransactionTestCase):
         self.assertEqual((late.status_code, names(clerk.lo)), (409, ["CHAIR"]))
         self.assertIn(board_offices.VOTING_ON, text(late))
         reader = text(signed_in(clerk.trustees[0]).get(page))
-        self.assertIn("Only an Organisation Coordinator can add an office.", reader)
+        self.assertIn("Any trustee can put an office to the Board, while the Board can vote.", reader)
 
     def test_the_switch_names_the_offices_that_are_not_added_and_does_not_stop(self):
         """C1-2226. Two offices in the constitution: both are named, then the one left, then none. The press works throughout."""
@@ -61,7 +61,7 @@ class FourSmallerMendsTests(TransactionTestCase):
         client, page = signed_in(people[0]), reverse("circle_page", args=[lo.organism_id, board.circle_uuid])
         shown = client.get(page)
         self.assertIn("Your constitution names offices that are not added yet: Chair, Treasurer.", text(shown))
-        self.assertIn("Once voting is on, no office can be added.", text(shown))
+        self.assertIn("Once voting is on, only the Board's own vote can add an office.", text(shown))
         self.assertContains(shown, reverse("board_offices", args=[lo.organism_id]))
         board_offices.add_office(people[0].credential, lo.organism_id, uuid4(), "CHAIR", "14.2", "1")
         shown = client.get(page)

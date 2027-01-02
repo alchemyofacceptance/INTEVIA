@@ -128,7 +128,7 @@ class PersonalReadTests(TransactionTestCase):
         self.assertContains(final, address, msg_prefix="Keep the oldest document reachable on page two.")
         self.assertContains(client.get(url, {"size": "all"}), "Showing entries 1 to 11 of 11",
                             msg_prefix="All must cover exactly the signed-in owner's rows.")
-        self.assertContains(client.get(address), "This document is on your Reading List.",
+        self.assertContains(client.get(address), url + "?page=2&amp;size=10#entry-",
                             msg_prefix="The presence check must include later list pages.")
         remove = reverse("reading_list_remove", args=[tail["rows"][0]["entry_key"]])
         result = client.post(remove + "?page=2&size=10", {"confirm": "remove"})
@@ -253,9 +253,9 @@ class PersonalReadTests(TransactionTestCase):
         for method in ("get", "head"):
             mine = _request(owner, method)
             theirs = _request(second, method, owner=owner.pk, credential=owner.credential.pk, entry=entry)
-            self.assertTrue(reads.on_reading_list(mine, document_key=saved.document_key),
+            self.assertTrue(reads.on_document(mine, document_key=saved.document_key)["status"],
                             "The owner must find the document on the whole list.")
-            self.assertFalse(reads.on_reading_list(theirs, document_key=saved.document_key),
+            self.assertFalse(reads.on_document(theirs, document_key=saved.document_key)["status"],
                              "A fellow member may see the document but not who added it.")
             self.assertEqual(reads.reading_entry(mine, entry_key=entry)["title"], saved.draft.title,
                              "The owner must see the freshly admitted title.")
@@ -264,7 +264,7 @@ class PersonalReadTests(TransactionTestCase):
                              "A foreign removal key cannot reveal existence.")
         anonymous = RequestFactory().get("/")
         anonymous.user = AnonymousUser()
-        self.refused("LOGIN", reads.on_reading_list, anonymous, document_key=saved.document_key)
+        self.refused("LOGIN", reads.on_document, anonymous, document_key=saved.document_key)
         self.refused("LOGIN", reads.reading_entry, anonymous, entry_key=entry)
 
     def test_opening_without_link_resolution(self):

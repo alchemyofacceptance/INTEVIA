@@ -10,6 +10,7 @@ from django.http import HttpResponse, UnreadablePostError
 
 from core import models, support
 from email_foundation.contracts import privacy_notice_url
+from intevia.settings import valid_release
 
 
 def report(request, error):
@@ -32,7 +33,7 @@ def report(request, error):
     source = module.replace(".", "/") + ".py" if re.fullmatch(r"[a-zA-Z_][.\w]*", module) else "unknown"
     line = trace.tb_lineno if trace else 0
     version = settings.INTEVIA_RELEASE
-    if not re.fullmatch(r"v1\.0(?:\.[1-9][0-9]*)?", version):
+    if not valid_release(version):
         version = "unknown"
     facts = {"Page": page, "Error": kind, "File": source, "Line": line, "INTEVIA": version}
     identity = "\0".join((page, kind, source, str(line)))

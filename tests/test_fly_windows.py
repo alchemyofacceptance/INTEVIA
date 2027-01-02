@@ -1279,8 +1279,9 @@ class TrialReleaseTests(SimpleTestCase):
                                   "TEST_PROXY_TOKEN", "TEST_SNAPSHOT_TOKEN"), marker))
         use(patch.object(r, "image_atomicity", return_value=dict(image=IMAGE, checked=300, non_atomic=[])))
         names = [f"core.{i:04}_fixture" for i in range(201)]
-        use(patch.object(r, "cli", return_value=json.dumps(dict(host=r.db.PRIVATE, identity=True, count=201,
-                                                               sha256="a"*64, schema_sha256="c"*64, names=names, ordered_sha256=r.ordered_digest(names)))))
+        read = json.dumps(dict(host=r.db.PRIVATE, identity=True, count=201, sha256="a"*64, schema_sha256="c"*64, names=names,
+                               ordered_sha256=r.ordered_digest(names)))
+        use(patch.object(r, "cli", side_effect=lambda args, token, payload=None, **more: r.NO_JUDGE.encode() if payload == r.JUDGE else read))
         path = root/"release.json"
         (root/"image.json").write_text(json.dumps({"containerimage.digest": IMAGE}), encoding="utf-8")
         use(patch.multiple(r, ENV=env, STAGE="test", RELEASE="intevia-alpha-release-test", RECORD=path))
@@ -1332,6 +1333,25 @@ class TrialReleaseTests(SimpleTestCase):
         self.assertNotIn(marker, path.read_text(encoding="utf-8"))
         self.assertNotIn(marker, str(calls.call_args_list))
         return record, calls
+
+    def test_the_older_version_judges_the_record_before_the_site_opens(self):
+        """The site opens only where the older version's own reading is the one from before the release, or where that version has none and the record says so."""
+        line = "INTEVIA record judge. Form: {}. Fingerprint: {}. Chains: 3. Entries: 9. Words: 4. Faults: {}. Seconds: 0.2."
+        same = line.format("a"*12, "b"*64, 0)
+        before = r.record_picture.heard(same)
+        for told, wanted, asked in ((same, "matches", 1), (line.format("a"*12, "c"*64, 0), "differs", 1), (line.format("a"*12, "b"*64, 1), "differs", 1),
+                                    ("INTEVIA record judge. Not read.", "not read", 3), ("Traceback", "not read", 3), (r.NO_JUDGE, r.NO_SECOND, 1),
+                                    (line.format("d"*12, "b"*64, 0), r.NO_SECOND + ": the two versions make the picture in different ways", 1)):
+            record, words = dict(app=r.PROD, record_before=before, site="closed", closed="x", errors=[]), r.JUDGE_WORDS.get(wanted)
+            with self.subTest(told=told), patch.object(r.warning, "machine", return_value=("id", "generation")), patch("builtins.print"), \
+                    patch.object(r, "cli", return_value=("Connecting\r\n" + told + "\r\n").encode()) as cli:
+                if words:
+                    with self.assertRaisesRegex(SystemExit, r.re.escape(words)):
+                        r.second_judge(record, Mock(), None, IMAGE, "closed")
+                else:
+                    r.second_judge(record, Mock(), None, IMAGE, "closed")
+            self.assertEqual((record["second_judge"], cli.call_count), (wanted, asked))
+            self.assertEqual(r.return_block(record) == "judge", wanted == "differs", "Nothing opens by itself on a record that differs.")
 
     def test_refuse_before_volume_build_or_deploy(self):
         """A failed address check stops the test release before the volume read, build or deploy."""

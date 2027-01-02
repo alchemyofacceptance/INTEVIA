@@ -107,14 +107,15 @@ def law_that_says(law_class, required):
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class TheQuestionTests(TransactionTestCase):
-    def test_it_is_asked_with_yes_first_and_chosen_and_the_answer_is_kept_with_the_person(self):
-        for chosen, kept, words in (({}, "Y", "must be a trustee."), ({"chairs": "no"}, "N", "need not be a trustee.")):
+    def test_the_chair_question_starts_blank_and_keeps_the_persons_answer(self):
+        """No committee chair rule is chosen until the Coordinator gives an answer."""
+        for chosen, kept, words in (({"chairs": "yes"}, "Y", "must be a trustee."), ({"chairs": "no"}, "N", "need not be a trustee.")):
             with self.subTest(kept):
                 clerk = without_an_answer()
                 here = Reader(clerk.client, board_page(clerk.lo))
                 self.assertIn(QUESTION, here.said)
                 self.assertEqual([(box["attrs"]["value"], "checked" in box["attrs"]) for box in here.page.select("input", name="chairs")],
-                                 [("yes", True), ("no", False)])
+                                 [("yes", False), ("no", False)])
                 here.press("Open the Board", **chosen)
                 self.assertIn(f"{OPEN} The chair of each committee {words}", here.said)
                 self.assertNotIn(QUESTION, here.said)
@@ -197,8 +198,8 @@ class TheQuestionTests(TransactionTestCase):
         clerk = without_an_answer()
         first, second = (Reader(clerk.client, board_page(clerk.lo)) for _ in range(2))
         third = Reader(clerk.client, board_page(clerk.lo))
-        first.press("Open the Board")
-        self.assertIn(OPEN, second.press("Open the Board").said)
+        first.press("Open the Board", chairs="yes")
+        self.assertIn(OPEN, second.press("Open the Board", chairs="yes").said)
         self.assertIn("The Board was open already, so your answer was not used. The chair of each committee must be a trustee. "
                       "Nothing has changed.", third.press("Open the Board", chairs="no").said)
         self.assertEqual(record(clerk.lo), [(clerk.person.pk, "Y")])
@@ -248,7 +249,7 @@ class TheWholeRoadByThePagesTests(TransactionTestCase):
                 for member in members:
                     self.seat(founder, member)
                 founder.go(board_page(self.lo)).follow("Decisions outside a meeting").press("Record answer", answer="SILENT")
-                founder.go(board_page(self.lo)).press("Switch voting on")
+                founder.go(board_page(self.lo)).press("Switch voting on without a Chair")
                 self.assertIn("Voting is on.", founder.said)
                 founder.press("Open the Board", chairs=answer)
                 self.assertIn(f"{OPEN} {board_seats.chairs_words(answer == 'yes')}", founder.said)
@@ -266,8 +267,8 @@ class TheWholeRoadByThePagesTests(TransactionTestCase):
         applicant.press("Send application", reason="I have helped with the Saturday sessions for two years, and I would like to help look after the work as well. " * 2)
         founder.go(reverse("application_queue", args=[self.lo.organism_id]))
         waiting = next(a for a in founder.page.select("a") if "/applications/" in a["attrs"].get("href", "") and "Waiting" in a["text"])
-        founder.go(waiting["attrs"]["href"]).follow("Claim application").press("Claim application")
-        founder.follow("Accept").press("Accept application")
+        founder.go(waiting["attrs"]["href"]).press("Claim application")
+        founder.press("Accept")
         return applicant
 
     def seat(self, founder, member):

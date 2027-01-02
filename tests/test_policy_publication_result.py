@@ -237,7 +237,8 @@ class PublicationResultProjectionTests(TestCase):
                                   count={"kind": "NOT_QUALIFIED_VOTE" if disposition == "NO_AUTHORITY" else "QUALIFIED"})
                     with patch.object(discussion, "_rows", return_value=rows), \
                          patch.object(_record_names, "full_name_and_short_label", return_value=("Board of Trustees", "Board")), \
-                         patch.object(cq_reads, "_rule", return_value=None):
+                         patch.object(cq_reads, "_rule", return_value=None), \
+                         patch.object(cq_reads, "_clauses_from", return_value=[]):
                         cq_reads._result_detail(dict(board_uuid=board, organism_id=1, thread_audience=False), None,
                                                 thread, detail)
                     with patch.object(cq_reads, "result_post", return_value=detail), \

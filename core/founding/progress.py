@@ -18,7 +18,7 @@ FINISH_CONCEIVE, GERMINATE, BIRTH, BORN = "FINISH_CONCEIVE", "GERMINATE", "BIRTH
 # What the coming-back page says of a step that was started and not finished.
 ON_STEP = {FINISH_CONCEIVE: "step 1: Conceive", GERMINATE: "step 2: Germinate", BIRTH: "step 3: Birth"}
 # The same step, as Home names what waits for the founder.
-NEXT_STEP = {FINISH_CONCEIVE: "Step 1 of 3, Conceive, is not finished.", GERMINATE: "Step 2 of 3, Germinate, is next.",
+NEXT_STEP = {FINISH_CONCEIVE: "It is founded. Choose Continue to go on to step 2 of 3, Germinate.", GERMINATE: "Step 2 of 3, Germinate, is next.",
              BIRTH: "Step 3 of 3, Birth, is next."}
 # The founder's own seat, where they are on the Board, is the first seat of the arrangement Germinate records.
 FOUNDER_SEAT = "trustee-0"
@@ -151,7 +151,9 @@ def unfinished(person, at=None):
     # A born organisation owes no step, so its journey is not read for Home.
     born = set(models.LivingOrganismEvent.objects.filter(
         living_organism__founder_identity=person, action="BIRTHING").values_list("living_organism_id", flat=True))
-    for organisation in models.LivingOrganism.objects.filter(founder_identity=person).order_by("pk"):
+    from core.demonstration import private_ids
+    for organisation in models.LivingOrganism.objects.filter(founder_identity=person).exclude(
+            pk__in=private_ids(closed=True)).order_by("pk"):
         if str(organisation.organism_id) not in ours or organisation.pk in born:
             continue
         journey = read(organisation, at)
@@ -169,7 +171,8 @@ def copies_to_check(person):
     for held in models.LOFoundingContentVersion.objects.filter(
             living_organism__founder_identity=person).order_by("-version").values_list("living_organism_id", "name"):
         names[held[0]] = held[1]
-    rows = models.ConstitutionImport.objects.filter(
+    from core.demonstration import private_ids
+    rows = models.ConstitutionImport.objects.exclude(living_organism_id__in=private_ids(closed=True)).filter(
         living_organism__founder_identity=person, approved_at__isnull=True, set_aside_at__isnull=True).order_by("pk")
     return [{"url": reverse("founding-constitution-list", args=[row.living_organism.organism_id]),
              "label": "Check the constitution of " + names.get(row.living_organism_id, "your organisation"),

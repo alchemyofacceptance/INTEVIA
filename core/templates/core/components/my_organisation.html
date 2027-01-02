@@ -17,7 +17,9 @@
 <section class="record-section" aria-labelledby="leave-heading">
   <h2 class="record-heading" id="leave-heading">Leaving</h2>
   <div class="notice refusal field-stack page-width">
-  {% if can_leave %}
+  {% if demo_membership %}
+  <p><a href="{% url 'demo-close' organisation.organism_uuid %}">Close this demonstration organisation</a></p>
+  {% elif can_leave %}
   <p>You can leave by yourself. The next page says what ends, and asks you to confirm.</p>
   {% url 'organisation_leave' organisation.organism_uuid as leave_url %}
   <div class="button-row">{% include 'core/components/button.html' with href=leave_url variant='danger' label='Leave this organisation' only %}</div>

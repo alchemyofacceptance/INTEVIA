@@ -101,7 +101,7 @@ class HomeCardAssemblyTests(SimpleTestCase):
                               lambda actor, organism, circle, governance_only: {"organism_uuid": organism}),
             mock.patch.object(discussion, "_listing",
                               lambda actor, board, organism: board | reader("board_categories")(**board)),
-            mock.patch.object(discussion_posts, "_topics", lambda actor, board, categories: {
+            mock.patch.object(discussion_posts, "_topics", lambda actor, board, categories, only=None: {
                 category["category_uuid"]: reader("category_topics")(**board) for category in categories}),
             mock.patch.object(discussion_posts, "_own_threads", lambda actor, listing, threads:
                               reader("own_thread_ids")(organism_uuid=listing["organism_uuid"], thread_uuids=threads)),

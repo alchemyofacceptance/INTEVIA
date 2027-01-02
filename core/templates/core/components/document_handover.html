@@ -1,0 +1,12 @@
+<article class="card">
+  <p class="meta">A request about your document</p>
+  <h3 class="record-heading"><a href="{% url 'library_document' item.document_key %}">{{ item.title }}</a></h3>
+  <p><strong>{{ item.asker }}</strong>{% if item.trustee %}, a trustee,{% elif item.coordinator %}, an Organisation Coordinator,{% endif %} asks you to let {{ item.organisation }} look after it.</p>
+  {% if item.note %}<blockquote class="asked-note"><p>“{{ item.note }}”</p></blockquote>{% endif %}
+  <p class="help" id="handover-{{ item.key }}">If you agree, the Organisation Coordinator may write later versions, whoever holds the office. Your name stays on every version you wrote.</p>
+  <form method="post" action="{% url 'information_request_answer' item.key %}" class="button-row">{% csrf_token %}
+    <input type="hidden" name="from" value="{{ from }}">
+    <button class="button primary" type="submit" name="answer" value="agree" aria-describedby="handover-{{ item.key }}">Let {{ item.short }} look after it</button>
+    <button class="button secondary" type="submit" name="answer" value="keep">Keep it with me</button>
+  </form>
+</article>

@@ -32,11 +32,11 @@ class VotingRulesFromTheConstitutionTests(SimpleTestCase):
 
     def test_an_open_quorum_without_a_named_body_is_not_silence_on_either_card(self):
         """An unresolved clause is shown on either empty card; a definite rule of its own still stands."""
-        for heading in ("Voting", "Board and members' meetings"):
+        for heading in ("Voting", "Board and members’ decisions"):
             with self.subTest(heading=heading):
                 open_ = fact("quorum", "The quorum is three people.", "7", heading)
                 open_.pk, open_.label, open_.clause.pk, open_.clause.words = 7, "Quorum at a meeting", 7, open_.found
-                own = fact("quorum", "The quorum is four members.", "8", "General meetings")
+                own = fact("quorum", "The quorum is four members.", "8", "Members’ decisions")
                 own.pk, own.label, own.clause.pk, own.clause.words = 8, "Quorum at members' meetings", 8, own.found
                 for facts, whose in (([open_], {}), ([open_, own], {8: ("MEMBERS",)})):
                     with patch.object(voting_rules, "owners", return_value=(facts, {"whose": whose, "at_birth": {}}, True, {7})):

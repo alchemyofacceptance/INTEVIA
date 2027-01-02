@@ -1,0 +1,13 @@
+<section class="record-section" id="activities" aria-labelledby="activities-heading">
+  <h2 class="record-heading" id="activities-heading">{{ paging.label|capfirst }}</h2>
+  {% include "core/components/list_paging.html" with part="size" paging=paging only %}
+  {% if work %}<div class="edu-grid">{% endif %}{% for row in paging.rows %}
+  <article class="card">
+    <h3>{% if row.url %}<a href="{{ row.url }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</h3>
+    <p class="meta">{{ row.line }}</p>
+    <p><span class="tag {{ row.tag }}">{{ row.state }}</span></p>
+  </article>
+  {% empty %}<p>This Service Project has no {{ paging.label }} yet.</p>{% endfor %}{% if work %}</div>{% endif %}
+  {% include "core/components/list_paging.html" with part="links" paging=paging only %}
+{% include "core/components/service_project_add.html" %}
+</section>

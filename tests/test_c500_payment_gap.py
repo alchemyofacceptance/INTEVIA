@@ -12,6 +12,7 @@ from src.intevia.services import bundled_ballots, care_assistance, care_discussi
 from src.intevia.services import discussion, discussion_posts, library_policy, office_record
 from tests.glossary_read import main_words
 from tests import cq_authority_support as seats
+from tests import cq_settings_support as ballots
 from tests.office_record_support import a1_adopt_policy, a1_definition
 from tests.test_discussion_office_links import record_office
 from tests.test_uc1_office_page import signed_in
@@ -102,7 +103,19 @@ class PaymentGapTests(TransactionTestCase):
             self.assertEqual(links, [discussions], f"Opening {address} as a trustee should link to the organisation's discussions. Got {links}.")
             followed = trustee.get(links[0], follow=True)
             self.assertEqual(followed.status_code, 200, "Following the trustee's Discussion link should open a page. It did not open.")
-            self.assertEqual(followed.request["PATH_INFO"], board, "The trustee's one readable discussion, the Board's, should open at once.")
+            # Reading Home can leave the members' discussion available as well. The index redirects
+            # only for a sole readable Board; otherwise it must list the admitted discussions.
+            _, readable = discussion_posts.organisation_discussions(credential=self.trustee.credential, organism_uuid=org)
+            admitted = {row["circle_uuid"] for row in readable}
+            self.assertIn(self.circle.circle_uuid, admitted)
+            self.assertTrue(admitted <= {None, self.circle.circle_uuid}, "The fixture admits no other discussion.")
+            if admitted == {self.circle.circle_uuid}:
+                self.assertEqual(followed.request["PATH_INFO"], board, "The sole readable Board opens directly.")
+            else:
+                self.assertEqual(followed.request["PATH_INFO"], discussions)
+                self.assertEqual(len(Markup(followed.content.decode()).select("a", href=board)), 1,
+                                 "The index offers the admitted Board once.")
+                self.assertEqual(trustee.get(board).status_code, 200)
         _, _, people, _ = seats.ordinary(1)
         refusal = Markup(signed_in(people[0]).get(topic).content.decode())
         domain, = refusal.select("nav", **{"aria-label": "Domains"})
@@ -155,7 +168,7 @@ class PaymentGapTests(TransactionTestCase):
             actor = discussion._actor(self.scope["credential"])
             board = discussion._audience(actor,self.owner.organism_id,self.scope["circle_uuid"])
             self.assertTrue(bundled_ballots.payment_preview(board,opening["thread"]))
-        care_assistance.set_assistance(**setting, predecessor=off["act_uuid"], enabled=True, request_uuid=uuid4())
+        ballots.turn_care_on(self.scope, off["act_uuid"])
         discussion_posts.start_topic(**request)
         discussion_posts.read_thread(**self.scope, thread_uuid=opening["thread"])
         cosmetic = self.edit(opening, "  " + WORDS.upper() + "  ")

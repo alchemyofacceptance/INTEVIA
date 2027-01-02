@@ -1,4 +1,4 @@
-"""Guiding Intention records and objectives. An active CQ decides for its GI owner."""
+"""Guiding Intention records and objectives. The Board or the Coordinator decides an organisation's own; a Circle with voting on votes on its own."""
 import json
 from uuid import UUID
 
@@ -16,7 +16,7 @@ from src.intevia.services.organism_command_support import (
 AUTHORITY_MESSAGE = "You must be the current Coordinator for the chosen organisation or Circle both when this request arrives and when it is carried out. Voting is unavailable for this change."
 LAW_MESSAGE = "Cite at least one local law in force for this GI owner; every cited exact version must be applicable and in force."
 MESSAGES = {
-    "GI_CQ_LO": "Voting is on. Put this Guiding Intention to the organisation’s members.",
+    "GI_CQ_LO": "The Board decides this Guiding Intention. Put it to the Board’s vote.",
     "GI_CQ_CIRCLE": "Voting is on. Put this Guiding Intention to this Circle.",
     "GI_AUTHORITY": AUTHORITY_MESSAGE,
     "GI_LAW_REQUIRED": LAW_MESSAGE,

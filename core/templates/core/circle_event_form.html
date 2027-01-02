@@ -5,7 +5,12 @@
 {% record_breadcrumb heading|default:"Plan an event" group_name back %}
 <h1 class="record-heading page-title">{{ heading|default:"Plan an event" }}</h1>
 {% if editing %}<p>{{ item.title }}</p>
-{% if cancelling %}<p>Members who said yes will be told.</p><p>Guests see the cancellation on their invitation and receive it by email where possible.</p>{% else %}<p>Everyone invited will be told what changed and why.</p>{% endif %}
+{% if cancelling %}
+<p>This event: {{ cancellation_counts.one.members }} member{{ cancellation_counts.one.members|pluralize }}{% if cancellation_counts.one.guests %} and {{ cancellation_counts.one.guests }} guest invitation{{ cancellation_counts.one.guests|pluralize }}{% endif %}.</p>
+{% if cancellation_counts.remaining %}<p>This one and every later one: {{ cancellation_counts.remaining.members }} member{{ cancellation_counts.remaining.members|pluralize }}{% if cancellation_counts.remaining.guests %} and {{ cancellation_counts.remaining.guests }} guest invitation{{ cancellation_counts.remaining.guests|pluralize }}{% endif %}.</p>{% endif %}
+<p>Members are told on Home{% if cancellation_counts.one.guests or cancellation_counts.remaining.guests %}, and guests on their invitation{% endif %}.</p>
+{% if cancellation_email_on %}<p>INTEVIA also emails those it can, unless they have stopped these emails.</p>{% endif %}
+{% else %}<p>Everyone invited will be told what changed and why.</p>{% endif %}
 {% else %}<p>Everyone in {{ group_name }} can see the event and say whether they will come.</p>
 <p>Give a day and use Choose the time to compare hours, or enter a time yourself.</p>
 {% endif %}
@@ -13,7 +18,7 @@
   {% csrf_token %}{{ form.key }}{{ form.non_field_errors }}
   {% if item.series_id %}<label>Apply to<select name="span"><option value="one">This one</option><option value="remaining">This one and every later one</option></select></label>{% endif %}
   {% for field in form.visible_fields %}
-    <div class="field">{{ field.label_tag }}{{ field }}{% if field.help_text %}<p class="meta">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>
+    <div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<p class="meta">{{ field.help_text }}</p>{% endif %}{{ field.errors }}</div>
   {% endfor %}
   <div class="button-row"><button class="button {% if cancelling %}danger{% else %}primary{% endif %}">{{ heading|default:"Plan the event" }}</button>
   {% if not editing %}<button class="button secondary" name="find" value="1" formnovalidate>Choose the time</button>{% endif %}

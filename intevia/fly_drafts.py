@@ -27,7 +27,7 @@ from .fly_warning import authenticated, member_key
 
 READS = frozenset({
     "study_note_write", "study_note_edit", "library_document_edit", "library_document_add",
-    "education_task", "circle_page", "circle_birth", "discussion_start_form", "discussion_topic",
+    "library_document_new_version", "education_task", "circle_page", "circle_birth", "discussion_start_form", "discussion_topic",
     "discussion_edit_form", "policy_suggestion", "alternative_policy_suggestion",
     "result_policy_suggestion", "bundle_policy", "bundle_edit", "organisation_apply",
 })
@@ -36,7 +36,7 @@ POSTS = READS | {"discussion_start", "discussion_reply", "discussion_edit",
 PARAMS = frozenset(("circle", "group", "course", "version", "session", "revision", "release",
                     "thread", "policy", "offer", "office", "category", "clarity", "target",
                     "question", "lesson", "reading", "item", "contact", "curriculum", "result",
-                    "declarer", "person", "edit", "topic", "record", "part", "reference", "source", "unit", "document"))
+                    "declarer", "person", "edit", "topic", "record", "part", "reference", "source", "unit", "document", "event", "project"))
 SALT = "fly.editor.location.v1"
 NONCE = "_intevia_draft_submission"
 
@@ -50,6 +50,12 @@ def scope(request, member):
     if route.url_name in destination:
         name = destination[route.url_name]
         where = [reverse(name, kwargs={k: v for k, v in route.kwargs.items() if k != "operation"}), ""]
+        about = getattr(request, "_draft_document", None)
+        if name == "discussion_start_form" and about:
+            query = {about.get("kind", "DOCUMENT").lower(): about["key"]}
+            if about["version"] is not None:
+                query["version"] = about["version"]
+            where[1] = urlencode(query)
         return signing.Signer(salt=SALT).sign_object([member, request.get_host(), name, where])
     if route.url_name not in READS:
         return ""

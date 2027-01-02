@@ -2,6 +2,8 @@
 {% block title %}Public Library review | INTEVIA{% endblock %}
 {% block content %}
 <h1 class="record-heading page-title">{% if report %}Read a public document report{% else %}Review a public document{% endif %}</h1>
+{% include "core/components/service_activity_days.html" %}
+{% for line in activity_found %}<p class="meta">{{ line }}</p>{% endfor %}
 {% if refusal %}<aside class="notice warning"><p>This could not be done. Nothing was changed.</p></aside>{% endif %}
 {% if report %}
 <p>{{ record.reason }}</p>

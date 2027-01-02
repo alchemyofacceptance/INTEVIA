@@ -1,4 +1,5 @@
 """Read a Circle's discussion, the Board's included, with the grants of the signed-in reader."""
+import logging
 from datetime import timedelta, timezone
 from urllib.parse import urlencode
 
@@ -17,7 +18,9 @@ from core.paging import page_list
 from src.intevia.services.decision_words import board_result_lines, empty_vote, trustee_lines
 from core.vote_tests import outcome_word, result_tests
 from core.ui import INSUFFICIENT_PARTICIPATION, TOPIC_TYPES, danger_card, own_answer_card, result_ring, vote_status_line
-from src.intevia.services import cq, cq_reads, discussion, discussion_posts, first_laws, library_laws, member_navigation
+from src.intevia.services import cq, cq_reads, discussion, discussion_posts, first_laws, library_laws, member_navigation, topic_subjects
+
+log = logging.getLogger(__name__)
 
 
 def _current_policy_link(credential, org, resource):
@@ -34,6 +37,9 @@ def _current_policy_link(credential, org, resource):
 
 def discussion_words(kind):
     # Votes, Suggestions and the Board's own words belong to the Board's discussion alone.
+    if kind is None:
+        return {"governance_board": False, "members_discussion": True,
+                "circle_word": "Members’ discussion", "discussion_name": "Members’ discussion"}
     board = kind == "GOVERNANCE"
     return {"governance_board": board, "circle_word": "Board" if board else "Circle",
             "discussion_name": "Board discussion" if board else "Circle discussion"}
@@ -62,6 +68,12 @@ def _read_page(credential, org, circle, thread):
         from core import vote_words
         vote_words.retitle([row for category in categories for row in category["topics"]])
         context["categories"] = categories
+        if context.get("members_discussion"):
+            context["member_can_write"] = any(category["can_reply"] for category in categories)
+            from core.discussion_forms import VOTE_REASONS
+            context["member_read_reason"] = (VOTE_REASONS["CQ_RESTRICTED"]
+                                             if listing["member_state"] in ("RESTRICTED", "SUSPENDED")
+                                             else "The categories here are open for reading.")
         template = "core/board_discussion.html"
     else:
         detail = discussion_posts.read_thread(**scope, thread_uuid=thread)
@@ -314,6 +326,11 @@ def _page(request, org, circle, thread=None):
                       {"back_organisation": _back_organisation(request.user, org)}, status=404)
     if thread is not None:
         from core.discussion_forms import issue_form, reply_gate
+        if circle is None and context["category"].get("can_moderate"):
+            for post in context["posts"]:
+                if not post.get("hidden") and post.get("version_uuid"):
+                    post["hide_command"] = issue_form(request, "hide:" + str(post["post_uuid"]), org, None,
+                                                      thread=thread, version=post["version_uuid"])
         if "meeting" in request.GET and context.get("governance_board"):
             from core.board_meeting_pages import meeting_return
             try:
@@ -369,6 +386,12 @@ def _page(request, org, circle, thread=None):
             from core import board_confirmation
             context["confirms"] = board_confirmation.panel(org, thread)
             context["confirms_nothing"] = context["confirms"] and board_confirmation.confirms_nothing(thread)
+        try:
+            with transaction.atomic():
+                context["about"] = topic_subjects.read(request.user, thread, org, circle)
+        except DatabaseError as exc:
+            # The Topic stands without the line.
+            log.warning("What the Topic is about could not be read (%s)", type(exc).__name__)
         if reply_gate(context) is None:
             context["reply_command"] = issue_form(request, "reply", org, circle, thread=thread)
         from core import discussion_edit
@@ -376,9 +399,16 @@ def _page(request, org, circle, thread=None):
         from core import vote_words
         found = vote_words.attached(thread)
         _vote_display_constraints(context, found, thread)
+        if (found or {}).get("kind") == "GI":
+            context["intention_url"] = reverse("circle_objective_vote", args=[org, circle, thread])
         vote_words.put_on_topic(context, found, request.user, org)
+        if found and "vote" in context:  # A voting Policy is always put to the Board with its law attached.
+            from core import voting_policy_board
+            voting_policy_board.on_topic(request, org, circle, thread, context)
     else:
         group_forum(context["categories"], request.GET)
+        context["welcome_open"] = any(c["functional_code"] == "WELCOME" and c["probation_open"] and not c["retired"]
+                                      for c in context["categories"])
         if context.get("governance_board"):
             context["news"] = announcements.section(request, org)
         context["forum_reader"] = salted_hmac("forum-display-preferences", str(request.user.pk)).hexdigest()
@@ -386,15 +416,18 @@ def _page(request, org, circle, thread=None):
 
 
 def _discussion_groups(rows):
-    lately, earlier, empty = [], [], []
+    members, lately, earlier, empty = [], [], [], []
     for row in rows:
-        if not row["topic_count"]:
+        if row.get("circle_uuid", False) is None:
+            members.append(row)
+        elif not row["topic_count"]:
             empty.append(row)
         elif row["latest"] >= row["audience_at"] - timedelta(days=30):
             lately.append(row)
         else:
             earlier.append(row)
     return [dict(heading=heading, rows=group) for heading, group in (
+        ("", members),
         ("Lately", sorted(lately, key=lambda r: r["latest"], reverse=True)),
         ("Earlier", sorted(earlier, key=lambda r: r["latest"], reverse=True)),
         ("No Topics yet", sorted(empty, key=lambda r: r["label"].casefold())),
@@ -537,6 +570,11 @@ def discussion_result(request, org, circle, thread, result):
     seat_late = board_seats.overtaken_result(org, thread)
     context = {"result": record, "office_return": office_return(request, org),
                "seat_late": seat_late, **_result_context(record, seat_late)}
+    from core import vote_tests
+    context["rule_clause"] = vote_tests.clause_words(record, org)
+    if context["trustees"] and not record.get("meeting_record"):
+        from core import models, whose_rules
+        context["whose_rules"] = whose_rules.of_result(models.LivingOrganism.objects.filter(organism_id=org).first(), record)
     if record.get("event_kind") == "ELECTION":
         # An election is never "Carried": its own words say who was elected, or that nobody was.
         from core import election_pages
@@ -562,6 +600,7 @@ def discussion_result(request, org, circle, thread, result):
     from core import vote_words
     found = vote_words.attached(thread)
     vote_words.put_on_result(record, found, request.user, org)
+    context["changed_nothing"] = vote_words.changed_nothing(record, found)
     if context.get("topic_title"):
         context["topic_title"] = vote_words.title(found, context["topic_title"])
     effect = record.get("settled_policy")
@@ -606,6 +645,10 @@ def discussion_result(request, org, circle, thread, result):
         context["suggest_url"] = entry_url(request.user, org, circle=circle, thread=thread, result=result)
     from core import service_work_pages
     context["work"] = service_work_pages.on_decision(request, org, circle, thread, result, seat_late=seat_late)
+    from core import minutes
+    context["decided_words"] = minutes.first_words(record)
     from core import collective_voice_pages
     collective_voice_pages.on_result(request, org, circle, thread, result, context)
+    from core import voting_policy_board
+    voting_policy_board.on_result(request, org, circle, thread, context)
     return render(request, "core/discussion_result.html", dict(context, library_org=org))

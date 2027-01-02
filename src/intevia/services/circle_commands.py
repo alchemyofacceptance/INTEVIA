@@ -1413,6 +1413,9 @@ def _application_answer(alias, req, actor, outcome, at, *, decision_uuid=None):
         authority_decision_reference=source, **party, **common,
         **({"decision_uuid": decision_uuid} if decision_uuid else {}))
     if outcome != "ACCEPT":
+        if outcome == "DECLINE":
+            from core.home_notices import tell
+            tell("join", decision.pk)
         return decision
     return models.CircleParticipation.objects.using(alias).create(
         circle=req.circle, membership=req.membership, decision=decision, actor_state="LIVING_ORGANISM", **common)

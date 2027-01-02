@@ -2,15 +2,35 @@
 
 import os
 import re
+import sys
+import tempfile
+import time
+from contextlib import redirect_stdout
 from importlib import import_module
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from django.conf import settings
 from django.db import connection
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, TransactionTestCase
 
+from intevia import fly_migrate
 from intevia.fly_health import Readiness
+from tests import test_law_acts as law
 from tests.test_removal_count import made_here
+
+FIRST = """from django.db import migrations
+class Migration(migrations.Migration):
+    operations = [migrations.RunSQL("CREATE TABLE public.made_by_the_first(id int)")]
+"""
+SECOND = """from django.db import migrations
+E = "public.core_livingorganismevent"
+class Migration(migrations.Migration):
+    dependencies = [("changes_the_record", "0001_first")]
+    operations = [migrations.RunSQL(f"SET LOCAL session_replication_role=replica; UPDATE {E} SET evidence_reference='forged' WHERE id=(SELECT max(id) FROM {E}); "
+        f"UPDATE {E} e SET l1_commitment=public.s015_0022_digest('s015r1',public.s015_0022_l1_preimage('{E}'::regclass,to_jsonb(e))) WHERE id=(SELECT max(id) FROM {E})")]
+"""
 
 
 class ReadinessTests(TestCase):
@@ -18,7 +38,7 @@ class ReadinessTests(TestCase):
         """A function whose rights were taken from everybody and that INTEVIA's code calls by name is one that migration 0334 gives to the website's own login. A new one needs a new migration, and its name in this test."""
         root = Path(__file__).resolve().parents[1]
         code = "\n".join(path.read_text(encoding="utf-8") for folder in ("core", "src", "intevia")
-                         for path in (root / folder).rglob("*.py") if "migrations" not in path.parts)
+                         for path in (root / folder).rglob("*.py") if "migrations" not in path.parts and path.name != "record_picture.py")  # A release reads that one, with a login of its own.
         called = set(re.findall(r"\bpublic\.(\w+)\(", code))
         with connection.cursor() as cursor:
             cursor.execute("""SELECT DISTINCT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -28,6 +48,67 @@ class ReadinessTests(TestCase):
         given.update(re.findall(r"GRANT EXECUTE ON FUNCTION public\.(\w+)\(",
                      import_module("core.migrations.0344_privacy_coordinator_office").SQL))
         self.assertEqual(called & closed, given)
+
+    def test_a_release_is_noted_once_when_the_site_opens(self):
+        """The first ready answer of an open site keeps the release's day. A check, a second start and a failure to note change nothing."""
+        from core import models, release_days, what_changed
+        made_here(self)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT name FROM django_migrations WHERE app='core' ORDER BY id DESC LIMIT 1")
+            head, = cursor.fetchone()
+
+        def safe_login(execute, sql, params, many, context):
+            if "FROM pg_roles" in sql:
+                sql = "WITH pg_class AS (SELECT * FROM pg_catalog.pg_class WHERE false) " + sql.replace(
+                    "r.rolname=current_user", "r.rolname='pg_read_all_settings'")
+            return execute(sql, params, many, context)
+
+        def look(mode):
+            with patch.dict(os.environ, T1_SCHEMA=head, INTEVIA_DATABASE_TARGET="test:volume", INTEVIA_MODE=mode):
+                return Readiness(self.fail)(RequestFactory().get("/_ready"))
+
+        with connection.execute_wrapper(safe_login):
+            self.assertEqual(look("check").status_code, 200)
+            self.assertFalse(models.ReleaseDay.objects.exists())
+            with patch.object(release_days, "opened", side_effect=RuntimeError), self.assertLogs("intevia.fly_health", level="ERROR"):
+                self.assertEqual(look("live").status_code, 200)
+            answer = look("live")
+            self.assertEqual((answer.status_code, answer["X-Intevia-Release"]), (200, settings.INTEVIA_RELEASE))
+            first = release_days.days()
+            self.assertEqual(list(first), [what_changed.releases()[0].slug])
+            look("live")
+        self.assertEqual(release_days.days(), first)
+
+    def test_a_day_that_cannot_be_written_yet_does_not_hold_the_ready_answer(self):
+        """While the table of days is locked, the ready answer comes in time. When the lock is gone, the day is kept."""
+        from core import models
+        made_here(self)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT string_agg(name, ',') FROM django_migrations WHERE app='core'")
+            head, = cursor.fetchone()
+
+        def safe_login(execute, sql, params, many, context):
+            if "FROM pg_roles" in sql:
+                sql = "WITH pg_class AS (SELECT * FROM pg_catalog.pg_class WHERE false) " + sql.replace(
+                    "r.rolname=current_user", "r.rolname='pg_read_all_settings'")
+            return execute(sql, params, many, context)
+
+        other = connection.copy()
+        self.addCleanup(other.close)
+        other.set_autocommit(False)
+        with other.cursor() as cursor:
+            cursor.execute("SET LOCAL idle_in_transaction_session_timeout='12s'")  # Ends the lock if the answer waits for it.
+            cursor.execute("LOCK TABLE core_releaseday IN SHARE MODE")
+        page = Readiness(self.fail)
+        with patch.dict(os.environ, T1_SCHEMA=head, INTEVIA_DATABASE_TARGET="test:volume", INTEVIA_MODE="live"), \
+                connection.execute_wrapper(safe_login):
+            began = time.monotonic()
+            with self.assertLogs("intevia.fly_health", level="ERROR"):
+                self.assertEqual(page(RequestFactory().get("/_ready")).status_code, 200)
+            self.assertLess(time.monotonic() - began, 6)  # Fly waits eight seconds (fly.production.toml).
+            other.rollback()
+            self.assertEqual(page(RequestFactory().get("/_ready")).status_code, 200)
+        self.assertEqual(models.ReleaseDay.objects.count(), 1)
 
     def test_missing_writer_grant_closes_readiness(self):
         """One missing table right or an unusable sequence closes readiness until restored."""
@@ -135,6 +216,28 @@ class ReadinessTests(TestCase):
                     self.assertEqual(reader["public_schema"](cursor), before)
                     cursor.execute(f"REVOKE {right} ON {thing} FROM PUBLIC, CURRENT_USER")
                     self.assertNotEqual(reader["public_schema"](cursor), before)
+
+
+class OnePieceTests(TransactionTestCase):
+    def test_a_release_that_changes_the_record_leaves_the_database_at_the_head_it_had(self):
+        """A migration that changes an entry and makes its link again is undone with everything before it in that release."""
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder, "changes_the_record", "migrations")
+            place.mkdir(parents=True)
+            for file, words in ((place.parent / "__init__.py", ""), (place / "__init__.py", ""), (place / "0001_first.py", FIRST), (place / "0002_second.py", SECOND)):
+                file.write_text(words, encoding="utf-8")
+            law.ordinary_birth()
+            said = StringIO()
+            with patch.object(sys, "path", [folder, *sys.path]), patch.dict(sys.modules), redirect_stdout(said), \
+                    self.settings(INSTALLED_APPS=[*settings.INSTALLED_APPS, "changes_the_record"]), self.assertRaises(SystemExit) as stop:
+                fly_migrate.one_piece()
+        self.assertEqual(stop.exception.code, 59)
+        self.assertIn("Applying changes_the_record.0002_second... OK", said.getvalue())
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT to_regclass('public.made_by_the_first'), count(*) FROM django_migrations WHERE app='changes_the_record'")
+            self.assertEqual(cursor.fetchone(), (None, 0))
+            cursor.execute("SELECT count(*) FROM core_livingorganismevent WHERE evidence_reference='forged'")
+            self.assertEqual(cursor.fetchone()[0], 0)
 
 
 class RepairReaderTests(TestCase):

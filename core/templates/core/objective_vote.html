@@ -6,14 +6,20 @@
 {% record_breadcrumb "Suggestion" "Our objectives" back %}
 <h1 class="record-heading page-title">{{ operation }} · {{ subject }}</h1>
 <p class="meta">{{ owner }} · {{ phase|title }}</p>
+{% if by_board and not result %}
+{% if board_can_vote %}<p>The Board decides this by its vote.</p>
+{% else %}<p>The Organisation Coordinator decides this now.</p>{% endif %}
+{% endif %}
 {% if error %}<p class="notice warning" role="alert">{{ error }}</p>{% endif %}
 {% if previous %}<p class="link-row"><a href="{{ item.url }}?version={{ previous.version_number }}">Based on version {{ previous.version_number }}</a></p>{% endif %}
 <section class="card">{{ wording|linebreaks }}
 {% for law in laws %}<p class="link-row"><a href="{% url 'organisation_law_version' library_org law.binding law.version_number %}">{{ law.title }} · Version {{ law.version_number }}</a></p>{% endfor %}
 {% if ended %}<p>A law behind this proposal is no longer in force.</p>{% endif %}</section>
 {% if result %}
-<h2 class="record-heading">The decision</h2><p>{{ outcome }}</p>
+<h2 class="record-heading">The decision</h2>
+{% if result.ballot %}<p>{{ outcome }}</p>
 <p>{{ result.count.participated }} of {{ result.count.eligible }} answered.</p>
+{% else %}<p>{{ result.markdown }}</p>{% endif %}
 <h2 class="record-heading">What changed</h2>
 {% if applied %}<p class="notice success">The intention was {% if applied.operation == 'RETIRE' %}retired{% else %}recorded{% endif %}.</p>
 <p class="link-row"><a href="{{ item.url }}?version={{ applied.version_number }}">Open version {{ applied.version_number }}</a></p>
@@ -22,7 +28,7 @@
 {% if state.deadline %}<p>Until {{ state.deadline|date:"j F Y, H:i" }} UTC</p>{% endif %}
 {% if prepare or phase == 'CLARITY' or ballot %}
 <h2 class="record-heading">{% if prepare %}Ready to decide?{% elif ballot %}Your vote{% else %}Is this clear?{% endif %}</h2>
-{% if ballot %}<p>{{ ballot.answered }} of {{ ballot.eligible }} have answered.</p><p>At least {{ ballot.required }} must take part.</p>{% endif %}
+{% if ballot %}<p>{{ ballot.answered }} of {{ ballot.eligible }} have answered.</p>{% for row in decided_by %}<p>{{ row.text }}</p>{% endfor %}{% if ballot.required and not decided_by %}<p>At least {{ ballot.required }} must take part.</p>{% endif %}{% endif %}
 {% if own %}<p class="notice success">You voted {{ own }}.</p>{% endif %}
 {% if count %}<p>{{ count.confirmed }} of {{ count.eligible }} have confirmed the wording is clear.</p>{% endif %}
 {% if prepare or confirm_version or question_version or choices or clarity_actions %}
@@ -32,7 +38,7 @@
 {% if confirm_version %}<button class="button" name="action" value="confirm">The wording is clear</button>{% endif %}
 {% if question_version %}<button class="button secondary" name="action" value="question">I have a question</button>{% endif %}
 {% if 'PROCEED' in clarity_actions %}<button class="button secondary" name="action" value="PROCEED">Open the vote</button>{% endif %}
-{% if 'EXTEND' in clarity_actions %}<button class="button secondary" name="action" value="EXTEND">Allow more time</button>{% endif %}
+{% if 'EXTEND' in clarity_actions %}<button class="button secondary" name="action" value="EXTEND" aria-describedby="extend-once">Allow more time</button><span class="help" id="extend-once">More time can be allowed once.</span>{% endif %}
 {% if 'CLOSE' in clarity_actions %}<button class="button danger" name="action" value="CLOSE">Close without a vote</button>{% endif %}
 {% if 'WITHDRAW' in clarity_actions %}<button class="button danger" name="action" value="WITHDRAW">Withdraw</button>{% endif %}
 {% if 'CONFLICT' in clarity_actions %}<label>Reason for stepping out<input name="basis"></label><button class="button secondary" name="action" value="CONFLICT">Declare a conflict</button>{% endif %}
@@ -45,7 +51,7 @@
 {% for note in notes.rows %}<article class="card"><p class="meta">{{ note.author_name }} · {{ note.effective_at|date:"j F Y, H:i" }}</p>{{ note.markdown|linebreaks }}</article>{% endfor %}
 {% include "core/components/list_paging.html" with paging=notes part="links" only %}
 {% if phase == 'PREPARATION' or phase == 'CLARITY' %}
-<p>Ask a question or reply to the members here.</p>
+<p>Ask a question or reply to the {% if by_board %}other trustees{% else %}members{% endif %} here.</p>
 <form class="card field-stack" method="post">{% csrf_token %}<input type="hidden" name="stamp" value="{{ stamp }}">
 <div class="field"><label for="reply">Your reply</label><textarea id="reply" name="reply" required></textarea></div>
 <button class="button secondary" name="action" value="reply">Reply</button></form>{% endif %}</section>

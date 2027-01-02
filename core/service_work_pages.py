@@ -13,7 +13,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
-from core import models, service_projects, service_work, service_work_law, vote_words
+from core import models, service_plan, service_projects, service_work, service_work_law, vote_words
 from core.cache import personal_response
 from core.service_projects import ActivityStatus, Refused
 from core.text_editor_field import TextEditorField, UnusableEditorText
@@ -30,6 +30,14 @@ def address(project, org=None):
     if project.template_key == service_projects.SINGLE or getattr(service_work.on(project), "alone", False):
         return reverse("service_activity", args=[*places, project.activities.get().activity_uuid])
     return reverse("service_project", args=places)
+
+
+def discussion_address(project, org=None):
+    """The object's discussion, staying on the activity page where work stands alone."""
+    here = address(project, org)
+    page = reverse("service_project", args=[org or project.living_organism.organism_id,
+                                           project.circle.circle_uuid, project.project_uuid])
+    return here + "?tab=discussion" if here == page else here
 
 
 def after(project, org, up):
@@ -200,8 +208,10 @@ class Entered:
         self.rows = [{"name": data.get(f"a{n}_name", ""),
                       "words": _editor("").widget.value_from_datadict(data, request.FILES, f"a{n}_text") or ""}
                      for n in range(1, count + 1)]
+        for n, row in enumerate(self.rows, 1):
+            row.update(service_plan.inputs(data, f"a{n}_"))
         if self.do == "add" and len(self.rows) < 60:
-            self.rows.append({"name": "", "words": ""})
+            self.rows.append({"name": "", "words": "", **service_plan.inputs({})})
         elif self.do.startswith("drop:") and self.do[5:].isdigit() and 0 < int(self.do[5:]) <= len(self.rows):
             del self.rows[int(self.do[5:]) - 1]
         self.errors = {}
@@ -240,7 +250,7 @@ class Entered:
         if self.errors:
             return None
         project = service_work.start(board, thread, result, me, name=name, about=about, leader=leader, due_at=due,
-                                     activities=activities, laws=laws.bindings, circle=whose.circle, objective=self.data.get("objective"))
+                                     activities=activities, laws=laws.bindings, circle=whose.circle, objective=self.data.get("objective"), plans=self.plans if self.several else None)
         stored, work = list(project.activities.values_list("title", "description")), service_work.on(project)
         # Work that a Circle was asked to do is the same work after its yes, when somebody there leads it.
         same = (whose.circle.pk in (project.circle_id, work.asked_id) if whose.circle
@@ -249,20 +259,30 @@ class Entered:
                 or project.due_at != due or project.description != (about if self.several else "")
                 or work.alone == self.several
                 or stored != (activities if self.several else [(name, about)])
+                or (self.several and list(project.activities.values_list("planned_start", "planned_finish")) != self.plans)
                 or set(project.laws.values_list("binding_uuid", flat=True)) != set(laws.bindings)):
             raise Refused("Work from this decision already exists. Your words were not recorded and are still here.")
         return project
 
     def _activities(self):
         found = []
+        self.plans = []
         for number, row in enumerate(self.rows, start=1):
             words, title = _words(row["words"], f"a{number}", self.errors), row["name"].strip()
             if words and not title:
                 self.errors[f"a{number}"] = "Give this activity a name."
             if len(title) > 300:
                 self.errors[f"a{number}"] = "Use at most 300 characters for this name."
+            try:
+                plan = service_plan.read_inputs(row)
+            except ValueError as error:
+                self.errors[f"a{number}"] = str(error)
+                plan = (None, None)
+            if not title and any(plan):
+                self.errors[f"a{number}"] = "Give this activity a name."
             if title:
                 found.append((title, words))
+                self.plans.append(plan)
         if not found and "a1" not in self.errors:
             self.errors["rows"] = "A project has at least one activity. Give one a name."
         return found
@@ -335,6 +355,7 @@ def start(request, org, circle, thread, result):
                 "about": _box("about", entered.about, "What it is for" if entered.several else "What to do"),
                 "rows": [{"number": n, "name": one["name"], "error": entered.errors.get(f"a{n}"),
                           "words": recovery_words(one["words"]),
+                          "plan": service_plan.inputs(one, "") | {"start_name": f"a{n}_planned_start", "finish_name": f"a{n}_planned_finish"},
                           "encoding": ("invalid" if one["words"].received else "not-ready") if isinstance(one["words"], UnusableEditorText) else "",
                           "box": _box(f"a{n}_text", one["words"], "What to do")} for n, one in enumerate(entered.rows, start=1)],
                 "leaders": [(str(person), name) for person, name in service_work.trustees(board)]}
@@ -605,7 +626,7 @@ def beside(request, org, project, row=None):
 def _correction_mark(project, activities):
     # Cover only the values this form can replace, in a stable order.
     fields = [project.name, project.description, project.due_at.isoformat() if project.due_at else None,
-              sorted((row.pk, row.title, row.description) for row in activities)]
+              sorted((row.pk, row.title, row.description, str(row.planned_start), str(row.planned_finish)) for row in activities)]
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
@@ -634,6 +655,8 @@ def correct(request, org, page, row, owner, project):
                 "name": data.get(f"a{one.pk}_name", one.title) if sent else one.title,
                 "words": _editor("").widget.value_from_datadict(data, request.FILES, f"a{one.pk}_text") if sent else one.description}
                for one in rows]
+    for entry in entries:
+        entry["plan"] = service_plan.inputs(data if sent else {}, entry["field"] + "_", entry["row"])
     errors, refusal, when = {}, "", project.due_at
     if sent:
         words = _words(about, "about", errors)
@@ -647,6 +670,12 @@ def correct(request, org, page, row, owner, project):
             errors["due"] = "Write the day as a date, or leave it empty."
         descriptions = {one["row"].pk: _words(one["words"], one["field"], errors) for one in entries}
         titles = {one["row"].pk: one["name"] for one in entries}
+        plans = {}
+        for entry in entries:
+            try:
+                plans[entry["row"].pk] = service_plan.read_inputs(entry["plan"])
+            except ValueError as error:
+                errors[entry["field"]] = str(error)
         for entry in entries:
             if len(entry["name"].strip()) > 300:
                 errors[entry["field"]] = "Use at most 300 characters for this name."
@@ -658,9 +687,11 @@ def correct(request, org, page, row, owner, project):
         else:
             for closed in project.activities.filter(status=ActivityStatus.COMPLETE):
                 field = f"a{closed.pk}"
-                if field + "_name" in data or field + "_text" in data:
+                if any(field + suffix in data for suffix in ("_name","_text","_planned_start","_planned_finish")):
                     recovery.extend([(f"Activity {closed.position} name", data.get(field + "_name", "")),
-                                     (f"Activity {closed.position} words", recovery_words(_editor("").widget.value_from_datadict(data, request.FILES, field + "_text")))])
+                                     (f"Activity {closed.position} words", recovery_words(_editor("").widget.value_from_datadict(data, request.FILES, field + "_text"))),
+                                     (f"Activity {closed.position} planned start", data.get(field + "_planned_start", "")),
+                                     (f"Activity {closed.position} planned finish", data.get(field + "_planned_finish", ""))])
             if recovery:
                 errors["rows"] = "An activity was completed while this form was open. Its submitted words are below."
         refusal = "Something needs another look. Nothing was changed, and what you typed is still here." if errors else ""
@@ -669,7 +700,7 @@ def correct(request, org, page, row, owner, project):
         elif not errors:
             try:
                 service_projects.correct(project, me, name=name.strip(), description="" if alone else words,
-                                         leader=service_projects.UNCHANGED, due_at=when, titles=titles, descriptions=descriptions)
+                                         leader=service_projects.UNCHANGED, due_at=when, titles=titles, descriptions=descriptions, plans=plans)
                 return HttpResponseRedirect(up)
             except Refused as said:
                 refusal = str(said)
@@ -764,15 +795,21 @@ def add(request, org, circle, project):
             name = request.POST.get("name", "")
             typed = _editor("").widget.value_from_datadict(request.POST, request.FILES, "words") if sent else ""
             key, errors, refusal = request.POST.get("key") or uuid4(), {}, ""
+            plan = service_plan.inputs(request.POST)
             if sent:
                 words = _words(typed, "words", errors)
                 if not name.strip():
                     errors["name"] = "Give this activity a name."
                 elif len(name.strip()) > 300:
                     errors["name"] = "Use at most 300 characters for this name."
+                try:
+                    start, finish = service_plan.read_inputs(plan)
+                except ValueError as error:
+                    errors["plan"] = str(error)
                 if not errors:
                     try:
-                        service_projects.add_activity(found, me, name.strip(), key=key, description=words)
+                        service_projects.add_activity(found, me, name.strip(), key=key, description=words,
+                                                      planned_start=start, planned_finish=finish)
                         return HttpResponseRedirect(address(found, org) + "#activities")
                     except Refused as said:
                         refusal = str(said)
@@ -781,7 +818,7 @@ def add(request, org, circle, project):
     up = address(found, org)
     return render(request, "core/service_work_add.html", {
         "organisation": page["organisation"], "library_org": org, "circle": row, "name": found.name, "typed": name, "key": key,
-        "box": _box("words", typed, "What to do"), "errors": errors, "refusal": refusal, "up_url": up,
+        "box": _box("words", typed, "What to do"), "plan": plan, "errors": errors, "refusal": refusal, "up_url": up,
         "crumbs": [(page["organisation"]["short_label"], reverse("organisation_home", args=[org])),
                    (row["short_label"], reverse("circle_page", args=[org, circle])),
                    ("Service Projects", reverse("service_circle", args=[org, circle])), (found.name, up)]},

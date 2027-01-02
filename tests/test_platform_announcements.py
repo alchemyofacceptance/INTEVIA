@@ -46,6 +46,19 @@ class Publication(TransactionTestCase):
             self.assertEqual(account.post(reverse('news_publish', args=scope + [uuid4()])).status_code, 404)
         self.assertFalse(news.Draft.objects.exists())
 
+    def test_save_pressed_twice_makes_one_draft(self):
+        """A new announcement's form pressed twice keeps one draft, and other words change that same draft."""
+        actor, scope = team()
+        account = signed_in(actor)
+        form = reverse('news_write', args=scope)
+        first = account.get(form).context['form'].initial['first']
+        words = fields() | dict(first=first, action='save')
+        for _ in range(2):
+            self.assertRedirects(account.post(form, words), reverse('news_manage', args=scope))
+        self.assertEqual(news.Draft.objects.get().generation, 1)
+        account.post(form, words | dict(title='Changed title'))
+        self.assertEqual(news.Draft.objects.get().title, 'Changed title')
+
     def test_publication(self):
         """Only a fresh personal preview publishes exactly once and the wording cannot be overwritten."""
         actor, scope = team()
